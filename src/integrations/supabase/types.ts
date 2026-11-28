@@ -851,6 +851,27 @@ export type Database = {
         }
         Relationships: []
       }
+      posting_texts: {
+        Row: {
+          description: string
+          first_seen: string
+          last_seen: string
+          url_hash: number
+        }
+        Insert: {
+          description: string
+          first_seen?: string
+          last_seen?: string
+          url_hash: number
+        }
+        Update: {
+          description?: string
+          first_seen?: string
+          last_seen?: string
+          url_hash?: number
+        }
+        Relationships: []
+      }
       profile: {
         Row: {
           account_recovery: boolean
@@ -1405,6 +1426,10 @@ export type Database = {
           similarity: number
         }[]
       }
+      full_description: {
+        Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }
+        Returns: string
+      }
       is_active_member: { Args: never; Returns: boolean }
       is_app_owner: { Args: never; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
@@ -1420,6 +1445,7 @@ export type Database = {
       retention_unreferenced: { Args: { job: string }; Returns: boolean }
       schema_export: { Args: never; Returns: Json }
       schema_report: { Args: never; Returns: Json }
+      storage_detail: { Args: never; Returns: Json }
       storage_report: { Args: never; Returns: Json }
       url_fingerprint: { Args: { u: string }; Returns: number }
       workspaces_ready: { Args: never; Returns: boolean }
