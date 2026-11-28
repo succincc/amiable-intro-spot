@@ -39,6 +39,12 @@ console.log(`mailbox: last read ${age === null ? "never" : `${age} min ago`}; st
 console.log(`mail filed: ${await count(`emails?direction=eq.in&created_at=gte.${since(1)}`)} in the last hour, ${await count(`emails?direction=eq.in&created_at=gte.${since(24)}`)} in the last day`);
 console.log(`replies: ${await count("emails?reply_state=eq.draft")} drafted and waiting for the person, ${await count("emails?reply_state=eq.sent")} sent, ${await count("emails?reply_error=eq.no%20draft%20was%20written")} marked "no draft was written"`);
 console.log(`  of those marked "no draft", in the last 72 hours (what a limited reset would offer again): ${await count(`emails?reply_error=eq.no%20draft%20was%20written&received_at=gte.${since(72)}`)}`);
+{
+  const judged = await rows(`emails?reply_error=like.${encodeURIComponent("no reply needed:*")}&select=reply_error&limit=1000`);
+  const by = {};
+  for (const r of Array.isArray(judged) ? judged : []) { const k = String(r.reply_error).replace(/^no reply needed:\s*/, ""); by[k] = (by[k] ?? 0) + 1; }
+  console.log(`  tried once more: ${await count("emails?reply_error=eq.no%20draft%20was%20written%20(retried)")} with no draft again; judged needing no reply ${JSON.stringify(by)}`);
+}
 const assess = await rows("assessments?select=status,kind,due_at");
 if (Array.isArray(assess)) {
   const by = {};
