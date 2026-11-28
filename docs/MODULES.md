@@ -23,7 +23,7 @@ other top-level names of `apply.mjs` each group uses.
 | Step | Group | Lines | Uses inside apply.mjs | State |
 | --- | --- | --- | --- | --- |
 | 1 | Human-check detector (`visibleCaptcha`, `captchaSeen`, `checkNote`) | 62 | 0 | Done 28 Nov: `humancheck.mjs`; fixtures 9/9, times unchanged (40, 26, 20, 83, 23, 47, 18 s) |
-| 2 | Resume reading (`parseWorkFromResume`, `parseSchoolFromResume`, `highestDegree`, `latestRoleFrom`, `datePart`, `startDateFrom`, `parseFieldOfStudy`, `parseRoleDescription`, `MONTHS`, `DEGREES`) | ~600 | few, all pure | Next |
+| 2 | Resume reading (`MONTHS`, `parseFieldOfStudy`, `parseRoleDescription`, `parseSchoolFromResume`, `parseWorkFromResume`, `latestRoleFrom`: the one unbroken block; `highestDegree`, `datePart`, `startDateFrom` sit elsewhere and wait for step 3) | 196 | 0 (one import, `structureResume`) | Prepared 28 Nov: `resumeread.mjs`; moved text identical; unit 193, fixtures 9/9 (83, 23, 47, 18 s); held until step 1's live round is read |
 | 3 | Answer rules (`answerQuestion`, `fieldValue`, `defaultYesNo`, `lastResort`, `workAnswer`) | 848 | 19 (most moved in step 2; `used` and `CONFIRMED_QUALS` passed in) | After 2 |
 | 4 | Choosing from lists (`bestOption`, `pickFromListbox`) | 463 | 7 | After 3 |
 | 5 | Oracle Recruiting adapter (12 functions) | 1,656 | 18 | After 4 |
