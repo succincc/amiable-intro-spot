@@ -131,6 +131,14 @@ const PLAIN_FORM = `<!doctype html><html><head><title>Vendor Coordinator</title>
 </script>
 </body></html>`;
 
+// A posting behind a human check a person must operate: never got round,
+// set out for the person with what was seen written down.
+const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><body>
+<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc">I am human</div>
+<form id="f"><p><label for="fn">First Name *</label><input id="fn" required></p><p><button type="submit">Submit</button></p></form>
+<script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/check/pressed", { method: "POST" }); });</script>
+</body></html>`;
+
 // A portal seen on 28 Nov: the posting's Apply leads to Sign In, with the
 // way to make an account a line beneath it ("Don't have an account yet?")
 // beside a third party's sign-in that must never be pressed; that line
@@ -345,6 +353,7 @@ let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
 let boardGot = null;
+let checkPressed = 0;
 let acctCreated = null;
 let acctGot = null;
 let acctThirdParty = 0;
@@ -368,6 +377,7 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
+  if (url.pathname === "/check/pressed") { checkPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/acct/create") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -420,6 +430,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
   if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
+  if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
   if (url.pathname === "/acct/privacy") return send("text/html", ACCT_PRIVACY);
@@ -596,6 +607,16 @@ const cases = [
       : o.status === "threw" ? `it threw instead of answering: ${o.note}`
       : o.status !== "needs_help" ? `it ended as ${o.status}`
       : !refusingPressed ? "the submit button was never pressed, so the refusal was never met"
+      : null,
+  },
+  {
+    name: "fault: a posting behind a human check a person must operate is set out with what was seen, and nothing is sent",
+    job: { id: "selftest-check", url: `${base}/check/job`, apply_url: `${base}/check/job`, title: "Stock Lead", company: "Check Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : checkPressed ? "the form behind the check was submitted"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}`
+      : !/human check: hcaptcha widget/.test(String(o.note ?? "")) ? `the note does not say what was seen: ${JSON.stringify(String(o.note ?? "").slice(0, 80))}`
       : null,
   },
   {

@@ -5031,7 +5031,7 @@ async function oracleStart(page, profile, job) {
     }
   }
 
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha" } };
+  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
 
   const press = async (re) => {
     for (const b of await page.$$("button, [role=button], input[type=submit]").catch(() => [])) {
@@ -5054,7 +5054,7 @@ async function oracleStart(page, profile, job) {
     went = (await press(/^(next|continue)$/i)) ?? went;
     await page.waitForTimeout(4000);
   }
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha" } };
+  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
 
   const codeBox = async () => {
     for (const el of await page.$$('input[autocomplete="one-time-code"], input[id*="pin" i], input[id*="code" i], input[maxlength="1"]').catch(() => [])) {
@@ -6355,6 +6355,17 @@ function chooseSource(offered, want, label, company = "") {
 
 /** Is there a captcha a person would have to operate, in any frame? */
 async function visibleCaptcha(page) {
+  return Boolean(await captchaSeen(page));
+}
+
+/**
+ * The human check on the screen, as evidence: whose it is and what kind
+ * ("recaptcha checkbox", "hcaptcha widget", "turnstile widget", "a
+ * challenge frame"), or null where none a person would have to operate is
+ * shown. A stop is called a human check only with this in its note, so
+ * the record says what was seen, not only that something was.
+ */
+async function captchaSeen(page) {
   for (const frame of page.frames()) {
     const shown = await frame
       .evaluate(() => {
@@ -6373,14 +6384,24 @@ async function visibleCaptcha(page) {
           // reCAPTCHA's own frames: "anchor" is the checkbox, "bframe" the
           // picture challenge. Anything else it loads is plumbing.
           if (/recaptcha/.test(src) && !/anchor|bframe/.test(src)) continue;
-          if (big(e)) return true;
+          if (!big(e)) continue;
+          const said = (src + " " + String(e.className || "")).toLowerCase().replace(/[-_]/g, "");
+          const vendor = /recaptcha/.test(said) ? "recaptcha" : /hcaptcha/.test(said) ? "hcaptcha" : /turnstile/.test(said) ? "turnstile" : "an unnamed";
+          const kind = vendor === "recaptcha" ? (/bframe/.test(src) ? "picture challenge" : "checkbox") : vendor === "an unnamed" ? "challenge frame" : "widget";
+          return `${vendor} ${kind}`;
         }
-        return false;
+        return null;
       })
-      .catch(() => false);
-    if (shown) return true;
+      .catch(() => null);
+    if (shown) return shown;
   }
-  return false;
+  return null;
+}
+
+/** A note for a human-check stop, with what was seen and where. */
+async function checkNote(page, where) {
+  const seen = (await captchaSeen(page).catch(() => null)) ?? "a check";
+  return `human check: ${seen}, ${where}. The portal asks for a person here; open the posting to finish it.`;
 }
 
 /**
@@ -9414,7 +9435,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // were abandoned before a single field was looked at. Only a widget a
     // person would actually have to operate counts; if one appears later, the
     // submit path reports it then.
-    if (await visibleCaptcha(page)) return { status: "needs_help", help_reason: "captcha" };
+    if (await visibleCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
     // The form is usually behind an Apply button, and often inside an iframe.
     // Everything below works against the frame that actually holds it.
     // The posting, then the resume written to it, before anything reads the
@@ -13087,7 +13108,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         status: "needs_help",
         help_reason: "captcha",
         filled,
-        note: `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge.`,
+        note: `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${(await captchaSeen(page).catch(() => null)) ?? "a check"}).`,
       };
     }
 
