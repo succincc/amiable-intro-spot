@@ -6335,6 +6335,10 @@ const SOURCE_PREFS = [
   // Organization"): the employer's own careers site is one of them, and inside
   // it the rules above choose that site first. Nothing matched "sites", and
   // a required field stayed empty on 30 tries (28 Nov).
+  // Inside a heading of named boards ("Glassdoor, Google, Indeed, Other Job
+  // Site"), the one that is true: these postings came from the employer's
+  // own site, which is none of the named ones (28 Nov: "Google" was taken).
+  /^other (job |online |web ?)?(sites?|boards?|websites?|sources?)$/i,
   /job (boards?|postings?|search|sites?)|search engine|google/i,
   /linkedin|indeed/i,
   /\bother\b/i,
