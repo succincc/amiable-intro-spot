@@ -191,6 +191,7 @@ jobs:
               for round in $(seq 1 22); do
                 if call discover; then
                   good=$((good + 1))
+                  bad=0
                   jq -c '{round: '"${round}"', ms, found: .discover.found, kept: .discover.kept, inserted: .discover.inserted, filtered: .discover.filtered, why: .discover.filtered_by, errors: .discover.errors, employers: .discover.employers, not_read_yet: .discover.stale}' /tmp/sweep.json 2>/dev/null | safe || head -c 400 /tmp/sweep.json | safe || true
                   left=$(jq -r '.discover.stale // "unknown"' /tmp/sweep.json 2>/dev/null || echo unknown)
                   # Every employer read: done. A panel that does not say how
@@ -202,8 +203,12 @@ jobs:
                   echo "discover round ${round}: HTTP ${code}"
                   head -c 600 /tmp/sweep.json 2>/dev/null | safe || true
                   echo
-                  # Two failures in a row is the server, not bad luck.
-                  if [ "${bad}" -ge 2 ]; then break; fi
+                  # Three failures in a row is the server, not bad luck. It
+                  # counted every failure, not those in a row: one passing 502
+                  # and one 503 later stopped a sweep with 158 to 374 of 902
+                  # employers unread (28 Nov), until the next sweep hours on.
+                  if [ "${bad}" -ge 3 ]; then break; fi
+                  sleep 20
                 fi
                 sleep 3
               done
