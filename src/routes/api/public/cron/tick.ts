@@ -174,6 +174,16 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
         // the health check like a mailbox nobody is reading.
         await ingestMessages(supabase, []);
       }
+      // Replies that were never written, tried once more where the thread
+      // still asks for one (redraft.server.ts); left as drafts, never sent.
+      try {
+        await step("reading: replies tried again");
+        const { redraftHeld } = await import("@/lib/redraft.server");
+        const again = await redraftHeld(supabase, { deadline: Date.now() + 15_000, most: 4 });
+        if (again.drafted) counts.drafted = (counts.drafted ?? 0) + again.drafted;
+      } catch {
+        /* never a reason to stop the mail */
+      }
       await step("reading: checking what was filed as an interview");
       // Mail filed under interviews by an older reading is read again by
       // the current one, so a receipt that was called an interview stops
