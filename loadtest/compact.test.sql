@@ -22,6 +22,8 @@ insert into public.jobs (url, title, status, skip_reason, description, found_at,
   ('u/keep-unplaced', 't', 'skipped', 'location not placed yet: kept, and tried again when', repeat('d', 3000), now(), null, 0, null, '00000000-0000-4000-8000-000000000001'),
   ('u/keep-far-but-tried', 't', 'skipped', '90 mi away (limit 25)', repeat('d', 3000), now(), null, 1, null, '00000000-0000-4000-8000-000000000001'),
   ('u/keep-far-emailed', 't', 'skipped', '90 mi away (limit 25)', repeat('d', 3000), now(), null, 0, null, '00000000-0000-4000-8000-000000000001'),
+  ('u/keep-far-assessed', 't', 'skipped', '90 mi away (limit 25)', repeat('d', 3000), now(), null, 0, null, '00000000-0000-4000-8000-000000000001'),
+  ('u/keep-far-evented', 't', 'skipped', '90 mi away (limit 25)', repeat('d', 3000), now(), null, 0, null, '00000000-0000-4000-8000-000000000001'),
   ('u/keep-queued', 't', 'queued', null, repeat('d', 3000), now(), null, 0, null, '00000000-0000-4000-8000-000000000001'),
   ('u/keep-needs-help', 't', 'needs_help', null, repeat('d', 3000), now(), null, 0, 'captcha', '00000000-0000-4000-8000-000000000001'),
   ('u/applied-old', 't', 'applied', null, repeat('d', 3000), now() - interval '50 days', now() - interval '45 days', 1, null, '00000000-0000-4000-8000-000000000001'),
@@ -33,6 +35,12 @@ insert into public.emails (message_id, job_id, user_id, direction, category, bod
   ('m-receipt-old', null, '00000000-0000-4000-8000-000000000001', 'in', 'confirmation', repeat('b', 2000), now() - interval '40 days'),
   ('m-rejection-old', null, '00000000-0000-4000-8000-000000000001', 'in', 'rejection', repeat('b', 2000), now() - interval '40 days'),
   ('m-alert-new', null, '00000000-0000-4000-8000-000000000001', 'in', 'other', repeat('b', 2000), now() - interval '3 days');
+
+-- An assessment and an event pointing at two far postings (migration 120000).
+insert into public.assessments (user_id, message_id, job_id, kind, status) values
+  ('00000000-0000-4000-8000-000000000001', 'm-assessment', (select id from public.jobs where url = 'u/keep-far-assessed'), 'skills_exam', 'invited');
+insert into public.job_events (user_id, job_id, kind) values
+  ('00000000-0000-4000-8000-000000000001', (select id from public.jobs where url = 'u/keep-far-evented'), 'qualified');
 
 -- The old application's last work was 40 days ago: cutting its text is not work.
 set session_replication_role = replica;
@@ -63,8 +71,8 @@ begin
   if (r->>'scored')::int <> 1 then raise exception 'FAIL: scored %', r; end if;
   if (r->>'applied')::int <> 1 then raise exception 'FAIL: applied %', r; end if;
   if (r->>'mail')::int <> 1 then raise exception 'FAIL: mail %', r; end if;
-  -- As the owner, under the ownership rule: the owner's own 12 of the 14.
-  if (select count(*) from public.jobs) <> 12 then raise exception 'FAIL: the report changed rows'; end if;
+  -- As the owner, under the ownership rule: the owner's own 14 of the 16.
+  if (select count(*) from public.jobs) <> 14 then raise exception 'FAIL: the report changed rows'; end if;
   a := public.compact_postings('apply');
   if (a->>'far')::int <> 4 or (a->>'scored')::int <> 1 or (a->>'applied')::int <> 1 or (a->>'mail')::int <> 1 then raise exception 'FAIL: apply %', a; end if;
   a := public.compact_postings('apply');
@@ -75,7 +83,7 @@ commit;
 -- What must remain, by name.
 do $$
 declare
-  keep text[] := array['u/keep-scored-recent', 'u/keep-unplaced', 'u/keep-far-but-tried', 'u/keep-far-emailed', 'u/keep-queued', 'u/keep-needs-help', 'u/applied-old', 'u/keep-applied-recent', 'u/keep-interview'];
+  keep text[] := array['u/keep-scored-recent', 'u/keep-unplaced', 'u/keep-far-but-tried', 'u/keep-far-emailed', 'u/keep-far-assessed', 'u/keep-far-evented', 'u/keep-queued', 'u/keep-needs-help', 'u/applied-old', 'u/keep-applied-recent', 'u/keep-interview'];
   gone text[] := array['u/far-miles', 'u/far-state', 'u/far-country', 'u/far-title', 'u/scored-old'];
   u text;
 begin
