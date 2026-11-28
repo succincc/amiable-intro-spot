@@ -58,6 +58,8 @@ export function project(r, people, days, thinning) {
   return Math.round(jobs + perPerson * (people / peopleNow) + shared);
 }
 
+const SQLSTATES = { "57014": "past the time limit", "42883": "function not there", "42501": "not permitted", P0001: "refused by the function" };
+
 if (process.env.STORAGE_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
@@ -68,7 +70,19 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
   const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
   const rpc = async (name, body = {}) => {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: "POST", headers, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error(`${name}: ${res.status} ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) {
+      // The database's own error class (SQLSTATE, five characters) is said:
+      // 57014 is a request past the time limit, 42883 a function not there.
+      const text = await res.text();
+      let code = "";
+      try {
+        code = String(JSON.parse(text).code ?? "");
+      } catch {
+        code = "";
+      }
+      const state = /^[0-9A-Z]{5}$/.test(code) ? ` SQLSTATE ${code}${SQLSTATES[code] ? ` (${SQLSTATES[code]})` : ""}` : "";
+      throw new Error(`${name}: ${res.status}${state}`);
+    }
     return res.json();
   };
 
@@ -87,7 +101,7 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
     const c = await rpc("compact_postings", { step: "report" });
     console.log(`lean storage would: set aside for good ${c.far} far or excluded-title postings and ${c.scored} scored out over 21 days ago (${mb(c.far_bytes)}), each remembered; cut ${c.applied} applications over 30 days old to 600 characters of posting (${mb(c.applied_bytes)}); let go ${c.mail} old alert bodies (${mb(c.mail_bytes)}); ${c.remembered} postings remembered, ${c.expired} memories past 45 days`);
   } catch (e) {
-    console.log(`lean storage: not available yet (${String(e?.message ?? e).slice(0, 80)})`);
+    console.log(`lean storage: not done (${String(e?.message ?? e).slice(0, 80)})`);
   }
 
   if (MODE === "thin" || MODE === "delete") {

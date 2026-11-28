@@ -49,12 +49,14 @@ jobs:
           psql -U postgres -d apn_compact -q -f loadtest/supabase-shim.sql
           psql -U postgres -d apn_compact -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
           psql -U postgres -d apn_compact -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128080000_compact_postings.sql
+          psql -U postgres -d apn_compact -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128100000_compact_fast.sql
           psql -U postgres -d apn_compact -v ON_ERROR_STOP=1 -qtA -f loadtest/compact.test.sql
           psql -U postgres -q -c "drop database if exists apn_ev" -c "create database apn_ev"
           psql -U postgres -d apn_ev -q -f loadtest/supabase-shim.sql
           psql -U postgres -d apn_ev -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
           psql -U postgres -d apn_ev -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128080000_compact_postings.sql
           psql -U postgres -d apn_ev -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128090000_job_events.sql
+          psql -U postgres -d apn_ev -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128100000_compact_fast.sql
           psql -U postgres -d apn_ev -v ON_ERROR_STOP=1 -qtA -f loadtest/events.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |

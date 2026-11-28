@@ -34,6 +34,11 @@ insert into public.emails (message_id, job_id, user_id, direction, category, bod
   ('m-rejection-old', null, '00000000-0000-4000-8000-000000000001', 'in', 'rejection', repeat('b', 2000), now() - interval '40 days'),
   ('m-alert-new', null, '00000000-0000-4000-8000-000000000001', 'in', 'other', repeat('b', 2000), now() - interval '3 days');
 
+-- The old application's last work was 40 days ago: cutting its text is not work.
+set session_replication_role = replica;
+update public.jobs set updated_at = now() - interval '40 days' where url = 'u/applied-old';
+set session_replication_role = origin;
+
 -- A member is refused.
 begin;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
@@ -85,6 +90,7 @@ begin
   if (select length(description) from public.jobs where url in ('u/keep-applied-recent')) <> 3000 then raise exception 'FAIL: a recent application lost text'; end if;
   if (select length(description) from public.jobs where url = 'u/keep-interview') <> 3000 then raise exception 'FAIL: an interview lost its posting'; end if;
   if (select applied_at from public.jobs where url = 'u/applied-old') is null then raise exception 'FAIL: the application record changed'; end if;
+  if (select updated_at from public.jobs where url = 'u/applied-old') > now() - interval '39 days' then raise exception 'FAIL: cutting the text counted as work on the application'; end if;
   if (select body from public.emails where message_id = 'm-alert-old') is not null then raise exception 'FAIL: the old alert body stayed'; end if;
   if (select count(*) from public.emails where message_id in ('m-receipt-old', 'm-rejection-old', 'm-alert-new', 'm-linked') and body is not null) <> 4 then raise exception 'FAIL: a body that must stay was let go'; end if;
   if (select count(*) from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002') <> 2 then raise exception 'FAIL: the member''s memories'; end if;
@@ -120,6 +126,38 @@ do $$ begin
   if exists (select 1 from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000001') then raise exception 'FAIL: memories kept after the search changed'; end if;
   if not exists (select 1 from public.jobs where url = 'u/far-miles' and user_id = '00000000-0000-4000-8000-000000000001') then raise exception 'FAIL: the posting did not come back'; end if;
   if (select count(*) from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002') <> 2 then raise exception 'FAIL: another person''s memories went too'; end if;
+end $$;
+
+-- What set a posting aside changes: only the memories it could undo go
+-- (migration 20261128100000). The member has two far memories; one scored
+-- is added before each change.
+insert into public.profile (id, user_id, resume_text, home_lat, home_lon) values
+  (1, '00000000-0000-4000-8000-000000000002', 'cashier, two years', 40.0, -74.0);
+insert into public.posting_seen (user_id, url_hash, why) values ('00000000-0000-4000-8000-000000000002', public.url_fingerprint('u/m-scored-1'), 'scored');
+update public.profile set resume_text = 'cashier, three years' where user_id = '00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if exists (select 1 from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002' and why = 'scored') then raise exception 'FAIL: a scored memory outlived a new resume'; end if;
+  if (select count(*) from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002' and why = 'far') <> 2 then raise exception 'FAIL: a new resume undid distance memories'; end if;
+end $$;
+insert into public.posting_seen (user_id, url_hash, why) values ('00000000-0000-4000-8000-000000000002', public.url_fingerprint('u/m-scored-2'), 'scored');
+update public.profile set health_state = 'ok' where user_id = '00000000-0000-4000-8000-000000000002';
+update public.search_config set daily_cap = 300 where user_id = '00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if (select count(*) from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002') <> 3 then raise exception 'FAIL: a change that judges nothing cleared memories'; end if;
+end $$;
+update public.search_config set review_score = 4 where user_id = '00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if exists (select 1 from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002' and why = 'scored') then raise exception 'FAIL: a scored memory outlived a new review line'; end if;
+  if (select count(*) from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002' and why = 'far') <> 2 then raise exception 'FAIL: a new review line undid distance memories'; end if;
+end $$;
+update public.profile set home_lat = 41.0 where user_id = '00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if exists (select 1 from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002') then raise exception 'FAIL: memories outlived a move'; end if;
+end $$;
+insert into public.posting_seen (user_id, url_hash, why) values ('00000000-0000-4000-8000-000000000002', public.url_fingerprint('u/m-far'), 'far');
+update public.search_config set include_unknown_location = not coalesce(include_unknown_location, false) where user_id = '00000000-0000-4000-8000-000000000002';
+do $$ begin
+  if exists (select 1 from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002') then raise exception 'FAIL: memories outlived a change to where one searches'; end if;
 end $$;
 
 select 'compact: all checks passed' as result;
