@@ -34,6 +34,12 @@ on:
         required: false
         default: "both"
         options: ["both", "discover", "score"]
+      fresh:
+        description: "The newest Workday postings first: save them (true) or only count them (false)"
+        type: choice
+        required: false
+        default: "true"
+        options: ["true", "false"]
 
 concurrency:
   group: applypilot-sweep
@@ -78,8 +84,32 @@ jobs:
           echo "people in the line: $(echo "${list}" | tr ',' '\n' | wc -l)"
           echo "list=[${list}]" >> "$GITHUB_OUTPUT"
 
+  # Every Workday employer's newest postings, whatever their title, read
+  # before the sweep so that its scoring takes them in the same round
+  # (wdfresh.mjs). Not when only scoring is asked for. A failure here never
+  # holds the sweep back.
+  fresh:
+    if: github.event.inputs.only != 'score' && github.event.client_payload.only != 'score'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The newest Workday postings, every title
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event.inputs.fresh || 'true' }}
+        run: node forusers.mjs wdfresh.mjs
+
   sweep:
-    needs: people
+    needs: [people, fresh]
+    if: always() && needs.people.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

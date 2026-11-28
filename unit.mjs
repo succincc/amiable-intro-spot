@@ -813,6 +813,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The newest Workday postings, whatever their title: read by day, kept inside the window, saved under the sweep's own address.
+  process.env.WDFRESH_IMPORT_ONLY = "1";
+  const { postedDays, freshOnPage, postingUrl, wantedTitle, rotate } = await import("./wdfresh.mjs");
+  const page = [{ postedOn: "Posted Today" }, { postedOn: "Posted Yesterday" }, { postedOn: "Posted 3 Days Ago" }, { postedOn: "Posted 30+ Days Ago" }];
+  check("fresh Workday: days from the card, the window kept, the next page read only while this one still held something", [
+    postedDays("Posted 30+ Days Ago"), postedDays("Posted 5 Days Ago"), postedDays("Hiring now"),
+    freshOnPage(page, 3).kept.length, freshOnPage(page, 3).more, freshOnPage([{ postedOn: "Posted 9 Days Ago" }], 3).more,
+    postingUrl({ token: "acme", pod: "wd5", site: "Careers" }, "/job/Town-NJ/Lead_R1"),
+    wantedTitle("Store Operations Manager", ["operations manager"], ["intern"]), wantedTitle("Operations Intern", ["operations manager"], ["intern"]),
+    rotate([1, 2, 3, 4, 5], 1).join(""), rotate([], 3).length,
+  ], [31, 5, null, 3, true, false, "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Town-NJ/Lead_R1", true, false, "34512", 0]);
+}
+
+{
   // Jobvite and Paylocity boards, found by path and read from their own pages.
   process.env.BOARDS_IMPORT_ONLY = "1";
   const { pathBoardOf, readJobvite, readPaylocity } = await import("./boards.mjs");
