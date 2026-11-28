@@ -1,3 +1,9 @@
+326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2  ./database-migrations/LICENSE
+34c3735e759063f8a0c5c36a4974af7baf99c05b206c761a4e42e9584f5fb34f  ./database-migrations/SKILL.md
+6a55d77daa0c1277fa301d6dfd0da36f794bf75cfdb0b1f3cd18f1773aeab1c9  ./database-migrations/examples/postgres-add-column.sql
+67c65e3c824eac86c011b9830c76e4ffdb034fc44ae1ac291927e0f3562c86c1  ./database-migrations/examples/postgres-column-rename.sql
+326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2  ./eval-harness/LICENSE
+3a5339a5a80099a5c9d55da9b6c8e05a690f5befc6f78d779c75dd79d818ca07  ./eval-harness/SKILL.md
 661142e53c313d2bb5e1b055f5c0a39001450ff1b5e27b89dc4bc7de9a6352ca  ./find-skills/LICENSE
 c00eeea0e13e74fe4a9d84ba0a8542205a1b736d65f13134fe1a6647eb14976f  ./find-skills/SKILL.md
 4dd13869245e356246a5b770723247bbb80a8f07a181d1d3d873a1734297cdb9  ./security-best-practices/LICENSE.txt
@@ -134,6 +140,8 @@ c2747424cdac46be62f835f245a0aa887b0090b416d28e2ac8676702645eeb37  ./vercel-react
 569a2e9fc04f9606686cd75c5894ef8781b502786a7fffe241396846c7733472  ./vercel-react-best-practices/rules/server-parallel-fetching.md
 ad5d9656984d4a959997a2367bf59cc6632297b4634a1dd13a087939d83f30b3  ./vercel-react-best-practices/rules/server-parallel-nested-fetching.md
 f4c7d68b29c82381baad059c4a7f09e868e71ec9c3115a26ad3ae7d24c0dfe1f  ./vercel-react-best-practices/rules/server-serialization.md
+326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2  ./verification-loop/LICENSE
+9ee288d426660b0c785f534a003a4960fb4d8083a21302d8a4fd9b035b2edbb1  ./verification-loop/SKILL.md
 0002f8e30aeb9258c40db44e5cedf06f7839056a5e7b04db56bca70f85239b9e  ./web-design-guidelines/LICENSE
 360b1240acfffa95e76373db9f837a1f28aba8f6d4c361e3d588be0eaefaa070  ./web-design-guidelines/SKILL.md
 6cd1609c9c12233507cdd2ce0d32e9a721e3c27494951be06b90090deeeb7af2  ./web-design-guidelines/references/LICENSE-web-interface-guidelines
