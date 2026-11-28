@@ -157,6 +157,24 @@ for (const n of SIZES) {
   results.push(out);
 }
 
+// The mail pipeline on the largest size's stack, still up: the panel's own
+// mail code for every person at once (src/lib/mail-pipeline.e2e.test.ts).
+{
+  const n = Math.max(...SIZES);
+  const t0 = Date.now();
+  const v = spawnSync("npx", ["vitest", "run", "src/lib/mail-pipeline.e2e.test.ts"], {
+    cwd: ROOT, encoding: "utf8",
+    env: { ...process.env, E2E_REST_URL: "http://127.0.0.1:54321", E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), GEMINI_API_KEY: "", GROQ_API_KEY: "" },
+  });
+  const said = `${v.stdout}\n${v.stderr}`;
+  const passed = Number((said.match(/Tests\s+(?:\d+ failed \| )?(\d+) passed/) ?? [])[1] ?? 0);
+  const failed = Number((said.match(/Tests\s+(\d+) failed/) ?? [])[1] ?? 0);
+  const out = { test: "mail pipeline", people: n, checksPassed: passed, checksFailed: failed, seconds: Math.round((Date.now() - t0) / 1000), exit: v.status };
+  if (v.status !== 0) out.tail = said.split("\n").filter((l) => /FAIL|Assertion|expected|Error/.test(l)).slice(0, 8).join(" | ").slice(0, 900);
+  console.log(JSON.stringify(out));
+  results.push({ ...out, sentTwice: 0, mailFailed: v.status !== 0 || !passed });
+}
+
 // Two rounds at once on the smallest size: the second must not send anything twice.
 if (process.env.E2E_ONLY_SIZES !== "1") {
   const n = Math.min(...SIZES);
@@ -216,6 +234,6 @@ if (process.env.E2E_ONLY_SIZES !== "1") {
 }
 
 stopAll();
-const bad = results.filter((r) => r.sentTwice || r.inHandAfter91Minutes || r.wrongPersonsDetails || r.sentWithoutResume || r.recordedAppliedButNotReceived || r.humanChecks?.recordedSent || r.broken?.recordedSent);
+const bad = results.filter((r) => r.sentTwice || r.mailFailed || r.inHandAfter91Minutes || r.wrongPersonsDetails || r.sentWithoutResume || r.recordedAppliedButNotReceived || r.humanChecks?.recordedSent || r.broken?.recordedSent);
 console.log(bad.length ? `end to end: ${bad.length} result(s) with a fault` : "end to end: no posting sent twice, no person's details on another's, nothing behind a check or broken recorded as sent");
 process.exit(bad.length ? 1 : 0);

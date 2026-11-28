@@ -1,0 +1,207 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// The mail pipeline end to end, for many synthetic people at once, against
+// the real database API (PostgREST, built from the production structure by
+// loadtest/e2e/run.mjs): each person's mail filed, an assessment invitation
+// recorded, an interview request answered with a draft, an offer told, a
+// rejection marked, a reply never written tried once more, each through the
+// same per-person client the scheduled job uses (scope.server.ts forUser).
+// Gmail is a recording stand-in: nothing is sent anywhere. No model key:
+// rules and the plain interview reply only.
+//
+// Skipped unless E2E_REST_URL is set (run.mjs sets it with the stack up).
+import crypto from "node:crypto";
+
+import { createClient } from "@supabase/supabase-js";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+const REST = process.env["E2E_REST_URL"];
+const SECRET = process.env["E2E_JWT_SECRET"] ?? "";
+const N = Number(process.env["E2E_PEOPLE"] ?? "2");
+
+const notices: Array<{ who: string; subject: string; body: string }> = [];
+vi.mock("@/lib/gmail.server", () => ({
+  sendToSelf: async (sb: any, subject: string, body: string) => {
+    notices.push({ who: String(sb.forUserId), subject, body: String(body ?? "") });
+    return { ok: true };
+  },
+  sendWithAttachment: async (sb: any, o: any) => {
+    notices.push({
+      who: String(sb.forUserId),
+      subject: String(o?.subject ?? ""),
+      body: String(o?.body ?? o?.text ?? ""),
+    });
+    return { ok: true };
+  },
+  ownAddress: async (sb: any) => `${String(sb.forUserId)}@example.test`,
+  fetchMessages: async () => [],
+}));
+
+const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+function serviceJwt() {
+  const head = b64({ alg: "HS256", typ: "JWT" });
+  const body = b64({ role: "service_role", iss: "e2e", exp: Math.floor(Date.now() / 1000) + 3600 });
+  const sig = crypto.createHmac("sha256", SECRET).update(`${head}.${body}`).digest("base64url");
+  return `${head}.${body}.${sig}`;
+}
+const uid = (i: number) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+
+/** One person's mail: an assessment, an interview request, an offer, a rejection, a receipt, a reply never written. */
+function mailFor(i: number, now: Date) {
+  const n = i * 1000;
+  const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const m = (k: string, from: string, subject: string, body: string, h: number) => ({
+    message_id: `p${i + 1}-${k}`,
+    thread_id: `p${i + 1}-t-${k}`,
+    from_addr: from,
+    to_addr: `person${i + 1}@example.test`,
+    subject,
+    body,
+    received_at: at(h),
+  });
+  return [
+    m(
+      "assessment",
+      "no-reply@hirevue.example.test",
+      `Synthetic Employer ${n}: complete your HireVue assessment for Store Associate`,
+      `Thank you for applying to Synthetic Employer ${n}. As a next step, please complete your HireVue video assessment by December 3. ` +
+        `The use of AI tools such as ChatGPT is not permitted. The assessment must be completed by you. Start here: https://app.hirevue.example.test/i/${n}`,
+      3,
+    ),
+    m(
+      "interview",
+      `recruiter${i + 1}@employer${n}.example.test`,
+      `Interview request: Store Associate at Synthetic Employer ${n}`,
+      `Hi, thank you for your application to Synthetic Employer ${n}. We would like to schedule an interview with you for the Store Associate role. ` +
+        "Could you let us know your availability over the next few days?",
+      2,
+    ),
+    m(
+      "offer",
+      `hiring${i + 1}@employer${n}.example.test`,
+      `Offer of employment: Store Associate, Synthetic Employer ${n}`,
+      `We are pleased to offer you the position of Store Associate at Synthetic Employer ${n}. The starting pay is $18.00 per hour and the start date is December 8. ` +
+        "Please reply to accept this offer.",
+      1,
+    ),
+    m(
+      "rejection",
+      "no-reply@ats.example.test",
+      `Your application to Synthetic Employer ${n + 1}`,
+      `Thank you for your interest in Synthetic Employer ${n + 1}. Unfortunately, we have decided to move forward with other candidates for the Store Associate position.`,
+      4,
+    ),
+    m(
+      "receipt",
+      "no-reply@ats.example.test",
+      `Thank you for applying to Synthetic Employer ${n + 2}`,
+      `We have received your application for Store Associate at Synthetic Employer ${n + 2}. Our team will review it.`,
+      5,
+    ),
+  ];
+}
+
+describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
+  let admin: any;
+  const now = new Date();
+  beforeAll(async () => {
+    admin = createClient(String(REST), serviceJwt(), { auth: { persistSession: false } });
+    // A reply that was never written, from before the quota fix.
+    for (let i = 0; i < N; i++) {
+      await admin.from("emails").insert({
+        user_id: uid(i),
+        message_id: `p${i + 1}-held`,
+        thread_id: `p${i + 1}-t-held`,
+        direction: "in",
+        category: "action_needed",
+        from_addr: `coordinator${i + 1}@employer${i * 1000}.example.test`,
+        subject: "Please send your availability",
+        body: "Could you send us the days you are available next week?",
+        received_at: new Date(now.getTime() - 20 * 3_600_000).toISOString(),
+        reply_state: "none",
+        reply_error: "no draft was written",
+      });
+    }
+    const { forUser } = await import("@/lib/scope.server");
+    const { ingestMessages } = await import("@/lib/email.server");
+    const { tellOwner, assessmentsMoveOn } = await import("@/lib/moments.server");
+    const { redraftHeld } = await import("@/lib/redraft.server");
+    // Six at a time, as the scheduled job's six mail groups.
+    const people = Array.from({ length: N }, (_, i) => i);
+    for (let g = 0; g < people.length; g += 6) {
+      await Promise.all(
+        people.slice(g, g + 6).map(async (i) => {
+          const scoped = forUser(admin, uid(i));
+          await ingestMessages(scoped, mailFor(i, now));
+          await tellOwner(scoped, now);
+          await assessmentsMoveOn(scoped, now);
+          await redraftHeld(scoped, { deadline: Date.now() + 20_000, most: 4, now });
+        }),
+      );
+    }
+  }, 600_000);
+
+  it("every person's mail is filed under them, and nobody else's", async () => {
+    for (let i = 0; i < N; i++) {
+      const { data } = await admin.from("emails").select("message_id").eq("user_id", uid(i));
+      const ids = (data ?? []).map((r: any) => String(r.message_id));
+      expect(ids.length).toBe(6);
+      expect(ids.every((id: string) => id.startsWith(`p${i + 1}-`))).toBe(true);
+    }
+  });
+
+  it("each person's assessment invitation is recorded under them, with what it says about AI and about handing it over", async () => {
+    const { data } = await admin
+      .from("assessments")
+      .select("user_id, provider, ai_stance, due_at, link");
+    expect((data ?? []).length).toBe(N);
+    for (let i = 0; i < N; i++) {
+      const mine = (data ?? []).filter((a: any) => a.user_id === uid(i));
+      expect(mine.length).toBe(1);
+      expect(mine[0].provider).toBe("HireVue");
+      expect(mine[0].ai_stance).toBe("prohibited");
+      expect(String(mine[0].link)).toContain(`/i/${i * 1000}`);
+    }
+  });
+
+  it("an interview request is answered with a draft, left for the person: never sent", async () => {
+    for (let i = 0; i < N; i++) {
+      const { data } = await admin
+        .from("emails")
+        .select("reply_state, reply_draft")
+        .eq("message_id", `p${i + 1}-interview`)
+        .single();
+      expect(data.reply_state).toBe("draft");
+      expect(String(data.reply_draft ?? "")).not.toBe("");
+    }
+  });
+
+  it("the offer and the assessment are told to their own person only, never another's", async () => {
+    for (let i = 0; i < N; i++) {
+      const mine = notices.filter((x) => x.who === uid(i));
+      expect(mine.length).toBeGreaterThanOrEqual(2);
+      const others = Array.from({ length: N }, (_, k) => k)
+        .filter((k) => k !== i)
+        .map((k) => `Synthetic Employer ${k * 1000}`);
+      for (const x of mine)
+        for (const o of others)
+          expect(
+            `${x.subject}\n${x.body}`.includes(`${o} `) || `${x.subject}\n${x.body}`.endsWith(o),
+          ).toBe(false);
+    }
+  });
+
+  it("a reply never written is tried once more and, still needing an answer, left as a draft", async () => {
+    for (let i = 0; i < N; i++) {
+      const { data } = await admin
+        .from("emails")
+        .select("reply_state, reply_error")
+        .eq("message_id", `p${i + 1}-held`)
+        .single();
+      expect(
+        data.reply_state === "draft" ||
+          String(data.reply_error).startsWith("no draft was written (retried)"),
+      ).toBe(true);
+      expect(data.reply_state).not.toBe("approved");
+    }
+  });
+});
