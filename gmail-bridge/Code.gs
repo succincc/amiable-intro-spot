@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ApplyPilot Gmail bridge — Google Apps Script
+ * ApplyNow Gmail bridge — Google Apps Script
  *
  * WHY THIS AND NOT AN EMAIL SERVICE:
  *
