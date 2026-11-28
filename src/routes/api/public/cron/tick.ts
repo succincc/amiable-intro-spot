@@ -103,7 +103,7 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
             Accept: "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
             "Content-Type": "application/json",
-            "User-Agent": "ApplyPilot",
+            "User-Agent": "ApplyNow",
           },
           body: JSON.stringify({ event_type: "tick" }),
           signal: AbortSignal.timeout(15_000),

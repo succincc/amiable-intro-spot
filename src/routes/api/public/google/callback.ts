@@ -92,7 +92,7 @@ export const Route = createFileRoute("/api/public/google/callback")({
           if (!data?.refresh_token) {
             return back(
               "Google did not return a refresh token, so access would expire within the hour. " +
-                "Remove ApplyPilot at myaccount.google.com/permissions and connect again.",
+                "Remove ApplyNow (Google may list it as ApplyPilot) at myaccount.google.com/permissions and connect again.",
               false,
             );
           }

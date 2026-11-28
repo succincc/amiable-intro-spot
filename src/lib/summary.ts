@@ -119,6 +119,6 @@ export function composeSummary(d: {
   say();
   say("This is sent because the daily summary is switched on in settings. Switch it off there to stop it.");
 
-  const subject = `ApplyPilot: ${d.sent.length} sent, ${worth.length} to read, ${d.stuck.length} stuck`;
+  const subject = `ApplyNow: ${d.sent.length} sent, ${worth.length} to read, ${d.stuck.length} stuck`;
   return { subject, body: lines.join("\n") };
 }

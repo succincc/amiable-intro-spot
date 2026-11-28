@@ -14,7 +14,7 @@ export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: ({ context }) => {
     if ((context as { access?: string }).access !== "owner") throw redirect({ to: "/dashboard" });
   },
-  head: () => ({ meta: [{ title: "Admin · ApplyPilot" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [{ title: "Admin · ApplyNow" }, { name: "robots", content: "noindex" }] }),
   component: Admin,
 });
 

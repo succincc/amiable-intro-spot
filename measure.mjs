@@ -210,7 +210,7 @@ async function locate(place) {
     url.searchParams.set("countrycodes", "us");
     const res = await fetch(url, {
       signal: AbortSignal.timeout(10_000),
-      headers: { "User-Agent": "ApplyPilot/1.0 (personal job search tool)", Accept: "application/json" },
+      headers: { "User-Agent": "ApplyNow/1.0 (personal job search tool)", Accept: "application/json" },
     });
     if (res.ok) {
       const arr = await res.json();

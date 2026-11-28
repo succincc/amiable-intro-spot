@@ -25,7 +25,7 @@ describe("the daily summary", () => {
   });
 
   it("puts the counts in the subject", () => {
-    expect(day.subject).toBe("ApplyPilot: 3 sent, 1 to read, 3 stuck");
+    expect(day.subject).toBe("ApplyNow: 3 sent, 1 to read, 3 stuck");
   });
 
   it("names what was sent and where", () => {
@@ -48,7 +48,7 @@ describe("the daily summary", () => {
 
   it("says so plainly on a day when nothing went out", () => {
     const quiet = composeSummary({ sent: [], replies: [], stuck: [], ready: 0, review: 0, followUps: 0 });
-    expect(quiet.subject).toBe("ApplyPilot: 0 sent, 0 to read, 0 stuck");
+    expect(quiet.subject).toBe("ApplyNow: 0 sent, 0 to read, 0 stuck");
     expect(quiet.body).toContain("Nothing went out.");
   });
 

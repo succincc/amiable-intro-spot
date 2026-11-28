@@ -10,7 +10,7 @@ import { CallRehearsal } from "@/components/mission-control/call-rehearsal";
 export const Route = createFileRoute("/_authenticated/practice")({
   head: () => ({
     meta: [
-      { title: "Practice · ApplyPilot" },
+      { title: "Practice · ApplyNow" },
       { name: "description", content: "A practice interviewer for the job you are interviewing for." },
     ],
   }),

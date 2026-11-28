@@ -30,9 +30,9 @@ export const Route = createFileRoute("/_authenticated/settings")({
   }),
   head: () => ({
     meta: [
-      { title: "Settings · ApplyPilot" },
+      { title: "Settings · ApplyNow" },
       { name: "description", content: "Profile, resume, search rules, companies and the Chrome agent." },
-      { property: "og:title", content: "Settings · ApplyPilot" },
+      { property: "og:title", content: "Settings · ApplyNow" },
       { property: "og:description", content: "Profile, resume, search rules, companies and the Chrome agent." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -846,7 +846,7 @@ function AgentBlock() {
 2. open chrome://extensions
 3. turn on "Developer mode" (top right)
 4. click "Load unpacked" → pick the unzipped folder
-5. pin the ApplyPilot icon, click it
+5. pin the ApplyNow icon, click it
 6. sign in with the same email + password you use here
    (the database address is already filled in${origin ? `; panel: ${origin}` : ""})
 7. tick "dry run" → START APPLYING to watch it fill forms safely

@@ -13,15 +13,15 @@ export const Route = createFileRoute("/")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Sign in · ApplyPilot Mission Control" },
+      { title: "Sign in · ApplyNow Mission Control" },
       {
         name: "description",
-        content: "Sign in to the private ApplyPilot Mission Control panel.",
+        content: "Sign in to the private ApplyNow Mission Control panel.",
       },
-      { property: "og:title", content: "Sign in · ApplyPilot Mission Control" },
+      { property: "og:title", content: "Sign in · ApplyNow Mission Control" },
       {
         property: "og:description",
-        content: "Sign in to the private ApplyPilot Mission Control panel.",
+        content: "Sign in to the private ApplyNow Mission Control panel.",
       },
       { name: "robots", content: "noindex" },
       { property: "og:type", content: "website" },
@@ -135,7 +135,7 @@ function LoginPage() {
           <div>
             <h1 className="text-lg font-semibold leading-tight">Mission Control</h1>
             <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-              ApplyPilot · private
+              ApplyNow · private
             </p>
           </div>
         </div>

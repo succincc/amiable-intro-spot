@@ -287,7 +287,7 @@ async function loop() {
     const [profile] = await db("profile?id=eq.1&select=*");
     if (!profile?.email || !profile?.full_name) {
       await heartbeat({ state: "paused" });
-      notify("Setup needed", "Add your name and email in the ApplyPilot panel.");
+      notify("Setup needed", "Add your name and email in the ApplyNow panel.");
       running = false;
       return;
     }
@@ -330,11 +330,11 @@ async function loop() {
     if (running) setTimeout(loop, BETWEEN_JOBS_MS);
   } catch (e) {
     if (String(e.message) === "NOT_CONFIGURED") {
-      notify("ApplyPilot", "Open the extension and sign in with your panel email and password.");
+      notify("ApplyNow", "Open the extension and sign in with your panel email and password.");
       running = false;
       return;
     }
-    console.error("[ApplyPilot]", e);
+    console.error("[ApplyNow]", e);
     if (running) setTimeout(loop, POLL_MS);
   }
 }
@@ -581,7 +581,7 @@ async function handLoop() {
 
 function notify(title, message) {
   chrome.notifications?.create({
-    type: "basic", iconUrl: "icon128.png", title: `ApplyPilot — ${title}`, message,
+    type: "basic", iconUrl: "icon128.png", title: `ApplyNow — ${title}`, message,
   }, () => void chrome.runtime.lastError);
 }
 

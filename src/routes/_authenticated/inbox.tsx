@@ -9,9 +9,9 @@ import { relTime, clockTime, useRealtimeInvalidate } from "@/hooks/use-mission-c
 export const Route = createFileRoute("/_authenticated/inbox")({
   head: () => ({
     meta: [
-      { title: "Inbox · ApplyPilot" },
+      { title: "Inbox · ApplyNow" },
       { name: "description", content: "Job email, sorted into interviews, offers and rejections." },
-      { property: "og:title", content: "Inbox · ApplyPilot" },
+      { property: "og:title", content: "Inbox · ApplyNow" },
       { property: "og:description", content: "Job email, sorted into interviews, offers and rejections." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

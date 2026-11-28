@@ -157,6 +157,23 @@ describe("ingestMessages on a re-sync", () => {
     expect(out.drafts_waiting).toBe(3);
   });
 
+  it("never files the system's own notices, under the old name or the new", async () => {
+    const own = [
+      "ApplyNow: an assessment is due within a day",
+      "ApplyPilot: 3 sent, 1 to read, 0 stuck",
+    ].map((subject, i) => ({
+      ...message,
+      message_id: `self-${i}`,
+      from_addr: "owner@example.com",
+      to_addr: "owner@example.com",
+      subject,
+    }));
+    const { supabase, upserts } = fakeSupabase({});
+    const out: any = await ingestMessages(supabase, own);
+    expect(upserts.length).toBe(0);
+    expect(out.skipped).toBe(2);
+  });
+
   it("drafts nothing on the shared key for a person whose autopilot is off", async () => {
     // Mail that would earn a model-written draft; the person is not being
     // applied for and has no key of their own, so no model is asked.

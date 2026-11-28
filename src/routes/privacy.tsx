@@ -3,17 +3,17 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/privacy")({
   head: () => ({
     meta: [
-      { title: "Privacy Policy · ApplyPilot" },
+      { title: "Privacy Policy · ApplyNow" },
       {
         name: "description",
         content:
-          "How ApplyPilot, a private single-user job application tool, handles the owner's data.",
+          "How ApplyNow, a private single-user job application tool, handles the owner's data.",
       },
-      { property: "og:title", content: "Privacy Policy · ApplyPilot" },
+      { property: "og:title", content: "Privacy Policy · ApplyNow" },
       {
         property: "og:description",
         content:
-          "How ApplyPilot, a private single-user job application tool, handles the owner's data.",
+          "How ApplyNow, a private single-user job application tool, handles the owner's data.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -29,12 +29,12 @@ function PrivacyPage() {
         <header>
           <h1 className="text-2xl font-semibold">Privacy Policy</h1>
           <p className="mt-1 font-mono text-xs uppercase tracking-widest text-muted-foreground">
-            ApplyPilot
+            ApplyNow
           </p>
         </header>
 
         <p>
-          ApplyPilot is a private, single-user job application tool. It stores
+          ApplyNow is a private, single-user job application tool. It stores
           the owner's resume, profile and job applications.
         </p>
 

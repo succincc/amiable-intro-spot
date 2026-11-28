@@ -101,7 +101,7 @@ export async function open(fetchImpl = fetch) {
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
-        "User-Agent": "ApplyPilot",
+        "User-Agent": "ApplyNow",
         ...(session ? { "Mcp-Session-Id": session } : {}),
       },
       body: JSON.stringify(notify ? { jsonrpc: "2.0", method, params } : { jsonrpc: "2.0", id: ++id, method, params }),
@@ -120,7 +120,7 @@ export async function open(fetchImpl = fetch) {
     if (reply.error) throw new Error(`refused: ${String(reply.error.message ?? reply.error.code).slice(0, 60)}`);
     return reply.result;
   };
-  await send("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ApplyPilot", version: "1.0" } });
+  await send("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ApplyNow", version: "1.0" } });
   await send("notifications/initialized", {}, true).catch(() => {});
   const listed = await send("tools/list", {});
   const tool = (listed?.tools ?? []).find((t) => /search/i.test(t.name)) ?? null;

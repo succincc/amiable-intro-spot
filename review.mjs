@@ -191,7 +191,7 @@ async function main() {
   try {
     const { companiesIn, employerName } = await (async () => { process.env.INDEXES_IMPORT_ONLY = "1"; return import("./indexes.mjs"); })();
     const page = async (title) => {
-      const r = await fetch(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=text&redirects=1&page=${encodeURIComponent(title)}`, { headers: { "User-Agent": "ApplyPilot/1.0 (job search tool; reads index constituent lists)" } });
+      const r = await fetch(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=text&redirects=1&page=${encodeURIComponent(title)}`, { headers: { "User-Agent": "ApplyNow/1.0 (job search tool; reads index constituent lists)" } });
       const j = await r.json();
       return j?.parse?.text?.["*"] ?? "";
     };

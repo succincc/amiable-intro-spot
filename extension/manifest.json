@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "ApplyPilot Agent",
+  "name": "ApplyNow Agent",
   "version": "1.2.0",
-  "description": "Applies to the jobs queued in your ApplyPilot panel, in your own browser.",
+  "description": "Applies to the jobs queued in your ApplyNow panel, in your own browser.",
   "permissions": ["storage", "tabs", "scripting", "alarms", "notifications", "cookies"],
   "host_permissions": [
     "https://*.greenhouse.io/*",
@@ -21,7 +21,7 @@
     "https://*/*"
   ],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html", "default_title": "ApplyPilot" },
+  "action": { "default_popup": "popup.html", "default_title": "ApplyNow" },
   "content_scripts": [
     {
       "matches": ["https://*/*"],

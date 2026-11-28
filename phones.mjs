@@ -83,7 +83,7 @@ if (process.env.PHONES_IMPORT_ONLY !== "1") {
     try {
       const res = await fetch("https://overpass-api.de/api/interpreter", {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "ApplyPilot (job search assistant)" },
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "ApplyNow (job search assistant)" },
         body: `data=${encodeURIComponent(q)}`,
         signal: AbortSignal.timeout(30_000),
       });

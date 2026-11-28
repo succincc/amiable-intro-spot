@@ -50,7 +50,7 @@ async function ensureLine(supabase: any, keys: Keys): Promise<{ agent: string; p
   let phone = keys.phone_id ?? null;
   if (!agent) {
     const r = await voice(key, "/agents/create", {
-      name: "ApplyPilot caller",
+      name: "ApplyNow caller",
       conversation_config: {
         agent: { first_message: FIRST_MESSAGE, language: "en", prompt: { prompt: BRIEF } },
         tts: { voice_id: keys.voice_id },
@@ -64,7 +64,7 @@ async function ensureLine(supabase: any, keys: Keys): Promise<{ agent: string; p
   if (!phone) {
     const r = await voice(key, "/phone-numbers", {
       provider: "twilio",
-      label: "ApplyPilot",
+      label: "ApplyNow",
       phone_number: e164(keys.phone_number) ?? String(keys.phone_number ?? "").trim(),
       sid: keys.phone_sid,
       token: keys.phone_token,
@@ -118,7 +118,7 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       const event = { start: got.when, end: new Date(got.when.getTime() + 3_600_000), title: `Interview: ${j.company ?? "employer"} - ${j.title ?? "job"}`, where: j.location ?? null, notes: "Agreed on a phone call made for you. Confirm it with the employer." };
       const sent = await sendWithAttachment(supabase, {
         to,
-        subject: `ApplyPilot: a time was agreed on the phone - ${j.company ?? "an employer"}, ${sayWhen(got.when, zone)}`,
+        subject: `ApplyNow: a time was agreed on the phone - ${j.company ?? "an employer"}, ${sayWhen(got.when, zone)}`,
         body: [`On a call about your application for ${j.title ?? "a job"} at ${j.company ?? "an employer"}, this time was agreed: ${sayWhen(got.when, zone)}.`, "", "The assistant heard it on a phone line, so check it against the conversation below and confirm with the employer.", "", `Add to Google Calendar: ${googleCalendarLink(event)}`, "", got.text].join("\n"),
         attachment: { filename: "interview.ics", mime: "text/calendar; charset=UTF-8; method=PUBLISH", base64: Buffer.from(icsFor({ uid: `call-${j.id}@applypilot`, ...event, now }), "utf8").toString("base64") },
       });

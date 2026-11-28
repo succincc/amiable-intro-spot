@@ -20,7 +20,7 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
 const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
 const APPLY = process.env.APPLY === "true";
-const UA = "ApplyPilot/1.0 (job search tool; reads index constituent lists monthly)";
+const UA = "ApplyNow/1.0 (job search tool; reads index constituent lists monthly)";
 
 // The S&P 500 was left to the large-employer import in the panel, and a
 // count on 28 Nov found 233 of its 500 companies on file nowhere, while the

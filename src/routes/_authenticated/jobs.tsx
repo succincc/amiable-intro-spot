@@ -12,10 +12,10 @@ export const Route = createFileRoute("/_authenticated/jobs")({
   validateSearch: (s: Record<string, unknown>): Search => ({ status: typeof s["status"] === "string" ? s["status"] : undefined }),
   head: () => ({
     meta: [
-      { title: "Jobs · ApplyPilot" },
-      { name: "description", content: "Every job ApplyPilot found, scored and filterable." },
-      { property: "og:title", content: "Jobs · ApplyPilot" },
-      { property: "og:description", content: "Every job ApplyPilot found, scored and filterable." },
+      { title: "Jobs · ApplyNow" },
+      { name: "description", content: "Every job ApplyNow found, scored and filterable." },
+      { property: "og:title", content: "Jobs · ApplyNow" },
+      { property: "og:description", content: "Every job ApplyNow found, scored and filterable." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

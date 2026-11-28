@@ -17,10 +17,10 @@ import { runApplier, runDiscovery, runScoring, runSweep } from "@/lib/engine.fun
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
-      { title: "Dashboard · ApplyPilot" },
-      { name: "description", content: "Pipeline, agent status and run log for ApplyPilot." },
-      { property: "og:title", content: "Dashboard · ApplyPilot" },
-      { property: "og:description", content: "Pipeline, agent status and run log for ApplyPilot." },
+      { title: "Dashboard · ApplyNow" },
+      { name: "description", content: "Pipeline, agent status and run log for ApplyNow." },
+      { property: "og:title", content: "Dashboard · ApplyNow" },
+      { property: "og:description", content: "Pipeline, agent status and run log for ApplyNow." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

@@ -69,7 +69,7 @@ export async function geocode(
     const res = await fetch(url.toString(), {
       signal: AbortSignal.timeout(8000),
       headers: {
-        "User-Agent": "ApplyPilot/1.0 (personal job search tool)",
+        "User-Agent": "ApplyNow/1.0 (personal job search tool)",
         Accept: "application/json",
       },
     });

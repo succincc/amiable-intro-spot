@@ -8,9 +8,9 @@ import { scoreClass, setJobStatus, useJobsByStatus, useRealtimeInvalidate } from
 export const Route = createFileRoute("/_authenticated/review")({
   head: () => ({
     meta: [
-      { title: "Review · ApplyPilot" },
+      { title: "Review · ApplyNow" },
       { name: "description", content: "Queue or pass on borderline jobs, one at a time." },
-      { property: "og:title", content: "Review · ApplyPilot" },
+      { property: "og:title", content: "Review · ApplyNow" },
       { property: "og:description", content: "Queue or pass on borderline jobs, one at a time." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

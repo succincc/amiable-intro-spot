@@ -123,7 +123,7 @@ if (process.env.NEARBY_IMPORT_ONLY !== "1") {
     try {
       const res = await fetch(host, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "ApplyPilot (job search assistant)" },
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "ApplyNow (job search assistant)" },
         body: `data=${encodeURIComponent(q)}`,
         signal: AbortSignal.timeout(200_000),
       });

@@ -57,7 +57,7 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
 
     // What this system sent the owner is not news to the owner.
     const sender = String(e.from_addr ?? "").toLowerCase();
-    if ((own && sender.includes(own)) || /^\s*applypilot:/i.test(String(e.subject ?? ""))) {
+    if ((own && sender.includes(own)) || /^\s*(?:applypilot|applynow):/i.test(String(e.subject ?? ""))) {
       await done(null);
       continue;
     }
@@ -308,7 +308,7 @@ export async function assessmentsMoveOn(
     if (speak && reminderWanted(a, now)) {
       const sent = await sendToSelf(
         supabase,
-        `ApplyPilot: an assessment is due within a day${a.provider ? ` (${a.provider})` : ""}`,
+        `ApplyNow: an assessment is due within a day${a.provider ? ` (${a.provider})` : ""}`,
         [
           `An assessment you were invited to is due ${a.due_text ? `(${a.due_text})` : "within a day"}.`,
           a.link ? `Open it here: ${a.link}` : "The link is in the invitation email.",
@@ -372,8 +372,8 @@ export async function healthCheck(supabase: any, now = new Date()): Promise<{ pr
   if (due) {
     const { sendToSelf } = await import("@/lib/gmail.server");
     const r = state
-      ? await sendToSelf(supabase, `ApplyPilot: needs a look (${problems.length})`, `${problems.map((p) => `- ${p}`).join("\n")}\n\nEverything else is running. This is sent when something changes, and once a day while it stays this way.`)
-      : await sendToSelf(supabase, "ApplyPilot: running normally again", "What was wrong has cleared. Nothing is needed from you.");
+      ? await sendToSelf(supabase, `ApplyNow: needs a look (${problems.length})`, `${problems.map((p) => `- ${p}`).join("\n")}\n\nEverything else is running. This is sent when something changes, and once a day while it stays this way.`)
+      : await sendToSelf(supabase, "ApplyNow: running normally again", "What was wrong has cleared. Nothing is needed from you.");
     emailed = r.ok;
   }
   if (state !== was || emailed) {

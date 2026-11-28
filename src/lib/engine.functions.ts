@@ -29,7 +29,7 @@ async function dispatchBoardDiscovery(supabase: any, platforms?: string[]) {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "Content-Type": "application/json",
-      "User-Agent": "ApplyPilot",
+      "User-Agent": "ApplyNow",
     },
     body: JSON.stringify({
       event_type: "discover-boards",
@@ -409,7 +409,7 @@ export const gmailDisconnect = createServerFn({ method: "POST" })
       ok: true as const,
       message:
         "Disconnected here. To revoke the grant on Google's side too, " +
-        "remove ApplyPilot at myaccount.google.com/permissions.",
+        "remove ApplyNow (Google may list it as ApplyPilot) at myaccount.google.com/permissions.",
     };
   });
 
@@ -449,7 +449,7 @@ export const runApplier = createServerFn({ method: "POST" })
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "Content-Type": "application/json",
-        "User-Agent": "ApplyPilot",
+        "User-Agent": "ApplyNow",
       },
       body: JSON.stringify({
         event_type: "apply",
@@ -514,7 +514,7 @@ export const runSweep = createServerFn({ method: "POST" })
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "Content-Type": "application/json",
-        "User-Agent": "ApplyPilot",
+        "User-Agent": "ApplyNow",
       },
       body: JSON.stringify({ event_type: "sweep", client_payload: { only } }),
     });
@@ -564,7 +564,7 @@ export const syncAnswers = createServerFn({ method: "POST" })
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
           "Content-Type": "application/json",
-          "User-Agent": "ApplyPilot",
+          "User-Agent": "ApplyNow",
         },
         body: JSON.stringify({ event_type: "answers" }),
         signal: AbortSignal.timeout(15_000),
@@ -594,7 +594,7 @@ export const startBackfill = createServerFn({ method: "POST" })
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
           "Content-Type": "application/json",
-          "User-Agent": "ApplyPilot",
+          "User-Agent": "ApplyNow",
         },
         body: JSON.stringify({ event_type: "backfill" }),
         signal: AbortSignal.timeout(15_000),

@@ -151,7 +151,7 @@ describe("the email to the owner", () => {
   const job = { title: "Store Manager", company: "Example Co", location: "Exampleton, NJ", url: "https://jobs.example.com/1", description: "• 3+ years of experience managing inventory and vendor relationships", salary_text: "$55,000", applied_at: "2026-11-20T15:00:00Z" };
   it("an interview: when, how to join, a one-tap calendar link, the role, and their words", () => {
     const n = noticeFor({ moment: { kind: "interview_time", when: new Date("2026-12-01T15:00:00Z"), link: "https://acme.zoom.us/j/1", where: null }, job, from: "recruiter@example.com", subject: "Confirmed", body: "See you then.", zone: ZONE, resume: "Managed inventory and vendor accounts.", kind: "virtual" });
-    expect(n.subject).toBe("ApplyPilot: interview booked, Tuesday, December 1 at 10:00 AM EST - Store Manager at Example Co");
+    expect(n.subject).toBe("ApplyNow: interview booked, Tuesday, December 1 at 10:00 AM EST - Store Manager at Example Co");
     expect(n.body).toContain("When:   Tuesday, December 1 at 10:00 AM EST");
     expect(n.body).toContain("Join:   https://acme.zoom.us/j/1");
     expect(n.body).toContain("https://calendar.google.com/calendar/render?action=TEMPLATE");
@@ -162,15 +162,15 @@ describe("the email to the owner", () => {
   });
   it("a booking link, with no job on file: the sender's name stands in", () => {
     const n = noticeFor({ moment: { kind: "pick_a_time", link: "https://calendly.com/acme/intro" }, job: null, from: "talent@acme-corp.com", zone: ZONE, openTimes: "Tuesday at 10 AM or Wednesday at 2 PM" });
-    expect(n.subject).toBe("ApplyPilot: pick an interview time - Acme-corp");
+    expect(n.subject).toBe("ApplyNow: pick an interview time - Acme-corp");
     expect(n.body).toContain("Pick here: https://calendly.com/acme/intro");
     expect(n.body).toContain("Open on your calendar: Tuesday at 10 AM or Wednesday at 2 PM.");
     expect(n.event).toBeNull();
   });
   it("an assessment and an offer say what is due and that nothing was done for the owner", () => {
-    expect(noticeFor({ moment: { kind: "assessment", link: "https://a.example.com/t", due: "December 3" }, job, zone: ZONE }).subject).toBe("ApplyPilot: an assessment to take, due December 3 - Store Manager at Example Co");
+    expect(noticeFor({ moment: { kind: "assessment", link: "https://a.example.com/t", due: "December 3" }, job, zone: ZONE }).subject).toBe("ApplyNow: an assessment to take, due December 3 - Store Manager at Example Co");
     const o = noticeFor({ moment: { kind: "offer", pay: "$58,000 per year", start: "January 4, 2027", replyBy: "December 5" }, job, zone: ZONE });
-    expect(o.subject).toBe("ApplyPilot: an offer, answer by December 5 - Store Manager at Example Co");
+    expect(o.subject).toBe("ApplyNow: an offer, answer by December 5 - Store Manager at Example Co");
     expect(o.body).toContain("Pay:        $58,000 per year");
     expect(o.body).toContain("Nothing has been replied.");
   });
@@ -229,7 +229,7 @@ describe("the several things an employer may ask for after an application", () =
     if (m?.kind !== "assessment") throw new Error("not an assessment");
     expect(m.type).toBe("screening_questionnaire");
     const n = noticeFor({ moment: m, job: null, from: "hr@acme.com", zone: ZONE, queued: true });
-    expect(n.subject).toMatch(/^ApplyPilot: a questionnaire is being filled for you, due December 3/);
+    expect(n.subject).toMatch(/^ApplyNow: a questionnaire is being filled for you, due December 3/);
     expect(n.body).toContain("BEING DONE FOR YOU");
     expect(n.body).not.toContain("yours to take");
   });

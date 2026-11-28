@@ -29,7 +29,7 @@ const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
 const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
 const APPLY = process.env.APPLY === "true";
 const MAX_CHECK = Number(process.env.MAX_CHECK || 300);
-const UA = "ApplyPilot/1.0 (job search tool; a few index pages a day)";
+const UA = "ApplyNow/1.0 (job search tool; a few index pages a day)";
 
 /** What the archive is asked for, and how many of its pages a run reads. */
 export const SYSTEMS = [

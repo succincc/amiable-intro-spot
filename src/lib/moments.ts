@@ -277,7 +277,7 @@ export function icsFor(e: { uid: string; start: Date; end: Date; title: string; 
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//ApplyPilot//Interview//EN",
+    "PRODID:-//ApplyNow//Interview//EN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:${e.uid}`,
@@ -457,7 +457,7 @@ export function noticeFor(a: {
     mail();
     say();
     say("Any other times that were being held for this employer have been let go, and this hour is marked booked so nobody else is offered it.");
-    return { subject: `ApplyPilot: interview booked, ${sayWhen(m.when, a.zone)} - ${role}`.slice(0, 150), body: L.join("\n"), event: { start: m.when, end, title, where, notes: `${notes}\n\n${theirs.slice(0, 600)}`.trim() } };
+    return { subject: `ApplyNow: interview booked, ${sayWhen(m.when, a.zone)} - ${role}`.slice(0, 150), body: L.join("\n"), event: { start: m.when, end, title, where, notes: `${notes}\n\n${theirs.slice(0, 600)}`.trim() } };
   }
 
   if (m.kind === "pick_a_time") {
@@ -471,7 +471,7 @@ export function noticeFor(a: {
     say();
     say("Only you can pick. Once you have, their confirmation is read and the interview goes on your calendar.");
     mail();
-    return { subject: `ApplyPilot: pick an interview time - ${role}`.slice(0, 150), body: L.join("\n"), event: null };
+    return { subject: `ApplyNow: pick an interview time - ${role}`.slice(0, 150), body: L.join("\n"), event: null };
   }
 
   if (m.kind === "assessment") {
@@ -519,7 +519,7 @@ export function noticeFor(a: {
     }
     mail();
     const lead = mine ? "a questionnaire is being filled for you" : type === "written_questions" ? "written questions to answer" : type === "screening_questionnaire" ? "a questionnaire to fill" : `${name} to take`;
-    return { subject: `ApplyPilot: ${lead}${m.due ? `, due ${m.due}` : ""} - ${role}`.slice(0, 150), body: L.join("\n"), event: null };
+    return { subject: `ApplyNow: ${lead}${m.due ? `, due ${m.due}` : ""} - ${role}`.slice(0, 150), body: L.join("\n"), event: null };
   }
 
   say(`An offer: ${role}.`);
@@ -531,5 +531,5 @@ export function noticeFor(a: {
   say();
   say("Nothing has been replied. This one is yours to answer.");
   mail();
-  return { subject: `ApplyPilot: an offer${m.replyBy ? `, answer by ${m.replyBy}` : ""} - ${role}`.slice(0, 150), body: L.join("\n"), event: null };
+  return { subject: `ApplyNow: an offer${m.replyBy ? `, answer by ${m.replyBy}` : ""} - ${role}`.slice(0, 150), body: L.join("\n"), event: null };
 }

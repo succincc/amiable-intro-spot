@@ -9,9 +9,9 @@ import { relTime, useRealtimeInvalidate, type Answer } from "@/hooks/use-mission
 export const Route = createFileRoute("/_authenticated/answers")({
   head: () => ({
     meta: [
-      { title: "Answers · ApplyPilot" },
+      { title: "Answers · ApplyNow" },
       { name: "description", content: "Screening-question memory the agent answers from." },
-      { property: "og:title", content: "Answers · ApplyPilot" },
+      { property: "og:title", content: "Answers · ApplyNow" },
       { property: "og:description", content: "Screening-question memory the agent answers from." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

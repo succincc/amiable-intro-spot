@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { STATE_CODES, townOnly, townsFrom, zipsFrom } from "@/lib/places";
 
-const UA = "ApplyPilot (job search assistant)";
+const UA = "ApplyNow (job search assistant)";
 
 /**
  * The towns a few typed letters could be. Asked of Photon, the open map's

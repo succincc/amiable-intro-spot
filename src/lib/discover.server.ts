@@ -10,7 +10,7 @@ import { fetchWorkday } from "@/lib/workday.server";
 /** How old a posting may be and still be wanted. The same number as fresh.mjs. */
 const FRESH_DAYS = 30;
 
-const UA = "ApplyPilot/1.0 (job search automation; contact via app)";
+const UA = "ApplyNow/1.0 (job search automation; contact via app)";
 const TIMEOUT_MS = 15_000;
 
 type Job = {

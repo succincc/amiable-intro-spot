@@ -143,7 +143,7 @@ describe("an assessment from invitation to done", () => {
       new Set(["a-done:completed", "a-soon:reminded", "a-late:expired"]),
     );
     expect(sent.length).toBe(1);
-    expect(sent[0]?.subject).toMatch(/^ApplyPilot: an assessment is due within a day/);
+    expect(sent[0]?.subject).toMatch(/^ApplyNow: an assessment is due within a day/);
     sent.length = 0;
     const quiet = fake(false);
     const out2 = await assessmentsMoveOn(quiet, now);

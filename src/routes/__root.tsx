@@ -79,17 +79,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "ApplyPilot Mission Control" },
+      { title: "ApplyNow Mission Control" },
       {
         name: "description",
         content:
-          "Private control panel for the ApplyPilot job-search engine: runs, pipeline, review queue and inbox.",
+          "Private control panel for the ApplyNow job-search engine: runs, pipeline, review queue and inbox.",
       },
-      { property: "og:title", content: "ApplyPilot Mission Control" },
+      { property: "og:title", content: "ApplyNow Mission Control" },
       {
         property: "og:description",
         content:
-          "Private control panel for the ApplyPilot job-search engine: runs, pipeline, review queue and inbox.",
+          "Private control panel for the ApplyNow job-search engine: runs, pipeline, review queue and inbox.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -148,7 +148,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       // What this system sends the owner — the summary, an interview brief,
       // a health notice — arrives in the same inbox it reads. It is not mail
       // from an employer and is not filed as any.
-      if (selfSent && /^\s*applypilot:/i.test(String(m.subject ?? ""))) {
+      if (selfSent && /^\s*(?:applypilot|applynow):/i.test(String(m.subject ?? ""))) {
         stats.skipped++;
         if (prior.has(m.message_id)) dropped.push(m.message_id);
         continue;

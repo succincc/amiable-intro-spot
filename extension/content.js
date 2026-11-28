@@ -28,7 +28,7 @@
   if (window.__applypilotLoaded) return;
   window.__applypilotLoaded = true;
 
-  const log = (...a) => console.log("%c[ApplyPilot]", "color:#10b981", ...a);
+  const log = (...a) => console.log("%c[ApplyNow]", "color:#10b981", ...a);
 
   // Every element that matches, including the ones a portal draws inside
   // components of its own. SmartRecruiters builds its whole application out
@@ -475,7 +475,7 @@
       b.style.cssText = "position:fixed;z-index:2147483647;left:50%;top:10px;transform:translateX(-50%);background:#0b1220;color:#e5e7eb;border:1px solid #10b981;padding:8px 14px;font:13px/1.4 system-ui,sans-serif;border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.35);max-width:80vw";
       document.documentElement.appendChild(b);
     }
-    b.textContent = `ApplyPilot — ${text}`;
+    b.textContent = `ApplyNow — ${text}`;
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
