@@ -32,7 +32,8 @@ there is evidence).
 - An application whose sending is not known is never sent again from here.
 - Radius, titles, pay floor, schedules and switches are the owner's: not
   changed by the engine or its engineer.
-- The dependency branch `deps-audit-fix` is not merged without a yes.
+- Dependency upgrades: merged 28 Nov with the owner's yes (see below).
+- A model on the runner is measured (`localai.yml`), not used, until the owner says.
 
 ## Measured baseline, 28 Nov (owner's account, last 7 days)
 
@@ -142,6 +143,47 @@ there is evidence).
 - **One employer's careers site**: "Apply Now" pressed, then a page with
   only a language picker. Marked "no form twice" and left for the person.
 
+## Done on the day of 28 Nov (owner's approvals of that morning)
+
+- **Dependency upgrade merged** (00c12e6): 23 advisories in 7 packages,
+  patch and minor releases within the allowed ranges; every entry from the
+  npm registry with a sha512 hash, no install scripts, package.json
+  unchanged. Rollback point: branch `rollback-before-deps-2026-11-28`
+  (8c9dffd); restoring bun.lock from it undoes the upgrade. Left: zod
+  (high; fixed only in 4.x, a major upgrade), esbuild and minimatch
+  (moderate, development tools only). Every push now installs frozen and
+  builds (`checks.yml`). Needs a Lovable publish to reach the host.
+- **Undated postings dated from their own pages** (8c9dffd): 11 of the 25
+  "waiting its turn" had no date and could never be claimed outside
+  Workday. First runs in the 3 PM-UTC round; read its "undated postings
+  read for their date" line.
+- **Undefined names fail every push** (no-undef lint over the engine).
+- **Answers page** (a2d3575): the same question waits once; the rest
+  ranked by how many stopped applications name it ("stops N").
+- **Leak check** covers the browser's own error shapes (call logs with
+  values, failed fetches with hosts, option lists, assertions).
+- **Supply report**: which unread systems hold employers found near home.
+
+## Measured on the morning of 28 Nov
+
+- Noon-UTC round (code of ffb9146): 1 tried, 0 sent (the provider's "try
+  again later"); PDF read back 1 of 1; nothing waiting in the Workday
+  lanes. Queue: 26 queued, 41 sent in 24 h.
+- Owner, 30 days, by source (qualified / actionable / sent / confirmed /
+  set out / decisions): Workday 130/124/109/77/17/6; Greenhouse
+  58/58/48/33/10/4; Eightfold 28/17/5/5/13/0; Oracle 14/13/8/3/6/0; own
+  sites 14/13/2/0/12/0; SmartRecruiters 67/0/0/0/67/0. All: 359 / 246 /
+  174 / 118 / 10.
+- Unconfirmed 17: 13 from before the page's evidence was kept, 4 with no
+  receipt after days. None new since 28 Nov; none sent again.
+- The second person: 2,518 qualified and 2,449 actionable in 30 days, 9
+  sent: their autopilot is off. Theirs to switch; not changed here.
+- Local model, first run (made-up material): qwen2.5:1.5b 12 of 16 picks
+  right, 2.8 s each, 4 of 4 open answers usable, resume in 22 s with 0
+  unsupported lines; the 3B models slower and worse at picking (10 and 5
+  replies matching no option). The first memory figure measured only the
+  server process and is void; re-measured in the second run.
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
@@ -170,16 +212,14 @@ there is evidence).
 6. **Parked postings are retried after every commit**, whatever the commit
    changed (`requeueStaleParked`). With a deeper checkout the commit time
    of the applying code alone could be used.
-7. **A model on the runner** (`LOCAL_AI_URL`) is wired and has never run:
-   no model is set up there. The free model is at its limit for part of
-   most rounds (resumes then "arranged without the model"). A small open
-   model on the runner is free and slow; it changes what is written, so it
-   waits for the owner's yes.
-8. **Readers come round every 12 hours** by the owner's rule. A posting at
-   an employer already being read was 48h old (median) when found. Reading
-   the 40 employers with jobs in reach more often would cut that; it is a
-   change to a schedule the owner set.
+7. **A model on the runner**: measured by `localai.yml` (see the
+   morning of 28 Nov). Not used in production until the owner says, after
+   the second measurement.
+8. **Readers every 4 hours** (owner's yes, 28 Nov; 90cb20b). Before: a
+   posting at an employer already read was 48 h old (median) when found.
+   Measure again on 1 Dec with the supply report's "from employers already
+   being read a week before" line.
 9. **Bare postcodes** in locations are not placed (no free offline table
    reachable from where this was built).
-10. **Dependency branch** `deps-audit-fix`: rebuilt by `deps.yml`; merge
-    waits for the owner.
+10. **zod 3 -> 4** would clear the last high advisory; a major upgrade
+    touching the panel's forms. Not started; the owner's call.

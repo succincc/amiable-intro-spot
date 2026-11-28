@@ -173,6 +173,17 @@ async function main() {
     if (!rounds) console.log("engine parts reached in ordinary rounds: no round has written its record yet (it is kept from 28 Nov on)");
     else {
       console.log(`engine parts reached in ordinary rounds, 7 days (${rounds} round(s), ${lanes} lane run(s), ${sent} sent of ${tried} tried): ${JSON.stringify(Object.fromEntries(Object.entries(parts).sort((a, b) => b[1] - a[1])))}`);
+      // The lanes' own count held against the record of what was sent over
+      // the same span. Until 28 Nov afternoon, lanes finishing together could
+      // write over each other's entry (apply.mjs now writes and checks), so a
+      // gap here is evidence lost, not applications lost.
+      {
+        const first = runs.filter((r) => r.detail?.lanes).map((r) => r.started_at).sort()[0];
+        if (first) {
+          const onRecord = (await allRows(db, `jobs?applied_at=gte.${encodeURIComponent(first)}&status=in.(applied,interview,offer,rejected)&select=id`, 4000).catch(() => [])).length;
+          console.log(`  the lanes' own count against the record, since the first round that kept one: ${sent} sent by the lanes' entries, ${onRecord} on record as sent${onRecord > sent ? " (the difference: lanes' entries written over by each other before 28 Nov afternoon, or sent by a run outside the rounds)" : ""}`);
+        }
+      }
       const NAMED = {
         "workflow memory": ["answer kept from before, used again", "portal sign-in kept from before, used again", "written answer kept for next time", "list pick kept for next time"],
         "form handling": ["answer recognised under another spelling", "emailed code asked for", "emailed code read", "model asked to pick from a list"],

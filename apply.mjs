@@ -14541,15 +14541,30 @@ const main = async () => {
     try {
       const lane = `${process.env.ATS_ONLY || "all"}`.replace(/[^a-z0-9@_-]/gi, "").slice(0, 24) || "all";
       const who = process.env.AP_ACT_AS ? "other" : "owner";
-      const [cur] = (await db(`runs?id=eq.${run.id}&select=detail`).catch(() => [])) ?? [];
-      const detail = cur?.detail && typeof cur.detail === "object" ? cur.detail : {};
-      const lanes = detail.lanes && typeof detail.lanes === "object" ? detail.lanes : {};
-      lanes[`${who}:${lane}`] = {
+      const mine = {
         sent: tally.applied, tried: tally.applied + (tally.needs_help ?? 0) + (tally.errors ?? 0), rehearsal: DRY_RUN,
         secs: Math.round((Date.now() - COST.started) / 1000), parts: { ...USED },
         local_model: Boolean(process.env.LOCAL_AI_URL), stops: { ...ORIGINS },
       };
-      await db(`runs?id=eq.${run.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ detail: { ...detail, lanes } }) });
+      // The lanes of a round share one record and finish within seconds of
+      // each other, and each writes the record whole: a lane that read it
+      // before another's write and wrote after it erased that lane's entry.
+      // So: write, wait past the time another lane's read and write take,
+      // read back, and write again while this lane's entry is missing.
+      const key = `${who}:${lane}`;
+      let kept = false;
+      for (let i = 0; i < 5 && !kept; i++) {
+        const [cur] = (await db(`runs?id=eq.${run.id}&select=detail`).catch(() => [])) ?? [];
+        const detail = cur?.detail && typeof cur.detail === "object" ? cur.detail : {};
+        const lanes = detail.lanes && typeof detail.lanes === "object" ? detail.lanes : {};
+        lanes[key] = mine;
+        await db(`runs?id=eq.${run.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ detail: { ...detail, lanes } }) });
+        await new Promise((r) => setTimeout(r, 2500 + Math.floor(Math.random() * 2500)));
+        const [back] = (await db(`runs?id=eq.${run.id}&select=detail`).catch(() => [])) ?? [];
+        kept = Boolean(back?.detail?.lanes?.[key]);
+        if (!kept) console.log(`this lane's entry on the round's record was written over by another lane's; written again (${i + 1})`);
+      }
+      if (!kept) console.log("this lane's entry on the round's record could not be kept: the audit will not count this lane");
     } catch { /* the log above still says it */ }
     if (STOPS.length) console.log(`what stopped them, one line each:\n${STOPS.map((x) => "  - " + x).join("\n")}`);
 
