@@ -64,11 +64,17 @@ jobs:
         with:
           node-version: "20"
       - uses: oven-sh/setup-bun@v2
-      - name: Install
-        run: bun install
+      # Frozen: exactly what bun.lock says, or the push fails. What is tested
+      # here is then what the host installs.
+      - name: Install, exactly as locked
+        run: bun install --frozen-lockfile
       - name: Types
         run: bunx tsc --noEmit -p .
       - name: No name in the engine's scripts that nothing defines
         run: bunx eslint --no-config-lookup -c eslint.engine.config.mjs "*.mjs"
       - name: Tests
         run: bunx vitest run
+      - name: Build
+        run: |
+          set -o pipefail
+          bun run build 2>&1 | tail -3
