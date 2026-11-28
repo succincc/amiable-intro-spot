@@ -290,6 +290,36 @@ uses the secret; the admin screens show "saved / not saved", never a
 value. Rotation re-encrypts in place. Needs the owner's yes (a new secret,
 a migration, and the panel's publishing).
 
+**Duplicate applications (review.mjs, 2b).** Owner, 30 days: 2 of 171
+vacancies sent more than once (3 extra applications): Workday x3 on 24 Nov,
+Greenhouse x2 in one hour on 26 Nov. Both before the guards (b1f92d1, 27
+Nov 14:17 UTC; c676c77, 22:54). **0 since.** Person 2: 0 of 9. The report
+now flags any repeat sent after the guards.
+
+**Fresh Workday pass, first measurement (report only, 13:28 UTC).** Owner:
+391 employers, 792 pages, 7,015 postings from the last 3 days, 3,542 with a
+fitting title, in 12 min. Too many to save unfiltered: the scorer takes the
+newest found first, before any place check, and the free allowance is
+already spent by midday. Now kept only within the person's state, its
+neighbours or remote (706a926, `placeOf`, 10 unit checks), and the schedule
+counts without saving until a run with the rule has been read.
+
+**Index coverage, corrected.** Most "placed but not read" S&P employers are
+on SuccessFactors, Oracle, iCIMS or Eightfold, which their own readers take
+from the resolver's note: they are read, and the report now says so. The
+real remainder: Workday 12 (owner), Greenhouse 1.
+
+**Unread systems, near home: 0.** Taleo 25, Dayforce 17, Avature 11,
+BrassRing 10, Cornerstone 3; none near the owner's home. Jobvite and
+Paylocity are read since this morning. A Taleo or Dayforce reader would
+add remote postings at most, and both apply only through an account: not
+the next thing to build.
+
+**Person 2's boards lag the owner's.** Of the owner's 865 switched-on
+boards, person 2 lacked 40, all added to the owner's list today; the copy
+(the panel's hourly tick, `catalogue_sync`) had brought every earlier one
+across. Being re-read after the next tick to tell lag from failure.
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
