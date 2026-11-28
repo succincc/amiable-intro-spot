@@ -67,6 +67,33 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
       continue;
     }
 
+    // Every assessment is kept on its own record, told or not this hour:
+    // from invitation to done (assessmentsMoveOn). Once per message.
+    if (moment.kind === "assessment") {
+      try {
+        const { dueAt, practiceFor } = await import("@/lib/assessment");
+        const due = dueAt(moment.due, new Date(e.received_at ?? now));
+        await supabase.from("assessments").upsert(
+          {
+            job_id: e.job_id ?? null,
+            message_id: e.message_id,
+            provider: moment.provider?.name ?? null,
+            kind: moment.type,
+            ai_stance: moment.ai?.stance ?? "not stated",
+            link: moment.link ?? null,
+            due_text: moment.due ?? null,
+            due_at: due ? due.toISOString() : null,
+            practice: practiceFor(moment.type ?? "unknown", moment.provider?.name),
+            ready: moment.provider?.ready ?? [],
+            invited_at: e.received_at ?? now.toISOString(),
+          },
+          { onConflict: "user_id,message_id", ignoreDuplicates: true },
+        );
+      } catch {
+        /* the record is a help, never a reason to stop the notice */
+      }
+    }
+
     // Everything this employer's holds may be filed under: the job, this
     // message, and the rest of its conversation.
     const refs: string[] = [e.job_id, e.message_id].filter(Boolean).map(String);
@@ -212,6 +239,94 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
     if (!sent.ok) continue;
     out.told++;
     await done(moment.kind);
+  }
+  return out;
+}
+
+/**
+ * Each open assessment moved on: completed when a later message from that
+ * application says so, reminded once when it is due within a day (where the
+ * person has notices on), expired once its time has passed. Counts only.
+ */
+export async function assessmentsMoveOn(
+  supabase: any,
+  now = new Date(),
+): Promise<{ completed: number; reminded: number; expired: number }> {
+  const out = { completed: 0, reminded: 0, expired: 0 };
+  const { data: open, error } = await supabase
+    .from("assessments")
+    .select("id, job_id, provider, kind, link, due_text, due_at, status, reminded_at, invited_at")
+    .in("status", ["invited", "reminded"])
+    .limit(200);
+  // No table yet (not migrated) or nothing open.
+  if (error || !open?.length) return out;
+  const { assessmentDone, reminderWanted } = await import("@/lib/assessment");
+  const jobIds = [...new Set(open.map((a: any) => a.job_id).filter(Boolean))];
+  const { data: mail } = jobIds.length
+    ? await supabase
+        .from("emails")
+        .select("job_id, subject, body, received_at")
+        .in("job_id", jobIds)
+        .eq("direction", "in")
+        .gte("received_at", new Date(now.getTime() - 30 * 24 * HOUR).toISOString())
+        .limit(500)
+    : { data: [] };
+  const { data: profile } = await supabase
+    .from("profile")
+    .select("notify_moments")
+    .eq("id", 1)
+    .maybeSingle();
+  const speak = profile?.notify_moments !== false;
+  const { sendToSelf } = await import("@/lib/gmail.server");
+  for (const a of open) {
+    const done = (mail ?? []).some(
+      (m: any) =>
+        m.job_id === a.job_id &&
+        Date.parse(m.received_at ?? "") >= Date.parse(a.invited_at ?? "") &&
+        assessmentDone(m.subject, m.body),
+    );
+    if (done) {
+      await supabase
+        .from("assessments")
+        .update({
+          status: "completed",
+          completed_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        })
+        .eq("id", a.id);
+      out.completed++;
+      continue;
+    }
+    if (a.due_at && Date.parse(a.due_at) < now.getTime()) {
+      await supabase
+        .from("assessments")
+        .update({ status: "expired", updated_at: now.toISOString() })
+        .eq("id", a.id);
+      out.expired++;
+      continue;
+    }
+    if (speak && reminderWanted(a, now)) {
+      const sent = await sendToSelf(
+        supabase,
+        `ApplyPilot: an assessment is due within a day${a.provider ? ` (${a.provider})` : ""}`,
+        [
+          `An assessment you were invited to is due ${a.due_text ? `(${a.due_text})` : "within a day"}.`,
+          a.link ? `Open it here: ${a.link}` : "The link is in the invitation email.",
+          "Nothing has been done for you. This is the only reminder.",
+        ].join("\n\n"),
+      ).catch(() => ({ ok: false }));
+      if (sent.ok) {
+        await supabase
+          .from("assessments")
+          .update({
+            status: "reminded",
+            reminded_at: now.toISOString(),
+            updated_at: now.toISOString(),
+          })
+          .eq("id", a.id);
+        out.reminded++;
+      }
+    }
   }
   return out;
 }

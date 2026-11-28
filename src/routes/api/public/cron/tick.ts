@@ -215,6 +215,15 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
       } catch {
         /* telling the owner never stops the mail; it is tried again next hour */
       }
+      // Each open assessment moved on: completed, reminded once, or expired.
+      try {
+        await step("reading: moving assessments on");
+        const { assessmentsMoveOn } = await import("@/lib/moments.server");
+        const moved = await assessmentsMoveOn(supabase);
+        if (moved.completed || moved.reminded || moved.expired) (counts as Record<string, number>)["assessments"] = moved.completed + moved.reminded + moved.expired;
+      } catch {
+        /* never a reason to stop the mail */
+      }
       await step("ok");
       return counts;
   };
