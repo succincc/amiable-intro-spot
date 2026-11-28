@@ -838,7 +838,7 @@ quiet.hideJob({ company: "ZQ" });
   // Jobvite and Paylocity boards, found by path and read from their own pages.
   process.env.BOARDS_IMPORT_ONLY = "1";
   const { pathBoardOf, readJobvite, readPaylocity } = await import("./boards.mjs");
-  const jv = `<table><tr><td class="jv-job-list-name"><a href="/acme-co/job/oAbC123">Store Manager</a></td><td class="jv-job-list-location">Trenton, NJ</td></tr><tr><td><a href="/acme-co/job/oXyZ9">Remote Support Lead</a></td><td>Remote</td></tr></table>`;
+  const jv = `<table><tr><td class="jv-job-list-name"><a href="/acme-co/job/oAbC123">Store Manager</a></td><td class="jv-job-list-location">Trenton, New Jersey</td></tr><tr><td><a href="/acme-co/job/oXyZ9">Remote Support Lead</a></td><td>Remote</td></tr></table>`;
   const pl = `<script>window.pageData = {"Jobs":[{"JobId":4411,"JobTitle":"Office Manager","LocationName":"Main Office","JobLocation":{"City":"Ewing","State":"NJ","Country":"USA"},"PublishedDate":"2026-11-20T10:00:00","IsRemote":false}]};</script>`;
   const a1 = readJobvite(jv, "acme-co"), a2 = readPaylocity(pl);
   check("boards: a Jobvite or Paylocity board found by its path and read; anything else is no board", [
@@ -846,7 +846,7 @@ quiet.hideJob({ company: "ZQ" });
     pathBoardOf("https://jobs.jobvite.com/"), pathBoardOf("https://example.com/careers"),
     a1.length, a1[0].url, a1[0].location, a1[1].remote,
     a2.length, a2[0].url, a2[0].location, a2[0].posted_at?.slice(0, 10), readPaylocity("<html>no data</html>").length,
-  ], ["jobs.jobvite.com/acme-co", "paylocity", null, null, 2, "https://jobs.jobvite.com/acme-co/job/oAbC123", "Trenton, NJ", true, 1, "https://recruiting.paylocity.com/Recruiting/Jobs/Details/4411", "Ewing, NJ", "2026-11-20", 0]);
+  ], ["jobs.jobvite.com/acme-co", "paylocity", null, null, 2, "https://jobs.jobvite.com/acme-co/job/oAbC123", "Trenton, New Jersey", true, 1, "https://recruiting.paylocity.com/Recruiting/Jobs/Details/4411", "Ewing, NJ", "2026-11-20", 0]);
 }
 
 {

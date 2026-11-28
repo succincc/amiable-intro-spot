@@ -72,8 +72,11 @@ export function readJobvite(html, sub) {
     if (!title || title.length > 160 || /^(apply|view|details|learn more|read more)$/i.test(title)) continue;
     seen.add(id);
     const after = plain(m[4].split(/<a\b/i)[0]);
-    const where = (after.match(/([A-Z][A-Za-z .'-]{1,40},\s*[A-Z]{2})\b/) ?? [])[1] ?? null;
-    out.push({ id, url: `https://jobs.jobvite.com/${sub}/job/${id}`, title, location: where, remote: /\bremote\b/i.test(`${title} ${after}`), posted_at: null });
+    // The place is the row's next cell, as the board writes it ("Town, ST"
+    // or "Town, State"); failing that, the first "Town, ST" in what follows.
+    const cell = plain((m[4].match(/<td[^>]*>([\s\S]*?)<\/td>/i) ?? [])[1] ?? "").slice(0, 80);
+    const where = (cell && /,|remote/i.test(cell) ? cell : null) ?? (after.match(/([A-Z][A-Za-z .'-]{1,40},\s*[A-Z]{2})\b/) ?? [])[1] ?? null;
+    out.push({ id, url: `https://jobs.jobvite.com/${sub}/job/${id}`, title, location: where, remote: /\bremote\b/i.test(`${title} ${where ?? after}`), posted_at: null });
   }
   return out;
 }

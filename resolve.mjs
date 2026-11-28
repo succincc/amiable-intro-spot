@@ -323,6 +323,9 @@ const WAY_IN = {
   ukg: /(?:recruiting\d*\.ultipro\.com\/[A-Za-z0-9]+\/)?JobBoard\/[0-9a-f-]{36}/i,
   cornerstone: /careersite\/\d+/i,
   jobvite: /jobs\.jobvite\.com\/[^/?#]+/i,
+  // The board's own id is in the address and nowhere else: kept so that
+  // boards.mjs can read it (28 Nov: seven employers placed, none readable).
+  paylocity: /recruiting\.paylocity\.com\/recruiting\/jobs\/all\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
 };
 
 /** What a set of addresses says: feeds we can pull, and systems we can only name. */
