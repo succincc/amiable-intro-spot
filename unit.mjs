@@ -952,6 +952,26 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Recommendations come only from what recurs, each with its evidence.
+  process.env.IMPROVE_IMPORT_ONLY = "1";
+  const im = await import("./improve.mjs");
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const d = (n) => new Date(now - n * 86_400_000).toISOString();
+  const defect = (n) => ({ ats: "oracle", help_reason: "no_form", last_error: "no form", updated_at: d(n) });
+  const recs = im.recommend({
+    lanes: [
+      { lane: "owner:all", secs: 600, tried: 10, sent: 6, parts: { "model asked for an answer": 30 } },
+      { lane: "owner:workday", secs: 3000, tried: 10, sent: 0, parts: {} },
+      { lane: "owner:greenhouse", secs: 500, tried: 10, sent: 8, parts: {} },
+    ],
+    waiting: [defect(1), defect(2), defect(3), defect(9), { help_reason: "incomplete", last_error: "stopped on: are you 21 or older?", updated_at: d(1) }, { help_reason: "incomplete", last_error: "stopped on: are you 21 or older?", updated_at: d(2) }],
+  }, now);
+  check("improve: a recurring defect with this week against last, a question to ask, a slow lane, model use, a lane that sends nothing", [
+    recs.map((r) => r.kind).sort(), recs.find((r) => r.kind === "recurring stop")?.evidence,
+  ], [["answer to ask for", "lane sends nothing", "model use", "recurring stop", "slow lane"], "3 this week, 1 the week before"]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");
