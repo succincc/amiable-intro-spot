@@ -18,6 +18,7 @@
 // person "First Name".
 // ============================================================================
 
+import { passwordFits, makePassword } from "./passwords.mjs";
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote } from "./walls.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
@@ -1296,33 +1297,23 @@ async function buildResumePdf(context, text, profile, jobId) {
  * the usual rules; a portal that needs something it lacks gets a generated
  * one, saved in the panel as before. Never logged.
  */
-function portalPassword() {
+function portalPassword(rules = {}) {
   const own = String(AP_PASSWORD ?? "");
   // Sixteen at least: a Workday portal refused a shorter one in its own
   // words, "password must include a minimum of 16 characters", twice a
-  // round for three rounds. One made here is twenty.
-  const fits = own.length >= 16 && own.length <= 64 && /[a-z]/.test(own) && /[A-Z]/.test(own) && /\d/.test(own) && /[^A-Za-z0-9]/.test(own);
-  const made = fits ? own : generatePassword();
+  // round for three rounds. One made here is twenty, unless the portal
+  // says how long it may be (SuccessFactors: 18 at most).
+  const max = rules.max ?? 64;
+  const symbols = rules.symbols ?? null;
+  const fits = passwordFits(own, max, symbols);
+  const made = fits ? own : generatePassword(max >= 20 ? 20 : Math.max(16, max - 2), symbols ?? undefined);
   // Never printed, whatever prints: the nets are told its value.
   secret(made);
   return made;
 }
 
-function generatePassword() {
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const lower = "abcdefghijkmnopqrstuvwxyz";
-  const digit = "23456789";
-  const symbol = "!@#$%^&*";
-  const all = upper + lower + digit + symbol;
-  const pick = (set) => set[crypto.randomInt(set.length)];
-  // One of each class first, because portals reject anything missing one.
-  const chars = [pick(upper), pick(lower), pick(digit), pick(symbol)];
-  while (chars.length < 20) chars.push(pick(all));
-  for (let i = chars.length - 1; i > 0; i--) {
-    const j = crypto.randomInt(i + 1);
-    [chars[i], chars[j]] = [chars[j], chars[i]];
-  }
-  const made = chars.join("");
+function generatePassword(length = 20, symbol = "!@#$%^&*") {
+  const made = makePassword(length, symbol);
   secret(made);
   return made;
 }
@@ -1388,7 +1379,14 @@ async function successFactorsAccount(page, profile, job) {
   const rows = (await db(`site_accounts?host=eq.${encodeURIComponent(key)}&select=*`)) ?? [];
   const existing = rows.find((r) => r.status !== "failed");
   const email = profile.email;
-  const password = existing?.password ?? portalPassword();
+  // SuccessFactors refuses a password over 18 characters, in its own words
+  // ("Password must not be longer than 18 characters"), and some portals
+  // refuse symbols beyond a few ("require a valid input: Password"): seen on
+  // 9 registrations in the rounds of 28 Nov. Sixteen, and only !@#$.
+  const SF_RULES = { max: 18, symbols: "!@#$" };
+  // A saved one is kept unless it is longer than SuccessFactors ever takes:
+  // such a one never made an account.
+  const password = existing?.password && String(existing.password).length <= SF_RULES.max ? existing.password : portalPassword(SF_RULES);
   const startedAt = page.url();
   await dismissBanners(page).catch(() => {});
 
@@ -1575,6 +1573,31 @@ async function successFactorsAccount(page, profile, job) {
     country: await choose("#fbclc_country", /^united states( of america)?$/),
     code: await choose("#fbclc_ituCode", /united states|\(\+?1\)|^\+?1\b/),
     phone: await put("#fbclc_phoneNumber", String(profile.phone ?? "").replace(/^\+?1(?=\d{10}$)/, "").replace(/[^0-9]/g, "")),
+    // "Make My Profile Visible to" is required on some portals and was left
+    // empty (seen twice on 28 Nov). Its most private option: who may see a
+    // profile is the person's to widen, never ours.
+    visibility: await (async () => {
+      for (const f of page.frames()) {
+        const got = await f
+          .evaluate(() => {
+            const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+            const labelOf = (e) => ((e.id && document.querySelector(`label[for="${e.id}"]`)?.innerText) || e.getAttribute("aria-label") || e.closest("div,td,li")?.innerText || "").replace(/\s+/g, " ");
+            for (const sel of Array.from(document.querySelectorAll("select")).filter(vis)) {
+              if (!/visible to|visibility/i.test(labelOf(sel)) || String(sel.value ?? "").trim()) continue;
+              const opts = Array.from(sel.options).filter((o) => o.value && !/^(select|choose|--|please)/i.test(o.text.trim()));
+              const pick = opts.find((o) => /not visible|private|only me|nobody|no one|none|hidden/i.test(o.text)) ?? opts.find((o) => /internal|recruiter/i.test(o.text)) ?? opts[0];
+              if (!pick) return "no option";
+              sel.value = pick.value;
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
+              return /not visible|private|only me|nobody|no one|none|hidden/i.test(pick.text) ? "the most private option" : /internal|recruiter/i.test(pick.text) ? "recruiters only" : "the only option offered";
+            }
+            return null;
+          })
+          .catch(() => null);
+        if (got) return got;
+      }
+      return "not asked";
+    })(),
   };
 
   // The privacy statement is behind a link and has to be opened and accepted

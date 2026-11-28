@@ -1067,6 +1067,18 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A SuccessFactors password within what the portal said it takes: 18 at
+  // most ("Password must not be longer than 18 characters") and only !@#$.
+  const { passwordFits, makePassword } = await import("./passwords.mjs");
+  const made = Array.from({ length: 200 }, () => makePassword(16, "!@#$"));
+  check("passwords: made for SuccessFactors, every one fits its rules; the owner's is used only where it fits", [
+    made.every((p) => p.length === 16 && passwordFits(p, 18, "!@#$")),
+    passwordFits("Abcdefgh12345678!", 18, "!@#$"), passwordFits("Abcdefgh123456789012!", 18, "!@#$"), passwordFits("Abcdefgh1234567^!", 18, "!@#$"),
+    passwordFits("Abcdefgh1234567^!", 64), passwordFits("short1!A", 64),
+  ], [true, true, false, false, true, false]);
+}
+
+{
   // A portal is asked for a password reset at most once a week.
   const { resetRecently } = await import("./recovery.mjs");
   const now = Date.parse("2026-11-28T12:00:00Z");
