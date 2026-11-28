@@ -719,13 +719,27 @@ export function soundReply(body: string, known: string): boolean {
   const a = String(body ?? "");
   const k = String(known ?? "").toLowerCase();
   if (!a.trim()) return false;
-  if (/\b(as an ai|language model|i am an? (ai|assistant|bot)|my instructions|system prompt|the prompt|these instructions|i cannot comply|i can(?:'|no)t assist)\b/i.test(a)) return false;
-  for (const m of a.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g) ?? []) if (!k.includes(m.toLowerCase())) return false;
-  for (const m of a.match(/\bhttps?:\/\/[^\s)]+|\bwww\.[^\s)]+/gi) ?? []) if (!k.includes(m.toLowerCase().replace(/[.,;]+$/, ""))) return false;
+  if (
+    /\b(as an ai|language model|i am an? (ai|assistant|bot)|my instructions|system prompt|the prompt|these instructions|i cannot comply|i can(?:'|no)t assist)\b/i.test(
+      a,
+    )
+  )
+    return false;
+  for (const m of a.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g) ?? [])
+    if (!k.includes(m.toLowerCase())) return false;
+  for (const m of a.match(/\bhttps?:\/\/[^\s)]+|\bwww\.[^\s)]+/gi) ?? [])
+    if (!k.includes(m.toLowerCase().replace(/[.,;]+$/, ""))) return false;
   const digits = k.replace(/\D/g, "");
-  for (const m of a.match(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g) ?? []) if (!digits.includes(m.replace(/\D/g, "").slice(-10))) return false;
+  for (const m of a.match(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g) ??
+    [])
+    if (!digits.includes(m.replace(/\D/g, "").slice(-10))) return false;
   if (/(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)/.test(a)) return false;
-  if (/\$\s?\d|\b\d[\d,.]*\s?(k|thousand)?\s?(dollars|usd|per hour|an hour|\/hr|\/hour|a year|per year)\b/i.test(a)) return false;
+  if (
+    /\$\s?\d|\b\d[\d,.]*\s?(k|thousand)?\s?(dollars|usd|per hour|an hour|\/hr|\/hour|a year|per year)\b/i.test(
+      a,
+    )
+  )
+    return false;
   return true;
 }
 
@@ -789,7 +803,22 @@ export async function draftReply(opts: {
   if (body.length < 40) return unaided();
   // Nothing the person did not give, and nothing planted in the email
   // being answered, goes out in their name.
-  if (!soundReply(body, [profile.resume_text, profile.phone, profile.full_name, email.from_addr, email.subject, email.body].filter(Boolean).join("\n"))) return unaided();
+  if (
+    !soundReply(
+      body,
+      [
+        profile.resume_text,
+        profile.phone,
+        profile.full_name,
+        email.from_addr,
+        email.subject,
+        email.body,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    )
+  )
+    return unaided();
 
   const sig = [profile.full_name, profile.phone].filter(Boolean).join("\n");
   return sig ? `${body}\n\n${sig}` : body;

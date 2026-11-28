@@ -1,14 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { soundReply } from "./classify.server";
 
-const known = "Resume: warehouse associate. Phone 555-201-7788.\nFrom: talent@acme.com\nPlease book a time at https://cal.acme.com/x";
+const known =
+  "Resume: warehouse associate. Phone 555-201-7788.\nFrom: talent@acme.com\nPlease book a time at https://cal.acme.com/x";
 
 describe("a model-written reply says only what the person could have said", () => {
   it("passes a plain acceptance", () => {
-    expect(soundReply("Thank you for reaching out. I would be glad to speak on Tuesday at 10 or Wednesday at 2.", known)).toBe(true);
+    expect(
+      soundReply(
+        "Thank you for reaching out. I would be glad to speak on Tuesday at 10 or Wednesday at 2.",
+        known,
+      ),
+    ).toBe(true);
   });
   it("passes the email's own link and the person's own number", () => {
-    expect(soundReply("I will book a slot at https://cal.acme.com/x today. You can reach me at 555-201-7788.", known)).toBe(true);
+    expect(
+      soundReply(
+        "I will book a slot at https://cal.acme.com/x today. You can reach me at 555-201-7788.",
+        known,
+      ),
+    ).toBe(true);
   });
   it("refuses an address nobody gave", () => {
     expect(soundReply("Please also write to me at someone@elsewhere.com.", known)).toBe(false);
