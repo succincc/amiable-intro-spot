@@ -10,7 +10,7 @@
 //
 //   node rebuild.mjs export          live structure -> EXPORT_FILE (JSON)
 //                                    and SQL_FILE (the rebuild), struck clean
-//   node rebuild.mjs sql <json>      the SQL that rebuilds a structure
+//   node rebuild.mjs sql <json> <sql> the SQL that rebuilds a structure, to a file
 //   node rebuild.mjs compare <a> <b> what differs between two structures
 //
 // Addresses and anything shaped like a credential are struck out of what is
@@ -62,8 +62,9 @@ export function toSql(x) {
   for (const e of x.extensions ?? []) {
     if (e === "plpgsql") continue;
     // One the platform alone has is tried, and passed over where it is missing.
-    if (PLATFORM_ONLY.has(e)) out.push(`do $$ begin create extension if not exists ${q(e)}; exception when others then raise notice 'extension ${e} is not available here'; end $$;`);
-    else out.push(`create extension if not exists ${q(e)};`);
+    if (PLATFORM_ONLY.has(e)) out.push(`create schema if not exists extensions;`, `do $$ begin create extension if not exists ${q(e)} with schema extensions; exception when others then raise notice 'extension ${e} is not available here'; end $$;`);
+    // In their own schema, as the platform keeps them (indexes name them there).
+    else out.push(`create schema if not exists extensions;`, `create extension if not exists ${q(e)} with schema extensions;`);
   }
   for (const [t, labels] of Object.entries(x.enums ?? {})) out.push(`create type public.${q(t)} as enum (${labels.map((l) => `'${l.replace(/'/g, "''")}'`).join(", ")});`);
   for (const s of x.sequences ?? []) out.push(`create sequence if not exists public.${q(s)};`);
@@ -178,14 +179,16 @@ async function exportLive() {
 if (process.env.REBUILD_IMPORT_ONLY !== "1" && import.meta.url === `file://${process.argv[1]}`) {
   const [mode, a, b] = process.argv.slice(2);
   if (mode === "export") await exportLive();
-  else if (mode === "sql") process.stdout.write(toSql(JSON.parse(fs.readFileSync(a, "utf8"))));
+  // To a file, not the screen: the screen's privacy nets would rewrite words
+  // in the SQL that look like names or keys (pg_trgm came out as pg_[…]).
+  else if (mode === "sql") fs.writeFileSync(b, toSql(JSON.parse(fs.readFileSync(a, "utf8"))));
   else if (mode === "compare") {
     const diffs = compare(JSON.parse(fs.readFileSync(a, "utf8")), JSON.parse(fs.readFileSync(b, "utf8")));
     console.log(diffs.length ? diffs.join("\n") : "the rebuild matches, part by part");
     console.log(`differences: ${diffs.length}`);
     process.exit(diffs.length ? 1 : 0);
   } else {
-    console.error("usage: node rebuild.mjs export | sql <json> | compare <a.json> <b.json>");
+    console.error("usage: node rebuild.mjs export | sql <json> <out.sql> | compare <a.json> <b.json>");
     process.exit(2);
   }
 }

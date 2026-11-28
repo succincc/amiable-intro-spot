@@ -17,7 +17,7 @@ else
   "$D/fresh.sh" "$@" >/dev/null 2>&1
   export_from apn_test "$T/before.json"
 fi
-node "$D/../rebuild.mjs" sql "$T/before.json" > "$T/rebuild.sql"
+node "$D/../rebuild.mjs" sql "$T/before.json" "$T/rebuild.sql"
 psql -U postgres -q -c "drop database if exists apn_rebuilt" -c "create database apn_rebuilt"
 psql -U postgres -d apn_rebuilt -q -f "$D/supabase-shim.sql" >/dev/null 2>&1
 psql -U postgres -d apn_rebuilt -v ON_ERROR_STOP=1 -q -f "$T/rebuild.sql" 2>&1 | grep -v "NOTICE\|wal_level\|HINT" || true
