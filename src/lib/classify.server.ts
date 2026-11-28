@@ -798,7 +798,14 @@ export function soundReply(body: string, known: string): boolean {
  * is to be written on a later reading, not given up on. Thrown only to a
  * caller that set a deadline (the mailbox reading).
  */
-export class DraftDeferred extends Error {}
+export class DraftDeferred extends Error {
+  /** Why it waits: the model's allowance is spent, the provider is failing for now, or there was no time left. */
+  reason: "quota" | "provider busy" | "out of time";
+  constructor(message: string, reason: "quota" | "provider busy" | "out of time" = "quota") {
+    super(message);
+    this.reason = reason;
+  }
+}
 
 export async function draftReply(opts: {
   email: { from_addr?: string | null; subject?: string | null; body?: string | null };
@@ -879,7 +886,10 @@ export async function draftReply(opts: {
       category !== "interview" &&
       !(opts.plainIfSpent && unaided())
     ) {
-      throw new DraftDeferred(String((failure as Error)?.message ?? failure).slice(0, 120));
+      throw new DraftDeferred(
+        String((failure as Error)?.message ?? failure).slice(0, 120),
+        kind === "busy" ? "provider busy" : status === 0 ? "out of time" : "quota",
+      );
     }
     // An interview invitation sitting there with no draft looks identical
     // whether the quota ran out, the model was retired or the key is wrong —

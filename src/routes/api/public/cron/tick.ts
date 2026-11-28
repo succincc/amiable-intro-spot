@@ -185,7 +185,7 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
         // Said in the mailbox's own status line, which verify.mjs reads.
         // Always said, so "none held" can be told from a retry that never ran.
         redraftSaid = again.looked
-          ? ` (replies tried again: ${again.drafted} drafted, ${Object.values(again.skipped).reduce((a, b) => a + b, 0)} needing none, ${again.waiting} waiting for the model)`
+          ? ` (replies tried again: ${again.drafted} drafted${again.plain ? ` (${again.plain} plainly)` : ""}, ${Object.values(again.skipped).reduce((a, b) => a + b, 0)} needing none, ${again.waiting} waiting${Object.keys(again.whyWaiting).length ? `: ${Object.entries(again.whyWaiting).map(([k, n]) => `${n} ${k}`).join(", ")}` : ""})`
           : " (replies tried again: none held)";
       } catch (e) {
         // Never a reason to stop the mail, but said: it is the only trace.

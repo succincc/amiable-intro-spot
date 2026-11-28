@@ -18,9 +18,9 @@ const MARK = "no draft was written";
 export async function redraftHeld(
   supabase: any,
   opts: { deadline: number; most?: number; now?: Date },
-): Promise<{ looked: number; drafted: number; waiting: number; skipped: Record<string, number> }> {
+): Promise<{ looked: number; drafted: number; plain: number; waiting: number; whyWaiting: Record<string, number>; skipped: Record<string, number> }> {
   const now = opts.now ?? new Date();
-  const out = { looked: 0, drafted: 0, waiting: 0, skipped: {} as Record<string, number> };
+  const out = { looked: 0, drafted: 0, plain: 0, waiting: 0, whyWaiting: {} as Record<string, number>, skipped: {} as Record<string, number> };
   const { data: held } = await supabase
     .from("emails")
     .select(
@@ -30,11 +30,17 @@ export async function redraftHeld(
     .eq("reply_error", MARK)
     .is("reply_draft", null)
     .order("received_at", { ascending: false })
-    .limit(opts.most ?? 4);
+    // A wider window than the model is asked about: judging a message and
+    // writing a plain draft cost nothing, so a few messages only a model
+    // can answer do not hold back the ones behind them.
+    .limit(Math.max(opts.most ?? 4, 40));
   if (!held?.length) return out;
 
-  const { isReplyable, replyPolicy, draftReply, DraftDeferred } =
+  const { isReplyable, replyPolicy, draftReply, DraftDeferred, plainReply } =
     await import("@/lib/classify.server");
+  // Questions put to a model this reading, and why it last said not now.
+  let asked = 0;
+  let spent: string | null = null;
   const { data: profile } = await supabase.from("profile").select("*").limit(1).maybeSingle();
   let ownKey = "";
   let ownSecond = "";
@@ -100,7 +106,29 @@ export async function redraftHeld(
         .eq("reply_error", MARK);
       continue;
     }
-    let deferred = false;
+    // The model already said not now, or this reading has asked it enough:
+    // a plain draft where the message has one, else it waits its turn.
+    if (spent || asked >= (opts.most ?? 4)) {
+      const plain = plainReply({ category: e.category, job, profile: profile ?? {} });
+      if (!plain) {
+        out.waiting++;
+        const why = spent ?? "its turn (a few each reading)";
+        out.whyWaiting[why] = (out.whyWaiting[why] ?? 0) + 1;
+        continue;
+      }
+      const { error } = await supabase
+        .from("emails")
+        .update({ reply_draft: plain, reply_state: "draft", reply_error: null })
+        .eq("message_id", e.message_id)
+        .eq("reply_error", MARK);
+      if (!error) {
+        out.drafted++;
+        out.plain++;
+      }
+      continue;
+    }
+    asked++;
+    let deferred: string | null = null;
     const draft = await draftReply({
       deadline: opts.deadline,
       email: e,
@@ -113,13 +141,16 @@ export async function redraftHeld(
       // than waiting again, where the message is one that has a plain reply.
       plainIfSpent: true,
     }).catch((err: unknown) => {
-      if (err instanceof DraftDeferred) deferred = true;
+      if (err instanceof DraftDeferred) deferred = (err as InstanceType<typeof DraftDeferred>).reason;
       return null;
     });
-    // Out of allowance or time: left as it is, for the next reading.
+    // Out of allowance or time: this one is left for the next reading, and
+    // the rest are given plain drafts where they have one.
     if (deferred) {
-      out.waiting = held.length - out.looked + 1;
-      break;
+      spent = deferred;
+      out.waiting++;
+      out.whyWaiting[deferred] = (out.whyWaiting[deferred] ?? 0) + 1;
+      continue;
     }
     if (!draft) {
       await supabase
