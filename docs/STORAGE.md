@@ -73,5 +73,42 @@ read for their employers) would bring the year under 350 MB (projection).
 5. **Only if the cap is ever used in full:** history older than a year archived
    compressed to free file storage.
 
-Retention stays report-only (storage.yml mode report) until the owner
-approves stages 2 and 4.
+## Built (28 Nov, evening): stages 2 and 4, approved with safeguards
+
+Migration 20261128080000 (structure only; nothing changes on applying it):
+`posting_seen` keeps each person's 64-bit fingerprint of a posting set aside
+for good; a trigger on `jobs` keeps any reader from saving it again for 45
+days; changing one's search clears one's own; `compact_postings('report' |
+'apply')` removes far, excluded-title and old score-skipped postings once
+remembered, cuts the posting text of applications over 30 days old with no
+interview or offer to 600 characters, and lets go old unlinked alert bodies.
+`loadtest/compact.test.sql` checks every safeguard on the production
+structure (every kept row by name; nothing removed without its memory first;
+an application always saved; a member refused). Run order once the migration
+is applied: `storage.yml` mode `report`, read it, then mode `compact`.
+
+Not built yet: stage 3 (the shared description catalogue). It changes every
+reader of `jobs.description`; at 30 people it is worth about a third of the
+posting window, not the target itself, so it waits behind stages 2 and 4.
+
+## Beyond the first year (projection, at today's measured rates)
+
+What grows without end is history, not postings: the posting window is
+bounded by stages 2 and 4. At the rates measured on 28 Nov (14 applications
+and 31 emails a person a day), 30 people add about 150,000 application rows
+and 340,000 emails a year.
+
+- Applications: kept whole for a year; after that each row keeps its record
+  (address, title, employer, dates, status, receipt, notes, the resume sent)
+  and loses the rest of the posting text: about 400 bytes, 60 MB a year.
+- Mail: alerts and unlinked "other" mail removed after 90 days (their
+  employers are already read into the catalogue); mail belonging to an
+  application keeps subject and snippet after a year.
+- Past three years, or sooner if the cap is used in full (300 a day for 30
+  people is 3.3 million applications a year, about 3 GB however lean),
+  history leaves the database: each person's year, compressed, to the free
+  file storage (1 GB on the current plan), with a fingerprint left in
+  `posting_seen` so nothing is applied to twice.
+
+Each of these is its own migration and its own report-then-apply step, and
+none is built yet: the first year needs none of them.

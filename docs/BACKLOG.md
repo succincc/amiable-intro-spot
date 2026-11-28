@@ -471,6 +471,45 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, night (powerhouse optimization)
+
+**Deployment of 01c2ce7: verified** (verify.yml 20:03 UTC): account_recovery
+applied (off for both people); assessments recorded for the first time: 4
+(two skills tests, two screening questionnaires), backfilled from past
+invitations. All four said "unknown provider": eleven more providers are now
+recognised, and a record with none gets it filled in (9bcfd27, needs publish).
+
+**Lean storage built** (5dc4c74, migration 080000, needs applying): see
+docs/STORAGE.md. Tested on the production structure; two bugs found by the
+test before production (Postgres \b, a missing grant).
+
+**job_events** (ebd9862, migration 090000): when each posting reached each
+step, written once; the scorecard's funnel and this-week-against-last come
+from it once applied. Why 126 then 128 confirmed: a rolling 7-day window
+counted at 19:00 and 20:04 UTC (3 more applications, 2 more receipts);
+nothing reclassified.
+
+**AI use** (d079c18): answers the model wrote and kept for reuse were never
+read back (the round loaded only confirmed answers): 19.4 model questions an
+application sent on Workday. Now reused when newer than the person's record
+and 60 days, never over a confirmed answer, each person's own only. To be
+measured by improve.mjs over the next rounds.
+
+**Replies tried again:** person 2's two tried (no draft again: no model key);
+the owner's 77 not yet: the outcome now goes in the mailbox's status line
+(45c36fe, needs publish) to say whether they wait for the model's allowance.
+
+**Isolation** (df949ea): the scope test reads every migration, so a new
+per-person table is caught before the baseline knows it.
+
+**Scheduler** (1392f5b): a stopped panel clock is detected by a timer-started
+run, taken over and reported once (an issue labelled clock); schedule.mjs
+measured live at 20:25 UTC: clock 48 runs a day, longest gap 33 min; GitHub's
+timer fired 3 of 144; longest sweep gap 7.6 h inside the 72 h look-back.
+
+**Defects:** the commonest ("no submit button") now keeps the page's offer on
+the posting as fixture evidence (f4912b6); the 14 are not fixed blind.
+
 ## Sprint of 28 Nov, evening (performance and intelligence)
 
 **Deployment of d8fef7a: verified.** The database answers for
