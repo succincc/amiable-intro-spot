@@ -153,7 +153,7 @@ async function main() {
 
   // 3. Postings, thirty days of them, and the seven most recent apart.
   const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const jobs = (await all(`jobs?found_at=gte.${encodeURIComponent(since30)}&select=id,source,ats,company,url,status,skip_reason,help_reason,attempts,distance_miles,remote,posted_at,found_at,applied_at`)).filter((j) => !isBlocked(j));
+  const jobs = (await all(`jobs?found_at=gte.${encodeURIComponent(since30)}&select=id,source,ats,company,url,status,skip_reason,help_reason,attempts,distance_miles,remote,posted_at,found_at,applied_at,confirm_state`)).filter((j) => !isBlocked(j));
   const week = Date.now() - 7 * 86_400_000;
   const recent = jobs.filter((j) => new Date(j.found_at ?? 0).getTime() > week);
   const src = (j) => String(j.source ?? j.ats ?? "not recorded").toLowerCase().replace(/[^a-z0-9_ -]/g, "").slice(0, 20) || "not recorded";
@@ -226,6 +226,61 @@ async function main() {
     console.log(`    ${k}: ${list.length}: ${JSON.stringify(top(count(list, stop), 5))}`);
   }
   digest.qualified_not_sent_7d = stuck.length;
+  // "Waiting its turn" is not a reason, it is the absence of one. Each of
+  // those, by what the applier will do with it next round: the rules it
+  // keeps, in its own order (apply.mjs: the claim loop).
+  try {
+    const waiting = stuck.filter((j) => j.status === "queued" || j.status === "review" || j.status === "applying");
+    if (waiting.length) {
+      const since3 = new Date(Date.now() - 3 * 86_400_000).toISOString();
+      const since14 = new Date(Date.now() - 14 * 86_400_000).toISOString();
+      const day = new Date(Date.now() - 86_400_000).toISOString();
+      const checks3 = count(await all(`jobs?help_reason=eq.captcha&updated_at=gte.${encodeURIComponent(since3)}&select=company`), (j) => j.company);
+      const checks14 = count(await all(`jobs?help_reason=eq.captcha&updated_at=gte.${encodeURIComponent(since14)}&select=company`), (j) => j.company);
+      const sentDay = count(await all(`jobs?applied_at=gte.${encodeURIComponent(day)}&select=company`), (j) => j.company);
+      const fresh = Date.now() - 30 * 86_400_000;
+      const why = (j) =>
+        j.status === "applying" ? "in hand now"
+        : j.status === "review" ? "held for the person's yes"
+        : Number(j.attempts ?? 0) >= 3 ? "out of attempts (3 tried)"
+        : j.posted_at && new Date(j.posted_at).getTime() < fresh ? "older than the freshness rule"
+        : j.remote !== true && (j.distance_miles == null) ? "not measured yet"
+        : (checks14[j.company] ?? 0) >= 2 ? "a human check established at the employer (set out from 28 Nov)"
+        : (checks3[j.company] ?? 0) >= 3 ? "employer resting after human checks"
+        : (sentDay[j.company] ?? 0) >= 10 ? "employer at the 10-a-day limit"
+        : "eligible: next round";
+      console.log(`  waiting its turn (${waiting.length}), by what keeps it: ${JSON.stringify(top(count(waiting, why), 10))}; by system ${JSON.stringify(top(count(waiting, src), 8))}`);
+    }
+  } catch (e) {
+    console.log(`  waiting its turn: could not be read (${String(e?.message ?? e).slice(0, 40)})`);
+  }
+
+  // What each source is worth, over thirty days, in what came of it:
+  // qualified; actionable (qualified, and not stopped at a step only the
+  // person can take); sent; confirmed by the employer's own receipt; set out
+  // for the person; and a reply that is a decision (interview, offer,
+  // rejection). Sorted by what was confirmed, then by what was actionable.
+  {
+    const PERSON_ONLY = new Set(["captcha", "login", "email_verification", "assessment", "private_detail", "owner_signin", "registered"]);
+    const by = {};
+    for (const j of jobs) (by[src(j)] ??= []).push(j);
+    const rows = Object.entries(by).map(([k, list]) => {
+      const q = list.filter((j) => TAKEN.has(j.status));
+      const act = q.filter((j) => !(j.status === "needs_help" && PERSON_ONLY.has(String(j.help_reason ?? ""))));
+      const sent = list.filter((j) => SENT.has(j.status));
+      return {
+        k, q: q.length, act: act.length, sent: sent.length,
+        conf: sent.filter((j) => j.confirm_state === "confirmed").length,
+        hand: list.filter((j) => j.status === "needs_help").length,
+        reply: list.filter((j) => ["interview", "offer", "rejected"].includes(j.status)).length,
+      };
+    }).filter((r) => r.q).sort((a, b) => b.conf - a.conf || b.act - a.act);
+    console.log(`yield by source, 30 days (qualified / actionable / sent / confirmed by a receipt / set out for the person / an employer's decision; sent per 100 qualified):`);
+    for (const r of rows.slice(0, 20)) console.log(`    ${r.k}: ${r.q} / ${r.act} / ${r.sent} / ${r.conf} / ${r.hand} / ${r.reply}; ${Math.round((100 * r.sent) / r.q)}`);
+    const t = rows.reduce((x, r) => ({ q: x.q + r.q, act: x.act + r.act, sent: x.sent + r.sent, conf: x.conf + r.conf, reply: x.reply + r.reply }), { q: 0, act: 0, sent: 0, conf: 0, reply: 0 });
+    console.log(`  all sources: ${t.q} qualified, ${t.act} actionable, ${t.sent} sent, ${t.conf} confirmed, ${t.reply} decisions`);
+    Object.assign(digest, { actionable_30d: t.act, confirmed_30d: t.conf, decisions_30d: t.reply });
+  }
 
   // 4. Remote.
   const remote = recent.filter((j) => j.remote === true);

@@ -13609,6 +13609,42 @@ const main = async () => {
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
   }
 
+  // A human check that is established, not met once: the same employer's
+  // portal has asked for one on two applications or more in two weeks. Its
+  // other waiting postings were left in the queue to rest, counted as
+  // "waiting its turn", and tried again when the rest ran out, to meet the
+  // same check. They are real openings, and they are kept: set out for the
+  // person, with the reason, and not opened by a browser again. The owner's
+  // instruction of 28 Nov: keep finding them, stop the repeated attempts.
+  if (LEADS_THE_ROUND && !DRY_RUN) {
+    try {
+      const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
+      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=2000`).catch(() => null)) ?? [];
+      const times = new Map();
+      for (const r of rows) {
+        const name = String(r.company ?? "").trim();
+        if (name) times.set(name, (times.get(name) ?? 0) + 1);
+      }
+      let setOut = 0;
+      let employers = 0;
+      for (const [name, n] of times) {
+        if (n < 2) continue;
+        const moved = (await db(`jobs?status=eq.queued&company=eq.${encodeURIComponent(name)}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({
+            status: "needs_help",
+            help_reason: "captcha",
+            last_error: `This employer's portal asked for a human check on ${n} applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand.`,
+            updated_at: new Date().toISOString(),
+          }),
+        }).catch(() => null)) ?? [];
+        if (moved.length) { setOut += moved.length; employers++; }
+      }
+      if (setOut) { console.log(`set out to be applied to by hand, without an attempt (a human check established at the employer): ${setOut} posting(s) at ${employers} employer(s)`); used("posting set out for an established human check, not attempted", setOut); }
+    } catch { /* the queue is as it was */ }
+  }
+
   // Two more walls that say the same thing every time, each learned from
   // what really happened and never from a guess. One live round spent six
   // of its nine attempts in one lane, about a minute each, finding them out

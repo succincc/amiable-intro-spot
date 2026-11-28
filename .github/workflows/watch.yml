@@ -110,6 +110,13 @@ jobs:
           # applying are listed here with longer intervals than the round, so
           # that this starts them only when that hand-off has not happened.
           #
+          # The owner's decision of 28 Nov: the readers of employers' own
+          # lists come round every four hours (sweep, Oracle, SuccessFactors,
+          # iCIMS, ADP, UKG, the smaller boards, employers' own sites). The
+          # feeds keep twelve hours (their keys have daily allowances), the
+          # map three days (it does not change faster), and SmartRecruiters
+          # twelve (every application there meets a human check).
+          #
           # The owner's rule, as of the twenty-seventh: the first START reads
           # everything from the last thirty days and applies to all of it;
           # after that, new postings are looked for twice a day, and only
@@ -119,19 +126,19 @@ jobs:
           # the first reading filled, and tries again what a portal turned
           # away. Mail is read every half hour by its own clock, not here.
           jobs_list="
-          sweep.yml|12|-
+          sweep.yml|4|-
           tailor.yml|1|-
           measure.yml|2|apply=true,then_apply=true
           apply.yml|1|as_scheduled=true,max_jobs=60
-          oracle.yml|12|apply=true
+          oracle.yml|4|apply=true
           feeds.yml|12|apply=true
-          successfactors.yml|12|apply=true
-          jobposting.yml|12|apply=true
-          icims.yml|12|apply=true
-          adp.yml|12|apply=true
-          ukg.yml|12|apply=true
+          successfactors.yml|4|apply=true
+          jobposting.yml|4|apply=true
+          icims.yml|4|apply=true
+          adp.yml|4|apply=true
+          ukg.yml|4|apply=true
           smartrecruiters.yml|12|apply=true
-          boards.yml|12|apply=true
+          boards.yml|4|apply=true
           major-boards.yml|6|apply=true
           usajobs.yml|12|apply=true
           phones.yml|6|apply=true

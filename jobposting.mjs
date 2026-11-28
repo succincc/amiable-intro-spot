@@ -453,7 +453,7 @@ if (process.env.JOBPOSTING_IMPORT_ONLY !== "1") {
     // the map named on 28 Nov). Then the rest, a different part each turn.
     const near = (r) => /^(map: |feed: near home)/.test(String(originOf(r.note) ?? ""));
     const rotate = (list, k) => { const at = list.length ? (k * MAX_EMPLOYERS) % list.length : 0; return [...list.slice(at), ...list.slice(0, at)]; };
-    const turn = Math.floor(Date.now() / (6 * 3_600_000));
+    const turn = Math.floor(Date.now() / (4 * 3_600_000));
     const local = rows.filter(near);
     console.log(`employers to read from their own sites: ${rows.length}, of them found near the person ${local.length}`);
     employers = [...rotate(local, turn), ...rotate(rows.filter((r) => !near(r)), turn)]
