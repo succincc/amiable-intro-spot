@@ -53,6 +53,16 @@ export function funnel(events, now = Date.now(), days = 7) {
   };
 }
 
+/** Since when the event log holds events, so a week not yet whole is said as such. */
+export function logSpan(events, now = Date.now()) {
+  const first = (events ?? []).map((e) => Date.parse(e.at)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+  if (first === undefined) return "event log: no events yet (figures above are the historical baseline, from the postings)";
+  const h = (now - first) / 3_600_000;
+  return h >= 7 * 24
+    ? "event log: a whole week and more recorded"
+    : `event log: began ${h < 48 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(h / 24)} days`} ago, so its week is not whole yet; the figures above are the historical baseline, from the postings`;
+}
+
 /** The scorecard's lines from a person's rows. Pure, so it is tested. */
 export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const within = (iso, days) => iso && now - Date.parse(iso) <= days * DAY;
@@ -128,6 +138,9 @@ async function main() {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/job_events?select=job_id,kind,at&at=gte.${month}&order=id.asc&limit=50000`, { headers });
   if (res.ok) {
     const events = await res.json();
+    // What came before the log is the historical baseline (the figures
+    // above, from the postings); the log's figures are only from when it began.
+    console.log(logSpan(events));
     const week = funnel(events);
     const prior = funnel(events.filter((e) => Date.now() - Date.parse(e.at) > 7 * DAY), Date.now() - 7 * DAY);
     console.log(week.line);

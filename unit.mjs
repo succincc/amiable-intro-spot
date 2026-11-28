@@ -1020,6 +1020,19 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  process.env.SCORECARD_IMPORT_ONLY = "1";
+  const sc = await import("./scorecard.mjs");
+  const now = Date.parse("2026-11-28T21:10:00Z");
+  check("scorecard: the event log says when it began, so a part week is not read as a week", [
+    sc.logSpan([], now), sc.logSpan([{ at: "2026-11-28T20:58:00Z" }, { at: "2026-11-28T21:01:00Z" }], now), sc.logSpan([{ at: "2026-11-18T00:00:00Z" }], now),
+  ], [
+    "event log: no events yet (figures above are the historical baseline, from the postings)",
+    "event log: began 1 h ago, so its week is not whole yet; the figures above are the historical baseline, from the postings",
+    "event log: a whole week and more recorded",
+  ]);
+}
+
+{
   // Model questions an application sent, rounds before and after the reuse fix.
   const im = await import("./improve.mjs");
   const lines = im.modelUse([
