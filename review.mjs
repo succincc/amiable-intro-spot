@@ -31,6 +31,8 @@ const top = (o, n = 12) => Object.fromEntries(Object.entries(o).sort((a, b) => b
 const median = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
 const hours = (a, b) => (a && b ? (new Date(b).getTime() - new Date(a).getTime()) / 3_600_000 : NaN);
 const SENT = new Set(["applied", "interview", "offer", "rejected"]);
+/** Systems whose readers take employers from the resolver's note ("runs on X"), not from the list of boards. */
+const READ_ANYWAY = new Set(["adp", "ukg", "jobvite", "paylocity", "oracle", "successfactors", "icims", "bamboohr", "jazzhr", "recruitee", "pinpoint", "teamtailor", "smartrecruiters", "eightfold"]);
 const TAKEN = new Set(["queued", "applying", "applied", "needs_help", "interview", "offer", "rejected", "review"]);
 
 /** What a human-check stop's own note says was seen. Exported for the checks. */
@@ -90,7 +92,6 @@ async function main() {
     const near = (c) => origin(c) === "map" || /feed: [^;]*near home/.test(String(c.note ?? ""));
     // ADP and UKG have readers that take their employers whatever their
     // standing (adp.mjs, ukg.mjs): those are read, not unread.
-    const READ_ANYWAY = new Set(["adp", "ukg", "jobvite", "paylocity", "oracle", "successfactors", "icims", "bamboohr", "jazzhr", "recruitee", "pinpoint", "teamtailor", "smartrecruiters", "eightfold"]);
     const unread = cands.filter((c) => c.status === "failed" && system(c) && !READ_ANYWAY.has(system(c)));
     const by = {};
     for (const c of unread) {
@@ -173,10 +174,13 @@ async function main() {
       const keys = list.map((c) => employerKey(employerName(c.name))).filter(Boolean);
       const onFile = keys.filter((k) => candBy.has(k) || readBy.has(k));
       const read = keys.filter((k) => readBy.has(k));
-      const placedNotRead = keys.filter((k) => !readBy.has(k) && (candBy.get(k) ?? []).some((c) => c.status === "ok"));
+      const runsOn = (k) => ((candBy.get(k) ?? []).map((c) => (String(c.note ?? "").match(/runs on ([a-z0-9]+)/i) ?? [])[1]?.toLowerCase()).find(Boolean));
+      // Read by a system's own reader, from the resolver's note: read, not "placed but not read".
+      const ownReader = keys.filter((k) => !readBy.has(k) && READ_ANYWAY.has(runsOn(k) ?? ""));
+      const placedNotRead = keys.filter((k) => !readBy.has(k) && !READ_ANYWAY.has(runsOn(k) ?? "") && (candBy.get(k) ?? []).some((c) => c.status === "ok"));
       const failedK = keys.filter((k) => !readBy.has(k) && (candBy.get(k) ?? []).length && (candBy.get(k) ?? []).every((c) => c.status === "failed"));
       const qual = keys.filter((k) => qualBy.has(k));
-      console.log(`${title.replace("List of ", "")}: ${keys.length} listed; on file ${onFile.length}; lists read ${read.length}; placed but not read ${placedNotRead.length}; not placed ${failedK.length}; missing ${keys.length - onFile.length}; with a qualified posting in 30 days ${qual.length}`);
+      console.log(`${title.replace("List of ", "")}: ${keys.length} listed; on file ${onFile.length}; lists read ${read.length} (and ${ownReader.length} more by a system's own reader); placed but not read ${placedNotRead.length}; not placed ${failedK.length}; missing ${keys.length - onFile.length}; with a qualified posting in 30 days ${qual.length}`);
       // Placed but not read: on which system the resolver placed them, so
       // the reason is the system's (no reader, an account wall) or ours.
       console.log(`  placed but not read, by the system placed on: ${JSON.stringify(top(count(placedNotRead, (k) => (candBy.get(k) ?? []).find((c) => c.status === "ok")?.ats ?? "none named"), 12))}`);
