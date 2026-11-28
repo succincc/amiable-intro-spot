@@ -45,7 +45,10 @@ export function waitingClass(job) {
   }
   if (r === "incomplete") {
     const q = stoppedOn(n);
-    return out("missing candidate information", q ? `stopped on: ${q}` : "a required answer", "the person's answer");
+    // Where no question is named, the note's own shape (digits as N), so
+    // what is missing can still be read.
+    const shape = n.replace(/\[the same again.*$/, "").replace(/\d+/g, "N").replace(/\s+/g, " ").trim().slice(0, 80);
+    return out("missing candidate information", q ? `stopped on: ${q}` : `note: ${shape || "none"}`, "the person's answer");
   }
   if (r === "login") {
     if (/only from a signed-in account|account already exists|takes applications from it only signed in/i.test(n)) return out("unsupported workflow: the board takes only a signed-in account", `${ats}: sign-in only`, "never");
