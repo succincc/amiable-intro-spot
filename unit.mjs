@@ -813,6 +813,18 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A model's pick, as the list's own line: an exact copy, the one option it
+  // starts or means, its number where no option has a digit; never a guess.
+  const { optionFromReply } = await import("./normalize.mjs");
+  const years = ["Less than 1 year", "1-2 years", "3-4 years", "5+ years"];
+  const school = ["High School", "Associate's", "Bachelor's", "Master's"];
+  check("picks: '5+' is '5+ years', 'Bachelor' is 'Bachelor's', '2' is the second of Yes/No; '2' against year ranges, a start two options share and a reply off the list are nothing", [
+    optionFromReply(years, "5+"), optionFromReply(school, "Bachelor"), optionFromReply(["Yes", "No"], "2"), optionFromReply(["Yes", "No"], "yes."),
+    optionFromReply(years, "2"), optionFromReply(["Store Manager", "Store Supervisor"], "Store"), optionFromReply(["Yes", "No"], "Maybe"), optionFromReply(["Square", "Toast"], "Square POS"),
+  ], ["5+ years", "Bachelor's", "No", "Yes", null, null, null, null]);
+}
+
+{
   // The kind of phone, in a list's spelling: a mobile is a cell phone; a home phone is not.
   const { optionMeaning } = await import("./normalize.mjs");
   check("phones: Mobile is the list's 'Cell Phone' or 'Mobile/Cell', never 'Home Phone' or 'Work'", [

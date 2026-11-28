@@ -262,3 +262,38 @@ export function groupWaiting(rows, stopped = []) {
   }
   return out.sort((a, b) => b.unblocks - a.unblocks || b.extra.length - a.extra.length);
 }
+
+/**
+ * A model's reply to a pick-one, as one of the list's own lines, or null.
+ *
+ * The prompt lists the options numbered and asks for one copied word for
+ * word. The hosted model, measured on 28 Nov (localai.yml), answered "5+"
+ * for "5+ years" and "Bachelor" for "Bachelor's": right answers, thrown away
+ * because they were not exact copies, and the question left waiting. Small
+ * models answer with the option's number. So, in order: the option itself;
+ * the one option the reply is a whole-word start of, or means (normalize's
+ * equivalences); the option's number, only where no option has a digit in
+ * it (a "2" against "1-2 years" could be a count). Two candidates, or none,
+ * is null: nothing is ever chosen for the model.
+ */
+export function optionFromReply(options, reply) {
+  const list = (options ?? []).map((o) => String(o ?? ""));
+  const said = String(reply ?? "").trim().replace(/^["'“”]+|["'“”.]+$/g, "").trim();
+  if (!said || !list.length) return null;
+  const key = (t) => String(t).toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
+  const k = key(said);
+  if (!k) return null;
+  const exact = list.filter((o) => key(o) === k);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const starts = list.filter((o) => key(o).startsWith(`${k} `));
+  if (starts.length === 1) return starts[0];
+  if (starts.length > 1) return null;
+  const i = optionMeaning(list, said);
+  if (i >= 0) return list[i];
+  if (/^\d{1,2}$/.test(said) && !list.some((o) => /\d/.test(o))) {
+    const n = Number(said);
+    if (n >= 1 && n <= list.length) return list[n - 1];
+  }
+  return null;
+}

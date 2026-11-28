@@ -25,6 +25,7 @@
 // This file runs standalone in GitHub Actions and cannot import the app's
 // TypeScript, so it keeps its own copy of the retry below.
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { optionFromReply } from "./normalize.mjs";
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import "./quiet.mjs";
 let MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
@@ -507,7 +508,9 @@ export async function chooseOption({ question, options, resume, apiKey }) {
   }
   const reply = String(text ?? "").trim().replace(/^["']|["']$/g, "").replace(/^\d+\.\s*/, "");
   if (!reply || /^unknown\b/i.test(reply)) return null;
-  return reply;
+  // As one of the list's own lines where the reply plainly names one
+  // ("5+" for "5+ years"); otherwise as it came, for the caller to refuse.
+  return optionFromReply(options.slice(0, 30), reply) ?? reply;
 }
 
 /**
