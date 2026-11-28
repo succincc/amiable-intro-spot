@@ -13145,6 +13145,9 @@ async function saveGeneratedAnswer(question, answer, fieldType) {
       confirmed: false,
       reusable: true,
       generated: true,
+      // When it was written: a question answered again is fresh again
+      // (merge-duplicates keeps the first created_at otherwise).
+      created_at: new Date().toISOString(),
     }]),
   }).catch(() => {});
 }
@@ -13873,7 +13876,9 @@ const main = async () => {
   // where safe (normalize.mjs withRemembered): newer than the person's record
   // and 60 days, and never over an answer the person confirmed.
   const remembered = await allRows(db, "answers?confirmed=eq.false&generated=eq.true&reusable=eq.true&select=q_key,answer,created_at&order=q_key.asc", 8000).catch(() => []) ?? [];
-  const usable = withRemembered(everyAnswer, remembered, profileRow?.updated_at);
+  // When the person's own facts last changed (migration 20261128110000);
+  // updated_at, which bookkeeping writes also move, where it is not there.
+  const usable = withRemembered(everyAnswer, remembered, profileRow?.facts_at ?? profileRow?.updated_at);
   if (usable.length > everyAnswer.length) used("answers the model wrote before, kept for reuse", usable.length - everyAnswer.length);
   const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")));
   if (CONFIRMED_QUALS.length) used("qualification the person confirmed beyond the resume", CONFIRMED_QUALS.length);

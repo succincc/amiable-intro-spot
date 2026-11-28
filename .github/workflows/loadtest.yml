@@ -58,6 +58,13 @@ jobs:
           psql -U postgres -d apn_ev -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128090000_job_events.sql
           psql -U postgres -d apn_ev -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128100000_compact_fast.sql
           psql -U postgres -d apn_ev -v ON_ERROR_STOP=1 -qtA -f loadtest/events.test.sql
+          psql -U postgres -q -c "drop database if exists apn_facts" -c "create database apn_facts"
+          psql -U postgres -d apn_facts -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_facts -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+          for m in 20261128070000_account_recovery 20261128080000_compact_postings 20261128100000_compact_fast 20261128110000_profile_facts_at; do
+            psql -U postgres -d apn_facts -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
+          done
+          psql -U postgres -d apn_facts -v ON_ERROR_STOP=1 -qtA -f loadtest/facts.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail
