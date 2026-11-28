@@ -66,7 +66,7 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
     }
   } else console.log(`event log: cannot be read (${res.status})`);
 }
-const assess = await rows("assessments?select=status,kind,due_at,provider");
+const assess = await rows("assessments?select=status,kind,due_at,provider,message_id");
 if (Array.isArray(assess)) {
   const by = {};
   for (const a of assess) by[a.status] = (by[a.status] ?? 0) + 1;
@@ -75,6 +75,19 @@ if (Array.isArray(assess)) {
   const byProv = {};
   for (const a of assess) { const k = `${a.provider ?? "unknown provider"} / ${a.kind}`; byProv[k] = (byProv[k] ?? 0) + 1; }
   console.log(`  by provider and kind: ${JSON.stringify(byProv)}`);
+  // Where an unnamed one's links lead, by known vendor only: an ATS hosting
+  // its own questionnaire, an assessment company, or neither.
+  const VENDORS = { workday: /myworkday|workday\.com/, icims: /icims\.com/, taleo: /taleo\.net/, oracle: /oraclecloud\.com/, successfactors: /successfactors\.(com|eu)|sapsf/, greenhouse: /greenhouse\.io/, lever: /lever\.co/, smartrecruiters: /smartrecruiters\.com/, paradox: /paradox\.ai|olivia/, hirevue: /hirevue\.com/, shl: /shl\.com|shlonline/, criteria: /criteriacorp|criteria\.com/, testgorilla: /testgorilla/, harver: /harver\.com/, pymetrics: /pymetrics/, codility: /codility/, hackerrank: /hackerrank/, ukg: /ultipro|ukg\.com|ukg\.net/, adp: /adp\.com|workforcenow/, indeed: /indeed\.com/, ziprecruiter: /ziprecruiter/, linkedin: /linkedin\.com/ };
+  const unnamed = assess.filter((a) => !a.provider);
+  const where = {};
+  for (const a of unnamed) {
+    const [mail] = a.message_id ? await rows(`emails?message_id=eq.${encodeURIComponent(a.message_id)}&select=body&limit=1`) : [];
+    const hosts = [...String(mail?.body ?? "").matchAll(/https?:\/\/([^\/\s"'<>)]+)/gi)].map((m) => m[1].toLowerCase());
+    const named = [...new Set(hosts.map((h) => Object.keys(VENDORS).find((k) => VENDORS[k].test(h)) ?? "unlisted host"))];
+    const k = `${a.kind}: ${hosts.length ? named.sort().join("+") : "no link"}`;
+    where[k] = (where[k] ?? 0) + 1;
+  }
+  if (unnamed.length) console.log(`  unnamed, where their links lead: ${JSON.stringify(where)}`);
 } else console.log("assessments: the table cannot be read");
 {
   // Migration 20261128060000 (the delegation column): the database answers for it, or does not.
