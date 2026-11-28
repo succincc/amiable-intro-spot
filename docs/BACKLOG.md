@@ -371,6 +371,51 @@ saved twice (06c2ca8). Report only on the schedule until a run is read.
 **Seen once, not explained:** one unit run of 27 failed with no name kept
 (26 passed). If it recurs, its name is in the log.
 
+## Evening of 28 Nov
+
+**Sealing, phase B** (4e46326): portal passwords now go through the
+panel's server (`site-accounts.functions.ts`) and are sealed like the rest.
+Still not switched on: the owner's steps are on the private setup page
+and in docs/SEALING.md. Session cookies stay unsealed (needs a migration).
+
+**Fresh Workday reader read, then switched on for timed runs.** 14:27
+sweep, owner, report only: 262 employers, 527 pages, 4,749 postings from
+the last 3 days, 2,317 matching the titles; 222 near, 208 in several
+places, 1,887 out of reach (dropped); 481 s. Saving skips any posting
+already on record (`ignore-duplicates`), so nothing applied to is touched.
+Person 2's autopilot is off, so their pass is skipped. To undo: set the
+`APPLY:` default in sweep.yml back to `'false'`.
+
+**Capacity for 30 people (`node scale.mjs`; synthetic, from measured
+timings, nothing run against real accounts):**
+
+| People | Turn in a lane | Round, today's queues / full | Tries a person a day, today | Fresh reader reached | Discovery every | Busy mailbox every |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 135 min | 14 / 262 min | 168 | 2 of 2 | 120 min | 30 min |
+| 5 | 54 min | 34 / 268 min | 168 | 5 of 5 | 120 min | 30 min |
+| 10 | 27 min | 68 / 269 min | 168 | 10 of 10 | 120 min | 60 min |
+| 20 | 13 min | 135 / 259 min | 168 | 20 of 20 | 120 min | 120 min |
+| 30 | 9 min | 203 / 269 min | 149 | 23 of 30 | 144 min | 180 min |
+
+What it says: up to 30 people, the runners give each person more tries
+than their own daily cap (50) at today's queues, so what limits sending is
+ready postings and each person's cap, not runner time. With full queues a
+round outlasts its three hours from 2 people up, and rounds come about
+every 4.5 h instead; still above the cap. At 30: discovery comes round
+every 144 min, not 120; busy mailboxes every 3 h (quiet ones every 30 min).
+The fresh reader gave every person 8 minutes in one 25-minute job, so
+it would have reached 3 of 30; it now shares the job out (`freshShare`,
+forusers.mjs; unchanged at 2 people) and reaches 23 of 30 a run,
+the rest first in line next time.
+
+Not measured, and needs the owner's approval of synthetic accounts to
+measure: the panel's one server under 30 people's sweeps, portals' own
+limits, the free database's size. The jobs table holds 8,626 rows for two
+people and nothing removes old postings; the byte size per row is not
+known (no size function). Next: one fresh-reader read for all people (the
+employer lists are the same; only the titles differ), and the owner's
+decision on removing never-applied postings older than the 14-day rule.
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a

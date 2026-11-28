@@ -43,6 +43,18 @@ export function shareOfTime(people, whole) {
   return Math.max(8, Math.min(whole, Math.floor((whole * 0.9) / people)));
 }
 
+/**
+ * Minutes each person's pass of the fresh reader (wdfresh.mjs) gets: its one
+ * job has about twenty minutes, so the default eight each fits two people;
+ * past that, each gets an even part, never under one. Each pass starts at a
+ * different employer and looks three days back, so shorter passes still
+ * cover every employer, over more runs.
+ */
+export function freshShare(people, eachMin, roomMin = 20) {
+  if (people <= 1) return eachMin;
+  return Math.max(1, Math.min(eachMin, Math.floor((roomMin * 0.9) / people)));
+}
+
 /** Who to run for, after the owner: approved people whose workspace exists. */
 export async function others(fetchImpl = fetch) {
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return [];
@@ -94,6 +106,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
     if (script === "apply.mjs" && rest.length) env.RUN_BUDGET_MIN = String(share);
+    if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     return spawnSync(process.execPath, ["--import", QUIET, script, ...args], { stdio: "inherit", env }).status ?? 1;
   };
 

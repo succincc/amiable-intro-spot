@@ -505,6 +505,22 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  const fu = await import("./forusers.mjs");
+  const sc = await import("./scale.mjs");
+  const before = sc.fresh(30, sc.MEASURED, () => 8);
+  const c2 = sc.capacity(2);
+  const c30 = sc.capacity(30);
+  check("scale: the fresh reader shares its one job, and the model says where each size runs short", [
+    fu.freshShare(1, 8), fu.freshShare(2, 8), fu.freshShare(3, 8), fu.freshShare(30, 8), fu.freshShare(100, 8),
+    before.reached, c30.fresh.reached, c2.fresh.reached,
+    sc.capacity(4).sweepEveryMin, c30.sweepEveryMin,
+    sc.capacity(1).today.cycleMin, c2.full.cycleMin > 180, c2.today.shareMin, c30.today.shareMin,
+    c30.today.triesPerPersonDay >= 50, c30.today.capBinds,
+    sc.limits(sc.capacity(1)), sc.limits(c30).length,
+  ], [8, 8, 6, 1, 1, 3, 23, 2, 120, 144, 180, true, 135, 9, true, true, [], 5]);
+}
+
+{
   process.env.SR_IMPORT_ONLY = "1";
   const sr = await import("./smartrecruiters.mjs");
   const r = sr.rowOf({ id: "744000012345678", name: " Store Manager ", releasedDate: "2026-11-20T10:00:00.000Z", location: { city: "Exampleton", region: "NJ", country: "us", remote: false }, company: { identifier: "ExampleGoods" } }, "examplegoods");

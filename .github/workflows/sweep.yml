@@ -104,7 +104,10 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          APPLY: ${{ github.event.inputs.fresh || 'false' }}
+          # Timed runs save (read first in report-only form on 28 Nov: 2,317 by
+          # title, 430 within reach, 1,887 out of reach and dropped). A hand-
+          # started run only counts unless asked to save.
+          APPLY: ${{ github.event.inputs.fresh || 'true' }}
         run: node forusers.mjs wdfresh.mjs
 
   sweep:
