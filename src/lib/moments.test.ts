@@ -189,6 +189,12 @@ describe("an assessment's invitation, read for what it says", () => {
   });
   it("a known provider is named with what it gives and how to be ready", () => {
     expect(assessmentKind("Complete your HireVue interview at https://acme.hirevue.com/x")?.name).toBe("HireVue");
+    // The providers added after four live invitations went unnamed (28 Nov).
+    expect(assessmentKind("Complete your Modern Hire interview: https://x.modernhire.com/s")?.name).toBe("a recorded video interview");
+    expect(assessmentKind("Please take the Traitify assessment")?.name).toBe("a visual personality questionnaire");
+    expect(assessmentKind("Your Vervoe skills assessment is ready")?.name).toBe("a skills test");
+    expect(assessmentKind("Complete the SOVA assessment by Friday")?.name).toBe("an aptitude and personality assessment");
+    expect(assessmentKind("Graduated from the University of California, Berkeley")).toBeNull();
     expect(assessmentKind("Your Criteria assessment (CCAT) is ready")?.what).toMatch(/50 questions in 15 minutes/);
     expect(assessmentKind("Please take our short quiz")).toBeNull();
   });

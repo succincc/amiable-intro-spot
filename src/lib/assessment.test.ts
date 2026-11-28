@@ -184,7 +184,10 @@ describe("an assessment from invitation to done", () => {
     const db = fake(true);
     const out = await assessmentsMoveOn(db, now);
     expect(out).toEqual({ completed: 1, reminded: 1, expired: 1 });
-    expect(new Set(db.updates.map((u) => `${u.id}:${u.patch["status"]}`))).toEqual(
+    // The status moves only (a provider filled in on an older record is another kind of change).
+    expect(
+      new Set(db.updates.filter((u) => u.patch["status"]).map((u) => `${u.id}:${u.patch["status"]}`)),
+    ).toEqual(
       new Set(["a-done:completed", "a-soon:reminded", "a-late:expired"]),
     );
     expect(sent.length).toBe(1);

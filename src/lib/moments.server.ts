@@ -274,6 +274,15 @@ async function recordMissedAssessments(supabase: any, now: Date) {
     );
     if (moment?.kind !== "assessment") continue;
     await recordAssessment(supabase, e, moment, now);
+    // A record kept before its provider was known to this reader gets the
+    // provider and how to be ready for it, and nothing else of it changes.
+    if (moment.provider?.name) {
+      await supabase
+        .from("assessments")
+        .update({ provider: moment.provider.name, ready: moment.provider.ready ?? [] })
+        .eq("message_id", e.message_id)
+        .is("provider", null);
+    }
     n++;
   }
   return n;
