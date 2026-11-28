@@ -471,6 +471,57 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, evening (performance and intelligence)
+
+**Deployment of d8fef7a: verified.** The database answers for
+assessments.delegation (verify.yml 18:51 UTC: applied).
+
+**Assessments were never recorded (fixed, 41319ba, needs publish).** The
+scheduled job's per-person client limits only the tables on its list
+(scope.server.ts OWN_TABLES); assessments was not on it, so every record
+went in with no person and failed quietly: 0 recorded, the Mattress Firm
+invitation among them. The reminder step would also have read everybody's.
+A test now compares the list with the live structure. The end-to-end mail
+test fails without the fix ("expected 0 to be 2").
+
+**Storage, measured on the region's real postings** (docs/STORAGE.md):
+30 people in one metro share 77% of what they keep (34% at 5); the lean
+design projects 132 / 175 / 374 MB at 30 / 90 / 365 days (three metros 165 /
+209 / 407). 2,376 postings skipped for distance had been scored by the model
+first: scoring now follows the measuring (6823e11; live check at 23:15 UTC).
+Stages 2 and 4 (removal, lean retention) wait for the owner's yes.
+
+**People side by side: adaptive, up to six** (0b3388f, owner's approval):
+least of six, the ceiling, free memory, half under load, the number of
+people, and three plus own-key holders on the shared model key.
+
+**Replies never written: one more try each** (08c1c90, needs publish),
+judged on the thread now; drafts only, never sent from here.
+
+**Scheduler, measured:** GitHub's own timer fired 3 times in 23.5 h for a
+10-minute schedule and 1 of 7 sweep slots; the panel's tick wakes watch every
+27-33 minutes (48 in 23.5 h), and watch starts each job when its cadence is
+due (sweep: 4 hours, the owner's setting since 12:01). The skipped 15:37 and
+17:37 runs lost no postings: readers look back days.
+
+**Scorecard** (docs/SCORECARD.md, third step of verify.yml), owner, 19:00
+UTC: discovery 192 h median posting age when found; coverage 51% (188 of
+371); confirmed 67% (126 of 188); resume match median 60 (28); interview 1%
+(2 of 188); reliability 2% of rounds with an error; passwords sealed 100%.
+
+**improve.mjs** (second step of stuck.yml): Workday 19.4 model questions an
+application sent; 47 postings stopped the same way after a retry; lanes
+with nothing sent in 14 days named for a look.
+
+**Account recovery** (ebd0396, migration 070000): a portal reset at most
+once a week, remembered; UKG through the person's mailbox with their
+consent; ADP's password screen recorded as evidence first.
+
+**Assessment providers:** TestGorilla, HireVue, Criteria, SHL publish
+employer-side APIs (behind the employer's plan or an ATS partnership);
+none offers a candidate-side integration. The supported route is the
+invitation in the person's own mailbox, as built.
+
 ## Sprint of 28 Nov, late afternoon (intelligence, throughput, autonomy)
 
 **End to end, synthetic, real engine** (loadtest/e2e, e2e.yml; 6e509f0):
