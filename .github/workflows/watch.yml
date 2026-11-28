@@ -67,7 +67,7 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       # For quiet.mjs, which makes the panel's answers safe to print.
       - uses: actions/checkout@v4
@@ -247,16 +247,51 @@ jobs:
             echo "mail: the panel answered ${code} $(head -c 300 /tmp/tick.json 2>/dev/null | safe || true)"
           }
           ask '{"patient":true}'
-          # Where it ran out of room before everyone was reached, it is asked
-          # to carry on with the rest, until it says everyone has been.
-          for again in $(seq 1 40); do
-            said=$(jq -r '.people // empty' /tmp/tick.json 2>/dev/null || true)
-            [ -n "$said" ] || break
-            reached=${said%% of *}
-            total=${said##* of }
-            [ "$reached" -lt "$total" ] 2>/dev/null || break
-            ask '{"patient":true,"rest":true}'
-          done
+          left() {
+            said=$(jq -r '.people // empty' "$1" 2>/dev/null || true)
+            [ -n "$said" ] && [ "${said%% of *}" -lt "${said##* of }" ] 2>/dev/null
+          }
+          # Where it ran out of room before everyone was reached, the rest are
+          # read by several callers at once, each its own group of people
+          # (shard.ts), round after round until every group is done. A panel
+          # that does not yet know groups (it does not say "group") is asked
+          # one call after another, as before.
+          MAIL_GROUPS=6
+          if left /tmp/tick.json; then
+            grouped=0
+            for round in $(seq 1 8); do
+              for g in $(seq 0 $((MAIL_GROUPS - 1))); do
+                (
+                  code=$(curl -sS -o "/tmp/tick-$g.json" -w '%{http_code}' --max-time 120 \
+                    -X POST "${APP_URL}/api/public/cron/tick" -H "Content-Type: application/json" \
+                    -d "{\"patient\":true,\"rest\":true,\"shard\":$g,\"shards\":$MAIL_GROUPS}" || echo "000")
+                  echo "$code" > "/tmp/tick-$g.code"
+                ) &
+                # The first round's first group alone: does the panel know groups?
+                if [ "$round" = 1 ] && [ "$g" = 0 ]; then
+                  wait
+                  jq -e '.group' /tmp/tick-0.json >/dev/null 2>&1 || break
+                  grouped=1
+                fi
+              done
+              wait
+              [ "$grouped" = 1 ] || break
+              more=0
+              for g in $(seq 0 $((MAIL_GROUPS - 1))); do
+                echo "mail, group $((g + 1)) of $MAIL_GROUPS, round $round: the panel answered $(cat "/tmp/tick-$g.code" 2>/dev/null) $(head -c 300 "/tmp/tick-$g.json" 2>/dev/null | safe || true)"
+                if left "/tmp/tick-$g.json"; then more=1; fi
+              done
+              [ "$more" = 1 ] || break
+            done
+            if [ "$grouped" = 0 ]; then
+              cp /tmp/tick-0.json /tmp/tick.json 2>/dev/null || true
+              echo "mail: the panel answered $(cat /tmp/tick-0.code 2>/dev/null) $(head -c 300 /tmp/tick.json 2>/dev/null | safe || true)"
+              for again in $(seq 1 40); do
+                left /tmp/tick.json || break
+                ask '{"patient":true,"rest":true}'
+              done
+            fi
+          fi
 
           # No waiting here and no handing on: a runner held asleep to keep
           # time is a runner taken from somebody else. This run looks, starts

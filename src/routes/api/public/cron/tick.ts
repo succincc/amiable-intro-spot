@@ -70,10 +70,10 @@ async function claim(supabase: any, name: string, everyMin: number): Promise<boo
  *   rest:    the turn was taken a moment ago and ran out of room before
  *            everyone was reached; carry on with whoever has waited longest.
  */
-type Asking = { patient: boolean; rest: boolean };
+type Asking = { patient: boolean; rest: boolean; group?: import("@/lib/shard").Shard | null };
 
 async function tick(asking: Asking = { patient: false, rest: false }) {
-  const out: { ok: boolean; mail: string; watch: string; health?: string; calls?: string; people?: string; counts?: { read: number; stored?: number; drafted?: number; sent?: number; failed?: number; told?: number; booked?: number } } = {
+  const out: { ok: boolean; mail: string; watch: string; health?: string; calls?: string; people?: string; group?: string; counts?: { read: number; stored?: number; drafted?: number; sent?: number; failed?: number; told?: number; booked?: number } } = {
     ok: true,
     mail: "not due",
     watch: "not due",
@@ -224,7 +224,12 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
       let done = 0;
       let skipped = 0;
       let firstFailure: string | null = null;
-      for (const uid of people) {
+      // Carrying on, several callers may read at once, each its own group of
+      // people (shard.ts), so that thirty mailboxes are read in the time of
+      // a few rather than one after another.
+      const { inShard } = await import("@/lib/shard");
+      const mine = asking.rest ? inShard(people, asking.group ?? null) : people;
+      for (const uid of mine) {
         if (done > 0 && Date.now() - began > ROOM_MS) break;
         if (asking.rest) {
           // Carrying on: whoever was read a moment ago is passed over.
@@ -259,7 +264,8 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
         done++;
       }
       out.mail = firstFailure ? `failed: ${firstFailure.slice(0, 80)}` : "done";
-      if (people.length > 1) out.people = `${done + skipped} of ${people.length}`;
+      if (people.length > 1) out.people = `${done + skipped} of ${mine.length}`;
+      if (asking.rest && asking.group) out.group = `${asking.group.shard + 1} of ${asking.group.shards}`;
     }
   } catch (e) {
     out.mail = `failed: ${String((e as Error)?.message ?? e).slice(0, 80)}`;
@@ -326,7 +332,14 @@ export const Route = createFileRoute("/api/public/cron/tick")({
         } catch {
           said = {};
         }
-        return Response.json(await tick({ patient: said.patient === true, rest: said.patient === true && said.rest === true }));
+        const { shardFrom } = await import("@/lib/shard");
+        return Response.json(
+          await tick({
+            patient: said.patient === true,
+            rest: said.patient === true && said.rest === true,
+            group: shardFrom(said as { shard?: unknown; shards?: unknown }),
+          }),
+        );
       },
     },
   },
