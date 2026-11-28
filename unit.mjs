@@ -888,7 +888,22 @@ quiet.hideJob({ company: "ZQ" });
 {
   // The review's reading of a human-check stop: what its note says was seen, and nothing is called a check without it.
   process.env.REVIEW_IMPORT_ONLY = "1";
-  const { checkEvidence, alertLinks } = await import("./review.mjs");
+  const { checkEvidence, alertLinks, stopClass } = await import("./review.mjs");
+  check("stops: a challenge seen is genuine", [
+    stopClass("captcha", "human check: recaptcha checkbox, before the form"),
+    stopClass("captcha", "Filled 9 fields and pressed submit; the portal answered with a captcha challenge (hcaptcha widget)."),
+    stopClass("captcha", "Entered the email on the portal's first step; it then asked for a human check (turnstile widget, seen). Open it to finish"),
+  ], Array(3).fill("genuine: a challenge was seen on this posting"));
+  check("stops: an invisible check is its own class", stopClass("captcha", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present"), "genuine: an invisible check refused the visit");
+  check("stops: a rule is not evidence on this posting", [
+    stopClass("captcha", "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application."),
+    stopClass("captcha", "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out"),
+  ], Array(2).fill("not shown on this posting: set out by an employer- or system-wide rule"));
+  check("stops: nothing recorded is no evidence, not a check", [stopClass("captcha", ""), stopClass("captcha", "something else")], ["no evidence on record", "no evidence on record"]);
+  check("stops: the other classes", [
+    stopClass("email_verification", ""), stopClass("login", "session expired"), stopClass("login", "password rejected"),
+    stopClass("incomplete", "Filled 31 fields, then the portal refused to move past this screen"), stopClass("no_form", ""), stopClass("error", "Target closed"),
+  ], ["ordinary email verification (a code or link to the person's mailbox)", "an expired session", "sign-in or account (authentication)", "a required answer missing or refused (form answers)", "no form reached (navigation or selectors)", "browser or timing"]);
   check("review: a human-check stop is read by its evidence; one with no note is said to have none", [
     checkEvidence(""), checkEvidence("SmartRecruiters asks an automated visitor to prove it is a person before it shows the application."),
     checkEvidence("Filled 9 fields and pressed submit; the portal answered with a captcha challenge."),

@@ -1721,7 +1721,7 @@ async function icimsDoor(page, profile) {
     await page.waitForTimeout(3500);
     if (await visibleCaptcha(page)) {
       console.log("    icims: after the email step the portal asks for a human check; this application waits for the owner");
-      return { stop: { status: "needs_help", help_reason: "captcha", note: "Entered the email on the portal's first step; it then asked for a human check. Open it to finish — the resume for this posting is ready." } };
+      return { stop: { status: "needs_help", help_reason: "captcha", note: `Entered the email on the portal's first step; it then asked for a human check (${(await captchaSeen(page).catch(() => null)) ?? "a check frame"}, seen). Open it to finish — the resume for this posting is ready.` } };
     }
     const still = await frame.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
     if (!still || !(await still.isVisible().catch(() => false))) {
@@ -1738,8 +1738,10 @@ async function icimsDoor(page, profile) {
   for (const f of page.frames()) {
     const silent = await f.$('textarea[name="h-captcha-response"], textarea[id^="h-captcha-response"], textarea[name="g-recaptcha-response"], input[name="cf-turnstile-response"]').catch(() => null);
     if (silent) {
+      const kind = (await silent.getAttribute("name").catch(() => "")) || (await silent.getAttribute("id").catch(() => "")) || "";
+      const vendor = /h-captcha/.test(kind) ? "hcaptcha" : /recaptcha/.test(kind) ? "recaptcha" : /turnstile/.test(kind) ? "turnstile" : "an unnamed";
       console.log("    icims: the email step carries a human check that runs unseen and it did not pass this visit; this application waits for the owner");
-      return { stop: { status: "needs_help", help_reason: "captcha", note: "The portal's first step ran its own human check on the visit and did not let the email through. Open it to finish — the resume for this posting is ready." } };
+      return { stop: { status: "needs_help", help_reason: "captcha", note: `The portal's first step ran its own invisible human check (${vendor}, its answer field present, the email refused twice) and did not let the email through. Open it to finish — the resume for this posting is ready.` } };
     }
   }
   return { passed: false };
@@ -12049,7 +12051,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             return {
               status: "needs_help",
               help_reason: "captcha",
-              note: "This portal asks an automated visitor to prove it is a person before it shows the application. Open the posting and apply by hand.",
+              note: `This portal asks an automated visitor to prove it is a person before it shows the application (a ${here.checks.slice(0, 2).join(", ")} frame on an otherwise empty page, seen). Open the posting and apply by hand.`,
             };
           }
         }

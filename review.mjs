@@ -50,6 +50,34 @@ export function checkEvidence(note) {
   return "another note";
 }
 
+/**
+ * Every stop put to the person, in the classes the owner asked for (28 Nov),
+ * by what was recorded, never by guess. A human check is called genuine only
+ * where the note says a challenge was seen; one set out by a rule names no
+ * evidence on this posting and is said so; what nothing recorded is "no
+ * evidence on record", not a check.
+ */
+export function stopClass(helpReason, note) {
+  const r = String(helpReason ?? "");
+  const n = String(note ?? "");
+  if (r === "captcha") {
+    if (/try again later|too many/i.test(n)) return "not a check: the portal's 'try again later'";
+    if (/^SmartRecruiters|asked for a human check on \d+ applications|held while one posting/i.test(n)) return "not shown on this posting: set out by an employer- or system-wide rule";
+    if (/invisible human check|ran its own human check/i.test(n)) return "genuine: an invisible check refused the visit";
+    if (/human check: [a-z]|human check \([^)]*seen\)|captcha challenge \(|frame on an otherwise empty page|prove it is a person before it shows the application|after the email step the portal asks|asked for a human check/i.test(n)
+      && !/rule|asked for a human check on \d+ applications|held while one posting/i.test(n)) return "genuine: a challenge was seen on this posting";
+    return "no evidence on record";
+  }
+  if (r === "email_verification") return "ordinary email verification (a code or link to the person's mailbox)";
+  if (r === "login") return /expired|session/i.test(n) ? "an expired session" : "sign-in or account (authentication)";
+  if (r === "incomplete") return /refused to move past|rejected by the form|required/i.test(n) ? "a required answer missing or refused (form answers)" : "form navigation";
+  if (r === "no_form") return "no form reached (navigation or selectors)";
+  if (r === "error") return /browser|crash|target closed|timeout/i.test(n) ? "browser or timing" : "an implementation defect or portal error";
+  if (r === "assessment") return "an assessment for the person to take";
+  if (r === "unconfirmed") return "sent, no confirmation seen (never resent)";
+  return r ? `other: ${r}` : "other";
+}
+
 /** An emailed job alert: the employer's own application address, or only the board's. */
 export const OWN_SYSTEMS = /myworkdayjobs\.com|myworkdaysite\.com|greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|icims\.com|oraclecloud\.com|successfactors\.|jobs2web\.com|taleo\.net|eightfold\.ai|ultipro\.com|workforcenow\.adp\.com|bamboohr\.com|applytojob\.com|jobvite\.com|paylocity\.com|dayforcehcm\.com|brassring\.com|avature\.net|csod\.com/i;
 export function alertLinks(body) {
@@ -119,6 +147,9 @@ async function main() {
     const bySys = {};
     for (const j of checks) { const s = j.ats ?? "own site"; (bySys[s] ??= {})[checkEvidence(j.last_error)] = ((bySys[s] ??= {})[checkEvidence(j.last_error)] ?? 0) + 1; }
     for (const [s, v] of Object.entries(bySys).sort((a, b) => Object.values(b[1]).reduce((x, y) => x + y, 0) - Object.values(a[1]).reduce((x, y) => x + y, 0))) console.log(`    ${s}: ${JSON.stringify(v)}`);
+    const stops = jobs.filter((j) => j.status === "needs_help");
+    console.log(`stops for the person, 30 days, by what the evidence shows (${stops.length}): ${JSON.stringify(top(count(stops, (j) => stopClass(j.help_reason, j.last_error)), 16))}`);
+    digest.stops_by_evidence = top(count(stops, (j) => stopClass(j.help_reason, j.last_error)), 16);
     const other = jobs.filter((j) => j.status === "needs_help" && ["login", "email_verification", "error", "no_form", "incomplete"].includes(j.help_reason));
     console.log(`other stops for the person, 30 days, by reason and system: ${JSON.stringify(top(count(other, (j) => `${j.help_reason} / ${j.ats ?? "own site"}`), 14))}`);
     digest.checks_30d = checks.length;
