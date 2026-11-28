@@ -89,16 +89,18 @@ export function modelUse(lanes, cut) {
     const t = Date.parse(l.startedAt ?? "");
     if (!Number.isFinite(t)) continue;
     const s = side[t >= at ? "after" : "before"];
-    const p = (s[l.lane] ??= { sent: 0, tried: 0, model: 0, reused: 0, rounds: 0 });
+    const p = (s[l.lane] ??= { sent: 0, tried: 0, model: 0, reused: 0, rounds: 0, hits: 0 });
     p.rounds++;
     p.sent += Number(l.sent) || 0;
     p.tried += Number(l.tried) || 0;
     p.model += (Number(l.parts?.["model asked for an answer"]) || 0) + (Number(l.parts?.["model asked to pick from a list"]) || 0);
     p.reused += Number(l.parts?.["answers the model wrote before, kept for reuse"]) || 0;
+    // A question answered from what was saved, as against put to the model.
+    p.hits += ["answer kept from before, used again", "answer kept from before, used for the same question written another way", "answer recognised under another spelling"].reduce((a, k) => a + (Number(l.parts?.[k]) || 0), 0);
   }
   const lines = [];
   for (const lane of [...new Set([...Object.keys(side.before), ...Object.keys(side.after)])].sort()) {
-    const say = (p) => (p ? `${p.sent ? (p.model / p.sent).toFixed(1) : "-"} an application sent (${p.model} questions, ${p.sent} sent, ${p.tried} tried, ${p.rounds} rounds${p.reused ? `, ${p.reused} reusable answers loaded` : ""})` : "no rounds");
+    const say = (p) => (p ? `${p.sent ? (p.model / p.sent).toFixed(1) : "-"} an application sent (${p.model} questions, ${p.sent} sent, ${p.tried} tried, ${p.rounds} rounds${p.reused ? `, ${p.reused} reusable answers loaded` : ""}${p.hits + p.model ? `, answered from saved ${Math.round((100 * p.hits) / (p.hits + p.model))}% of ${p.hits + p.model} questions` : ""})` : "no rounds");
     if ((side.before[lane]?.tried ?? 0) + (side.after[lane]?.tried ?? 0) === 0) continue;
     lines.push(`${lane}: before ${say(side.before[lane])}; after ${say(side.after[lane])}`);
   }
