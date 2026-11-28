@@ -227,6 +227,69 @@ in the next): not fit for pick-one or self-identification questions. Its
 only defensible use is a resume when the hosted allowance is spent, held to
 unsupportedClaims as every resume is. The owner's decision.
 
+## Architectural review, afternoon of 28 Nov (evidence, then change)
+
+**Isolation (isolation.mjs, tenancy.yml):** 7 negative tests against the
+live database with the owner's session: no session, acting as another
+person, the owner without naming them, a change and an insert aimed at
+another's rows, a stranger's id. **7 passed, 0 failed.** Not yet done:
+synthetic users (needs the owner's yes to create test accounts), a worker
+credential narrower than the owner's session, encryption of stored tokens
+and keys at the application level (design only, below).
+
+**Communications audit.**
+- Follow-up emails (outreach.mjs + api/public/email/outreach): one run at
+  a time (concurrency group), one employer per 30 days, a daily limit, the
+  person's switch, undelivered addresses never written again, role
+  addresses or a contact the employer itself names. 09:00 round: owner 12
+  looked at, 2 sent (two employers), person 2: 6 looked at, none had a
+  published address. **Gap found and closed (0cec441):** the note was
+  checked for numbers only; `soundAnswer` was imported and never called.
+  Now also no address, link or phone nobody gave, no AI-speak, and no
+  certification, licence, degree, clearance or language the resume does
+  not hold (5 unit checks). Failing, the plain template goes instead.
+- Inbox replies (classify.server.ts, email.server.ts): rejections and
+  receipts never answered; offers and assessments drafts only; interview
+  replies sent unread only when the person turns auto-reply on; each claimed
+  atomically, a failed send never retried by itself. **Gap found and closed
+  (22371d0, panel; needs publishing):** a model-written reply was checked
+  for placeholders and length only. `soundReply` now refuses any address,
+  link or phone number in none of the resume, the person's details or the
+  email answered, an SSN-shaped number, a sum of money, AI-speak; the plain
+  interview reply (or no draft) is used instead (8 tests).
+- Scheduling: calendar.freebusy only (busy times, nothing else readable,
+  nothing writable); holds per employer so no hour is offered twice.
+- `followups` table: nothing reads or writes it; no scheduled follow-up
+  exists to duplicate.
+- Phone assistant: stays disabled (call_keys untouched).
+
+**Autopilot respect, every scheduled workflow.** Applying (apply.mjs,
+lanes.mjs) and the fresh Workday pass skip a person whose autopilot is off.
+Discovery (feeds, oracle, resolve, sweep) and scoring still run for them:
+it is what fills their panel, and costs no application. **Gap found and
+closed (3cd6614):** pretailor wrote resumes ahead for such a person on the
+shared free allowance (13:00 UTC: 4 tried, the allowance already spent for
+the owner). Now it writes none for them. Open for the owner: whether
+scoring for an autopilot-off person without their own key should stop too.
+
+**Free model allowance.** Every Gemini model was at its free limit by
+09:00 and again by 13:00 UTC; outreach fell to the free Groq fallback.
+Measured consumers: the applier's answers, pretailor (up to 30 resumes an
+hour), outreach (up to 12 notes, 4 times a day), the panel's scoring and
+inbox drafts. No paid tier; nothing raised.
+
+**Application-level encryption, design (not built).** Today: Gmail refresh
+tokens, saved portal passwords and personal API keys sit in rows guarded
+by row-level security; the owner's session can read only its own rows
+unless it names another person (`x-act-as`, owner only). Proposal: an
+envelope key held only as a server secret (Lovable) and a runner secret,
+never in the database; each secret column stored as AES-GCM ciphertext
+with the person's id as associated data, so a row copied to another person
+does not decrypt; the panel decrypts only in the server function that
+uses the secret; the admin screens show "saved / not saved", never a
+value. Rotation re-encrypts in place. Needs the owner's yes (a new secret,
+a migration, and the panel's publishing).
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
