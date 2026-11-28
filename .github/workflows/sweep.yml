@@ -142,6 +142,13 @@ jobs:
             echo "Settings -> Secrets and variables -> Actions -> New repository secret."
             exit 1
           fi
+          # Discover-and-score is discover here: the scoring is done after the
+          # measuring this sweep hands on to (measure.yml then_score), so a
+          # posting found too far away is set aside before the model is asked
+          # about it. Measured 28 Nov: 2,376 postings skipped for distance had
+          # been scored by the model first. Asking for "score" alone still
+          # scores here.
+          if [ "${ONLY}" = "both" ]; then ONLY="discover"; fi
           echo "Running: ${ONLY}"
           # Nothing from the panel's answer is printed as it came: this log
           # is public. It goes through the same nets as everything a script
@@ -244,4 +251,4 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_apply=true || echo "could not start measuring"
+        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true || echo "could not start measuring"

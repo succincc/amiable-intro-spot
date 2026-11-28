@@ -20,6 +20,10 @@ on:
         description: "Start an application round when this ends (set by the sweep; leave false)"
         required: false
         default: "false"
+      then_score:
+        description: "Score what is still within reach once measured (set by the sweep; leave false)"
+        required: false
+        default: "false"
   schedule:
     # Every two hours: discovery now brings postings in six times a day, and
     # one that has not been measured cannot be applied to.
@@ -60,6 +64,34 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs measure.mjs
+      # After the measuring, so a posting out of reach is set aside before
+      # the model is asked about it (the sweep hands its scoring on to here).
+      - name: Score what is still within reach
+        if: always() && github.event.inputs.then_score == 'true'
+        env:
+          APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
+          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+        run: |
+          set -uo pipefail
+          safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
+          ask() {
+            curl -sS -o /tmp/score.json -w '%{http_code}' --max-time 300 \
+              -X POST "${APP_URL}/api/public/cron/sweep" \
+              -H "x-engine-key: ${ENGINE_API_KEY}" -H "x-person: $1" \
+              -H "Content-Type: application/json" -d "{\"only\":\"$2\"}" || echo "000"
+          }
+          for PERSON in $(seq 0 60); do
+            if [ "${PERSON}" -gt 0 ]; then
+              [ "$(ask "${PERSON}" probe)" = "200" ] && grep -q '"someone_here":true' /tmp/score.json 2>/dev/null || break
+            fi
+            for round in 1 2 3; do
+              code=$(ask "${PERSON}" score)
+              echo "person $((PERSON + 1)), score round ${round}: HTTP ${code}"
+              jq -c '{score}' /tmp/score.json 2>/dev/null | head -c 400 | safe || true
+              [ "${code}" = "200" ] || break
+              sleep 3
+            done
+          done
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:
