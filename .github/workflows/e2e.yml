@@ -50,9 +50,10 @@ jobs:
       POSTGREST_BIN: ${{ github.workspace }}/../postgrest
     steps:
       - uses: actions/checkout@v4
+      # 22: the app's test runner (vitest 5) needs it; the engine runs on it too.
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       # The panel's own code is run too (the mail pipeline, under vitest), so
       # the app's dependencies are installed exactly as locked.
       - uses: oven-sh/setup-bun@v2
