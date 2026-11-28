@@ -3,15 +3,16 @@ name: rebuild
 # The production database's structure taken from the database itself
 # (schema_export, owner only, structure and never data), rebuilt into an
 # empty Postgres on this runner from the SQL alone, exported again and
-# compared part by part (rebuild.mjs). The structure is printed compressed
-# (SCHEMA_EXPORT lines) so the baseline in supabase/baseline/ can be kept
-# up to date from it. By hand only.
+# compared part by part (rebuild.mjs). The structure, with addresses and
+# anything shaped like a credential struck out, is kept in supabase/baseline/
+# (schema.json, and rebuild.sql to build it), committed when it changes.
+# By hand only.
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   rebuild:
@@ -40,7 +41,18 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          EXPORT_FILE: ${{ runner.temp }}/live.json
-        run: node rebuild.mjs export
+          EXPORT_FILE: supabase/baseline/schema.json
+          SQL_FILE: supabase/baseline/rebuild.sql
+        run: |
+          mkdir -p supabase/baseline
+          node rebuild.mjs export
+      - name: Keep the baseline in the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/baseline
+          if git diff --cached --quiet; then echo "the baseline is unchanged"; exit 0; fi
+          git commit -q -m "Database baseline: the live structure as of this run (rebuild.yml)"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
       - name: Rebuilt into an empty database, and compared
-        run: RECORDED="$RUNNER_TEMP/live.json" ./loadtest/rebuild.test.sh
+        run: RECORDED=supabase/baseline/schema.json ./loadtest/rebuild.test.sh

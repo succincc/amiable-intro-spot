@@ -552,10 +552,13 @@ quiet.hideJob({ company: "ZQ" });
     rb.policySql("public.jobs", base.tables.jobs.policies[0]),
     rb.viewOrder(base.views), sql.indexOf("create table public.jobs") < sql.indexOf("FUNCTION public.app_uid") && sql.indexOf("FUNCTION public.app_uid") < sql.indexOf("set default gen_random_uuid()"),
     sql.includes("example.test"), rb.compare(base, clone()).length,
+    rb.hush("select net.http_post(url := 'x', headers := '{\"Authorization\": \"Bearer eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZSJ9.abcdefghijk123\"}')").includes("eyJ"),
+    rb.compare({ ...base, extensions: ["pgcrypto", "pg_cron"] }, base).length,
+    rb.toSql({ extensions: ["pg_cron"] }).includes("exception when others"),
     rb.compare(base, noPolicy), rb.compare(base, moreGrant), rb.compare(base, noFn),
   ], [
     "create policy own_rows on public.jobs as permissive for all to authenticated using ((user_id = app_uid())) with check ((user_id = app_uid()));",
-    ["a", "b"], true, false, 0,
+    ["a", "b"], true, false, 0, false, 0, true,
     ["table jobs: policies differ"], ["table jobs: grants differ"], ["functions: app_uid() missing from the rebuild"],
   ]);
 }

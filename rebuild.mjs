@@ -8,19 +8,23 @@
 // rebuild it. A rebuild is then checked by exporting the rebuilt database
 // and comparing the two, part by part.
 //
-//   node rebuild.mjs export          live structure -> printed, compressed
-//                                    (SCHEMA_EXPORT lines), for the baseline
+//   node rebuild.mjs export          live structure -> EXPORT_FILE (JSON)
+//                                    and SQL_FILE (the rebuild), struck clean
 //   node rebuild.mjs sql <json>      the SQL that rebuilds a structure
 //   node rebuild.mjs compare <a> <b> what differs between two structures
 //
-// Addresses are struck out of what is kept (a function may name one); a
-// rebuild needing one says so in the comparison rather than guessing it.
+// Addresses and anything shaped like a credential are struck out of what is
+// kept; a rebuild needing one says so in the comparison, never guesses it.
 import "./quiet.mjs";
 import fs from "node:fs";
-import zlib from "node:zlib";
 
 const ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-export const hush = (text) => String(text ?? "").replace(ADDRESS, "[an address]");
+// Anything shaped like a credential, should a function carry one (a key in
+// a scheduled request, say): a signed token, a provider key, a long token.
+const SECRET = /eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|\bsb_(?:secret|publishable)_[\w-]+|\b(?:sk|rk|pk)_(?:live|test)_[\w]+|\bAIza[\w-]{30,}|\bgsk_[\w]{20,}|\bgh[pousr]_[\w]{20,}|\bxox[abps]-[\w-]{10,}|(?<=['"])[A-Za-z0-9+/_-]{40,}={0,2}(?=['"])/g;
+export const hush = (text) => String(text ?? "").replace(ADDRESS, "[an address]").replace(SECRET, "[a secret]");
+/** Extensions only the hosted platform has; a rebuild elsewhere goes on without them. */
+export const PLATFORM_ONLY = new Set(["pg_cron", "pg_net", "pg_graphql", "pgsodium", "supabase_vault", "pg_stat_statements", "pgjwt", "pg_jsonschema", "wrappers", "index_advisor", "hypopg"]);
 
 const CMD = { r: "select", a: "insert", w: "update", d: "delete", "*": "all" };
 const q = (name) => (/^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${String(name).replace(/"/g, '""')}"`);
@@ -55,7 +59,12 @@ export function viewOrder(views) {
 /** The SQL that rebuilds a structure exported by schema_export(). */
 export function toSql(x) {
   const out = ["-- Rebuilt from supabase/baseline/schema.json by rebuild.mjs. Structure only.", "set check_function_bodies = off;", ""];
-  for (const e of x.extensions ?? []) if (e !== "plpgsql") out.push(`create extension if not exists ${q(e)};`);
+  for (const e of x.extensions ?? []) {
+    if (e === "plpgsql") continue;
+    // One the platform alone has is tried, and passed over where it is missing.
+    if (PLATFORM_ONLY.has(e)) out.push(`do $$ begin create extension if not exists ${q(e)}; exception when others then raise notice 'extension ${e} is not available here'; end $$;`);
+    else out.push(`create extension if not exists ${q(e)};`);
+  }
   for (const [t, labels] of Object.entries(x.enums ?? {})) out.push(`create type public.${q(t)} as enum (${labels.map((l) => `'${l.replace(/'/g, "''")}'`).join(", ")});`);
   for (const s of x.sequences ?? []) out.push(`create sequence if not exists public.${q(s)};`);
   const tables = Object.entries(x.tables ?? {}).sort(([a], [b]) => a.localeCompare(b));
@@ -134,7 +143,12 @@ export function compare(a, b) {
     if (norm(d.execute) !== norm(r.execute)) diffs.push(`function ${f}: who may run it differs`);
   }
   for (const [v, d] of Object.entries(a.views ?? {})) if (b.views?.[v] && norm(d.def) !== norm(b.views[v].def)) diffs.push(`view ${v}: definition differs`);
-  for (const part of ["extensions", "enums", "publication", "storage_buckets", "storage_policies"]) if (norm(a[part]) !== norm(b[part])) diffs.push(`${part} differ`);
+  // Extensions: a platform-only one missing from a rebuild elsewhere is the
+  // place, not the rebuild; it is said apart, not counted.
+  const extA = (a.extensions ?? []).filter((e) => !PLATFORM_ONLY.has(e));
+  const extB = (b.extensions ?? []).filter((e) => !PLATFORM_ONLY.has(e));
+  if (norm(extA) !== norm(extB)) diffs.push("extensions differ");
+  for (const part of ["enums", "publication", "storage_buckets", "storage_policies"]) if (norm(a[part]) !== norm(b[part])) diffs.push(`${part} differ`);
   return diffs;
 }
 
@@ -153,12 +167,12 @@ async function exportLive() {
     body: "{}",
   });
   if (!res.ok) throw new Error(`schema_export: ${res.status} ${(await res.text()).slice(0, 160)}`);
-  const x = JSON.parse(hush(await res.text()));
-  console.log(`structure: ${Object.keys(x.tables ?? {}).length} tables, ${Object.keys(x.functions ?? {}).length} functions, ${Object.keys(x.views ?? {}).length} views`);
-  // Compressed, in lines, so it can be taken from the log whole.
-  const packed = zlib.gzipSync(Buffer.from(JSON.stringify(x))).toString("base64");
-  for (let i = 0; i < packed.length; i += 3000) console.log(`SCHEMA_EXPORT ${String(i / 3000).padStart(4, "0")} ${packed.slice(i, i + 3000)}`);
-  if (process.env.EXPORT_FILE) fs.writeFileSync(process.env.EXPORT_FILE, JSON.stringify(x, null, 1));
+  const raw = await res.text();
+  const x = JSON.parse(hush(raw));
+  const struck = (raw.match(SECRET) ?? []).length;
+  console.log(`structure: ${Object.keys(x.tables ?? {}).length} tables, ${Object.keys(x.functions ?? {}).length} functions, ${Object.keys(x.views ?? {}).length} views; platform-only extensions: ${(x.extensions ?? []).filter((e) => PLATFORM_ONLY.has(e)).join(", ") || "none"}; secret-shaped strings struck out: ${struck}`);
+  if (process.env.EXPORT_FILE) fs.writeFileSync(process.env.EXPORT_FILE, `${JSON.stringify(x, null, 1)}\n`);
+  if (process.env.SQL_FILE) fs.writeFileSync(process.env.SQL_FILE, toSql(x));
 }
 
 if (process.env.REBUILD_IMPORT_ONLY !== "1" && import.meta.url === `file://${process.argv[1]}`) {
