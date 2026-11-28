@@ -195,6 +195,28 @@ async function main() {
     console.log(`queued now: ${waiting.length}; by age since posted ${JSON.stringify(count(waiting, (j) => { const h = hours(j.posted_at, new Date().toISOString()); return !Number.isFinite(h) ? "undated" : h < 48 ? "under 2 days" : h < 168 ? "2-7 days" : "over a week"; }))}`);
   } catch (e) { console.log(`freshness: not read (${String(e?.message ?? e).slice(0, 60)})`); }
 
+  // 6. Does Workday list an employer's newest postings first when nothing is
+  //    searched for? If so, one page per employer per round catches every
+  //    new posting whatever its title, where the title search reaches each
+  //    title only once in several days. Shapes only: no employer is named.
+  if (!process.env.AP_ACT_AS) try {
+    const wd = (await db("companies?ats=eq.workday&enabled=eq.true&select=token,pod,site&order=last_pulled.desc.nullslast&limit=12")) ?? [];
+    const daysOf = (s) => { const m = String(s ?? "").toLowerCase().match(/(today|yesterday|(\d+)(\+)?\s+days?\s+ago)/); return !m ? null : m[1] === "today" ? 0 : m[1] === "yesterday" ? 1 : Number(m[2]) + (m[3] ? 1 : 0); };
+    const res = [];
+    for (const c of wd.filter((c) => c.site).slice(0, 10)) {
+      try {
+        const r = await fetch(`https://${c.token}.${c.pod ?? "wd1"}.myworkdayjobs.com/wday/cxs/${c.token}/${c.site}/jobs`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: "" }), signal: AbortSignal.timeout(15_000) });
+        if (!r.ok) { res.push({ status: r.status }); continue; }
+        const j = await r.json();
+        const days = (j.jobPostings ?? []).map((p) => daysOf(p.postedOn)).filter((d) => d != null);
+        const inOrder = days.every((d, i) => i === 0 || d >= days[i - 1]);
+        res.push({ total: j.total ?? null, page: days.length, newest_first: inOrder, within_4_days: days.filter((d) => d <= 4).length, oldest_on_page: days.length ? Math.max(...days) : null });
+      } catch (e) { res.push({ failed: String(e?.name ?? "error").slice(0, 20) }); }
+    }
+    console.log(`Workday, the first page with nothing searched, ${res.length} employers: ${JSON.stringify(res)}`);
+    digest.workday_newest_first = res.filter((r) => r.newest_first).length + " of " + res.filter((r) => r.page).length;
+  } catch (e) { console.log(`Workday order: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
   console.log(`REVIEW ${process.env.AP_ACT_AS ? "another person" : "owner"}: ${JSON.stringify(digest)}`);
 }
 
