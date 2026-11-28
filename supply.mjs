@@ -130,6 +130,13 @@ async function main() {
     console.log(`    refused, by how: ${JSON.stringify(top(count(failed.filter((c) => whyNot(c) === "site refused the visit"), refusal), 8))}`);
     const system = (c) => String((String(c.note ?? "").match(/runs on ([a-z0-9]+)/i) ?? [])[1] ?? "unnamed").toLowerCase().slice(0, 18);
     console.log(`    on a system with no reader, by system: ${JSON.stringify(top(count(failed.filter((c) => whyNot(c) === "on a system with no reader"), system), 14))}`);
+    // Which of those are near home: a reader for a system is worth writing
+    // for the employers the map found within reach, not for the far ones.
+    {
+      const unread = failed.filter((c) => whyNot(c) === "on a system with no reader");
+      const near = unread.filter((c) => origin(c) === "the map" || origin(c) === "a feed asked about home");
+      console.log(`    of those, found near home (the map, or a feed asked about home): ${near.length} of ${unread.length}, by system ${JSON.stringify(top(count(near, system), 14))}; where the rest came from ${JSON.stringify(top(count(unread.filter((c) => !near.includes(c)), (c) => origin(c) ?? "not kept (before 27 Nov)"), 6))}`);
+    }
     // The map's employers still carrying the map's note: how many places each has in reach.
     const mapped = cands.filter((c) => /^map:/.test(String(c.note ?? "")));
     console.log(`  from the map and not yet looked at: ${mapped.length}; with three or more places in reach ${mapped.filter((c) => Number((String(c.note).match(/(\d+) place/) ?? [])[1]) >= 3).length}`);
