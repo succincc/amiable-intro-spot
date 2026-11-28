@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
+import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
 import { supabase } from "@/integrations/supabase/client";
 import { distanceLabel, relTime, scoreClass, setJobStatus, useRealtimeInvalidate, type Job } from "@/hooks/use-mission-control";
 
@@ -43,7 +44,7 @@ function JobsPage() {
     queryKey: ["jobs", "list", status ?? "all", text, minScore, maxMiles, sortDist, page],
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      let query = supabase.from("jobs").select("*", { count: "exact" });
+      let query = supabase.from("jobs").select("*, full_description", { count: "exact" });
       query = sortDist
         ? query.order("distance_miles", { ascending: true, nullsFirst: false }).order("found_at", { ascending: false })
         : query.order("found_at", { ascending: false });
@@ -55,7 +56,7 @@ function JobsPage() {
       if (t) query = query.or(`title.ilike.%${t}%,company.ilike.%${t}%`);
       const { data, error, count } = await query;
       if (error) throw error;
-      return { rows: data ?? [], count: count ?? 0 };
+      return { rows: (data ?? []) as unknown as Job[], count: count ?? 0 };
     },
   });
 
@@ -101,6 +102,7 @@ function JobsPage() {
               <button onClick={() => setOpen(open === j.id ? null : j.id)} className="flex h-9 w-full items-center gap-2 px-2 text-left hover:bg-accent">
                 <span className={`w-5 ${scoreClass(j.score)}`}>{j.score ?? "--"}</span>
                 <span className="min-w-0 flex-1 truncate">{j.title}</span>
+                <EmploymentTypeTags types={j.employment_type} className="hidden lg:inline-flex" />
                 <span className="hidden w-32 truncate text-muted-foreground sm:block">{j.company}</span>
                 <span className="hidden w-32 truncate text-muted-foreground md:block">{j.location}</span>
                 <span className="w-14 text-right text-muted-foreground">{distanceLabel(j)}</span>
@@ -110,10 +112,11 @@ function JobsPage() {
               {open === j.id ? (
                 <div className="space-y-2 bg-card px-2 py-3">
                   <div className="text-muted-foreground">{j.company} · {j.location} · {j.salary_text ?? "salary not listed"} · {j.source}</div>
+                  <EmploymentTypeTags types={j.employment_type} />
                   {j.score_reason ? <div><span className="text-muted-foreground">score:</span> {j.score_reason}</div> : null}
                   {j.skip_reason ? <div className="text-warning">skipped: {j.skip_reason}</div> : null}
                   {j.last_error ? <div className="text-destructive">{j.last_error}</div> : null}
-                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border p-2">{j.description}</pre>
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border p-2">{j.full_description ?? j.description}</pre>
                   {j.tailored_resume ? (
                     <details><summary className="cursor-pointer text-primary">tailored resume</summary>
                       <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border p-2">{j.tailored_resume}</pre>

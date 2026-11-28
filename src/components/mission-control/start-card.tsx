@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, ErrorLine, Section } from "@/components/mission-control/async-state";
+import { EmploymentTypesField, normalizeEmploymentTypes, type EmploymentTypeCode } from "@/components/mission-control/employment-types";
 import { supabase } from "@/integrations/supabase/client";
 import { aiKeyStatus } from "@/lib/aikey.functions";
 import { startBackfill } from "@/lib/engine.functions";
@@ -28,7 +29,7 @@ export function StartCard() {
     queryFn: async () => {
       const [p, c, m, a, r, g] = await Promise.all([
         supabase.from("profile").select("*").eq("id", 1).maybeSingle(),
-        supabase.from("search_config").select("titles").eq("id", 1).maybeSingle(),
+        supabase.from("search_config").select("titles,employment_types,employment_unknown").eq("id", 1).maybeSingle(),
         supabase.from("email_sync").select("last_run_at").eq("id", 1).maybeSingle(),
         supabase.from("answers").select("id", { count: "exact", head: true }).eq("confirmed", false).eq("answer", ""),
         supabase.from("jobs").select("id", { count: "exact", head: true }).eq("status", "review"),
@@ -37,7 +38,17 @@ export function StartCard() {
       if (p.error) throw p.error;
       // Whether a key of their own is saved; the key itself never comes here.
       const key = await keyStatus().catch(() => null);
-      return { ownKey: key && key.ok ? key.set : undefined, profile: (p.data ?? null) as Record<string, unknown> | null, titles: c.data?.titles ?? [], mailLastRun: m.data?.last_run_at ?? null, mailConnectedAt: g.data?.refresh_token ? (g.data.connected_at ?? null) : null, waiting: a.count ?? 0, reviewing: r.count ?? 0 };
+      return {
+        ownKey: key && key.ok ? key.set : undefined,
+        profile: (p.data ?? null) as Record<string, unknown> | null,
+        titles: c.data?.titles ?? [],
+        employmentTypes: c.data?.employment_types ?? null,
+        employmentUnknown: c.data?.employment_unknown ?? true,
+        mailLastRun: m.data?.last_run_at ?? null,
+        mailConnectedAt: g.data?.refresh_token ? (g.data.connected_at ?? null) : null,
+        waiting: a.count ?? 0,
+        reviewing: r.count ?? 0,
+      };
     },
   });
 
@@ -50,6 +61,19 @@ export function StartCard() {
     setBusy(false);
     if (error) return setErr(error.message);
     for (const key of ["start", "autopilot", "settings"]) void qc.invalidateQueries({ queryKey: [key] });
+  }
+
+  async function updateEmployment(patch: { employment_types?: EmploymentTypeCode[] | null; employment_unknown?: boolean }) {
+    setBusy(true);
+    setErr(null);
+    const payload = {
+      ...(patch.employment_types !== undefined ? { employment_types: normalizeEmploymentTypes(patch.employment_types) } : {}),
+      ...(patch.employment_unknown !== undefined ? { employment_unknown: patch.employment_unknown } : {}),
+    };
+    const { error } = await supabase.from("search_config").update(payload).eq("id", 1);
+    setBusy(false);
+    if (error) return setErr(error.message);
+    for (const key of ["start", "settings"]) void qc.invalidateQueries({ queryKey: [key] });
   }
 
   if (q.isLoading) return <Section title="start"><Cursor /></Section>;
@@ -97,6 +121,15 @@ export function StartCard() {
                   {!s.done ? <span className="text-muted-foreground">- {s.hint}{s.required ? "" : " (optional)"}</span> : null}
                 </Link>
               ))}
+            </div>
+            <div className="border-t border-border pt-3">
+              <EmploymentTypesField
+                value={q.data.employmentTypes}
+                includeUnknown={q.data.employmentUnknown}
+                disabled={busy}
+                onChange={(next) => void updateEmployment({ employment_types: next })}
+                onIncludeUnknownChange={(next) => void updateEmployment({ employment_unknown: next })}
+              />
             </div>
             <Btn variant="primary" className="w-full py-3 text-base" disabled={busy || !ready} onClick={() => void set({ ...STARTED }).then(() => backfill().catch(() => undefined))}>
               {busy ? <>starting<span className="ap-cursor">_</span></> : "START"}

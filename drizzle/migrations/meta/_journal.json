@@ -421,6 +421,13 @@
       "when": 1795902732401,
       "tag": "0059_posting_texts",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795907803338,
+      "tag": "0060_employment_type",
+      "breakpoints": true
     }
   ]
 }

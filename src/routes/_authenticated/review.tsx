@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { Btn, Cursor, Empty, ErrorLine } from "@/components/mission-control/async-state";
+import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
 import { scoreClass, setJobStatus, useJobsByStatus, useRealtimeInvalidate } from "@/hooks/use-mission-control";
 
 export const Route = createFileRoute("/_authenticated/review")({
@@ -57,7 +58,8 @@ function Review() {
   if (q.error) return <ErrorLine error={q.error} onRetry={() => q.refetch()} />;
   if (!job) return <Empty>nothing to review.</Empty>;
 
-  const lines = (job.description ?? "").split("\n");
+  const description = job.full_description ?? job.description ?? "";
+  const lines = description.split("\n");
   return (
     <div
       className="space-y-3"
@@ -75,9 +77,10 @@ function Review() {
       <div className="space-y-2 border border-border bg-card p-3">
         <h1 className="text-lg">{job.title}</h1>
         <div className="text-sm text-muted-foreground">{job.company} · {job.location} · {job.salary_text ?? "salary not listed"}</div>
+        <EmploymentTypeTags types={job.employment_type} />
         <div className="text-sm"><span className={scoreClass(job.score)}>{job.score ?? "--"}/10</span> <span className="text-muted-foreground">{job.score_reason}</span></div>
         <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap border border-border p-2 text-xs">
-          {expanded ? job.description : lines.slice(0, 40).join("\n")}
+          {expanded ? description : lines.slice(0, 40).join("\n")}
         </pre>
         {lines.length > 40 ? <button className="text-xs text-primary" onClick={() => setExpanded(!expanded)}>{expanded ? "collapse" : "expand"}</button> : null}
       </div>

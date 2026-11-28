@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, Empty, ErrorLine, Section, inputCls } from "@/components/mission-control/async-state";
+import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
 import { StartCard } from "@/components/mission-control/start-card";
 import { RecordCard } from "@/components/mission-control/record-card";
 import { CallSheet } from "@/components/mission-control/call-sheet";
@@ -178,6 +179,7 @@ function Dashboard() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm">{j.title}</div>
                   <div className="text-muted-foreground">{j.company}</div>
+                  <EmploymentTypeTags types={j.employment_type} className="mt-1" />
                   {j.last_error ? <div className="text-destructive">{j.last_error}</div> : null}
                 </div>
                 <span className={`border px-1 ${tagColor(j.help_reason)}`}>{j.help_reason ?? "error"}</span>

@@ -626,6 +626,7 @@ export type Database = {
           confirmed_at: string | null
           description: string | null
           distance_miles: number | null
+          employment_type: string[] | null
           found_at: string | null
           help_reason: string | null
           id: string
@@ -670,6 +671,7 @@ export type Database = {
           confirmed_at?: string | null
           description?: string | null
           distance_miles?: number | null
+          employment_type?: string[] | null
           found_at?: string | null
           help_reason?: string | null
           id?: string
@@ -714,6 +716,7 @@ export type Database = {
           confirmed_at?: string | null
           description?: string | null
           distance_miles?: number | null
+          employment_type?: string[] | null
           found_at?: string | null
           help_reason?: string | null
           id?: string
@@ -1104,6 +1107,8 @@ export type Database = {
         Row: {
           auto_apply_score: number | null
           daily_cap: number | null
+          employment_types: string[] | null
+          employment_unknown: boolean
           exclude_companies: string[] | null
           exclude_titles: string[] | null
           id: number
@@ -1125,6 +1130,8 @@ export type Database = {
         Insert: {
           auto_apply_score?: number | null
           daily_cap?: number | null
+          employment_types?: string[] | null
+          employment_unknown?: boolean
           exclude_companies?: string[] | null
           exclude_titles?: string[] | null
           id?: number
@@ -1146,6 +1153,8 @@ export type Database = {
         Update: {
           auto_apply_score?: number | null
           daily_cap?: number | null
+          employment_types?: string[] | null
+          employment_unknown?: boolean
           exclude_companies?: string[] | null
           exclude_titles?: string[] | null
           id?: number

@@ -10,6 +10,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { BoardLoginsCard } from "@/components/mission-control/board-logins-card";
+import { EmploymentTypesField, normalizeEmploymentTypes } from "@/components/mission-control/employment-types";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -482,6 +483,12 @@ function SearchBlock({ initial, profile }: { initial: SearchConfig; profile: Pro
       </div>
       <Field label="locations"><Tags value={locs} onChange={(v) => set("locations", v)} placeholder="e.g. Princeton, NJ · Remote" /></Field>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.remote_ok ?? true} onChange={(e) => set("remote_ok", e.target.checked)} /> remote ok</label>
+      <EmploymentTypesField
+        value={s.employment_types}
+        includeUnknown={s.employment_unknown ?? true}
+        onChange={(next) => set("employment_types", next)}
+        onIncludeUnknownChange={(next) => set("employment_unknown", next)}
+      />
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={`salary floor${Number(s.salary_floor) > 0 ? ` (about $${(Number(s.salary_floor) / 2080).toFixed(2)} an hour)` : ""}`}><input type="number" className={inputCls} value={s.salary_floor ?? 0} onChange={(e) => set("salary_floor", Number(e.target.value))} /></Field>
         <Field label="daily cap"><input type="number" min={1} max={1000} className={inputCls} value={s.daily_cap ?? 50} onChange={(e) => set("daily_cap", Number(e.target.value))} /></Field>
@@ -511,7 +518,12 @@ function SearchBlock({ initial, profile }: { initial: SearchConfig; profile: Pro
         const cap = parseDailyCap(s.daily_cap);
         if (cap == null) throw new Error("daily cap must be between 1 and 1000");
         const { id: _id, updated_at: _u, ...rest } = s;
-        const { error } = await supabase.from("search_config").update({ ...rest, daily_cap: cap }).eq("id", 1);
+        const { error } = await supabase.from("search_config").update({
+          ...rest,
+          daily_cap: cap,
+          employment_types: normalizeEmploymentTypes(s.employment_types),
+          employment_unknown: s.employment_unknown ?? true,
+        }).eq("id", 1);
         if (error) throw error;
         const hc = homeCity.trim() || null;
         if (hc !== (profile.home_city ?? null)) {
@@ -521,6 +533,7 @@ function SearchBlock({ initial, profile }: { initial: SearchConfig; profile: Pro
         }
         void qc.invalidateQueries({ queryKey: ["autopilot"] });
         void qc.invalidateQueries({ queryKey: ["settings"] });
+        void qc.invalidateQueries({ queryKey: ["start"] });
       }} />
     </Block>
   );

@@ -40,12 +40,14 @@ function Practice() {
     queryKey: ["practice"],
     queryFn: async () => {
       const [jobs, profile] = await Promise.all([
-        supabase.from("jobs").select("id,title,company,description,status").in("status", ["interview", "applied", "offer"]).order("applied_at", { ascending: false, nullsFirst: false }).limit(60),
+        supabase.from("jobs").select("id,title,company,description,full_description,status").in("status", ["interview", "applied", "offer"]).order("applied_at", { ascending: false, nullsFirst: false }).limit(60),
         supabase.from("profile").select("*").eq("id", 1).maybeSingle(),
       ]);
       if (jobs.error) throw jobs.error;
       // Interviews first: those are what this is for.
-      const list = ((jobs.data ?? []) as JobLite[]).sort((a, b) => Number(b.status === "interview") - Number(a.status === "interview"));
+      const list = ((jobs.data ?? []) as unknown as Array<JobLite & { full_description?: string | null }>)
+        .map((j) => ({ ...j, description: j.full_description ?? j.description }))
+        .sort((a, b) => Number(b.status === "interview") - Number(a.status === "interview"));
       return { jobs: list, resume: String(profile.data?.resume_text ?? ""), me: (profile.data ?? {}) as Record<string, unknown> };
     },
   });

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
-export type Job = Tables<"jobs">;
+export type Job = Tables<"jobs"> & { full_description?: string | null };
 export type Agent = Tables<"agent">;
 export type Run = Tables<"runs">;
 export type Answer = Tables<"answers">;
@@ -128,11 +128,11 @@ export function useJobsByStatus(status: string, limit = 200) {
     queryKey: ["jobs", "status", status, limit],
     queryFn: async (): Promise<Job[]> => {
       const { data, error } = await supabase
-        .from("jobs").select("*").eq("status", status)
+        .from("jobs").select("*, full_description").eq("status", status)
         .order("score", { ascending: false, nullsFirst: false })
         .order("found_at", { ascending: false }).limit(limit);
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []) as unknown as Job[];
     },
   });
 }
@@ -151,7 +151,7 @@ export function useAnswersNeedingCount() {
   });
 }
 
-export async function setJobStatus(id: string, status: string, extra: Partial<Job> = {}) {
+export async function setJobStatus(id: string, status: string, extra: Partial<Tables<"jobs">> = {}) {
   const { error } = await supabase.from("jobs").update({ status, ...extra }).eq("id", id);
   if (error) throw error;
 }
