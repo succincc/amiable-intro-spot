@@ -55,6 +55,9 @@ if (Array.isArray(assess)) {
   // Migration 20261128060000 (the delegation column): the database answers for it, or does not.
   const res = await fetch(`${SUPABASE_URL}/rest/v1/assessments?select=delegation&limit=1`, { headers });
   console.log(`assessments.delegation (migration 060000): ${res.ok ? "applied" : `not applied (${res.status})`}`);
+  const rec = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=account_recovery&limit=1`, { headers });
+  const [p] = rec.ok ? await rec.json() : [];
+  console.log(`profile.account_recovery (migration 070000): ${rec.ok ? `applied; this person has it ${p?.account_recovery ? "on" : "off"}` : `not applied (${rec.status})`}`);
 }
 console.log(`Workday postings saved without a description in the last day (the fresh reader saves none): ${await count(`jobs?source=eq.workday&description=is.null&found_at=gte.${since(24)}`)}`);
 const accounts = await rows("site_accounts?select=password,session_state");
