@@ -318,7 +318,14 @@ the next thing to build.
 **Person 2's boards lag the owner's.** Of the owner's 865 switched-on
 boards, person 2 lacked 40, all added to the owner's list today; the copy
 (the panel's hourly tick, `catalogue_sync`) had brought every earlier one
-across. Being re-read after the next tick to tell lag from failure.
+across. Re-read after the 14:00 tick: 12 lacking, every one added to the
+owner's list between 14:00 and 14:14, after the tick. Lag of up to an hour,
+not a failure; nothing changed.
+
+**Supply, same afternoon (owner).** Between 13:54 and 14:15, with today's
+boards being read by the sweep: queued 23 -> 172 (123 posted over a week
+ago: backfill at employers read for the first time), S&P 500 employers
+read 157 -> 184, with a qualified posting 30 -> 62.
 
 ## Open, in order (each with what it rests on)
 
