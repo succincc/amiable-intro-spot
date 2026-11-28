@@ -1,0 +1,59 @@
+name: localai
+
+# A free open model on the runner itself, measured on made-up material
+# before anything in production is allowed to use it (localbench.mjs).
+# Started by hand only. Ollama (MIT) serves the model; the models tried are
+# openly licensed (Qwen 2.5: Apache 2.0; Llama 3.2: the Llama community
+# licence). Nothing is paid for and no key is needed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models to measure, separated by spaces"
+        required: false
+        default: "qwen2.5:1.5b qwen2.5:3b llama3.2:3b"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The machine
+        run: |
+          echo "cores: $(nproc); memory: $(free -m | awk '/Mem:/{print $2}') MB; disk free: $(df -m . | awk 'NR==2{print $4}') MB"
+      - name: Install the model server
+        run: |
+          t0=$(date +%s)
+          curl -fsSL https://ollama.com/install.sh | sh > /dev/null 2>&1
+          (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &)
+          for i in $(seq 1 30); do curl -s http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
+          echo "installed and serving in $(( $(date +%s) - t0 ))s"
+      - name: Each model, measured
+        env:
+          MODELS: ${{ github.event.inputs.models || 'qwen2.5:1.5b qwen2.5:3b llama3.2:3b' }}
+          LOCAL_AI_URL: http://127.0.0.1:11434/v1
+        run: |
+          for m in $MODELS; do
+            echo "==== $m"
+            t0=$(date +%s)
+            ollama pull "$m" > /dev/null 2>&1 || { echo "could not be fetched"; continue; }
+            echo "fetched in $(( $(date +%s) - t0 ))s; on disk $(ollama list | awk -v m="$m" '$1==m{print $3, $4}')"
+            t1=$(date +%s)
+            curl -s http://127.0.0.1:11434/api/generate -d "{\"model\":\"$m\",\"prompt\":\"ok\",\"stream\":false}" > /dev/null
+            echo "first answer (loading the model) in $(( $(date +%s) - t1 ))s"
+            ( while true; do ps -o rss= -C ollama | awk '{s+=$1} END {print s}' >> "$RUNNER_TEMP/rss-$m.txt"; sleep 2; done ) &
+            watcher=$!
+            t2=$(date +%s)
+            LOCAL_AI_MODEL="$m" node localbench.mjs || true
+            kill $watcher 2>/dev/null || true
+            echo "the benchmark took $(( $(date +%s) - t2 ))s; the model server's memory at most $(sort -n "$RUNNER_TEMP/rss-$m.txt" | tail -1 | awk '{printf "%d MB", $1/1024}')"
+            ollama stop "$m" > /dev/null 2>&1 || true
+          done
