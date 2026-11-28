@@ -81,17 +81,28 @@ export async function openOrNull(value, where, keys) {
 
 /** A request body for site_accounts with each row's password sealed; the body as it was when there is no key or no password. */
 export async function sealPasswordsIn(body, keys) {
-  if (typeof body !== "string" || !/"password"/.test(body) || !keys?.length) return body;
+  if (typeof body !== "string" || !/"password"|"session_state"/.test(body) || !keys?.length) return body;
   let parsed;
   try { parsed = JSON.parse(body); } catch { return body; }
   const rows = Array.isArray(parsed) ? parsed : [parsed];
-  for (const r of rows) if (r && typeof r.password === "string" && r.password) r.password = await seal(r.password, "site_accounts.password", keys);
+  for (const r of rows) {
+    if (r && typeof r.password === "string" && r.password) r.password = await seal(r.password, "site_accounts.password", keys);
+    // A saved browser session (cookies): a JSON column, so it is kept as one
+    // sealed string inside it; opened back into the same object on reading.
+    if (r && r.session_state != null && !isSealed(r.session_state)) r.session_state = await seal(JSON.stringify(r.session_state), "site_accounts.session_state", keys);
+  }
   return JSON.stringify(Array.isArray(parsed) ? rows : rows[0]);
 }
 
-/** Rows read from site_accounts with each sealed password opened; one that cannot be opened reads as null. */
+/** Rows read from site_accounts with each sealed password and session opened; one that cannot be opened reads as null. */
 export async function openPasswordsIn(rows, keys) {
   if (!Array.isArray(rows)) return rows;
-  for (const r of rows) if (r && isSealed(r.password)) r.password = await openOrNull(r.password, "site_accounts.password", keys);
+  for (const r of rows) {
+    if (r && isSealed(r.password)) r.password = await openOrNull(r.password, "site_accounts.password", keys);
+    if (r && isSealed(r.session_state)) {
+      const text = await openOrNull(r.session_state, "site_accounts.session_state", keys);
+      try { r.session_state = text == null ? null : JSON.parse(text); } catch { r.session_state = null; }
+    }
+  }
   return rows;
 }

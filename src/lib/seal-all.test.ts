@@ -45,9 +45,14 @@ const ORIGINAL: any = {
   call_keys: [{ user_id: "u1", voice_key: null, phone_token: null }],
   // Several sign-ins per person: each row sealed on its own.
   site_accounts: [
-    { id: "a1", user_id: "u1", password: "portal-one" },
-    { id: "a2", user_id: "u1", password: "portal-two" },
-    { id: "a3", user_id: "u2", password: "" },
+    {
+      id: "a1",
+      user_id: "u1",
+      password: "portal-one",
+      session_state: { cookies: [{ name: "sid", value: "session-cookie-one" }], captured_at: "t" },
+    },
+    { id: "a2", user_id: "u1", password: "portal-two", session_state: null },
+    { id: "a3", user_id: "u2", password: "", session_state: { cookies: [], captured_at: "t2" } },
   ],
 };
 
@@ -79,6 +84,11 @@ describe("every stored secret sealed, and back again", () => {
     expect(sealed.columns?.["site_accounts.password"]?.written).toBe(2);
     expect(db.tables.site_accounts[0].password).not.toBe(db.tables.site_accounts[1].password);
     expect(sealed.columns?.["google_tokens.refresh_token"]?.written).toBe(2);
+    // Saved browser sessions: sealed as one string each, the empty one left.
+    expect(sealed.columns?.["site_accounts.session_state"]?.written).toBe(2);
+    expect(isSealed(db.tables.site_accounts[0].session_state)).toBe(true);
+    expect(db.tables.site_accounts[1].session_state).toBe(null);
+    expect(JSON.stringify(db.tables)).not.toContain("session-cookie-one");
     // Sealing again is a no-op.
     const again = await runSeal(db, "seal");
     expect(again.columns?.["google_tokens.refresh_token"]?.written).toBe(0);
@@ -100,6 +110,41 @@ describe("every stored secret sealed, and back again", () => {
     expect(report.columns?.["google_tokens.refresh_token"]?.current).toBe(2);
     delete process.env["SEAL_KEY_PREVIOUS"];
     await runSeal(db, "unseal");
+    expect(db.tables).toEqual(ORIGINAL);
+  });
+  it("a session read back with its keys in another order is not taken for a failure", async () => {
+    process.env["SEAL_KEY"] = keyB64();
+    const db = fakeDb(ORIGINAL);
+    await runSeal(db, "seal");
+    // The database keeps JSON keys in its own order: read back reversed.
+    const reorder = (v: any): any =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.keys(v)
+              .reverse()
+              .map((k) => [k, reorder(v[k])]),
+          )
+        : v;
+    const plain = db.from.bind(db);
+    db.from = (table: string) => {
+      const t = plain(table);
+      const select = t.select;
+      t.select = () => {
+        const q = select();
+        const eq = q.eq;
+        q.eq = (c: string, v: string) => ({
+          maybeSingle: async () => {
+            const r = await eq(c, v).maybeSingle();
+            return { data: r.data && reorder(r.data) };
+          },
+        });
+        return q;
+      };
+      return t;
+    };
+    const back = await runSeal(db, "unseal");
+    expect(back.ok).toBe(true);
+    expect(back.columns?.["site_accounts.session_state"]?.written).toBe(2);
     expect(db.tables).toEqual(ORIGINAL);
   });
   it("without a key nothing is written", async () => {

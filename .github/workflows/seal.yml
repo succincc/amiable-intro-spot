@@ -1,4 +1,5 @@
-# Stored secrets (Gmail tokens, personal model keys, phone service keys)
+# Stored secrets (Gmail tokens, personal model keys, phone service keys,
+# portal passwords and saved browser sessions)
 # sealed with SEAL_KEY, opened again, or counted. Started by hand only.
 #
 #   report  counts per column; changes nothing (the default)

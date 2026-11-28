@@ -51,8 +51,15 @@ export const saveSiteAccount = createServerFn({ method: "POST" })
       .toLowerCase()
       .slice(0, 200);
     if (!host) return { ok: false as const, message: "A host is needed." };
-    const { seal } = await import("@/lib/sealed");
+    const { seal, isSealed } = await import("@/lib/sealed");
     const password = await seal(String(data.password ?? ""), WHERE);
+    // A saved browser session is sealed as its JSON text (sealed.ts JSON_COLUMNS).
+    // With no key set, it is stored as it came, exactly as before.
+    let session: unknown = data.session;
+    if (session !== undefined && session !== null) {
+      const sealedText = await seal(JSON.stringify(session), "site_accounts.session_state");
+      if (isSealed(sealedText)) session = sealedText;
+    }
     const row = {
       user_id: context.userId,
       host,
@@ -62,7 +69,7 @@ export const saveSiteAccount = createServerFn({ method: "POST" })
       note: String(data.note ?? "").slice(0, 200),
       last_used_at: null,
       ...(data.session !== undefined
-        ? { session_state: data.session as never, session_updated_at: new Date().toISOString() }
+        ? { session_state: session as never, session_updated_at: new Date().toISOString() }
         : {}),
     };
     const { error } = await context.supabase

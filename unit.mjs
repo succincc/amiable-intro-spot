@@ -514,10 +514,10 @@ quiet.hideJob({ company: "ZQ" });
     fu.freshShare(1, 8), fu.freshShare(2, 8), fu.freshShare(3, 8), fu.freshShare(30, 8), fu.freshShare(100, 8),
     before.reached, c30.fresh.reached, c2.fresh.reached,
     sc.capacity(4).sweepEveryMin, c30.sweepEveryMin,
-    sc.capacity(1).today.cycleMin, c2.full.cycleMin > 180, c2.today.shareMin, c30.today.shareMin,
-    c30.today.triesPerPersonDay >= 50, c30.today.capBinds,
-    sc.limits(sc.capacity(1)), sc.limits(c30).length,
-  ], [8, 8, 6, 1, 1, 3, 23, 2, 120, 144, 180, true, 135, 9, true, true, [], 5]);
+    sc.capacity(1).today.cycleMin, c2.today.cycleMin, c2.full.cycleMin > 60, sc.capacity(10).today.cycleMin > 60, c2.today.shareMin, c30.today.shareMin,
+    c2.today.capBinds, sc.capacity(30, { ...sc.MEASURED, dailyCap: 50 }).today.capBinds,
+    sc.limits(c30).length,
+  ], [8, 8, 6, 1, 1, 3, 23, 2, 120, 144, 60, 60, true, true, 135, 9, true, true, 5]);
 }
 
 {
@@ -916,6 +916,17 @@ quiet.hideJob({ company: "ZQ" });
     check("sealing: a plain password already stored reads as it is", (await sealed.openPasswordsIn([{ password: "plain" }], keys))[0].password, "plain");
     const other = await sealed.sealKeys({ SEAL_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => 255 - i)).toString("base64") });
     check("sealing: a password sealed with another key reads as none, never as ciphertext", (await sealed.openPasswordsIn(JSON.parse(sealedBody), other))[0].password, null);
+    const session = { cookies: [{ name: "li_at", value: "cookie-value-1", domain: ".example" }], captured_at: "2026-11-28T00:00:00Z" };
+    const sBody = await sealed.sealPasswordsIn(JSON.stringify({ session_state: session, session_updated_at: "x" }), keys);
+    const sRow = JSON.parse(sBody);
+    check("sealing: a saved browser session goes in as one sealed string and comes out as the same object", [
+      sealed.isSealed(sRow.session_state), sBody.includes("cookie-value-1"),
+      (await sealed.openPasswordsIn([sRow], keys))[0].session_state,
+      (await sealed.openPasswordsIn([{ session_state: session }], keys))[0].session_state,
+      (await sealed.openPasswordsIn([JSON.parse(sBody)], other))[0].session_state,
+      JSON.parse(await sealed.sealPasswordsIn(JSON.stringify({ session_state: null }), keys)).session_state,
+      await sealed.sealPasswordsIn(sBody, keys) === sBody,
+    ], [true, false, session, session, null, null, true]);
   }
   const { checkEvidence, alertLinks, stopClass } = await import("./review.mjs");
   check("stops: a challenge seen is genuine", [

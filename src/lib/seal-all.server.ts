@@ -5,6 +5,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   isSealed,
+  JSON_COLUMNS,
   open,
   ROW_KEY,
   seal,
@@ -57,6 +58,32 @@ export async function nextValue(
   return undefined;
 }
 
+/** A JSON value with its keys in order, so the database's own ordering never reads as a change. */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === "object")
+    return Object.fromEntries(
+      Object.keys(v as object)
+        .sort()
+        .map((k) => [k, canonical((v as Record<string, unknown>)[k])]),
+    );
+  return v;
+}
+
+/** Whether a value read back is the value meant: JSON columns compared as JSON. */
+export function sameValue(want: unknown, got: unknown, json: boolean) {
+  if (!json) return want === got;
+  const parse = (x: unknown) => {
+    if (typeof x !== "string") return x;
+    try {
+      return JSON.parse(x);
+    } catch {
+      return x;
+    }
+  };
+  return JSON.stringify(canonical(parse(want))) === JSON.stringify(canonical(parse(got)));
+}
+
 export async function runSeal(admin: any, mode: SealMode) {
   const keys = await sealKeys();
   if (mode !== "report" && !keys.length)
@@ -104,17 +131,21 @@ export async function runSeal(admin: any, mode: SealMode) {
         failed: 0,
       };
     for (const row of rows) {
-      const patch: Record<string, string> = {};
+      const patch: Record<string, unknown> = {};
       const before: Record<string, unknown> = {};
       for (const col of cols) {
         const where = `${table}.${col}`;
         const t = columns[where]!;
         t[standing(row[col], keys)]++;
         try {
-          const next = await nextValue(row[col], where, mode, keys);
+          // A JSON column is sealed as its JSON text, and opened back into JSON.
+          const json = JSON_COLUMNS.has(where);
+          const raw = row[col];
+          const text = json && raw != null && !isSealed(raw) ? JSON.stringify(raw) : raw;
+          const next = await nextValue(text, where, mode, keys);
           if (next !== undefined) {
-            patch[col] = next;
-            before[col] = row[col];
+            patch[col] = json && mode === "unseal" ? JSON.parse(next) : next;
+            before[col] = raw;
           }
         } catch {
           t.failed++;
@@ -141,7 +172,7 @@ export async function runSeal(admin: any, mode: SealMode) {
           const want = isSealed(before[col])
             ? await open(before[col] as string, where, keys)
             : before[col];
-          good = (await open(back?.[col], where, keys)) === want;
+          good = sameValue(want, await open(back?.[col], where, keys), JSON_COLUMNS.has(where));
         } catch {
           good = false;
         }

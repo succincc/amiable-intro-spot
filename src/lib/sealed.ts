@@ -118,8 +118,15 @@ export const SEALED_COLUMNS: Record<string, string[]> = {
   google_tokens: ["refresh_token", "access_token"],
   user_keys: ["gemini_key", "groq_key"],
   call_keys: ["voice_key", "phone_token"],
-  site_accounts: ["password"],
+  site_accounts: ["password", "session_state"],
 };
+
+/**
+ * Columns that hold JSON rather than text (a saved browser session): the
+ * value is sealed as its JSON text and stored as one sealed string inside
+ * the column; opened, it is parsed back into the same object.
+ */
+export const JSON_COLUMNS = new Set(["site_accounts.session_state"]);
 
 /** The column that names one row of each table: a person has one row of most, many of site_accounts. */
 export const ROW_KEY: Record<string, string> = {

@@ -11,6 +11,7 @@ this file or in any log; every step below reports counts only.
 | `user_keys` | `gemini_key`, `groq_key` | the panel's server (scoring, inbox) and the engine (`ownkey.mjs`) |
 | `call_keys` | `voice_key`, `phone_token` | the panel's server (the phone assistant, which stays switched off) |
 | `site_accounts` | `password` | the panel's server (settings, board logins) and the engine (every portal sign-in, through one helper in `apply.mjs`) |
+| `site_accounts` | `session_state` (saved browser sessions) | the engine (`apply.mjs`, `major-boards.mjs`); the panel only writes it |
 
 Each value is stored as `sealed:v1:<key id>:<iv>:<ciphertext>`: AES-256-GCM,
 a fresh IV per value, the table and column bound in, so a value copied to
@@ -29,9 +30,13 @@ only and seals it on the way in; the browser no longer touches the table.
 The engine seals and opens in its one database helper, so every reader and
 writer of a portal sign-in sees the password as it is.
 
-**Not sealed: saved session cookies** (`site_accounts.session_state`, a JSON
-column). Sealing them needs the column to hold text; that is a migration
-and is left for a later step.
+**Saved browser sessions** (`site_accounts.session_state`, a JSON column)
+are sealed as their JSON text and kept as one sealed string inside the
+column, so no database change was needed; opened, they become the same
+object again. The engine seals and opens them in its database helpers
+(`apply.mjs`, `major-boards.mjs`); the seal workflow counts, seals and
+unseals them with the rest. A session saved by the optional browser
+extension arrives unsealed and is sealed by the next `seal` run.
 
 ## Turning it on
 

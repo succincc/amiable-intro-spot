@@ -5,12 +5,12 @@
  * to timings measured on its own runs.
  *
  * The rules, each from where it lives:
- *   applying   one round every 180 min (apply.yml), a round that is still
+ *   applying   one round an hour (watch.yml), a round that is still
  *              running holds the next (concurrency, no cancelling); in each
  *              lane people take turns, each given forusers.mjs shareOfTime
  *              of RUN_BUDGET_MIN 300, at most MAX_JOBS 60 tries a turn, and
- *              at most their own daily cap a day (search_config.daily_cap,
- *              50 unless the person set another).
+ *              at most their own daily cap a day (search_config.daily_cap:
+ *              the owner's is 300; 50 for a person who never set one).
  *   fresh      wdfresh.mjs, every person in one 25-min job, BUDGET_MINUTES
  *              each (forusers.mjs freshShare).
  *   discovery  one sweep job per person, four at a time, every 120 min; a
@@ -31,11 +31,11 @@ const { shareOfTime, freshShare } = await import("./forusers.mjs");
 
 /** Inputs, each with where it was measured (runs of 28 Nov 2026). */
 export const MEASURED = {
-  roundEveryMin: 180, // apply.yml: cron 26 */3
+  roundEveryMin: 60, // watch.yml starts a timed round an hour after the last (cron 26 */3 is the backstop)
   laneBudgetMin: 300, // apply.yml RUN_BUDGET_MIN; lane job timeout 330
   laneTimeoutMin: 330,
   maxJobsPerTurn: 60, // apply.yml MAX_JOBS
-  dailyCap: 50, // search_config.daily_cap default (a person's own setting)
+  dailyCap: 300, // the owner's own search_config.daily_cap (14:55 lane log); 50 is the default for a new person
   lanesByKind: { workday: 3, greenhouse: 2, oracle: 1, other: 1 }, // lanes with work, 14:00 and 14:55 rounds
   secPerTry: { workday: 100, greenhouse: 45, oracle: 131, other: 25 }, // 51-160 s Workday; ~40 s; 131 s; ~20 s
   turnOverheadSec: 12, // a person with nothing to do in a lane: "9s in all", plus signing in
@@ -123,7 +123,7 @@ export function limits(c, m = MEASURED) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const sizes = process.argv[2] ? [Number(process.argv[2])] : [1, 2, 5, 10, 20, 30];
-  console.log("people | turn min | round min (today/full) | tries a person a day (today/full, cap 50) | fresh reached | discovery every | mail every (quiet/busy) | job rows");
+  console.log("people | turn min | round min (today/full) | tries a person a day (today/full, owner's cap 300) | fresh reached | discovery every | mail every (quiet/busy) | job rows");
   for (const n of sizes) {
     const c = capacity(n);
     console.log(

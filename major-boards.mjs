@@ -113,7 +113,13 @@ async function signIn() {
   ACCESS = (await res.json()).access_token;
 }
 
+// Sign-ins and saved sessions are sealed on the way in where SEAL_KEY is set
+// and opened on the way out, as in apply.mjs (sealed.mjs).
+let SEAL_KEYS = null;
 async function db(path, init = {}) {
+  const accounts = /^site_accounts\b/.test(String(path));
+  if (accounts) SEAL_KEYS ??= await (await import("./sealed.mjs")).sealKeys().catch(() => []);
+  if (accounts && init.method && init.method !== "GET") init = { ...init, body: await (await import("./sealed.mjs")).sealPasswordsIn(init.body, SEAL_KEYS) };
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
     headers: {
@@ -126,7 +132,9 @@ async function db(path, init = {}) {
   });
   if (!res.ok) throw new Error(`DB ${res.status}: ${(await res.text()).slice(0, 160)}`);
   const text = await res.text();
-  return text ? JSON.parse(text) : null;
+  const rows = text ? JSON.parse(text) : null;
+  if (accounts && Array.isArray(rows)) await (await import("./sealed.mjs")).openPasswordsIn(rows, SEAL_KEYS);
+  return rows;
 }
 
 async function scrapePlatform(context, platform, queries, location, remote) {
@@ -238,8 +246,7 @@ async function main() {
   const includeRemote = cfg?.include_remote !== false;
 
   // Passwords stored sealed where SEAL_KEY is set (sealed.mjs) are opened here.
-  const { sealKeys, openPasswordsIn } = await import("./sealed.mjs");
-  const accounts = (await openPasswordsIn((await db("site_accounts?select=host,email,password,session_state,status")) ?? [], await sealKeys().catch(() => []))) ?? [];
+  const accounts = (await db("site_accounts?select=host,email,password,session_state,status")) ?? [];
   const existing = (await db("jobs?select=url&limit=8000")) ?? [];
   const existingUrls = new Set(existing.map((r) => String(r.url ?? "").toLowerCase()));
 
