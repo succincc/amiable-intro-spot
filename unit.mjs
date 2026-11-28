@@ -831,7 +831,17 @@ quiet.hideJob({ company: "ZQ" });
 {
   // The newest Workday postings, whatever their title: read by day, kept inside the window, saved under the sweep's own address.
   process.env.WDFRESH_IMPORT_ONLY = "1";
-  const { postedDays, freshOnPage, postingUrl, wantedTitle, rotate } = await import("./wdfresh.mjs");
+  const { postedDays, freshOnPage, postingUrl, wantedTitle, rotate, placeOf } = await import("./wdfresh.mjs");
+  check("wdfresh: 'Town, NJ' is near for NJ", placeOf("Hazlet, NJ", "NJ"), "near");
+  check("wdfresh: 'USA - NJ - Town' is near", placeOf("USA - NJ - Edison", "NJ"), "near");
+  check("wdfresh: 'US-NY-Town' is near (a neighbour)", placeOf("US-NY-New York", "NJ"), "near");
+  check("wdfresh: a far state is far", placeOf("Dallas, TX", "NJ"), "far");
+  check("wdfresh: 'USA - TX - Dallas' is far", placeOf("USA - TX - Dallas", "NJ"), "far");
+  check("wdfresh: remote is near", placeOf("Remote - USA", "NJ"), "near");
+  check("wdfresh: '3 Locations' is several", placeOf("3 Locations", "NJ"), "several");
+  check("wdfresh: a state name is near", placeOf("New Jersey", "NJ"), "near");
+  check("wdfresh: 'Paris, France' is far", placeOf("Paris, France", "NJ"), "far");
+  check("wdfresh: no home state keeps remote only", [placeOf("Hazlet, NJ", ""), placeOf("Remote", "")], ["far", "near"]);
   const page = [{ postedOn: "Posted Today" }, { postedOn: "Posted Yesterday" }, { postedOn: "Posted 3 Days Ago" }, { postedOn: "Posted 30+ Days Ago" }];
   check("fresh Workday: days from the card, the window kept, the next page read only while this one still held something", [
     postedDays("Posted 30+ Days Ago"), postedDays("Posted 5 Days Ago"), postedDays("Hiring now"),

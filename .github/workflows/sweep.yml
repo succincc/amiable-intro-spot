@@ -38,7 +38,7 @@ on:
         description: "The newest Workday postings first: save them (true) or only count them (false)"
         type: choice
         required: false
-        default: "true"
+        default: "false"
         options: ["true", "false"]
 
 concurrency:
@@ -104,7 +104,7 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          APPLY: ${{ github.event.inputs.fresh || 'true' }}
+          APPLY: ${{ github.event.inputs.fresh || 'false' }}
         run: node forusers.mjs wdfresh.mjs
 
   sweep:

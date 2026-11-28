@@ -25,6 +25,7 @@
  *   APPLY=true node forusers.mjs wdfresh.mjs
  */
 import { guardLogs, hideNames } from "./quiet.mjs";
+import { nearPattern, stateCode, BORDERS } from "./near.mjs";
 guardLogs();
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -58,6 +59,28 @@ export function wantedTitle(title, titles, excludes) {
     const words = String(want).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
     return words.length > 0 && words.filter((w) => t.includes(w)).length / words.length >= 0.5;
   });
+}
+
+/**
+ * Whether a Workday place is within reach: the person's state or one beside
+ * it (near.mjs, the rule Oracle's reader keeps to), written any of Workday's
+ * ways ("Town, NJ", "USA - NJ - Town", "US-NJ-Town", "New Jersey"), or
+ * remote. "3 Locations" names none of them and is kept as "several", for the
+ * measuring step to place. Nothing is kept for its title alone: measured on
+ * 28 Nov, one run found 3,542 postings whose titles fit across 391
+ * employers, most of them far away, and every one would have been scored
+ * by the free model before the sweep's own.
+ */
+export function placeOf(where, state) {
+  const w = String(where ?? "").trim();
+  if (/\b(remote|work from home|virtual)\b/i.test(w)) return "near";
+  if (/^\d+\s+locations?$/i.test(w)) return "several";
+  const code = stateCode(state);
+  if (!code) return "far"; // no home state on file: only remote is known to be within reach
+  const codes = [code, ...(BORDERS[code] ?? [])];
+  if (nearPattern(state).test(w)) return "near";
+  if (new RegExp(`(^|[\\s,-])(${codes.join("|")})(\\s*-|\\s*$|,)`).test(w)) return "near";
+  return "far";
 }
 
 /** The list begun at a different place on each turn: turn n starts n * 97 along, wrapping round. */
@@ -96,6 +119,8 @@ async function main() {
   // autopilot is off is not read for this (their switch, never changed here).
   const [me] = (await db("profile?select=autopilot&limit=1").catch(() => [])) ?? [];
   if (me?.autopilot !== true) { console.log("Autopilot is off for this person; their newest Workday postings are not read."); return; }
+  const [home] = (await db("profile?select=home_state,state&limit=1").catch(() => [])) ?? [];
+  const state = home?.home_state || home?.state || process.env.HOME_STATE || "";
   const [cfg] = (await db("search_config?select=titles,exclude_titles,sources&limit=1").catch(() => [])) ?? [];
   if (Array.isArray(cfg?.sources) && cfg.sources.length && !cfg.sources.includes("workday")) {
     console.log("Workday is not among this person's sources; nothing read.");
@@ -110,7 +135,8 @@ async function main() {
   hideNames(companies.map((c) => c.name));
 
   const started = Date.now();
-  const tally = { employers: 0, unreachable: 0, pages: 0, fresh: 0, wanted: 0, saved: 0 };
+  if (!stateCode(state)) console.log("No home state on file; only remote postings are kept.");
+  const tally = { employers: 0, unreachable: 0, pages: 0, fresh: 0, wanted: 0, near: 0, several: 0, far: 0, saved: 0 };
   for (const c of companies) {
     if (Date.now() - started > BUDGET_MS) break;
     tally.employers++;
@@ -134,10 +160,11 @@ async function main() {
           tally.wanted++;
           const where = String(p.locationsText ?? "");
           const remote = /remote|work from home|virtual/i.test(where);
-          // Not judged by place here: Workday writes places several ways
-          // ("Town, ST", "USA - ST - Town", "2 Locations"), and the
-          // measuring step that follows places every posting properly, as it
-          // does for the sweep's.
+          // Within reach by state here; distance is measured afterwards, as
+          // for the sweep's own postings.
+          const reach = placeOf(where, state);
+          tally[reach]++;
+          if (reach === "far") continue;
           const d = postedDays(p.postedOn);
           keep.push({
             url: postingUrl(c, p.externalPath), apply_url: postingUrl(c, p.externalPath), title: p.title, company: c.name,
