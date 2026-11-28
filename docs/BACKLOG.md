@@ -471,6 +471,58 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, midday (verification, mail, rebuild, autonomy)
+
+**Verified live (production, not synthetic):**
+- Gmail with sealed tokens: 17:00 UTC reading, 28 read, 26 filed, 48 s.
+- Personal AI key, sealed: opened and used by the engine at 16:31.
+- Portal password, sealed: a Workday sign-in at 17:07 filled it and went
+  on to step 3 (then stopped on a citizenship question, the owner's).
+- Mail in six groups: live at 17:01, all six answering together.
+- Three people side by side: live at 17:06 ("2 people, 3 at a time"),
+  each person's output whole, 0 errors; the round took 9.5 min.
+- Browser sessions: sealing is live; 0 sessions are stored (57 empty).
+- Not live yet: the storage report and retention, schema_export and the
+  assessments table: the code is published, the migrations are not
+  applied (storage_report returned 404). Lovable's publish applies code
+  only; the migrations have to be asked for by name.
+
+**Mail bottleneck found and fixed** (72451b4, needs publish): on a quota
+answer the model helper waited 12 s and 24 s and probed other models,
+40-50 s a draft, with the clock checked only between drafts; and a draft
+refused for quota was marked "no draft" for good. Now a deadline no model
+call may cross, no waiting out a quota, the rest left for the next reading
+unmarked, every message filed in one write.
+
+**Rebuild from the repository** (7548702, needs migration 040000): the
+database states its own structure; rebuild.mjs turns it into SQL and
+compares a rebuild part by part. Round trip on the stand-in: 0
+differences. rebuild.yml runs it against the live structure.
+
+**Claims under contention** (e6864b5): 2 to 30 workers on one queue, each
+claim its own commit: 0 taken twice, a stopped worker's posting set out.
+Rounds cannot overlap: one concurrency group, never cancelled, and the
+watch job starts a round only when the last has finished.
+Fixtures: 6 browsers 264 s / 2.46 GB; 8 browsers 263 s / 2.43 GB.
+
+**Waiting for the owner, exactly** (stuck.mjs, 170 at 17:07): 69 set out by
+the SmartRecruiters rule (nothing seen on the posting), 18 possibly
+misclassified (a check's field present, cause not shown), 17 sent and
+unconfirmed (never resent), 14 boards that take only a signed-in account
+(UKG 8, ADP 6), 14 programming defects, 13 missing answers, 8 genuine
+human checks, 7 authentication, 4 assessments, 6 other. Person 2: 69, all
+the same rule. 39 stopped the same way after a retry.
+
+**Assessments as a component** (d78e2e2, needs migration 050000): record per
+invitation, completion seen, one reminder inside the last day, expiry,
+practice written here at no cost, listAssessments for the dashboard (the
+card itself is Lovable's).
+
+**Not done this sprint:** the end-to-end environment (real engine against
+PostgREST, mock employers and mailboxes) — PostgREST is not packaged here;
+on a runner it can run as a service container. Communication intelligence
+beyond the mail fix.
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
