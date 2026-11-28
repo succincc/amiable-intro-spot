@@ -309,11 +309,12 @@ on SuccessFactors, Oracle, iCIMS or Eightfold, which their own readers take
 from the resolver's note: they are read, and the report now says so. The
 real remainder: Workday 12 (owner), Greenhouse 1.
 
-**Unread systems, near home: 0.** Taleo 25, Dayforce 17, Avature 11,
-BrassRing 10, Cornerstone 3; none near the owner's home. Jobvite and
-Paylocity are read since this morning. A Taleo or Dayforce reader would
-add remote postings at most, and both apply only through an account: not
-the next thing to build.
+**Unread systems, by person.** Taleo 27, Dayforce 20, Avature 13,
+BrassRing 10, Cornerstone 3. Near the owner's home: none; near the other
+person's: Taleo 1, Dayforce 1. Jobvite and Paylocity are read since this
+morning. Ranked, not dismissed: the order is set by near-home supply summed
+over every approved person (review.mjs counts it per person), and both
+apply only through an account, which is the larger piece of work.
 
 **Person 2's boards lag the owner's.** Of the owner's 865 switched-on
 boards, person 2 lacked 40, all added to the owner's list today; the copy
@@ -326,6 +327,49 @@ not a failure; nothing changed.
 boards being read by the sweep: queued 23 -> 172 (123 posted over a week
 ago: backfill at employers read for the first time), S&P 500 employers
 read 157 -> 184, with a qualified posting 30 -> 62.
+
+## Afternoon of 28 Nov, after the owner's approvals
+
+**Throughput, 14:00 round (owner; 38 waiting at the start):** 0 sent.
+Workday lane 0 of 5 (two on "How did you hear about us?" with a "Job
+Sites" heading nothing matched, one portal refusing an unanswered F-1/J-1
+question, one "hours per week" with nothing on file, one sign-in); other
+lane 0 of 12 (eight UKG boards that take only signed-in applications,
+retried after every commit; two questions nothing on file answers); two
+Workday lanes had nothing in their share. Repaired: "Job Sites" taken
+(bd72b9b); F-1/J-1 answered No only for a US citizen, never assumed
+otherwise (bd72b9b); a posting stopped the same way after a retry is not
+retried by the next change (da284a0). "Hours per week" stays the owner's
+to answer (Answers page).
+
+**Human checks, by proof (owner, 30 days, 97):** 70 set out by a rule with
+nothing opened on that posting; 17 with a check's hidden field present on an
+email step that did not go through (now "unproven"; the page's own words
+are kept from now on); 7 with a challenge detected after submit; 3 with no
+note. The weekly probe of a system-wide rule could never run once every
+posting was set out; it now takes one of them (ed0df6b).
+
+**Shared model allowance:** spent only on people being applied for
+(cd3117c): scoring, inbox drafts, assessment drafts and follow-up notes
+for an autopilot-off person without their own key use the free local
+scorer or the plain templates.
+
+**Incoming text fenced in the panel's prompts** (38d789e): replies,
+assessment drafts, both scoring paths; untrusted.ts kept identical to the
+engine's by test.
+
+**Sealing (phase A, 0cc0011):** built, tested, not switched on; steps in
+docs/SEALING.md. Phase B (portal passwords) needs the settings screens to
+go through the server.
+
+**Fresh Workday reader:** kept within reach (state, neighbours, remote for
+residents), remote for other states or countries dropped, same vacancy not
+saved twice (06c2ca8). Report only on the schedule until a run is read.
+
+**apply.mjs step 2 landed** (6e402c4, resumeread.mjs; 14,500 lines).
+
+**Seen once, not explained:** one unit run of 27 failed with no name kept
+(26 passed). If it recurs, its name is in the log.
 
 ## Open, in order (each with what it rests on)
 
