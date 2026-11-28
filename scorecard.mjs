@@ -92,6 +92,15 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const say = (xs) => (xs.length ? `${Math.round(median(xs))} h over ${xs.length}` : "no postings");
   out.push(`discovery speed, employers already read 3 days before: median age when found ${say(split.ongoing)}; employers newly read (backfill): ${say(split.backfill)}`);
   const toSend = jobs.filter((j) => within(j.applied_at, 7) && j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
+  // Set aside for employment type (employment.mjs), in 7 days, by type.
+  const byType = {};
+  for (const j of jobs) {
+    if (j.status !== "skipped" || !within(j.updated_at, 7) || !/^employment type/.test(String(j.skip_reason ?? ""))) continue;
+    const k = String(j.skip_reason).replace(/^employment type:?\s*/, "").replace(/\s*\(.*$/, "") || "not stated";
+    byType[k] = (byType[k] ?? 0) + 1;
+  }
+  const typed = Object.values(byType).reduce((a, n) => a + n, 0);
+  out.push(`employment type: ${typed ? `${typed} set aside as not chosen in 7 days ${JSON.stringify(byType)}` : "none set aside in 7 days (no types chosen, or none excluded)"}`);
   out.push(`discovery to submission: median ${toSend.length ? `${Math.round(median(toSend))} h over ${toSend.length} applications` : "not measured (no applications)"} sent in 7 days`);
   // Automation coverage: of what was worked on, how much went without the person.
   const worked = jobs.filter((j) => within(j.updated_at, 7) && (j.applied_at || j.status === "needs_help"));
@@ -150,7 +159,7 @@ async function main() {
     return out;
   };
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
-  const jobs = await all(`jobs?select=status,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
+  const jobs = await all(`jobs?select=status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
   const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");

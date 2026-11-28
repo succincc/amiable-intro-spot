@@ -67,6 +67,11 @@ jobs:
             psql -U postgres -d apn_facts -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
           done
           psql -U postgres -d apn_facts -v ON_ERROR_STOP=1 -qtA -f loadtest/facts.test.sql
+          psql -U postgres -q -c "drop database if exists apn_emp" -c "create database apn_emp"
+          psql -U postgres -d apn_emp -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_emp -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+          psql -U postgres -d apn_emp -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129020000_employment_type.sql
+          psql -U postgres -d apn_emp -v ON_ERROR_STOP=1 -qtA -f loadtest/employment.test.sql
           psql -U postgres -q -c "drop database if exists apn_texts" -c "create database apn_texts"
           psql -U postgres -d apn_texts -q -f loadtest/supabase-shim.sql
           psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"

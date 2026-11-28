@@ -2,6 +2,7 @@
 // @ts-nocheck — ported verbatim from the user's Deno function; loosely typed JSON feeds.
 // Ported from the user's `discover` function. Free public job feeds, no keys.
 
+import { employmentOf } from "@/lib/employment";
 import { cleanLocation, coarsePlace, greenhousePlace, milesBetween } from "@/lib/careers";
 import { cachedGeocode, geocode } from "@/lib/geo.server";
 import { suggestTitles } from "@/lib/titles.server";
@@ -25,6 +26,8 @@ type Job = {
   source: string;
   ats?: string;
   posted_at?: string;
+  /** The portal's own word for the employment type, where it gives one (employment.ts). */
+  employment_raw?: unknown;
 };
 
 // --------------------------------------------------------------------------
@@ -111,6 +114,7 @@ async function greenhouse(token: string, name: string): Promise<Job[]> {
       return tidy;
     },
     source: "greenhouse",
+    employment_raw: (j.metadata ?? []).filter((m: any) => /employment|job type|schedule|time type/i.test(String(m?.name ?? ""))).map((m: any) => (Array.isArray(m?.value) ? m.value.join(", ") : m?.value)).join(", "),
     ats: "greenhouse",
     // When it first went up, where the board says. updated_at moves every
     // time a recruiter touches the posting, which made months-old openings
@@ -138,6 +142,7 @@ async function lever(token: string, name: string): Promise<Job[]> {
       return tidy;
     },
     source: "lever",
+    employment_raw: j.categories?.commitment,
     ats: "lever",
     posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : undefined,
   }));
@@ -162,6 +167,7 @@ async function ashby(token: string, name: string): Promise<Job[]> {
       return tidy;
     },
     source: "ashby",
+    employment_raw: j.employmentType,
     ats: "ashby",
     posted_at: j.publishedAt,
   }));
@@ -180,6 +186,7 @@ async function workable(token: string, name: string): Promise<Job[]> {
     remote: !!j.telecommuting,
     description: clean(j.description),
     source: "workable",
+    employment_raw: j.employment_type,
     ats: "workable",
     posted_at: j.published_on,
   }));
@@ -204,6 +211,7 @@ async function remotive(q?: string): Promise<Job[]> {
     salary_text: j.salary || undefined,
     description: clean(j.description),
     source: "remotive",
+    employment_raw: j.job_type,
     posted_at: j.publication_date,
   }));
 }
@@ -720,6 +728,10 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
         source: j.source,
         ats: j.ats ?? null,
         posted_at: j.posted_at ?? null,
+        // Only where the portal says so; otherwise the measuring step looks
+        // at the title and the description's own line (employment.mjs).
+        // Every row carries the key: a batch whose rows differ in keys is refused.
+        employment_type: ((t) => (t.length ? t : null))(employmentOf({ employment_raw: j.employment_raw, title: j.title })),
         status: "new",
       });
     }

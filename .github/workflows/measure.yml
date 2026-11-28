@@ -64,6 +64,18 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs measure.mjs
+      # Each open posting's employment type recorded, and what a person did
+      # not choose set aside, before any model reads it (employment.mjs).
+      # Nobody who chose no types is filtered. Never holds the scoring back.
+      - name: Employment type, before scoring
+        if: always() && (github.event_name == 'schedule' || github.event.inputs.apply == 'true')
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs employment.mjs
       # After the measuring, so a posting out of reach is set aside before
       # the model is asked about it (the sweep hands its scoring on to here).
       - name: Score what is still within reach
