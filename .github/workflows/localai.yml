@@ -18,6 +18,24 @@ permissions:
   contents: read
 
 jobs:
+  # The line to measure against: the same material, put to the hosted model
+  # the engine uses today (a handful of calls on its free allowance).
+  hosted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The hosted model, on the same questions
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}
+        run: |
+          t0=$(date +%s)
+          node localbench.mjs || true
+          echo "the benchmark took $(( $(date +%s) - t0 ))s"
   bench:
     runs-on: ubuntu-latest
     timeout-minutes: 60

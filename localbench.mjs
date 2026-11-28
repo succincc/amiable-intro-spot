@@ -83,8 +83,11 @@ const ms = () => Number(process.hrtime.bigint() / 1000000n);
 const norm = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim();
 
 async function main() {
-  const key = "local";
-  const out = { model: process.env.LOCAL_AI_MODEL || "(the server's first)", picks: { right: 0, wrong: 0, none: 0, sec: [] }, open: { sound: 0, unsound: 0, empty: 0, sec: [] }, tailor: {} };
+  // The same material put to the hosted model the engine uses today, when no
+  // local one is set: the line the local one has to be measured against.
+  const key = process.env.LOCAL_AI_URL ? "local" : process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("no model to ask: neither a local one nor the hosted one's key is set");
+  const out = { model: process.env.LOCAL_AI_URL ? process.env.LOCAL_AI_MODEL || "(the server's first)" : "the hosted model in use today", picks: { right: 0, wrong: 0, none: 0, sec: [] }, open: { sound: 0, unsound: 0, empty: 0, sec: [] }, tailor: {} };
   for (const [question, options, want] of PICKS) {
     const t0 = ms();
     const got = await chooseOption({ question, options, resume: RESUME, apiKey: key }).catch(() => null);
