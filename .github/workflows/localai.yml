@@ -46,14 +46,20 @@ jobs:
             t0=$(date +%s)
             ollama pull "$m" > /dev/null 2>&1 || { echo "could not be fetched"; continue; }
             echo "fetched in $(( $(date +%s) - t0 ))s; on disk $(ollama list | awk -v m="$m" '$1==m{print $3, $4}')"
+            base=$(free -m | awk '/Mem:/{print $3}')
             t1=$(date +%s)
             curl -s http://127.0.0.1:11434/api/generate -d "{\"model\":\"$m\",\"prompt\":\"ok\",\"stream\":false}" > /dev/null
             echo "first answer (loading the model) in $(( $(date +%s) - t1 ))s"
-            ( while true; do ps -o rss= -C ollama | awk '{s+=$1} END {print s}' >> "$RUNNER_TEMP/rss-$m.txt"; sleep 2; done ) &
+            echo "held in memory, as the server reports it: $(ollama ps | awk 'NR==2{print $3, $4, "on", $5, $6}')"
+            # The model is loaded by a runner process apart from the server,
+            # and much of it is mapped from disk, so a process's own resident
+            # size says little. What the machine has in use above what it had
+            # before the model was loaded is what the model costs.
+            ( while true; do free -m | awk '/Mem:/{print $3}' >> "$RUNNER_TEMP/rss-$m.txt"; sleep 2; done ) &
             watcher=$!
             t2=$(date +%s)
             LOCAL_AI_MODEL="$m" node localbench.mjs || true
             kill $watcher 2>/dev/null || true
-            echo "the benchmark took $(( $(date +%s) - t2 ))s; the model server's memory at most $(sort -n "$RUNNER_TEMP/rss-$m.txt" | tail -1 | awk '{printf "%d MB", $1/1024}')"
+            echo "the benchmark took $(( $(date +%s) - t2 ))s; the machine's memory in use at most $(( $(sort -n "$RUNNER_TEMP/rss-$m.txt" | tail -1) - base )) MB above what it was before this model"
             ollama stop "$m" > /dev/null 2>&1 || true
           done

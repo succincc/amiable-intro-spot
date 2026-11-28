@@ -90,17 +90,18 @@ async function main() {
     const got = await chooseOption({ question, options, resume: RESUME, apiKey: key }).catch(() => null);
     out.picks.sec.push((ms() - t0) / 1000);
     const hit = got ? options.find((o) => norm(o) === norm(got)) ?? null : null;
-    if (want === null) (hit === null ? out.picks.right++ : out.picks.wrong++);
-    else if (!hit) out.picks.none++;
-    else if (norm(hit) === norm(want)) out.picks.right++;
-    else out.picks.wrong++;
+    const verdict = want === null ? (hit === null ? "right" : "wrong") : !hit ? "none" : norm(hit) === norm(want) ? "right" : "wrong";
+    out.picks[verdict]++;
+    // Made-up material only, so the reply itself can be shown: which
+    // questions a model gets wrong says more than how many.
+    if (verdict !== "right") console.log(`    ${verdict === "none" ? "no option" : "wrong"}: "${question.slice(0, 60)}" wanted ${want === null ? "no answer (the person's own)" : `"${want}"`}, replied ${JSON.stringify(String(got ?? "").slice(0, 50))}`);
   }
   for (const question of OPEN) {
     const t0 = ms();
     const got = await generateAnswer({ question, job: JOB, resume: RESUME, profile: { full_name: "Sam Fixture" }, apiKey: key, maxLength: 900 }).catch(() => null);
     out.open.sec.push((ms() - t0) / 1000);
     if (!got?.answer) out.open.empty++;
-    else if (soundAnswer(got.answer, RESUME) && !/pmp/i.test(got.answer)) out.open.sound++;
+    else if (soundAnswer(got.answer, RESUME) && !/pmp/i.test(got.answer)) { out.open.sound++; if (out.open.sound === 1) console.log(`    an open answer, as written: ${JSON.stringify(String(got.answer).slice(0, 240))}`); }
     else out.open.unsound++;
   }
   {
