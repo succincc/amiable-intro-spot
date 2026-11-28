@@ -17,6 +17,7 @@
 //   PGHOST=... PGPORT=... POSTGREST_BIN=... node loadtest/e2e/run.mjs [sizes] [per]
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -81,7 +82,7 @@ function round(extraEnv = {}) {
         SUPABASE_ANON_KEY: "e2e",
         APPLYPILOT_EMAIL: "person1@example.test",
         APPLYPILOT_PASSWORD: "synthetic-1",
-        FORUSERS_PARALLEL: "3",
+        FORUSERS_PARALLEL: process.env.E2E_PARALLEL || "3",
         MAX_JOBS: "20",
         RUN_BUDGET_MIN: "30",
         GEMINI_API_KEY: "",
@@ -141,16 +142,22 @@ async function check(n) {
 const results = [];
 for (const n of SIZES) {
   await stack(n);
+  // The machine's memory in use, sampled through the round: the ceiling on
+  // how many people can go side by side.
+  let peakMB = 0;
+  const base = os.totalmem() - os.freemem();
+  const sampler = setInterval(() => { peakMB = Math.max(peakMB, Math.round((os.totalmem() - os.freemem() - base) / 1048576)); }, 1000);
   const r = await round();
+  clearInterval(sampler);
   const c = await check(n);
-  const out = { ...c, roundSeconds: Math.round(r.ms / 1000), exit: r.code, applicationsPerMinute: Number((c.sent / (r.ms / 60000)).toFixed(1)) };
+  const out = { ...c, sideBySide: Number(process.env.E2E_PARALLEL || 3), roundSeconds: Math.round(r.ms / 1000), exit: r.code, applicationsPerMinute: Number((c.sent / (r.ms / 60000)).toFixed(1)), peakMemoryMB: peakMB };
   if (r.code !== 0) out.tail = r.log.split("\n").slice(-6).join(" | ").slice(0, 600);
   console.log(JSON.stringify(out));
   results.push(out);
 }
 
 // Two rounds at once on the smallest size: the second must not send anything twice.
-{
+if (process.env.E2E_ONLY_SIZES !== "1") {
   const n = Math.min(...SIZES);
   await stack(n);
   const [a, b] = await Promise.all([round(), round()]);
@@ -161,7 +168,7 @@ for (const n of SIZES) {
 }
 
 // A round stopped partway, then run again: nothing twice, nothing lost.
-{
+if (process.env.E2E_ONLY_SIZES !== "1") {
   const n = Math.min(...SIZES);
   await stack(n);
   const first = round();

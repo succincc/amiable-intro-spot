@@ -19,6 +19,14 @@ on:
         description: "Postings per person (the last two are a human check and a broken page)"
         required: false
         default: "4"
+      parallel:
+        description: "People side by side (production runs 3)"
+        required: false
+        default: "3"
+      only_sizes:
+        description: "Skip the two-rounds and stopped-round tests (benchmarking)"
+        required: false
+        default: "false"
 
 permissions:
   contents: read
@@ -65,4 +73,7 @@ jobs:
           echo "9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c  pgrst.tar.xz" | sha256sum -c -
           tar -xJf pgrst.tar.xz && ./postgrest --version
       - name: People at once through the real engine
+        env:
+          E2E_PARALLEL: ${{ github.event.inputs.parallel }}
+          E2E_ONLY_SIZES: ${{ github.event.inputs.only_sizes == 'true' && '1' || '' }}
         run: node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
