@@ -471,6 +471,44 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, late night (completion, power, intelligence)
+
+**Both migrations verified live** (verify.yml 20:50 UTC): job_events readable
+(no events yet: no round had changed a status since it was applied at about
+20:35 UTC; verify now sets "sent" events against applications sent, so
+recording is shown, not assumed). Lean storage: the compact_postings report
+answered 500 after 10 s (storage.yml 20:42 UTC), past the 8 s a request may
+take. Reproduced on a production-sized copy (10,333 postings): 4.48 s there.
+Fixed in migration 100000 (758b99a): one reading, judged from columns
+without opening the text, inlinable, reference check last, and the three
+job_id foreign keys indexed. 0.69 s for the report, 0.25 s an apply batch of
+2,000, identical counts. Compaction not run: the report must work first.
+Database before: 70.7 MB; jobs 35.7 MB (indexes 4.4 MB), 10,333 rows.
+
+Found and fixed with it: cutting an old application's text touched
+updated_at, which the scorecard counts as worked on this week; remembered
+postings now also forgotten when the score lines, home or qualifications
+change (only those the change could undo). compact.test.sql: the new checks
+fail without the migration.
+
+**Replies** (993a18c): the 77 the owner's retry selects (52 action requests,
+25 other) were never looked at; why is not yet shown (the clock's status
+line now always says what the retry did). Found in the code: a busy model
+(5xx) marked a reply "no draft" for good; only a spent one waited. Now busy
+waits too; Groq is asked second; a message that has waited six hours, or
+the one retry, gets a plain draft (action requests and offers only, drafts
+only, nothing invented); "other" still waits for a model.
+
+**Answer reuse** (627ccc5, migration 110000): measured after d079c18, 1
+reusable answer loaded where 46 were saved: the rule compared with
+profile.updated_at, which bookkeeping writes move. Now profile.facts_at,
+moved only by a fact. Workday before: 18.7 questions an application sent
+(243 over 13, improve.mjs); after: not enough rounds yet.
+
+**Scheduler** (e0481b4): the Gmail bridge and the extension now also ask
+the panel's clock address, so the database's timer and GitHub's are not the
+only things that start a round. The bridge needs its script pasted again.
+
 ## Sprint of 28 Nov, night (powerhouse optimization)
 
 **Deployment of 01c2ce7: verified** (verify.yml 20:03 UTC): account_recovery
