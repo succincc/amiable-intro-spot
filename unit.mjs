@@ -931,7 +931,7 @@ quiet.hideJob({ company: "ZQ" });
       { status: "interview", found_at: h(50), posted_at: h(80), updated_at: h(5), applied_at: h(45), ats_match: 70 },
       { status: "needs_help", found_at: h(5), posted_at: h(6), updated_at: h(4) },
     ],
-    emails: [{ direction: "in", category: "interview", received_at: h(10), reply_state: "sent", replied_at: h(8) }, { direction: "in", category: "rejection", received_at: h(3) }],
+    emails: [{ direction: "in", category: "interview", from_addr: "recruiter@employer.test", received_at: h(10), reply_state: "sent", replied_at: h(8) }, { direction: "in", category: "action_needed", from_addr: "no-reply@ats.test", received_at: h(9) }, { direction: "in", category: "rejection", received_at: h(3) }],
     runs: [{ status: "done", errors: 0, started_at: h(2) }, { status: "failed", errors: 1, started_at: h(3) }],
     accounts: [{ password: "sealed:v1:k:i:c" }, { password: null }],
   }, now);

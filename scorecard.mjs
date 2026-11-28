@@ -20,6 +20,15 @@ export function median(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+/** The reply drafter's rule for whether an address can be answered at all. */
+export function replyable(from) {
+  const a = String(from ?? "").toLowerCase().trim();
+  if (!a.includes("@")) return false;
+  const local = a.split("@")[0] ?? "";
+  if (/(^|[._-])(no-?reply|donotreply|do-not-reply|notifications?|automated|auto|mailer|bounce|postmaster|system|alerts?)([._-]|$)/.test(local)) return false;
+  return !/^(mailer-daemon|nobody)$/.test(local);
+}
+
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}% (${a} of ${b})` : "no cases yet");
 
 /** The scorecard's lines from a person's rows. Pure, so it is tested. */
@@ -41,7 +50,9 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const matches = applied7.map((j) => Number(j.ats_match)).filter((x) => Number.isFinite(x) && x > 0);
   out.push(`resume quality: median match to the posting ${matches.length ? `${Math.round(median(matches))} over ${matches.length} applications` : "not measured (no match recorded)"}`);
   // Communication: messages that ask for an answer, and how they were met.
-  const asks = emails.filter((e) => e.direction === "in" && within(e.received_at, 30) && ["interview", "action_needed", "offer"].includes(e.category));
+  // Only from a person who can receive an answer: the reply drafter's own
+  // rule (classify.server.ts isReplyable). No-reply senders are never answered.
+  const asks = emails.filter((e) => e.direction === "in" && within(e.received_at, 30) && ["interview", "action_needed", "offer"].includes(e.category) && replyable(e.from_addr));
   const answered = asks.filter((e) => ["draft", "approved", "sent"].includes(e.reply_state));
   const replyHours = asks.filter((e) => e.replied_at).map((e) => (Date.parse(e.replied_at) - Date.parse(e.received_at)) / 3_600_000);
   const rh = median(replyHours);
@@ -86,7 +97,7 @@ async function main() {
   };
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
   const jobs = await all(`jobs?select=status,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
-  const emails = await all(`emails?select=direction,category,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
+  const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
   for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
