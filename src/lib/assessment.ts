@@ -168,3 +168,46 @@ export function practiceFor(
   }
   return [];
 }
+
+/**
+ * Whether an invitation lets anyone but the candidate complete the
+ * assessment — a separate question from whether AI tools may be used while
+ * the candidate does it. "permitted" needs the invitation to say in so many
+ * words that someone (or something) else may complete it on the candidate's
+ * behalf; leave to use AI is never read as leave to hand the assessment
+ * over. "prohibited" is any statement that the candidate must do it
+ * personally. Silence is "not stated", which is treated as prohibited
+ * everywhere this is acted on.
+ */
+export function delegationPolicy(text: string | null | undefined): {
+  stance: "permitted" | "prohibited" | "not stated";
+  quote: string | null;
+} {
+  const sentences = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .split(/(?<=[.!?])\s+/);
+  const personal =
+    /\b(?:(?:must|should|needs? to|has to|is to|are to) be (?:completed|taken|done|answered) (?:by you|by the candidate|yourself|personally|alone|independently|on your own)|(?:complete|take|do|answer) (?:it|this|the (?:assessment|test|questionnaire|exercise)) (?:yourself|personally|on your own|independently|alone)|your own (?:work|answers|responses)|without (?:outside )?(?:help|assistance)|no one else|nobody else|not (?:be )?(?:completed|taken) (?:by|on behalf of) (?:anyone|someone|another|a third party)|(?:do not|don'?t|must not|may not) (?:share|let anyone|have someone|ask someone)|by the candidate (?:only|alone)|only by the candidate|personally complete)\b/i;
+  const behalf =
+    /\b(?:on your behalf|on behalf of the candidate|by (?:someone|another person|a representative|an agent|an assistant|a third party|a recruiter|a delegate))\b/i;
+  const may =
+    /\b(?:may|can|is (?:allowed|permitted|acceptable)|are (?:allowed|permitted)|permits?|allows?)\b/i;
+  const negated = /\b(?:not|never|no one|nobody|cannot|can'?t|prohibit|forbid)\b/i;
+  for (const s of sentences)
+    if (personal.test(s)) return { stance: "prohibited", quote: s.trim().slice(0, 240) };
+  // "may not be completed on your behalf", "nobody may submit it for you":
+  // any sentence that speaks of someone else doing it and says no.
+  for (const s of sentences)
+    if (behalf.test(s) && negated.test(s))
+      return { stance: "prohibited", quote: s.trim().slice(0, 240) };
+  for (const s of sentences) {
+    if (
+      behalf.test(s) &&
+      may.test(s) &&
+      /\b(?:complete|completed|take|taken|submit|submitted)\b/i.test(s) &&
+      !negated.test(s)
+    )
+      return { stance: "permitted", quote: s.trim().slice(0, 240) };
+  }
+  return { stance: "not stated", quote: null };
+}

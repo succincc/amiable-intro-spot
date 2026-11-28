@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { assessmentDone, dueAt, practiceFor, reminderWanted } from "./assessment";
+import { assessmentDone, dueAt, practiceFor, reminderWanted, delegationPolicy } from "./assessment";
+import { aiPolicy } from "./moments";
 
 const sent: Array<{ subject: string; body: string }> = [];
 vi.mock("@/lib/gmail.server", () => ({
@@ -193,5 +194,38 @@ describe("an assessment from invitation to done", () => {
     const out2 = await assessmentsMoveOn(quiet, now);
     expect(out2.reminded).toBe(0);
     expect(sent.length).toBe(0);
+  });
+});
+
+describe("delegationPolicy: leave to hand the assessment over, apart from leave to use AI", () => {
+  it("leave to use AI is not leave to hand it over", () => {
+    const t = "You may use AI tools such as ChatGPT to help with this exercise.";
+    expect(aiPolicy(t).stance).toBe("permitted");
+    expect(delegationPolicy(t).stance).toBe("not stated");
+  });
+  it("a statement that the candidate must do it personally is a prohibition", () => {
+    expect(
+      delegationPolicy("This assessment must be completed by you. AI tools are welcome.").stance,
+    ).toBe("prohibited");
+    expect(delegationPolicy("Please complete the assessment yourself.").stance).toBe("prohibited");
+    expect(delegationPolicy("Do not share the link or have someone else take it.").stance).toBe(
+      "prohibited",
+    );
+  });
+  it("only words that someone else may complete it on the candidate's behalf permit it", () => {
+    expect(
+      delegationPolicy("The questionnaire may be completed on your behalf by a representative.")
+        .stance,
+    ).toBe("permitted");
+    expect(delegationPolicy("The questionnaire may not be completed on your behalf.").stance).toBe(
+      "prohibited",
+    );
+    expect(delegationPolicy("Nobody may submit it on your behalf.").stance).toBe("prohibited");
+  });
+  it("silence is not stated", () => {
+    expect(delegationPolicy("Please complete the assessment by December 3.").stance).toBe(
+      "not stated",
+    );
+    expect(delegationPolicy(null).stance).toBe("not stated");
   });
 });

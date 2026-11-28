@@ -223,24 +223,30 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
 /** One assessment invitation kept on its own record; once per message, never overwritten. */
 async function recordAssessment(supabase: any, e: any, moment: any, now: Date) {
   try {
-    const { dueAt, practiceFor } = await import("@/lib/assessment");
+    const { dueAt, practiceFor, delegationPolicy } = await import("@/lib/assessment");
     const due = dueAt(moment.due, new Date(e.received_at ?? now));
-    await supabase.from("assessments").upsert(
-      {
-        job_id: e.job_id ?? null,
-        message_id: e.message_id,
-        provider: moment.provider?.name ?? null,
-        kind: moment.type ?? "unknown",
-        ai_stance: moment.ai?.stance ?? "not stated",
-        link: moment.link ?? null,
-        due_text: moment.due ?? null,
-        due_at: due ? due.toISOString() : null,
-        practice: practiceFor(moment.type ?? "unknown", moment.provider?.name),
-        ready: moment.provider?.ready ?? [],
-        invited_at: e.received_at ?? now.toISOString(),
-      },
-      { onConflict: "user_id,message_id", ignoreDuplicates: true },
-    );
+    const row: Record<string, unknown> = {
+      job_id: e.job_id ?? null,
+      message_id: e.message_id,
+      provider: moment.provider?.name ?? null,
+      kind: moment.type ?? "unknown",
+      ai_stance: moment.ai?.stance ?? "not stated",
+      link: moment.link ?? null,
+      due_text: moment.due ?? null,
+      due_at: due ? due.toISOString() : null,
+      practice: practiceFor(moment.type ?? "unknown", moment.provider?.name),
+      ready: moment.provider?.ready ?? [],
+      invited_at: e.received_at ?? now.toISOString(),
+      // Leave to hand it over, apart from leave to use AI (ai_stance).
+      delegation: delegationPolicy(`${e.subject ?? ""}\n${e.body ?? ""}`).stance,
+    };
+    const opts = { onConflict: "user_id,message_id", ignoreDuplicates: true };
+    const { error } = await supabase.from("assessments").upsert(row, opts);
+    // Before the delegation column's migration is applied, the record still goes in.
+    if (error && /delegation/.test(String(error.message ?? ""))) {
+      delete row["delegation"];
+      await supabase.from("assessments").upsert(row, opts);
+    }
   } catch {
     /* the record is a help, never a reason to stop the notice */
   }
