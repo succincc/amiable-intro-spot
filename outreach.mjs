@@ -252,6 +252,38 @@ async function findContact(company, hints, posting = "") {
 
 const words = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length;
 
+/**
+ * Credentials a note may name only where the resume names them: a
+ * certification, licence, degree, clearance or language. Each entry is the
+ * note's word and the words in the resume that bear it out.
+ */
+const CREDENTIALS = [
+  [/\bcertifi(ed|cation|cations|cate)\b/i, /certifi/i],
+  [/\blicen[cs]e[ds]?\b/i, /licen[cs]/i],
+  [/\bbachelor'?s?\b|\bb\.?s\.?\b(?= degree| in\b)|\bb\.?a\.?\b(?= degree| in\b)/i, /bachelor|\bb\.?s\.?\b|\bb\.?a\.?\b/i],
+  [/\bmaster'?s?\b(?! of (the|my|your))|\bmba\b/i, /master|\bmba\b|\bm\.?s\.?\b/i],
+  [/\bassociate'?s? degree\b/i, /associate/i],
+  [/\bph\.?d\.?\b|\bdoctorate\b/i, /ph\.?d|doctor/i],
+  [/\bclearance\b/i, /clearance/i],
+  [/\b(cdl|osha|forklift|cpa|pmp|six sigma|cna|lpn|rn)\b/i, null],
+  [/\b(bilingual|fluent)\b/i, /bilingual|fluent|spanish|french|german|chinese|mandarin|portuguese|arabic|korean|japanese/i],
+];
+
+/** The credentials the note names and the resume does not; empty when every one is borne out. */
+export function credentialsBeyond(note, resume) {
+  const n = String(note ?? "");
+  const r = String(resume ?? "");
+  const out = [];
+  for (const [said, borne] of CREDENTIALS) {
+    const m = n.match(said);
+    if (!m) continue;
+    // A named credential (CDL, OSHA, RN…) must be in the resume by that very name.
+    const ok = borne ? borne.test(r) : new RegExp(`\\b${m[1] ?? m[0]}\\b`, "i").test(r);
+    if (!ok) out.push(m[0].toLowerCase());
+  }
+  return out;
+}
+
 /** The first lines of the resume's summary, for the note written without the model. */
 function summaryOf(resume) {
   const lines = String(resume ?? "").split(/\r?\n/).map((l) => l.trim());
@@ -333,7 +365,12 @@ async function writeNote(job, profile, resume) {
     !/[\[\]{}]|\byour name\b|\bcompany name\b|dear\s/i.test(text) &&
     text.toLowerCase().includes(String(job.company).toLowerCase().split(/[ ,]/)[0]) &&
     // A number in the note has to be a number in the resume.
-    (text.match(/\b\d[\d,.]*\+?%?/g) ?? []).every((n) => resume.includes(n.replace(/[+%]$/, "")));
+    (text.match(/\b\d[\d,.]*\+?%?/g) ?? []).every((n) => resume.includes(n.replace(/[+%]$/, ""))) &&
+    // No address, link or phone number the person did not give, nothing a
+    // posting's planted words could have put there (untrusted.mjs).
+    soundAnswer(text, [resume, profile.email, profile.phone].filter(Boolean).join("\n")) &&
+    // No certification, licence, degree or language the resume does not hold.
+    credentialsBeyond(text, resume).length === 0;
   if (!ok) {
     // Why, by shape only: the note itself is not printed.
     const why = failed
@@ -342,6 +379,8 @@ async function writeNote(job, profile, resume) {
       : !/^hello,/i.test(text) ? "it did not open as asked"
       : words(text) < 80 || words(text) > 210 ? `it ran to ${words(text)} words`
       : /[\[\]{}]|\byour name\b|\bcompany name\b|dear\s/i.test(text) ? "it held a placeholder or a salutation"
+      : !soundAnswer(text, [resume, profile.email, profile.phone].filter(Boolean).join("\n")) ? "it held an address, link or number the person did not give"
+      : credentialsBeyond(text, resume).length ? `it named a credential the resume does not hold (${credentialsBeyond(text, resume).length})`
       : "it held a number the resume does not, or did not name the employer";
     console.log(`     the written note was set aside (${why}); the plain one is used`);
     return { body: plainNote(base), by: "template" };

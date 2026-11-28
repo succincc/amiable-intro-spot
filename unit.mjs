@@ -233,6 +233,14 @@ Microsoft Power BI`;
     outreach.hiringPersonIn("Questions about this role? Contact our recruiter at jane.doe@acme.com today.", "acme.com"),
     { addr: "jane.doe@acme.com", first: "Jane" },
   );
+  {
+    const resume = "Warehouse associate, 2019-2024. Forklift certified. Bachelor of Science in Business.";
+    check("note: credentials the resume holds pass", outreach.credentialsBeyond("I hold a forklift certification and a bachelor's degree.", resume), []);
+    check("note: a licence the resume lacks is caught", outreach.credentialsBeyond("I am a licensed CDL driver.", resume), ["licensed", "cdl"]);
+    check("note: a master's the resume lacks is caught", outreach.credentialsBeyond("My master's degree prepared me.", resume), ["master's"]);
+    check("note: plain words are not credentials", outreach.credentialsBeyond("I would welcome a conversation about the role.", resume), []);
+    check("note: 'master of the craft' is not a degree", outreach.credentialsBeyond("A master of the details.", resume), []);
+  }
   check("person: a name with no hiring words near it is left alone", outreach.hiringPersonIn("Our founder bob.boss@acme.com loves fishing.", "acme.com"), null);
   check("person: a role address is not a person", outreach.hiringPersonIn("Recruiting: careers@acme.com", "acme.com"), null);
   check("site: a subdomain belongs to its site", [outreach.site("careers.acme.com"), outreach.site("www.acme.co.uk")], ["acme.com", "acme.co.uk"]);
