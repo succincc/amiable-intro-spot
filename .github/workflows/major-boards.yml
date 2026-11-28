@@ -60,6 +60,7 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
           APPLY: ${{ github.event.inputs.apply || github.event.client_payload.apply || 'true' }}
           PLATFORMS: ${{ github.event.inputs.platforms || github.event.client_payload.platforms || '' }}
         run: node forusers.mjs major-boards.mjs
@@ -71,4 +72,5 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
         run: node forusers.mjs measure.mjs || true

@@ -3,7 +3,15 @@
 // sealed, opened again or re-sealed (api/public/cron/seal). See sealed.ts.
 // ============================================================================
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { isSealed, open, seal, SEALED_COLUMNS, sealKeys, type SealKey } from "@/lib/sealed";
+import {
+  isSealed,
+  open,
+  ROW_KEY,
+  seal,
+  SEALED_COLUMNS,
+  sealKeys,
+  type SealKey,
+} from "@/lib/sealed";
 
 export type SealMode = "report" | "seal" | "unseal" | "reseal";
 type Tally = {
@@ -57,10 +65,22 @@ export async function runSeal(admin: any, mode: SealMode) {
     return { ok: false, mode, error: "reseal needs SEAL_KEY and SEAL_KEY_PREVIOUS" };
   const columns: Record<string, Tally> = {};
   for (const [table, cols] of Object.entries(SEALED_COLUMNS)) {
-    const { data: rows, error } = await admin
-      .from(table)
-      .select(["user_id", ...cols].join(","))
-      .limit(1000);
+    const key = ROW_KEY[table] ?? "user_id";
+    // In pages: thirty people's portal sign-ins can pass a thousand rows.
+    const rows: any[] = [];
+    let error: any = null;
+    for (let from = 0; from < 100_000; from += 1000) {
+      const page = await admin
+        .from(table)
+        .select([...new Set([key, "user_id", ...cols])].join(","))
+        .range(from, from + 999);
+      if (page.error) {
+        error = page.error;
+        break;
+      }
+      rows.push(...(page.data ?? []));
+      if ((page.data ?? []).length < 1000) break;
+    }
     if (error) {
       columns[`${table}`] = {
         empty: 0,
@@ -83,7 +103,7 @@ export async function runSeal(admin: any, mode: SealMode) {
         written: 0,
         failed: 0,
       };
-    for (const row of rows ?? []) {
+    for (const row of rows) {
       const patch: Record<string, string> = {};
       const before: Record<string, unknown> = {};
       for (const col of cols) {
@@ -101,7 +121,7 @@ export async function runSeal(admin: any, mode: SealMode) {
         }
       }
       if (!Object.keys(patch).length) continue;
-      const { error: wrote } = await admin.from(table).update(patch).eq("user_id", row.user_id);
+      const { error: wrote } = await admin.from(table).update(patch).eq(key, row[key]);
       if (wrote) {
         for (const col of Object.keys(patch)) columns[`${table}.${col}`]!.failed++;
         continue;
@@ -111,7 +131,7 @@ export async function runSeal(admin: any, mode: SealMode) {
       const { data: back } = await admin
         .from(table)
         .select(Object.keys(patch).join(","))
-        .eq("user_id", row.user_id)
+        .eq(key, row[key])
         .maybeSingle();
       const restore: Record<string, unknown> = {};
       for (const col of Object.keys(patch)) {
@@ -131,8 +151,7 @@ export async function runSeal(admin: any, mode: SealMode) {
           columns[where]!.failed++;
         }
       }
-      if (Object.keys(restore).length)
-        await admin.from(table).update(restore).eq("user_id", row.user_id);
+      if (Object.keys(restore).length) await admin.from(table).update(restore).eq(key, row[key]);
     }
   }
   const failed = Object.values(columns).reduce((a, t) => a + Math.max(0, t.failed), 0);

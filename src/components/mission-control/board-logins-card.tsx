@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, inputCls } from "@/components/mission-control/async-state";
 import { supabase } from "@/integrations/supabase/client";
+import { listSiteAccounts, removeSiteAccount, saveSiteAccount } from "@/lib/site-accounts.functions";
 
 const BOARDS = [
   { id: "linkedin", host: "linkedin.com", label: "LinkedIn", hint: "Easy Apply + direct employer links" },
@@ -27,16 +29,13 @@ export function BoardLoginsCard({ defaultEmail }: { defaultEmail: string }) {
   const [sessionJson, setSessionJson] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ board: string; ok: boolean; text: string } | null>(null);
+  // Through the panel's server, so saved passwords can be kept sealed.
+  const list = useServerFn(listSiteAccounts);
+  const save = useServerFn(saveSiteAccount);
+  const remove = useServerFn(removeSiteAccount);
   const { data: accounts = [] } = useQuery({
     queryKey: ["site-accounts"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("site_accounts")
-        .select("host,email,password,status,note,created_at,session_updated_at")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as BoardAccount[];
-    },
+    queryFn: async () => (await list()) as BoardAccount[],
   });
 
   function openEditor(board: (typeof BOARDS)[number], existing?: BoardAccount) {
@@ -66,21 +65,18 @@ export function BoardLoginsCard({ defaultEmail }: { defaultEmail: string }) {
     }
     setBusy(board.id);
     setMsg(null);
-    const { error } = await supabase.from("site_accounts").upsert(
-      {
+    const saved = await save({
+      data: {
         host: board.host,
         email: cleanEmail || defaultEmail,
         password,
-        status: "active",
         note: parsedSession ? "session synced in settings" : "connected in settings",
-        last_used_at: null,
-        ...(parsedSession ? { session_state: parsedSession as never, session_updated_at: new Date().toISOString() } : {}),
+        ...(parsedSession ? { session: parsedSession } : {}),
       },
-      { onConflict: "user_id,host" },
-    );
-    if (error) {
+    });
+    if (!saved.ok) {
       setBusy(null);
-      setMsg({ board: board.id, ok: false, text: error.message });
+      setMsg({ board: board.id, ok: false, text: saved.message });
       return;
     }
 
@@ -106,10 +102,10 @@ export function BoardLoginsCard({ defaultEmail }: { defaultEmail: string }) {
   async function disconnectBoard(board: (typeof BOARDS)[number]) {
     setBusy(board.id);
     setMsg(null);
-    const { error } = await supabase.from("site_accounts").delete().eq("host", board.host);
+    const removed = await remove({ data: { host: board.host } });
     setBusy(null);
-    if (error) {
-      setMsg({ board: board.id, ok: false, text: error.message });
+    if (!removed.ok) {
+      setMsg({ board: board.id, ok: false, text: removed.message });
       return;
     }
     setMsg({ board: board.id, ok: true, text: `${board.label} disconnected.` });

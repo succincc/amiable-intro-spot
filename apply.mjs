@@ -43,6 +43,7 @@ import { FRESH_DAYS } from "./fresh.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { useOwnKey } from "./ownkey.mjs";
+import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
@@ -159,7 +160,16 @@ async function db(path, init = {}) {
   const isRead = !init.method || init.method === "GET";
   try { return isRead ? await readAgain(() => dbOnce(path, init)) : await dbOnce(path, init); } finally { COST.dbMs += Date.now() - t0; }
 }
+// Saved portal passwords are kept sealed where SEAL_KEY is set (sealed.mjs):
+// sealed on the way in, opened on the way out, here and nowhere else, so
+// every reader and writer of site_accounts below sees the password as it is.
+let SEAL_KEYS = null;
+const sealing = () => (SEAL_KEYS ??= sealKeys().catch(() => []));
+async function sealAccountBody(init) {
+  return { ...init, body: await sealPasswordsIn(init.body, await sealing()) };
+}
 async function dbOnce(path, init = {}) {
+  if (/^site_accounts\b/.test(String(path)) && init.method && init.method !== "GET") init = await sealAccountBody(init);
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
     headers: {
@@ -172,6 +182,7 @@ async function dbOnce(path, init = {}) {
   if (!res.ok) throw new Error(`DB ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const text = await res.text();
   const rows = text ? JSON.parse(text) : null;
+  if (Array.isArray(rows) && /^site_accounts\b/.test(String(path))) await openPasswordsIn(rows, await sealing());
   // What is read from where sign-ins and keys are kept is never printed.
   if (rows && /^(site_accounts|user_keys|google_tokens|call_keys)\b/.test(String(path))) secretsIn(rows);
   return rows;
@@ -222,7 +233,7 @@ export function sameStopAgain(job, outcome) {
   return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.

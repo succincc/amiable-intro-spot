@@ -888,6 +888,19 @@ quiet.hideJob({ company: "ZQ" });
 {
   // The review's reading of a human-check stop: what its note says was seen, and nothing is called a check without it.
   process.env.REVIEW_IMPORT_ONLY = "1";
+  {
+    const sealed = await import("./sealed.mjs");
+    const keys = await sealed.sealKeys({ SEAL_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString("base64") });
+    const body = JSON.stringify([{ host: "a.example", password: "pw-one" }, { host: "b.example", password: "" }]);
+    const sealedBody = await sealed.sealPasswordsIn(body, keys);
+    const rows = JSON.parse(sealedBody);
+    check("sealing: a portal password goes in sealed, an empty one as it is", [sealed.isSealed(rows[0].password), rows[1].password, sealedBody.includes("pw-one")], [true, "", false]);
+    check("sealing: and comes out as it was", (await sealed.openPasswordsIn(rows, keys)).map((r) => r.password), ["pw-one", ""]);
+    check("sealing: with no key, the body is untouched", await sealed.sealPasswordsIn(body, []), body);
+    check("sealing: a plain password already stored reads as it is", (await sealed.openPasswordsIn([{ password: "plain" }], keys))[0].password, "plain");
+    const other = await sealed.sealKeys({ SEAL_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => 255 - i)).toString("base64") });
+    check("sealing: a password sealed with another key reads as none, never as ciphertext", (await sealed.openPasswordsIn(JSON.parse(sealedBody), other))[0].password, null);
+  }
   const { checkEvidence, alertLinks, stopClass } = await import("./review.mjs");
   check("stops: a challenge seen is genuine", [
     stopClass("captcha", "human check: recaptcha checkbox, before the form"),

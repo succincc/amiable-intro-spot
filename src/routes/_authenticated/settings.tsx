@@ -16,6 +16,7 @@ import {
   type Company, type Profile, type SearchConfig,
 } from "@/hooks/use-mission-control";
 import { addCompanyByUrl, syncAnswers } from "@/lib/engine.functions";
+import { listSiteAccounts, saveSiteAccount } from "@/lib/site-accounts.functions";
 import { LargeEmployerImport } from "@/components/mission-control/large-employer-import";
 import { GmailSettings } from "@/components/mission-control/gmail-settings";
 import { InterviewCalendar } from "@/components/mission-control/interview-calendar";
@@ -634,6 +635,8 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
   const [sessionJson, setSessionJson] = useState("");
   const [acctBusy, setAcctBusy] = useState(false);
   const [acctMsg, setAcctMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const saveAccountFn = useServerFn(saveSiteAccount);
+  const listAccountsFn = useServerFn(listSiteAccounts);
 
   async function saveAccount() {
     // Paste a whole job URL if you like; only the host matters, and typing
@@ -657,21 +660,19 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
     }
     setAcctBusy(true);
     setAcctMsg(null);
-    const { error } = await supabase.from("site_accounts").upsert(
-      {
+    // Through the panel's server, so the password can be kept sealed.
+    const saved = await saveAccountFn({
+      data: {
         host: cleanHost,
         email: acctEmail.trim() || initial.email || "",
         password: acctPassword,
-        status: "active",
         note: parsedSession ? "session saved in settings" : "added by hand",
-        last_used_at: null,
-        ...(parsedSession ? { session_state: parsedSession as never, session_updated_at: new Date().toISOString() } : {}),
+        ...(parsedSession ? { session: parsedSession } : {}),
       },
-      { onConflict: "user_id,host" },
-    );
+    });
     setAcctBusy(false);
-    if (error) {
-      setAcctMsg({ ok: false, text: error.message });
+    if (!saved.ok) {
+      setAcctMsg({ ok: false, text: saved.message });
       return;
     }
     setAcctPassword("");
@@ -683,14 +684,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
 
   const accounts = useQuery({
     queryKey: ["site-accounts"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("site_accounts")
-        .select("host,email,password,status,note,created_at,session_updated_at")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data ?? [];
-    },
+    queryFn: () => listAccountsFn(),
   });
 
   return (

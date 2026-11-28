@@ -237,7 +237,9 @@ async function main() {
     "United States";
   const includeRemote = cfg?.include_remote !== false;
 
-  const accounts = (await db("site_accounts?select=host,email,password,session_state,status")) ?? [];
+  // Passwords stored sealed where SEAL_KEY is set (sealed.mjs) are opened here.
+  const { sealKeys, openPasswordsIn } = await import("./sealed.mjs");
+  const accounts = (await openPasswordsIn((await db("site_accounts?select=host,email,password,session_state,status")) ?? [], await sealKeys().catch(() => []))) ?? [];
   const existing = (await db("jobs?select=url&limit=8000")) ?? [];
   const existingUrls = new Set(existing.map((r) => String(r.url ?? "").toLowerCase()));
 

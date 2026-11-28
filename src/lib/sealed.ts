@@ -118,4 +118,13 @@ export const SEALED_COLUMNS: Record<string, string[]> = {
   google_tokens: ["refresh_token", "access_token"],
   user_keys: ["gemini_key", "groq_key"],
   call_keys: ["voice_key", "phone_token"],
+  site_accounts: ["password"],
+};
+
+/** The column that names one row of each table: a person has one row of most, many of site_accounts. */
+export const ROW_KEY: Record<string, string> = {
+  google_tokens: "user_id",
+  user_keys: "user_id",
+  call_keys: "user_id",
+  site_accounts: "id",
 };

@@ -78,3 +78,20 @@ export async function open(value, where, keys) {
 export async function openOrNull(value, where, keys) {
   try { return await open(value, where, keys); } catch { return null; }
 }
+
+/** A request body for site_accounts with each row's password sealed; the body as it was when there is no key or no password. */
+export async function sealPasswordsIn(body, keys) {
+  if (typeof body !== "string" || !/"password"/.test(body) || !keys?.length) return body;
+  let parsed;
+  try { parsed = JSON.parse(body); } catch { return body; }
+  const rows = Array.isArray(parsed) ? parsed : [parsed];
+  for (const r of rows) if (r && typeof r.password === "string" && r.password) r.password = await seal(r.password, "site_accounts.password", keys);
+  return JSON.stringify(Array.isArray(parsed) ? rows : rows[0]);
+}
+
+/** Rows read from site_accounts with each sealed password opened; one that cannot be opened reads as null. */
+export async function openPasswordsIn(rows, keys) {
+  if (!Array.isArray(rows)) return rows;
+  for (const r of rows) if (r && isSealed(r.password)) r.password = await openOrNull(r.password, "site_accounts.password", keys);
+  return rows;
+}

@@ -14,15 +14,17 @@ function fakeDb(rows: any) {
       const list: any[] = tables[table] ?? [];
       return {
         select: () => ({
-          limit: async () => ({ data: list.map((r) => ({ ...r })), error: null }),
-          eq: (_c: string, uid: string) => ({
-            maybeSingle: async () => ({ data: list.find((r) => r.user_id === uid) ?? null }),
+          range: async (a: number, b: number) => ({
+            data: list.slice(a, b + 1).map((r) => ({ ...r })),
+            error: null,
+          }),
+          eq: (c: string, v: string) => ({
+            maybeSingle: async () => ({ data: list.find((r) => r[c] === v) ?? null }),
           }),
         }),
         update: (patch: Record<string, any>) => ({
-          eq: async (_c: string, uid: string) => {
-            const r = list.find((x) => x.user_id === uid);
-            if (r) Object.assign(r, patch);
+          eq: async (c: string, v: string) => {
+            for (const r of list.filter((x) => x[c] === v)) Object.assign(r, patch);
             return { error: null };
           },
         }),
@@ -41,6 +43,12 @@ const ORIGINAL: any = {
     { user_id: "u2", gemini_key: null, groq_key: "gsk_exampleexampleexample123" },
   ],
   call_keys: [{ user_id: "u1", voice_key: null, phone_token: null }],
+  // Several sign-ins per person: each row sealed on its own.
+  site_accounts: [
+    { id: "a1", user_id: "u1", password: "portal-one" },
+    { id: "a2", user_id: "u1", password: "portal-two" },
+    { id: "a3", user_id: "u2", password: "" },
+  ],
 };
 
 afterEach(() => {
@@ -67,6 +75,9 @@ describe("every stored secret sealed, and back again", () => {
     expect(isSealed(db.tables.user_keys[1].groq_key)).toBe(true);
     expect(db.tables.user_keys[0].groq_key).toBe(""); // empty stays empty
     expect(JSON.stringify(db.tables)).not.toContain("refresh-one");
+    expect(JSON.stringify(db.tables)).not.toContain("portal-one");
+    expect(sealed.columns?.["site_accounts.password"]?.written).toBe(2);
+    expect(db.tables.site_accounts[0].password).not.toBe(db.tables.site_accounts[1].password);
     expect(sealed.columns?.["google_tokens.refresh_token"]?.written).toBe(2);
     // Sealing again is a no-op.
     const again = await runSeal(db, "seal");

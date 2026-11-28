@@ -3,13 +3,14 @@
 What is sealed, how to turn it on, how to undo it. No secret appears in
 this file or in any log; every step below reports counts only.
 
-## What is sealed (phase A)
+## What is sealed
 
 | Table | Columns | Read by |
 | --- | --- | --- |
 | `google_tokens` | `refresh_token`, `access_token` | the panel's server (Gmail) |
 | `user_keys` | `gemini_key`, `groq_key` | the panel's server (scoring, inbox) and the engine (`ownkey.mjs`) |
 | `call_keys` | `voice_key`, `phone_token` | the panel's server (the phone assistant, which stays switched off) |
+| `site_accounts` | `password` | the panel's server (settings, board logins) and the engine (every portal sign-in, through one helper in `apply.mjs`) |
 
 Each value is stored as `sealed:v1:<key id>:<iv>:<ciphertext>`: AES-256-GCM,
 a fresh IV per value, the table and column bound in, so a value copied to
@@ -21,12 +22,16 @@ the database, never in the browser, never printed. The key id is the first
 The browser never sees these values: it is told only whether one is saved.
 The admin page shows the same yes or no.
 
-**Not yet sealed: saved portal passwords (`site_accounts.password`).** The
-settings page shows each generated password to its person, so they can sign
-in by hand when a portal needs a human check, and the browser saves logins
-directly. Sealing them needs those two screens to read and write through the
-panel's server first (phase B, a UI change). The engine already passes them
-through untouched, and `sealed.mjs` is ready for them.
+**Portal passwords (phase B).** The settings page and the board logins card
+now read and save sign-ins through the panel's server
+(`site-accounts.functions.ts`), which opens each password for its own person
+only and seals it on the way in; the browser no longer touches the table.
+The engine seals and opens in its one database helper, so every reader and
+writer of a portal sign-in sees the password as it is.
+
+**Not sealed: saved session cookies** (`site_accounts.session_state`, a JSON
+column). Sealing them needs the column to hold text; that is a migration
+and is left for a later step.
 
 ## Turning it on
 
