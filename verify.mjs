@@ -54,6 +54,27 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
   for (const r of Array.isArray(held) ? held : []) byCat[r.category ?? "none"] = (byCat[r.category ?? "none"] ?? 0) + 1;
   console.log(`  marked, by category: ${JSON.stringify(byCat)}`);
 }
+// The shared description catalogue (migration 20261128140000): the field
+// readers move to answers, and every posting with text of its own also has
+// it through the catalogue, before any own copy is let go (stage 2).
+{
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?select=id,description:full_description&limit=1`, { headers });
+  if (!res.ok) console.log(`shared descriptions: full_description cannot be read (${res.status})`);
+  else {
+    const own = await count("jobs?description=not.is.null");
+    const page = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/jobs?select=d:description,f:full_description&description=not.is.null&order=id.asc&offset=${from}&limit=1000`, { headers });
+      if (!r.ok) break;
+      const rows = await r.json();
+      page.push(...rows);
+      if (rows.length < 1000) break;
+    }
+    const same = page.filter((x) => x.f === x.d).length;
+    const noOwn = await rows("jobs?description=is.null&select=f:full_description&limit=5000");
+    console.log(`shared descriptions: ${own} postings with their own text, ${same} of ${page.length} read the same through full_description; without their own text ${Array.isArray(noOwn) ? noOwn.length : "?"}, of which ${Array.isArray(noOwn) ? noOwn.filter((x) => x.f).length : "?"} have the catalogue's`);
+  }
+}
 // The event log (migration 20261128090000) against the postings themselves:
 // every application sent since a time should have its "sent" event.
 {
