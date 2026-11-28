@@ -141,7 +141,15 @@ async function main() {
       console.log(`    a repeat: ${rows.length} sent; systems ${JSON.stringify(rows.map((r) => r.ats ?? "own site"))}; sources ${JSON.stringify(rows.map((r) => r.source ?? "?"))}; ${Math.round((t[t.length - 1] - t[0]) / 3_600_000)}h apart; ${hosts.size === 1 ? "same host" : `${hosts.size} hosts`}; days ${JSON.stringify(t.map((x) => new Date(x).toISOString().slice(5, 13)))}; notes ${JSON.stringify(rows.map((r) => String(r.last_error ?? "").replace(/[^a-z ]/gi, " ").trim().split(/\s+/).slice(0, 4).join(" ")))}`);
     }
     console.log(`same vacancy sent more than once, 30 days: ${twice.length} of ${byKey.size} vacancies (${twice.reduce((a, n) => a + n - 1, 0)} extra applications); ${sent.length - [...byKey.values()].reduce((a, n) => a + n, 0)} sent without a role or employer to compare`);
+    // The applier's guards: one role, employer and place (b1f92d1, 27 Nov
+    // 14:17 UTC), and the record looked at again just before each claim
+    // (c676c77, 27 Nov 22:54 UTC). A repeat whose later send is after the
+    // second is a guard that failed; one before it is history.
+    const GUARDED = Date.parse("2026-11-27T22:54:29Z");
+    const after = [...rowsBy.values()].filter((v) => v.length > 1).filter((v) => v.map((r) => Date.parse(r.applied_at)).sort((x, y) => x - y).slice(1).some((t) => t > GUARDED)).length;
+    console.log(`  of those, a repeat sent after both guards were in place (27 Nov 22:54 UTC): ${after}${after ? "  <- a guard failed" : ""}`);
     digest.duplicate_vacancies_30d = twice.length;
+    digest.duplicate_vacancies_since_guard = after;
   } catch (e) { console.log(`duplicate applications: not read (${String(e?.message ?? e).slice(0, 60)})`); }
 
   // 3. The S&P indexes.
