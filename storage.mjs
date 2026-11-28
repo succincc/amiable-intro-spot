@@ -127,6 +127,27 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
     const avg = Number(j.avg_description_bytes) || 0;
     console.log(`the same posting saved for more than one person: ${shared} of ${seen.size} postings (${rows} rows for ${people.length} people); one description each would save ${mb((rows - seen.size) * avg)} now`);
     console.log(`skipped postings: ${skipped} of ${rows} rows; their descriptions are ${mb(skipped * avg)} of the table`);
+    // Why they were skipped, as shapes: a rule that costs nothing to apply
+    // again (title, distance, age) need not be stored to be remembered; a
+    // model's verdict must be. Reasons are shapes, digits as N, no names.
+    const why = {};
+    for (const who of people) {
+      const h = who ? { ...headers, "x-act-as": who } : headers;
+      for (let from = 0; from < 50000; from += 1000) {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?status=eq.skipped&select=skip_reason,score&order=id.asc&offset=${from}&limit=1000`, { headers: h });
+        if (!res.ok) break;
+        const page = await res.json();
+        for (const r of page) {
+          const shape = String(r.skip_reason ?? "none").toLowerCase().replace(/\d+(\.\d+)?/g, "N").replace(/["'].*?["']/g, "…").replace(/\s+/g, " ").slice(0, 48);
+          const k = `${shape}${r.score != null ? " [scored]" : ""}`;
+          why[k] = (why[k] ?? 0) + 1;
+        }
+        if (page.length < 1000) break;
+      }
+    }
+    const top = Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 15);
+    console.log("why skipped (top shapes):");
+    for (const [k, n] of top) console.log(`  ${String(n).padStart(5)} x ${k}`);
   } catch (e) {
     console.log(`overlap: not measured (${String(e?.message ?? e).slice(0, 80)})`);
   }
