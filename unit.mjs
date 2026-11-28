@@ -867,6 +867,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The onboarding report: what the record settles by rule counts as
+  // answered, a blank is a blank, and a stopped-on question finds its field.
+  process.env.ONBOARDING_IMPORT_ONLY = "1";
+  const { essentials, fieldFor } = await import("./onboarding.mjs");
+  const e = essentials({ citizenship: "United States", date_of_birth: "2000-01-02", full_name: "A" }, new Date(Date.UTC(2026, 10, 28)));
+  check("onboarding: rule-settled answers, blanks, and the field a question comes from", [
+    e.needs_sponsorship, e.work_authorized, e.over_18, e.name, e.phone,
+    essentials({}).over_18, essentials({}).needs_sponsorship,
+    fieldFor("are you N years of age or older?"), fieldFor("which shifts are you available to work?"), fieldFor("what is your cumulative gpa?"), fieldFor("are you a first-generation college student?"), fieldFor("describe a time you led a team"),
+  ], ["settled by rule", "settled by rule", "settled by rule", "on file", "blank", "blank", "blank",
+    "over_18 / date_of_birth", "availability", "education_level (GPA: a saved answer)", "self-ID (never guessed)", "a saved answer"]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");
