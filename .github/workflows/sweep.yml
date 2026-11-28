@@ -91,7 +91,7 @@ jobs:
   fresh:
     if: github.event.inputs.only != 'score' && github.event.client_payload.only != 'score'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

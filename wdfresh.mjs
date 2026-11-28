@@ -34,7 +34,7 @@ const APPLY = process.env.APPLY === "true";
 /** How far back each run reaches, in days: several times the four hours between runs. */
 export const WINDOW_DAYS = Number(process.env.FRESH_WINDOW_DAYS || 3);
 const MAX_PAGES = Number(process.env.FRESH_MAX_PAGES || 5);
-const BUDGET_MS = Number(process.env.BUDGET_MINUTES || 12) * 60_000;
+const BUDGET_MS = Number(process.env.BUDGET_MINUTES || 8) * 60_000;
 
 /** "Posted Today" / "Posted Yesterday" / "Posted 3 Days Ago" / "Posted 30+ Days Ago", in days; null otherwise. */
 export function postedDays(text) {
@@ -92,6 +92,10 @@ async function main() {
     return text ? JSON.parse(text) : null;
   };
 
+  // Freshness matters only where applications go out: a person whose
+  // autopilot is off is not read for this (their switch, never changed here).
+  const [me] = (await db("profile?select=autopilot&limit=1").catch(() => [])) ?? [];
+  if (me?.autopilot !== true) { console.log("Autopilot is off for this person; their newest Workday postings are not read."); return; }
   const [cfg] = (await db("search_config?select=titles,exclude_titles,sources&limit=1").catch(() => [])) ?? [];
   if (Array.isArray(cfg?.sources) && cfg.sources.length && !cfg.sources.includes("workday")) {
     console.log("Workday is not among this person's sources; nothing read.");
