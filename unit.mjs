@@ -1151,6 +1151,20 @@ quiet.hideJob({ company: "ZQ" });
       lines.forEach((l, i) => { if (!/^\s*#/.test(l) && /(head -c|\bcat) [^|]*\/tmp\/[a-z]+\.json/.test(l) && !/\bsafe\b/.test(l)) raw.push(`${f}:${i + 1}`); });
     }
     check("leaks: no workflow prints a response file as it came", raw, []);
+    // The agent skills kept in .claude/skills are as reviewed: every file
+    // listed with its SHA-256, and no file there that is not listed.
+    {
+      const { createHash } = await import("node:crypto");
+      const dir = new URL("./.claude/skills/", HERE);
+      const listed = fs.readFileSync(new URL("CHECKSUMS.sha256", dir), "utf8").trim().split("\n").map((l) => l.match(/^([0-9a-f]{64})\s+\.\/(.+)$/)).filter(Boolean);
+      const changed = listed.filter(([, sum, f]) => { try { return createHash("sha256").update(fs.readFileSync(new URL(f, dir))).digest("hex") !== sum; } catch { return true; } }).map((m) => m[2]);
+      const walk = (u, at = "") => fs.readdirSync(u, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, u), `${at}${e.name}/`) : [`${at}${e.name}`]);
+      const known = new Set([...listed.map((m) => m[2]), "CHECKSUMS.sha256", "PROVENANCE.md"]);
+      const extra = walk(dir).filter((f) => !known.has(f));
+      check("skills: every reviewed file unchanged", changed, []);
+      check("skills: no file there that was not reviewed", extra, []);
+      check("skills: the four reviewed skills are there", ["find-skills", "supabase-postgres-best-practices", "vercel-react-best-practices", "web-design-guidelines"].filter((n) => !listed.some((m) => m[2] === `${n}/SKILL.md`)), []);
+    }
   }
 }
 
