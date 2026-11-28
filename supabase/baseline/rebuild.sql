@@ -1,13 +1,20 @@
 -- Rebuilt from supabase/baseline/schema.json by rebuild.mjs. Structure only.
 set check_function_bodies = off;
 
-do $$ begin create extension if not exists pg_cron; exception when others then raise notice 'extension pg_cron is not available here'; end $$;
-do $$ begin create extension if not exists pg_net; exception when others then raise notice 'extension pg_net is not available here'; end $$;
-do $$ begin create extension if not exists pg_stat_statements; exception when others then raise notice 'extension pg_stat_statements is not available here'; end $$;
-create extension if not exists pg_trgm;
-create extension if not exists pgcrypto;
-do $$ begin create extension if not exists supabase_vault; exception when others then raise notice 'extension supabase_vault is not available here'; end $$;
-create extension if not exists "uuid-ossp";
+create schema if not exists extensions;
+do $$ begin create extension if not exists pg_cron with schema extensions; exception when others then raise notice 'extension pg_cron is not available here'; end $$;
+create schema if not exists extensions;
+do $$ begin create extension if not exists pg_net with schema extensions; exception when others then raise notice 'extension pg_net is not available here'; end $$;
+create schema if not exists extensions;
+do $$ begin create extension if not exists pg_stat_statements with schema extensions; exception when others then raise notice 'extension pg_stat_statements is not available here'; end $$;
+create schema if not exists extensions;
+create extension if not exists pg_trgm with schema extensions;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists extensions;
+do $$ begin create extension if not exists supabase_vault with schema extensions; exception when others then raise notice 'extension supabase_vault is not available here'; end $$;
+create schema if not exists extensions;
+create extension if not exists "uuid-ossp" with schema extensions;
 create table public.agent (
   id integer not null,
   online boolean,
