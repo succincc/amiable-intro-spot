@@ -190,7 +190,7 @@ async function main() {
         "resume against the posting": ["requirements report kept", "resume put in the posting's own wording", "qualification the person confirmed beyond the resume"],
         "matching by meaning": ["answer recognised under another spelling", "same job under another address set aside"],
         "writing refinement": ["resume wording tidied", "resume writing and claims checked before sending"],
-        "the queue kept between rounds": ["stops put back in the queue"],
+        "the queue kept between rounds": ["stops put back in the queue", "parked postings tried again after a change to the applying code", "stalled applications offered again once an answer came", "undated posting dated from its own page, now in its turn"],
       };
       const said = Object.entries(NAMED).map(([name, keys]) => `${name} ${keys.reduce((t, k) => t + (parts[k] ?? 0), 0)}`);
       console.log(`  by what the upgrade work named (times reached): ${said.join("; ")}; a model on the runner itself ${withLocal} of ${lanes} lane run(s)${withLocal ? "" : " (none is set up: that part has not run)"}; what came back from employers: counted by this audit, above`);

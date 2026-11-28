@@ -293,7 +293,7 @@ async function requeueStaleParked() {
     done += ids.length;
   }
   if (done) {
-    console.log(`Requeued ${done} job(s) parked before the applier's last change.`);
+    console.log(`Requeued ${done} job(s) parked before the applier's last change.`); used("parked postings tried again after a change to the applying code", done);
   }
 }
 
@@ -13464,7 +13464,7 @@ async function requeueForAnswers() {
     if (!ok) break;
     done += ids.length;
   }
-  if (done) console.log(`Requeued ${done} application(s) that had stopped on an unanswered question.`);
+  if (done) { console.log(`Requeued ${done} application(s) that had stopped on an unanswered question.`); used("stalled applications offered again once an answer came", done); }
 }
 
 async function recordUnknowns(all) {
