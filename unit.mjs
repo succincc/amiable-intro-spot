@@ -887,6 +887,33 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The storage benchmark: people of one trade keep the same postings, of
+  // another trade different ones; separate metros share nothing; and the
+  // steady state counts each kind of row for as long as it is kept.
+  process.env.STORAGEBENCH_IMPORT_ONLY = "1";
+  const sb = await import("./storagebench.mjs");
+  const region = [
+    { t: "Sales Associate", w: "Remote" }, { t: "Cashier", w: "Remote" }, { t: "Warehouse Associate", w: "Remote" },
+    { t: "Sales Associate", w: "Paris, France" }, { t: "Chief Executive", w: "Remote" },
+  ];
+  const one = sb.overlap(region, 1, 1, "NJ");
+  // The engine's own title rule: half a wanted title's words. "Warehouse
+  // Associate" is half of "store associate", so retail keeps it (3 each);
+  // warehouses keep it and "Sales Associate" (2); the rest keep nothing.
+  // Paris is far. Eleven people: retail twice (0 and 10) and warehouses once.
+  const eleven = sb.overlap(region, 11, 1, "NJ");
+  const apart = sb.overlap(region, 11, 2, "NJ");
+  const d = { rowsPerDay: 10, newDays: 21, rowBytes: 100, textPerDay: 5, textDays: 21, textBytes: 1000, appliedPerDay: 1, appliedRowBytes: 1000, appliedTextDays: 30, mailPerDay: 2, mailRowBytes: 100, mailBodyBytes: 1000, mailBodyDays: 30, fixedBytes: 0 };
+  const MB = 1024 * 1024;
+  check("storagebench: overlap by trade and metro, and steady state by how long each row is kept", [
+    one, eleven, apart,
+    Math.round(sb.steady(d, 10) * MB), Math.round(sb.steady(d, 365) * MB),
+  ], [{ rows: 3, catalogue: 3 }, { rows: 8, catalogue: 3 }, { rows: 8, catalogue: 6 },
+    10 * 10 * 100 + 10 * 1000 + 5 * 10 * 1000 + 10 * 1000 + 20 * 100 + 20 * 1000,
+    21 * 10 * 100 + 365 * 1000 + 5 * 21 * 1000 + 30 * 1000 + 730 * 100 + 60 * 1000]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");

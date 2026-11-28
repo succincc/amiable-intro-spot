@@ -28,6 +28,7 @@ import { guardLogs, hideNames } from "./quiet.mjs";
 import { nearPattern, stateCode, BORDERS } from "./near.mjs";
 import { residency } from "./geo.mjs";
 import { jobKey } from "./samejob.mjs";
+import fs from "node:fs";
 
 /** Another country named in a place, with no sign of the United States beside it. */
 const FOREIGN = /\b(canada|mexico|brazil|argentina|colombia|chile|peru|united kingdom|\buk\b|ireland|england|scotland|germany|france|spain|portugal|italy|netherlands|belgium|switzerland|austria|poland|romania|czech|hungary|sweden|norway|denmark|finland|india|pakistan|philippines|singapore|malaysia|indonesia|vietnam|thailand|china|japan|korea|taiwan|hong kong|australia|new zealand|israel|egypt|south africa|nigeria|kenya|uae|emea|apac|latam|europe)\b/i;
@@ -245,6 +246,9 @@ async function main() {
         tally.pages++;
         const { kept, more } = freshOnPage(j.jobPostings ?? []);
         tally.fresh += kept.length;
+        // For the storage benchmark (storagebench.mjs): every fresh posting's
+        // title and place, to a file on the runner. Never printed.
+        if (process.env.FRESH_DUMP) for (const p of kept) fs.appendFileSync(process.env.FRESH_DUMP, `${JSON.stringify({ e: tally.employers, t: p.title ?? "", w: p.locationsText ?? "" })}\n`);
         fresh.push(...kept);
         if (!more || (page + 1) * 20 >= Number(j.total ?? 0)) break;
         await new Promise((r) => setTimeout(r, 300));

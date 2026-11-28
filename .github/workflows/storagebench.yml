@@ -1,0 +1,43 @@
+name: storagebench
+
+# The database's weight at 5 to 30 people, design by design, from measured
+# volumes and the region's real postings (storagebench.mjs). Reads only: the
+# fresh reader runs counting only (APPLY false), its postings' titles and
+# places go to a file on this runner, and nothing is written anywhere.
+# By hand only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: applypilot-sweep
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+      SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+      APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+      APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The region's fresh postings, counted only
+        env:
+          APPLY: "false"
+          FRESH_SHARED: "1"
+          BUDGET_MINUTES: "18"
+          FRESH_DUMP: ${{ runner.temp }}/region.jsonl
+        run: node wdfresh.mjs
+      - name: The database's weight, design by design
+        env:
+          FRESH_DUMP: ${{ runner.temp }}/region.jsonl
+        run: node storagebench.mjs
