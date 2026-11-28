@@ -52,18 +52,25 @@ export const MEASURED = {
   mailSecBusy: 47, // 15:30 tick: 20 messages read, 17 filed, 47 s
   mailDueMin: 25, // tick.ts MAIL_EVERY_MIN
   jobRowsNow: 8626, // tenancy run 13:35: jobs table, two people, never pruned
+  // What was changed on 28 Nov, afternoon, and can be set back:
+  freshShared: true, // sweep.yml FRESH_SHARED=1: each employer fetched once for everyone
+  freshSharedBudgetMin: 18, // sweep.yml BUDGET_MINUTES for the shared pass
+  freshSecPerPersonShared: 3, // one person's setup in the shared pass: profile, boards, held vacancies
+  mailGroups: 6, // watch.yml MAIL_GROUPS: mailboxes read by six callers at once
+  applyParallel: 1, // apply.yml FORUSERS_PARALLEL: people applied for side by side (off)
 };
 
 /** Applying: what one lane round takes and what each person gets from it. */
 export function applying(people, triesWanted, m = MEASURED) {
-  const shareMin = shareOfTime(people, m.laneBudgetMin);
+  const slots = Math.ceil(people / Math.max(1, m.applyParallel || 1));
+  const shareMin = shareOfTime(slots, m.laneBudgetMin);
   let roundMin = 0;
   let triesPerRound = 0;
   for (const [kind, lanes] of Object.entries(m.lanesByKind)) {
     const sec = m.secPerTry[kind];
     const byTime = Math.max(0, Math.floor((shareMin * 60 - m.turnOverheadSec) / sec));
     const tries = Math.min(byTime, m.maxJobsPerTurn, triesWanted);
-    const laneMin = Math.min(m.laneTimeoutMin, (people * (m.turnOverheadSec + tries * sec)) / 60);
+    const laneMin = Math.min(m.laneTimeoutMin, (slots * (m.turnOverheadSec + tries * sec)) / 60);
     roundMin = Math.max(roundMin, laneMin);
     triesPerRound += tries * lanes;
   }
@@ -82,6 +89,12 @@ export function applying(people, triesWanted, m = MEASURED) {
 
 /** The fresh reader: how many people's passes fit in its one job. */
 export function fresh(people, m = MEASURED, share = freshShare) {
+  if (m.freshShared) {
+    // One fetch of every employer for everyone, then each person's setup.
+    const room = m.freshSharedBudgetMin * 60 - m.freshSecPerPerson;
+    const fit = Math.min(people, Math.max(0, Math.floor(room / m.freshSecPerPersonShared)));
+    return { minEach: 0, reached: fit, cutOff: people - fit };
+  }
   const each = Math.min(m.freshSecPerPerson, share(people, m.freshDefaultMin) * 60) + 2;
   const fit = Math.min(people, Math.floor((m.freshJobMin * 60 - 30) / each));
   return { minEach: Math.round(each / 6) / 10, reached: fit, cutOff: people - fit };
@@ -91,7 +104,7 @@ export function fresh(people, m = MEASURED, share = freshShare) {
 export function cycles(people, m = MEASURED) {
   const sweepMin = Math.max(m.sweepEveryMin, Math.ceil(people / m.sweepParallel) * m.sweepMinPerPerson);
   const mailEvery = (sec) => {
-    const perWatch = Math.max(1, Math.floor(m.watchUsableSec / sec));
+    const perWatch = Math.max(1, Math.floor(m.watchUsableSec / sec)) * Math.max(1, m.mailGroups || 1);
     return Math.max(m.mailDueMin, Math.ceil(people / perWatch) * m.watchEveryMin);
   };
   return { sweepEveryMin: sweepMin, mailQuietEveryMin: mailEvery(m.mailSecQuiet), mailBusyEveryMin: mailEvery(m.mailSecBusy) };

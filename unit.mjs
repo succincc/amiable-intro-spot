@@ -529,17 +529,21 @@ quiet.hideJob({ company: "ZQ" });
       order, started, peak, fu.parallelShare(30, 1, 300), fu.parallelShare(30, 3, 300), fu.parallelShare(2, 3, 300),
     ], [[0, 10, 20, 30], [0, 1, 2, 3], 3, 9, 27, 300]);
   }
-  const before = sc.fresh(30, sc.MEASURED, () => 8);
+  const perPerson = { ...sc.MEASURED, freshShared: false, mailGroups: 1 };
+  const before = sc.fresh(30, perPerson, () => 8);
+  const divided = sc.fresh(30, perPerson);
   const c2 = sc.capacity(2);
   const c30 = sc.capacity(30);
-  check("scale: the fresh reader shares its one job, and the model says where each size runs short", [
+  check("scale: one fetch for everyone, mail in groups, turns side by side, and where each size still runs short", [
     fu.freshShare(1, 8), fu.freshShare(2, 8), fu.freshShare(3, 8), fu.freshShare(30, 8), fu.freshShare(100, 8),
-    before.reached, c30.fresh.reached, c2.fresh.reached,
+    before.reached, divided.reached, c30.fresh.reached, c2.fresh.reached,
+    sc.cycles(30, perPerson).mailBusyEveryMin, c30.mailBusyEveryMin,
+    sc.applying(30, 3, { ...sc.MEASURED, applyParallel: 3 }).cycleMin, c30.today.cycleMin,
     sc.capacity(4).sweepEveryMin, c30.sweepEveryMin,
     sc.capacity(1).today.cycleMin, c2.today.cycleMin, c2.full.cycleMin > 60, sc.capacity(10).today.cycleMin > 60, c2.today.shareMin, c30.today.shareMin,
     c2.today.capBinds, sc.capacity(30, { ...sc.MEASURED, dailyCap: 50 }).today.capBinds,
     sc.limits(c30).length,
-  ], [8, 8, 6, 1, 1, 3, 23, 2, 120, 144, 60, 60, true, true, 135, 9, true, true, 5]);
+  ], [8, 8, 6, 1, 1, 3, 23, 30, 2, 180, 30, 68, 203, 120, 144, 60, 60, true, true, 135, 9, true, true, 3]);
 }
 
 {

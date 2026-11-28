@@ -416,6 +416,61 @@ known (no size function). Next: one fresh-reader read for all people (the
 employer lists are the same; only the titles differ), and the owner's
 decision on removing never-applied postings older than the 14-day rule.
 
+## Sprint of 28 Nov, afternoon (performance, scale, security)
+
+**Encryption, live.** 16:19 UTC: same key both sides (0f8b6f6f), 62 values
+sealed, 0 failed. Proven since: the engine opened the sealed personal Groq
+key at 16:31 (no Groq secret in GitHub; the key passed its format check
+only once opened). Gmail: the 16:30 reading got past "asking Gmail" with
+the sealed tokens and fetched 28 messages, then the host cut the request
+while filing them (over 120 s; earlier readings of ~20 took 47 s). First
+reading on the newly published panel; watched at 17:00 before acting.
+Portal passwords: no sign-in has used one since sealing yet (the one lane
+after 16:19 reached its forms without a sign-in). Saved browser sessions
+are now sealed too (ceead81); the seal run that seals the ones already
+saved waits for the publish. The seal workflow refuses to seal unless both
+sides hold the same key (a028caf).
+
+**Cap and schedule, the facts.** The owner's daily cap is 300 (lane log,
+14:55); 50 is the default for a new person and was a modelling mistake,
+now corrected. Applying is hourly (watch.yml starts a timed round an hour
+after the last; the 3-hour timer is a backstop); today's rounds took 11 to
+25 minutes. Multi-hour rounds appear only in the full-queue projection.
+Nothing in anyone's settings was changed.
+
+**Discovery once for everyone** (7dfaec3): the fresh Workday reader fetches
+each employer once and applies each person's titles, home, boards and held
+vacancies; the sweep runs it in shared mode. Before: 3 of 30 people a run;
+the model now gives 30 of 30. First live shared run: the 17:37 UTC sweep.
+
+**Mail in six groups at once** (0329a80): reaches 30 busy mailboxes in about
+5 rounds instead of 30 calls; falls back to the old way until the panel is
+published. Checked against a stand-in panel.
+
+**Applying side by side** (3c6e2d8, off): FORUSERS_PARALLEL. Two fixture runs
+at once took the 261 s of one. With 3 at a time and 30 people, a round with
+today's queues takes ~68 min instead of ~203 (model).
+
+**Synthetic people, real Postgres** (loadtest/, loadtest.yml): 2, 5, 10, 20
+and 30 at once, each signed in as themselves, three rounds of 600 postings,
+scoring, 25 taken the engine's way, answers, sign-ins, then every attack:
+0 errors, 0 breaches, 75 each (fair), owner sees exactly each person, on
+this machine and on a GitHub runner (30 at once: 6.0 s / 5.1 s). 4.9 KB a
+posting on disk. Both deliberate breaks were caught. Not covered there:
+real portals, Gmail, the panel's server under load.
+
+**Storage** (c0869c8, needs publish): storage_report() and retention
+(thin after 45 days, delete after 180, never anything applied to, tried,
+waiting, queued or referenced). Report first; nothing is thinned or
+deleted without the owner reading the report.
+
+**Assessments, what exists** (moments.ts): detection, the provider named
+with how to get ready, the deadline, the AI rule in the email's own words,
+written answers drafted only where AI is not forbidden, screening forms
+completed only where allowed, a notice to the person, for every person.
+Missing: completion seen and the application's state moved on (needs a
+place to record it), a reminder before the deadline, practice questions.
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
