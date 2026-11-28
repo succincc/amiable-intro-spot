@@ -316,7 +316,15 @@ jobs:
           # (forusers.mjs). Measured on the form fixtures, a runner-sized
           # machine: one run 261 s, two at once 261 s, three at once 260 s,
           # 1.45 GB at the peak of 16. Caps, schedules and settings unchanged.
-          FORUSERS_PARALLEL: "3"
+          #
+          # Up to six since 28 Nov (the owner's approval, after e2e.yml on a
+          # runner: 30 people at 3 took 558 s / 0.67 GB, at 6 278 s / 1.47 GB,
+          # at 10 178 s / 2.23 GB, nothing twice). Six is only reached with six
+          # people, free memory for them, a machine not already loaded, and
+          # no more than three at once on the shared model key
+          # (forusers.mjs parallelLimit); with two people it is two.
+          FORUSERS_PARALLEL: "6"
+          FORUSERS_PARALLEL_MAX: "6"
           # Submitting must be asked for. Anything else — no inputs, an
           # unticked box, a payload without the flag — fills forms and stops.
           #

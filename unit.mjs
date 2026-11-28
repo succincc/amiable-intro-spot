@@ -593,6 +593,11 @@ quiet.hideJob({ company: "ZQ" });
       fu.parallelFor({ FORUSERS_PARALLEL: "10", FORUSERS_PARALLEL_MAX: "10" }, 2 * GB), fu.parallelFor({ FORUSERS_PARALLEL: "3" }, 0.2 * GB), fu.parallelFor({}, 12 * GB),
       fu.parallelFor({ FORUSERS_PARALLEL: "40", FORUSERS_PARALLEL_MAX: "40" }, 64 * GB),
     ], [3, 4, 10, 3, 1, 1, 16]);
+    const six = { FORUSERS_PARALLEL: "6", FORUSERS_PARALLEL_MAX: "6" };
+    check("forusers: six side by side only with six people, a machine not already loaded, and no more than three on the shared model key", [
+      fu.parallelLimit(six, 12 * GB, { people: 2 }), fu.parallelLimit(six, 12 * GB, { people: 8, ownKeys: 0 }), fu.parallelLimit(six, 12 * GB, { people: 8, ownKeys: 4 }),
+      fu.parallelLimit(six, 12 * GB, { people: 8, cores: 4, load1: 9 }), fu.parallelLimit(six, 12 * GB, { people: 8 }),
+    ], [{ n: 2, by: "people" }, { n: 3, by: "allowance" }, { n: 6, by: "asked" }, { n: 3, by: "load" }, { n: 6, by: "asked" }]);
   }
   const perPerson = { ...sc.MEASURED, freshShared: false, mailGroups: 1 };
   const before = sc.fresh(30, perPerson, () => 8);

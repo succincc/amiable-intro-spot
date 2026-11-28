@@ -65,13 +65,53 @@ export function parallelShare(people, parallel, whole) {
  * Run fn over items, at most `limit` at a time, starting them in order.
  * Resolves to the results in the items' order.
  */
-/** How many people side by side: what was asked, under the ceiling, and what free memory holds. */
-export function parallelFor(env, freeBytes) {
+/**
+ * How many people side by side, and what decided it: what was asked, under
+ * the ceiling (4 unless FORUSERS_PARALLEL_MAX raises it, never above 16),
+ * what free memory holds (FORUSERS_MB_EACH a person, 600 MB), half as many
+ * when the machine is already loaded (load above twice its processors), no
+ * more than there are people, and no more than three at once drawing on the
+ * shared free model allowance (a person with their own key does not count
+ * against it), so six side by side cannot spend one key's minute three times
+ * over. Every signal but memory is optional.
+ */
+export function parallelLimit(env, freeBytes, signals = {}) {
   const asked = Math.max(1, Number(env.FORUSERS_PARALLEL || 1) || 1);
   const ceiling = Math.max(1, Math.min(16, Number(env.FORUSERS_PARALLEL_MAX || 4) || 4));
   const each = Math.max(100, Number(env.FORUSERS_MB_EACH || 600) || 600);
-  const fits = Math.max(1, Math.floor(freeBytes / 1048576 / each));
-  return Math.min(asked, ceiling, fits);
+  const limits = { asked, ceiling, memory: Math.max(1, Math.floor(freeBytes / 1048576 / each)) };
+  if (signals.cores && signals.load1 > signals.cores * 2) limits.load = Math.max(1, Math.floor(asked / 2));
+  if (signals.people) limits.people = signals.people;
+  if (signals.ownKeys !== undefined) limits.allowance = 3 + signals.ownKeys;
+  const [by, n] = Object.entries(limits).reduce((lo, kv) => (kv[1] < lo[1] ? kv : lo));
+  return { n, by };
+}
+
+/** How many people side by side (parallelLimit's number). */
+export function parallelFor(env, freeBytes, signals = {}) {
+  return parallelLimit(env, freeBytes, signals).n;
+}
+
+/** How many of these people (null: the owner) have a model key of their own saved. */
+export async function ownKeyCount(ids, fetchImpl = fetch) {
+  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return 0;
+  try {
+    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    });
+    if (!sign.ok) return 0;
+    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}` };
+    let n = 0;
+    for (const id of ids) {
+      const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/user_keys?select=user_id&gemini_key=not.is.null&limit=1`, { headers: id ? { ...headers, "x-act-as": id } : headers });
+      if (res.ok && (await res.json()).length) n++;
+    }
+    return n;
+  } catch {
+    return 0;
+  }
 }
 
 export async function pool(items, limit, fn) {
@@ -153,7 +193,17 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // more than the machine's free memory holds at FORUSERS_MB_EACH a person
   // (600 MB: one person's browser measured about 320 MB end to end), so a
   // smaller machine runs fewer at once rather than running out.
-  const PARALLEL = script === "apply.mjs" ? parallelFor(process.env, os.freemem()) : 1;
+  const decided = script === "apply.mjs" && rest.length
+    ? parallelLimit(process.env, os.freemem(), {
+      load1: os.loadavg()[0],
+      cores: os.availableParallelism?.() ?? os.cpus().length,
+      people: rest.length + 1,
+      // Only where there is a shared key to spend.
+      ownKeys: Number(process.env.FORUSERS_PARALLEL || 1) > 3 && process.env.GEMINI_API_KEY ? await ownKeyCount([null, ...rest]) : undefined,
+    })
+    : { n: 1, by: "one at a time" };
+  const PARALLEL = decided.n;
+  if (rest.length && script === "apply.mjs") console.log(`side by side: ${PARALLEL} (set by ${decided.by})`);
   if (PARALLEL > 1 && rest.length) {
     const each = parallelShare(rest.length + 1, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
     const people = [null, ...rest];
