@@ -211,6 +211,16 @@ const patchJob = (id, patch) =>
 const RETRYABLE_PARKED = ["incomplete", "error", "no_form", "login"];
 // The mark on a posting that showed no form after being offered again.
 const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
+/**
+ * Whether a posting offered again stopped exactly where it stopped before:
+ * the same reason (one of those retried after a change) and the same note.
+ */
+export function sameStopAgain(job, outcome) {
+  if (!RETRYABLE_PARKED.includes(String(outcome?.help_reason ?? ""))) return false;
+  const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").trim();
+  const now = String(outcome?.note ?? "").trim();
+  return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
+}
 // The files whose change is a reason to offer a parked posting again.
 const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
 
@@ -266,7 +276,7 @@ async function requeueStaleParked() {
 
   const stale = await db(
     `jobs?status=eq.needs_help&help_reason=in.(${RETRYABLE_PARKED.join(",")})` +
-      `&or=(help_reason.neq.no_form,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)` +
+      `&or=(last_error.is.null,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)` +
       `&updated_at=lt.${encodeURIComponent(since)}&select=id&order=score.desc.nullslast&limit=200`,
   ).catch((e) => {
     console.log(`Looking for parked jobs failed: ${String(e?.message ?? e).slice(0, 120)}`);
@@ -14251,6 +14261,13 @@ const main = async () => {
       if (!DRY_RUN && outcome.help_reason === "no_form" && /^(Never reached an application form|The page has a form with only)/.test(String(job.last_error ?? ""))) {
         patch.last_error = `${String(outcome.note ?? "").slice(0, 300)} ${NO_FORM_AGAIN}`;
         used("posting that showed no form twice, not offered again");
+      } else if (!DRY_RUN && sameStopAgain(job, outcome)) {
+        // Any other reason, met again word for word after the posting was
+        // offered again: the change did not reach it. Eight UKG boards that
+        // take only signed-in applications were tried again after every
+        // commit on 28 Nov and stopped at the same wall each time.
+        patch.last_error = `${String(outcome.note ?? "").slice(0, 300)} ${NO_FORM_AGAIN}`;
+        used("posting that stopped the same way again after a retry, not offered again");
       }
       await patchJob(job.id, patch);
       // How the resume sent matched the posting, and the posting's terms it
