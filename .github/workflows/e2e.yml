@@ -1,0 +1,68 @@
+name: e2e
+
+# The real applying engine, end to end, for many synthetic people at once,
+# with nothing real anywhere: a throwaway Postgres on the runner built from
+# the production structure (supabase/baseline), the real database API
+# (PostgREST) under the same ownership rules, a stand-in sign-in, and mock
+# employers on 127.0.0.1 (loadtest/e2e). No real employer, mailbox, model
+# or production row is reached: the model keys are empty and the database
+# address is local. By hand only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: "How many people at once, comma-separated"
+        required: false
+        default: "2,5,10,20,30"
+      per:
+        description: "Postings per person (the last two are a human check and a broken page)"
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: loadtest-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGPASSWORD: loadtest-only
+      POSTGREST_BIN: ${{ github.workspace }}/../postgrest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Restore Playwright + Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.49.0-${{ runner.os }}
+      - name: Install Playwright + Chromium, and PostgREST (checked against a known hash)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/pw" && cd "$HOME/pw"
+          if [ ! -d node_modules/playwright ]; then npm init -y >/dev/null; npm install --no-audit --no-fund playwright@1.49.0; fi
+          npx playwright install --with-deps chromium
+          command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
+          ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
+          cd "$GITHUB_WORKSPACE/.."
+          curl -fsSL -o pgrst.tar.xz https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x86-64.tar.xz
+          echo "9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c  pgrst.tar.xz" | sha256sum -c -
+          tar -xJf pgrst.tar.xz && ./postgrest --version
+      - name: People at once through the real engine
+        run: node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
