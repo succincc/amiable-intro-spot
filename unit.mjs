@@ -813,6 +813,14 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Whose session a token is, for the isolation tests; nothing for a token that is not one.
+  process.env.ISOLATION_IMPORT_ONLY = "1";
+  const { subjectOf, PERSONAL } = await import("./isolation.mjs");
+  const fake = ["e30", Buffer.from(JSON.stringify({ sub: "3f2b8c1e-1111-2222-3333-444455556666" })).toString("base64url"), "sig"].join(".");
+  check("isolation: a session's subject read from its token; secrets tables among those tried", [subjectOf(fake), subjectOf("not a token"), ["site_accounts", "google_tokens", "user_keys", "call_keys"].every((t) => PERSONAL.includes(t))], ["3f2b8c1e-1111-2222-3333-444455556666", null, true]);
+}
+
+{
   // The newest Workday postings, whatever their title: read by day, kept inside the window, saved under the sweep's own address.
   process.env.WDFRESH_IMPORT_ONLY = "1";
   const { postedDays, freshOnPage, postingUrl, wantedTitle, rotate } = await import("./wdfresh.mjs");
