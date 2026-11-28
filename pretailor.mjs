@@ -20,6 +20,7 @@
 //
 // Free: a public-repo runner, public feeds, the free Gemini tier.
 
+import { normalizeEmployment } from "./employment.mjs";
 import { isBlocked } from "./blocked.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { tailorResume, rolesText, structureResume } from "./tailor.mjs";
@@ -103,7 +104,15 @@ export function workdayFeedUrl(jobUrl) {
   return `${u.origin}/wday/cxs/${tenant}/${parts[0]}/${parts.slice(1).join("/")}`;
 }
 
+let LAST_TIME_TYPE = "";
+/** The employment type from the last Workday posting read, as a patch; empty where it gave none. */
+function typePatch() {
+  const types = normalizeEmployment(LAST_TIME_TYPE);
+  return types.length ? { employment_type: types } : {};
+}
+
 async function workdayPosting(jobUrl) {
+  LAST_TIME_TYPE = "";
   const feed = workdayFeedUrl(jobUrl);
   if (!feed) return "";
   try {
@@ -113,6 +122,9 @@ async function workdayPosting(jobUrl) {
     });
     if (!res.ok) return "";
     const j = await res.json();
+    // Workday's own word for the hours ("Full time", "Part time"), kept for
+    // the employment type (employment.mjs): the list the readers see has none.
+    LAST_TIME_TYPE = String(j?.jobPostingInfo?.timeType ?? "");
     return plain(j?.jobPostingInfo?.jobDescription ?? "").slice(0, 12_000);
   } catch {
     return "";
@@ -250,7 +262,7 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
       if (text.length < 200) continue;
       read++;
       if (!WRITE) continue;
-      const patch = { description: text };
+      const patch = { description: text, ...typePatch() };
       if (j.status === "review") {
         patch.score = null;
         patch.status = "new";
@@ -300,7 +312,7 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
         await db(`jobs?id=eq.${job.id}`, {
           method: "PATCH",
           headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ description: text }),
+          body: JSON.stringify({ description: text, ...typePatch() }),
         }).catch(() => {});
       }
     }

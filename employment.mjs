@@ -17,6 +17,8 @@
 //
 // Counts only.
 import "./quiet.mjs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const TYPES = ["full_time", "part_time", "contract", "temporary", "seasonal", "internship", "contract_to_hire", "per_diem"];
 
@@ -157,4 +159,7 @@ async function main() {
   console.log(`employment type: ${looked} open postings looked at (${named || "none named"}; not stated ${unknown}); chosen ${chosen.length ? chosen.join(", ").replace(/_/g, "-") : "none (nothing is filtered)"}, not stated ${keepUnknown ? "kept" : "not kept"}; set aside now ${aside}${aside ? ` ${JSON.stringify(why)}` : ""}`);
 }
 
-if (process.env.EMPLOYMENT_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`employment: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
+// Run only when started itself (node employment.mjs, or by forusers), never
+// when another script imports the rules (pretailor.mjs).
+const started = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href === import.meta.url : false;
+if (process.env.EMPLOYMENT_IMPORT_ONLY !== "1" && started) main().catch((e) => { console.error(`employment: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
