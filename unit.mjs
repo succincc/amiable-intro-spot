@@ -1465,6 +1465,13 @@ quiet.hideJob({ company: "ZQ" });
       console.log({ company: "Brightwell Logistics", to: "jordan.whitcombe@mail.test" }, ["Priya Raman"]); console.log("env said " + process.env.PORTAL_PASSWORD);
       setTimeout(() => { throw new Error("could not open https://brightwell.wd5.myworkdayjobs.com/x for Jordan Whitcombe of Plainsboro, NJ"); }, 5);`);
     const out = `${r.stdout}\n${r.stderr}`;
+    // Where a fragment turns up, its surroundings by shape only (letters a,
+    // digits 9): enough to tell a line number or an id from a phone number,
+    // without printing either.
+    for (const w of leaksIn(out)) {
+      const i = out.toLowerCase().indexOf(w.toLowerCase());
+      if (i >= 0) console.log(`      "${w}" found in: ${out.slice(Math.max(0, i - 16), i + w.length + 16).replace(/[A-Za-z]/g, "a").replace(/[0-9]/g, "9").replace(/\s/g, "_")}`);
+    }
     check("leaks: a whole process on a runner prints nothing of it, by any of the ways of printing, and still fails when it throws",
       [leaksIn(out), out.includes("S3cretPortalPass"), r.status, /stopped by an error nobody caught/.test(out), out.split("\n").length > 60], [[], false, 1, true, true]);
   }
