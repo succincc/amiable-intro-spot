@@ -471,6 +471,48 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, night (backlog closure and performance)
+
+**Lean storage ran live** (storage.yml 21:2x UTC, after a per-person
+preflight): 4,010 postings removed (3,828 far or excluded-title, 182 scored
+out over 21 days ago), each remembered first; applied 186, interview 2,
+rejected 9, needs_help 301, queued 3,277 unchanged. Postings 10,333 to 6,333
+rows; the table stays 35.7 MB on disk with 5,918 dead rows, space Postgres
+reuses for new rows (not returned). Found before it ran: assessments and
+job_events were not asked whether they point at a posting (migration
+120000; the preflight held the run until checked: 0 at risk).
+Space by kind and index use: migration 130000. **Description catalogue,
+stage 1** (migration 140000): text once per address for everybody, written
+through, full_description(job); stage 2 (readers moved, second copies
+dropped) after it is live.
+
+**Discovery, reader by reader** (freshness.mjs): the 384 h was mostly
+postings that existed before an employer was first read and were found
+days later (Workday 186, median 408 h), not delay. Genuinely new postings:
+Workday 62 at median 48 h, SmartRecruiters 35 at 39 h, Greenhouse 33 at
+89 h. Two defects found and fixed: the fresh Workday reader ran in report
+form on every sweep watch started (fresh=false default; 18:10 UTC: 3,846
+wanted, 253 within reach, 0 saved); and two failures in all, not in a row,
+stopped a sweep with 158 to 374 of 902 employers unread.
+
+**Replies:** live, the retry drafted 3 and judged 1 needing none. A few
+"other" messages no longer hold the rest; each waiting one is counted by
+why (quota, provider busy, out of time). Drafts now read the thread so far,
+the person's sent replies included.
+
+**Privacy test flake, found:** the net's own 5-hex name codes, random in a
+check, now and then read "771" or "609"; they are taken out before the
+search, and a check shows no real fragment is hidden by it.
+
+**SuccessFactors registrations** (the commonest defect, 4 of 16): the
+portal's own words, "Password must not be longer than 18 characters" and
+"require a valid input: Password"; and "Make My Profile Visible to" left
+empty. Passwords for it are now 16 characters with !@#$ only; the
+visibility choice takes its most private option.
+
+**Assessments:** 2 of 4 now named; the other two are screening
+questionnaires whose emails hold no link and name no provider.
+
 ## Sprint of 28 Nov, late night (completion, power, intelligence)
 
 **Both migrations verified live** (verify.yml 20:50 UTC): job_events readable
