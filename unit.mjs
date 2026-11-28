@@ -505,6 +505,33 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  process.env.REBUILD_IMPORT_ONLY = "1";
+  const rb = await import("./rebuild.mjs");
+  const base = {
+    extensions: ["pgcrypto"],
+    tables: { jobs: { rls: true, force_rls: false, columns: [{ name: "id", type: "uuid", not_null: true, default: "gen_random_uuid()" }], constraints: [{ name: "jobs_pkey", type: "p", def: "PRIMARY KEY (id)" }], indexes: [], triggers: [],
+      policies: [{ name: "own_rows", cmd: "*", permissive: true, roles: ["authenticated"], using: "(user_id = app_uid())", check: "(user_id = app_uid())" }], grants: ["authenticated:SELECT"] } },
+    views: { b: { def: "SELECT 1 FROM a" }, a: { def: "SELECT 1" } },
+    functions: { "app_uid()": { def: "CREATE OR REPLACE FUNCTION public.app_uid() RETURNS uuid LANGUAGE sql AS $$ select 'x@example.test'::text::uuid $$", execute: ["authenticated"] } },
+  };
+  const clone = () => JSON.parse(JSON.stringify(base));
+  const noPolicy = clone(); noPolicy.tables.jobs.policies = [];
+  const moreGrant = clone(); moreGrant.tables.jobs.grants.push("anon:SELECT");
+  const noFn = clone(); noFn.functions = {};
+  const sql = rb.toSql(base);
+  check("rebuild: SQL in an order that builds, the comparison catches what is missing or wider, addresses struck out", [
+    rb.policySql("public.jobs", base.tables.jobs.policies[0]),
+    rb.viewOrder(base.views), sql.indexOf("create table public.jobs") < sql.indexOf("FUNCTION public.app_uid") && sql.indexOf("FUNCTION public.app_uid") < sql.indexOf("set default gen_random_uuid()"),
+    sql.includes("example.test"), rb.compare(base, clone()).length,
+    rb.compare(base, noPolicy), rb.compare(base, moreGrant), rb.compare(base, noFn),
+  ], [
+    "create policy own_rows on public.jobs as permissive for all to authenticated using ((user_id = app_uid())) with check ((user_id = app_uid()));",
+    ["a", "b"], true, false, 0,
+    ["table jobs: policies differ"], ["table jobs: grants differ"], ["functions: app_uid() missing from the rebuild"],
+  ]);
+}
+
+{
   process.env.STORAGE_IMPORT_ONLY = "1";
   const { project } = await import("./storage.mjs");
   const r = { database_bytes: 0, tables: { jobs: { total: 10_000_000 }, companies: { total: 1_000_000 }, emails: { total: 500_000 } }, jobs: { rows: 1000, people: 2, found_last_7_days: 1400, avg_description_bytes: 6000, avg_resume_bytes: 0, by_status: { applied: 100 } } };

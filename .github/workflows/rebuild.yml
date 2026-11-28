@@ -1,0 +1,46 @@
+name: rebuild
+
+# The production database's structure taken from the database itself
+# (schema_export, owner only, structure and never data), rebuilt into an
+# empty Postgres on this runner from the SQL alone, exported again and
+# compared part by part (rebuild.mjs). The structure is printed compressed
+# (SCHEMA_EXPORT lines) so the baseline in supabase/baseline/ can be kept
+# up to date from it. By hand only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: rebuild-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGPASSWORD: rebuild-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The live structure
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          EXPORT_FILE: ${{ runner.temp }}/live.json
+        run: node rebuild.mjs export
+      - name: Rebuilt into an empty database, and compared
+        run: RECORDED="$RUNNER_TEMP/live.json" ./loadtest/rebuild.test.sh
