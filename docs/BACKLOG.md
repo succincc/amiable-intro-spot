@@ -499,6 +499,30 @@ once: nothing twice. Stopped partway: 1 in hand, left alone at once, set
 out as interrupted after 91 minutes, nothing resent. These are mock
 employers on the same machine: the round times measure the engine's own
 work (browser, filling, waits), not real portals.
+
+**People side by side, measured** (e2e.yml, 30 people, 4 postings each,
+real engine, mock employers, no model keys):
+
+| side by side | round | per minute | peak memory | all checks |
+|---|---|---|---|---|
+| 3 (production) | 558 s | 6.5 | 0.67 GB | clean |
+| 6 | 278 s | 12.9 | 1.47 GB | clean |
+| 10 | 178 s | 20.2 | 2.23 GB | clean |
+
+Nearly linear, because a browser mostly waits. Not measured here: real
+portals' own limits and the free model allowance shared by more people at
+once (the keys were empty). Production stays at 3: with 2 people (one with
+autopilot off) more side by side changes nothing today. Raising it to 6
+when a fourth person is active is the owner's call; forusers now never
+starts more than free memory holds (600 MB a person) whatever is asked.
+
+**Shared fresh reader, first live run** (18:10 UTC, started by hand after
+the 15:37 and 17:37 schedules did not fire; counting only): 1 person (the
+other's autopilot is off), 442 employers in 807 s within 18 min, 891
+pages, 7,767 fresh, 3,846 wanted, 253 near, 382 several, 3,211 far, 38
+held, 0 saved. Against 14:27 per person: 262 employers in 481 s; the same
+0.55 employers a second. The fetch-once saving shows only with two or more
+people on autopilot.
 Not covered: mail, assessments, interviews and offers (panel code, tested
 in vitest only), quota exhaustion against a model (keys are empty).
 
