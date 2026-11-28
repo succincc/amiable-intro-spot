@@ -163,6 +163,19 @@ there is evidence).
 - **Leak check** covers the browser's own error shapes (call logs with
   values, failed fetches with hosts, option lists, assertions).
 - **Supply report**: which unread systems hold employers found near home.
+- **Lane evidence no longer lost** (775e99a): lanes finishing together
+  wrote over each other's entry on the shared round record; each now writes,
+  waits, reads back and rewrites. The audit sets the lanes' count against
+  the jobs record ("the lanes' own count against the record").
+- **Account creation, live failure of the noon round** (d8f587e): after
+  "Don't have an account yet?", a privacy statement with "Agree" and no
+  boxes. Agreed to (never Decline, never a third party), then the account
+  form is waited for. New self-test case "account: ..." failed on the old
+  code with the live round's words, passes now.
+- **"Phone Device Type" = Cell Phone** (6aca974): Mobile now matches the
+  list's "Cell Phone" / "Mobile/Cell", never Home. Regions fixture carries
+  the list; failed without, passes with.
+- **Upgrade audit**: the between-rounds queue counted by what it does.
 
 ## Measured on the morning of 28 Nov
 
@@ -183,6 +196,23 @@ there is evidence).
   unsupported lines; the 3B models slower and worse at picking (10 and 5
   replies matching no option). The first memory figure measured only the
   server process and is void; re-measured in the second run.
+
+## Local model benchmark, 28 Nov (made-up material; localai.yml)
+
+| model | picks right / wrong / no option (of 16) | s per pick | open answers usable | resume | memory held |
+|---|---|---|---|---|---|
+| qwen2.5:1.5b | 12 / 3 / 1 | 4.3 | 4 of 4 | 26 s, 0 unsupported lines | 1.2 GB |
+| qwen2.5:3b | 4 / 2 / 10 | 9.1 | 4 of 4 | 46 s, 0 unsupported | 2.2 GB |
+| llama3.2:3b | 7 / 3 / 6 | 8.9 | 4 of 4 | not written (failed the source check) | 2.6 GB |
+| gemma2:2b | 3 / 1 / 12 | 7.9 | 4 of 4 | not written | 1.9 GB |
+
+Install of the server 42-76 s, fetch 3-7 s, load 2-7 s, CPU only. The
+3B models mostly answered a pick-one with the option's number or nothing.
+qwen2.5:1.5b's wrong picks include "Yes" to a forklift certification the
+resume does not show: a claimed qualification, so it is not fit for
+pick-one questions. For a resume (held to unsupportedClaims) and open
+answers (held to soundAnswer) it did as well as asked. Not in production;
+the hosted model's score on the same material is the line to compare with.
 
 ## Open, in order (each with what it rests on)
 
