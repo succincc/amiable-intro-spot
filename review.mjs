@@ -192,7 +192,8 @@ async function main() {
   if (!process.env.AP_ACT_AS) {
     try {
       const keyOf = (c) => `${c.ats}|${String(c.token ?? "").toLowerCase()}|${String(c.site ?? "").toLowerCase()}`;
-      const mine = (await all("companies?enabled=not.is.false&select=id,ats,token,site")).map(keyOf);
+      const mineRows = await all("companies?enabled=not.is.false&select=id,ats,token,site,created_at");
+      const mine = mineRows.map(keyOf);
       process.env.FORUSERS_IMPORT_ONLY = "1";
       const { others } = await import("./forusers.mjs");
       let n = 0;
@@ -206,7 +207,12 @@ async function main() {
           for (const r of rows) theirs.add(keyOf(r));
           if (rows.length < 1000) break;
         }
-        const lacking = mine.filter((k) => !theirs.has(k)).length;
+        const missing = mineRows.filter((r) => !theirs.has(keyOf(r)));
+        const lacking = missing.length;
+        if (lacking) {
+          const days = missing.map((r) => String(r.created_at ?? "").slice(5, 10)).sort();
+          console.log(`  what they lack, by system: ${JSON.stringify(top(count(missing, (r) => r.ats), 10))}; added to the owner's list ${days[0]} to ${days[days.length - 1]}; with no token ${missing.filter((r) => !r.token).length}`);
+        }
         console.log(`boards: another person (${n}) has ${theirs.size}; of the owner's ${mine.length} switched on, they lack ${lacking}${lacking ? "  <- the copy into their list is behind" : ""}`);
         digest[`boards_lacking_person_${n}`] = lacking;
       }
