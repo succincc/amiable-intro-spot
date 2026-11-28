@@ -16,7 +16,8 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 
 /** The question a form stopped on, as a shape ("are you N or older?"), or null. */
 export function stoppedOn(note) {
-  const m = String(note ?? "").match(/stopped on:\s*(?:Error-)?([^;[|]{3,90})/i);
+  const n = String(note ?? "");
+  const m = n.match(/stopped on:\s*(?:Error-)?([^;[|]{3,90})/i) ?? n.match(/stopped before clicking:\s*([^;[|]{3,90})/i) ?? n.match(/refused to move past this screen over:\s*(?:Error-)?([^;[|]{3,90})/i);
   if (!m) return null;
   return m[1].replace(/\d+/g, "N").replace(/\s+/g, " ").trim().toLowerCase().replace(/[.?]*\s*the field.*$/, "").slice(0, 70);
 }

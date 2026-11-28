@@ -510,7 +510,8 @@ quiet.hideJob({ company: "ZQ" });
   const w = (help_reason, last_error, ats = "workday") => { const c = waitingClass({ help_reason, last_error, ats }); return `${c.group} / ${c.recover}`; };
   check("stuck: each waiting posting sorted by what its record proves, and who can move it on", [
     w("incomplete", "stopped on: Error-Are you 18 or older? The field Are you 18 or older? is required and must have a value.; are you 18 or older? [the same again after a retry: not retried again]"),
-    stoppedOn("stopped on: desired hours (per week) [the same again after a retry: not retried again]"),
+    stoppedOn("stopped on: desired hours (per week) [the same again after a retry: not retried again]") + " / " +
+      stoppedOn("Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you legally authorized to work; other"),
     w("captcha", "This employer's portal asked for a human check on 6 applications in the last two weeks, so this one was set out for you without being opened."),
     w("captcha", "Filled 12 fields and pressed submit; the portal answered with a captcha challenge."),
     w("captcha", "The portal's first step ran its own human check on the visit and did not let the email through."),
@@ -523,7 +524,7 @@ quiet.hideJob({ company: "ZQ" });
     w("assessment", ""),
     w("email_verification", "Oracle emailed a verification code and it could not be read from the inbox.", "oracle"),
   ], [
-    "missing candidate information / the person's answer", "desired hours (per week)",
+    "missing candidate information / the person's answer", "desired hours (per week) / are you legally authorized to work",
     "set out by a rule, nothing seen on the posting / this program", "genuine human check / never",
     "possibly misclassified: a check's field present, cause not shown / this program", "programming defect / this program",
     "unsupported workflow: the board takes only a signed-in account / never", "programming defect / this program",
