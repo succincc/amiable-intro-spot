@@ -1,9 +1,10 @@
 -- ============================================================================
 -- The shared description catalogue, stage 2 of 2: the second copies go.
 --
--- APPLY ONLY once every reader reads full_description (engine: 5f4947d;
--- the dashboard: Lovable's change) and verify.mjs shows each posting reads
--- the same through it. Until then this file is kept out of migrations/.
+-- Every reader reads full_description: the engine since 5f4947d, the
+-- dashboard since ce6cfba; verify.mjs showed each posting reads the same
+-- through it (2,119 of 2,119 and 4,220 of 4,220, 28 Nov). The calls sheet
+-- reads its own copy, which a posting applied to keeps.
 --
 -- A posting not applied to keeps no copy of its own: its text is the
 -- catalogue's. A posting applied to keeps its own copy, taken at the moment

@@ -81,8 +81,7 @@ jobs:
           psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f loadtest/texts.seed.sql
           psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128140000_posting_texts.sql
           psql -U postgres -d apn_texts -v ON_ERROR_STOP=1 -qtA -f loadtest/texts.test.sql
-          # Stage 2, kept in supabase/pending until the dashboard reads full_description.
-          psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f supabase/pending/20261129010000_description_copies.sql
+          psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129030000_description_copies.sql
           psql -U postgres -d apn_texts -v ON_ERROR_STOP=1 -qtA -f loadtest/texts2.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |

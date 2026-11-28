@@ -1,4 +1,4 @@
--- Stage 2 (supabase/pending/20261129010000), after texts.test.sql's data.
+-- Stage 2 (migration 20261129030000), after texts.test.sql's data.
 -- Read as the server, as the engine's server side does (the per-person path is texts.test.sql's).
 select set_config('request.jwt.claim.role', 'service_role', false);
 do $$ begin
