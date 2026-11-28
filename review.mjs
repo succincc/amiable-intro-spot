@@ -19,7 +19,7 @@
  * Run by audit.yml with only=review.
  */
 import "./quiet.mjs";
-import { employerKey } from "./samejob.mjs";
+import { employerKey, jobKey } from "./samejob.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -123,6 +123,18 @@ async function main() {
     digest.checks_30d = checks.length;
     digest.checks_unopened = checks.filter((j) => /not opened|no note/.test(checkEvidence(j.last_error))).length;
   } catch (e) { console.log(`human checks: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
+  // 2b. The same vacancy applied to twice: one role, employer and place
+  // (samejob.mjs), sent more than once in 30 days. Counted, never named.
+  try {
+    const since = new Date(Date.now() - 30 * DAY).toISOString();
+    const sent = await all(`jobs?status=in.(applied,interview,offer,rejected)&applied_at=gte.${encodeURIComponent(since)}&select=title,company,location,url`);
+    const byKey = new Map();
+    for (const j of sent) { const k = jobKey(j); if (k) byKey.set(k, (byKey.get(k) ?? 0) + 1); }
+    const twice = [...byKey.values()].filter((n) => n > 1);
+    console.log(`same vacancy sent more than once, 30 days: ${twice.length} of ${byKey.size} vacancies (${twice.reduce((a, n) => a + n - 1, 0)} extra applications); ${sent.length - [...byKey.values()].reduce((a, n) => a + n, 0)} sent without a role or employer to compare`);
+    digest.duplicate_vacancies_30d = twice.length;
+  } catch (e) { console.log(`duplicate applications: not read (${String(e?.message ?? e).slice(0, 60)})`); }
 
   // 3. The S&P indexes.
   try {
