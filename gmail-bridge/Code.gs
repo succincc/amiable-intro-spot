@@ -105,6 +105,29 @@ function sync() {
   } finally {
     lock.releaseLock();
   }
+  keepClock(cfg);
+}
+
+/**
+ * A clock that does not depend on the database's timer or on GitHub's.
+ *
+ * The panel is woken every five minutes by the database (pg_cron), and the
+ * panel wakes GitHub. If the database's timer ever stops, nothing else asks.
+ * This script runs on Google's own timer, so it asks too: the same address
+ * the database asks, which takes no key and does only what is due (asking
+ * twice does nothing twice). A failure here is only logged.
+ */
+function keepClock(cfg) {
+  try {
+    UrlFetchApp.fetch(cfg.url + '/api/public/cron/tick', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: '{}',
+      muteHttpExceptions: true,
+    });
+  } catch (e) {
+    Logger.log('Clock not reached: ' + String(e).slice(0, 120));
+  }
 }
 
 // ---------------------------------------------------------------------------
