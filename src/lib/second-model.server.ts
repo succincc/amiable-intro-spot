@@ -45,7 +45,7 @@ export const secondWait = (): number => lastWait;
 export const looksLikeSecondKey = (key: unknown): key is string => /^gsk_[A-Za-z0-9]{20,120}$/.test(String(key ?? "").trim());
 
 /** Ask the second model. Null where it has nothing to say; never throws. */
-export async function callSecond(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number }): Promise<string | null> {
+export async function callSecond(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number; timeoutMs?: number }): Promise<string | null> {
   if (!looksLikeSecondKey(opts.apiKey)) {
     lastRefusal = "the key on file is not shaped like a Groq key";
     return null;
@@ -60,7 +60,7 @@ export async function callSecond(opts: { prompt: string; apiKey: string; maxToke
       method: "POST",
       headers: { Authorization: `Bearer ${opts.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model, messages: [{ role: "user", content: opts.prompt }], max_tokens: Math.min(opts.maxTokens ?? 2048, 8000), temperature: opts.temperature ?? 0.2 }),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(Math.max(1_000, Math.min(opts.timeoutMs ?? 60_000, 60_000))),
     });
     if (!res.ok) {
       let named = "";

@@ -37,20 +37,25 @@ export async function redraftHeld(
     await import("@/lib/classify.server");
   const { data: profile } = await supabase.from("profile").select("*").limit(1).maybeSingle();
   let ownKey = "";
+  let ownSecond = "";
   try {
     const { data: own } = await supabase
       .from("user_keys")
-      .select("gemini_key")
+      .select("gemini_key, groq_key")
       .limit(1)
       .maybeSingle();
     const { openOrNull } = await import("@/lib/sealed");
     const k = String((await openOrNull(own?.gemini_key, "user_keys.gemini_key")) ?? "").trim();
     if (/^[A-Za-z0-9_-]{20,80}$/.test(k)) ownKey = k;
+    const g = String((await openOrNull(own?.groq_key, "user_keys.groq_key")) ?? "").trim();
+    if (/^gsk_[A-Za-z0-9]{20,120}$/.test(g)) ownSecond = g;
   } catch {
     ownKey = "";
+    ownSecond = "";
   }
   const { keyFor } = await import("@/lib/allowance");
   const apiKey = keyFor(profile, ownKey, process.env["GEMINI_API_KEY"] ?? "");
+  const secondKey = keyFor(profile, ownSecond, process.env["GROQ_API_KEY"] ?? "");
 
   for (const e of held) {
     if (Date.now() > opts.deadline - 3_000) break;
@@ -103,6 +108,10 @@ export async function redraftHeld(
       job,
       profile: profile ?? {},
       apiKey,
+      secondKey,
+      // Tried once more because it already waited: a plain draft rather
+      // than waiting again, where the message is one that has a plain reply.
+      plainIfSpent: true,
     }).catch((err: unknown) => {
       if (err instanceof DraftDeferred) deferred = true;
       return null;

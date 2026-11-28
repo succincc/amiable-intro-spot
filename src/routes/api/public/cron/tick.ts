@@ -183,9 +183,13 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
         const again = await redraftHeld(supabase, { deadline: Date.now() + 15_000, most: 4 });
         if (again.drafted) counts.drafted = (counts.drafted ?? 0) + again.drafted;
         // Said in the mailbox's own status line, which verify.mjs reads.
-        if (again.looked) redraftSaid = ` (replies tried again: ${again.drafted} drafted, ${Object.values(again.skipped).reduce((a, b) => a + b, 0)} needing none, ${again.waiting} waiting for the model)`;
-      } catch {
-        /* never a reason to stop the mail */
+        // Always said, so "none held" can be told from a retry that never ran.
+        redraftSaid = again.looked
+          ? ` (replies tried again: ${again.drafted} drafted, ${Object.values(again.skipped).reduce((a, b) => a + b, 0)} needing none, ${again.waiting} waiting for the model)`
+          : " (replies tried again: none held)";
+      } catch (e) {
+        // Never a reason to stop the mail, but said: it is the only trace.
+        redraftSaid = ` (replies tried again: stopped: ${String((e as Error)?.message ?? e).replace(/[\w.+-]+@[\w.-]+/g, "[address]").slice(0, 60)})`;
       }
       await step("reading: checking what was filed as an interview");
       // Mail filed under interviews by an older reading is read again by

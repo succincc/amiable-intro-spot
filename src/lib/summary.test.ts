@@ -58,7 +58,7 @@ describe("the daily summary", () => {
   });
 });
 
-import { draftReply, plainInterviewReply } from "./classify.server";
+import { draftReply, plainInterviewReply, replyPolicy } from "./classify.server";
 
 describe("a reply to an interview request with no model", () => {
   const profile = { full_name: "Pat Example", phone: "555-0100", availability: "weekdays between 9am and 5pm Eastern, with a day's notice." };
@@ -82,8 +82,13 @@ describe("a reply to an interview request with no model", () => {
   it("is what an interview request gets when there is no model key", async () => {
     const email = { from_addr: "recruiter@acme.com", subject: "Interview", body: "Can we talk this week?" };
     expect(await draftReply({ email, category: "interview", job, profile, apiKey: "" })).toContain("I would be glad to speak with you");
-    // An offer still waits for a person; a rejection and a no-reply address get nothing.
-    expect(await draftReply({ email, category: "offer", job, profile, apiKey: "" })).toBeNull();
+    // An offer still waits for a person: a plain draft only (never approved
+    // from here: replyPolicy "draft"), neither accepting nor declining.
+    // A rejection and a no-reply address get nothing.
+    const offer = await draftReply({ email, category: "offer", job, profile, apiKey: "" });
+    expect(offer).toContain("written details");
+    expect(offer).not.toMatch(/\baccept|\bdecline|\$/i);
+    expect(replyPolicy("offer")).toBe("draft");
     expect(await draftReply({ email, category: "rejection", job, profile, apiKey: "" })).toBeNull();
     expect(await draftReply({ email: { ...email, from_addr: "no-reply@acme.com" }, category: "interview", job, profile, apiKey: "" })).toBeNull();
   });

@@ -68,20 +68,27 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // autopilot is on (allowance.ts). With neither, an interview request is
     // still answered by the plain reply, written without a model.
     let ownKey = "";
+    let ownSecond = "";
     try {
       const { data: own } = await supabase
         .from("user_keys")
-        .select("gemini_key")
+        .select("gemini_key, groq_key")
         .limit(1)
         .maybeSingle();
       const { openOrNull } = await import("@/lib/sealed");
       const k = String((await openOrNull(own?.gemini_key, "user_keys.gemini_key")) ?? "").trim();
       if (/^[A-Za-z0-9_-]{20,80}$/.test(k)) ownKey = k;
+      const g = String((await openOrNull(own?.groq_key, "user_keys.groq_key")) ?? "").trim();
+      if (/^gsk_[A-Za-z0-9]{20,120}$/.test(g)) ownSecond = g;
     } catch {
       ownKey = "";
+      ownSecond = "";
     }
     const { keyFor } = await import("@/lib/allowance");
     const apiKey = keyFor(profile, ownKey, process.env["GEMINI_API_KEY"] ?? "");
+    // The second free model (Groq), by the same rule: one's own, or the
+    // shared one only while autopilot is on.
+    const secondKey = keyFor(profile, ownSecond, process.env["GROQ_API_KEY"] ?? "");
     const autoReply = profile?.auto_reply === true;
     const ownAddress = String(profile?.email ?? "").trim().toLowerCase();
     const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
@@ -208,8 +215,11 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       // Filing is quick and is what the run is waiting for; writing replies
       // is slow and nobody is waiting for it.
       const wantsDraft =
-        // An interview request is answered with or without a model.
-        !reply_draft && policy !== "none" && isReplyable(m.from_addr) && (Boolean(apiKey) || policy === "auto") &&
+        // An interview request is answered with or without a model, and an
+        // action request or an offer gets a plain draft without one
+        // (classify.server.ts plainReply).
+        !reply_draft && policy !== "none" && isReplyable(m.from_addr) &&
+        (Boolean(apiKey) || Boolean(secondKey) || policy === "auto" || verdict.category === "action_needed" || verdict.category === "offer") &&
         // Once only. The mailbox is read every ten minutes now, and a
         // message whose draft was thrown away, or that the model had nothing
         // to say to, would otherwise be drafted again on every one of them —
@@ -343,6 +353,10 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
           return say ? { ...(profile ?? {}), availability: say } : (profile ?? {});
         })(),
         apiKey,
+        secondKey,
+        // A message that has waited six hours for a model is drafted plainly
+        // rather than held for another day's allowance.
+        plainIfSpent: Date.now() - Date.parse(String(d.m.received_at ?? "")) >= 6 * 3_600_000,
       }).catch((e: unknown) => {
         if (e instanceof DraftDeferred) deferred = true;
         return null;

@@ -706,6 +706,51 @@ export function plainInterviewReply(opts: {
 }
 
 /**
+ * Replies to an action request or an offer, written with no model.
+ *
+ * Both are drafts only (replyPolicy): they wait for the person and are never
+ * approved from here. They say nothing the person did not give: no date, no
+ * promise of a time, no number. An action request is acknowledged and its
+ * deadline asked for; an offer is welcomed and its written details and a
+ * window to answer asked for, neither accepted nor declined. Anything else
+ * (an "other" message) cannot be answered without reading it, so it has no
+ * plain reply.
+ */
+export function plainReply(opts: {
+  category: Category;
+  job?: { company?: string | null; title?: string | null } | null;
+  profile: { full_name?: string | null; phone?: string | null; availability?: string | null };
+}): string | null {
+  const { category, job, profile } = opts;
+  if (!profile.full_name) return null;
+  if (category === "interview") return plainInterviewReply({ job: job ?? null, profile });
+  const role = String(job?.title ?? "").replace(/\s+/g, " ").trim();
+  const company = String(job?.company ?? "").replace(/\s+/g, " ").trim();
+  const about = role ? `the ${role} role${company ? ` at ${company}` : ""}` : company ? `the role at ${company}` : "my application";
+  const phone = String(profile.phone ?? "").trim();
+  const close = ["", "Thank you,", ...[profile.full_name, phone].filter(Boolean).map(String)];
+  if (category === "action_needed")
+    return [
+      "Hello,",
+      "",
+      `Thank you for your message about ${about}. I have received it and will take care of what is needed.`,
+      "",
+      "If there is a deadline, or anything else you need from me, please let me know.",
+      ...close,
+    ].join("\n");
+  if (category === "offer")
+    return [
+      "Hello,",
+      "",
+      `Thank you very much for the offer for ${about}. I am glad to receive it.`,
+      "",
+      "Could you send me the written details, and let me know by when you would like my answer?",
+      ...close,
+    ].join("\n");
+  return null;
+}
+
+/**
  * Whether a model-written reply says only what the person could have said.
  *
  * The incoming email is a stranger's text, and an interview reply can go out
@@ -761,16 +806,26 @@ export async function draftReply(opts: {
   job?: { company?: string | null; title?: string | null } | null;
   profile: { full_name?: string | null; resume_text?: string | null; phone?: string | null; availability?: string | null };
   apiKey: string;
+  /** A Groq key (second-model.server.ts): asked when the first model cannot answer. */
+  secondKey?: string;
   model?: string;
   /** Epoch ms the answer is needed by (callGemini's deadline). */
   deadline?: number;
+  /**
+   * When neither model can answer now: write the plain reply (plainReply)
+   * instead of waiting for a later reading. Set for a message that has
+   * already waited, so a spent allowance cannot hold it for days.
+   */
+  plainIfSpent?: boolean;
 }): Promise<string | null> {
   const { email, category, job, profile, apiKey } = opts;
   if (replyPolicy(category) === "none") return null;
   if (!isReplyable(email.from_addr)) return null;
-  // With no model to ask, an interview request still gets its answer.
-  const unaided = () => (category === "interview" && profile.full_name ? plainInterviewReply({ job: job ?? null, profile }) : null);
-  if (!apiKey) return unaided();
+  // With no model to ask, an interview request still gets its answer; an
+  // action request or an offer gets a plain draft for the person.
+  const unaided = () => plainReply({ category, job: job ?? null, profile });
+  const second = String(opts.secondKey ?? "").trim();
+  if (!apiKey && !second) return unaided();
 
   const { fenced, FENCE_RULE } = await import("@/lib/untrusted");
   const prompt = REPLY_PROMPT.replace("{INTENT}", INTENT[category])
@@ -784,34 +839,52 @@ export async function draftReply(opts: {
     )
     .replace("{RESUME}", (profile.resume_text || "").slice(0, 2500));
 
-  let text: string;
-  try {
-    const { callGemini } = await import("@/lib/gemini.server");
-    text = await callGemini({
-      prompt,
-      apiKey,
-      model: opts.model,
-      temperature: 0.5,
-      maxTokens: 500,
-      ...(opts.deadline ? { deadline: opts.deadline } : {}),
-    });
-  } catch (e) {
-    // Out of allowance, or out of time: for a caller with a deadline, the
-    // reply waits for a later reading rather than being given up on. An
-    // interview request is still answered now, plainly.
-    const kind = (e as { kind?: string })?.kind;
-    const status = (e as { status?: number })?.status;
+  let text = "";
+  let failure: unknown = null;
+  if (apiKey) {
+    try {
+      const { callGemini } = await import("@/lib/gemini.server");
+      text = await callGemini({
+        prompt,
+        apiKey,
+        model: opts.model,
+        temperature: 0.5,
+        maxTokens: 500,
+        ...(opts.deadline ? { deadline: opts.deadline } : {}),
+      });
+    } catch (e) {
+      failure = e;
+    }
+  }
+  // The first model could not answer: the second, where the person has one,
+  // within what is left of the time.
+  if (!text && second) {
+    const left = opts.deadline ? opts.deadline - Date.now() - 2_000 : 30_000;
+    if (left > 3_000) {
+      const { callSecond, secondRefusal } = await import("@/lib/second-model.server");
+      text = String((await callSecond({ prompt, apiKey: second, maxTokens: 500, temperature: 0.5, timeoutMs: left })) ?? "");
+      if (!text && !failure) failure = Object.assign(new Error(`second model: ${secondRefusal()}`), { kind: "rate_limit" });
+    }
+  }
+  if (!text && failure) {
+    // Out of allowance, busy, or out of time: for a caller with a deadline,
+    // the reply waits for a later reading rather than being given up on,
+    // unless it has waited already (plainIfSpent). An interview request is
+    // still answered now, plainly.
+    const kind = (failure as { kind?: string })?.kind;
+    const status = (failure as { status?: number })?.status;
     if (
       opts.deadline &&
-      (kind === "rate_limit" || status === 0 || status === 429) &&
-      category !== "interview"
+      (kind === "rate_limit" || kind === "busy" || status === 0 || status === 429) &&
+      category !== "interview" &&
+      !(opts.plainIfSpent && unaided())
     ) {
-      throw new DraftDeferred(String((e as Error)?.message ?? e).slice(0, 120));
+      throw new DraftDeferred(String((failure as Error)?.message ?? failure).slice(0, 120));
     }
     // An interview invitation sitting there with no draft looks identical
     // whether the quota ran out, the model was retired or the key is wrong —
     // and only the first is worth waiting out.
-    console.warn(`[inbox] the model did not draft a reply: ${String((e as Error)?.message ?? e)}`);
+    console.warn(`[inbox] the model did not draft a reply: ${String((failure as Error)?.message ?? failure)}`);
     return unaided();
   }
   if (!text) return unaided();
