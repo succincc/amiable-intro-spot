@@ -43,9 +43,29 @@ jobs:
           APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
           ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
           MODE: ${{ github.event.inputs.mode }}
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          SEAL_KEY_PREVIOUS: ${{ secrets.SEAL_KEY_PREVIOUS }}
         run: |
           set -euo pipefail
           safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
+          # The runner's key id (a name for the key, never the key). Before
+          # sealing, the panel's must match it: values sealed with a key the
+          # runner does not hold would stop every portal sign-in.
+          runner_id=$(node --input-type=module -e 'import { sealKeys } from "./sealed.mjs"; const [k] = await sealKeys(); console.log(k ? k.id : "none");' 2>/dev/null || echo "unreadable")
+          echo "runner key: ${runner_id}"
+          if [ "${MODE}" = "seal" ] || [ "${MODE}" = "reseal" ]; then
+            pre=$(curl -sS -o /tmp/pre.json -w '%{http_code}' --max-time 120 \
+              -X POST "${APP_URL}/api/public/cron/seal" \
+              -H "x-engine-key: ${ENGINE_API_KEY}" \
+              -H "Content-Type: application/json" \
+              -d '{"mode":"report"}' || echo "000")
+            panel_id=$(jq -r '.key // "none"' /tmp/pre.json 2>/dev/null || echo "unreadable")
+            echo "panel key: ${panel_id} (HTTP ${pre})"
+            if [ "${pre}" != "200" ] || [ "${panel_id}" = "none" ] || [ "${panel_id}" != "${runner_id}" ]; then
+              echo "Not sealing: the panel and the runner must hold the same SEAL_KEY. Nothing was changed."
+              exit 1
+            fi
+          fi
           code=$(curl -sS -o /tmp/seal.json -w '%{http_code}' --max-time 120 \
             -X POST "${APP_URL}/api/public/cron/seal" \
             -H "x-engine-key: ${ENGINE_API_KEY}" \
