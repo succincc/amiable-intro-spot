@@ -49,7 +49,7 @@ import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
-import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting } from "./normalize.mjs";
+import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE } from "./gone.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
@@ -13859,7 +13859,16 @@ const main = async () => {
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
   // into a box that wanted Yes or No.
-  const answers = everyAnswer.filter((a) => !/^about you /i.test(String(a.q_key ?? "")));
+  // And the answers the model wrote that were kept for reuse
+  // (saveGeneratedAnswer). They were saved for the next form but never read
+  // back, because only confirmed answers were loaded: measured 28 Nov, 19.4
+  // questions put to the model for every Workday application sent. Now used
+  // where safe (normalize.mjs withRemembered): newer than the person's record
+  // and 60 days, and never over an answer the person confirmed.
+  const remembered = await allRows(db, "answers?confirmed=eq.false&generated=eq.true&reusable=eq.true&select=q_key,answer,created_at&order=q_key.asc", 8000).catch(() => []) ?? [];
+  const usable = withRemembered(everyAnswer, remembered, profileRow?.updated_at);
+  if (usable.length > everyAnswer.length) used("answers the model wrote before, kept for reuse", usable.length - everyAnswer.length);
+  const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")));
   if (CONFIRMED_QUALS.length) used("qualification the person confirmed beyond the resume", CONFIRMED_QUALS.length);
 
   // Adopt the row the panel opened when it dispatched this run.

@@ -952,6 +952,27 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Answers the model wrote, used again only where safe; the person's own always win.
+  const { withRemembered } = await import("./normalize.mjs");
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const d = (n) => new Date(now - n * 86_400_000).toISOString();
+  const merged = withRemembered(
+    [{ q_key: "How did you hear about us?", answer: "Company website" }],
+    [
+      { q_key: "how did you hear about us", answer: "Indeed", created_at: d(1) },
+      { q_key: "Are you able to lift 50 pounds?", answer: "Yes", created_at: d(2) },
+      { q_key: "Are you comfortable working weekends?", answer: "Yes", created_at: d(20) },
+      { q_key: "Do you have reliable transportation?", answer: "Yes", created_at: d(70) },
+      { q_key: "Preferred shift", answer: "", created_at: d(1) },
+    ],
+    d(10), now,
+  );
+  check("answers: the model's kept answers reused only when newer than the record and 60 days, never over the person's own", [
+    merged.map((a) => `${a.q_key}=${a.answer}`),
+  ], [["Are you able to lift 50 pounds?=Yes", "How did you hear about us?=Company website"]]);
+}
+
+{
   // The funnel counts each step once a posting, by when it happened.
   const sc2 = await import("./scorecard.mjs");
   const now = Date.parse("2026-11-28T12:00:00Z");

@@ -297,3 +297,28 @@ export function optionFromReply(options, reply) {
   }
   return null;
 }
+
+/**
+ * The answers a round goes by: every answer the person confirmed, and the
+ * answers the model wrote that were kept for reuse (saveGeneratedAnswer)
+ * where they are safe to use again. The model's answer is used only when it
+ * was written after the person's record last changed, within 60 days, and
+ * no confirmed answer covers the same question in any writing: what the
+ * person said always wins, and never clashes with a guess. One person's
+ * rows only, as the database gives them.
+ */
+export function withRemembered(confirmed, generated, profileUpdatedAt, now = Date.now(), company = "") {
+  const sure = (confirmed ?? []).filter((a) => a && a.q_key);
+  const said = new Set(sure.map((a) => String(a.q_key)));
+  const saidKeys = new Set(sure.map((a) => questionKey(a.q_key, company)).filter((k) => k.length >= 12));
+  const since = Math.max(Date.parse(profileUpdatedAt ?? "") || 0, now - 60 * 86_400_000);
+  const kept = (generated ?? []).filter((a) => {
+    if (!a || !a.q_key || a.answer === null || a.answer === undefined || String(a.answer).trim() === "") return false;
+    if ((Date.parse(a.created_at ?? "") || 0) < since) return false;
+    if (said.has(String(a.q_key))) return false;
+    const k = questionKey(a.q_key, company);
+    return !(k.length >= 12 && saidKeys.has(k));
+  });
+  // Confirmed last: where the same exact question appears twice, the later wins.
+  return [...kept, ...sure];
+}
