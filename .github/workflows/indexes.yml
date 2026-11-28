@@ -1,6 +1,6 @@
 name: indexes
 
-# The companies of the S&P MidCap 400 and SmallCap 600, added to the
+# The companies of the S&P 500, MidCap 400 and SmallCap 600, added to the
 # employers the resolver looks at: see indexes.mjs. Monthly, from the clock;
 # the lists change a few names a quarter.
 

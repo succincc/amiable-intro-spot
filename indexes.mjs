@@ -1,4 +1,4 @@
-// The companies of the S&P MidCap 400 and SmallCap 600, added to the
+// The companies of the S&P 500, MidCap 400 and SmallCap 600, added to the
 // employers the resolver looks at.
 //
 // The lists are Wikipedia's, read through its own interface for programs;
@@ -22,7 +22,11 @@ const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
 const APPLY = process.env.APPLY === "true";
 const UA = "ApplyPilot/1.0 (job search tool; reads index constituent lists monthly)";
 
-export const LISTS = ["List of S&P 400 companies", "List of S&P 600 companies"];
+// The S&P 500 was left to the large-employer import in the panel, and a
+// count on 28 Nov found 233 of its 500 companies on file nowhere, while the
+// 267 that were yielded qualified postings at 30 of them in a month. It is
+// read here with the other two, the same way, monthly.
+export const LISTS = ["List of S&P 500 companies", "List of S&P 400 companies", "List of S&P 600 companies"];
 
 const flat = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const plain = (html) => String(html ?? "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
