@@ -929,6 +929,12 @@ quiet.hideJob({ company: "ZQ" });
     '{"company":"Brightwell Logistics","location":"Hamilton Township, NJ","recruiter":"Priya Raman","zip":"08536"}',
     "DB 409: duplicate key value violates unique constraint Key (user_id, careers_url)=(3f2b8c1e-1111-2222-3333-444455556666, https://www.brightwell.com/careers) already exists",
     "Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://jobs.brightwell.io/whitcombe\n    at apply (file:///home/runner/work/x/apply.mjs:10:5)",
+    // The browser's own errors: a call log prints the element it found,
+    // value and all; a failed fetch names its host; a list names its option.
+    'locator.fill: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByLabel(\'Home address\')\n  - locator resolved to <input type="text" name="addr" value="12 Whitlock Ave, Plainsboro NJ 08536"/>\n  - fill("jordan.whitcombe@mail.test")',
+    "TypeError: fetch failed\n    at node:internal/deps/undici/undici:13510:13 {\n  [cause]: Error: getaddrinfo ENOTFOUND careers.brightwell.com\n      at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:120:26)",
+    'elementHandle.selectOption: Error: options not matching: "Trenton, NJ"; expected one of "Hamilton Township", "Princeton"',
+    "expect(received).toHaveValue(expected)\nExpected: \"Jordan\"\nReceived: \"609-555-0142\"",
   ];
   const NEVER = ["jordan", "whitcombe", "mail.test", "609", "0142", "plainsboro", "08536", "08608", "whitlock", "brightwell", "priya", "raman", "trenton", "hamilton", "482913", "771", "5512", "a7k9q2", "90412", "hunter2", "tr0ub4dor", "zx9!", "aiza", "eyj", "gsk_abc", "abc.def", "abcdef0123", "3f2b8c1e", "40.3573", "74.6672", "6789", "fixture freight", "example state", "new jersey", "pennsylvania", "10442"];
   const leaksIn = (text) => { const t = String(text).toLowerCase(); return [...NEVER.filter((w) => t.includes(w)), .../(^|[^A-Za-z0-9])NJ(?![A-Za-z0-9])/.test(String(text)) ? ["NJ"] : []]; };
