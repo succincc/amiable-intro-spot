@@ -972,6 +972,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A portal is asked for a password reset at most once a week.
+  const { resetRecently } = await import("./recovery.mjs");
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const ago = (d) => new Date(now - d * 86_400_000).toISOString();
+  check("recovery: once a week a portal, from the saved sign-in's note", [
+    resetRecently("password reset requested through the portal's own email link", ago(2), now),
+    resetRecently("an account already exists for this email; password reset requested through the portal's own email link, and it did not go through", ago(6), now),
+    resetRecently("password reset through the portal's own email link", ago(8), now),
+    resetRecently("an account already exists for this email", ago(1), now),
+    resetRecently(null, null, now),
+  ], [true, true, false, false, false]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");

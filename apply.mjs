@@ -43,6 +43,7 @@ import { FRESH_DAYS } from "./fresh.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
+import { resetRecently } from "./recovery.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
@@ -2558,8 +2559,10 @@ async function ensureAccount(page, profile, job) {
   // the real reason, and kept the reset below from ever being tried.
   if (/already (exists|registered)|account with this email/.test(after)) {
     // Someone (or an earlier run) registered already and we lack the password.
-    if (!RESET_TRIED.has(host)) {
+    let asked = false;
+    if (!RESET_TRIED.has(host) && (await resetNotRecent(host))) {
       RESET_TRIED.add(host);
+      asked = true;
       const fresh = portalPassword();
       await page.goto(page.url(), { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
       await page.waitForTimeout(2500);
@@ -2569,7 +2572,7 @@ async function ensureAccount(page, profile, job) {
       }
     }
     await saveAccount(host, email, password, "failed", job.id,
-      "an account already exists for this email");
+      `an account already exists for this email${asked ? "; password reset requested through the portal's own email link, and it did not go through" : ""}`);
     return { ok: false, reason: "account already exists" };
   }
   {
@@ -2684,7 +2687,8 @@ async function ensureAccount(page, profile, job) {
     // comes if the account is there.
     if (
       !RESET_TRIED.has(host) &&
-      (signup || existing || /wrong email|incorrect|invalid|locked|does not match/i.test(bodyNow))
+      (signup || existing || /wrong email|incorrect|invalid|locked|does not match/i.test(bodyNow)) &&
+      (await resetNotRecent(host))
     ) {
       RESET_TRIED.add(host);
       const fresh = portalPassword();
@@ -2746,6 +2750,11 @@ async function ensureAccount(page, profile, job) {
 }
 
 const RESET_TRIED = new Set();
+
+async function resetNotRecent(host) {
+  const rows = (await db(`site_accounts?host=eq.${encodeURIComponent(host)}&select=note,last_used_at`).catch(() => [])) ?? [];
+  return !rows[0] || !resetRecently(rows[0].note, rows[0].last_used_at);
+}
 
 /**
  * The portal's own "Forgot your password?" route, start to finish: ask for
@@ -7374,6 +7383,7 @@ const UKG_SIGNED = new Set();
 // The host a UKG board's sign-in lives on, which is where its mail links point.
 const LOGIN_HOST = { at: null };
 async function ukgAccount(page, form, profile, job) {
+  const startUrl = page.url();
   const where = [page.url(), ...page.frames().map((f) => f.url())].find((u) => /ultipro\.com|ukg\.(com|net)/i.test(u)) ?? page.url();
   const m = where.match(/https?:\/\/([^/]+)\/([^/]+)\/JobBoard\//i);
   let key = m ? `${m[1].toLowerCase()}/${m[2].toLowerCase()}` : (hostOf(where) ?? "ukg");
@@ -7675,7 +7685,30 @@ async function ukgAccount(page, form, profile, job) {
   console.log(`    after its sign-up: ${JSON.stringify(shape)}`);
   console.log(`    and the board stands: ${JSON.stringify(await stands())}`);
   if (shape.exists) {
-    await saveAccount(key, email, password, "failed", job.id, "the board says an account already exists under this email");
+    // Recovered through the person's own mailbox, where they have allowed it
+    // (profile.account_recovery), at most once a week for this board: the
+    // board's own "forgot password", its link read from their inbox, a new
+    // password saved sealed, and the sign-in done again with it.
+    let asked = false;
+    if (profile.account_recovery === true && !RESET_TRIED.has(key) && (await resetNotRecent(key))) {
+      RESET_TRIED.add(key);
+      asked = true;
+      console.log("    UKG holds an account under this email; asking UKG for a password reset to the person's own mailbox (they allowed account recovery)");
+      const fresh = generatePassword();
+      await saveAccount(key, email, password, "failed", job.id, "password reset requested through the portal's own email link");
+      await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      await press(/^\s*(sign\s*in|log\s*in)\s*$/i);
+      await page.waitForTimeout(3000);
+      if (await resetPassword(page, key, email, fresh)) {
+        await saveAccount(key, email, fresh, "active", job.id, "password reset through the portal's own email link");
+        await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+        await page.waitForTimeout(2500);
+        return await ukgAccount(page, form, profile, job);
+      }
+      console.log("    UKG's password reset did not go through");
+    }
+    await saveAccount(key, email, password, "failed", job.id, `the board says an account already exists under this email${asked ? "; password reset requested through the portal's own email link, and it did not go through" : ""}`);
     return { ok: false, reason: "the board says an account already exists under this email" };
   }
   if (shape.accept) await press(/^\s*(accept|authorize|allow|continue)\s*$/i);
@@ -12312,6 +12345,13 @@ async function applyToJobOnce(context, job, profile, answers) {
                         }
                       } else if (wantsPassword) {
                         console.log("    ADP's sign-in asks for the account's password");
+                        // Where the person allowed account recovery: what the
+                        // password screen offers, as evidence for building the
+                        // reset (its controls' words only, nothing typed).
+                        if (profile.account_recovery === true) {
+                          const offers = await page.locator("a, button, sdf-button, [role=button]").filter({ visible: true }).allInnerTexts().catch(() => []);
+                          console.log(`    ADP's password screen offers: ${JSON.stringify(offers.map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && t.length < 40).slice(0, 12))}`);
+                        }
                       }
                     }
                     if (inside) {
