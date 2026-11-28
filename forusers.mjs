@@ -16,7 +16,7 @@
 //
 // People are counted, never named: this log is public.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 // What this prints, and what every job it starts prints, goes through the
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
@@ -53,6 +53,28 @@ export function shareOfTime(people, whole) {
 export function freshShare(people, eachMin, roomMin = 20) {
   if (people <= 1) return eachMin;
   return Math.max(1, Math.min(eachMin, Math.floor((roomMin * 0.9) / people)));
+}
+
+/** Minutes each person gets when `parallel` people apply at once: an even part per slot. */
+export function parallelShare(people, parallel, whole) {
+  return shareOfTime(Math.ceil(people / Math.max(1, parallel)), whole);
+}
+
+/**
+ * Run fn over items, at most `limit` at a time, starting them in order.
+ * Resolves to the results in the items' order.
+ */
+export async function pool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const lanes = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(lanes);
+  return out;
 }
 
 /** Who to run for, after the owner: approved people whose workspace exists. */
@@ -109,6 +131,35 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     return spawnSync(process.execPath, ["--import", QUIET, script, ...args], { stdio: "inherit", env }).status ?? 1;
   };
+
+  // Applying for several people at once (FORUSERS_PARALLEL, at most 4): a
+  // browser mostly waits on the portal, so two or three side by side take
+  // the time of one (measured on the form fixtures: two runs together took
+  // the 261 s of one, with about 200 MB more memory). Each person's output is
+  // held and printed whole when their turn ends, so nothing interleaves.
+  const PARALLEL = script === "apply.mjs" ? Math.max(1, Math.min(4, Number(process.env.FORUSERS_PARALLEL || 1) || 1)) : 1;
+  if (PARALLEL > 1 && rest.length) {
+    const each = parallelShare(rest.length + 1, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
+    const people = [null, ...rest];
+    console.log(`${people.length} people, ${PARALLEL} at a time, ${each} min each`);
+    const codes = await pool(people, PARALLEL, (actAs, i) => new Promise((resolve) => {
+      const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
+      if (actAs) env.AP_ACT_AS = actAs;
+      else delete env.AP_ACT_AS;
+      const child = spawn(process.execPath, ["--import", QUIET, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
+      const held = [];
+      child.stdout.on("data", (d) => held.push(d));
+      child.stderr.on("data", (d) => held.push(d));
+      child.on("close", (code) => {
+        process.stdout.write(`\n==== person ${i + 1} of ${people.length} ====\n`);
+        process.stdout.write(Buffer.concat(held));
+        resolve(code ?? 1);
+      });
+    }));
+    const bad = codes.filter((c) => c !== 0).length;
+    console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.`);
+    process.exit(codes[0] !== 0 ? codes[0] : bad ? 1 : 0);
+  }
 
   // The owner's round first, as it has always run.
   const first = run(null);

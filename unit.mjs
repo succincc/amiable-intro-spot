@@ -519,6 +519,16 @@ quiet.hideJob({ company: "ZQ" });
 {
   const fu = await import("./forusers.mjs");
   const sc = await import("./scale.mjs");
+  {
+    const started = [];
+    const order = await fu.pool([30, 10, 20, 5], 2, async (ms, i) => { started.push(i); await new Promise((r) => setTimeout(r, ms)); return i * 10; });
+    let peak = 0;
+    let now = 0;
+    await fu.pool([1, 2, 3, 4, 5], 3, async () => { now++; peak = Math.max(peak, now); await new Promise((r) => setTimeout(r, 5)); now--; });
+    check("forusers: people side by side, never more than asked, started in line, results in order", [
+      order, started, peak, fu.parallelShare(30, 1, 300), fu.parallelShare(30, 3, 300), fu.parallelShare(2, 3, 300),
+    ], [[0, 10, 20, 30], [0, 1, 2, 3], 3, 9, 27, 300]);
+  }
   const before = sc.fresh(30, sc.MEASURED, () => 8);
   const c2 = sc.capacity(2);
   const c30 = sc.capacity(30);
