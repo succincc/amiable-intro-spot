@@ -31,7 +31,10 @@ export const saveAiKey = createServerFn({ method: "POST" })
       /* Google not answering is no reason to turn a key away */
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (context.supabase as any).from("user_keys").upsert({ user_id: context.userId, gemini_key: key, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    // Sealed where a key is set (sealed.ts); the browser only ever learns whether one is saved.
+    const { seal } = await import("@/lib/sealed");
+    const geminiSealed = await seal(key, "user_keys.gemini_key");
+    const { error } = await (context.supabase as any).from("user_keys").upsert({ user_id: context.userId, gemini_key: geminiSealed, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
     return error ? { ok: false as const, message: error.message } : { ok: true as const };
   });
 
@@ -61,7 +64,10 @@ export const saveBackupKey = createServerFn({ method: "POST" })
       /* Groq not answering is no reason to turn a key away */
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (context.supabase as any).from("user_keys").upsert({ user_id: context.userId, groq_key: key, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    // Sealed where a key is set (sealed.ts); the browser only ever learns whether one is saved.
+    const { seal } = await import("@/lib/sealed");
+    const groqSealed = await seal(key, "user_keys.groq_key");
+    const { error } = await (context.supabase as any).from("user_keys").upsert({ user_id: context.userId, groq_key: groqSealed, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
     return error ? { ok: false as const, message: error.message } : { ok: true as const };
   });
 

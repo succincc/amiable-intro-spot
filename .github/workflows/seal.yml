@@ -1,0 +1,56 @@
+# Stored secrets (Gmail tokens, personal model keys, phone service keys)
+# sealed with SEAL_KEY, opened again, or counted. Started by hand only.
+#
+#   report  counts per column; changes nothing (the default)
+#   seal    seals every plain value with the panel's SEAL_KEY
+#   unseal  puts every value back as it was: the way back
+#   reseal  after a rotation: SEAL_KEY_PREVIOUS opens, SEAL_KEY seals
+#
+# The work is done by the panel's server (api/public/cron/seal), which holds
+# the key; this only asks. The answer is counts, never a value. See
+# docs/SEALING.md for the order of steps.
+name: seal
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "report (count only), seal, unseal or reseal"
+        type: choice
+        required: true
+        default: "report"
+        options: ["report", "seal", "unseal", "reseal"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: applypilot-seal
+  cancel-in-progress: false
+
+jobs:
+  seal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # For quiet.mjs, which makes the panel's answer safe to print.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Ask the panel
+        env:
+          APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
+          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          MODE: ${{ github.event.inputs.mode }}
+        run: |
+          set -euo pipefail
+          safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
+          code=$(curl -sS -o /tmp/seal.json -w '%{http_code}' --max-time 120 \
+            -X POST "${APP_URL}/api/public/cron/seal" \
+            -H "x-engine-key: ${ENGINE_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{\"mode\":\"${MODE}\"}" || echo "000")
+          echo "HTTP ${code}"
+          head -c 4000 /tmp/seal.json | safe; echo
+          [ "${code}" = "200" ]

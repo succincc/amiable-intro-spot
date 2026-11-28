@@ -81,7 +81,16 @@ async function ensureLine(supabase: any, keys: Keys): Promise<{ agent: string; p
 export async function runCalls(supabase: any, now = new Date()): Promise<{ state: string; placed: number; read: number; booked: number }> {
   const out = { state: "off", placed: 0, read: 0, booked: 0 };
   const { data: profile } = await supabase.from("profile").select("*").eq("id", 1).maybeSingle();
-  const { data: keys } = await supabase.from("call_keys").select("*").eq("id", 1).maybeSingle();
+  const { data: stored } = await supabase.from("call_keys").select("*").eq("id", 1).maybeSingle();
+  // Sealed where a key is set (sealed.ts); a key that cannot be opened is no key.
+  const { openOrNull } = await import("@/lib/sealed");
+  const keys = stored
+    ? {
+        ...stored,
+        voice_key: await openOrNull(stored.voice_key, "call_keys.voice_key"),
+        phone_token: await openOrNull(stored.phone_token, "call_keys.phone_token"),
+      }
+    : stored;
   if (!profile || !keys?.voice_key) return out;
   const zone = String(profile.timezone ?? "").trim() || "America/New_York";
   const key = String(keys.voice_key);

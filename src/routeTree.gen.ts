@@ -21,6 +21,7 @@ import { Route as AuthenticatedPracticeRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedReviewRouteImport } from './routes/_authenticated/review'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as ApiPublicAccessRequestRouteImport } from './routes/api/public/access/request'
+import { Route as ApiPublicCronSealRouteImport } from './routes/api/public/cron/seal'
 import { Route as ApiPublicCronSweepRouteImport } from './routes/api/public/cron/sweep'
 import { Route as ApiPublicCronTickRouteImport } from './routes/api/public/cron/tick'
 import { Route as ApiPublicEmailIngestRouteImport } from './routes/api/public/email/ingest'
@@ -90,6 +91,11 @@ const ApiPublicAccessRequestRoute = ApiPublicAccessRequestRouteImport.update({
   path: '/api/public/access/request',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCronSealRoute = ApiPublicCronSealRouteImport.update({
+  id: '/api/public/cron/seal',
+  path: '/api/public/cron/seal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCronSweepRoute = ApiPublicCronSweepRouteImport.update({
   id: '/api/public/cron/sweep',
   path: '/api/public/cron/sweep',
@@ -150,6 +156,7 @@ export interface FileRoutesByFullPath {
   '/review': typeof AuthenticatedReviewRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
+  '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
   '/api/public/cron/tick': typeof ApiPublicCronTickRoute
   '/api/public/email/ingest': typeof ApiPublicEmailIngestRoute
@@ -172,6 +179,7 @@ export interface FileRoutesByTo {
   '/review': typeof AuthenticatedReviewRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
+  '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
   '/api/public/cron/tick': typeof ApiPublicCronTickRoute
   '/api/public/email/ingest': typeof ApiPublicEmailIngestRoute
@@ -196,6 +204,7 @@ export interface FileRoutesById {
   '/_authenticated/review': typeof AuthenticatedReviewRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
+  '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
   '/api/public/cron/tick': typeof ApiPublicCronTickRoute
   '/api/public/email/ingest': typeof ApiPublicEmailIngestRoute
@@ -220,6 +229,7 @@ export interface FileRouteTypes {
     | '/review'
     | '/settings'
     | '/api/public/access/request'
+    | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
     | '/api/public/cron/tick'
     | '/api/public/email/ingest'
@@ -242,6 +252,7 @@ export interface FileRouteTypes {
     | '/review'
     | '/settings'
     | '/api/public/access/request'
+    | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
     | '/api/public/cron/tick'
     | '/api/public/email/ingest'
@@ -265,6 +276,7 @@ export interface FileRouteTypes {
     | '/_authenticated/review'
     | '/_authenticated/settings'
     | '/api/public/access/request'
+    | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
     | '/api/public/cron/tick'
     | '/api/public/email/ingest'
@@ -281,6 +293,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   PrivacyRoute: typeof PrivacyRoute
   ApiPublicAccessRequestRoute: typeof ApiPublicAccessRequestRoute
+  ApiPublicCronSealRoute: typeof ApiPublicCronSealRoute
   ApiPublicCronSweepRoute: typeof ApiPublicCronSweepRoute
   ApiPublicCronTickRoute: typeof ApiPublicCronTickRoute
   ApiPublicEmailIngestRoute: typeof ApiPublicEmailIngestRoute
@@ -376,6 +389,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/access/request'
       fullPath: '/api/public/access/request'
       preLoaderRoute: typeof ApiPublicAccessRequestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/cron/seal': {
+      id: '/api/public/cron/seal'
+      path: '/api/public/cron/seal'
+      fullPath: '/api/public/cron/seal'
+      preLoaderRoute: typeof ApiPublicCronSealRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/cron/sweep': {
@@ -474,6 +494,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   PrivacyRoute: PrivacyRoute,
   ApiPublicAccessRequestRoute: ApiPublicAccessRequestRoute,
+  ApiPublicCronSealRoute: ApiPublicCronSealRoute,
   ApiPublicCronSweepRoute: ApiPublicCronSweepRoute,
   ApiPublicCronTickRoute: ApiPublicCronTickRoute,
   ApiPublicEmailIngestRoute: ApiPublicEmailIngestRoute,

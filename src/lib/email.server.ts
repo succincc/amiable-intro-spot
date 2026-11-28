@@ -73,7 +73,8 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         .select("gemini_key")
         .limit(1)
         .maybeSingle();
-      const k = String(own?.gemini_key ?? "").trim();
+      const { openOrNull } = await import("@/lib/sealed");
+      const k = String((await openOrNull(own?.gemini_key, "user_keys.gemini_key")) ?? "").trim();
       if (/^[A-Za-z0-9_-]{20,80}$/.test(k)) ownKey = k;
     } catch {
       ownKey = "";

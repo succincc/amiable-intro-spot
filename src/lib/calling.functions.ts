@@ -46,6 +46,10 @@ export const saveCallingKeys = createServerFn({ method: "POST" })
       if (v) patch[k] = v.slice(0, 200);
     }
     if (!Object.keys(patch).length) return { ok: true as const, saved: 0 };
+    // The two secrets sealed where a key is set (sealed.ts); ids and numbers stay readable.
+    const { seal } = await import("@/lib/sealed");
+    if (patch["voice_key"]) patch["voice_key"] = await seal(patch["voice_key"], "call_keys.voice_key");
+    if (patch["phone_token"]) patch["phone_token"] = await seal(patch["phone_token"], "call_keys.phone_token");
     // The assistant and the number are set up in the voice account from
     // these; anything changed here means setting them up again.
     const fresh: Record<string, null> = {};

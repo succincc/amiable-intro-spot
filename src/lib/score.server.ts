@@ -308,8 +308,12 @@ export async function runScore(supabase: any) {
   KEYS.second = "";
   try {
     const { data: own } = await supabase.from("user_keys").select("*").limit(1).maybeSingle();
-    if (/^[A-Za-z0-9_-]{20,80}$/.test(String(own?.gemini_key ?? "").trim())) KEYS.first = String(own.gemini_key).trim();
-    if (/^gsk_[A-Za-z0-9]{20,120}$/.test(String(own?.groq_key ?? "").trim())) KEYS.second = String(own.groq_key).trim();
+    // Sealed where a key is set (sealed.ts); a key that cannot be opened is no key.
+    const { openOrNull } = await import("@/lib/sealed");
+    const first = String((await openOrNull(own?.gemini_key, "user_keys.gemini_key")) ?? "").trim();
+    const second = String((await openOrNull(own?.groq_key, "user_keys.groq_key")) ?? "").trim();
+    if (/^[A-Za-z0-9_-]{20,80}$/.test(first)) KEYS.first = first;
+    if (/^gsk_[A-Za-z0-9]{20,120}$/.test(second)) KEYS.second = second;
   } catch {
     /* no keys of their own: the shared one stands */
   }

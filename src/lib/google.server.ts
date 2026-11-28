@@ -162,9 +162,23 @@ export async function getAccessToken(supabase: any): Promise<string | null> {
   const { data: row } = await supabase.from("google_tokens").select("*").eq("id", 1).maybeSingle();
 
   if (!row?.refresh_token) return null;
-  if (row.access_token && !isExpired(row.expires_at)) return row.access_token;
+  // Stored sealed where a key is set (sealed.ts); a plain value reads as it is.
+  const { open, openOrNull, seal } = await import("@/lib/sealed");
+  let refreshToken: string | null = null;
+  try {
+    refreshToken = await open(row.refresh_token as string, "google_tokens.refresh_token");
+  } catch {
+    await supabase
+      .from("google_tokens")
+      .update({ last_error: "The saved Gmail connection is sealed with a key this server does not hold. Check SEAL_KEY." })
+      .eq("id", 1);
+    return null;
+  }
+  if (!refreshToken) return null;
+  const accessToken = await openOrNull(row.access_token, "google_tokens.access_token");
+  if (accessToken && !isExpired(row.expires_at)) return accessToken;
 
-  const fresh = await refreshAccessToken(row.refresh_token);
+  const fresh = await refreshAccessToken(refreshToken);
   if (!fresh.access_token) {
     // invalid_grant means the grant is gone for good: revoked, or the app was
     // left in Testing and Google expired it after seven days. Say which,
@@ -182,11 +196,13 @@ export async function getAccessToken(supabase: any): Promise<string | null> {
   await supabase
     .from("google_tokens")
     .update({
-      access_token: fresh.access_token,
+      access_token: await seal(fresh.access_token, "google_tokens.access_token"),
       expires_at: expiryFrom(fresh.expires_in),
       // NEVER write a null over a working refresh token: a refresh response
       // does not include one, and clearing it would disconnect the mailbox.
-      ...(fresh.refresh_token ? { refresh_token: fresh.refresh_token } : {}),
+      ...(fresh.refresh_token
+        ? { refresh_token: await seal(fresh.refresh_token, "google_tokens.refresh_token") }
+        : {}),
       last_error: null,
     })
     .eq("id", 1);

@@ -66,11 +66,13 @@ export const Route = createFileRoute("/api/public/google/callback")({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const db = supabaseAdmin as any;
 
+        // Sealed where a key is set (sealed.ts); kept as given where none is.
+        const { seal } = await import("@/lib/sealed");
         // The person's one row: made the first time, updated after.
         await db.from("google_tokens").upsert(
           {
             id: 1,
-            access_token: token.access_token,
+            access_token: await seal(token.access_token, "google_tokens.access_token"),
             expires_at: expiryFrom(token.expires_in),
             scope: token.scope ?? null,
             email,
@@ -78,7 +80,9 @@ export const Route = createFileRoute("/api/public/google/callback")({
             last_error: null,
             // Google issues a refresh token only at first consent. Never
             // overwrite a working one with the null a later grant returns.
-            ...(token.refresh_token ? { refresh_token: token.refresh_token } : {}),
+            ...(token.refresh_token
+              ? { refresh_token: await seal(token.refresh_token, "google_tokens.refresh_token") }
+              : {}),
           },
           { onConflict: "id" },
         );
