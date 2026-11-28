@@ -254,6 +254,37 @@ const REFUSING_FORM = `<!doctype html><html><head><title>Shift Lead</title></hea
 </body></html>`;
 let refusingPressed = 0;
 
+// A board that lists somebody else's job: a search box, a filter, and an
+// "Apply now" that is a link to the board itself, which hands the visitor
+// on to the employer's own form on another site. This passes on the code as
+// it stands (the Apply press follows the hand-on); it is kept so that it
+// goes on passing. Two live remote postings stopped on a page like this on
+// 28 Nov for a reason this does not reproduce: see docs/BACKLOG.md.
+const BOARD_PAGE = `<!doctype html><html><head><title>Remote Coordinator</title></head><body>
+<h1>Remote Coordinator</h1>
+<form><input type="text" placeholder="search" name="q"><input type="text" placeholder="location" name="where"><input type="text" name="tag" placeholder="tag"></form>
+<p>Coordinate schedules and vendors for a remote team.</p>
+<p><a href="/l/777">Apply now</a></p>
+</body></html>`;
+const HANDED_FORM = `<!doctype html><html><head><title>Apply</title></head><body>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></div>
+  <p><button type="submit">Submit Application</button></p>
+</form>
+<script>
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/handed/got", { method: "POST", body: JSON.stringify({ host: location.hostname, email: document.getElementById("email").value }) }).catch(() => {});
+    setTimeout(() => { document.body.innerHTML = "<h2>Application submitted</h2><p>Thank you for applying.</p>"; }, 800);
+  });
+</script>
+</body></html>`;
+let handedGot = null;
+
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
@@ -268,6 +299,13 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end("{}");
     });
+    return;
+  }
+  if (url.pathname === "/l/777") { res.writeHead(302, { Location: `http://localhost:${server.address().port}/handed/job` }); return res.end(); }
+  if (url.pathname === "/handed/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/refusing/pressed") { refusingPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
@@ -300,6 +338,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/plain/job") return send("text/html", PLAIN_FORM);
   if (url.pathname === "/board/job") return send("text/html", BOARD_FORM);
   if (url.pathname === "/regions/job") return send("text/html", REGIONS_FORM);
+  if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
+  if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
   if (url.pathname === "/api/public/email/verify-code") {
     codeRequests++;
@@ -440,6 +480,11 @@ const cases = [
       : regionsGot.ref !== "N/A" ? `the box for a referrer's name holds ${JSON.stringify(regionsGot.ref)}`
       : regionsGot.county !== "Mercer" ? `the county holds ${JSON.stringify(regionsGot.county)}`
       : null,
+  },
+  {
+    name: "board page: a site's own 'Apply now' that hands on to the employer's form on another site is followed there",
+    job: { id: "selftest-handed", url: `${base}/board-page/job`, apply_url: `${base}/board-page/job`, title: "Remote Coordinator", company: "Handed Co", ats: null, location: "Remote", remote: true, description: "Requirements: scheduling and vendor management." },
+    check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
   },
   // Faults, put there on purpose. These pass when the application is NOT
   // written down as sent, and when the failure is an answer and not a crash.

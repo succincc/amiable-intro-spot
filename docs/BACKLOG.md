@@ -119,6 +119,17 @@ there is evidence).
   (`source--source`) left at "0 items selected", twice. The lane now
   prints the picker's own trace ("source trace:").
 
+## Seen on the 6 AM round, not yet explained
+
+- **Two remote postings on a job board** stopped on "no submit button"
+  after pressing "Apply now"; the page stayed the board's own. A fixture
+  of a board whose Apply link hands on to the employer passes on the code
+  as it is, so the live cause is something else (a sign-in, a new tab
+  refused, the link going nowhere). A change for it was written and taken
+  out again: it did not change the fixture's result, so it was a guess.
+- **One employer's careers site**: "Apply Now" pressed, then a page with
+  only a language picker. Marked "no form twice" and left for the person.
+
 ## Open, in order (each with what it rests on)
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
