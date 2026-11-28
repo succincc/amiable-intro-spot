@@ -60,7 +60,8 @@ create table public.assessments (
   invited_at timestamp with time zone not null,
   reminded_at timestamp with time zone,
   completed_at timestamp with time zone,
-  updated_at timestamp with time zone not null
+  updated_at timestamp with time zone not null,
+  delegation text not null
 );
 create table public.call_keys (
   id integer not null,
@@ -1044,6 +1045,7 @@ alter table public.assessments alter column practice set default '[]'::jsonb;
 alter table public.assessments alter column ready set default '[]'::jsonb;
 alter table public.assessments alter column invited_at set default now();
 alter table public.assessments alter column updated_at set default now();
+alter table public.assessments alter column delegation set default 'not stated'::text;
 alter table public.call_keys alter column id set default 1;
 alter table public.call_keys alter column updated_at set default now();
 alter table public.call_keys alter column user_id set default app_uid_or_owner();
@@ -1154,6 +1156,7 @@ alter table public.agent add constraint agent_id_check CHECK ((id = 1));
 alter table public.agent add constraint agent_pkey PRIMARY KEY (user_id);
 alter table public.answers add constraint answers_pkey PRIMARY KEY (id);
 alter table public.app_owner add constraint app_owner_pkey PRIMARY KEY (user_id);
+alter table public.assessments add constraint assessments_delegation_check CHECK ((delegation = ANY (ARRAY['permitted'::text, 'prohibited'::text, 'not stated'::text])));
 alter table public.assessments add constraint assessments_status_check CHECK ((status = ANY (ARRAY['invited'::text, 'reminded'::text, 'completed'::text, 'expired'::text])));
 alter table public.assessments add constraint assessments_pkey PRIMARY KEY (id);
 alter table public.assessments add constraint assessments_user_id_message_id_key UNIQUE (user_id, message_id);

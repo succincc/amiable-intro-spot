@@ -3044,6 +3044,14 @@
      "identity": null,
      "not_null": true,
      "generated": null
+    },
+    {
+     "name": "delegation",
+     "type": "text",
+     "default": "'not stated'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
     }
    ],
    "indexes": [
@@ -3065,6 +3073,11 @@
    "triggers": [],
    "force_rls": false,
    "constraints": [
+    {
+     "def": "CHECK ((delegation = ANY (ARRAY['permitted'::text, 'prohibited'::text, 'not stated'::text])))",
+     "name": "assessments_delegation_check",
+     "type": "c"
+    },
     {
      "def": "CHECK ((status = ANY (ARRAY['invited'::text, 'reminded'::text, 'completed'::text, 'expired'::text])))",
      "name": "assessments_status_check",
