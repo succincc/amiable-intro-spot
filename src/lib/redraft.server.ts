@@ -137,6 +137,7 @@ export async function redraftHeld(
       profile: profile ?? {},
       apiKey,
       secondKey,
+      thread: await (await import("@/lib/thread.server")).threadOf(supabase, e.thread_id, e.message_id),
       // Tried once more because it already waited: a plain draft rather
       // than waiting again, where the message is one that has a plain reply.
       plainIfSpent: true,

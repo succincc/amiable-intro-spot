@@ -354,6 +354,8 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         })(),
         apiKey,
         secondKey,
+        // The conversation so far, so the reply follows on from it.
+        thread: await (await import("@/lib/thread.server")).threadOf(supabase, d.m.thread_id, d.m.message_id),
         // A message that has waited six hours for a model is drafted plainly
         // rather than held for another day's allowance.
         plainIfSpent: Date.now() - Date.parse(String(d.m.received_at ?? "")) >= 6 * 3_600_000,

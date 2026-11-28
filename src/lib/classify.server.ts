@@ -633,6 +633,8 @@ RULES
 - Use ONLY facts from the resume. Invent nothing — no dates, no availability
   you were not given, no employers, no numbers.
 - Do not restate your whole background. They have the resume.
+- Read the earlier messages: do not repeat what you already said, and do not
+  contradict what was already agreed. Answer only the newest message.
 - Four to six sentences. No bullet points, no markdown, no subject line, no
   signature block — the signature is added separately.
 - No placeholders of any kind. Never write [Name], [Date] or [Company].
@@ -646,6 +648,9 @@ YOUR NAME: {NAME}
 YOUR AVAILABILITY: {AVAILABILITY}
 COMPANY: {COMPANY}
 ROLE: {TITLE}
+
+EARLIER IN THIS CONVERSATION (oldest first; what YOU wrote is marked as yours):
+{HISTORY}
 
 THEIR EMAIL:
 {EMAIL}
@@ -703,6 +708,15 @@ export function plainInterviewReply(opts: {
     ...[profile.full_name, phone].filter(Boolean).map(String),
   ];
   return lines.join("\n");
+}
+
+/** The latest three messages of a thread before `at` (all, where `at` is unknown), oldest first. */
+export function conversationBefore<T extends { received_at?: string | null }>(thread: T[], at: string | null): T[] {
+  const cut = Date.parse(at ?? "");
+  return thread
+    .filter((t) => Number.isFinite(Date.parse(t.received_at ?? "")) && (!Number.isFinite(cut) || Date.parse(t.received_at ?? "") < cut))
+    .sort((a, b) => Date.parse(a.received_at ?? "") - Date.parse(b.received_at ?? ""))
+    .slice(-3);
 }
 
 /**
@@ -808,13 +822,15 @@ export class DraftDeferred extends Error {
 }
 
 export async function draftReply(opts: {
-  email: { from_addr?: string | null; subject?: string | null; body?: string | null };
+  email: { from_addr?: string | null; subject?: string | null; body?: string | null; received_at?: string | null };
   category: Category;
   job?: { company?: string | null; title?: string | null } | null;
   profile: { full_name?: string | null; resume_text?: string | null; phone?: string | null; availability?: string | null };
   apiKey: string;
   /** A Groq key (second-model.server.ts): asked when the first model cannot answer. */
   secondKey?: string;
+  /** Earlier messages of the same thread, any order; the latest three before this one are given. */
+  thread?: Array<{ direction?: string | null; received_at?: string | null; subject?: string | null; body?: string | null }>;
   model?: string;
   /** Epoch ms the answer is needed by (callGemini's deadline). */
   deadline?: number;
@@ -844,6 +860,12 @@ export async function draftReply(opts: {
     .replace("{EMAIL}", () =>
       fenced("EMAIL", `Subject: ${email.subject || ""}\n${email.body || ""}`, 2600),
     )
+    .replace("{HISTORY}", () => {
+      const earlier = conversationBefore(opts.thread ?? [], email.received_at ?? null);
+      return earlier.length
+        ? earlier.map((t) => fenced(t.direction === "out" ? "YOU_WROTE" : "THEY_WROTE", `Subject: ${t.subject || ""}\n${t.body || ""}`, 700)).join("\n")
+        : "(none: this is the first message)";
+    })
     .replace("{RESUME}", (profile.resume_text || "").slice(0, 2500));
 
   let text = "";
@@ -922,6 +944,7 @@ export async function draftReply(opts: {
         email.from_addr,
         email.subject,
         email.body,
+        ...(opts.thread ?? []).map((t) => `${t.subject ?? ""}\n${t.body ?? ""}`),
       ]
         .filter(Boolean)
         .join("\n"),
