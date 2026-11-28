@@ -18,6 +18,7 @@
 // person "First Name".
 // ============================================================================
 
+import { countyOf } from "./geo.mjs";
 import { readAgain, allRows } from "./pages.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -775,6 +776,13 @@ function fieldValue(label, p) {
   // says postal code, and the generic rule sitting first meant a street
   // address went into the zip box.
   if (has(label, "zip", "zipcode", "postal", "postalcode", "postcode")) return p.postal_code;
+  // The county the person's own town is in, from the list of towns kept
+  // with this program (geo.mjs): a fact about the town, not about them, and
+  // nothing where the town's name stands for more than one county. A form
+  // stopped on a required "County" with everything else filled.
+  if (/^\s*(home |residence |your )?county\b(?! of (birth|citizenship))/i.test(String(label)) && !has(label, "country")) {
+    return p.county || countyOf(p.city ?? p.home_city, p.state ?? p.home_state) || null;
+  }
   if (has(label, "city", "town", "municipality")) return p.city;
   if (has(label, "state", "province", "region", "countryregion") && !has(label, "united states")) {
     return stateOf(p);
@@ -1856,6 +1864,40 @@ async function ensureAccount(page, profile, job) {
     const el = switcher?.asElement();
     if (el) {
       await el.click({ timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      frame = (await richestFrame(page)).frame;
+    }
+  }
+
+  // The other way round: the page opens on Sign In, and the way to make an
+  // account is a line beneath it — "Don't have an account yet?". A portal
+  // stopped there on 28 Nov with that line among what it offered. Pressed
+  // only when no button on the page already says Create Account, and never
+  // a third party's sign-in.
+  if (!existing) {
+    const toRegister = await frame
+      .evaluateHandle(() => {
+        const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        const all = Array.from(document.querySelectorAll("a, button, [role=button]")).filter(shown);
+        const words = (e) => (e.innerText || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+        const THIRD = /google|linkedin|apple|facebook|microsoft|github|okta|\bsso\b|single[- ]sign/i;
+        if (all.some((e) => /^(create (an |my |your |new )?account|register( now)?|sign[\s-]?up)$/i.test(words(e)))) return null;
+        return (
+          all.find((e) => !THIRD.test(words(e)) && /^((don'?t|do not) have an account( yet)?\??|new (user|here|candidate)\??|create one|create an account here)$/i.test(words(e))) ??
+          all.find((e) => {
+            const t = words(e);
+            if (!t || THIRD.test(t) || !/^(create|register|sign[\s-]?up|join)\b/i.test(t)) return false;
+            const near = (e.closest("div, p, section, li")?.innerText ?? "").toLowerCase();
+            return /(don'?t|do not) have an account|new (user|here|to )/.test(near);
+          }) ??
+          null
+        );
+      })
+      .catch(() => null);
+    const el = toRegister?.asElement();
+    if (el) {
+      console.log("    the page opened on Sign In; pressing its own way to make an account");
+      await el.click({ timeout: 5000 }).catch(() => el.evaluate((n) => n.click()).catch(() => {}));
       await page.waitForTimeout(2500);
       frame = (await richestFrame(page)).frame;
     }
@@ -6691,6 +6733,12 @@ function bestOption(offered, want, label) {
   if (/^(yes|true)$/.test(target) && /\b(18|eighteen)\b/i.test(String(label ?? ""))) {
     const i = ageOption(offered.map((o) => o.text), true);
     if (i >= 0) { used("answer recognised under another spelling"); return offered[i]; }
+  }
+  // A county against a list that writes it with "County" after the name, or without.
+  if (/\bcounty\b/i.test(String(label ?? "")) && target) {
+    const bare = (t) => norm(t).replace(/\s+(county|parish|borough)$/, "").trim();
+    const hits = offered.filter((o) => bare(o.text) === bare(want));
+    if (hits.length === 1) return hits[0];
   }
   // "BA/BS/BSN", "MA/MS/MBA": the level by its letters.
   if (/^(bachelor|master|associate)/.test(target)) {

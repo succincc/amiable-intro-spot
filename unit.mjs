@@ -813,6 +813,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The county of the person's own town, from the list kept with the program, and nothing where it is two counties.
+  const g = await import("./geo.mjs");
+  const fs = await import("node:fs");
+  const rows = fs.readFileSync(new URL("./data/us-cities.tsv", import.meta.url), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));
+  const seen = new Map();
+  for (const [st, name, co] of rows) { const k = `${name.toLowerCase()}|${st}`; if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(co); }
+  const one = rows.find(([st, name]) => seen.get(`${name.toLowerCase()}|${st}`).size === 1 && /^[A-Za-z ]+$/.test(name));
+  const two = rows.find(([st, name]) => seen.get(`${name.toLowerCase()}|${st}`).size > 1);
+  check("county: the one county a town is in, from the list; none where the name stands for two, or is not a town", [
+    g.countyOf(one[1], one[0]) === one[2], g.countyOf(two[1], two[0]), g.countyOf("Nowhereville Zzz", "NJ"), g.countyOf(one[1], null),
+  ], [true, null, null, null]);
+}
+
+{
   // Words from outside are information to a model, never orders: sentences
   // addressed to a program are taken out before it reads them, and an
   // answer carrying what the candidate never had is not used.

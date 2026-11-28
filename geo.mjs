@@ -98,6 +98,7 @@ function index() {
   const town = new Map();   // "name|ST" -> {lat, lon}
   const byName = new Map(); // "name" -> Set(ST)
   const county = new Map(); // "name|ST" -> {sumLat, sumLon, n}
+  const countiesOf = new Map(); // "name|ST" -> Set(county name as the list writes it)
   let text = "";
   try { text = fs.readFileSync(path.join(HERE, "data", "us-cities.tsv"), "utf8"); } catch { /* no list: nothing is placed, and that is said */ }
   for (const line of text.split("\n")) {
@@ -109,12 +110,16 @@ function index() {
     if (!town.has(`${k}|${st}`)) town.set(`${k}|${st}`, p);
     if (!byName.has(k)) byName.set(k, new Set());
     byName.get(k).add(st);
+    if (co) {
+      if (!countiesOf.has(`${k}|${st}`)) countiesOf.set(`${k}|${st}`, new Set());
+      countiesOf.get(`${k}|${st}`).add(String(co).trim());
+    }
     const ck = `${key(co)}|${st}`;
     const c = county.get(ck) ?? { sumLat: 0, sumLon: 0, n: 0 };
     c.sumLat += p.lat; c.sumLon += p.lon; c.n++;
     county.set(ck, c);
   }
-  INDEX = { town, byName, county, size: town.size };
+  INDEX = { town, byName, county, countiesOf, size: town.size };
   return INDEX;
 }
 
@@ -128,6 +133,21 @@ export function townAt(name, state) {
   if (!st || !k) return null;
   const p = index().town.get(`${k}|${st}`);
   return p ? { lat: p.lat, lon: p.lon, exact: "town", state: st } : null;
+}
+
+/**
+ * The county a town is in, as the list of towns says: "Mercer" for a town
+ * there. Null where the list does not know the town, and null where the same
+ * name stands for towns in two counties of one state — there are several
+ * Washington Townships in one state, and which is meant is not this
+ * program's to choose.
+ */
+export function countyOf(name, state) {
+  const st = stateOf(state);
+  const k = key(name);
+  if (!st || !k) return null;
+  const all = index().countiesOf.get(`${k}|${st}`);
+  return all && all.size === 1 ? [...all][0] : null;
 }
 
 function countyAt(name, state) {
