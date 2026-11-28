@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
  * Only the four call shapes ingestMessages uses are supported, which is
  * enough to assert on what it writes without a database.
  */
-function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[] }) {
+function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[]; autopilot?: boolean }) {
   const upserts: Row[] = [];
   const deleted: string[] = [];
 
@@ -38,7 +38,10 @@ function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[
 
   const supabase = {
     from(table: string) {
-      if (table === "profile") return chain({ data: { auto_reply: opts.autoReply ?? false } });
+      if (table === "profile")
+        return chain({ data: { auto_reply: opts.autoReply ?? false, autopilot: opts.autopilot ?? true } });
+      // No key of their own: the shared key, or none (allowance.ts).
+      if (table === "user_keys") return chain({ data: null });
       if (table === "jobs")
         return chain({
           data: opts.jobs ?? [
@@ -118,6 +121,23 @@ describe("ingestMessages on a re-sync", () => {
     expect(draftReply.mock.calls.length).toBeLessThanOrEqual(6);
     // Everything still gets stored; only the drafting is capped.
     expect(draftReply.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("drafts nothing on the shared key for a person whose autopilot is off", async () => {
+    // Mail that would earn a model-written draft; the person is not being
+    // applied for and has no key of their own, so no model is asked.
+    const many = Array.from({ length: 3 }, (_, i) => ({
+      ...message,
+      message_id: `off-${i}`,
+      from_addr: `recruiter${i}@ramp.com`,
+      subject: "Ramp - a question about your background",
+      body: "Ramp here. Following up on the Operations Analyst role you applied to.",
+    }));
+    const { supabase, upserts } = fakeSupabase({ autopilot: false });
+    await ingestMessages(supabase, many);
+    expect(draftReply.mock.calls.length).toBe(0);
+    // The mail is still read and kept.
+    expect(upserts.length).toBe(3);
   });
 
   // A promotional mail that an earlier, looser classifier stored as

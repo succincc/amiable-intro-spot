@@ -312,7 +312,7 @@ export async function runScore(supabase: any) {
   } catch {
     /* no keys of their own: the shared one stands */
   }
-  const useAi = !!(KEYS.first || process.env["GEMINI_API_KEY"] || KEYS.second);
+  let useAi = !!(KEYS.first || process.env["GEMINI_API_KEY"] || KEYS.second);
   // Set when the model stops answering mid-run, for any reason. Scoring then
   // carries on with the free local scorer instead of abandoning the run.
   let aiDead = false;
@@ -327,6 +327,18 @@ export async function runScore(supabase: any) {
     const { data: profile } = await supabase.from("profile").select("*").eq("id", 1).single();
     if (!profile?.resume_text?.trim())
       throw new Error("No resume yet. Paste one in Settings → Resume before scoring.");
+    // The shared allowance is spent only on people being applied for
+    // (allowance.ts). Without autopilot and without a key of their own, the
+    // free local scorer scores; once autopilot is on, the postings it marked
+    // down in the last three days are put back for the model (below).
+    if (useAi && !KEYS.first && !KEYS.second) {
+      const { mayUseShared } = await import("@/lib/allowance");
+      if (!mayUseShared(profile)) {
+        useAi = false;
+        note =
+          "autopilot is off and no key of this person's own is saved: scored by the free local scorer, the shared model allowance kept for applications.";
+      }
+    }
     // Every job the owner has entered in settings, beyond the one resume.
     // A missing table (the update not yet published) is simply no list.
     let roles = "";

@@ -63,7 +63,23 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       .order("applied_at", { ascending: false, nullsFirst: false })
       .limit(1000);
 
-    const apiKey = process.env["GEMINI_API_KEY"] ?? "";
+    // Their own key where they saved one; the shared one only while their
+    // autopilot is on (allowance.ts). With neither, an interview request is
+    // still answered by the plain reply, written without a model.
+    let ownKey = "";
+    try {
+      const { data: own } = await supabase
+        .from("user_keys")
+        .select("gemini_key")
+        .limit(1)
+        .maybeSingle();
+      const k = String(own?.gemini_key ?? "").trim();
+      if (/^[A-Za-z0-9_-]{20,80}$/.test(k)) ownKey = k;
+    } catch {
+      ownKey = "";
+    }
+    const { keyFor } = await import("@/lib/allowance");
+    const apiKey = keyFor(profile, ownKey, process.env["GEMINI_API_KEY"] ?? "");
     const autoReply = profile?.auto_reply === true;
     const ownAddress = String(profile?.email ?? "").trim().toLowerCase();
     const zone = String(profile?.timezone ?? "").trim() || "America/New_York";

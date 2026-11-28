@@ -395,9 +395,18 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
     process.exit(1);
   }
   await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password");
-  await useOwnKey(db);
+  const ownKey = await useOwnKey(db);
 
   const [profile] = (await db("profile?id=eq.1&select=*")) ?? [];
+  // The shared model allowance is spent only on people being applied for
+  // (owner's decision, 28 Nov): without autopilot and without a key of their
+  // own, every note is the plain one, written without a model.
+  if (!ownKey && profile?.autopilot !== true) {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+    console.log("autopilot is off and no key of this person's own is saved: notes are the plain template, written without a model.");
+  }
   // Nothing printed from here can carry the owner's own details.
   try {
     guardLogs(profile, structureResume(profile?.resume_text, profile ?? {}));

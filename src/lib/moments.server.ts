@@ -151,11 +151,14 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
     const mayDraft =
       moment.kind === "assessment" && Boolean(moment.questions?.length) &&
       (moment.ai?.stance === "permitted" || (moment.type === "written_questions" && moment.ai?.stance !== "prohibited"));
-    if (moment.kind === "assessment" && mayDraft && moment.questions?.length && process.env["GEMINI_API_KEY"]) {
+    // The shared key only while this person's autopilot is on (allowance.ts).
+    const { keyFor } = await import("@/lib/allowance");
+    const draftKey = keyFor(profile, "", process.env["GEMINI_API_KEY"] ?? "");
+    if (moment.kind === "assessment" && mayDraft && moment.questions?.length && draftKey) {
       try {
         const { callGemini } = await import("@/lib/gemini.server");
         const raw = await callGemini({
-          apiKey: process.env["GEMINI_API_KEY"] ?? "",
+          apiKey: draftKey,
           temperature: 0.3,
           maxTokens: 1400,
           prompt:
