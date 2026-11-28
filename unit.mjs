@@ -505,6 +505,34 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  process.env.STUCK_IMPORT_ONLY = "1";
+  const { waitingClass, stoppedOn } = await import("./stuck.mjs");
+  const w = (help_reason, last_error, ats = "workday") => { const c = waitingClass({ help_reason, last_error, ats }); return `${c.group} / ${c.recover}`; };
+  check("stuck: each waiting posting sorted by what its record proves, and who can move it on", [
+    w("incomplete", "stopped on: Error-Are you 18 or older? The field Are you 18 or older? is required and must have a value.; are you 18 or older? [the same again after a retry: not retried again]"),
+    stoppedOn("stopped on: desired hours (per week) [the same again after a retry: not retried again]"),
+    w("captcha", "This employer's portal asked for a human check on 6 applications in the last two weeks, so this one was set out for you without being opened."),
+    w("captcha", "Filled 12 fields and pressed submit; the portal answered with a captcha challenge."),
+    w("captcha", "The portal's first step ran its own human check on the visit and did not let the email through."),
+    w("captcha", "No submit button found after filling 4 fields.", "jazzhr"),
+    w("login", "ADP says an account already exists under this email, and takes applications from it only signed in.", "adp"),
+    w("login", "Could not get past the sign-in wall: the SuccessFactors registration form did not go through.", "successfactors"),
+    w("error", "No submit button found after filling 9 fields. [the same again after a retry: not retried again]", "oracle"),
+    w("error", "What was your net retention on your book last year, and how was it measured? * | *", "bamboohr"),
+    w("unconfirmed", "Clicked submit after filling 8 fields, but nothing confirmed it."),
+    w("assessment", ""),
+    w("email_verification", "Oracle emailed a verification code and it could not be read from the inbox.", "oracle"),
+  ], [
+    "missing candidate information / the person's answer", "desired hours (per week)",
+    "set out by a rule, nothing seen on the posting / this program", "genuine human check / never",
+    "possibly misclassified: a check's field present, cause not shown / this program", "programming defect / this program",
+    "unsupported workflow: the board takes only a signed-in account / never", "programming defect / this program",
+    "programming defect / this program", "missing candidate information / the person's answer",
+    "sent, not confirmed (never resent) / not to be resent", "assessment / never", "authentication / this program",
+  ]);
+}
+
+{
   process.env.REBUILD_IMPORT_ONLY = "1";
   const rb = await import("./rebuild.mjs");
   const base = {
