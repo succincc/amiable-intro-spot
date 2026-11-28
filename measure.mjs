@@ -395,7 +395,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const held = [];
     for (let from = 0; from < 10000; from += 500) {
-      const rows = (await db(`jobs?status=eq.skipped&or=(skip_reason.like.location%20could%20not%20be%20placed*,skip_reason.like.location%20not%20placed%20yet*)&skip_reason=not.like.*${encodeURIComponent(TRIED)}*&found_at=gte.${encodeURIComponent(since)}&select=id,location,title,description,remote&order=id.asc&offset=${from}&limit=500`).catch(() => null)) ?? [];
+      const rows = (await db(`jobs?status=eq.skipped&or=(skip_reason.like.location%20could%20not%20be%20placed*,skip_reason.like.location%20not%20placed%20yet*)&skip_reason=not.like.*${encodeURIComponent(TRIED)}*&found_at=gte.${encodeURIComponent(since)}&select=id,location,title,description:full_description,remote&order=id.asc&offset=${from}&limit=500`).catch(() => null)) ?? [];
       held.push(...rows);
       if (rows.length < 500) break;
     }
@@ -468,7 +468,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const rows = [];
     for (let from = 0; from < 10000; from += 500) {
-      const page = (await db(`jobs?status=eq.skipped&or=(skip_reason.like.outside*,skip_reason.like.no%20state%20given*)&found_at=gte.${encodeURIComponent(since)}&select=id,location,title,description,remote,skip_reason&order=id.asc&offset=${from}&limit=500`).catch(() => null)) ?? [];
+      const page = (await db(`jobs?status=eq.skipped&or=(skip_reason.like.outside*,skip_reason.like.no%20state%20given*)&found_at=gte.${encodeURIComponent(since)}&select=id,location,title,description:full_description,remote,skip_reason&order=id.asc&offset=${from}&limit=500`).catch(() => null)) ?? [];
       rows.push(...page);
       if (page.length < 500) break;
     }
@@ -501,7 +501,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   // of them the person's: remote, and still not open to them.
   if (profile?.state) {
     const mine = String(profile.state).trim().toUpperCase();
-    const rows = await allRows(db, "jobs?status=in.(queued,review,new)&remote=is.true&select=id,location,description", 6000).catch(() => []);
+    const rows = await allRows(db, "jobs?status=in.(queued,review,new)&remote=is.true&select=id,location,description:full_description", 6000).catch(() => []);
     let shut = 0, open = 0, silent = 0;
     for (const job of rows) {
       const only = residency(job.location, String(job.description ?? "").replace(/<[^>]+>/g, " ").slice(0, 8000));

@@ -87,7 +87,8 @@ async function main() {
 
   if (String(profile?.resume_text ?? "").length < 300) { console.log("no resume text to read gaps against"); return; }
   const material = [profile.resume_text, ...roles.map((r) => Object.values(r).join(" ")), qualificationLines(confirmed)].join("\n");
-  const postings = (await db("jobs?status=in.(queued,review,applied,interview)&description=not.is.null&select=company,description&order=updated_at.desc&limit=300")) ?? [];
+  // Text from the shared catalogue too (full_description): a row's own copy may be gone.
+  const postings = ((await db("jobs?status=in.(queued,review,applied,interview)&select=company,description:full_description&order=updated_at.desc&limit=500")) ?? []).filter((p) => p.description).slice(0, 300);
   const { read, gaps } = gapsOf(material, postings);
   console.log(`named qualifications required by ${read} posting(s) matched to this person and shown nowhere in their material: ${gaps.length ? gaps.slice(0, 20).map(([t, n]) => `${t} ${n}`).join(", ") : "none"}`);
 

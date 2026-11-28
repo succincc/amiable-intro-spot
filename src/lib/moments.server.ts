@@ -95,7 +95,7 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
     if (speak && out.told >= MOST) continue;
 
     const { data: job } = e.job_id
-      ? await supabase.from("jobs").select("id, title, company, location, url, apply_url, description, salary_text, applied_at").eq("id", e.job_id).maybeSingle()
+      ? await supabase.from("jobs").select("id, title, company, location, url, apply_url, description:full_description, salary_text, applied_at").eq("id", e.job_id).maybeSingle()
       : { data: null };
     const text = `${e.subject ?? ""}\n${e.body ?? ""}`;
     const kind = kindOf(text);

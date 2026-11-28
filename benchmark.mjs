@@ -143,7 +143,8 @@ async function main() {
   if (own.length < 300) { console.log("resume benchmark: no resume text on the profile to measure"); return; }
   const roles = (await db("experience?select=company,title,location,start_date,end_date,details&limit=40").catch(() => [])) ?? [];
   const material = [own, ...roles.map((r) => Object.values(r).join(" ")), ...Object.values(profile ?? {}).map(String)].join("\n");
-  const rows = await db("jobs?tailored_resume=not.is.null&description=not.is.null&select=company,description,tailored_resume,score&order=updated_at.desc&limit=120");
+  // Text from the shared catalogue too (full_description): a row's own copy may be gone.
+  const rows = ((await db("jobs?tailored_resume=not.is.null&select=company,description:full_description,tailored_resume,score&order=updated_at.desc&limit=200")) ?? []).filter((r) => r.description).slice(0, 120);
   for (const l of compareLines(compare(own, material, rows))) console.log(l);
   for (const l of whereLines(whereItGoes(material, rows))) console.log(l);
 }

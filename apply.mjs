@@ -14277,6 +14277,13 @@ const main = async () => {
             const [where] = (await db(`jobs?id=eq.${job.id}&select=remote,distance_miles`).catch(() => null)) ?? [];
             if (where) Object.assign(job, where);
           }
+          // The posting's text from the shared catalogue when its own copy
+          // is not kept (migration 20261128140000, stage 2): tailoring and
+          // the model's answers read it.
+          if (!job.description) {
+            const [text] = (await db(`jobs?id=eq.${job.id}&select=description:full_description`).catch(() => null)) ?? [];
+            if (text?.description) job.description = text.description;
+          }
           if (!withinReach(job)) {
             const why =
               job.distance_miles == null

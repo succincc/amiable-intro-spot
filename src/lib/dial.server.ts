@@ -133,7 +133,7 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
   if (!keys.voice_id || !keys.phone_sid || !keys.phone_token || !keys.phone_number) return { ...out, state: "not connected" };
   const { data: rows } = await supabase
     .from("jobs")
-    .select("id, title, company, location, description, phone, call_state, score, status, applied_at")
+    .select("id, title, company, location, description:full_description, phone, call_state, score, status, applied_at")
     .eq("status", "applied")
     .is("call_state", null)
     .not("phone", "is", null)

@@ -428,7 +428,7 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
   const jobs =
     ((await db(
       `jobs?status=eq.applied&applied_at=gte.${encodeURIComponent(since)}` +
-        `&select=id,title,company,url,apply_url,description,tailored_resume,applied_at&order=applied_at.desc&limit=200`,
+        `&select=id,title,company,url,apply_url,description:full_description,tailored_resume,applied_at&order=applied_at.desc&limit=200`,
     )) ?? []).filter((j) => !isBlocked(j)); // an employer the owner has blocked is never written to (blocked.mjs)
 
   // Who has been written to, or looked at, already.

@@ -277,7 +277,7 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
   // The jobs the applier will reach first: queued, best score first.
   const jobs =
     ((await db(
-      `jobs?status=eq.queued&tailored_resume=is.null&select=id,title,company,url,apply_url,description,ats,score&order=score.desc.nullslast&limit=${MAX * 3}`,
+      `jobs?status=eq.queued&tailored_resume=is.null&select=id,title,company,url,apply_url,description:full_description,ats,score&order=score.desc.nullslast&limit=${MAX * 3}`,
     )) ?? []).filter((j) => !isBlocked(j)); // nothing is written for an employer the owner has blocked
   for (const j of jobs) hideJob(j);
   console.log(`${jobs.length} queued job(s) without a resume of their own; writing up to ${MAX}, ${GAP_MS / 1000}s apart${roles ? "; the list of roles in settings is in use" : ""}.`);

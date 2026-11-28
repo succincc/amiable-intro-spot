@@ -376,7 +376,7 @@ export async function runScore(supabase: any) {
     for (let b = 0; b < (useAi ? MAX_BATCHES : 25); b++) {
       const { data: batch } = await supabase
         .from("jobs")
-        .select("id,title,company,location,salary_text,description")
+        .select("id,title,company,location,salary_text,description:full_description")
         .is("score", null)
         .eq("status", "new")
         .order("found_at", { ascending: false })
@@ -526,7 +526,7 @@ export async function runScore(supabase: any) {
     if (useAi && !aiDead && process.env["PANEL_WRITES_RESUMES"] === "true") {
       const { data: queued } = await supabase
         .from("jobs")
-        .select("id,title,company,description")
+        .select("id,title,company,description:full_description")
         .eq("status", "queued")
         .is("tailored_resume", null)
         .order("score", { ascending: false })
