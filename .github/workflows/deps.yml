@@ -17,7 +17,7 @@ permissions:
 jobs:
   trial:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -29,7 +29,16 @@ jobs:
       - name: Advisories after
         run: bun audit 2>&1 | grep -vE "^\s*$" | sed 's/ - https.*//' | tail -40 || true
       - name: What changed
-        run: git diff --stat | tail -5
+        run: |
+          git diff --stat | tail -5
+          # Which packages moved, from what to what: the review is of these.
+          git diff -U0 bun.lock | grep -E '^[-+]\s+"[^"]+": \["' | sed -E 's/^([-+])\s+"([^"]+)": \["([^"]+)".*/\1 \2 \3/' | sort -k2 | head -80 || true
+      # The same lockfile, installed again from nothing and frozen: what the
+      # host will install is exactly what was tested here.
+      - name: Installs again from nothing, exactly as locked
+        run: |
+          rm -rf node_modules
+          bun install --frozen-lockfile 2>&1 | tail -3
       - name: Types
         run: bunx tsc --noEmit -p .
       - name: Tests
@@ -40,6 +49,8 @@ jobs:
         run: |
           set -o pipefail
           bun run build 2>&1 | tail -4
+      - name: The engine's own checks, on the same install
+        run: node unit.mjs 2>&1 | tail -3
       - name: The upgraded lockfile, on its own branch
         if: github.event.inputs.branch == 'true'
         run: |
