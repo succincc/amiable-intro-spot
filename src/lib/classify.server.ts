@@ -748,6 +748,13 @@ export function soundReply(body: string, known: string): boolean {
  * Draft a reply. Returns null when no reply should be sent, so the caller
  * cannot accidentally mail a no-reply address or answer a rejection.
  */
+/**
+ * The model could not be asked in time, or has no allowance left: the reply
+ * is to be written on a later reading, not given up on. Thrown only to a
+ * caller that set a deadline (the mailbox reading).
+ */
+export class DraftDeferred extends Error {}
+
 export async function draftReply(opts: {
   email: { from_addr?: string | null; subject?: string | null; body?: string | null };
   category: Category;
@@ -755,6 +762,8 @@ export async function draftReply(opts: {
   profile: { full_name?: string | null; resume_text?: string | null; phone?: string | null; availability?: string | null };
   apiKey: string;
   model?: string;
+  /** Epoch ms the answer is needed by (callGemini's deadline). */
+  deadline?: number;
 }): Promise<string | null> {
   const { email, category, job, profile, apiKey } = opts;
   if (replyPolicy(category) === "none") return null;
@@ -784,8 +793,21 @@ export async function draftReply(opts: {
       model: opts.model,
       temperature: 0.5,
       maxTokens: 500,
+      ...(opts.deadline ? { deadline: opts.deadline } : {}),
     });
   } catch (e) {
+    // Out of allowance, or out of time: for a caller with a deadline, the
+    // reply waits for a later reading rather than being given up on. An
+    // interview request is still answered now, plainly.
+    const kind = (e as { kind?: string })?.kind;
+    const status = (e as { status?: number })?.status;
+    if (
+      opts.deadline &&
+      (kind === "rate_limit" || status === 0 || status === 429) &&
+      category !== "interview"
+    ) {
+      throw new DraftDeferred(String((e as Error)?.message ?? e).slice(0, 120));
+    }
     // An interview invitation sitting there with no draft looks identical
     // whether the quota ran out, the model was retired or the key is wrong —
     // and only the first is worth waiting out.

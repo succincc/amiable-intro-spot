@@ -18,9 +18,15 @@ type Row = Record<string, unknown>;
  * Only the four call shapes ingestMessages uses are supported, which is
  * enough to assert on what it writes without a database.
  */
-function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[]; autopilot?: boolean }) {
+function fakeSupabase(opts: {
+  existing?: Row[];
+  autoReply?: boolean;
+  jobs?: Row[];
+  autopilot?: boolean;
+}) {
   const upserts: Row[] = [];
   const deleted: string[] = [];
+  const updates: Row[] = [];
 
   // Every filter method returns the builder; awaiting it, or calling
   // maybeSingle(), yields the result. That is the whole surface used here.
@@ -39,7 +45,9 @@ function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[
   const supabase = {
     from(table: string) {
       if (table === "profile")
-        return chain({ data: { auto_reply: opts.autoReply ?? false, autopilot: opts.autopilot ?? true } });
+        return chain({
+          data: { auto_reply: opts.autoReply ?? false, autopilot: opts.autopilot ?? true },
+        });
       // No key of their own: the shared key, or none (allowance.ts).
       if (table === "user_keys") return chain({ data: null });
       if (table === "jobs")
@@ -50,8 +58,13 @@ function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[
         });
       if (table === "emails") {
         const emails = chain({ data: opts.existing ?? [] });
-        emails.upsert = async (row: Row) => {
-          upserts.push(row);
+        emails.update = (patch: Row) => {
+          updates.push(patch);
+          return emails;
+        };
+        // One write may carry every message (email.server.ts files them together).
+        emails.upsert = async (row: Row | Row[]) => {
+          upserts.push(...(Array.isArray(row) ? row : [row]));
           return { error: null };
         };
         emails.delete = () => ({
@@ -65,7 +78,7 @@ function fakeSupabase(opts: { existing?: Row[]; autoReply?: boolean; jobs?: Row[
       return chain({ data: null });
     },
   };
-  return { supabase, upserts, deleted };
+  return { supabase, upserts, deleted, updates };
 }
 
 const message = {
@@ -121,6 +134,27 @@ describe("ingestMessages on a re-sync", () => {
     expect(draftReply.mock.calls.length).toBeLessThanOrEqual(6);
     // Everything still gets stored; only the drafting is capped.
     expect(draftReply.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("a reply the model has no allowance or time for waits for the next reading, never marked as failed", async () => {
+    const { DraftDeferred } = await import("@/lib/classify.server");
+    draftReply.mockImplementationOnce(async () => {
+      throw new DraftDeferred("quota reached");
+    });
+    const many = Array.from({ length: 3 }, (_, i) => ({
+      ...message,
+      message_id: `wait-${i}`,
+      from_addr: `recruiter${i}@ramp.com`,
+      subject: "Ramp - a question about your background",
+      body: "Ramp here. Following up on the Operations Analyst role you applied to.",
+    }));
+    const { supabase, upserts, updates } = fakeSupabase({});
+    const out: any = await ingestMessages(supabase, many);
+    // Every message is filed, in one write; drafting stops at the first refusal.
+    expect(upserts.length).toBe(3);
+    expect(draftReply.mock.calls.length).toBe(1);
+    expect(updates.some((u) => u["reply_error"])).toBe(false);
+    expect(out.drafts_waiting).toBe(3);
   });
 
   it("drafts nothing on the shared key for a person whose autopilot is off", async () => {

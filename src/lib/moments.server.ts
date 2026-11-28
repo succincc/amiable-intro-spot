@@ -162,6 +162,9 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
           apiKey: draftKey,
           temperature: 0.3,
           maxTokens: 1400,
+          // Inside the mailbox reading: never held past 25 s, nor waiting out
+          // a quota (gemini.server.ts). Undrafted, the notice still goes.
+          deadline: Date.now() + 25_000,
           prompt:
             `An employer has asked a candidate written questions as part of an application. ` +
             `Draft an answer to each, in the first person, 60 to 120 words, plain and specific. Use ONLY what the resume below shows: ` +

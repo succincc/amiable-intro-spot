@@ -120,20 +120,36 @@ async function once(
   model: string,
   apiKey: string,
   body: unknown,
+  deadline?: number,
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; detail: string }> {
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        // Header, never the query string: a URL carrying a credential reaches
-        // proxy logs, error reports and the CI run log.
-        "x-goog-api-key": apiKey,
+  let res: Response;
+  try {
+    res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          // Header, never the query string: a URL carrying a credential reaches
+          // proxy logs, error reports and the CI run log.
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify(body),
+        // A caller with a deadline is never held past it by one request.
+        ...(deadline
+          ? { signal: AbortSignal.timeout(Math.max(1_000, deadline - Date.now())) }
+          : {}),
       },
-      body: JSON.stringify(body),
-    },
-  );
+    );
+  } catch (e) {
+    if (deadline)
+      return {
+        ok: false,
+        status: 0,
+        detail: `no answer in time (${String((e as Error)?.name ?? e)})`,
+      };
+    throw e;
+  }
 
   if (!res.ok) {
     return { ok: false, status: res.status, detail: await res.text().catch(() => "") };
@@ -158,8 +174,16 @@ export async function callGemini(opts: {
   model?: string | undefined;
   temperature?: number;
   maxTokens?: number;
+  /**
+   * A time (epoch ms) the caller must have its answer by. With one, nothing
+   * waits past it: no retry that would cross it, no wait on a quota answer
+   * (a quota is not over in twelve seconds), and each request cut off at it.
+   * Without one, everything is as it always was.
+   */
+  deadline?: number;
 }): Promise<string> {
-  const { prompt, apiKey } = opts;
+  const { prompt, apiKey, deadline } = opts;
+  const left = () => (deadline ? deadline - Date.now() : Infinity);
   if (!apiKey) throw new GeminiError("GEMINI_API_KEY is not set", 0, "bad_key");
 
   const body = {
@@ -171,19 +195,20 @@ export async function callGemini(opts: {
   };
 
   let model = opts.model || DEFAULT_MODEL;
-  let result = await once(model, apiKey, body);
+  let result = await once(model, apiKey, body, deadline);
 
   // Back off and try again on a transient failure. Three attempts spread over
   // about twenty seconds covers a busy model without stalling a run that is
   // scoring a dozen batches.
   for (let attempt = 1; attempt <= 2 && !result.ok && retryable(result.status); attempt++) {
     const waitMs = result.status === 429 ? attempt * 12_000 : attempt * 4_000;
+    if (deadline && (result.status === 429 || waitMs + 2_000 > left())) break;
     console.warn(
       `[gemini] HTTP ${result.status} from ${model}; retrying in ${Math.round(waitMs / 1000)}s ` +
         `(attempt ${attempt} of 2).`,
     );
     await sleep(waitMs);
-    result = await once(model, apiKey, body);
+    result = await once(model, apiKey, body, deadline);
   }
 
   // Google's deprecation error names the model to move to, so one retry
@@ -201,21 +226,21 @@ export async function callGemini(opts: {
           `Retrying with it — set GEMINI_MODEL=${next} to make this permanent.`,
       );
       model = next;
-      result = await once(model, apiKey, body);
+      if (left() > 2_000) result = await once(model, apiKey, body, deadline);
     }
   }
 
   // Still failing. Before calling it a busy service, find out whether this key
   // has the model at all — because "busy" and "you cannot use this model" have
   // looked identical from here, and only one of them is worth waiting out.
-  if (!result.ok && [400, 404, 429, 503].includes(result.status)) {
+  if (!result.ok && [400, 404, 429, 503].includes(result.status) && left() > 8_000) {
     const alt = await usableModel(apiKey, model);
     if (alt) {
       console.warn(
         `[gemini] ${model} kept failing (HTTP ${result.status}), and this key does list ` +
           `${alt}. Trying it. Set GEMINI_MODEL=${alt} to make that permanent.`,
       );
-      const retry = await once(alt, apiKey, body);
+      const retry = await once(alt, apiKey, body, deadline);
       if (retry.ok) {
         console.warn(`[gemini] ${alt} worked. ${model} appears not to be usable with this key.`);
         model = alt;

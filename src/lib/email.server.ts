@@ -23,6 +23,7 @@ import {
   isReplyable,
   replyPolicy,
   draftReply,
+  DraftDeferred,
 } from "@/lib/classify.server";
 
 // Whether the emails table has its newer "kind" column, learned once.
@@ -110,6 +111,17 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
 
     // Messages that no longer qualify to be stored at all.
     const dropped: string[] = [];
+    // Messages to file, gathered so they go in one write.
+    const pending: Array<{
+      row: Record<string, unknown>;
+      kind: string;
+      draft: {
+        m: InboundMessage;
+        category: ReturnType<typeof classifyEmail>["category"];
+        job: any;
+        policy: string;
+      } | null;
+    }> = [];
     // Messages stored without a reply that should have one.
     const toDraft: Array<{
       m: InboundMessage;
@@ -228,20 +240,42 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
           // is_read is deliberately untouched: on a re-delivery of a message
           // already read, marking it unread again would be maddening.
       };
-      const put = (r: Record<string, unknown>) =>
+      // Filed together below, in one write rather than one per message.
+      pending.push({
+        row,
+        kind: emailKind(verdict.category, m.subject, m.body),
+        draft: wantsDraft ? { m, category: verdict.category, job, policy } : null,
+      });
+    }
+
+    // Every message in one write: thirty messages used to be thirty round
+    // trips. Upserting by message id makes a reading that is cut short safe
+    // to repeat: what was filed is filed once, with its reply state kept.
+    // Where the one write fails, each is filed on its own, as before.
+    {
+      const put = (r: Record<string, unknown> | Record<string, unknown>[]) =>
         (supabase.from("emails") as any).upsert(r, { onConflict: "message_id", ignoreDuplicates: false });
       // The finer kind is a newer column. Where it is not there yet the mail
       // is filed without it rather than not filed.
-      let { error } = HAS_KIND.no ? await put(row) : await put({ ...row, kind: emailKind(verdict.category, m.subject, m.body) });
+      const shaped = (p: (typeof pending)[number]) =>
+        HAS_KIND.no ? p.row : { ...p.row, kind: p.kind };
+      let { error } = pending.length ? await put(pending.map(shaped)) : { error: null };
       if (error && !HAS_KIND.no && /kind/i.test(String(error.message ?? ""))) {
         HAS_KIND.no = true;
-        ({ error } = await put(row));
+        ({ error } = await put(pending.map(shaped)));
       }
-
-      if (error) stats.errors++;
-      else {
-        stats.stored++;
-        if (wantsDraft) toDraft.push({ m, category: verdict.category, job, policy });
+      if (!error) {
+        stats.stored += pending.length;
+        for (const p of pending) if (p.draft) toDraft.push(p.draft);
+      } else {
+        for (const p of pending) {
+          const { error: one } = await put(shaped(p));
+          if (one) stats.errors++;
+          else {
+            stats.stored++;
+            if (p.draft) toDraft.push(p.draft);
+          }
+        }
       }
     }
 
@@ -277,11 +311,16 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       }
     }
 
-    // Now the replies, for as long as there is time.
+    // Now the replies, for as long as there is time: one deadline for the
+    // lot, which no model request is allowed to cross. Out of allowance or
+    // out of time, the rest wait for the next reading, not marked as failed.
+    const draftDeadline = startedAt + 35_000;
     for (const d of toDraft) {
-      if (draftsLeft <= 0 || Date.now() - startedAt > 35_000) break;
+      if (draftsLeft <= 0 || Date.now() > draftDeadline - 3_000) break;
       draftsLeft--;
+      let deferred = false;
       const draft = await draftReply({
+        deadline: draftDeadline,
         email: d.m,
         category: d.category,
         job: d.job,
@@ -304,7 +343,14 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
           return say ? { ...(profile ?? {}), availability: say } : (profile ?? {});
         })(),
         apiKey,
-      }).catch(() => null);
+      }).catch((e: unknown) => {
+        if (e instanceof DraftDeferred) deferred = true;
+        return null;
+      });
+      if (deferred) {
+        (stats as any).drafts_waiting = toDraft.length - toDraft.indexOf(d);
+        break;
+      }
       if (!draft) {
         // Noted, so it is not asked for again. It can still be written by
         // hand from the inbox.
