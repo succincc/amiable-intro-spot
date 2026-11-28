@@ -69,30 +69,7 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
 
     // Every assessment is kept on its own record, told or not this hour:
     // from invitation to done (assessmentsMoveOn). Once per message.
-    if (moment.kind === "assessment") {
-      try {
-        const { dueAt, practiceFor } = await import("@/lib/assessment");
-        const due = dueAt(moment.due, new Date(e.received_at ?? now));
-        await supabase.from("assessments").upsert(
-          {
-            job_id: e.job_id ?? null,
-            message_id: e.message_id,
-            provider: moment.provider?.name ?? null,
-            kind: moment.type,
-            ai_stance: moment.ai?.stance ?? "not stated",
-            link: moment.link ?? null,
-            due_text: moment.due ?? null,
-            due_at: due ? due.toISOString() : null,
-            practice: practiceFor(moment.type ?? "unknown", moment.provider?.name),
-            ready: moment.provider?.ready ?? [],
-            invited_at: e.received_at ?? now.toISOString(),
-          },
-          { onConflict: "user_id,message_id", ignoreDuplicates: true },
-        );
-      } catch {
-        /* the record is a help, never a reason to stop the notice */
-      }
-    }
+    if (moment.kind === "assessment") await recordAssessment(supabase, e, moment, now);
 
     // Everything this employer's holds may be filed under: the job, this
     // message, and the rest of its conversation.
@@ -243,6 +220,59 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
   return out;
 }
 
+/** One assessment invitation kept on its own record; once per message, never overwritten. */
+async function recordAssessment(supabase: any, e: any, moment: any, now: Date) {
+  try {
+    const { dueAt, practiceFor } = await import("@/lib/assessment");
+    const due = dueAt(moment.due, new Date(e.received_at ?? now));
+    await supabase.from("assessments").upsert(
+      {
+        job_id: e.job_id ?? null,
+        message_id: e.message_id,
+        provider: moment.provider?.name ?? null,
+        kind: moment.type ?? "unknown",
+        ai_stance: moment.ai?.stance ?? "not stated",
+        link: moment.link ?? null,
+        due_text: moment.due ?? null,
+        due_at: due ? due.toISOString() : null,
+        practice: practiceFor(moment.type ?? "unknown", moment.provider?.name),
+        ready: moment.provider?.ready ?? [],
+        invited_at: e.received_at ?? now.toISOString(),
+      },
+      { onConflict: "user_id,message_id", ignoreDuplicates: true },
+    );
+  } catch {
+    /* the record is a help, never a reason to stop the notice */
+  }
+}
+
+/**
+ * Assessment invitations of the last 30 days that have no record yet: the
+ * ones told before records were kept, or whose record did not go in. The
+ * notice step marks each email's moment, so they are found exactly.
+ */
+async function recordMissedAssessments(supabase: any, now: Date) {
+  const { data: mail } = await supabase
+    .from("emails")
+    .select("message_id, subject, body, category, job_id, received_at")
+    .eq("direction", "in")
+    .eq("moment", "assessment")
+    .gte("received_at", new Date(now.getTime() - 30 * 24 * HOUR).toISOString())
+    .limit(50);
+  let n = 0;
+  for (const e of mail ?? []) {
+    const moment = momentOf(
+      { ...e, category: e.category ?? "action_needed" },
+      "America/New_York",
+      now,
+    );
+    if (moment?.kind !== "assessment") continue;
+    await recordAssessment(supabase, e, moment, now);
+    n++;
+  }
+  return n;
+}
+
 /**
  * Each open assessment moved on: completed when a later message from that
  * application says so, reminded once when it is due within a day (where the
@@ -253,6 +283,7 @@ export async function assessmentsMoveOn(
   now = new Date(),
 ): Promise<{ completed: number; reminded: number; expired: number }> {
   const out = { completed: 0, reminded: 0, expired: 0 };
+  await recordMissedAssessments(supabase, now).catch(() => 0);
   const { data: open, error } = await supabase
     .from("assessments")
     .select("id, job_id, provider, kind, link, due_text, due_at, status, reminded_at, invited_at")

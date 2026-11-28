@@ -67,6 +67,50 @@ describe("an assessment from invitation to done", () => {
     expect(practiceFor("personality", "Hogan")).toEqual([]);
   });
 
+  it("an invitation told before records were kept gets its record, once", async () => {
+    const upserts: Array<Record<string, unknown>> = [];
+    const invited = {
+      message_id: "inv-1",
+      subject: "Next step: complete your assessment",
+      body: "Please complete the Criteria CCAT assessment at https://www.ondemandassessment.com/link/abc by December 3.",
+      category: "action_needed",
+      job_id: "j9",
+      received_at: "2026-11-28T15:00:00Z",
+    };
+    const chain = (data: unknown): any => {
+      const self: any = {
+        then: (ok: any, bad: any) => Promise.resolve({ data, error: null }).then(ok, bad),
+        maybeSingle: async () => ({ data }),
+      };
+      for (const m of ["select", "in", "eq", "gte", "limit", "order"]) self[m] = () => self;
+      return self;
+    };
+    const db = {
+      from(t: string) {
+        if (t === "emails") return chain([invited]);
+        if (t === "assessments") {
+          const c = chain([]);
+          c.upsert = async (row: Record<string, unknown>, opts: { ignoreDuplicates?: boolean }) => {
+            upserts.push({ ...row, ignore: opts?.ignoreDuplicates });
+            return { error: null };
+          };
+          return c;
+        }
+        return chain(null);
+      },
+    };
+    await assessmentsMoveOn(db, new Date("2026-11-28T16:00:00Z"));
+    expect(upserts.length).toBe(1);
+    expect(upserts[0]).toMatchObject({
+      message_id: "inv-1",
+      provider: "Criteria (CCAT)",
+      kind: "skills_exam",
+      due_text: "December 3",
+      ignore: true,
+    });
+    expect(String(upserts[0]?.["due_at"])).toMatch(/^2026-12-03/);
+  });
+
   it("moves each open one on: completed, reminded once, expired; nothing sent with notices off", async () => {
     const now = new Date("2026-12-02T20:00:00Z");
     const open = [
