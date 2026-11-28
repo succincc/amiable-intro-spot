@@ -471,6 +471,29 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, late night (completion and performance)
+
+**Verified live:** migrations 120000, 130000, 140000 (same SQL as reviewed);
+full_description reads the same as each posting's own text (2,119 of 2,119;
+4,220 of 4,220). Fresh Workday reader now saves: 22:00 UTC sweep, 442
+employers, 3,827 wanted, 246 near, 585 saved (0 before). The sweep read all
+902 employers for both people through four passing 502s. Postings at
+employers already read: median age when found 72 h (384 h before); overall
+96 h (192 h). The 77 held replies: 21 drafted for the person, 36 needing
+none (30 already answered, 5 resolved, 1 duplicate), 20 waiting for the
+model's quota (all "other"); none sent. zod 4.6.7 merged after its branch
+passed the build, all tests and the 30-person end-to-end run.
+
+**Built, awaiting publish:** employment type (migration 20261129020000;
+engine step live, filtering waits for the columns and the UI). Readers of
+posting text moved to full_description (engine live; dashboard Lovable's);
+stage 2 migration held in supabase/pending until the dashboard is moved.
+
+**Not yet measurable:** Workday model questions since facts_at (3 tried, 0
+sent; reusable answers accumulate from 21:12 UTC); SuccessFactors fix (no
+attempt since). **Not done:** multi-year archive, Oracle custom elements,
+UKG/ADP, the remaining 30-user scenarios.
+
 ## Sprint of 28 Nov, night (backlog closure and performance)
 
 **Lean storage ran live** (storage.yml 21:2x UTC, after a per-person
