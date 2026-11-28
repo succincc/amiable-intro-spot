@@ -150,8 +150,13 @@ jobs:
           # nothing when the queue is empty, and it is what works off a queue
           # the first reading filled, and tries again what a portal turned
           # away. Mail is read every half hour by its own clock, not here.
+          # The sweep is started here, not by GitHub's timer (3 of 144 fired),
+          # so it is told to save the newest Workday postings: as "-" it ran
+          # with its hand-start default, fresh=false, and the reader counted
+          # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
+          # 253 within reach, 0 saved).
           jobs_list="
-          sweep.yml|4|-
+          sweep.yml|4|fresh=true
           tailor.yml|1|-
           measure.yml|2|apply=true,then_apply=true
           apply.yml|1|as_scheduled=true,max_jobs=60

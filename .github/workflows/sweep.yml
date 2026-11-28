@@ -105,8 +105,9 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           # Timed runs save (read first in report-only form on 28 Nov: 2,317 by
-          # title, 430 within reach, 1,887 out of reach and dropped). A hand-
-          # started run only counts unless asked to save.
+          # title, 430 within reach, 1,887 out of reach and dropped), and so
+          # do the runs watch starts on the panel's clock (fresh=true). A
+          # run started by hand only counts unless asked to save.
           APPLY: ${{ github.event.inputs.fresh || 'true' }}
           # One pass over the employers for everyone (each list fetched once,
           # each person's own titles, home and boards applied to it), in the
