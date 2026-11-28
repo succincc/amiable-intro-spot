@@ -919,6 +919,39 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The scorecard: ratios of counts in their windows, "no cases yet" where
+  // there are none, and nothing claimed that was not measured.
+  process.env.SCORECARD_IMPORT_ONLY = "1";
+  const sc = await import("./scorecard.mjs");
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const h = (n) => new Date(now - n * 3_600_000).toISOString();
+  const lines = sc.scorecard({
+    jobs: [
+      { status: "applied", found_at: h(30), posted_at: h(40), updated_at: h(20), applied_at: h(20), confirmed_at: h(10), ats_match: 80 },
+      { status: "interview", found_at: h(50), posted_at: h(80), updated_at: h(5), applied_at: h(45), ats_match: 70 },
+      { status: "needs_help", found_at: h(5), posted_at: h(6), updated_at: h(4) },
+    ],
+    emails: [{ direction: "in", category: "interview", received_at: h(10), reply_state: "sent", replied_at: h(8) }, { direction: "in", category: "rejection", received_at: h(3) }],
+    runs: [{ status: "done", errors: 0, started_at: h(2) }, { status: "failed", errors: 1, started_at: h(3) }],
+    accounts: [{ password: "sealed:v1:k:i:c" }, { password: null }],
+  }, now);
+  check("scorecard: measured ratios, and what is not measured said so", [
+    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9].startsWith("time savings: not measured"),
+  ], [
+    "discovery speed: median posting age when found 10 h over 3 postings found in 7 days",
+    "automation coverage: sent without the person 67% (2 of 3) of postings worked on in 7 days",
+    "application success: confirmed by the employer 50% (1 of 2) of applications in 7 days",
+    "resume quality: median match to the posting 75 over 2 applications",
+    "communication: a reply drafted or sent for 100% (1 of 1) of messages asking for one in 30 days; median time to a sent reply 2.0 h",
+    "interview conversion: 50% (1 of 2) of applications in 30 days",
+    "offer conversion: 0% (0 of 2) of applications in 30 days",
+    "reliability: rounds with an error 50% (1 of 2) in 7 days",
+    "security: portal passwords sealed 100% (1 of 1)",
+    true,
+  ]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");

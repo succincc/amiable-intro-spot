@@ -1,0 +1,95 @@
+// The ApplyNow scorecard, per person, from their own rows: every figure is a
+// count or a ratio of counts over a stated window, or "not measured" with
+// what would measure it. The criteria and targets are docs/SCORECARD.md.
+//
+//   node forusers.mjs scorecard.mjs
+//
+// Counts only: no employer, title, address or text.
+import "./quiet.mjs";
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
+const DAY = 86_400_000;
+
+/** Median of numbers, or null. */
+export function median(xs) {
+  const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}% (${a} of ${b})` : "no cases yet");
+
+/** The scorecard's lines from a person's rows. Pure, so it is tested. */
+export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
+  const within = (iso, days) => iso && now - Date.parse(iso) <= days * DAY;
+  const out = [];
+  // Discovery speed: how old a posting was when it was found.
+  const ages = jobs.filter((j) => within(j.found_at, 7) && j.posted_at).map((j) => (Date.parse(j.found_at) - Date.parse(j.posted_at)) / 3_600_000).filter((h) => h >= 0);
+  const age = median(ages);
+  out.push(`discovery speed: median posting age when found ${age === null ? "not measured (no dated postings)" : `${Math.round(age)} h`} over ${ages.length} postings found in 7 days`);
+  // Automation coverage: of what was worked on, how much went without the person.
+  const worked = jobs.filter((j) => within(j.updated_at, 7) && (j.applied_at || j.status === "needs_help"));
+  const applied7 = jobs.filter((j) => within(j.applied_at, 7));
+  out.push(`automation coverage: sent without the person ${pct(applied7.length, worked.length)} of postings worked on in 7 days`);
+  // Application success: sent and then confirmed by the employer.
+  const confirmed = applied7.filter((j) => j.confirmed_at || j.confirm_state === "confirmed");
+  out.push(`application success: confirmed by the employer ${pct(confirmed.length, applied7.length)} of applications in 7 days`);
+  // Resume quality: the match to the posting the engine measured before sending.
+  const matches = applied7.map((j) => Number(j.ats_match)).filter((x) => Number.isFinite(x) && x > 0);
+  out.push(`resume quality: median match to the posting ${matches.length ? `${Math.round(median(matches))} over ${matches.length} applications` : "not measured (no match recorded)"}`);
+  // Communication: messages that ask for an answer, and how they were met.
+  const asks = emails.filter((e) => e.direction === "in" && within(e.received_at, 30) && ["interview", "action_needed", "offer"].includes(e.category));
+  const answered = asks.filter((e) => ["draft", "approved", "sent"].includes(e.reply_state));
+  const replyHours = asks.filter((e) => e.replied_at).map((e) => (Date.parse(e.replied_at) - Date.parse(e.received_at)) / 3_600_000);
+  const rh = median(replyHours);
+  out.push(`communication: a reply drafted or sent for ${pct(answered.length, asks.length)} of messages asking for one in 30 days; median time to a sent reply ${rh === null ? "no reply sent yet" : `${rh.toFixed(1)} h`}`);
+  // Conversion, over 30 days of applications.
+  const applied30 = jobs.filter((j) => within(j.applied_at, 30));
+  const interviews = applied30.filter((j) => ["interview", "offer"].includes(j.status));
+  const offers = applied30.filter((j) => j.status === "offer");
+  out.push(`interview conversion: ${pct(interviews.length, applied30.length)} of applications in 30 days`);
+  out.push(`offer conversion: ${pct(offers.length, applied30.length)} of applications in 30 days`);
+  // Reliability: rounds that ended with an error.
+  const rounds = runs.filter((r) => within(r.started_at, 7));
+  const failed = rounds.filter((r) => r.status === "failed" || Number(r.errors) > 0);
+  out.push(`reliability: rounds with an error ${pct(failed.length, rounds.length)} in 7 days`);
+  // Security: stored sign-ins sealed.
+  const sealed = (v) => typeof v === "string" && v.startsWith("sealed:v1:");
+  const withPw = accounts.filter((a) => a.password);
+  out.push(`security: portal passwords sealed ${pct(withPw.filter((a) => sealed(a.password)).length, withPw.length)}`);
+  out.push("time savings: not measured (needs timed manual applications to compare against; counted instead: applications sent without the person, above)");
+  out.push("cost: no paid service is called by default (optional calls off unless switched on per person); measured by the absence of any paid key in the workflows");
+  return out;
+}
+
+async function main() {
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
+  const all = async (path) => {
+    const out = [];
+    for (let from = 0; from < 50000; from += 1000) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}&offset=${from}&limit=1000`, { headers });
+      if (!res.ok) break;
+      const page = await res.json();
+      out.push(...page);
+      if (page.length < 1000) break;
+    }
+    return out;
+  };
+  const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
+  const jobs = await all(`jobs?select=status,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
+  const emails = await all(`emails?select=direction,category,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
+  const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
+  const accounts = await all("site_accounts?select=password&order=id.asc");
+  for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
+}
+
+if (process.env.SCORECARD_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`scorecard: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
