@@ -1163,7 +1163,7 @@ quiet.hideJob({ company: "ZQ" });
       const extra = walk(dir).filter((f) => !known.has(f));
       check("skills: every reviewed file unchanged", changed, []);
       check("skills: no file there that was not reviewed", extra, []);
-      check("skills: the four reviewed skills are there", ["find-skills", "supabase-postgres-best-practices", "vercel-react-best-practices", "web-design-guidelines"].filter((n) => !listed.some((m) => m[2] === `${n}/SKILL.md`)), []);
+      check("skills: the reviewed skills are there", ["find-skills", "supabase-postgres-best-practices", "vercel-react-best-practices", "web-design-guidelines", "systematic-debugging", "security-best-practices"].filter((n) => !listed.some((m) => m[2] === `${n}/SKILL.md`)), []);
     }
   }
 }
