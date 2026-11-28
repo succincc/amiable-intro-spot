@@ -1449,7 +1449,15 @@ quiet.hideJob({ company: "ZQ" });
     "expect(received).toHaveValue(expected)\nExpected: \"Jordan\"\nReceived: \"609-555-0142\"",
   ];
   const NEVER = ["jordan", "whitcombe", "mail.test", "609", "0142", "plainsboro", "08536", "08608", "whitlock", "brightwell", "priya", "raman", "trenton", "hamilton", "482913", "771", "5512", "a7k9q2", "90412", "hunter2", "tr0ub4dor", "zx9!", "aiza", "eyj", "gsk_abc", "abc.def", "abcdef0123", "3f2b8c1e", "40.3573", "74.6672", "6789", "fixture freight", "example state", "new jersey", "pennsylvania", "10442"];
-  const leaksIn = (text) => { const t = String(text).toLowerCase(); return [...NEVER.filter((w) => t.includes(w)), .../(^|[^A-Za-z0-9])NJ(?![A-Za-z0-9])/.test(String(text)) ? ["NJ"] : []]; };
+  // The net's own codes for a name (employer-xxxxx, [workday xxxxx]) are
+  // five hex characters from a keyed hash, random in a check: one of them
+  // reading "771" or "609" is not a leak, so they are taken out first.
+  // Measured: 1 run in about 160 failed this way, the shape 999a9].
+  const OWN_CODES = /\[(?:workday|oracle|successfactors|greenhouse|lever|ashby|icims|site) [0-9a-f]{5}\]|employer-[0-9a-f]{5}/g;
+  const leaksIn = (text) => { const t = String(text).replace(OWN_CODES, "").toLowerCase(); return [...NEVER.filter((w) => t.includes(w)), .../(^|[^A-Za-z0-9])NJ(?![A-Za-z0-9])/.test(String(text)) ? ["NJ"] : []]; };
+  check("leaks: the net's own codes are not leaks, and stripping them hides no real one", [
+    leaksIn("employer-77109 and [workday 60912] were read"), leaksIn("employer-abcde rang 609-555-0142"), leaksIn("employer-609"),
+  ], [[], ["609", "0142"], ["609"]]);
   check("leaks: nothing of a person, an employer, a place or a credential survives the nets", LINES.flatMap((l) => leaksIn(quiet.asPublic(l, false))), []);
   // The other half: a net that strikes out everything tells nobody anything.
   check("leaks: what a run needs to say still comes through", [
@@ -1503,8 +1511,8 @@ quiet.hideJob({ company: "ZQ" });
     // digits 9): enough to tell a line number or an id from a phone number,
     // without printing either.
     for (const w of leaksIn(out)) {
-      const i = out.toLowerCase().indexOf(w.toLowerCase());
-      if (i >= 0) console.log(`      "${w}" found in: ${out.slice(Math.max(0, i - 16), i + w.length + 16).replace(/[A-Za-z]/g, "a").replace(/[0-9]/g, "9").replace(/\s/g, "_")}`);
+      const i = out.replace(OWN_CODES, "").toLowerCase().indexOf(w.toLowerCase());
+      if (i >= 0) console.log(`      "${w}" found in: ${out.replace(OWN_CODES, "").slice(Math.max(0, i - 16), i + w.length + 16).replace(/[A-Za-z]/g, "a").replace(/[0-9]/g, "9").replace(/\s/g, "_")}`);
     }
     check("leaks: a whole process on a runner prints nothing of it, by any of the ways of printing, and still fails when it throws",
       [leaksIn(out), out.includes("S3cretPortalPass"), r.status, /stopped by an error nobody caught/.test(out), out.split("\n").length > 60], [[], false, 1, true, true]);
