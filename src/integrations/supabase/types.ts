@@ -584,6 +584,30 @@ export type Database = {
         }
         Relationships: []
       }
+      job_events: {
+        Row: {
+          at: string
+          id: number
+          job_id: string
+          kind: string
+          user_id: string
+        }
+        Insert: {
+          at?: string
+          id?: never
+          job_id: string
+          kind: string
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          id?: never
+          job_id?: string
+          kind?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       jobs: {
         Row: {
           applied_at: string | null
@@ -805,6 +829,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      posting_seen: {
+        Row: {
+          seen_on: string
+          url_hash: number
+          user_id: string
+          why: string
+        }
+        Insert: {
+          seen_on?: string
+          url_hash: number
+          user_id?: string
+          why: string
+        }
+        Update: {
+          seen_on?: string
+          url_hash?: number
+          user_id?: string
+          why?: string
+        }
+        Relationships: []
       }
       profile: {
         Row: {
@@ -1324,6 +1369,14 @@ export type Database = {
           url: string
         }[]
       }
+      compact_kind: {
+        Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }
+        Returns: string
+      }
+      compact_postings: {
+        Args: { max_rows?: number; step: string }
+        Returns: Json
+      }
       ensure_workspace: { Args: never; Returns: string }
       find_answer: {
         Args: { q: string }
@@ -1349,6 +1402,7 @@ export type Database = {
       schema_export: { Args: never; Returns: Json }
       schema_report: { Args: never; Returns: Json }
       storage_report: { Args: never; Returns: Json }
+      url_fingerprint: { Args: { u: string }; Returns: number }
       workspaces_ready: { Args: never; Returns: boolean }
     }
     Enums: {

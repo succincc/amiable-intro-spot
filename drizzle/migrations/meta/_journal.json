@@ -372,6 +372,20 @@
       "when": 1795895856189,
       "tag": "0052_account_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795897995152,
+      "tag": "0053_compact_postings",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795898010887,
+      "tag": "0054_job_events",
+      "breakpoints": true
     }
   ]
 }
