@@ -265,6 +265,29 @@ function pdfText(path) {
  * file that reads back empty, as glyph codes, or without the candidate's
  * name and contact line is one a screener cannot read either.
  */
+/**
+ * How much of what was meant to be on the page is in the text read off it:
+ * each line of over 25 letters, by its first five words, and a job's
+ * heading by each of its parts. A share, and the lines it was taken over.
+ */
+export function linesReadBack(got, expectedText) {
+  const flat = squash(got);
+  const lines = String(expectedText ?? "").split("\n").map((l) => l.trim()).filter((l) => l.length > 25);
+  // A role line is laid out on the page the other way round — the title,
+  // then the employer, the dates at the right edge — so "Acme - Manager
+  // (2019 - 2022)" is looked for by every one of its parts, not by its
+  // first five words. Read the other way, every job heading on a resume
+  // counted as missing, and a file that read back whole was called
+  // unreadable (79% on a fixture whose every line was there).
+  const found = (l) => {
+    const role = l.match(/^(.*?)\s*\(([^()]*\d{4}[^()]*)\)\s*$/);
+    if (role) return [...role[1].split(/\s+[-–—]\s+/), role[2]].map(squash).filter(Boolean).every((part) => flat.includes(part));
+    return flat.includes(squash(l.split(/\s+/).slice(0, 5).join(" ")));
+  };
+  const kept = lines.filter(found);
+  return { share: lines.length ? Math.round((100 * kept.length) / lines.length) : 100, lines, missing: lines.filter((l) => !found(l)) };
+}
+
 export function pdfReadBack(path, expectedText, profile = {}) {
   const got = pdfText(path);
   if (got === null) return { checked: false };
@@ -278,10 +301,7 @@ export function pdfReadBack(path, expectedText, profile = {}) {
   for (const [what, value] of need) if (value && !flat.includes(squash(value))) problems.push(`the ${what} is not in its text`);
   const digits = String(profile.phone ?? "").replace(/\D/g, "").slice(-10);
   if (digits.length === 10 && !got.replace(/\D/g, "").includes(digits)) problems.push("the phone number is not in its text");
-  // Each line that was meant to be there, by its first words.
-  const lines = String(expectedText ?? "").split("\n").map((l) => l.trim()).filter((l) => l.length > 25);
-  const kept = lines.filter((l) => flat.includes(squash(l.split(/\s+/).slice(0, 5).join(" "))));
-  const share = lines.length ? Math.round((100 * kept.length) / lines.length) : 100;
+  const { share, lines } = linesReadBack(got, expectedText);
   if (lines.length >= 6 && share < 85) problems.push(`only ${share}% of its lines read back`);
   return { checked: true, ok: problems.length === 0, share, problems };
 }

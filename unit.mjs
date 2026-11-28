@@ -813,6 +813,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The PDF read back against what was meant to be in it. The text below is
+  // what pdftotext gave for a fixture resume rendered by resumeHtml: every
+  // line is there, and a job's heading is laid out title first, employer
+  // second, dates at the right. That read as 79% and "does not read back".
+  const { linesReadBack } = await import("./quality.mjs");
+  const meant = "Sam Fixture\nStore Operations Leader\nsam.fixture@example.com | 732-555-0100 | Springfield, NJ\n\nSUMMARY\nOperations leader with six years running a retail business end to end, from vendors to the schedule.\n\nEXPERIENCE\nFixture Goods LLC - Owner and Operator (Jan 2019 - Present)\n\u2022 Managed vendor relationships across twelve suppliers and negotiated quarterly terms.\n\u2022 Built the weekly staff schedule for a team of eight and cut overtime by a fifth.\n\u2022 Handled customer escalations personally and kept repeat customers coming back.\nAcme Hardware - Assistant Store Manager (Mar 2016 - Dec 2018)\n\u2022 Ran opening and closing for a busy store and trained new associates on the register.\n\u2022 Counted and reconciled inventory every month and kept shrink under one percent.\nCorner Market Group - Sales Associate (Jun 2014 - Feb 2016)\n\u2022 Stocked shelves, priced goods and helped customers find what they needed every day.\n\nSKILLS\nOperations: scheduling, inventory control, vendor management, purchasing and pricing\nTools: Microsoft Excel, QuickBooks, Square point of sale, Google Workspace\n\nEDUCATION\nExample State University - Bachelor of Science in Business Administration (2010 - 2014)\n";
+  const readOff = "Sam Fixture\nStore Operations Leader\nsam.fixture@example.com \u00b7 732-555-0100 \u00b7 Springfield, NJ\nSUMMARY\nOperations leader with six years running a retail business end to end, from vendors to the schedule.\nEXPERIENCE\nOwner and Operator, Fixture Goods LLC                                                Jan 2019 - Present\n  Managed vendor relationships across twelve suppliers and negotiated quarterly terms.\n  Built the weekly staff schedule for a team of eight and cut overtime by a fifth.\n  Handled customer escalations personally and kept repeat customers coming back.\nAssistant Store Manager, Acme Hardware                                             Mar 2016 - Dec 2018\n  Ran opening and closing for a busy store and trained new associates on the register.\n  Counted and reconciled inventory every month and kept shrink under one percent.\nSales Associate, Corner Market Group                                               Jun 2014 - Feb 2016\n  Stocked shelves, priced goods and helped customers find what they needed every day.\nSKILLS\nOperations: scheduling, inventory control, vendor management, purchasing and pricing\nTools: Microsoft Excel, QuickBooks, Square point of sale, Google Workspace\nEDUCATION\nExample State University, Bachelor of Science in Business Administration                     2010 - 2014";
+  const lost = readOff.split("\n").filter((l) => !/Assistant Store Manager|Counted and reconciled|Stocked shelves/.test(l)).join("\n");
+  check("pdf: a page that reads back whole is whole, headings laid out the other way round included; one missing three lines is not", [
+    linesReadBack(readOff, meant).share, linesReadBack(lost, meant).share < 85, linesReadBack(lost, meant).missing.length,
+  ], [100, true, 3]);
+}
+
+{
   // The county of the person's own town, from the list kept with the program, and nothing where it is two counties.
   const g = await import("./geo.mjs");
   const fs = await import("node:fs");
