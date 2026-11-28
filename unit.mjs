@@ -860,6 +860,23 @@ quiet.hideJob({ company: "ZQ" });
   // The newest Workday postings, whatever their title: read by day, kept inside the window, saved under the sweep's own address.
   process.env.WDFRESH_IMPORT_ONLY = "1";
   const { postedDays, freshOnPage, postingUrl, wantedTitle, rotate, placeOf } = await import("./wdfresh.mjs");
+  {
+    const { keepFor } = await import("./wdfresh.mjs");
+    const person = (titles, state) => ({ titles, excludes: [], state, held: new Set(), tally: { wanted: 0, near: 0, several: 0, far: 0, held: 0, saved: 0 } });
+    const c = { name: "Example Co", token: "example", site: "Careers" };
+    const postings = [
+      { title: "Store Manager", externalPath: "/job/a", locationsText: "Edison, NJ", postedOn: "Posted Today" },
+      { title: "Nurse", externalPath: "/job/b", locationsText: "Edison, NJ", postedOn: "Posted Today" },
+      { title: "Store Manager", externalPath: "/job/c", locationsText: "Austin, TX", postedOn: "Posted Yesterday" },
+    ];
+    const a = person(["store manager"], "NJ");
+    const b = person(["nurse"], "TX");
+    const first = keepFor(a, c, postings).map((x) => x.url.slice(-1));
+    const again = keepFor(a, c, postings).length;
+    check("wdfresh: one fetch, each person's own titles, home and held vacancies", [
+      first, keepFor(b, c, postings).map((x) => x.url.slice(-1)), again, a.tally.held, a.tally.far, b.tally.far,
+    ], [["a"], [], 0, 1, 2, 1]);
+  }
   check("wdfresh: 'Town, NJ' is near for NJ", placeOf("Hazlet, NJ", "NJ"), "near");
   check("wdfresh: 'USA - NJ - Town' is near", placeOf("USA - NJ - Edison", "NJ"), "near");
   check("wdfresh: 'US-NY-Town' is near (a neighbour)", placeOf("US-NY-New York", "NJ"), "near");

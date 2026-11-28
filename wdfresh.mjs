@@ -115,6 +115,75 @@ export function freshOnPage(postings, windowDays = WINDOW_DAYS) {
   return { kept, more: kept.length > 0 && postings.length > 0 };
 }
 
+/** Shared mode: every person read in one pass over the employers (FRESH_SHARED=1). */
+const SHARED = process.env.FRESH_SHARED === "1";
+
+/**
+ * One person's part of a pass: their switch, home, titles, exclusions,
+ * boards and the vacancies they already hold. Null, with the reason said,
+ * where nothing is to be read for them.
+ */
+async function personFor(db, label) {
+  // Freshness matters only where applications go out: a person whose
+  // autopilot is off is not read for this (their switch, never changed here).
+  const [me] = (await db("profile?select=autopilot,home_state,state&limit=1").catch(() => [])) ?? [];
+  if (me?.autopilot !== true) { console.log(`${label}: autopilot is off; their newest Workday postings are not read.`); return null; }
+  const state = me?.home_state || me?.state || process.env.HOME_STATE || "";
+  const [cfg] = (await db("search_config?select=titles,exclude_titles,sources&limit=1").catch(() => [])) ?? [];
+  if (Array.isArray(cfg?.sources) && cfg.sources.length && !cfg.sources.includes("workday")) {
+    console.log(`${label}: Workday is not among their sources; nothing read.`);
+    return null;
+  }
+  const companies = ((await db("companies?ats=eq.workday&enabled=eq.true&select=id,name,token,pod,site&order=id.asc&limit=2000")) ?? []).filter((c) => c.token && c.site);
+  if (!stateCode(state)) console.log(`${label}: no home state on file; only remote postings are kept.`);
+  // Every vacancy this person already holds, as role, employer and place
+  // (samejob.mjs), from the last 60 days: the same job under another
+  // address is not saved again, so it is never scored twice.
+  const held = new Set();
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  for (let from = 0; from < 60000; from += 1000) {
+    const rows = (await db(`jobs?found_at=gte.${encodeURIComponent(since)}&select=title,company,location&order=id.asc&offset=${from}&limit=1000`).catch(() => null)) ?? [];
+    for (const r of rows) { const k = jobKey(r); if (k) held.add(k); }
+    if (rows.length < 1000) break;
+  }
+  return {
+    db, label, state, held, companies,
+    boards: new Set(companies.map((c) => `${c.token}|${c.site}`)),
+    titles: (cfg?.titles ?? []).filter(Boolean),
+    excludes: (cfg?.exclude_titles ?? []).filter(Boolean),
+    tally: { wanted: 0, near: 0, several: 0, far: 0, held: 0, saved: 0 },
+  };
+}
+
+/**
+ * What one person keeps of one employer's fresh postings: their titles and
+ * exclusions, within reach of their home, not a vacancy they already hold.
+ */
+export function keepFor(person, c, postings) {
+  const keep = [];
+  for (const p of postings) {
+    if (!p.externalPath || !wantedTitle(p.title, person.titles, person.excludes)) continue;
+    person.tally.wanted++;
+    const where = String(p.locationsText ?? "");
+    const remote = /remote|work from home|virtual/i.test(where);
+    // Within reach by state here; distance is measured afterwards, as for
+    // the sweep's own postings.
+    const reach = placeOf(where, person.state);
+    person.tally[reach]++;
+    if (reach === "far") continue;
+    const k = jobKey({ title: p.title, company: c.name, location: where });
+    if (k && person.held.has(k)) { person.tally.held++; continue; }
+    if (k) person.held.add(k);
+    const d = postedDays(p.postedOn);
+    keep.push({
+      url: postingUrl(c, p.externalPath), apply_url: postingUrl(c, p.externalPath), title: p.title, company: c.name,
+      location: where || null, remote, description: null, source: "workday", ats: "workday",
+      posted_at: new Date(Date.now() - d * 86_400_000).toISOString(), status: "new",
+    });
+  }
+  return keep;
+}
+
 async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
@@ -123,51 +192,46 @@ async function main() {
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
-  const db = async (path, init = {}) => {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${ACCESS}`, "Content-Type": "application/json", ...(init.headers || {}) } });
+  // A database helper for one person: the run's own (ACT_AS), or, in shared
+  // mode, the person named.
+  const dbFor = (who) => async (path, init = {}) => {
+    const as = who ? { "x-act-as": who } : ACT_AS;
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: ANON_KEY, ...as, Authorization: `Bearer ${ACCESS}`, "Content-Type": "application/json", ...(init.headers || {}) } });
     if (!res.ok) throw new Error(`DB ${res.status}`);
     const text = await res.text();
     return text ? JSON.parse(text) : null;
   };
 
-  // Freshness matters only where applications go out: a person whose
-  // autopilot is off is not read for this (their switch, never changed here).
-  const [me] = (await db("profile?select=autopilot&limit=1").catch(() => [])) ?? [];
-  if (me?.autopilot !== true) { console.log("Autopilot is off for this person; their newest Workday postings are not read."); return; }
-  const [home] = (await db("profile?select=home_state,state&limit=1").catch(() => [])) ?? [];
-  const state = home?.home_state || home?.state || process.env.HOME_STATE || "";
-  const [cfg] = (await db("search_config?select=titles,exclude_titles,sources&limit=1").catch(() => [])) ?? [];
-  if (Array.isArray(cfg?.sources) && cfg.sources.length && !cfg.sources.includes("workday")) {
-    console.log("Workday is not among this person's sources; nothing read.");
-    return;
+  // Who this pass is for: the one person this run was started for, or, in
+  // shared mode, the owner and every approved person, each employer's list
+  // fetched once for all of them.
+  let ids = [null];
+  if (SHARED) {
+    process.env.FORUSERS_IMPORT_ONLY = "1";
+    const { others } = await import("./forusers.mjs");
+    ids = [null, ...(await others())];
   }
-  const titles = (cfg?.titles ?? []).filter(Boolean);
-  const excludes = (cfg?.exclude_titles ?? []).filter(Boolean);
-  const all = ((await db("companies?ats=eq.workday&enabled=eq.true&select=id,name,token,pod,site&order=id.asc&limit=2000")) ?? []).filter((c) => c.token && c.site);
+  const people = [];
+  for (let i = 0; i < ids.length; i++) {
+    const p = await personFor(dbFor(ids[i]), `person ${i + 1} of ${ids.length}`);
+    if (p) people.push(p);
+  }
+  if (!people.length) return;
+
+  // Every employer someone has switched on, once.
+  const byBoard = new Map();
+  for (const p of people) for (const c of p.companies) if (!byBoard.has(`${c.token}|${c.site}`)) byBoard.set(`${c.token}|${c.site}`, c);
   // Each run starts somewhere else in the list, so that a run cut short by
   // its time limit leaves different employers for the next, never the same.
-  const companies = rotate(all, Math.floor(Date.now() / (4 * 3_600_000)));
+  const companies = rotate([...byBoard.values()], Math.floor(Date.now() / (4 * 3_600_000)));
   hideNames(companies.map((c) => c.name));
 
   const started = Date.now();
-  if (!stateCode(state)) console.log("No home state on file; only remote postings are kept.");
-  // Every vacancy this person already holds, as role, employer and place
-  // (samejob.mjs), from the last 60 days: the same job under another
-  // address is not saved again, so it is never scored twice.
-  const held = new Set();
-  {
-    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
-    for (let from = 0; from < 60000; from += 1000) {
-      const rows = (await db(`jobs?found_at=gte.${encodeURIComponent(since)}&select=title,company,location&order=id.asc&offset=${from}&limit=1000`).catch(() => null)) ?? [];
-      for (const r of rows) { const k = jobKey(r); if (k) held.add(k); }
-      if (rows.length < 1000) break;
-    }
-  }
-  const tally = { employers: 0, unreachable: 0, pages: 0, fresh: 0, wanted: 0, near: 0, several: 0, far: 0, held: 0, saved: 0 };
+  const tally = { people: people.length, employers: 0, unreachable: 0, pages: 0, fresh: 0, wanted: 0, near: 0, several: 0, far: 0, held: 0, saved: 0 };
   for (const c of companies) {
     if (Date.now() - started > BUDGET_MS) break;
     tally.employers++;
-    const keep = [];
+    const fresh = [];
     try {
       for (let page = 0; page < MAX_PAGES; page++) {
         const res = await fetch(`https://${c.token}.${c.pod ?? "wd1"}.myworkdayjobs.com/wday/cxs/${c.token}/${c.site}/jobs`, {
@@ -179,40 +243,26 @@ async function main() {
         if (!res.ok) { if (page === 0) tally.unreachable++; break; }
         const j = await res.json();
         tally.pages++;
-        const postings = j.jobPostings ?? [];
-        const { kept, more } = freshOnPage(postings);
+        const { kept, more } = freshOnPage(j.jobPostings ?? []);
         tally.fresh += kept.length;
-        for (const p of kept) {
-          if (!p.externalPath || !wantedTitle(p.title, titles, excludes)) continue;
-          tally.wanted++;
-          const where = String(p.locationsText ?? "");
-          const remote = /remote|work from home|virtual/i.test(where);
-          // Within reach by state here; distance is measured afterwards, as
-          // for the sweep's own postings.
-          const reach = placeOf(where, state);
-          tally[reach]++;
-          if (reach === "far") continue;
-          const k = jobKey({ title: p.title, company: c.name, location: where });
-          if (k && held.has(k)) { tally.held++; continue; }
-          if (k) held.add(k);
-          const d = postedDays(p.postedOn);
-          keep.push({
-            url: postingUrl(c, p.externalPath), apply_url: postingUrl(c, p.externalPath), title: p.title, company: c.name,
-            location: where || null, remote, description: null, source: "workday", ats: "workday",
-            posted_at: new Date(Date.now() - d * 86_400_000).toISOString(), status: "new",
-          });
-        }
+        fresh.push(...kept);
         if (!more || (page + 1) * 20 >= Number(j.total ?? 0)) break;
         await new Promise((r) => setTimeout(r, 300));
       }
     } catch { tally.unreachable++; }
-    if (APPLY && keep.length) {
-      const saved = await db("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep) }).catch(() => null);
-      tally.saved += saved?.length ?? 0;
+    for (const person of people) {
+      if (!person.boards.has(`${c.token}|${c.site}`)) continue;
+      const keep = keepFor(person, c, fresh);
+      if (APPLY && keep.length) {
+        const saved = await person.db("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep) }).catch(() => null);
+        person.tally.saved += saved?.length ?? 0;
+      }
     }
     await new Promise((r) => setTimeout(r, 250));
   }
+  for (const p of people) for (const k of Object.keys(p.tally)) tally[k] += p.tally[k];
   console.log(`Workday's newest postings, the last ${WINDOW_DAYS} days, every title: ${JSON.stringify(tally)} in ${Math.round((Date.now() - started) / 1000)}s${APPLY ? "" : " (report only: nothing saved)"}`);
+  if (people.length > 1) for (const p of people) console.log(`  ${p.label}: ${JSON.stringify(p.tally)}`);
 }
 
 if (process.env.WDFRESH_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`newest Workday postings: not read (${String(e?.message ?? e).slice(0, 100)})`); process.exit(1); });

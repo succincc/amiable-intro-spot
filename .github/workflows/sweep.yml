@@ -108,7 +108,12 @@ jobs:
           # title, 430 within reach, 1,887 out of reach and dropped). A hand-
           # started run only counts unless asked to save.
           APPLY: ${{ github.event.inputs.fresh || 'true' }}
-        run: node forusers.mjs wdfresh.mjs
+          # One pass over the employers for everyone (each list fetched once,
+          # each person's own titles, home and boards applied to it), in the
+          # time the job has, rather than a pass per person in turn.
+          FRESH_SHARED: "1"
+          BUDGET_MINUTES: "18"
+        run: node wdfresh.mjs
 
   sweep:
     needs: [people, fresh]
