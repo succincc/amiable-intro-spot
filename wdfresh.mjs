@@ -26,6 +26,12 @@
  */
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { nearPattern, stateCode, BORDERS } from "./near.mjs";
+import { residency } from "./geo.mjs";
+import { jobKey } from "./samejob.mjs";
+
+/** Another country named in a place, with no sign of the United States beside it. */
+const FOREIGN = /\b(canada|mexico|brazil|argentina|colombia|chile|peru|united kingdom|\buk\b|ireland|england|scotland|germany|france|spain|portugal|italy|netherlands|belgium|switzerland|austria|poland|romania|czech|hungary|sweden|norway|denmark|finland|india|pakistan|philippines|singapore|malaysia|indonesia|vietnam|thailand|china|japan|korea|taiwan|hong kong|australia|new zealand|israel|egypt|south africa|nigeria|kenya|uae|emea|apac|latam|europe)\b/i;
+const IN_US = /\b(united states|usa|u\.s\.a?\.?|us)\b/i;
 guardLogs();
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -73,7 +79,16 @@ export function wantedTitle(title, titles, excludes) {
  */
 export function placeOf(where, state) {
   const w = String(where ?? "").trim();
-  if (/\b(remote|work from home|virtual)\b/i.test(w)) return "near";
+  if (/\b(remote|work from home|virtual)\b/i.test(w)) {
+    // Remote, and still only for residents of named states (geo.mjs, the
+    // rule the measuring step applies to the posting's text), or for
+    // another country.
+    const home = stateCode(state);
+    const only = residency(w, "");
+    if (only.length && (!home || !only.includes(home))) return "far";
+    if (FOREIGN.test(w) && !IN_US.test(w)) return "far";
+    return "near";
+  }
   if (/^\d+\s+locations?$/i.test(w)) return "several";
   const code = stateCode(state);
   if (!code) return "far"; // no home state on file: only remote is known to be within reach
@@ -136,7 +151,19 @@ async function main() {
 
   const started = Date.now();
   if (!stateCode(state)) console.log("No home state on file; only remote postings are kept.");
-  const tally = { employers: 0, unreachable: 0, pages: 0, fresh: 0, wanted: 0, near: 0, several: 0, far: 0, saved: 0 };
+  // Every vacancy this person already holds, as role, employer and place
+  // (samejob.mjs), from the last 60 days: the same job under another
+  // address is not saved again, so it is never scored twice.
+  const held = new Set();
+  {
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    for (let from = 0; from < 60000; from += 1000) {
+      const rows = (await db(`jobs?found_at=gte.${encodeURIComponent(since)}&select=title,company,location&order=id.asc&offset=${from}&limit=1000`).catch(() => null)) ?? [];
+      for (const r of rows) { const k = jobKey(r); if (k) held.add(k); }
+      if (rows.length < 1000) break;
+    }
+  }
+  const tally = { employers: 0, unreachable: 0, pages: 0, fresh: 0, wanted: 0, near: 0, several: 0, far: 0, held: 0, saved: 0 };
   for (const c of companies) {
     if (Date.now() - started > BUDGET_MS) break;
     tally.employers++;
@@ -165,6 +192,9 @@ async function main() {
           const reach = placeOf(where, state);
           tally[reach]++;
           if (reach === "far") continue;
+          const k = jobKey({ title: p.title, company: c.name, location: where });
+          if (k && held.has(k)) { tally.held++; continue; }
+          if (k) held.add(k);
           const d = postedDays(p.postedOn);
           keep.push({
             url: postingUrl(c, p.externalPath), apply_url: postingUrl(c, p.externalPath), title: p.title, company: c.name,

@@ -841,6 +841,10 @@ quiet.hideJob({ company: "ZQ" });
   check("wdfresh: '3 Locations' is several", placeOf("3 Locations", "NJ"), "several");
   check("wdfresh: a state name is near", placeOf("New Jersey", "NJ"), "near");
   check("wdfresh: 'Paris, France' is far", placeOf("Paris, France", "NJ"), "far");
+  check("wdfresh: remote for residents of another state is far", placeOf("Remote - Texas", "NJ"), "far");
+  check("wdfresh: remote for residents of the person's state is near", placeOf("Remote (New Jersey)", "NJ"), "near");
+  check("wdfresh: remote in another country is far", [placeOf("Remote - Canada", "NJ"), placeOf("Remote, India", "NJ"), placeOf("Remote - United Kingdom", "NJ")], ["far", "far", "far"]);
+  check("wdfresh: remote in the US is near", [placeOf("Remote, US", "NJ"), placeOf("Remote - USA", "NJ"), placeOf("Remote", "NJ")], ["near", "near", "near"]);
   check("wdfresh: no home state keeps remote only", [placeOf("Hazlet, NJ", ""), placeOf("Remote", "")], ["far", "near"]);
   const page = [{ postedOn: "Posted Today" }, { postedOn: "Posted Yesterday" }, { postedOn: "Posted 3 Days Ago" }, { postedOn: "Posted 30+ Days Ago" }];
   check("fresh Workday: days from the card, the window kept, the next page read only while this one still held something", [
