@@ -53,6 +53,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # The panel's own code is run too (the mail pipeline, under vitest), so
+      # the app's dependencies are installed exactly as locked.
+      - uses: oven-sh/setup-bun@v2
+      - name: The app's dependencies, exactly as locked
+        run: bun install --frozen-lockfile
       - name: Restore Playwright + Chromium
         uses: actions/cache@v4
         with:
@@ -67,7 +72,8 @@ jobs:
           if [ ! -d node_modules/playwright ]; then npm init -y >/dev/null; npm install --no-audit --no-fund playwright@1.49.0; fi
           npx playwright install --with-deps chromium
           command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
-          ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
+          # Beside the app's own packages, not in place of them.
+          for p in playwright playwright-core; do ln -sfn "$HOME/pw/node_modules/$p" "$GITHUB_WORKSPACE/node_modules/$p"; done
           cd "$GITHUB_WORKSPACE/.."
           curl -fsSL -o pgrst.tar.xz https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x64.tar.xz
           echo "9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c  pgrst.tar.xz" | sha256sum -c -
