@@ -952,6 +952,22 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The funnel counts each step once a posting, by when it happened.
+  const sc2 = await import("./scorecard.mjs");
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const h = (n) => new Date(now - n * 3_600_000).toISOString();
+  const f = sc2.funnel([
+    { job_id: "a", kind: "qualified", at: h(30) }, { job_id: "a", kind: "attempted", at: h(29) }, { job_id: "a", kind: "sent", at: h(29) },
+    { job_id: "a", kind: "confirmed", at: h(20) }, { job_id: "b", kind: "attempted", at: h(5) }, { job_id: "b", kind: "waiting", at: h(5) },
+    { job_id: "b", kind: "attempted", at: h(4) }, { job_id: "c", kind: "sent", at: h(24 * 9) },
+  ], now);
+  check("scorecard: the funnel from immutable events, each step once a posting, inside its window", [f.line, f.coverage], [
+    "funnel, 7 days, by when each step happened: qualified 1, attempted 2, sent 1, set out for the person 1, confirmed by the employer 1, interviews 0, offers 0, rejections 0",
+    "automation coverage (events): sent 50% (1 of 2) of postings that ended a step either sent or set out, 7 days",
+  ]);
+}
+
+{
   // Recommendations come only from what recurs, each with its evidence.
   process.env.IMPROVE_IMPORT_ONLY = "1";
   const im = await import("./improve.mjs");

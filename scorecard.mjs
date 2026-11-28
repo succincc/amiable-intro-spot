@@ -31,6 +31,28 @@ export function replyable(from) {
 
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}% (${a} of ${b})` : "no cases yet");
 
+/**
+ * The funnel from the event log (job_events): each step counted by when it
+ * happened, which no later recheck can move. Null before the log exists.
+ */
+export function funnel(events, now = Date.now(), days = 7) {
+  if (!Array.isArray(events)) return null;
+  const n = {};
+  const seen = new Set();
+  for (const e of events) {
+    if (now - Date.parse(e.at) > days * DAY) continue;
+    const k = `${e.kind}:${e.job_id}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    n[e.kind] = (n[e.kind] ?? 0) + 1;
+  }
+  const get = (k) => n[k] ?? 0;
+  return {
+    line: `funnel, ${days} days, by when each step happened: qualified ${get("qualified")}, attempted ${get("attempted")}, sent ${get("sent")}, set out for the person ${get("waiting")}, confirmed by the employer ${get("confirmed")}, interviews ${get("interview")}, offers ${get("offer")}, rejections ${get("rejected")}`,
+    coverage: `automation coverage (events): sent ${pct(get("sent"), get("sent") + get("waiting"))} of postings that ended a step either sent or set out, ${days} days`,
+  };
+}
+
 /** The scorecard's lines from a person's rows. Pure, so it is tested. */
 export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const within = (iso, days) => iso && now - Date.parse(iso) <= days * DAY;
@@ -101,6 +123,17 @@ async function main() {
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
   for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
+  // The event log, where it exists (migration 20261128090000): figures that a
+  // recheck cannot move. Two windows, so a week can be set against the last.
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/job_events?select=job_id,kind,at&at=gte.${month}&order=id.asc&limit=50000`, { headers });
+  if (res.ok) {
+    const events = await res.json();
+    const week = funnel(events);
+    const prior = funnel(events.filter((e) => Date.now() - Date.parse(e.at) > 7 * DAY), Date.now() - 7 * DAY);
+    console.log(week.line);
+    console.log(week.coverage);
+    console.log(`the week before: ${prior.line.replace(/^funnel, 7 days, by when each step happened: /, "")}`);
+  } else console.log("funnel: the event log is not there yet (migration 20261128090000)");
 }
 
 if (process.env.SCORECARD_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`scorecard: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
