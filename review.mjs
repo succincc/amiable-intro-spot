@@ -1,0 +1,187 @@
+/**
+ * The independent review's questions, answered from the record (28 Nov).
+ *
+ * Read-only. Counts and shapes only: this repository's logs are public.
+ *
+ *   1. Systems nothing here reads: how many employers each holds, how many
+ *      of those were found near home, and how many carry the address a
+ *      reader would start from.
+ *   2. Every stop called a human check, by what the record says was seen.
+ *      A stop with no evidence on it is counted as such, not as a check.
+ *   3. The S&P 500, MidCap 400 and SmallCap 600 against the employers on
+ *      file, placed, read, and yielding a qualified posting.
+ *   4. Job-alert emails: do they carry an employer's own application
+ *      address, or only the board's?
+ *   5. How new a posting is when found and how soon it goes, for employers
+ *      read for the first time (the backfill) and for employers already
+ *      being read (ongoing discovery), kept apart.
+ *
+ * Run by audit.yml with only=review.
+ */
+import "./quiet.mjs";
+import { employerKey } from "./samejob.mjs";
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
+const DAY = 86_400_000;
+
+const count = (xs, f) => { const o = {}; for (const x of xs) { const k = f(x); if (k == null) continue; o[k] = (o[k] ?? 0) + 1; } return o; };
+const top = (o, n = 12) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n));
+const median = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+const hours = (a, b) => (a && b ? (new Date(b).getTime() - new Date(a).getTime()) / 3_600_000 : NaN);
+const SENT = new Set(["applied", "interview", "offer", "rejected"]);
+const TAKEN = new Set(["queued", "applying", "applied", "needs_help", "interview", "offer", "rejected", "review"]);
+
+/** What a human-check stop's own note says was seen. Exported for the checks. */
+export function checkEvidence(note) {
+  const n = String(note ?? "");
+  if (!n.trim()) return "no note: nothing recorded about what was seen";
+  if (/^SmartRecruiters asks an automated visitor/i.test(n)) return "set out by the SmartRecruiters rule, not opened";
+  if (/asked for a human check on \d+ applications in the last two weeks/i.test(n)) return "set out: check established at the employer, not opened";
+  if (/human check: [a-z]+/i.test(n)) return `seen: ${(n.match(/human check: ([a-z-]+(?: [a-z-]+)?)/i) ?? [])[1].toLowerCase()}`;
+  if (/prove it is a person before it shows the application/i.test(n)) return "seen: a check's frame on an empty page, before any form";
+  if (/after the email step|first step ran its own human check/i.test(n)) return "seen: after the first email step";
+  if (/pressed submit; the portal answered with a captcha/i.test(n)) return "seen: after submit";
+  if (/try again later|too many/i.test(n)) return "the portal's 'try again later', not a check";
+  return "another note";
+}
+
+/** An emailed job alert: the employer's own application address, or only the board's. */
+export const OWN_SYSTEMS = /myworkdayjobs\.com|myworkdaysite\.com|greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|icims\.com|oraclecloud\.com|successfactors\.|jobs2web\.com|taleo\.net|eightfold\.ai|ultipro\.com|workforcenow\.adp\.com|bamboohr\.com|applytojob\.com|jobvite\.com|paylocity\.com|dayforcehcm\.com|brassring\.com|avature\.net|csod\.com/i;
+export function alertLinks(body) {
+  const urls = String(body ?? "").match(/https?:\/\/[^\s"'<>)\]]+/g) ?? [];
+  const own = urls.filter((u) => OWN_SYSTEMS.test(u)).length;
+  const board = urls.filter((u) => /linkedin\.com|indeed\.com|ziprecruiter\.com|glassdoor\.com/i.test(u)).length;
+  return { urls: urls.length, own, board };
+}
+
+async function main() {
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const ACCESS = (await sign.json()).access_token;
+  const db = async (path) => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${ACCESS}` } });
+    if (!res.ok) throw new Error(`DB ${res.status}`);
+    const text = await res.text();
+    return text ? JSON.parse(text) : [];
+  };
+  const all = async (path, max = 60000) => {
+    const out = [];
+    for (let from = 0; from < max; from += 1000) {
+      const rows = await db(`${path}&order=id.asc&offset=${from}&limit=1000`);
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+    return out;
+  };
+  const digest = {};
+
+  // 1. Systems nothing reads.
+  try {
+    const cands = await all("company_candidates?select=id,name,status,note");
+    const system = (c) => (String(c.note ?? "").match(/runs on ([a-z0-9.]+)/i) ?? [])[1]?.toLowerCase();
+    const origin = (c) => (String(c.note ?? "").match(/(?:^|; )(map|feed|index|crawl|seed): ([^;]*)/) ?? [])[1] ?? "not kept";
+    const near = (c) => origin(c) === "map" || /feed: [^;]*near home/.test(String(c.note ?? ""));
+    const unread = cands.filter((c) => c.status === "failed" && system(c));
+    const by = {};
+    for (const c of unread) {
+      const s = system(c);
+      by[s] ??= { employers: 0, near_home: 0, with_address: 0, by_origin: {} };
+      by[s].employers++;
+      if (near(c)) by[s].near_home++;
+      if (/https?:\/\//.test(String(c.note ?? "")) || /(careersection|partnerid|siteid|dayforcehcm|jobvite\.com\/|paylocity|avature|csod)/i.test(String(c.note ?? ""))) by[s].with_address++;
+      by[s].by_origin[origin(c)] = (by[s].by_origin[origin(c)] ?? 0) + 1;
+    }
+    console.log(`unread systems (${unread.length} employers): ${JSON.stringify(Object.fromEntries(Object.entries(by).sort((a, b) => b[1].employers - a[1].employers)))}`);
+    const failed = cands.filter((c) => c.status === "failed" && !system(c));
+    const why = (c) => { const n = String(c.note ?? ""); return /refused the visit/i.test(n) ? `refused ${(n.match(/HTTP (\d{3})/) ?? [])[1] ?? (n.match(/ERR_[A-Z_]+/) ?? ["other"])[0]}` : /no application system recognised/i.test(n) ? "read, no system" : /did not finish loading/i.test(n) ? "too slow" : "other"; };
+    console.log(`not placed, no system named (${failed.length}): by why ${JSON.stringify(top(count(failed, why), 10))}; by origin ${JSON.stringify(top(count(failed, origin), 8))}`);
+    digest.unread_systems = Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.employers]));
+  } catch (e) { console.log(`unread systems: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
+  // 2. Human checks, by evidence.
+  let jobs = [];
+  try {
+    const since = new Date(Date.now() - 30 * DAY).toISOString();
+    jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=id,company,ats,status,help_reason,last_error,found_at,posted_at,applied_at,score,attempts`);
+    const checks = jobs.filter((j) => j.status === "needs_help" && j.help_reason === "captcha");
+    console.log(`human checks on record, 30 days: ${checks.length}; by what was seen ${JSON.stringify(top(count(checks, (j) => checkEvidence(j.last_error)), 12))}`);
+    const bySys = {};
+    for (const j of checks) { const s = j.ats ?? "own site"; (bySys[s] ??= {})[checkEvidence(j.last_error)] = ((bySys[s] ??= {})[checkEvidence(j.last_error)] ?? 0) + 1; }
+    for (const [s, v] of Object.entries(bySys).sort((a, b) => Object.values(b[1]).reduce((x, y) => x + y, 0) - Object.values(a[1]).reduce((x, y) => x + y, 0))) console.log(`    ${s}: ${JSON.stringify(v)}`);
+    const other = jobs.filter((j) => j.status === "needs_help" && ["login", "email_verification", "error", "no_form", "incomplete"].includes(j.help_reason));
+    console.log(`other stops for the person, 30 days, by reason and system: ${JSON.stringify(top(count(other, (j) => `${j.help_reason} / ${j.ats ?? "own site"}`), 14))}`);
+    digest.checks_30d = checks.length;
+    digest.checks_unopened = checks.filter((j) => /not opened|no note/.test(checkEvidence(j.last_error))).length;
+  } catch (e) { console.log(`human checks: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
+  // 3. The S&P indexes.
+  try {
+    const { companiesIn, employerName } = await (async () => { process.env.INDEXES_IMPORT_ONLY = "1"; return import("./indexes.mjs"); })();
+    const page = async (title) => {
+      const r = await fetch(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=text&redirects=1&page=${encodeURIComponent(title)}`, { headers: { "User-Agent": "ApplyPilot/1.0 (job search tool; reads index constituent lists)" } });
+      const j = await r.json();
+      return j?.parse?.text?.["*"] ?? "";
+    };
+    const cands = await all("company_candidates?select=id,name,status");
+    const companies = await all("companies?select=id,name,ats");
+    const candBy = new Map(); for (const c of cands) { const k = employerKey(c.name); if (k) (candBy.get(k) ?? candBy.set(k, []).get(k)).push(c); }
+    const readBy = new Map(); for (const c of companies) { const k = employerKey(c.name); if (k) (readBy.get(k) ?? readBy.set(k, []).get(k)).push(c); }
+    const qualBy = new Set(jobs.filter((j) => TAKEN.has(j.status)).map((j) => employerKey(j.company)));
+    const dupCand = [...candBy.values()].filter((v) => v.length > 1).length;
+    const dupRead = [...readBy.values()].filter((v) => v.length > 1).length;
+    console.log(`catalogue duplicates by employer name: ${dupCand} names held more than once on file; ${dupRead} employers read under more than one board`);
+    for (const title of ["List of S&P 500 companies", "List of S&P 400 companies", "List of S&P 600 companies"]) {
+      const list = companiesIn(await page(title));
+      const keys = list.map((c) => employerKey(employerName(c.name))).filter(Boolean);
+      const onFile = keys.filter((k) => candBy.has(k) || readBy.has(k));
+      const read = keys.filter((k) => readBy.has(k));
+      const placedNotRead = keys.filter((k) => !readBy.has(k) && (candBy.get(k) ?? []).some((c) => c.status === "ok"));
+      const failedK = keys.filter((k) => !readBy.has(k) && (candBy.get(k) ?? []).length && (candBy.get(k) ?? []).every((c) => c.status === "failed"));
+      const qual = keys.filter((k) => qualBy.has(k));
+      console.log(`${title.replace("List of ", "")}: ${keys.length} listed; on file ${onFile.length}; lists read ${read.length}; placed but not read ${placedNotRead.length}; not placed ${failedK.length}; missing ${keys.length - onFile.length}; with a qualified posting in 30 days ${qual.length}`);
+      digest[title.match(/S&P \d+/)[0].replace(/\W/g, "")] = { listed: keys.length, read: read.length, qualified: qual.length };
+    }
+  } catch (e) { console.log(`S&P coverage: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
+  // 4. Job-alert emails.
+  try {
+    const since = new Date(Date.now() - 60 * DAY).toISOString();
+    const mails = await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_address=ilike.*linkedin*&select=id,from_address,body_text`, 4000)
+      .then(async (a) => a.concat(await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_address=ilike.*indeed*&select=id,from_address,body_text`, 4000)))
+      .then(async (a) => a.concat(await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_address=ilike.*ziprecruiter*&select=id,from_address,body_text`, 4000)));
+    const board = (m) => (/linkedin/i.test(m.from_address) ? "linkedin" : /indeed/i.test(m.from_address) ? "indeed" : "ziprecruiter");
+    const res = {};
+    for (const m of mails) {
+      const l = alertLinks(m.body_text);
+      const r = (res[board(m)] ??= { mails: 0, with_body: 0, with_own_link: 0, own_links: 0, board_links: 0 });
+      r.mails++; if (m.body_text) r.with_body++; if (l.own) r.with_own_link++; r.own_links += l.own; r.board_links += l.board;
+    }
+    console.log(`job-alert mail, 60 days: ${JSON.stringify(res)}`);
+    digest.alert_mail = res;
+  } catch (e) { console.log(`job-alert mail: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
+  // 5. Fresh and backfill, kept apart.
+  try {
+    const firstSeen = new Map();
+    for (const j of await all("jobs?select=company,found_at", 80000)) { const k = employerKey(j.company); const t = new Date(j.found_at ?? 0).getTime(); if (k && (!firstSeen.has(k) || t < firstSeen.get(k))) firstSeen.set(k, t); }
+    const recent = jobs.filter((j) => TAKEN.has(j.status) && Date.now() - new Date(j.found_at).getTime() < 14 * DAY);
+    const ongoing = (j) => (firstSeen.get(employerKey(j.company)) ?? Infinity) < new Date(j.found_at).getTime() - DAY;
+    for (const [name, set] of [["backfill (employer's first reading)", recent.filter((j) => !ongoing(j))], ["ongoing (employer already read)", recent.filter(ongoing)]]) {
+      const dated = set.filter((j) => j.posted_at);
+      const sent = set.filter((j) => SENT.has(j.status) && j.applied_at);
+      console.log(`${name}, 14 days: ${set.length} qualified; posted to found ${Math.round(median(dated.map((j) => hours(j.posted_at, j.found_at))) ?? NaN)}h median (${dated.length} dated); found to sent ${Math.round(median(sent.map((j) => hours(j.found_at, j.applied_at))) ?? NaN)}h median (${sent.length} sent); found within a day of posting ${dated.length ? Math.round((100 * dated.filter((j) => hours(j.posted_at, j.found_at) < 24).length) / dated.length) : "-"}%`);
+    }
+    const waiting = jobs.filter((j) => j.status === "queued");
+    console.log(`queued now: ${waiting.length}; by age since posted ${JSON.stringify(count(waiting, (j) => { const h = hours(j.posted_at, new Date().toISOString()); return !Number.isFinite(h) ? "undated" : h < 48 ? "under 2 days" : h < 168 ? "2-7 days" : "over a week"; }))}`);
+  } catch (e) { console.log(`freshness: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+
+  console.log(`REVIEW ${process.env.AP_ACT_AS ? "another person" : "owner"}: ${JSON.stringify(digest)}`);
+}
+
+if (process.env.REVIEW_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`review failed: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

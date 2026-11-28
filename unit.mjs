@@ -813,6 +813,19 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The review's reading of a human-check stop: what its note says was seen, and nothing is called a check without it.
+  process.env.REVIEW_IMPORT_ONLY = "1";
+  const { checkEvidence, alertLinks } = await import("./review.mjs");
+  check("review: a human-check stop is read by its evidence; one with no note is said to have none", [
+    checkEvidence(""), checkEvidence("SmartRecruiters asks an automated visitor to prove it is a person before it shows the application."),
+    checkEvidence("Filled 9 fields and pressed submit; the portal answered with a captcha challenge."),
+    checkEvidence("This portal asks an automated visitor to prove it is a person before it shows the application. Open the posting and apply by hand."),
+    checkEvidence("human check: recaptcha checkbox, before the form"),
+    alertLinks("See it: https://www.linkedin.com/jobs/view/1 and apply https://acme.wd5.myworkdayjobs.com/x/job/1").own,
+  ], ["no note: nothing recorded about what was seen", "set out by the SmartRecruiters rule, not opened", "seen: after submit", "seen: a check's frame on an empty page, before any form", "seen: recaptcha checkbox", 1]);
+}
+
+{
   // A model's pick, as the list's own line: an exact copy, the one option it
   // starts or means, its number where no option has a digit; never a guess.
   const { optionFromReply } = await import("./normalize.mjs");
