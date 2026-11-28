@@ -160,7 +160,7 @@ async function main() {
       const j = await r.json();
       return j?.parse?.text?.["*"] ?? "";
     };
-    const cands = await all("company_candidates?select=id,name,status,ats");
+    const cands = await all("company_candidates?select=id,name,status,ats,note");
     const companies = await all("companies?select=id,name,ats");
     const candBy = new Map(); for (const c of cands) { const k = employerKey(c.name); if (k) (candBy.get(k) ?? candBy.set(k, []).get(k)).push(c); }
     const readBy = new Map(); for (const c of companies) { const k = employerKey(c.name); if (k) (readBy.get(k) ?? readBy.set(k, []).get(k)).push(c); }
@@ -180,6 +180,8 @@ async function main() {
       // Placed but not read: on which system the resolver placed them, so
       // the reason is the system's (no reader, an account wall) or ours.
       console.log(`  placed but not read, by the system placed on: ${JSON.stringify(top(count(placedNotRead, (k) => (candBy.get(k) ?? []).find((c) => c.status === "ok")?.ats ?? "none named"), 12))}`);
+      const said = (n) => { const t = String(n ?? ""); const on = t.match(/runs on ([a-z0-9]+)/i); return on ? `runs on ${on[1].toLowerCase()}` : /list not read/i.test(t) ? "list not read" : /jsonld|job ?posting|own site|careers page/i.test(t) ? "own site" : t ? "another note" : "no note"; };
+      console.log(`  of those with no system named, by the resolver's note: ${JSON.stringify(top(count(placedNotRead.filter((k) => !(candBy.get(k) ?? []).find((c) => c.status === "ok")?.ats), (k) => said((candBy.get(k) ?? []).find((c) => c.status === "ok")?.note)), 12))}`);
       digest[title.match(/S&P \d+/)[0].replace(/\W/g, "")] = { listed: keys.length, read: read.length, qualified: qual.length };
     }
   } catch (e) { console.log(`S&P coverage: not read (${String(e?.message ?? e).slice(0, 60)})`); }
