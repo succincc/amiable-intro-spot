@@ -186,6 +186,33 @@ async function main() {
     }
   } catch (e) { console.log(`S&P coverage: not read (${String(e?.message ?? e).slice(0, 60)})`); }
 
+  // 3b. Each other person's list of boards against the owner's: every board
+  // the owner's list gains is meant to be copied into everyone's (the panel's
+  // tick calls catalogue_sync, and ignores its failure). Owner's round only.
+  if (!process.env.AP_ACT_AS) {
+    try {
+      const keyOf = (c) => `${c.ats}|${String(c.token ?? "").toLowerCase()}|${String(c.site ?? "").toLowerCase()}`;
+      const mine = (await all("companies?enabled=not.is.false&select=id,ats,token,site")).map(keyOf);
+      process.env.FORUSERS_IMPORT_ONLY = "1";
+      const { others } = await import("./forusers.mjs");
+      let n = 0;
+      for (const who of await others()) {
+        n++;
+        const theirs = new Set();
+        for (let from = 0; from < 60000; from += 1000) {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/companies?select=id,ats,token,site&order=id.asc&offset=${from}&limit=1000`, { headers: { apikey: ANON_KEY, Authorization: `Bearer ${ACCESS}`, "x-act-as": who } });
+          if (!res.ok) throw new Error(`DB ${res.status}`);
+          const rows = await res.json();
+          for (const r of rows) theirs.add(keyOf(r));
+          if (rows.length < 1000) break;
+        }
+        const lacking = mine.filter((k) => !theirs.has(k)).length;
+        console.log(`boards: another person (${n}) has ${theirs.size}; of the owner's ${mine.length} switched on, they lack ${lacking}${lacking ? "  <- the copy into their list is behind" : ""}`);
+        digest[`boards_lacking_person_${n}`] = lacking;
+      }
+    } catch (e) { console.log(`boards against the owner's: not read (${String(e?.message ?? e).slice(0, 60)})`); }
+  }
+
   // 4. Job-alert emails.
   try {
     const since = new Date(Date.now() - 60 * DAY).toISOString();
