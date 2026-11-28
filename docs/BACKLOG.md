@@ -119,6 +119,18 @@ there is evidence).
   (`source--source`) left at "0 items selected", twice. The lane now
   prints the picker's own trace ("source trace:").
 
+## Repaired on the morning of 28 Nov, from the 6 AM round
+
+- **County**: a required "County" is the county of the person's own town
+  from the bundled town list; nothing where the name is two counties.
+- **"Don't have an account yet?"** under a sign-in form is pressed when an
+  account is to be made (no fixture: the path needs a portal account).
+- **PDF read-back at 82-84%** was the check, not the file: job headings
+  are laid out title-first, and were looked for employer-first. 79% -> 100%
+  on the same fixture PDF; a page with three lines gone still fails. Note:
+  the check is a report, not a gate, so no resume was held back by it; the
+  commit message of 492abf5 says otherwise and is wrong on that point.
+
 ## Seen on the 6 AM round, not yet explained
 
 - **Two remote postings on a job board** stopped on "no submit button"
@@ -134,8 +146,7 @@ there is evidence).
 
 0. **Workday "Desired hours (per week)"**, required, nothing on file: a
    question for the owner (it is on the Answers page), not to be guessed.
-   **The resume PDF read back at 82% on one posting** (threshold not
-   lowered; cause not known).
+   (The PDF read-back warning is explained and repaired: see above.)
 1. **Unconfirmed submits (17 on record; 13 from before the page's own
    evidence was kept).** The note now records what the
    page showed. After a few days: count how many showed a failed check or a
