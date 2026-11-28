@@ -42,6 +42,64 @@ export const SYSTEMS = {
   eightfold: /^([a-z0-9-]+)\.eightfold\.ai$/i,
 };
 
+/**
+ * Boards addressed by path rather than by their own host: Jobvite
+ * (jobs.jobvite.com/{employer}) and Paylocity
+ * (recruiting.paylocity.com/recruiting/jobs/All/{board id}). Both end in a
+ * plain application form with no account, which the general form-filler
+ * takes. Ranked first of the systems nothing read on 28 Nov for that reason
+ * (review.mjs): Taleo and Dayforce hold more employers, but apply only
+ * through an account.
+ */
+export function pathBoardOf(url) {
+  const u = String(url ?? "");
+  let m = u.match(/jobs\.jobvite\.com\/([a-z0-9][a-z0-9_-]{1,60})(?=[/?#]|$)/i);
+  if (m && !/^(api|careers?|jobs?|search|static|assets?)$/i.test(m[1])) return { ats: "jobvite", sub: m[1].toLowerCase(), host: `jobs.jobvite.com/${m[1].toLowerCase()}` };
+  m = u.match(/recruiting\.paylocity\.com\/recruiting\/jobs\/all\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  if (m) return { ats: "paylocity", sub: m[1].toLowerCase(), host: `recruiting.paylocity.com/${m[1].toLowerCase()}` };
+  return null;
+}
+
+/** Jobvite: the list is a page of rows, a link to /{employer}/job/{id} and the place beside it. */
+export function readJobvite(html, sub) {
+  const out = [];
+  const seen = new Set();
+  const re = /<a[^>]+href="((?:https?:\/\/jobs\.jobvite\.com)?\/[^"/]+\/job\/([A-Za-z0-9]+))[^"]*"[^>]*>([\s\S]*?)<\/a>(?=([\s\S]{0,700}))/gi;
+  for (const m of String(html ?? "").matchAll(re)) {
+    const id = m[2];
+    if (seen.has(id)) continue;
+    const title = plain(m[3]);
+    if (!title || title.length > 160 || /^(apply|view|details|learn more|read more)$/i.test(title)) continue;
+    seen.add(id);
+    const after = plain(m[4].split(/<a\b/i)[0]);
+    const where = (after.match(/([A-Z][A-Za-z .'-]{1,40},\s*[A-Z]{2})\b/) ?? [])[1] ?? null;
+    out.push({ id, url: `https://jobs.jobvite.com/${sub}/job/${id}`, title, location: where, remote: /\bremote\b/i.test(`${title} ${after}`), posted_at: null });
+  }
+  return out;
+}
+
+/** Paylocity: the board page carries its postings as data, window.pageData = { Jobs: [...] }. */
+export function readPaylocity(html) {
+  const raw = String(html ?? "").match(/window\.pageData\s*=\s*(\{[\s\S]*?\})\s*;\s*(?:<\/script>|window\.)/i)?.[1];
+  if (!raw) return [];
+  let data;
+  try { data = JSON.parse(raw); } catch { return []; }
+  const jobs = Array.isArray(data?.Jobs) ? data.Jobs : [];
+  return jobs.filter((j) => j && j.JobId != null && j.JobTitle).map((j) => {
+    const loc = j.JobLocation ?? {};
+    const where = [loc.City, loc.State].map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") || String(j.LocationName ?? "").trim() || null;
+    return {
+      id: String(j.JobId),
+      url: `https://recruiting.paylocity.com/Recruiting/Jobs/Details/${encodeURIComponent(String(j.JobId))}`,
+      title: String(j.JobTitle).trim(),
+      location: where,
+      remote: j.IsRemote === true || /\bremote\b/i.test(`${j.JobTitle} ${j.LocationName ?? ""}`),
+      country: loc.Country ?? loc.CountryCode ?? null,
+      posted_at: isoOr(j.PublishedDate),
+    };
+  });
+}
+
 /** A board's host, as the system it is and the employer's name on it; null for anything else. */
 export function boardOf(host) {
   const h = String(host ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "");
@@ -313,7 +371,7 @@ if (process.env.BOARDS_IMPORT_ONLY !== "1") {
 
   // Every employer the resolver has placed on one of these systems. Its note
   // carries the board's host.
-  const names = Object.keys(SYSTEMS);
+  const names = [...Object.keys(SYSTEMS), "jobvite", "paylocity"];
   const found =
     (await db(
       `company_candidates?or=(${names.map((n) => `note.ilike.*runs%20on%20${n}%20at*`).join(",")})&select=id,name,note,careers_url,resolved_url&limit=1000`,
@@ -330,6 +388,13 @@ if (process.env.BOARDS_IMPORT_ONLY !== "1") {
       const b = boardOf(h);
       if (b) placed = true;
       if (b && !boards.has(b.host)) { boards.set(b.host, { ...b, name: r.name, id: r.id, note: String(r.note ?? "") }); break; }
+    }
+    if (!placed) {
+      const addrs = [(String(r.note).match(/way in (\S+)/i) ?? [])[1], r.resolved_url, r.careers_url];
+      for (const u of addrs) {
+        const b = pathBoardOf(u);
+        if (b && !boards.has(b.host)) { boards.set(b.host, { ...b, name: r.name, id: r.id, note: String(r.note ?? "") }); placed = true; break; }
+      }
     }
     // Eightfold is often served from the employer's own careers address,
     // and answers there the same way.
@@ -367,6 +432,8 @@ if (process.env.BOARDS_IMPORT_ONLY !== "1") {
       else if (e.ats === "pinpoint") rows = readPinpoint(await (await get(`https://${e.host}/postings.json`, "application/json")).json());
       else if (e.ats === "jazzhr") rows = readJazz(await (await get(`https://${e.host}/apply`, "text/html")).text(), e.host);
       else if (e.ats === "teamtailor") rows = readTeamtailor(await (await get(`https://${e.host}/jobs.rss`, "application/rss+xml, text/xml")).text());
+      else if (e.ats === "jobvite") rows = readJobvite(await (await get(`https://jobs.jobvite.com/${e.sub}/jobs`, "text/html")).text(), e.sub);
+      else if (e.ats === "paylocity") rows = readPaylocity(await (await get(`https://recruiting.paylocity.com/recruiting/jobs/All/${e.sub}`, "text/html")).text());
       else if (e.ats === "eightfold") {
         // Its list is asked for by the employer's own domain, which the
         // careers page states. Newest first, a few pages: fresh is all that

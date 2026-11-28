@@ -90,7 +90,7 @@ async function main() {
     const near = (c) => origin(c) === "map" || /feed: [^;]*near home/.test(String(c.note ?? ""));
     // ADP and UKG have readers that take their employers whatever their
     // standing (adp.mjs, ukg.mjs): those are read, not unread.
-    const READ_ANYWAY = new Set(["adp", "ukg", "oracle", "successfactors", "icims", "bamboohr", "jazzhr", "recruitee", "pinpoint", "teamtailor", "smartrecruiters", "eightfold"]);
+    const READ_ANYWAY = new Set(["adp", "ukg", "jobvite", "paylocity", "oracle", "successfactors", "icims", "bamboohr", "jazzhr", "recruitee", "pinpoint", "teamtailor", "smartrecruiters", "eightfold"]);
     const unread = cands.filter((c) => c.status === "failed" && system(c) && !READ_ANYWAY.has(system(c)));
     const by = {};
     for (const c of unread) {
