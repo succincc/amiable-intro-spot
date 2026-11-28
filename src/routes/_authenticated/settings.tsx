@@ -10,6 +10,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { BoardLoginsCard } from "@/components/mission-control/board-logins-card";
+import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import {
   agentOnline, parseDailyCap, percentToScore, relTime, scoreToPercent, useAgent, useStats,
@@ -198,7 +199,7 @@ function ProfileBlock({ initial }: { initial: Profile }) {
       </div>
       <SaveLine onSave={async () => {
         // Fields owned by other sections are left out so a stale copy here never overwrites them.
-        const { id: _id, updated_at: _u, resume_text: _r, home_city: _hc, home_lat: _hl, home_lon: _ho, home_state: _hs, auto_reply: _ar, autopilot: _ap, follow_up: _fu, daily_summary: _ds, availability: _av, availability_slots: _as, interview_holds: _ih, notify_moments: _nm, health_state: _hst, health_notified_at: _hn, calls_enabled: _ce, calls_min_score: _cm, calls_targets_only: _ct,
+        const { id: _id, updated_at: _u, resume_text: _r, home_city: _hc, home_lat: _hl, home_lon: _ho, home_state: _hs, auto_reply: _ar, autopilot: _ap, follow_up: _fu, daily_summary: _ds, availability: _av, availability_slots: _as, interview_holds: _ih, notify_moments: _nm, health_state: _hst, health_notified_at: _hn, calls_enabled: _ce, calls_min_score: _cm, calls_targets_only: _ct, account_recovery: _acr,
           resume_file_path: _fp, resume_file_name: _fn, resume_word_count: _wc, resume_error: _re, ...rest } = p;
         // Set by its own switch in the resume block; newer than the generated types.
         delete (rest as Record<string, unknown>)["tailor_resumes"];
@@ -620,6 +621,9 @@ function CompaniesBlock() {
 function ApplyingBlock({ initial }: { initial: Profile }) {
   const qc = useQueryClient();
   const [createAccounts, setCreateAccounts] = useState(initial.create_accounts ?? false);
+  const [accountRecovery, setAccountRecovery] = useState(initial.account_recovery ?? false);
+  const [recoverySaving, setRecoverySaving] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
   // An account made by hand, recorded here so the applier can use it.
@@ -716,6 +720,39 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
           before it will show a form, and Workday is most of the Fortune 500.
         </p>
         {saveErr ? <ErrorLine error={saveErr} /> : null}
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-start gap-2">
+          <Switch
+            id="account-recovery"
+            checked={accountRecovery}
+            disabled={recoverySaving}
+            onCheckedChange={async (value) => {
+              const previous = accountRecovery;
+              setAccountRecovery(value);
+              setRecoverySaving(true);
+              setRecoveryError(null);
+              try {
+                const { data, error } = await supabase.from("profile")
+                  .update({ account_recovery: value }).eq("id", 1)
+                  .select("account_recovery").single();
+                if (error) throw error;
+                setAccountRecovery(data.account_recovery);
+                void qc.invalidateQueries({ queryKey: ["settings"] });
+              } catch (error) {
+                setAccountRecovery(previous);
+                setRecoveryError(error instanceof Error ? error.message : "Could not save account recovery permission.");
+              } finally {
+                setRecoverySaving(false);
+              }
+            }}
+          />
+          <label htmlFor="account-recovery" className="min-w-0 text-xs">
+            Let ApplyNow reset a job portal password through my own email when the portal already has an account under my email (at most once a week per portal)
+          </label>
+        </div>
+        {recoveryError ? <ErrorLine error={recoveryError} /> : null}
       </div>
 
       <div className="space-y-1 border border-border p-2 text-xs">

@@ -22,3 +22,9 @@
 - [x] Apply the supplied timer-removal migration and confirm applypilot-tick is absent (0 matching jobs).
 - [x] Run tests and basic publishing security checks (63 tests passed; build OK; basic scan found no issues).
 - [x] Save generated files and request publishing.
+
+# Account recovery setting
+- [x] Confirm synced main includes 34ea6b6 and apply the named account recovery migration.
+- [x] Add only the requested Settings permission, disabled by default, without changing the engine.
+- [x] Verify persistence and the restored off state on desktop/mobile; 258 tests and 228 automation checks passed, preview and basic security checks passed.
+- [x] Save the requested changes and request publishing.

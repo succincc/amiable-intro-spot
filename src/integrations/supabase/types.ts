@@ -808,6 +808,7 @@ export type Database = {
       }
       profile: {
         Row: {
+          account_recovery: boolean
           address: string | null
           auto_reply: boolean | null
           autopilot: boolean | null
@@ -867,6 +868,7 @@ export type Database = {
           years_experience: string | null
         }
         Insert: {
+          account_recovery?: boolean
           address?: string | null
           auto_reply?: boolean | null
           autopilot?: boolean | null
@@ -926,6 +928,7 @@ export type Database = {
           years_experience?: string | null
         }
         Update: {
+          account_recovery?: boolean
           address?: string | null
           auto_reply?: boolean | null
           autopilot?: boolean | null
