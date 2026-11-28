@@ -12167,6 +12167,9 @@ async function applyToJobOnce(context, job, profile, answers) {
       // Say what there is to press. "No submit button" on a form that took
       // eighteen answers means the button is there under a name or a shape
       // this does not look for, and only the page can say which.
+      // Kept on the posting's note too, as evidence for the fixture that will
+      // fix it: the buttons' words (digits as N) and the number of boxes.
+      let offeredNote = "";
       {
         const pressable = await form
           .evaluate(() =>
@@ -12475,9 +12478,13 @@ async function applyToJobOnce(context, job, profile, answers) {
           console.log("    the address now opens the employer's job search, not a posting");
           return { status: "skipped", skip_reason: "the posting is no longer up: its address opens the employer's job search" };
         }
+        try {
+          const words = [...new Set((pressable ?? []).map((b) => String(Array.isArray(b) ? b[b.length - 1] : b).replace(/\s+/g, " ").replace(/\d+/g, "N").trim()).filter((b) => b && b.length < 40))].slice(0, 8);
+          offeredNote = ` The page offered: ${words.join(" | ").slice(0, 160) || "no buttons"}; ${(made?.inputs ?? []).length} box(es).`;
+        } catch { /* evidence is a help, never a reason to stop */ }
       }
       return { status: "needs_help", help_reason: "error",
-               note: `No submit button found after filling ${filled} fields.` };
+               note: `No submit button found after filling ${filled} fields.${offeredNote}` };
     }
 
     // Something with a submit button and one box is a search form.
