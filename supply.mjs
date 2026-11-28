@@ -245,6 +245,7 @@ async function main() {
         : Number(j.attempts ?? 0) >= 3 ? "out of attempts (3 tried)"
         : j.posted_at && new Date(j.posted_at).getTime() < fresh ? "older than the freshness rule"
         : j.remote !== true && (j.distance_miles == null) ? "not measured yet"
+        : !j.posted_at && j.ats !== "workday" ? "no posting date, so not shown to be fresh (dated from its page from 28 Nov)"
         : (checks14[j.company] ?? 0) >= 2 ? "a human check established at the employer (set out from 28 Nov)"
         : (checks3[j.company] ?? 0) >= 3 ? "employer resting after human checks"
         : (sentDay[j.company] ?? 0) >= 10 ? "employer at the 10-a-day limit"

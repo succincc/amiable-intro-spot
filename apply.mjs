@@ -18,6 +18,9 @@
 // person "First Name".
 // ============================================================================
 
+import { postedFrom } from "./postdate.mjs";
+// What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
+const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
 import { readAgain, allRows } from "./pages.mjs";
 import fs from "node:fs";
@@ -13609,6 +13612,39 @@ const main = async () => {
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
   }
 
+  // Undated postings outside Workday, dated from their own pages
+  // (postdate.mjs). The claim takes only postings shown to be fresh, and
+  // these could never be shown, so they waited without a turn coming. A
+  // plain request each, no browser; at most sixty a round. A page that says
+  // no date leaves the posting as it was.
+  if (LEADS_THE_ROUND && !DRY_RUN) {
+    try {
+      const rows = (await db(`jobs?status=eq.queued&posted_at=is.null&ats=neq.workday&select=id,url,apply_url&order=score.desc.nullslast&limit=60`).catch(() => null)) ?? [];
+      const tally = { asked: 0, dated: 0, fresh: 0, old: 0, none: 0, failed: 0 };
+      const how = {};
+      for (const row of rows) {
+        const at = row.apply_url || row.url;
+        if (!/^https?:/i.test(String(at ?? ""))) continue;
+        tally.asked++;
+        let html = "";
+        try {
+          const res = await fetch(at, { headers: { "User-Agent": DATE_UA, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+          if (!res.ok) { tally.failed++; continue; }
+          html = (await res.text()).slice(0, 1_500_000);
+        } catch { tally.failed++; continue; }
+        const got = postedFrom(html);
+        if (!got) { tally.none++; continue; }
+        tally.dated++;
+        how[got.how] = (how[got.how] ?? 0) + 1;
+        const old = new Date(got.at).getTime() < Date.now() - FRESH_DAYS * 86_400_000;
+        if (old) tally.old++; else tally.fresh++;
+        await patchJob(row.id, old
+          ? { posted_at: got.at, status: "skipped", skip_reason: `posted more than ${FRESH_DAYS} days ago, by its own page` }
+          : { posted_at: got.at }).catch(() => {});
+      }
+      if (tally.asked) { console.log(`undated postings read for their date: ${JSON.stringify(tally)}; by where the date was ${JSON.stringify(how)}`); if (tally.fresh) used("undated posting dated from its own page, now in its turn", tally.fresh); }
+    } catch { /* the queue is as it was */ }
+  }
   // A human check that is established, not met once: the same employer's
   // portal has asked for one on two applications or more in two weeks. Its
   // other waiting postings were left in the queue to rest, counted as

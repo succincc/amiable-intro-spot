@@ -813,6 +813,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A posting's date, from its own page in the three forms pages give it; nothing from anything else.
+  const { postedFrom } = await import("./postdate.mjs");
+  const now = Date.UTC(2026, 10, 28, 12);
+  const ld = `<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"x","datePosted":"2026-11-20"}</script>`;
+  const graph = `<script type="application/ld+json">{"@graph":[{"@type":"Organization"},{"@type":"JobPosting","datePosted":"2026-11-02T08:00:00Z"}]}</script>`;
+  check("dates: a posting's date from its structured data, a meta tag, or its own words; none from a page that does not say", [
+    postedFrom(ld, now)?.at.slice(0, 10), postedFrom(graph, now)?.how, postedFrom(`<meta itemprop="datePosted" content="2026-11-25">`, now)?.at.slice(0, 10),
+    postedFrom("<p>Posted 3 days ago</p>", now)?.at.slice(0, 10), postedFrom("<span>Posted Today</span>", now)?.at.slice(0, 10),
+    postedFrom("<div>Date posted: 11/19/2026</div>", now)?.at.slice(0, 10), postedFrom("<p>Posted on November 21, 2026</p>", now)?.at.slice(0, 10),
+    postedFrom("<p>Apply by December 30, 2026. Founded 3 days ago.</p>", now), postedFrom("", now), postedFrom("<p>Posted 30+ days ago</p>", now)?.at.slice(0, 10),
+  ], ["2026-11-20", "structured data", "2026-11-25", "2026-11-25", "2026-11-28", "2026-11-19", "2026-11-21", null, null, "2026-10-29"]);
+}
+
+{
   // The PDF read back against what was meant to be in it. The text below is
   // what pdftotext gave for a fixture resume rendered by resumeHtml: every
   // line is there, and a job's heading is laid out title first, employer

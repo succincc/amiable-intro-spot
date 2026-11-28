@@ -68,5 +68,7 @@ jobs:
         run: bun install
       - name: Types
         run: bunx tsc --noEmit -p .
+      - name: No name in the engine's scripts that nothing defines
+        run: bunx eslint --no-config-lookup -c eslint.engine.config.mjs "*.mjs"
       - name: Tests
         run: bunx vitest run
