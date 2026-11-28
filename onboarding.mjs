@@ -52,9 +52,11 @@ const SELF_ID = ["veteran_status", "disability_status", "gender", "race_ethnicit
 
 /** Which record field (or the saved answers) a stopped-on question shape would come from. */
 export function fieldFor(shape) {
-  const s = String(shape ?? "");
-  if (/\b(N|eighteen)\b.*\b(older|over|age)|\bage\b|years of age/.test(s)) return "over_18 / date_of_birth";
-  if (/citizen/.test(s)) return "citizenship";
+  // Shapes come lowercased from stuck.mjs, digits as "n".
+  const s = String(shape ?? "").toLowerCase();
+  if (/\b(n|eighteen|twenty-one)\b.{0,20}\b(older|over)\b|\bage\b|years of age|years old/.test(s)) return "over_18 / date_of_birth";
+  // F-1 or J-1 status: settled for a citizen of the United States, so it waits on citizenship.
+  if (/citizen|\bf-n\b|\bj-n\b/.test(s)) return "citizenship";
   if (/sponsor|visa/.test(s)) return "needs_sponsorship";
   if (/authori[sz]ed|eligible to work|right to work/.test(s)) return "work_authorized";
   if (/shift|weekend|nights?|days? (of the week|available)|schedule|hours (per|a) week|how many hours|full.?time|part.?time/.test(s)) return "availability";
@@ -103,7 +105,7 @@ async function main() {
   }
   const sorted = Object.entries(byField).sort((a, b) => b[1] - a[1]);
   console.log(`postings waiting on an answer: ${waiting.length}`);
-  for (const [f, n] of sorted) console.log(`  ${String(n).padStart(3)} x ${f}${missing.some((m) => f.startsWith(m)) ? "  <- blank on the record" : ""}`);
+  for (const [f, n] of sorted) console.log(`  ${String(n).padStart(3)} x ${f}${missing.some((m) => f.includes(m)) ? "  <- blank on the record" : ""}`);
 }
 
 if (process.env.ONBOARDING_IMPORT_ONLY !== "1") main().catch((err) => { console.error(`onboarding: ${String(err?.message ?? err).slice(0, 120)}`); process.exit(1); });

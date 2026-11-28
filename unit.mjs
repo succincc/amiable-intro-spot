@@ -875,9 +875,9 @@ quiet.hideJob({ company: "ZQ" });
   check("onboarding: rule-settled answers, blanks, and the field a question comes from", [
     e.needs_sponsorship, e.work_authorized, e.over_18, e.name, e.phone,
     essentials({}).over_18, essentials({}).needs_sponsorship,
-    fieldFor("are you N years of age or older?"), fieldFor("which shifts are you available to work?"), fieldFor("what is your cumulative gpa?"), fieldFor("are you a first-generation college student?"), fieldFor("describe a time you led a team"),
+    fieldFor("are you n or older"), fieldFor("are you currently in f-n status or j-n status to […] university in"), fieldFor("which shifts are you available to work?"), fieldFor("what is your cumulative gpa?"), fieldFor("are you a first-generation college student?"), fieldFor("describe a time you led a team"),
   ], ["settled by rule", "settled by rule", "settled by rule", "on file", "blank", "blank", "blank",
-    "over_18 / date_of_birth", "availability", "education_level (GPA: a saved answer)", "self-ID (never guessed)", "a saved answer"]);
+    "over_18 / date_of_birth", "citizenship", "availability", "education_level (GPA: a saved answer)", "self-ID (never guessed)", "a saved answer"]);
 }
 
 {
