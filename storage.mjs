@@ -122,6 +122,23 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
   console.log(`jobs: ${j.rows} rows for ${j.people} people; a row ${j.avg_row_bytes} bytes on average (description ${j.avg_description_bytes}, resume ${j.avg_resume_bytes})`);
   console.log(`found: ${j.found_last_1_day} in a day, ${j.found_last_7_days} in 7 days, ${j.found_last_30_days} in 30; oldest ${j.oldest_found_days} days`);
   console.log(`by status: ${JSON.stringify(j.by_status ?? {})}`);
+  // By kind of space, and index use (migration 20261128130000).
+  try {
+    const d = await rpc("storage_detail");
+    for (const t of (d.tables ?? []).slice(0, 6)) {
+      const total = Number(t.heap) + Number(t.toast) + Number(t.indexes);
+      const rows = Number(t.live) + Number(t.dead);
+      // Rows removed or replaced: their share of the table is space Postgres
+      // reuses once vacuumed; it is not given back to the file system.
+      const reusable = rows ? ((Number(t.heap) + Number(t.toast)) * Number(t.dead)) / rows : 0;
+      console.log(`  ${t.name}: table ${mb(t.heap)}, text kept apart ${mb(t.toast)}, indexes ${mb(t.indexes)} (${mb(total)}); ${t.live} live rows, ${t.dead} dead, about ${mb(reusable)} reusable; last vacuumed ${t.last_vacuum ? `${Math.round((Date.now() - Date.parse(t.last_vacuum)) / 60000)} min ago` : "not since statistics began"}`);
+    }
+    const idle = (d.indexes ?? []).filter((i) => Number(i.scans) === 0 && Number(i.bytes) >= 64 * 1024);
+    const used = (d.indexes ?? []).filter((i) => Number(i.scans) > 0).length;
+    console.log(`indexes: ${(d.indexes ?? []).length}, ${used} used since ${d.stats_since ? String(d.stats_since).slice(0, 10) : "statistics began"}; unused and 64 KB or more: ${idle.length} (${mb(idle.reduce((a, i) => a + Number(i.bytes), 0))})${idle.length ? `: ${idle.slice(0, 8).map((i) => `${i.table}.${i.index} ${mb(i.bytes)}`).join(", ")}` : ""}`);
+  } catch (e) {
+    console.log(`space by kind: not available yet (${String(e?.message ?? e).slice(0, 60)})`);
+  }
   const ret = r.retention ?? {};
   console.log(`retention would thin ${ret.thin?.rows ?? 0} postings (${mb(ret.thin?.bytes ?? 0)}) and delete ${ret.delete?.rows ?? 0} (${mb(ret.delete?.bytes ?? 0)})`);
   console.log("projected size (as now / with retention), from this week's finds per person:");

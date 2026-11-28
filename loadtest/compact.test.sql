@@ -168,4 +168,23 @@ do $$ begin
   if exists (select 1 from public.posting_seen where user_id = '00000000-0000-4000-8000-000000000002') then raise exception 'FAIL: memories outlived a change to where one searches'; end if;
 end $$;
 
+-- storage_detail (migration 130000): the owner reads it, a member is refused.
+begin;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+set local role authenticated;
+do $$ begin
+  if jsonb_array_length(public.storage_detail()->'tables') < 10 then raise exception 'FAIL: storage_detail tables'; end if;
+end $$;
+rollback;
+begin;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+set local role authenticated;
+do $$ begin
+  perform public.storage_detail();
+  raise exception 'FAIL: a member ran storage_detail';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if;
+end $$;
+rollback;
+
 select 'compact: all checks passed' as result;
