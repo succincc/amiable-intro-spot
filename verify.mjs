@@ -38,6 +38,7 @@ const age = sync?.last_run_at ? Math.round((Date.now() - Date.parse(sync.last_ru
 console.log(`mailbox: last read ${age === null ? "never" : `${age} min ago`}; status "${String(sync?.last_status ?? "none").slice(0, 60)}"; error ${sync?.last_error ? "yes" : "none"}`);
 console.log(`mail filed: ${await count(`emails?direction=eq.in&created_at=gte.${since(1)}`)} in the last hour, ${await count(`emails?direction=eq.in&created_at=gte.${since(24)}`)} in the last day`);
 console.log(`replies: ${await count("emails?reply_state=eq.draft")} drafted and waiting for the person, ${await count("emails?reply_state=eq.sent")} sent, ${await count("emails?reply_error=eq.no%20draft%20was%20written")} marked "no draft was written"`);
+console.log(`  of those marked "no draft", in the last 72 hours (what a limited reset would offer again): ${await count(`emails?reply_error=eq.no%20draft%20was%20written&received_at=gte.${since(72)}`)}`);
 const assess = await rows("assessments?select=status,kind,due_at");
 if (Array.isArray(assess)) {
   const by = {};
