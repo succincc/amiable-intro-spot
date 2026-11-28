@@ -263,6 +263,17 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
     console.log(`could not read the unseen postings: ${String(e?.message ?? e).slice(0, 80)}`);
   }
 
+  // A resume is written ahead only for an application that will go out. A
+  // person whose autopilot is off is not applied for, so writing for them
+  // spends the free allowance the applications of others are waiting on
+  // (28 Nov, 13:00: four tried for such a person, the allowance already
+  // gone). Their switch is read, never changed here; reading postings above
+  // costs no model call and still feeds their scores.
+  if (profile?.autopilot !== true) {
+    console.log("autopilot is off for this person; no resumes are written ahead of time.");
+    process.exit(0);
+  }
+
   // The jobs the applier will reach first: queued, best score first.
   const jobs =
     ((await db(
