@@ -973,6 +973,17 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The scheduler report: gaps measured, and a lost window said when there was one.
+  process.env.SCHEDULE_IMPORT_ONLY = "1";
+  const sch = await import("./schedule.mjs");
+  const t = (h) => new Date(Date.parse("2026-11-28T00:00:00Z") + h * 3_600_000).toISOString();
+  check("schedule: gaps between runs, and whether a sweep gap exceeded the look-back", [
+    sch.gaps([t(0), t(0.5), t(1.5), t(2)]), sch.discoveryVerdict([t(0), t(4), t(8)]), sch.discoveryVerdict([t(0), t(80)]), sch.discoveryVerdict([t(0)]),
+  ], [{ n: 4, median: 30, max: 60 }, "longest gap between sweeps 4 h, inside the 72 h look-back: no window was lost",
+    "a gap of 80 h between sweeps exceeded the 72 h look-back: postings could have been missed", "not measured (fewer than two sweeps in the window)"]);
+}
+
+{
   // The funnel counts each step once a posting, by when it happened.
   const sc2 = await import("./scorecard.mjs");
   const now = Date.parse("2026-11-28T12:00:00Z");

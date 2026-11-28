@@ -63,6 +63,8 @@ on:
 permissions:
   actions: write
   contents: read
+  # Only to say so, once, when the panel's clock had stopped (below).
+  issues: write
 
 jobs:
   watch:
@@ -85,6 +87,29 @@ jobs:
           # One chain, not two. A run started by the timer or by hand while a
           # chain is alive has nothing to do; the run a chain starts for
           # itself is the chain, and carries on.
+          # The clock is a chain: this run asks the panel, the panel wakes the
+          # next run (repository_dispatch "tick") about every 30 minutes. If
+          # the chain broke, only GitHub's own timer starts a run, and that
+          # fires rarely (measured 28 Nov: 3 times in 23.5 hours). A run the
+          # timer started finds out how long the chain has been quiet; past
+          # 45 minutes it says so, carries on as the clock, and opens one
+          # issue so the owner hears of it (one, not one a run).
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            last=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?event=repository_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty' 2>/dev/null || true)
+            if [ -n "$last" ]; then
+              quiet_m=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 60 ))
+              echo "the panel last woke the clock ${quiet_m} min ago"
+              if [ "$quiet_m" -gt 45 ]; then
+                echo "the panel's clock had stopped for ${quiet_m} min; this run takes over"
+                open=$(gh api "repos/$REPO/issues?state=open&labels=clock&per_page=1" --jq 'length' 2>/dev/null || echo 0)
+                if [ "${open:-0}" = "0" ]; then
+                  gh api "repos/$REPO/issues" -f title="ApplyNow: the panel's clock had stopped" \
+                    -f body="The panel had not woken the scheduler for ${quiet_m} minutes. GitHub's own timer started this run, which carries on as the clock. Nothing is needed unless this issue reopens: close it once the panel is answering again (the dashboard's status line)." \
+                    -f "labels[]=clock" >/dev/null 2>&1 || echo "the issue could not be opened"
+                fi
+              fi
+            fi
+          fi
           if [ "${LINK}" != "true" ]; then
             others=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?status=in_progress&per_page=10" \
               --jq "[.workflow_runs[] | select(.id != ${RUN_ID})] | length" 2>/dev/null || echo 0)
