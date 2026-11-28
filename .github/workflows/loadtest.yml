@@ -41,6 +41,15 @@ jobs:
           set -euo pipefail
           ./loadtest/fresh.sh supabase/migrations/20261128030000_storage_and_retention.sql supabase/migrations/20261128040000_schema_export.sql
           psql -U postgres -d apn_test -v ON_ERROR_STOP=1 -q -f loadtest/retention.test.sql
+      - name: Lean storage keeps what it must, on the production structure
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          psql -U postgres -q -c "drop database if exists apn_compact" -c "create database apn_compact"
+          psql -U postgres -d apn_compact -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_compact -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+          psql -U postgres -d apn_compact -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261128080000_compact_postings.sql
+          psql -U postgres -d apn_compact -v ON_ERROR_STOP=1 -qtA -f loadtest/compact.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

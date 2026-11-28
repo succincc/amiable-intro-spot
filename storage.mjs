@@ -72,6 +72,24 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
     return res.json();
   };
 
+  // Lean storage (migration 20261128080000): what it would do, always; done
+  // only when asked (MODE=compact), in batches until nothing is left.
+  try {
+    if (MODE === "compact") {
+      const total = { far: 0, scored: 0, applied: 0, mail: 0, expired: 0 };
+      for (let i = 0; i < 200; i++) {
+        const got = await rpc("compact_postings", { step: "apply", max_rows: 2000 });
+        for (const k of Object.keys(total)) total[k] += Number(got[k]) || 0;
+        if (!(Number(got.far) + Number(got.scored) + Number(got.applied) + Number(got.mail))) break;
+      }
+      console.log(`lean storage done: ${JSON.stringify(total)}`);
+    }
+    const c = await rpc("compact_postings", { step: "report" });
+    console.log(`lean storage would: set aside for good ${c.far} far or excluded-title postings and ${c.scored} scored out over 21 days ago (${mb(c.far_bytes)}), each remembered; cut ${c.applied} applications over 30 days old to 600 characters of posting (${mb(c.applied_bytes)}); let go ${c.mail} old alert bodies (${mb(c.mail_bytes)}); ${c.remembered} postings remembered, ${c.expired} memories past 45 days`);
+  } catch (e) {
+    console.log(`lean storage: not available yet (${String(e?.message ?? e).slice(0, 80)})`);
+  }
+
   if (MODE === "thin" || MODE === "delete") {
     let total = 0;
     for (let i = 0; i < 100; i++) {

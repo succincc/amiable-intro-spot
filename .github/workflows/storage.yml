@@ -16,7 +16,7 @@ on:
         type: choice
         required: true
         default: "report"
-        options: ["report", "thin", "delete"]
+        options: ["report", "compact", "thin", "delete"]
 
 concurrency:
   group: applypilot-storage
