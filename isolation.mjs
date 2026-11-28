@@ -20,7 +20,6 @@
  * Exits 1 on any failure. Run by tenancy.yml.
  */
 import "./quiet.mjs";
-import { others } from "./forusers.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -53,6 +52,8 @@ async function main() {
     record("no session: every person's table answers nothing", seen === 0, `${tables} tables, ${seen} rows seen`);
   }
 
+  process.env.FORUSERS_IMPORT_ONLY = "1";
+  const { others } = await import("./forusers.mjs");
   const people = await others();
   if (!people.length) { record("another approved person to act as", false, "none found; tests 2, 3 and 5 not run"); }
   const other = people[0];
