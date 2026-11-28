@@ -97,4 +97,37 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
     const cells = [30, 90, 365].map((d) => `${d} days ${mb(project(r, people, d, false))} / ${mb(project(r, people, d, true))}`);
     console.log(`  ${String(people).padStart(2)} people: ${cells.join("; ")}`);
   }
+
+  // How much of the postings table is the same posting saved once per
+  // person: the measure a shared store of descriptions would rest on.
+  // Counts only; addresses are compared, never printed.
+  try {
+    process.env.FORUSERS_IMPORT_ONLY = "1";
+    const { others } = await import("./forusers.mjs");
+    const people = [null, ...(await others())];
+    const seen = new Map();
+    let rows = 0;
+    let skipped = 0;
+    for (const who of people) {
+      const h = who ? { ...headers, "x-act-as": who } : headers;
+      for (let from = 0; from < 50000; from += 1000) {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?select=url,status&order=id.asc&offset=${from}&limit=1000`, { headers: h });
+        if (!res.ok) break;
+        const page = await res.json();
+        for (const j of page) {
+          const key = String(j.url ?? "").toLowerCase().replace(/[#?].*$/, "").replace(/\/+$/, "");
+          seen.set(key, (seen.get(key) ?? 0) + 1);
+          rows++;
+          if (j.status === "skipped") skipped++;
+        }
+        if (page.length < 1000) break;
+      }
+    }
+    const shared = [...seen.values()].filter((n) => n > 1).length;
+    const avg = Number(j.avg_description_bytes) || 0;
+    console.log(`the same posting saved for more than one person: ${shared} of ${seen.size} postings (${rows} rows for ${people.length} people); one description each would save ${mb((rows - seen.size) * avg)} now`);
+    console.log(`skipped postings: ${skipped} of ${rows} rows; their descriptions are ${mb(skipped * avg)} of the table`);
+  } catch (e) {
+    console.log(`overlap: not measured (${String(e?.message ?? e).slice(0, 80)})`);
+  }
 }
