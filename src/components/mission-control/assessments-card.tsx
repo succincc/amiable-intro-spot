@@ -23,6 +23,13 @@ function safeHref(url: string | null) {
   return /^https?:\/\//i.test(url.trim()) ? url.trim() : null;
 }
 
+function delegationLabel(delegation: AssessmentRow["delegation"]) {
+  if (!delegation) return null;
+  return delegation === "permitted"
+    ? "The employer allows someone else to complete this"
+    : "To be completed by you";
+}
+
 export function AssessmentsCard() {
   const fetchAssessments = useServerFn(listAssessments);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
@@ -57,6 +64,7 @@ export function AssessmentsCard() {
                 const due = r.due_text || formatDate(r.due_at);
                 const ready = Array.isArray(r.ready) ? r.ready : [];
                 const practice = Array.isArray(r.practice) ? r.practice : [];
+                const delegation = delegationLabel(r.delegation);
                 return (
                   <div key={r.id} className="space-y-2 px-3 py-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
@@ -70,6 +78,9 @@ export function AssessmentsCard() {
                           {r.job?.title ? <span>{r.job.title}</span> : null}
                           {due ? <span className="text-warning">due {due}</span> : null}
                         </div>
+                        {delegation ? (
+                          <div className="mt-0.5 text-muted-foreground">{delegation}</div>
+                        ) : null}
                       </div>
                       {href ? (
                         <a href={href} target="_blank" rel="noreferrer" className="border border-primary px-2 py-1 uppercase text-primary hover:bg-primary/10">
@@ -124,6 +135,7 @@ export function AssessmentsCard() {
               {closed.map((r) => {
                 const href = safeHref(r.link);
                 const when = r.status === "completed" ? formatDate(r.completed_at) : r.due_text || formatDate(r.due_at);
+                const delegation = delegationLabel(r.delegation);
                 return (
                   <div key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className={r.status === "completed" ? "text-success" : "text-muted-foreground"}>{r.status}</span>
@@ -131,6 +143,7 @@ export function AssessmentsCard() {
                     <span className="text-muted-foreground">· {formatKind(r.kind)}</span>
                     {r.job?.company ? <span className="text-muted-foreground">· {r.job.company}</span> : null}
                     {when ? <span className="text-muted-foreground">· {when}</span> : null}
+                    {delegation ? <span className="text-muted-foreground">· {delegation}</span> : null}
                     {href ? (
                       <a href={href} target="_blank" rel="noreferrer" className="ml-auto text-muted-foreground underline hover:text-foreground">
                         open

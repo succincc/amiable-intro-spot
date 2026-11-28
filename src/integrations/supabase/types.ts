@@ -126,6 +126,7 @@ export type Database = {
         Row: {
           ai_stance: string
           completed_at: string | null
+          delegation: string
           due_at: string | null
           due_text: string | null
           id: string
@@ -145,6 +146,7 @@ export type Database = {
         Insert: {
           ai_stance?: string
           completed_at?: string | null
+          delegation?: string
           due_at?: string | null
           due_text?: string | null
           id?: string
@@ -164,6 +166,7 @@ export type Database = {
         Update: {
           ai_stance?: string
           completed_at?: string | null
+          delegation?: string
           due_at?: string | null
           due_text?: string | null
           id?: string

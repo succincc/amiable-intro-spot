@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, Empty, ErrorLine, Section, inputCls } from "@/components/mission-control/async-state";
 import { StartCard } from "@/components/mission-control/start-card";
+import { RecordCard } from "@/components/mission-control/record-card";
 import { CallSheet } from "@/components/mission-control/call-sheet";
 import { AssessmentsCard } from "@/components/mission-control/assessments-card";
 import { supabase } from "@/integrations/supabase/client";
@@ -108,6 +109,8 @@ function Dashboard() {
       ) : null}
 
       <StartCard />
+
+      <RecordCard />
 
       <CallSheet />
 
