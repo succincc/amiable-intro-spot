@@ -71,6 +71,28 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const ages = jobs.filter((j) => within(j.found_at, 7) && j.posted_at).map((j) => (Date.parse(j.found_at) - Date.parse(j.posted_at)) / 3_600_000).filter((h) => h >= 0);
   const age = median(ages);
   out.push(`discovery speed: median posting age when found ${age === null ? "not measured (no dated postings)" : `${Math.round(age)} h`} over ${ages.length} postings found in 7 days`);
+  // The same, split: an employer read for the first time brings its whole
+  // standing list (backfill, old by nature); at an employer already read
+  // three days before, a posting's age when found is how fast discovery is.
+  const firstSeen = new Map();
+  for (const j of jobs) {
+    const k = String(j.company ?? "").trim().toLowerCase();
+    const t = Date.parse(j.found_at ?? "");
+    if (!k || !Number.isFinite(t)) continue;
+    if (!firstSeen.has(k) || t < firstSeen.get(k)) firstSeen.set(k, t);
+  }
+  const split = { ongoing: [], backfill: [] };
+  for (const j of jobs) {
+    if (!within(j.found_at, 7) || !j.posted_at) continue;
+    const h = (Date.parse(j.found_at) - Date.parse(j.posted_at)) / 3_600_000;
+    if (!(h >= 0)) continue;
+    const first = firstSeen.get(String(j.company ?? "").trim().toLowerCase());
+    (first !== undefined && Date.parse(j.found_at) - first >= 3 * DAY ? split.ongoing : split.backfill).push(h);
+  }
+  const say = (xs) => (xs.length ? `${Math.round(median(xs))} h over ${xs.length}` : "no postings");
+  out.push(`discovery speed, employers already read 3 days before: median age when found ${say(split.ongoing)}; employers newly read (backfill): ${say(split.backfill)}`);
+  const toSend = jobs.filter((j) => within(j.applied_at, 7) && j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
+  out.push(`discovery to submission: median ${toSend.length ? `${Math.round(median(toSend))} h over ${toSend.length} applications` : "not measured (no applications)"} sent in 7 days`);
   // Automation coverage: of what was worked on, how much went without the person.
   const worked = jobs.filter((j) => within(j.updated_at, 7) && (j.applied_at || j.status === "needs_help"));
   const applied7 = jobs.filter((j) => within(j.applied_at, 7));
@@ -128,7 +150,7 @@ async function main() {
     return out;
   };
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
-  const jobs = await all(`jobs?select=status,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
+  const jobs = await all(`jobs?select=status,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
   const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");

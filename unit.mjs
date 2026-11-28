@@ -927,18 +927,22 @@ quiet.hideJob({ company: "ZQ" });
   const h = (n) => new Date(now - n * 3_600_000).toISOString();
   const lines = sc.scorecard({
     jobs: [
-      { status: "applied", found_at: h(30), posted_at: h(40), updated_at: h(20), applied_at: h(20), confirmed_at: h(10), ats_match: 80 },
-      { status: "interview", found_at: h(50), posted_at: h(80), updated_at: h(5), applied_at: h(45), ats_match: 70 },
-      { status: "needs_help", found_at: h(5), posted_at: h(6), updated_at: h(4) },
+      { status: "applied", company: "Employer A", found_at: h(30), posted_at: h(40), updated_at: h(20), applied_at: h(20), confirmed_at: h(10), ats_match: 80 },
+      { status: "interview", company: "Employer A", found_at: h(50), posted_at: h(80), updated_at: h(5), applied_at: h(45), ats_match: 70 },
+      { status: "needs_help", company: "Employer B", found_at: h(5), posted_at: h(6), updated_at: h(4) },
+      // Employer A was first read six days ago: its later postings are ongoing discovery.
+      { status: "skipped", company: "Employer A", found_at: h(150), updated_at: h(150) },
     ],
     emails: [{ direction: "in", category: "interview", from_addr: "recruiter@employer.test", received_at: h(10), reply_state: "sent", replied_at: h(8) }, { direction: "in", category: "action_needed", from_addr: "no-reply@ats.test", received_at: h(9) }, { direction: "in", category: "rejection", received_at: h(3) }],
     runs: [{ status: "done", errors: 0, started_at: h(2) }, { status: "failed", errors: 1, started_at: h(3) }],
     accounts: [{ password: "sealed:v1:k:i:c" }, { password: null }],
   }, now);
   check("scorecard: measured ratios, and what is not measured said so", [
-    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9].startsWith("time savings: not measured"),
+    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9], lines[10], lines[11].startsWith("time savings: not measured"),
   ], [
     "discovery speed: median posting age when found 10 h over 3 postings found in 7 days",
+    "discovery speed, employers already read 3 days before: median age when found 20 h over 2; employers newly read (backfill): 1 h over 1",
+    "discovery to submission: median 8 h over 2 applications sent in 7 days",
     "automation coverage: sent without the person 67% (2 of 3) of postings worked on in 7 days",
     "application success: confirmed by the employer 50% (1 of 2) of applications in 7 days",
     "resume quality: median match to the posting 75 over 2 applications",
