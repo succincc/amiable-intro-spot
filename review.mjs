@@ -87,7 +87,10 @@ async function main() {
     const system = (c) => (String(c.note ?? "").match(/runs on ([a-z0-9.]+)/i) ?? [])[1]?.toLowerCase();
     const origin = (c) => (String(c.note ?? "").match(/(?:^|; )(map|feed|index|crawl|seed): ([^;]*)/) ?? [])[1] ?? "not kept";
     const near = (c) => origin(c) === "map" || /feed: [^;]*near home/.test(String(c.note ?? ""));
-    const unread = cands.filter((c) => c.status === "failed" && system(c));
+    // ADP and UKG have readers that take their employers whatever their
+    // standing (adp.mjs, ukg.mjs): those are read, not unread.
+    const READ_ANYWAY = new Set(["adp", "ukg", "oracle", "successfactors", "icims", "bamboohr", "jazzhr", "recruitee", "pinpoint", "teamtailor", "smartrecruiters", "eightfold"]);
+    const unread = cands.filter((c) => c.status === "failed" && system(c) && !READ_ANYWAY.has(system(c)));
     const by = {};
     for (const c of unread) {
       const s = system(c);
@@ -152,15 +155,15 @@ async function main() {
   // 4. Job-alert emails.
   try {
     const since = new Date(Date.now() - 60 * DAY).toISOString();
-    const mails = await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_address=ilike.*linkedin*&select=id,from_address,body_text`, 4000)
-      .then(async (a) => a.concat(await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_address=ilike.*indeed*&select=id,from_address,body_text`, 4000)))
-      .then(async (a) => a.concat(await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_address=ilike.*ziprecruiter*&select=id,from_address,body_text`, 4000)));
-    const board = (m) => (/linkedin/i.test(m.from_address) ? "linkedin" : /indeed/i.test(m.from_address) ? "indeed" : "ziprecruiter");
+    const mails = await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_addr=ilike.*linkedin*&select=id,from_addr,body`, 4000)
+      .then(async (a) => a.concat(await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_addr=ilike.*indeed*&select=id,from_addr,body`, 4000)))
+      .then(async (a) => a.concat(await all(`emails?received_at=gte.${encodeURIComponent(since)}&from_addr=ilike.*ziprecruiter*&select=id,from_addr,body`, 4000)));
+    const board = (m) => (/linkedin/i.test(m.from_addr) ? "linkedin" : /indeed/i.test(m.from_addr) ? "indeed" : "ziprecruiter");
     const res = {};
     for (const m of mails) {
-      const l = alertLinks(m.body_text);
+      const l = alertLinks(m.body);
       const r = (res[board(m)] ??= { mails: 0, with_body: 0, with_own_link: 0, own_links: 0, board_links: 0 });
-      r.mails++; if (m.body_text) r.with_body++; if (l.own) r.with_own_link++; r.own_links += l.own; r.board_links += l.board;
+      r.mails++; if (m.body) r.with_body++; if (l.own) r.with_own_link++; r.own_links += l.own; r.board_links += l.board;
     }
     console.log(`job-alert mail, 60 days: ${JSON.stringify(res)}`);
     digest.alert_mail = res;
@@ -176,6 +179,16 @@ async function main() {
       const dated = set.filter((j) => j.posted_at);
       const sent = set.filter((j) => SENT.has(j.status) && j.applied_at);
       console.log(`${name}, 14 days: ${set.length} qualified; posted to found ${Math.round(median(dated.map((j) => hours(j.posted_at, j.found_at))) ?? NaN)}h median (${dated.length} dated); found to sent ${Math.round(median(sent.map((j) => hours(j.found_at, j.applied_at))) ?? NaN)}h median (${sent.length} sent); found within a day of posting ${dated.length ? Math.round((100 * dated.filter((j) => hours(j.posted_at, j.found_at) < 24).length) / dated.length) : "-"}%`);
+    }
+    // Where the ongoing lag comes from: by system, and how many of those
+    // postings were already old the day the employer was first read.
+    {
+      const on = recent.filter(ongoing).filter((j) => j.posted_at);
+      const bySys = {};
+      for (const j of on) (bySys[j.ats ?? "own site"] ??= []).push(hours(j.posted_at, j.found_at));
+      console.log(`  ongoing, posted to found, by system: ${JSON.stringify(Object.fromEntries(Object.entries(bySys).map(([k, v]) => [k, { n: v.length, median_h: Math.round(median(v) ?? NaN), under_a_day: v.filter((h) => h < 24).length }])))}`);
+      const olderThanEmployer = on.filter((j) => new Date(j.posted_at).getTime() < (firstSeen.get(employerKey(j.company)) ?? 0)).length;
+      console.log(`  ongoing postings that were up before the employer was first read: ${olderThanEmployer} of ${on.length} (found late because they came into reach or into the titles later, not because the reader was slow)`);
     }
     const waiting = jobs.filter((j) => j.status === "queued");
     console.log(`queued now: ${waiting.length}; by age since posted ${JSON.stringify(count(waiting, (j) => { const h = hours(j.posted_at, new Date().toISOString()); return !Number.isFinite(h) ? "undated" : h < 48 ? "under 2 days" : h < 168 ? "2-7 days" : "over a week"; }))}`);
