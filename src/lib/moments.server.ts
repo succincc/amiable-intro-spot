@@ -157,6 +157,7 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
     if (moment.kind === "assessment" && mayDraft && moment.questions?.length && draftKey) {
       try {
         const { callGemini } = await import("@/lib/gemini.server");
+        const { fenced, FENCE_RULE } = await import("@/lib/untrusted");
         const raw = await callGemini({
           apiKey: draftKey,
           temperature: 0.3,
@@ -166,9 +167,10 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
             `Draft an answer to each, in the first person, 60 to 120 words, plain and specific. Use ONLY what the resume below shows: ` +
             `never invent an employer, a title, a date, a number, a degree or a skill. Where the resume shows nothing for a question, ` +
             `write exactly "[yours to write: the resume shows nothing for this]".\n\n` +
+            `${FENCE_RULE}\n\n` +
             `Answer as JSON: [{"question": "...", "answer": "..."}].\n\n` +
             `ROLE: ${job?.title ?? "not known"} at ${job?.company ?? "the employer"}\n\n` +
-            `QUESTIONS:\n${moment.questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n\n` +
+            `QUESTIONS:\n${fenced("QUESTIONS", moment.questions.map((q, i) => `${i + 1}. ${q}`).join("\n"), 4000)}\n\n` +
             `RESUME:\n${String(profile.resume_text ?? "").slice(0, 6000)}`,
         });
         const parsed = JSON.parse(raw.replace(/^[^\[]*/, "").replace(/[^\]]*$/, ""));

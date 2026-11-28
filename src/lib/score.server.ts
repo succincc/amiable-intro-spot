@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // @ts-nocheck — ported verbatim from the user's Deno function.
 // Ported from the user's `score` function.
+import { fenced, FENCE_RULE } from "@/lib/untrusted";
 const BATCH = 20;
 const MAX_BATCHES = 12; // ceiling per invocation; cron calls it again
 
@@ -56,12 +57,12 @@ async function scoreInPieces(
     const listing = piece
       .map(
         (j: any, i: number) =>
-          `--- JOB ${i + 1} ---\nTITLE: ${j.title}\nCOMPANY: ${j.company ?? "?"}\nLOCATION: ${j.location ?? "?"}\nDESCRIPTION:\n${String(j.description ?? "").slice(0, 450)}`,
+          `--- JOB ${i + 1} ---\nTITLE: ${j.title}\nCOMPANY: ${j.company ?? "?"}\nLOCATION: ${j.location ?? "?"}\nDESCRIPTION:\n${fenced(`POSTING${i + 1}`, j.description ?? "", 450)}`,
       )
       .join("\n\n");
     const ask = () =>
       callSecond({
-        prompt: `${SCORE_PROMPT}\n\nCANDIDATE RESUME:\n${resume}\n\n=== ${piece.length} JOBS ===\n\n${listing}`,
+        prompt: `${SCORE_PROMPT}\n\n${FENCE_RULE}\n\nCANDIDATE RESUME:\n${resume}\n\n=== ${piece.length} JOBS ===\n\n${listing}`,
         apiKey,
         maxTokens: piece.length * 90 + 120,
         temperature: 0.2,
@@ -393,7 +394,7 @@ export async function runScore(supabase: any) {
       const listing = batch
         .map(
           (j: any, i: number) =>
-            `--- JOB ${i + 1} ---\nTITLE: ${j.title}\nCOMPANY: ${j.company ?? "?"}\nLOCATION: ${j.location ?? "?"}\nSALARY: ${j.salary_text ?? "not listed"}\nDESCRIPTION:\n${(j.description ?? "").slice(0, 1800)}`,
+            `--- JOB ${i + 1} ---\nTITLE: ${j.title}\nCOMPANY: ${j.company ?? "?"}\nLOCATION: ${j.location ?? "?"}\nSALARY: ${j.salary_text ?? "not listed"}\nDESCRIPTION:\n${fenced(`POSTING${i + 1}`, j.description ?? "", 1800)}`,
         )
         .join("\n\n");
       let parsed: any[] | null = null;
@@ -402,7 +403,7 @@ export async function runScore(supabase: any) {
         // for every batch of the run.
         if (firstSpent) throw new Error("RATE_LIMIT: the first model is spent for now");
         const text = await gemini(
-          `${SCORE_PROMPT}\n\nCANDIDATE RESUME:\n${resume}\n\n=== ${batch.length} JOBS ===\n\n${listing}`,
+          `${SCORE_PROMPT}\n\n${FENCE_RULE}\n\nCANDIDATE RESUME:\n${resume}\n\n=== ${batch.length} JOBS ===\n\n${listing}`,
           Math.min(8192, batch.length * 160 + 512),
           true,
         );
