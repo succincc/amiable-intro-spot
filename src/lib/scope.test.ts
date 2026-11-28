@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { forUser, perPerson } from "@/lib/scope.server";
+import { forUser, OWN_TABLES, perPerson } from "@/lib/scope.server";
 
 const ME = "22222222-2222-2222-2222-222222222222";
 
@@ -64,5 +64,21 @@ describe("the server working for one person", () => {
 
   it("asks for 'only one' per person", () => {
     expect([perPerson("url"), perPerson("id"), perPerson("ats,token,site"), perPerson("user_id,url"), perPerson(undefined)]).toEqual(["user_id,url", "user_id", "user_id,ats,token,site", "user_id,url", undefined]);
+  });
+});
+
+describe("every table of people's own rows is limited to one person on the server", () => {
+  it("each table with a user_id in the live structure is in OWN_TABLES, but the two that list people", async () => {
+    const fs = await import("node:fs");
+    const schema = JSON.parse(fs.readFileSync("supabase/baseline/schema.json", "utf8")) as {
+      tables: Record<string, { columns: Array<{ name: string }> }>;
+    };
+    // Who the owner is, and who is approved: read across people on purpose.
+    const ACROSS_PEOPLE = new Set(["app_owner", "members"]);
+    const missing = Object.entries(schema.tables)
+      .filter(([, t]) => t.columns.some((c) => c.name === "user_id"))
+      .map(([name]) => name)
+      .filter((name) => !ACROSS_PEOPLE.has(name) && !OWN_TABLES.has(name));
+    expect(missing).toEqual([]);
   });
 });
