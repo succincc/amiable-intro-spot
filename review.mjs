@@ -160,7 +160,7 @@ async function main() {
       const j = await r.json();
       return j?.parse?.text?.["*"] ?? "";
     };
-    const cands = await all("company_candidates?select=id,name,status");
+    const cands = await all("company_candidates?select=id,name,status,ats");
     const companies = await all("companies?select=id,name,ats");
     const candBy = new Map(); for (const c of cands) { const k = employerKey(c.name); if (k) (candBy.get(k) ?? candBy.set(k, []).get(k)).push(c); }
     const readBy = new Map(); for (const c of companies) { const k = employerKey(c.name); if (k) (readBy.get(k) ?? readBy.set(k, []).get(k)).push(c); }
@@ -177,6 +177,9 @@ async function main() {
       const failedK = keys.filter((k) => !readBy.has(k) && (candBy.get(k) ?? []).length && (candBy.get(k) ?? []).every((c) => c.status === "failed"));
       const qual = keys.filter((k) => qualBy.has(k));
       console.log(`${title.replace("List of ", "")}: ${keys.length} listed; on file ${onFile.length}; lists read ${read.length}; placed but not read ${placedNotRead.length}; not placed ${failedK.length}; missing ${keys.length - onFile.length}; with a qualified posting in 30 days ${qual.length}`);
+      // Placed but not read: on which system the resolver placed them, so
+      // the reason is the system's (no reader, an account wall) or ours.
+      console.log(`  placed but not read, by the system placed on: ${JSON.stringify(top(count(placedNotRead, (k) => (candBy.get(k) ?? []).find((c) => c.status === "ok")?.ats ?? "none named"), 12))}`);
       digest[title.match(/S&P \d+/)[0].replace(/\W/g, "")] = { listed: keys.length, read: read.length, qualified: qual.length };
     }
   } catch (e) { console.log(`S&P coverage: not read (${String(e?.message ?? e).slice(0, 60)})`); }
