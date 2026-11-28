@@ -128,10 +128,18 @@ async function main() {
   // (samejob.mjs), sent more than once in 30 days. Counted, never named.
   try {
     const since = new Date(Date.now() - 30 * DAY).toISOString();
-    const sent = await all(`jobs?status=in.(applied,interview,offer,rejected)&applied_at=gte.${encodeURIComponent(since)}&select=title,company,location,url`);
+    const sent = await all(`jobs?status=in.(applied,interview,offer,rejected)&applied_at=gte.${encodeURIComponent(since)}&select=title,company,location,url,ats,source,applied_at,last_error,attempts`);
     const byKey = new Map();
-    for (const j of sent) { const k = jobKey(j); if (k) byKey.set(k, (byKey.get(k) ?? 0) + 1); }
+    const rowsBy = new Map();
+    for (const j of sent) { const k = jobKey(j); if (k) { byKey.set(k, (byKey.get(k) ?? 0) + 1); (rowsBy.get(k) ?? rowsBy.set(k, []).get(k)).push(j); } }
     const twice = [...byKey.values()].filter((n) => n > 1);
+    // Each repeat by shape: the systems and sources, hours apart, whether the
+    // addresses were the same host, the days sent. No name, title or address.
+    for (const rows of [...rowsBy.values()].filter((v) => v.length > 1)) {
+      const t = rows.map((r) => new Date(r.applied_at).getTime()).sort((x, y) => x - y);
+      const hosts = new Set(rows.map((r) => { try { return new URL(r.url).host; } catch { return "?"; } }));
+      console.log(`    a repeat: ${rows.length} sent; systems ${JSON.stringify(rows.map((r) => r.ats ?? "own site"))}; sources ${JSON.stringify(rows.map((r) => r.source ?? "?"))}; ${Math.round((t[t.length - 1] - t[0]) / 3_600_000)}h apart; ${hosts.size === 1 ? "same host" : `${hosts.size} hosts`}; days ${JSON.stringify(t.map((x) => new Date(x).toISOString().slice(5, 13)))}; notes ${JSON.stringify(rows.map((r) => String(r.last_error ?? "").replace(/[^a-z ]/gi, " ").trim().split(/\s+/).slice(0, 4).join(" ")))}`);
+    }
     console.log(`same vacancy sent more than once, 30 days: ${twice.length} of ${byKey.size} vacancies (${twice.reduce((a, n) => a + n - 1, 0)} extra applications); ${sent.length - [...byKey.values()].reduce((a, n) => a + n, 0)} sent without a role or employer to compare`);
     digest.duplicate_vacancies_30d = twice.length;
   } catch (e) { console.log(`duplicate applications: not read (${String(e?.message ?? e).slice(0, 60)})`); }
