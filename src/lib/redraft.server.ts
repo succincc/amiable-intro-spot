@@ -18,9 +18,9 @@ const MARK = "no draft was written";
 export async function redraftHeld(
   supabase: any,
   opts: { deadline: number; most?: number; now?: Date },
-): Promise<{ looked: number; drafted: number; skipped: Record<string, number> }> {
+): Promise<{ looked: number; drafted: number; waiting: number; skipped: Record<string, number> }> {
   const now = opts.now ?? new Date();
-  const out = { looked: 0, drafted: 0, skipped: {} as Record<string, number> };
+  const out = { looked: 0, drafted: 0, waiting: 0, skipped: {} as Record<string, number> };
   const { data: held } = await supabase
     .from("emails")
     .select(
@@ -108,7 +108,10 @@ export async function redraftHeld(
       return null;
     });
     // Out of allowance or time: left as it is, for the next reading.
-    if (deferred) break;
+    if (deferred) {
+      out.waiting = held.length - out.looked + 1;
+      break;
+    }
     if (!draft) {
       await supabase
         .from("emails")

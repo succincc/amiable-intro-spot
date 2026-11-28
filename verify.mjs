@@ -35,7 +35,7 @@ const since = (h) => encodeURIComponent(new Date(Date.now() - h * 3_600_000).toI
 
 const [sync] = await rows("email_sync?id=eq.1&select=last_run_at,last_status,last_error");
 const age = sync?.last_run_at ? Math.round((Date.now() - Date.parse(sync.last_run_at)) / 60000) : null;
-console.log(`mailbox: last read ${age === null ? "never" : `${age} min ago`}; status "${String(sync?.last_status ?? "none").slice(0, 60)}"; error ${sync?.last_error ? "yes" : "none"}`);
+console.log(`mailbox: last read ${age === null ? "never" : `${age} min ago`}; status "${String(sync?.last_status ?? "none").slice(0, 140)}"; error ${sync?.last_error ? "yes" : "none"}`);
 console.log(`mail filed: ${await count(`emails?direction=eq.in&created_at=gte.${since(1)}`)} in the last hour, ${await count(`emails?direction=eq.in&created_at=gte.${since(24)}`)} in the last day`);
 console.log(`replies: ${await count("emails?reply_state=eq.draft")} drafted and waiting for the person, ${await count("emails?reply_state=eq.sent")} sent, ${await count("emails?reply_error=eq.no%20draft%20was%20written")} marked "no draft was written"`);
 console.log(`  of those marked "no draft", in the last 72 hours (what a limited reset would offer again): ${await count(`emails?reply_error=eq.no%20draft%20was%20written&received_at=gte.${since(72)}`)}`);
@@ -45,11 +45,15 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
   for (const r of Array.isArray(judged) ? judged : []) { const k = String(r.reply_error).replace(/^no reply needed:\s*/, ""); by[k] = (by[k] ?? 0) + 1; }
   console.log(`  tried once more: ${await count("emails?reply_error=eq.no%20draft%20was%20written%20(retried)")} with no draft again; judged needing no reply ${JSON.stringify(by)}`);
 }
-const assess = await rows("assessments?select=status,kind,due_at");
+const assess = await rows("assessments?select=status,kind,due_at,provider");
 if (Array.isArray(assess)) {
   const by = {};
   for (const a of assess) by[a.status] = (by[a.status] ?? 0) + 1;
   console.log(`assessments: ${assess.length} recorded ${JSON.stringify(by)}; with a due date ${assess.filter((a) => a.due_at).length}`);
+  // By provider (the testing companies, not employers) and kind, to show which invitations were recorded.
+  const byProv = {};
+  for (const a of assess) { const k = `${a.provider ?? "unknown provider"} / ${a.kind}`; byProv[k] = (byProv[k] ?? 0) + 1; }
+  console.log(`  by provider and kind: ${JSON.stringify(byProv)}`);
 } else console.log("assessments: the table cannot be read");
 {
   // Migration 20261128060000 (the delegation column): the database answers for it, or does not.

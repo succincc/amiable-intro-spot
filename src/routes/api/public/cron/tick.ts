@@ -140,6 +140,7 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
 
   /** One person's mailbox: read, filed, answered, and the person told what needs them. */
   const mailFor = async (supabase: any) => {
+      let redraftSaid = "";
       const { fetchMessages } = await import("@/lib/gmail.server");
       const { ingestMessages, sendApprovedReplies } = await import("@/lib/email.server");
       // Each step is written down before it is taken. A reading the host
@@ -181,6 +182,8 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
         const { redraftHeld } = await import("@/lib/redraft.server");
         const again = await redraftHeld(supabase, { deadline: Date.now() + 15_000, most: 4 });
         if (again.drafted) counts.drafted = (counts.drafted ?? 0) + again.drafted;
+        // Said in the mailbox's own status line, which verify.mjs reads.
+        if (again.looked) redraftSaid = ` (replies tried again: ${again.drafted} drafted, ${Object.values(again.skipped).reduce((a, b) => a + b, 0)} needing none, ${again.waiting} waiting for the model)`;
       } catch {
         /* never a reason to stop the mail */
       }
@@ -234,7 +237,7 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
       } catch {
         /* never a reason to stop the mail */
       }
-      await step("ok");
+      await step(`ok${redraftSaid}`);
       return counts;
   };
 
