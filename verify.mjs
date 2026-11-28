@@ -45,6 +45,27 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
   for (const r of Array.isArray(judged) ? judged : []) { const k = String(r.reply_error).replace(/^no reply needed:\s*/, ""); by[k] = (by[k] ?? 0) + 1; }
   console.log(`  tried once more: ${await count("emails?reply_error=eq.no%20draft%20was%20written%20(retried)")} with no draft again; judged needing no reply ${JSON.stringify(by)}`);
 }
+// What the retry (redraft.server.ts) selects, exactly, and what it would miss.
+{
+  const mark = "reply_error=eq.no%20draft%20was%20written";
+  console.log(`  the retry's own selection (in, marked, no draft): ${await count(`emails?direction=eq.in&${mark}&reply_draft=is.null`)}; marked but direction not "in": ${await count(`emails?direction=neq.in&${mark}`)}, direction empty: ${await count(`emails?direction=is.null&${mark}`)}`);
+  const held = await rows(`emails?${mark}&select=category&limit=1000`);
+  const byCat = {};
+  for (const r of Array.isArray(held) ? held : []) byCat[r.category ?? "none"] = (byCat[r.category ?? "none"] ?? 0) + 1;
+  console.log(`  marked, by category: ${JSON.stringify(byCat)}`);
+}
+// The event log (migration 20261128090000) against the postings themselves:
+// every application sent since a time should have its "sent" event.
+{
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/job_events?select=at&order=at.desc&limit=1`, { headers });
+  if (res.ok) {
+    const [last] = await res.json();
+    console.log(`event log: ${await count("job_events?select=id")} events, the latest ${last?.at ? `${Math.round((Date.now() - Date.parse(last.at)) / 60000)} min ago` : "none yet"}`);
+    for (const h of [2, 24]) {
+      console.log(`  last ${h} h: applications sent ${await count(`jobs?applied_at=gte.${since(h)}`)}, "sent" events ${await count(`job_events?kind=eq.sent&at=gte.${since(h)}`)}; postings queued now ${await count(`jobs?status=eq.queued&updated_at=gte.${since(h)}`)}, "qualified" events ${await count(`job_events?kind=eq.qualified&at=gte.${since(h)}`)}`);
+    }
+  } else console.log(`event log: cannot be read (${res.status})`);
+}
 const assess = await rows("assessments?select=status,kind,due_at,provider");
 if (Array.isArray(assess)) {
   const by = {};
