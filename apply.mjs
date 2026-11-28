@@ -5115,6 +5115,25 @@ async function oracleStart(page, profile, job) {
     console.log("    oracle: the portal says this job has already been applied for");
     return { stop: { status: "applied", note: "already applied previously" } };
   }
+  // Still on the email step after Next: said as that, with what the page
+  // shows, rather than left for the form-filler to call "no form" (28 Nov:
+  // one such posting was marked as no form and never offered again).
+  const stillEmail = await page.$('input[id^="primary-email"]').catch(() => null);
+  const others = await page.$$eval("input, select, textarea", (els) => els.filter((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && !/primary-email|honey/i.test(e.id || e.name || "") && e.type !== "hidden" && e.type !== "checkbox";
+  }).length).catch(() => 0);
+  if (stillEmail && (await shown(stillEmail)) && others === 0) {
+    const said = ((await page.evaluate(() => Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140)).catch(() => "")) || "").trim();
+    const ticked = await page.$$eval("input[type=checkbox]", (els) => els.length ? els.every((e) => e.checked) : null).catch(() => null);
+    const hidden = await page.$$eval('textarea[id^="g-recaptcha-response"], textarea[id^="h-captcha-response"], input[name="cf-turnstile-response"]', (els) => els.map((e) => (/h-captcha/.test(e.id) ? "hcaptcha" : /recaptcha/.test(e.id) ? "recaptcha" : "turnstile"))).catch(() => []);
+    const facts = `the notice box ${ticked === null ? "absent" : ticked ? "ticked" : "not ticked"}; the page said: ${said ? `"${said}"` : "nothing"}`;
+    console.log(`    oracle: still on the email step after "${went ?? "no next button"}" (${hidden.length ? `an invisible ${[...new Set(hidden)].join("/")} check's field present; ` : ""}${facts.replace(/: ".*"$/, ": a message")})`);
+    if (hidden.length) {
+      return { stop: { status: "needs_help", help_reason: "captcha", note: `Oracle's first step did not move past the email after Next; its own invisible human check (${[...new Set(hidden)].join("/")}, its answer field present; ${facts}). Open it to finish.` } };
+    }
+    return { stop: { status: "needs_help", help_reason: "error", note: `Oracle's first step did not move past the email after Next (${facts}); this program's to look into. Nothing was sent.` } };
+  }
   return { ok: true };
 }
 
