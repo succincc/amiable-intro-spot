@@ -63,6 +63,15 @@ export function logSpan(events, now = Date.now()) {
     : `event log: began ${h < 48 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(h / 24)} days`} ago, so its week is not whole yet; the figures above are the historical baseline, from the postings`;
 }
 
+/** From the event log: qualified to taken in hand, and taken in hand to sent, medians in hours. */
+export function stages(events) {
+  const at = {};
+  for (const e of events ?? []) ((at[e.job_id] ??= {})[e.kind] ??= Date.parse(e.at));
+  const gap = (a, b) => Object.values(at).filter((x) => x[a] && x[b] && x[b] >= x[a]).map((x) => (x[b] - x[a]) / 3_600_000);
+  const say = (xs) => (xs.length ? `${median(xs).toFixed(1)} h over ${xs.length}` : "none yet");
+  return `stages (event log): queued to taken in hand ${say(gap("qualified", "attempted"))}; taken in hand to sent ${say(gap("attempted", "sent"))}; queued to sent ${say(gap("qualified", "sent"))}`;
+}
+
 /** The scorecard's lines from a person's rows. Pure, so it is tested. */
 export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const within = (iso, days) => iso && now - Date.parse(iso) <= days * DAY;
@@ -101,6 +110,12 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   }
   const typed = Object.values(byType).reduce((a, n) => a + n, 0);
   out.push(`employment type: ${typed ? `${typed} set aside as not chosen in 7 days ${JSON.stringify(byType)}` : "none set aside in 7 days (no types chosen, or none excluded)"}`);
+  // Fresh postings only (put up at most 72 h before they were found), apart
+  // from the backlog: how long from being found to being sent.
+  const fresh = jobs.filter((j) => within(j.applied_at, 7) && j.found_at && j.posted_at && Date.parse(j.found_at) - Date.parse(j.posted_at) <= 72 * 3_600_000);
+  const freshH = fresh.map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
+  const backH = jobs.filter((j) => within(j.applied_at, 7) && j.found_at && !fresh.includes(j)).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
+  out.push(`discovery to submission, fresh postings: ${freshH.length ? `median ${Math.round(median(freshH))} h over ${freshH.length}, within an hour ${freshH.filter((h) => h <= 1).length}` : "none sent in 7 days"}; backlog: ${backH.length ? `median ${Math.round(median(backH))} h over ${backH.length}` : "none"}`);
   out.push(`discovery to submission: median ${toSend.length ? `${Math.round(median(toSend))} h over ${toSend.length} applications` : "not measured (no applications)"} sent in 7 days`);
   // Automation coverage: of what was worked on, how much went without the person.
   const worked = jobs.filter((j) => within(j.updated_at, 7) && (j.applied_at || j.status === "needs_help"));
@@ -175,6 +190,7 @@ async function main() {
     const week = funnel(events);
     const prior = funnel(events.filter((e) => Date.now() - Date.parse(e.at) > 7 * DAY), Date.now() - 7 * DAY);
     console.log(week.line);
+    console.log(stages(events));
     console.log(week.coverage);
     console.log(`the week before: ${prior.line.replace(/^funnel, 7 days, by when each step happened: /, "")}`);
   } else console.log("funnel: the event log is not there yet (migration 20261128090000)");

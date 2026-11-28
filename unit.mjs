@@ -938,11 +938,12 @@ quiet.hideJob({ company: "ZQ" });
     accounts: [{ password: "sealed:v1:k:i:c" }, { password: null }],
   }, now);
   check("scorecard: measured ratios, and what is not measured said so", [
-    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9], lines[10], lines[11], lines[12].startsWith("time savings: not measured"),
+    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9], lines[10], lines[11], lines[12], lines[13].startsWith("time savings: not measured"),
   ], [
     "discovery speed: median posting age when found 10 h over 3 postings found in 7 days",
     "discovery speed, employers already read 3 days before: median age when found 20 h over 2; employers newly read (backfill): 1 h over 1",
     "employment type: none set aside in 7 days (no types chosen, or none excluded)",
+    "discovery to submission, fresh postings: median 8 h over 2, within an hour 0; backlog: none",
     "discovery to submission: median 8 h over 2 applications sent in 7 days",
     "automation coverage: sent without the person 67% (2 of 3) of postings worked on in 7 days",
     "application success: confirmed by the employer 50% (1 of 2) of applications in 7 days",
@@ -1045,6 +1046,10 @@ quiet.hideJob({ company: "ZQ" });
   process.env.SCORECARD_IMPORT_ONLY = "1";
   const sc = await import("./scorecard.mjs");
   const now = Date.parse("2026-11-28T21:10:00Z");
+  check("scorecard: stages from the event log, each posting's first time at each step", sc.stages([
+    { job_id: "a", kind: "qualified", at: "2026-11-28T10:00:00Z" }, { job_id: "a", kind: "attempted", at: "2026-11-28T12:00:00Z" }, { job_id: "a", kind: "sent", at: "2026-11-28T12:30:00Z" },
+    { job_id: "b", kind: "qualified", at: "2026-11-28T10:00:00Z" },
+  ]), "stages (event log): queued to taken in hand 2.0 h over 1; taken in hand to sent 0.5 h over 1; queued to sent 2.5 h over 1");
   check("scorecard: the event log says when it began, so a part week is not read as a week", [
     sc.logSpan([], now), sc.logSpan([{ at: "2026-11-28T20:58:00Z" }, { at: "2026-11-28T21:01:00Z" }], now), sc.logSpan([{ at: "2026-11-18T00:00:00Z" }], now),
   ], [
