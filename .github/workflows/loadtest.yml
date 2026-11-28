@@ -41,6 +41,10 @@ jobs:
           set -euo pipefail
           ./loadtest/fresh.sh supabase/migrations/20261128030000_storage_and_retention.sql
           psql -U postgres -d apn_test -v ON_ERROR_STOP=1 -q -f loadtest/retention.test.sql
+      - name: Many workers on one queue, each posting taken once; a stopped worker's set out
+        run: |
+          set -euo pipefail
+          for w in 2 8 16 30; do node loadtest/claims.mjs "$w" 300; done
       - name: People at once, each in their own rows
         run: node loadtest/multiuser.mjs "${{ github.event.inputs.sizes }}" | tee "$RUNNER_TEMP/multiuser.txt"
       - name: No breach, no error
