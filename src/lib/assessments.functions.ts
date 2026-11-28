@@ -14,6 +14,8 @@ export type AssessmentRow = {
   provider: string | null;
   kind: string;
   ai_stance: string;
+  /** Whether anyone but the candidate may complete it: absent before migration 060000. */
+  delegation?: "permitted" | "prohibited" | "not stated";
   link: string | null;
   due_text: string | null;
   due_at: string | null;
@@ -29,13 +31,17 @@ export type AssessmentRow = {
 export const listAssessments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { data, error } = await context.supabase
-      .from("assessments" as never)
-      .select(
-        "id,job_id,provider,kind,ai_stance,link,due_text,due_at,status,practice,ready,invited_at,completed_at,job:jobs(title,company)",
-      )
-      .order("invited_at", { ascending: false })
-      .limit(100);
+    const cols =
+      "id,job_id,provider,kind,ai_stance,link,due_text,due_at,status,practice,ready,invited_at,completed_at,job:jobs(title,company)";
+    const read = (select: string) =>
+      context.supabase
+        .from("assessments" as never)
+        .select(select)
+        .order("invited_at", { ascending: false })
+        .limit(100);
+    let { data, error } = await read(`${cols},delegation`);
+    // Before the delegation column's migration is applied, the rest still shows.
+    if (error) ({ data, error } = await read(cols));
     // Before the table exists, there is nothing to show rather than an error.
     if (error) return { rows: [] as AssessmentRow[], ready: false };
     const rows = (data ?? []) as unknown as AssessmentRow[];
