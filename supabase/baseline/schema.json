@@ -1,0 +1,4016 @@
+{
+ "enums": {},
+ "views": {
+  "v_inbox": {
+   "def": " SELECT e.id,\n    e.message_id,\n    e.thread_id,\n    e.from_addr,\n    e.subject,\n    e.snippet,\n    e.received_at,\n    e.category,\n    e.confidence,\n    e.classify_why,\n    e.is_read,\n    e.reply_draft,\n    e.reply_state,\n    e.replied_at,\n    e.reply_error,\n    e.job_id,\n    j.title AS job_title,\n    j.company AS job_company,\n    j.status AS job_status\n   FROM (emails e\n     LEFT JOIN jobs j ON ((j.id = e.job_id)))\n  WHERE (e.direction = 'in'::text);",
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "options": [
+    "security_invoker=true"
+   ]
+  },
+  "v_stats": {
+   "def": " SELECT count(*) AS total,\n    count(*) FILTER (WHERE (status = 'new'::text)) AS new,\n    count(*) FILTER (WHERE (status = 'review'::text)) AS review,\n    count(*) FILTER (WHERE (status = 'queued'::text)) AS queued,\n    count(*) FILTER (WHERE (status = 'applied'::text)) AS applied,\n    count(*) FILTER (WHERE (status = 'needs_help'::text)) AS needs_help,\n    count(*) FILTER (WHERE (status = 'interview'::text)) AS interviews,\n    count(*) FILTER (WHERE (status = 'offer'::text)) AS offers,\n    count(*) FILTER (WHERE (status = 'rejected'::text)) AS rejected,\n    count(*) FILTER (WHERE ((applied_at)::date = CURRENT_DATE)) AS applied_today,\n    count(*) FILTER (WHERE (confirm_state = 'confirmed'::text)) AS confirmed,\n    count(*) FILTER (WHERE remote) AS remote_jobs,\n    count(*) FILTER (WHERE ((distance_miles IS NOT NULL) AND (distance_miles <= 25))) AS within_25mi,\n    count(*) FILTER (WHERE ((distance_miles IS NOT NULL) AND (distance_miles <= 40))) AS within_40mi\n   FROM jobs;",
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "options": [
+    "security_invoker=true"
+   ]
+  },
+  "v_apply_queue": {
+   "def": " SELECT id,\n    url,\n    apply_url,\n    title,\n    company,\n    ats,\n    score,\n    tailored_resume,\n    description\n   FROM jobs j\n  WHERE ((status = 'queued'::text) AND (attempts < 3))\n  ORDER BY score DESC NULLS LAST, found_at;",
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "options": [
+    "security_invoker=true"
+   ]
+  },
+  "v_email_stats": {
+   "def": " SELECT count(*) FILTER (WHERE (direction = 'in'::text)) AS received,\n    count(*) FILTER (WHERE ((direction = 'in'::text) AND (is_read = false))) AS unread,\n    count(*) FILTER (WHERE (category = 'interview'::text)) AS interviews,\n    count(*) FILTER (WHERE (category = 'offer'::text)) AS offers,\n    count(*) FILTER (WHERE (category = 'rejection'::text)) AS rejections,\n    count(*) FILTER (WHERE (category = 'action_needed'::text)) AS action_needed,\n    count(*) FILTER (WHERE (category = 'confirmation'::text)) AS confirmations,\n    count(*) FILTER (WHERE (category = 'other'::text)) AS other,\n    count(*) FILTER (WHERE (reply_state = 'draft'::text)) AS drafts_waiting,\n    count(*) FILTER (WHERE (reply_state = 'sent'::text)) AS replies_sent,\n    count(*) FILTER (WHERE (reply_state = 'failed'::text)) AS replies_failed,\n    ( SELECT count(*) AS count\n           FROM jobs\n          WHERE (jobs.status = ANY (ARRAY['applied'::text, 'interview'::text, 'offer'::text, 'rejected'::text]))) AS applications_sent,\n    ( SELECT count(*) AS count\n           FROM emails emails_1\n          WHERE (emails_1.category = 'confirmation'::text)) AS applications_confirmed\n   FROM emails;",
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "options": [
+    "security_invoker=true"
+   ]
+  },
+  "v_candidate_stats": {
+   "def": " SELECT count(*) AS total,\n    count(*) FILTER (WHERE (status = 'pending'::text)) AS pending,\n    count(*) FILTER (WHERE (status = 'ok'::text)) AS resolved,\n    count(*) FILTER (WHERE (status = 'failed'::text)) AS failed,\n    count(*) FILTER (WHERE (status = 'skipped'::text)) AS skipped\n   FROM company_candidates;",
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "options": [
+    "security_invoker=true"
+   ]
+  }
+ },
+ "tables": {
+  "jobs": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "apply_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "company",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "location",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "remote",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "salary_text",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "salary_min",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "salary_max",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "description",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "source",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "ats",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "score",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "score_reason",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "scored_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "tailored_resume",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "tailored_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'new'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "skip_reason",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "help_reason",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "applied_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "confirmed_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "confirm_state",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "attempts",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_error",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "posted_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "found_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "lat",
+     "type": "double precision",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "lon",
+     "type": "double precision",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "distance_miles",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "phone",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "call_state",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "call_note",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "call_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "call_ref",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "apply_mode",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "ats_match",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "ats_gaps",
+     "type": "text[]",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "submit_confidence",
+     "type": "text",
+     "default": "\nCASE\n    WHEN ((confirm_state = 'confirmed'::text) OR (status = ANY (ARRAY['interview'::text, 'offer'::text, 'rejected'::text]))) THEN 'confirmed'::text\n    WHEN (status = 'applied'::text) THEN 'probable'::text\n    WHEN (help_reason = 'unconfirmed'::text) THEN 'unverified'::text\n    ELSE NULL::text\nEND",
+     "identity": null,
+     "not_null": false,
+     "generated": "s"
+    }
+   ],
+   "indexes": [
+    "CREATE UNIQUE INDEX jobs_url_key_per_user ON public.jobs USING btree (user_id, url)",
+    "CREATE INDEX idx_jobs_status ON public.jobs USING btree (status)",
+    "CREATE INDEX idx_jobs_score ON public.jobs USING btree (score DESC NULLS LAST)",
+    "CREATE INDEX idx_jobs_applied ON public.jobs USING btree (applied_at DESC)",
+    "CREATE INDEX idx_jobs_found ON public.jobs USING btree (found_at DESC)",
+    "CREATE INDEX idx_jobs_company ON public.jobs USING gin (company extensions.gin_trgm_ops)",
+    "CREATE INDEX idx_jobs_submit_confidence ON public.jobs USING btree (submit_confidence)",
+    "CREATE INDEX idx_jobs_distance ON public.jobs USING btree (distance_miles)",
+    "CREATE INDEX idx_jobs_user ON public.jobs USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [
+    "CREATE TRIGGER trg_route_scored BEFORE UPDATE OF score ON public.jobs FOR EACH ROW EXECUTE FUNCTION route_scored_job()",
+    "CREATE TRIGGER trg_touch_jobs BEFORE UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION touch_updated()"
+   ],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "jobs_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "jobs_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "runs": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'running'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "found",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "processed",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "errors",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "detail",
+     "type": "jsonb",
+     "default": "'{}'::jsonb",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "message",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "started_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "ended_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_runs_user ON public.runs USING btree (user_id)",
+    "CREATE INDEX idx_runs_started ON public.runs USING btree (started_at DESC)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "runs_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "runs_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "agent": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "default": "1",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "online",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_seen",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "state",
+     "type": "text",
+     "default": "'idle'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "current_job",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "applied_today",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "version",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_agent_user ON public.agent USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((id = 1))",
+     "name": "agent_id_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (current_job) REFERENCES jobs(id) ON DELETE SET NULL",
+     "name": "agent_current_job_fkey",
+     "type": "f"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "agent_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "agent_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "emails": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "message_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "from_addr",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "subject",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "snippet",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "body",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "received_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "category",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "job_id",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "is_read",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "thread_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "to_addr",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "direction",
+     "type": "text",
+     "default": "'in'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "confidence",
+     "type": "text",
+     "default": "'high'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "classify_why",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "reply_draft",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "reply_state",
+     "type": "text",
+     "default": "'none'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "replied_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "reply_error",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "notified_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "moment",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_emails_received ON public.emails USING btree (received_at DESC)",
+    "CREATE INDEX idx_emails_category ON public.emails USING btree (category)",
+    "CREATE INDEX idx_emails_kind ON public.emails USING btree (kind)",
+    "CREATE INDEX idx_emails_reply ON public.emails USING btree (reply_state)",
+    "CREATE INDEX idx_emails_user ON public.emails USING btree (user_id)",
+    "CREATE UNIQUE INDEX emails_message_id_key_per_user ON public.emails USING btree (user_id, message_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [
+    "CREATE TRIGGER trg_sync_job_from_email AFTER INSERT OR UPDATE OF category, kind, job_id ON public.emails FOR EACH ROW EXECUTE FUNCTION sync_job_from_email()"
+   ],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((direction = ANY (ARRAY['in'::text, 'out'::text])))",
+     "name": "emails_direction_check",
+     "type": "c"
+    },
+    {
+     "def": "CHECK ((reply_state = ANY (ARRAY['none'::text, 'draft'::text, 'approved'::text, 'sent'::text, 'failed'::text])))",
+     "name": "emails_reply_state_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE SET NULL",
+     "name": "emails_job_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "emails_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "emails_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "answers": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "q_key",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "question",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "answer",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "field_type",
+     "type": "text",
+     "default": "'text'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "confirmed",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "times_used",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_used",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "reusable",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "generated",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "options",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_answers_key ON public.answers USING gin (q_key extensions.gin_trgm_ops)",
+    "CREATE INDEX idx_answers_user ON public.answers USING btree (user_id)",
+    "CREATE UNIQUE INDEX answers_q_key_key_per_user ON public.answers USING btree (user_id, q_key)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "answers_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "answers_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "members": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "full_name",
+     "type": "text",
+     "default": "''::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'pending'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "decided_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    }
+   ],
+   "indexes": [],
+   "policies": [
+    {
+     "cmd": "d",
+     "name": "members_owner_delete",
+     "check": null,
+     "roles": [
+      "authenticated"
+     ],
+     "using": "is_app_owner()",
+     "permissive": true
+    },
+    {
+     "cmd": "w",
+     "name": "members_owner_update",
+     "check": "is_app_owner()",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "is_app_owner()",
+     "permissive": true
+    },
+    {
+     "cmd": "r",
+     "name": "members_read",
+     "check": null,
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = auth.uid()) OR is_app_owner())",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'denied'::text])))",
+     "name": "members_status_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "members_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "members_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "profile": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "default": "1",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "full_name",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "preferred_name",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "phone",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "address",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "city",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "state",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "country",
+     "type": "text",
+     "default": "'United States'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "postal_code",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "linkedin_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "github_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "portfolio_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "work_authorized",
+     "type": "text",
+     "default": "'Yes'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "needs_sponsorship",
+     "type": "text",
+     "default": "'No'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "veteran_status",
+     "type": "text",
+     "default": "'I am not a protected veteran'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "disability_status",
+     "type": "text",
+     "default": "'I do not wish to answer'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "gender",
+     "type": "text",
+     "default": "'Decline to self-identify'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "race_ethnicity",
+     "type": "text",
+     "default": "'Decline to self-identify'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "over_18",
+     "type": "text",
+     "default": "'Yes'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "can_background_check",
+     "type": "text",
+     "default": "'Yes'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "target_role",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "years_experience",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "education_level",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "salary_expectation",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "salary_min",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "earliest_start",
+     "type": "text",
+     "default": "'Immediately'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "willing_to_relocate",
+     "type": "text",
+     "default": "'No'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "resume_text",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "resume_file_path",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "resume_file_name",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "resume_word_count",
+     "type": "integer",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "resume_error",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "home_city",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "home_lat",
+     "type": "double precision",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "home_lon",
+     "type": "double precision",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "auto_reply",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "autopilot",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "home_state",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "create_accounts",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "follow_up",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "daily_summary",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "availability",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "hispanic_latino",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "citizenship",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "date_of_birth",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "availability_slots",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "interview_holds",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "notify_moments",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "health_state",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "health_notified_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "calls_enabled",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "calls_min_score",
+     "type": "integer",
+     "default": "7",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "calls_targets_only",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "tailor_resumes",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_profile_user ON public.profile USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [
+    "CREATE TRIGGER trg_touch_profile BEFORE UPDATE ON public.profile FOR EACH ROW EXECUTE FUNCTION touch_updated()"
+   ],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((id = 1))",
+     "name": "profile_id_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "profile_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "profile_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "outreach": {
+   "rls": true,
+   "grants": [
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "job_id",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "company",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "to_addr",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "found_on",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "subject",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "body",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "state",
+     "type": "text",
+     "default": "'dry'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "reason",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "sent_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_outreach_user ON public.outreach USING btree (user_id)",
+    "CREATE INDEX idx_outreach_job ON public.outreach USING btree (job_id)",
+    "CREATE INDEX idx_outreach_company ON public.outreach USING btree (lower(company), created_at DESC)",
+    "CREATE INDEX idx_outreach_sent ON public.outreach USING btree (sent_at DESC) WHERE (state = 'sent'::text)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((state = ANY (ARRAY['sent'::text, 'failed'::text, 'skipped'::text, 'dry'::text])))",
+     "name": "outreach_state_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE SET NULL",
+     "name": "outreach_job_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "outreach_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "outreach_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "app_owner": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [],
+   "policies": [
+    {
+     "cmd": "r",
+     "name": "owner_reads_self",
+     "check": null,
+     "roles": [
+      "authenticated"
+     ],
+     "using": "(user_id = auth.uid())",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "app_owner_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "call_keys": {
+   "rls": true,
+   "grants": [
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "default": "1",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "voice_key",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "voice_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "phone_sid",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "phone_token",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "phone_number",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "agent_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "phone_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_call_keys_user ON public.call_keys USING btree (user_id)"
+   ],
+   "policies": [],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "call_keys_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "call_keys_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "companies": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "name",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "ats",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "token",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "enabled",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_pulled",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "job_count",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "pod",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "site",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "careers_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_error",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_companies_user ON public.companies USING btree (user_id)",
+    "CREATE UNIQUE INDEX companies_unique_target_per_user ON public.companies USING btree (user_id, ats, token, site) NULLS NOT DISTINCT"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((ats = ANY (ARRAY['greenhouse'::text, 'lever'::text, 'ashby'::text, 'workable'::text, 'smartrecruiters'::text, 'workday'::text])))",
+     "name": "companies_ats_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "companies_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "companies_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "geo_cache": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "place",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "lat",
+     "type": "double precision",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "lon",
+     "type": "double precision",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "found",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    }
+   ],
+   "indexes": [],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "shared_places",
+     "check": "( SELECT is_active_member() AS is_active_member)",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "( SELECT is_active_member() AS is_active_member)",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "PRIMARY KEY (place)",
+     "name": "geo_cache_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "heartbeat": {
+   "rls": true,
+   "grants": [
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "name",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "at",
+     "type": "timestamp with time zone",
+     "default": "'1970-01-01 00:00:00+00'::timestamp with time zone",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [],
+   "policies": [],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "PRIMARY KEY (name)",
+     "name": "heartbeat_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "user_keys": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "gemini_key",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "groq_key",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    }
+   ],
+   "indexes": [],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "user_keys_own",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "user_keys_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "user_keys_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "email_sync": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "default": "1",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "last_seen_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_run_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_status",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_error",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "seen_count",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "gmail_history_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "source",
+     "type": "text",
+     "default": "'bridge'::text",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_email_sync_user ON public.email_sync USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((id = 1))",
+     "name": "email_sync_single_row",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "email_sync_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "email_sync_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "experience": {
+   "rls": true,
+   "grants": [
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "company",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "title",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "location",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "start_date",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "end_date",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "details",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_experience_created ON public.experience USING btree (created_at DESC)",
+    "CREATE INDEX idx_experience_user ON public.experience USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "experience_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "experience_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "assessments": {
+   "rls": true,
+   "grants": [
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "job_id",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "message_id",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "provider",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "default": "'unknown'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "ai_stance",
+     "type": "text",
+     "default": "'not stated'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "link",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "due_text",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "due_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'invited'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "practice",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "ready",
+     "type": "jsonb",
+     "default": "'[]'::jsonb",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "invited_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "reminded_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "completed_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_assessments_user ON public.assessments USING btree (user_id)",
+    "CREATE INDEX idx_assessments_open ON public.assessments USING btree (user_id, status, due_at)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((status = ANY (ARRAY['invited'::text, 'reminded'::text, 'completed'::text, 'expired'::text])))",
+     "name": "assessments_status_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE SET NULL",
+     "name": "assessments_job_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "assessments_pkey",
+     "type": "p"
+    },
+    {
+     "def": "UNIQUE (user_id, message_id)",
+     "name": "assessments_user_id_message_id_key",
+     "type": "u"
+    }
+   ]
+  },
+  "google_tokens": {
+   "rls": true,
+   "grants": [
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "default": "1",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "refresh_token",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "access_token",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "scope",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "connected_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_sync_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_error",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_google_tokens_user ON public.google_tokens USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((id = 1))",
+     "name": "google_tokens_single_row",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "google_tokens_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "google_tokens_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "search_config": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "default": "1",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "titles",
+     "type": "text[]",
+     "default": "'{}'::text[]",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "locations",
+     "type": "text[]",
+     "default": "'{Remote}'::text[]",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "remote_ok",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "salary_floor",
+     "type": "integer",
+     "default": "0",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "exclude_titles",
+     "type": "text[]",
+     "default": "'{intern,internship,director,\"vice president\",vp,chief,\"senior director\",principal}'::text[]",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "exclude_companies",
+     "type": "text[]",
+     "default": "'{}'::text[]",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "no_go_patterns",
+     "type": "text[]",
+     "default": "'{\"commission only\",commission-only,\"100% commission\",\"unlimited earning potential\",\"door to door\",door-to-door,\"1099 only\",\"multi-level marketing\",pyramid,\"be your own boss\",\"purchase your own leads\"}'::text[]",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "auto_apply_score",
+     "type": "integer",
+     "default": "5",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "review_score",
+     "type": "integer",
+     "default": "3",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "daily_cap",
+     "type": "integer",
+     "default": "50",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "sources",
+     "type": "text[]",
+     "default": "ARRAY['greenhouse'::text, 'lever'::text, 'ashby'::text, 'workday'::text, 'smartrecruiters'::text, 'workable'::text, 'remotive'::text, 'remoteok'::text, 'usajobs'::text]",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "radius_miles",
+     "type": "integer",
+     "default": "40",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "include_remote",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "include_unknown_location",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "same_state_only",
+     "type": "boolean",
+     "default": "false",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "same_country_only",
+     "type": "boolean",
+     "default": "true",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_search_config_user ON public.search_config USING btree (user_id)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK (((auto_apply_score >= 1) AND (auto_apply_score <= 10)))",
+     "name": "search_config_auto_apply_score_range",
+     "type": "c"
+    },
+    {
+     "def": "CHECK (((daily_cap >= 1) AND (daily_cap <= 1000)))",
+     "name": "search_config_daily_cap_range",
+     "type": "c"
+    },
+    {
+     "def": "CHECK ((id = 1))",
+     "name": "search_config_id_check",
+     "type": "c"
+    },
+    {
+     "def": "CHECK (((review_score >= 1) AND (review_score <= 10)))",
+     "name": "search_config_review_score_range",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "search_config_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (user_id)",
+     "name": "search_config_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "site_accounts": {
+   "rls": true,
+   "grants": [
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "host",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "password",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'active'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "job_id",
+     "type": "uuid",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "last_used_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "session_state",
+     "type": "jsonb",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "session_updated_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_site_accounts_host ON public.site_accounts USING btree (host)",
+    "CREATE INDEX idx_site_accounts_user ON public.site_accounts USING btree (user_id)",
+    "CREATE UNIQUE INDEX site_accounts_host_key_per_user ON public.site_accounts USING btree (user_id, host)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "own_rows",
+     "check": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "((user_id = ( SELECT app_uid() AS app_uid)) AND ( SELECT is_active_member() AS is_active_member))",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "CHECK ((status = ANY (ARRAY['pending_verification'::text, 'active'::text, 'failed'::text])))",
+     "name": "site_accounts_status_check",
+     "type": "c"
+    },
+    {
+     "def": "FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE SET NULL",
+     "name": "site_accounts_job_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "site_accounts_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "site_accounts_pkey",
+     "type": "p"
+    }
+   ]
+  },
+  "company_candidates": {
+   "rls": true,
+   "grants": [
+    "anon:DELETE",
+    "anon:INSERT",
+    "anon:REFERENCES",
+    "anon:SELECT",
+    "anon:TRIGGER",
+    "anon:TRUNCATE",
+    "anon:UPDATE",
+    "authenticated:DELETE",
+    "authenticated:INSERT",
+    "authenticated:REFERENCES",
+    "authenticated:SELECT",
+    "authenticated:TRIGGER",
+    "authenticated:TRUNCATE",
+    "authenticated:UPDATE",
+    "service_role:DELETE",
+    "service_role:INSERT",
+    "service_role:REFERENCES",
+    "service_role:SELECT",
+    "service_role:TRIGGER",
+    "service_role:TRUNCATE",
+    "service_role:UPDATE"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid",
+     "default": "gen_random_uuid()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "name",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "careers_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "default": "'pending'::text",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    },
+    {
+     "name": "ats",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "token",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "pod",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "site",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "resolved_url",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "note",
+     "type": "text",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "checked_at",
+     "type": "timestamp with time zone",
+     "default": null,
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp with time zone",
+     "default": "now()",
+     "identity": null,
+     "not_null": false,
+     "generated": null
+    },
+    {
+     "name": "user_id",
+     "type": "uuid",
+     "default": "app_uid_or_owner()",
+     "identity": null,
+     "not_null": true,
+     "generated": null
+    }
+   ],
+   "indexes": [
+    "CREATE INDEX idx_candidates_status ON public.company_candidates USING btree (status)",
+    "CREATE INDEX idx_company_candidates_user ON public.company_candidates USING btree (user_id)",
+    "CREATE UNIQUE INDEX company_candidates_careers_url_key_per_user ON public.company_candidates USING btree (user_id, careers_url)"
+   ],
+   "policies": [
+    {
+     "cmd": "*",
+     "name": "catalogue_owner",
+     "check": "( SELECT is_app_owner() AS is_app_owner)",
+     "roles": [
+      "authenticated"
+     ],
+     "using": "( SELECT is_app_owner() AS is_app_owner)",
+     "permissive": true
+    },
+    {
+     "cmd": "r",
+     "name": "catalogue_read",
+     "check": null,
+     "roles": [
+      "authenticated"
+     ],
+     "using": "( SELECT is_active_member() AS is_active_member)",
+     "permissive": true
+    }
+   ],
+   "triggers": [],
+   "force_rls": false,
+   "constraints": [
+    {
+     "def": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+     "name": "company_candidates_user_id_fkey",
+     "type": "f"
+    },
+    {
+     "def": "PRIMARY KEY (id)",
+     "name": "company_candidates_pkey",
+     "type": "p"
+    }
+   ]
+  }
+ },
+ "functions": {
+  "app_uid()": {
+   "def": "CREATE OR REPLACE FUNCTION public.app_uid()\n RETURNS uuid\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  me uuid := auth.uid();\n  named text;\nbegin\n  if me is null then\n    return null;\n  end if;\n  begin\n    named := nullif(current_setting('request.headers', true), '')::json ->> 'x-act-as';\n  exception when others then\n    named := null;\n  end;\n  if named is not null\n     and named ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'\n     and exists (select 1 from app_owner where user_id = me) then\n    return named::uuid;\n  end if;\n  return me;\nend $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "is_app_owner()": {
+   "def": "CREATE OR REPLACE FUNCTION public.is_app_owner()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT EXISTS (SELECT 1 FROM public.app_owner WHERE user_id = auth.uid())\n$function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "schema_export()": {
+   "def": "CREATE OR REPLACE FUNCTION public.schema_export()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  out jsonb;\nbegin\n  if not public.is_app_owner() then\n    raise exception 'owner only';\n  end if;\n  select jsonb_build_object(\n    'extensions', (select coalesce(jsonb_agg(extname order by extname), '[]') from pg_extension),\n    'enums', (\n      select coalesce(jsonb_object_agg(t.typname, (select jsonb_agg(e.enumlabel order by e.enumsortorder) from pg_enum e where e.enumtypid = t.oid)), '{}')\n      from pg_type t where t.typnamespace = 'public'::regnamespace and t.typtype = 'e'),\n    'sequences', (\n      select coalesce(jsonb_agg(c.relname order by c.relname), '[]')\n      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'S'\n        and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype in ('a', 'i'))),\n    'tables', (\n      select coalesce(jsonb_object_agg(c.relname, jsonb_build_object(\n        'rls', c.relrowsecurity,\n        'force_rls', c.relforcerowsecurity,\n        'columns', (\n          select jsonb_agg(jsonb_build_object(\n            'name', a.attname,\n            'type', format_type(a.atttypid, a.atttypmod),\n            'not_null', a.attnotnull,\n            'default', pg_get_expr(ad.adbin, ad.adrelid),\n            'identity', nullif(a.attidentity, ''),\n            'generated', nullif(a.attgenerated, '')) order by a.attnum)\n          from pg_attribute a\n          left join pg_attrdef ad on ad.adrelid = a.attrelid and ad.adnum = a.attnum\n          where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped),\n        'constraints', (\n          select coalesce(jsonb_agg(jsonb_build_object('name', k.conname, 'type', k.contype, 'def', pg_get_constraintdef(k.oid)) order by k.contype, k.conname), '[]')\n          from pg_constraint k where k.conrelid = c.oid),\n        'indexes', (\n          select coalesce(jsonb_agg(pg_get_indexdef(i.indexrelid) order by 1), '[]')\n          from pg_index i\n          where i.indrelid = c.oid\n            and not exists (select 1 from pg_constraint k where k.conindid = i.indexrelid and k.conrelid = c.oid)),\n        'triggers', (\n          select coalesce(jsonb_agg(pg_get_triggerdef(t.oid) order by t.tgname), '[]')\n          from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal),\n        'policies', (\n          select coalesce(jsonb_agg(jsonb_build_object(\n            'name', p.polname,\n            'cmd', p.polcmd,\n            'permissive', p.polpermissive,\n            'roles', (select coalesce(jsonb_agg(case when r = 0 then 'public' else r::regrole::text end), '[]') from unnest(p.polroles) r),\n            'using', pg_get_expr(p.polqual, p.polrelid),\n            'check', pg_get_expr(p.polwithcheck, p.polrelid)) order by p.polname), '[]')\n          from pg_policy p where p.polrelid = c.oid),\n        'grants', (\n          select coalesce(jsonb_agg(g.grantee || ':' || g.privilege_type order by g.grantee, g.privilege_type), '[]')\n          from information_schema.role_table_grants g\n          where g.table_schema = 'public' and g.table_name = c.relname\n            and g.grantee in ('anon', 'authenticated', 'service_role'))\n      )), '{}')\n      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')),\n    'views', (\n      select coalesce(jsonb_object_agg(c.relname, jsonb_build_object(\n        'def', pg_get_viewdef(c.oid),\n        'options', c.reloptions,\n        'grants', (\n          select coalesce(jsonb_agg(g.grantee || ':' || g.privilege_type order by g.grantee, g.privilege_type), '[]')\n          from information_schema.role_table_grants g\n          where g.table_schema = 'public' and g.table_name = c.relname\n            and g.grantee in ('anon', 'authenticated', 'service_role')))), '{}')\n      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'),\n    'functions', (\n      select coalesce(jsonb_object_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', jsonb_build_object(\n        'def', pg_get_functiondef(p.oid),\n        'execute', (\n          select coalesce(jsonb_agg(r.rolname order by r.rolname), '[]')\n          from pg_roles r\n          where r.rolname in ('anon', 'authenticated', 'service_role', 'public')\n            and has_function_privilege(r.oid, p.oid, 'execute')))), '{}')\n      from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')\n        -- an extension's own functions come back with the extension\n        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')),\n    'publication', (\n      select coalesce(jsonb_agg(pt.tablename order by pt.tablename), '[]')\n      from pg_publication_tables pt where pt.pubname = 'supabase_realtime' and pt.schemaname = 'public'),\n    'storage_buckets', (\n      select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'public', b.public) order by b.id), '[]')\n      from storage.buckets b),\n    'storage_policies', (\n      select coalesce(jsonb_agg(jsonb_build_object(\n        'name', p.polname, 'cmd', p.polcmd, 'permissive', p.polpermissive,\n        'roles', (select coalesce(jsonb_agg(case when r = 0 then 'public' else r::regrole::text end), '[]') from unnest(p.polroles) r),\n        'using', pg_get_expr(p.polqual, p.polrelid),\n        'check', pg_get_expr(p.polwithcheck, p.polrelid)) order by p.polname), '[]')\n      from pg_policy p where p.polrelid = 'storage.objects'::regclass)\n  ) into out;\n  return out;\nend;\n$function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "schema_report()": {
+   "def": "CREATE OR REPLACE FUNCTION public.schema_report()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nbegin\n  if not public.is_app_owner() then\n    raise exception 'owner only';\n  end if;\n  return jsonb_build_object(\n    'tables', (select jsonb_object_agg(c.relname, jsonb_build_object(\n        'rls', c.relrowsecurity,\n        'rows', (select n_live_tup from pg_stat_user_tables s where s.relid = c.oid),\n        'no_user', case when exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'user_id' and not a.attisdropped) then 0 else -1 end,\n        'columns', (select jsonb_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else '' end order by a.attnum)\n                    from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)))\n      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'),\n    'indexes', (select jsonb_agg(pg_get_indexdef(i.indexrelid) || case when i.indisprimary then ' -- primary' else '' end)\n      from pg_index i join pg_class c on c.oid = i.indrelid\n      where c.relnamespace = 'public'::regnamespace and (i.indisunique or i.indisprimary)),\n    'constraints', (select jsonb_agg(conrelid::regclass::text || ': ' || conname || ' ' || pg_get_constraintdef(oid))\n      from pg_constraint where connamespace = 'public'::regnamespace and contype in ('c', 'f')),\n    'policies', (select jsonb_agg(tablename || ': ' || policyname || ' ' || cmd || ' to ' || array_to_string(roles, ',') || ' using ' || coalesce(qual, '-') || ' check ' || coalesce(with_check, '-'))\n      from pg_policies where schemaname in ('public', 'storage')),\n    'views', (select jsonb_object_agg(c.relname, jsonb_build_object('options', c.reloptions, 'def', left(pg_get_viewdef(c.oid), 1500)))\n      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'),\n    'functions', (select jsonb_object_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',\n        jsonb_build_object('definer', p.prosecdef, 'def', left(pg_get_functiondef(p.oid), 2500)))\n      from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'),\n    'triggers', (select jsonb_agg(event_object_table || ': ' || trigger_name || ' ' || action_timing || ' ' || event_manipulation || ' -> ' || action_statement)\n      from information_schema.triggers where trigger_schema = 'public'),\n    'buckets', (select jsonb_agg(jsonb_build_object('id', id, 'public', public)) from storage.buckets),\n    'realtime', (select jsonb_agg(tablename) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public')\n  );\nend $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "touch_profile()": {
+   "def": "CREATE OR REPLACE FUNCTION public.touch_profile()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nbegin new.updated_at = now(); return new; end;\n$function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "touch_updated()": {
+   "def": "CREATE OR REPLACE FUNCTION public.touch_updated()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nbegin new.updated_at := now(); return new; end $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "admin_overview()": {
+   "def": "CREATE OR REPLACE FUNCTION public.admin_overview()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  owner uuid := (select user_id from app_owner limit 1);\nbegin\n  if not public.is_app_owner() then\n    raise exception 'owner only';\n  end if;\n  return coalesce((\n    select jsonb_agg(row_to_json(x) order by x.is_owner desc, x.created_at desc)\n    from (\n      select\n        p.user_id,\n        p.is_owner,\n        coalesce(nullif(p.full_name, ''), pr.full_name, '') as full_name,\n        coalesce(nullif(p.email, ''), u.email, '') as email,\n        p.status,\n        p.created_at,\n        p.decided_at,\n        u.last_sign_in_at,\n        (pr.user_id is not null) as has_workspace,\n        coalesce(pr.autopilot, false) as autopilot,\n        (pr.resume_text is not null and length(pr.resume_text) > 200) as has_resume,\n        (select coalesce(array_length(sc.titles, 1), 0) from search_config sc where sc.user_id = p.user_id) as titles,\n        exists (select 1 from google_tokens g where g.user_id = p.user_id and g.refresh_token is not null) as mail_connected,\n        (select es.last_run_at from email_sync es where es.user_id = p.user_id) as mail_last_read,\n        exists (select 1 from user_keys k where k.user_id = p.user_id and k.gemini_key is not null) as own_key,\n        (select count(*) from companies c where c.user_id = p.user_id and c.enabled is not false) as employers,\n        (select count(*) from jobs j where j.user_id = p.user_id) as jobs,\n        (select count(*) from jobs j where j.user_id = p.user_id and j.status = 'queued') as queued,\n        (select count(*) from jobs j where j.user_id = p.user_id and j.status = 'needs_help') as needs_help,\n        (select count(*) from jobs j where j.user_id = p.user_id and j.applied_at is not null) as applied,\n        (select count(*) from jobs j where j.user_id = p.user_id and j.applied_at >= now() - interval '24 hours') as applied_24h,\n        (select count(*) from jobs j where j.user_id = p.user_id and j.status in ('interview', 'offer')) as interviews,\n        (select max(j.applied_at) from jobs j where j.user_id = p.user_id) as last_applied_at,\n        (select count(*) from answers a where a.user_id = p.user_id and a.confirmed is not true) as questions_waiting\n      from (\n        select m.user_id, false as is_owner, m.full_name, m.email, m.status, m.created_at, m.decided_at from members m where m.user_id <> owner\n        union all\n        select owner, true, '', '', 'approved', (select created_at from auth.users where id = owner), null\n      ) p\n      left join auth.users u on u.id = p.user_id\n      left join profile pr on pr.user_id = p.user_id\n    ) x\n  ), '[]'::jsonb);\nend $function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "claim_next_job()": {
+   "def": "CREATE OR REPLACE FUNCTION public.claim_next_job()\n RETURNS TABLE(id uuid, url text, apply_url text, title text, company text, ats text, score integer, tailored_resume text, description text)\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\ndeclare\n  me uuid := public.app_uid();\n  cap int;\n  done int;\nbegin\n  if me is null then\n    return;\n  end if;\n  select daily_cap into cap from public.search_config where search_config.user_id = me;\n  select count(*) into done from public.jobs where jobs.user_id = me and applied_at::date = current_date;\n  if done >= cap then\n    return;\n  end if;\n  return query\n  with picked as (\n    select j.id from public.jobs j\n    where j.user_id = me and j.status = 'queued' and j.attempts < 3\n    order by j.score desc nulls last, j.found_at asc\n    limit 1\n    for update skip locked\n  )\n  update public.jobs j\n     set status = 'applying', attempts = j.attempts + 1, updated_at = now()\n     from picked\n   where j.id = picked.id\n  returning j.id, j.url, j.apply_url, j.title, j.company, j.ats, j.score, j.tailored_resume, j.description;\nend $function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "storage_report()": {
+   "def": "CREATE OR REPLACE FUNCTION public.storage_report()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  out jsonb;\nbegin\n  if not public.is_app_owner() then\n    raise exception 'owner only';\n  end if;\n  select jsonb_build_object(\n    'database_bytes', pg_database_size(current_database()),\n    'tables', (\n      select jsonb_object_agg(c.relname, jsonb_build_object(\n        'total', pg_total_relation_size(c.oid),\n        'indexes', pg_indexes_size(c.oid),\n        'rows', coalesce(s.n_live_tup, 0),\n        'dead', coalesce(s.n_dead_tup, 0)))\n      from pg_class c\n      left join pg_stat_user_tables s on s.relid = c.oid\n      where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'),\n    'jobs', (\n      select jsonb_build_object(\n        'rows', count(*),\n        'people', count(distinct j.user_id),\n        'avg_row_bytes', coalesce(round(avg(pg_column_size(j.*))), 0),\n        'avg_description_bytes', coalesce(round(avg(coalesce(pg_column_size(j.description), 0))), 0),\n        'avg_resume_bytes', coalesce(round(avg(coalesce(pg_column_size(j.tailored_resume), 0))), 0),\n        'found_last_1_day', count(*) filter (where j.found_at >= now() - interval '1 day'),\n        'found_last_7_days', count(*) filter (where j.found_at >= now() - interval '7 days'),\n        'found_last_30_days', count(*) filter (where j.found_at >= now() - interval '30 days'),\n        'oldest_found_days', coalesce(extract(day from now() - min(j.found_at))::int, 0),\n        'by_status', (select jsonb_object_agg(status, n) from (select status, count(*) n from public.jobs group by status) x))\n      from public.jobs j),\n    'retention', jsonb_build_object(\n      'thin', (\n        select jsonb_build_object(\n          'rows', count(*),\n          'bytes', coalesce(sum(coalesce(pg_column_size(j.description), 0) + coalesce(pg_column_size(j.tailored_resume), 0)), 0))\n        from public.jobs j\n        where public.retention_eligible(j, 'thin')\n          and (j.description is not null or j.tailored_resume is not null)),\n      'delete', (\n        select jsonb_build_object('rows', count(*), 'bytes', coalesce(sum(pg_column_size(j.*)), 0))\n        from public.jobs j\n        where public.retention_eligible(j, 'delete') and public.retention_unreferenced(j.id)))\n  ) into out;\n  return out;\nend;\n$function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "app_uid_or_owner()": {
+   "def": "CREATE OR REPLACE FUNCTION public.app_uid_or_owner()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  select coalesce(public.app_uid(), (select user_id from app_owner limit 1))\n$function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "ensure_workspace()": {
+   "def": "CREATE OR REPLACE FUNCTION public.ensure_workspace()\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nbegin\n  if auth.uid() is null then\n    raise exception 'not signed in';\n  end if;\n  if not public.is_active_member() then\n    return 'not approved';\n  end if;\n  perform public.make_workspace(auth.uid());\n  return 'ready';\nend $function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "is_active_member()": {
+   "def": "CREATE OR REPLACE FUNCTION public.is_active_member()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  select exists (select 1 from app_owner where user_id = auth.uid())\n       or exists (select 1 from members where user_id = auth.uid() and status = 'approved')\n$function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "route_scored_job()": {
+   "def": "CREATE OR REPLACE FUNCTION public.route_scored_job()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\ndeclare\n  cfg record;\nbegin\n  if new.score is null or new.score is not distinct from old.score then\n    return new;\n  end if;\n  -- The thresholds of whoever the posting belongs to.\n  select * into cfg from public.search_config where user_id = new.user_id;\n  if not found then\n    return new;\n  end if;\n  if new.score >= cfg.auto_apply_score then\n    new.status := 'queued';\n  elsif new.score >= cfg.review_score then\n    new.status := 'review';\n  else\n    new.status := 'skipped';\n    new.skip_reason := coalesce(new.skip_reason, 'score below review threshold');\n  end if;\n  new.updated_at := now();\n  return new;\nend $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "touch_updated_at()": {
+   "def": "CREATE OR REPLACE FUNCTION public.touch_updated_at()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO 'public'\nAS $function$\nbegin new.updated_at = now(); return new; end; $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "workspaces_ready()": {
+   "def": "CREATE OR REPLACE FUNCTION public.workspaces_ready()\n RETURNS boolean\n LANGUAGE sql\n STABLE\nAS $function$ select true $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "find_answer(q text)": {
+   "def": "CREATE OR REPLACE FUNCTION public.find_answer(q text)\n RETURNS TABLE(answer text, confirmed boolean, similarity real)\n LANGUAGE sql\n STABLE\n SET search_path TO 'public', 'extensions'\nAS $function$\n        select a.answer, a.confirmed, extensions.similarity(a.q_key, lower(trim(q))) as sim\n        from public.answers a\n        where a.user_id = public.app_uid()\n          and (a.q_key = lower(trim(q)) or extensions.similarity(a.q_key, lower(trim(q))) > 0.75)\n        order by (a.q_key = lower(trim(q))) desc, sim desc\n        limit 1;\n      $function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "applications_today()": {
+   "def": "CREATE OR REPLACE FUNCTION public.applications_today()\n RETURNS integer\n LANGUAGE sql\n STABLE\n SET search_path TO 'public'\nAS $function$\n  select count(*)::int from jobs where user_id = public.app_uid() and applied_at >= date_trunc('day', now());\n$function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "sync_job_from_email()": {
+   "def": "CREATE OR REPLACE FUNCTION public.sync_job_from_email()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\ndeclare\n  was_job uuid;\n  was_cat text;\nbegin\n  if tg_op = 'UPDATE' and old.job_id is not null and old.direction = 'in'\n     and old.category in ('interview', 'offer')\n     and (new.category is distinct from old.category or new.job_id is distinct from old.job_id) then\n    was_job := old.job_id;\n    was_cat := old.category;\n    update jobs j\n       set status = case\n             when was_cat = 'offer' and exists (\n               select 1 from emails e where e.job_id = was_job and e.direction = 'in' and e.category = 'interview' and e.id <> new.id\n             ) then 'interview'\n             when exists (\n               select 1 from emails e where e.job_id = was_job and e.direction = 'in' and e.category = 'rejection' and e.id <> new.id\n             ) then 'rejected'\n             else 'applied'\n           end\n     where j.id = was_job and j.status = was_cat\n       and not exists (\n         select 1 from emails e where e.job_id = was_job and e.direction = 'in' and e.category = was_cat and e.id <> new.id\n       );\n  end if;\n\n  if tg_op = 'UPDATE' and old.job_id is not null and new.job_id is distinct from old.job_id\n     and old.direction = 'in' and (old.category = 'confirmation' or old.kind = 'acknowledgement') then\n    update jobs j\n       set confirm_state = 'pending', confirmed_at = null\n     where j.id = old.job_id and j.confirm_state = 'confirmed'\n       and not exists (\n         select 1 from emails e where e.job_id = old.job_id and e.direction = 'in' and e.id <> new.id\n            and (e.category = 'confirmation' or e.kind = 'acknowledgement')\n       );\n  end if;\n\n  if new.job_id is null or new.direction <> 'in' then\n    return new;\n  end if;\n  if new.category = 'offer' then\n    update jobs set status = 'offer' where id = new.job_id and user_id = new.user_id;\n  elsif new.category = 'interview' then\n    update jobs set status = 'interview' where id = new.job_id and user_id = new.user_id and status <> 'offer';\n  elsif new.category = 'rejection' then\n    update jobs set status = 'rejected' where id = new.job_id and user_id = new.user_id and status not in ('offer', 'interview');\n  elsif new.category = 'confirmation' or new.kind = 'acknowledgement' then\n    update jobs\n       set status = 'applied', help_reason = null,\n           applied_at = coalesce(applied_at, new.received_at, now()), last_error = null\n     where id = new.job_id and user_id = new.user_id and status = 'needs_help' and help_reason = 'unconfirmed';\n    update jobs\n       set confirm_state = 'confirmed', confirmed_at = coalesce(confirmed_at, new.received_at, now())\n     where id = new.job_id and user_id = new.user_id;\n  end if;\n  return new;\nend $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "catalogue_sync(p_user uuid)": {
+   "def": "CREATE OR REPLACE FUNCTION public.catalogue_sync(p_user uuid DEFAULT NULL::uuid)\n RETURNS integer\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  owner uuid := (select user_id from app_owner limit 1);\n  n integer;\nbegin\n  insert into companies (user_id, name, ats, token, enabled, pod, site, careers_url)\n  select w.user_id, c.name, c.ats, c.token, true, c.pod, c.site, c.careers_url\n  from companies c\n  join profile w on w.user_id <> owner and (p_user is null or w.user_id = p_user)\n  where c.user_id = owner and c.enabled is not false\n  on conflict do nothing;\n  get diagnostics n = row_count;\n  return n;\nend $function$\n",
+   "execute": [
+    "service_role"
+   ]
+  },
+  "make_workspace(p_user uuid)": {
+   "def": "CREATE OR REPLACE FUNCTION public.make_workspace(p_user uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  owner uuid := (select user_id from app_owner limit 1);\n  nm text;\n  em text;\nbegin\n  select full_name, email into nm, em from members where user_id = p_user;\n  insert into profile (id, user_id, full_name, email) values (1, p_user, nm, em) on conflict (user_id) do nothing;\n  insert into search_config (id, user_id) values (1, p_user) on conflict (user_id) do nothing;\n  insert into email_sync (id, user_id) values (1, p_user) on conflict (user_id) do nothing;\n  insert into agent (id, user_id) values (1, p_user) on conflict (user_id) do nothing;\n  -- Every time a person comes in, not only the first: whatever the shared\n  -- list has gained since is theirs too.\n  if p_user <> owner then\n    perform public.catalogue_sync(p_user);\n  end if;\nend $function$\n",
+   "execute": [
+    "service_role"
+   ]
+  },
+  "request_access(p_full_name text)": {
+   "def": "CREATE OR REPLACE FUNCTION public.request_access(p_full_name text DEFAULT ''::text)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  st text;\nbegin\n  if auth.uid() is null then\n    raise exception 'not signed in';\n  end if;\n  if public.is_app_owner() then\n    return 'owner';\n  end if;\n  insert into members (user_id, email, full_name)\n  values (\n    auth.uid(),\n    coalesce((select email from auth.users where id = auth.uid()), ''),\n    left(coalesce(nullif(trim(p_full_name), ''), (select raw_user_meta_data ->> 'full_name' from auth.users where id = auth.uid()), ''), 120)\n  )\n  on conflict (user_id) do nothing;\n  select status into st from members where user_id = auth.uid();\n  return st;\nend $function$\n",
+   "execute": [
+    "anon",
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "retention_unreferenced(job uuid)": {
+   "def": "CREATE OR REPLACE FUNCTION public.retention_unreferenced(job uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'public'\nAS $function$\n  select not exists (select 1 from public.emails where job_id = job)\n     and not exists (select 1 from public.outreach where job_id = job)\n     and not exists (select 1 from public.site_accounts where job_id = job)\n$function$\n",
+   "execute": [
+    "service_role"
+   ]
+  },
+  "admin_reset_workspace(p_user uuid)": {
+   "def": "CREATE OR REPLACE FUNCTION public.admin_reset_workspace(p_user uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\nBEGIN\n  IF NOT public.is_app_owner() THEN\n    RAISE EXCEPTION 'owner only';\n  END IF;\n  IF p_user IS NULL\n     OR EXISTS (SELECT 1 FROM public.app_owner WHERE user_id = p_user)\n     OR NOT EXISTS (SELECT 1 FROM public.members WHERE user_id = p_user) THEN\n    RAISE EXCEPTION 'not a person on the list';\n  END IF;\n\n  DELETE FROM public.outreach WHERE user_id = p_user;\n  DELETE FROM public.emails WHERE user_id = p_user;\n  DELETE FROM public.site_accounts WHERE user_id = p_user;\n  DELETE FROM public.answers WHERE user_id = p_user;\n  DELETE FROM public.experience WHERE user_id = p_user;\n  DELETE FROM public.runs WHERE user_id = p_user;\n  DELETE FROM public.jobs WHERE user_id = p_user;\n  DELETE FROM public.company_candidates WHERE user_id = p_user;\n  DELETE FROM public.companies WHERE user_id = p_user;\n  DELETE FROM public.agent WHERE user_id = p_user;\n  DELETE FROM public.email_sync WHERE user_id = p_user;\n  DELETE FROM public.google_tokens WHERE user_id = p_user;\n  DELETE FROM public.call_keys WHERE user_id = p_user;\n  DELETE FROM public.search_config WHERE user_id = p_user;\n  DELETE FROM public.profile WHERE user_id = p_user;\n  DELETE FROM public.user_keys WHERE user_id = p_user;\n\n  PERFORM public.make_workspace(p_user);\n  RETURN 'emptied';\nEND $function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  },
+  "retention_eligible(j jobs, step text)": {
+   "def": "CREATE OR REPLACE FUNCTION public.retention_eligible(j jobs, step text)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'public'\nAS $function$\n  select j.status in ('new', 'skipped')\n     and j.applied_at is null\n     and j.confirmed_at is null\n     and coalesce(j.attempts, 0) = 0\n     and j.help_reason is null\n     and j.call_at is null\n     and j.call_state is null\n     and j.found_at < now() - case when step = 'delete' then interval '180 days' else interval '45 days' end\n     and coalesce(j.posted_at, j.found_at) < now() - case when step = 'delete' then interval '180 days' else interval '45 days' end\n$function$\n",
+   "execute": [
+    "service_role"
+   ]
+  },
+  "retention_apply(step text, max_rows integer)": {
+   "def": "CREATE OR REPLACE FUNCTION public.retention_apply(step text, max_rows integer DEFAULT 2000)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\ndeclare\n  n integer := 0;\n  lim integer := least(greatest(coalesce(max_rows, 2000), 1), 5000);\nbegin\n  if not public.is_app_owner() then\n    raise exception 'owner only';\n  end if;\n  if step = 'thin' then\n    with pick as (\n      select j.id from public.jobs j\n      where public.retention_eligible(j, 'thin')\n        and (j.description is not null or j.tailored_resume is not null)\n      limit lim\n    )\n    update public.jobs set description = null, tailored_resume = null\n    where id in (select id from pick);\n    get diagnostics n = row_count;\n  elsif step = 'delete' then\n    with pick as (\n      select j.id from public.jobs j\n      where public.retention_eligible(j, 'delete') and public.retention_unreferenced(j.id)\n      limit lim\n    )\n    delete from public.jobs where id in (select id from pick);\n    get diagnostics n = row_count;\n  else\n    raise exception 'step is thin or delete';\n  end if;\n  return jsonb_build_object('step', step, 'rows', n);\nend;\n$function$\n",
+   "execute": [
+    "authenticated",
+    "service_role"
+   ]
+  }
+ },
+ "sequences": [],
+ "extensions": [
+  "pg_cron",
+  "pg_net",
+  "pg_stat_statements",
+  "pg_trgm",
+  "pgcrypto",
+  "plpgsql",
+  "supabase_vault",
+  "uuid-ossp"
+ ],
+ "publication": [
+  "agent",
+  "emails",
+  "jobs",
+  "runs"
+ ],
+ "storage_buckets": [
+  {
+   "id": "artifacts",
+   "public": false
+  }
+ ],
+ "storage_policies": [
+  {
+   "cmd": "*",
+   "name": "app owner manages artifacts",
+   "check": "((bucket_id = 'artifacts'::text) AND is_app_owner())",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "((bucket_id = 'artifacts'::text) AND is_app_owner())",
+   "permissive": true
+  },
+  {
+   "cmd": "*",
+   "name": "members manage own artifacts",
+   "check": "((bucket_id = 'artifacts'::text) AND ((storage.foldername(name))[1] = 'u'::text) AND ((storage.foldername(name))[2] = (auth.uid())::text) AND ( SELECT is_active_member() AS is_active_member))",
+   "roles": [
+    "authenticated"
+   ],
+   "using": "((bucket_id = 'artifacts'::text) AND ((storage.foldername(name))[1] = 'u'::text) AND ((storage.foldername(name))[2] = (auth.uid())::text) AND ( SELECT is_active_member() AS is_active_member))",
+   "permissive": true
+  }
+ ]
+}
