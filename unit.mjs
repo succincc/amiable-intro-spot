@@ -505,6 +505,18 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  process.env.STORAGE_IMPORT_ONLY = "1";
+  const { project } = await import("./storage.mjs");
+  const r = { database_bytes: 0, tables: { jobs: { total: 10_000_000 }, companies: { total: 1_000_000 }, emails: { total: 500_000 } }, jobs: { rows: 1000, people: 2, found_last_7_days: 1400, avg_description_bytes: 6000, avg_resume_bytes: 0, by_status: { applied: 100 } } };
+  const now2 = project(r, 2, 0, false);
+  check("storage: a projection grows with people and days, shared tables do not, and retention holds it", [
+    now2, project(r, 30, 0, false) - now2 === 14 * 10_500_000,
+    project(r, 2, 365, false) > project(r, 2, 90, false), project(r, 2, 365, true) < project(r, 2, 365, false),
+    project(r, 2, 400, true) - project(r, 2, 365, true) < project(r, 2, 400, false) - project(r, 2, 365, false),
+  ], [11_500_000, true, true, true, true]);
+}
+
+{
   const fu = await import("./forusers.mjs");
   const sc = await import("./scale.mjs");
   const before = sc.fresh(30, sc.MEASURED, () => 8);

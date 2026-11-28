@@ -1,0 +1,100 @@
+// What the database holds and how fast it grows, measured; what retention
+// would touch; and, when asked, retention itself (storage.yml).
+//
+//   MODE=report   (the default) sizes, growth, projections; changes nothing
+//   MODE=thin     never-applied postings older than 45 days lose their
+//                 description and resume, keeping the row
+//   MODE=delete   the same, older than 180 days and pointed at by nothing,
+//                 are removed
+//
+// The rules and what is never touched are in the migration
+// 20261128030000_storage_and_retention.sql. Counts and sizes only are
+// printed: no row of anybody's data.
+import "./quiet.mjs";
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const MODE = String(process.env.MODE || "report");
+const FREE_BYTES = 500 * 1024 * 1024; // the free database tier
+
+const mb = (b) => `${(Number(b) / 1024 / 1024).toFixed(1)} MB`;
+
+/** Tables that hold one person's rows; the rest (the employer list, places) are shared. */
+const PER_PERSON = ["emails", "runs", "answers", "outreach", "site_accounts", "experience", "profile", "search_config", "email_sync", "google_tokens", "user_keys", "agent"];
+
+/**
+ * The database's size after `days` for `people` active people, from what
+ * one person found a day this week. Postings grow by people and days; other
+ * per-person tables scale with people as they are now; shared tables stay.
+ * With retention, a posting older than 45 days that nobody applied to keeps
+ * only its row (the average row less its description and resume), and one
+ * older than 180 days is removed.
+ */
+export function project(r, people, days, thinning) {
+  const j = r.jobs ?? {};
+  const tables = r.tables ?? {};
+  const peopleNow = Math.max(1, Number(j.people) || 1);
+  const perPersonDay = (Number(j.found_last_7_days) || 0) / 7 / peopleNow;
+  const jobsTotal = Number(tables.jobs?.total) || 0;
+  const jobsRows = Math.max(1, Number(j.rows) || 1);
+  const bytesPerRow = jobsTotal / jobsRows; // the row, its indexes and its text kept apart, as now
+  const heavy = (Number(j.avg_description_bytes) || 0) + (Number(j.avg_resume_bytes) || 0);
+  const lean = Math.max(0, bytesPerRow - heavy);
+  const appliedShare = Number(j.by_status?.applied || 0) / jobsRows;
+  // With retention, never-applied postings older than 180 days are removed:
+  // only the last 180 days' finds stay, and what was applied to.
+  const found = perPersonDay * people * days;
+  const kept = thinning ? perPersonDay * people * Math.min(days, 180) + found * appliedShare : found;
+  const rows = jobsRows * (people / peopleNow) + kept;
+  const heavyRows = thinning ? Math.min(rows, perPersonDay * people * 45 + rows * appliedShare) : rows;
+  const jobs = heavyRows * bytesPerRow + (rows - heavyRows) * lean;
+  let perPerson = 0;
+  let shared = 0;
+  for (const [t, v] of Object.entries(tables)) {
+    if (t === "jobs") continue;
+    if (PER_PERSON.includes(t)) perPerson += Number(v.total) || 0;
+    else shared += Number(v.total) || 0;
+  }
+  return Math.round(jobs + perPerson * (people / peopleNow) + shared);
+}
+
+if (process.env.STORAGE_IMPORT_ONLY !== "1") {
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
+  const rpc = async (name, body = {}) => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`${name}: ${res.status} ${(await res.text()).slice(0, 160)}`);
+    return res.json();
+  };
+
+  if (MODE === "thin" || MODE === "delete") {
+    let total = 0;
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await rpc("retention_apply", { step: MODE, max_rows: 2000 });
+      total += Number(rows) || 0;
+      if (!rows) break;
+    }
+    console.log(`retention ${MODE}: ${total} postings`);
+  }
+
+  const r = await rpc("storage_report");
+  const j = r.jobs ?? {};
+  console.log(`database: ${mb(r.database_bytes)} of the free ${mb(FREE_BYTES)}`);
+  const big = Object.entries(r.tables ?? {}).sort((a, b) => b[1].total - a[1].total).slice(0, 10);
+  for (const [t, v] of big) console.log(`  ${t}: ${mb(v.total)} (indexes ${mb(v.indexes)}), ${v.rows} rows, ${v.dead} dead`);
+  console.log(`jobs: ${j.rows} rows for ${j.people} people; a row ${j.avg_row_bytes} bytes on average (description ${j.avg_description_bytes}, resume ${j.avg_resume_bytes})`);
+  console.log(`found: ${j.found_last_1_day} in a day, ${j.found_last_7_days} in 7 days, ${j.found_last_30_days} in 30; oldest ${j.oldest_found_days} days`);
+  console.log(`by status: ${JSON.stringify(j.by_status ?? {})}`);
+  const ret = r.retention ?? {};
+  console.log(`retention would thin ${ret.thin?.rows ?? 0} postings (${mb(ret.thin?.bytes ?? 0)}) and delete ${ret.delete?.rows ?? 0} (${mb(ret.delete?.bytes ?? 0)})`);
+  console.log("projected size (as now / with retention), from this week's finds per person:");
+  for (const people of [2, 5, 10, 20, 30]) {
+    const cells = [30, 90, 365].map((d) => `${d} days ${mb(project(r, people, d, false))} / ${mb(project(r, people, d, true))}`);
+    console.log(`  ${String(people).padStart(2)} people: ${cells.join("; ")}`);
+  }
+}

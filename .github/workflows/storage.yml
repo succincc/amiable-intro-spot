@@ -1,0 +1,44 @@
+name: storage
+
+# What the database holds and how fast it grows; and, when asked, retention
+# of postings nobody applied to (storage.mjs, migration
+# 20261128030000_storage_and_retention.sql). Started by hand only.
+#
+#   report  sizes, growth, what retention would touch; changes nothing
+#   thin    never-applied postings older than 45 days lose their text
+#   delete  never-applied postings older than 180 days, pointed at by nothing
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "report (changes nothing), thin or delete"
+        type: choice
+        required: true
+        default: "report"
+        options: ["report", "thin", "delete"]
+
+concurrency:
+  group: applypilot-storage
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Measure, and keep lean when asked
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          MODE: ${{ github.event.inputs.mode }}
+        run: node storage.mjs
