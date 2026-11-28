@@ -122,6 +122,81 @@ export type Database = {
         }
         Relationships: []
       }
+      assessments: {
+        Row: {
+          ai_stance: string
+          completed_at: string | null
+          due_at: string | null
+          due_text: string | null
+          id: string
+          invited_at: string
+          job_id: string | null
+          kind: string
+          link: string | null
+          message_id: string
+          practice: Json
+          provider: string | null
+          ready: Json
+          reminded_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          ai_stance?: string
+          completed_at?: string | null
+          due_at?: string | null
+          due_text?: string | null
+          id?: string
+          invited_at?: string
+          job_id?: string | null
+          kind?: string
+          link?: string | null
+          message_id: string
+          practice?: Json
+          provider?: string | null
+          ready?: Json
+          reminded_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          ai_stance?: string
+          completed_at?: string | null
+          due_at?: string | null
+          due_text?: string | null
+          id?: string
+          invited_at?: string
+          job_id?: string | null
+          kind?: string
+          link?: string | null
+          message_id?: string
+          practice?: Json
+          provider?: string | null
+          ready?: Json
+          reminded_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assessments_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assessments_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       call_keys: {
         Row: {
           agent_id: string | null
@@ -1256,7 +1331,18 @@ export type Database = {
       is_app_owner: { Args: never; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
       request_access: { Args: { p_full_name?: string }; Returns: string }
+      retention_apply: {
+        Args: { max_rows?: number; step: string }
+        Returns: Json
+      }
+      retention_eligible: {
+        Args: { j: Database["public"]["Tables"]["jobs"]["Row"]; step: string }
+        Returns: boolean
+      }
+      retention_unreferenced: { Args: { job: string }; Returns: boolean }
+      schema_export: { Args: never; Returns: Json }
       schema_report: { Args: never; Returns: Json }
+      storage_report: { Args: never; Returns: Json }
       workspaces_ready: { Args: never; Returns: boolean }
     }
     Enums: {

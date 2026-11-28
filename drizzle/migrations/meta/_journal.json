@@ -337,6 +337,27 @@
       "when": 1795821777354,
       "tag": "0047_apply_submit_confidence",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795886187623,
+      "tag": "0048_storage_and_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795886224670,
+      "tag": "0049_schema_export",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795886242762,
+      "tag": "0050_assessments",
+      "breakpoints": true
     }
   ]
 }
