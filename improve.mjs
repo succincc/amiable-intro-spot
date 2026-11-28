@@ -76,6 +76,35 @@ export function recommend({ lanes, waiting }, now = Date.now()) {
   return out;
 }
 
+/**
+ * Questions put to the model per application sent, by lane, for rounds
+ * before and after a time (the answer-reuse fix, d079c18, 28 Nov 20:18 UTC):
+ * the measure the 19.4 baseline was taken with. Also how many answers the
+ * model wrote before were loaded for reuse. Lane records carry startedAt.
+ */
+export function modelUse(lanes, cut) {
+  const at = Date.parse(cut);
+  const side = { before: {}, after: {} };
+  for (const l of lanes) {
+    const t = Date.parse(l.startedAt ?? "");
+    if (!Number.isFinite(t)) continue;
+    const s = side[t >= at ? "after" : "before"];
+    const p = (s[l.lane] ??= { sent: 0, tried: 0, model: 0, reused: 0, rounds: 0 });
+    p.rounds++;
+    p.sent += Number(l.sent) || 0;
+    p.tried += Number(l.tried) || 0;
+    p.model += (Number(l.parts?.["model asked for an answer"]) || 0) + (Number(l.parts?.["model asked to pick from a list"]) || 0);
+    p.reused += Number(l.parts?.["answers the model wrote before, kept for reuse"]) || 0;
+  }
+  const lines = [];
+  for (const lane of [...new Set([...Object.keys(side.before), ...Object.keys(side.after)])].sort()) {
+    const say = (p) => (p ? `${p.sent ? (p.model / p.sent).toFixed(1) : "-"} an application sent (${p.model} questions, ${p.sent} sent, ${p.tried} tried, ${p.rounds} rounds${p.reused ? `, ${p.reused} reusable answers loaded` : ""})` : "no rounds");
+    if ((side.before[lane]?.tried ?? 0) + (side.after[lane]?.tried ?? 0) === 0) continue;
+    lines.push(`${lane}: before ${say(side.before[lane])}; after ${say(side.after[lane])}`);
+  }
+  return lines;
+}
+
 async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
@@ -92,13 +121,16 @@ async function main() {
   const since = encodeURIComponent(new Date(Date.now() - 14 * DAY).toISOString());
   const runs = await get(`runs?select=detail,started_at&started_at=gte.${since}&order=started_at.desc&limit=500`);
   const lanes = [];
-  for (const r of runs) for (const [lane, v] of Object.entries(r?.detail?.lanes ?? {})) if (v && typeof v === "object" && !v.rehearsal) lanes.push({ lane, ...v });
+  for (const r of runs) for (const [lane, v] of Object.entries(r?.detail?.lanes ?? {})) if (v && typeof v === "object" && !v.rehearsal) lanes.push({ lane, ...v, startedAt: r.started_at });
   const waiting = await get("jobs?status=eq.needs_help&select=ats,company,help_reason,last_error,updated_at&limit=5000");
   hideNames(waiting.map((w) => w.company).filter(Boolean));
   const recs = recommend({ lanes, waiting });
   console.log(`read: ${runs.length} rounds (${lanes.length} lane records) and ${waiting.length} waiting postings, the last 14 days`);
   if (!recs.length) console.log("no recommendation: nothing recurs often enough to act on");
   for (const r of recs) console.log(`- ${r.kind}: ${r.what} [${r.evidence}] -> ${r.next}`);
+  const cut = process.env.MODEL_USE_SINCE || "2026-11-28T20:18:47Z";
+  console.log(`model questions, rounds before and after ${cut} (answer reuse):`);
+  for (const line of modelUse(lanes, cut)) console.log(`  ${line}`);
 }
 
 if (process.env.IMPROVE_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`improve: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

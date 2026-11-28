@@ -1020,6 +1020,19 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Model questions an application sent, rounds before and after the reuse fix.
+  const im = await import("./improve.mjs");
+  const lines = im.modelUse([
+    { lane: "owner:workday", startedAt: "2026-11-28T18:00:00Z", sent: 5, tried: 6, parts: { "model asked for an answer": 90, "model asked to pick from a list": 7 } },
+    { lane: "owner:workday", startedAt: "2026-11-28T21:00:00Z", sent: 4, tried: 4, parts: { "model asked for an answer": 6, "answers the model wrote before, kept for reuse": 40 } },
+    { lane: "owner:idle", startedAt: "2026-11-28T21:00:00Z", sent: 0, tried: 0, parts: {} },
+  ], "2026-11-28T20:18:47Z");
+  check("improve: model questions an application sent, before and after a time", lines, [
+    "owner:workday: before 19.4 an application sent (97 questions, 5 sent, 6 tried, 1 rounds); after 1.5 an application sent (6 questions, 4 sent, 4 tried, 1 rounds, 40 reusable answers loaded)",
+  ]);
+}
+
+{
   // A portal is asked for a password reset at most once a week.
   const { resetRecently } = await import("./recovery.mjs");
   const now = Date.parse("2026-11-28T12:00:00Z");
