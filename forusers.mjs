@@ -17,6 +17,7 @@
 // People are counted, never named: this log is public.
 
 import { spawn, spawnSync } from "node:child_process";
+import os from "node:os";
 // What this prints, and what every job it starts prints, goes through the
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
@@ -64,6 +65,15 @@ export function parallelShare(people, parallel, whole) {
  * Run fn over items, at most `limit` at a time, starting them in order.
  * Resolves to the results in the items' order.
  */
+/** How many people side by side: what was asked, under the ceiling, and what free memory holds. */
+export function parallelFor(env, freeBytes) {
+  const asked = Math.max(1, Number(env.FORUSERS_PARALLEL || 1) || 1);
+  const ceiling = Math.max(1, Math.min(16, Number(env.FORUSERS_PARALLEL_MAX || 4) || 4));
+  const each = Math.max(100, Number(env.FORUSERS_MB_EACH || 600) || 600);
+  const fits = Math.max(1, Math.floor(freeBytes / 1048576 / each));
+  return Math.min(asked, ceiling, fits);
+}
+
 export async function pool(items, limit, fn) {
   const out = new Array(items.length);
   let next = 0;
@@ -137,7 +147,13 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // the time of one (measured on the form fixtures: two runs together took
   // the 261 s of one, with about 200 MB more memory). Each person's output is
   // held and printed whole when their turn ends, so nothing interleaves.
-  const PARALLEL = script === "apply.mjs" ? Math.max(1, Math.min(4, Number(process.env.FORUSERS_PARALLEL || 1) || 1)) : 1;
+  //
+  // The ceiling is 4 unless FORUSERS_PARALLEL_MAX says otherwise (the
+  // end-to-end benchmark measures more; production asks for 3). And never
+  // more than the machine's free memory holds at FORUSERS_MB_EACH a person
+  // (600 MB: one person's browser measured about 320 MB end to end), so a
+  // smaller machine runs fewer at once rather than running out.
+  const PARALLEL = script === "apply.mjs" ? parallelFor(process.env, os.freemem()) : 1;
   if (PARALLEL > 1 && rest.length) {
     const each = parallelShare(rest.length + 1, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
     const people = [null, ...rest];

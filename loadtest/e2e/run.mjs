@@ -83,6 +83,7 @@ function round(extraEnv = {}) {
         APPLYPILOT_EMAIL: "person1@example.test",
         APPLYPILOT_PASSWORD: "synthetic-1",
         FORUSERS_PARALLEL: process.env.E2E_PARALLEL || "3",
+        FORUSERS_PARALLEL_MAX: "16",
         MAX_JOBS: "20",
         RUN_BUDGET_MIN: "30",
         GEMINI_API_KEY: "",

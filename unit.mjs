@@ -587,6 +587,12 @@ quiet.hideJob({ company: "ZQ" });
     check("forusers: people side by side, never more than asked, started in line, results in order", [
       order, started, peak, fu.parallelShare(30, 1, 300), fu.parallelShare(30, 3, 300), fu.parallelShare(2, 3, 300),
     ], [[0, 10, 20, 30], [0, 1, 2, 3], 3, 9, 27, 300]);
+    const GB = 1024 ** 3;
+    check("forusers: side by side is what was asked, under the ceiling (4 unless raised, never above 16), and what free memory holds", [
+      fu.parallelFor({ FORUSERS_PARALLEL: "3" }, 12 * GB), fu.parallelFor({ FORUSERS_PARALLEL: "10" }, 12 * GB), fu.parallelFor({ FORUSERS_PARALLEL: "10", FORUSERS_PARALLEL_MAX: "10" }, 12 * GB),
+      fu.parallelFor({ FORUSERS_PARALLEL: "10", FORUSERS_PARALLEL_MAX: "10" }, 2 * GB), fu.parallelFor({ FORUSERS_PARALLEL: "3" }, 0.2 * GB), fu.parallelFor({}, 12 * GB),
+      fu.parallelFor({ FORUSERS_PARALLEL: "40", FORUSERS_PARALLEL_MAX: "40" }, 64 * GB),
+    ], [3, 4, 10, 3, 1, 1, 16]);
   }
   const perPerson = { ...sc.MEASURED, freshShared: false, mailGroups: 1 };
   const before = sc.fresh(30, perPerson, () => 8);
