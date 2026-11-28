@@ -214,7 +214,7 @@ async function main() {
         const missing = mineRows.filter((r) => !theirs.has(keyOf(r)));
         const lacking = missing.length;
         if (lacking) {
-          const days = missing.map((r) => String(r.created_at ?? "").slice(5, 10)).sort();
+          const days = missing.map((r) => String(r.created_at ?? "").slice(5, 16)).sort();
           console.log(`  what they lack, by system: ${JSON.stringify(top(count(missing, (r) => r.ats), 10))}; added to the owner's list ${days[0]} to ${days[days.length - 1]}; with no token ${missing.filter((r) => !r.token).length}`);
         }
         console.log(`boards: another person (${n}) has ${theirs.size}; of the owner's ${mine.length} switched on, they lack ${lacking}${lacking ? "  <- the copy into their list is behind" : ""}`);
