@@ -42,6 +42,7 @@ import { guardLogs, hideJob, secret, secretsIn, STATES } from "./quiet.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
+import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
@@ -470,15 +471,8 @@ function startDateFrom(text, now = new Date()) {
 
 /** "Yes" or "No" to being eighteen, from a date of birth on file; null without one. */
 function ageSays(p) {
-  const m = String(p?.date_of_birth ?? "").trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$|^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (!m) return null;
-  const [y, mo, d] = m[3] ? [Number(m[3]), Number(m[1]), Number(m[2])] : [Number(m[4]), Number(m[5]), Number(m[6])];
-  const born = new Date(Date.UTC(y, mo - 1, d));
-  if (Number.isNaN(born.getTime()) || y < 1900) return null;
-  const now = new Date();
-  let age = now.getUTCFullYear() - y;
-  if (now.getUTCMonth() + 1 < mo || (now.getUTCMonth() + 1 === mo && now.getUTCDate() < d)) age--;
-  return age >= 18 ? "Yes" : "No";
+  const age = ageFrom(p?.date_of_birth);
+  return age === null ? null : age >= 18 ? "Yes" : "No";
 }
 
 /** Questions the form is ASKING. Checked before field-name matching. */
@@ -517,7 +511,17 @@ function answerQuestion(label, p) {
   // "Are you 18 or over?" has as many wordings as there are forms. Where the
   // panel holds no answer, a resume that shows a finished college degree
   // settles it; nothing else is taken as proof.
-  if (has(label, "18 years", "over 18", "age of majority", "at least 18", "18 or over", "18 or older", "18 and over", "18 and older", "18+", "eighteen",
+  // Any other age ("at least 21", "16 or older", "under 19?"): what the
+  // record settles (eligibility.mjs: the date of birth, or a saved over-18
+  // answer where that alone decides it), and otherwise nothing from here.
+  {
+    const q = ageThreshold(label);
+    if (q && q.n !== 18) {
+      const a = ageAnswer(label, p);
+      if (a) return a;
+    }
+  }
+  if (ageThreshold(label)?.n === 18 || has(label, "18 years", "over 18", "age of majority", "at least 18", "18 or over", "18 or older", "18 and over", "18 and older", "18+", "eighteen",
                  "age of 18", "18 or above", "18 and above", "under 18", "legal working age")) {
     const over = p.over_18 ?? ageSays(p) ?? (/\b(bachelor|associate|master)('?s)?\b|\bB\.?[AS]\.?\b|\bA\.?[AS]\.?\b/.test(String(p.resume_text ?? "")) ? "Yes" : null);
     // "Are you under the age of 18?" is the same question turned round.

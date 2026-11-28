@@ -838,6 +838,35 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Any age a form asks about, from the record and never guessed: a date of
+  // birth settles every threshold; a saved over-18 settles only the side it
+  // proves; experience in years is not an age; with nothing on file, nothing.
+  const { ageFrom, ageThreshold, ageAnswer } = await import("./eligibility.mjs");
+  const now = new Date(Date.UTC(2026, 10, 28));
+  const born2006 = { date_of_birth: "2006-11-29" }; // 19 today, 20 tomorrow
+  check("eligibility: age from a date of birth, the day before and on the birthday, and unreadable or future dates", [
+    ageFrom("2005-11-28", now), ageFrom("2005-11-29", now), ageFrom("11/28/2005", now), ageFrom("2-30-2000", now), ageFrom("2030-01-01", now), ageFrom("", now),
+  ], [21, 20, 21, null, null, null]);
+  check("eligibility: the age a question asks about, and which way round", [
+    ageThreshold("Are you at least 21 years of age?"), ageThreshold("Are you 16 years of age or older?"), ageThreshold("Are you under the age of 19?"),
+    ageThreshold("Are you eighteen or over?"), ageThreshold("Are you 18+?"), ageThreshold("Do you have at least 2 years of experience?"),
+    ageThreshold("Do you have 18 years of experience or more?"), ageThreshold("What is your age range?"),
+  ], [{ n: 21, under: false }, { n: 16, under: false }, { n: 19, under: true }, { n: 18, under: false }, { n: 18, under: false }, null, null, null]);
+  check("eligibility: answers from the record only", [
+    ageAnswer("Are you at least 21 years old?", { date_of_birth: "2005-11-28" }, now),
+    ageAnswer("Are you at least 21 years old?", { date_of_birth: "2005-11-29" }, now),
+    ageAnswer("Are you under 21?", { date_of_birth: "2005-11-29" }, now),
+    ageAnswer("Are you at least 21 years old?", { over_18: "Yes" }, now),
+    ageAnswer("Are you 16 or older?", { over_18: "Yes" }, now),
+    ageAnswer("Are you at least 21 years old?", { over_18: "No" }, now),
+    ageAnswer("Are you 16 or older?", { over_18: "No" }, now),
+    ageAnswer("Are you at least 21 years old?", {}, now),
+    ageAnswer("Are you at least 19?", born2006, now),
+    ageAnswer("Are you at least 20?", born2006, now),
+  ], ["Yes", "No", "Yes", null, "Yes", "No", null, null, "Yes", "No"]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");
