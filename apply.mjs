@@ -20,6 +20,7 @@
 
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote } from "./walls.mjs";
+import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -210,7 +211,7 @@ const RETRYABLE_PARKED = ["incomplete", "error", "no_form", "login"];
 // The mark on a posting that showed no form after being offered again.
 const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -6355,56 +6356,6 @@ function chooseSource(offered, want, label, company = "") {
 }
 
 /** Is there a captcha a person would have to operate, in any frame? */
-async function visibleCaptcha(page) {
-  return Boolean(await captchaSeen(page));
-}
-
-/**
- * The human check on the screen, as evidence: whose it is and what kind
- * ("recaptcha checkbox", "hcaptcha widget", "turnstile widget", "a
- * challenge frame"), or null where none a person would have to operate is
- * shown. A stop is called a human check only with this in its note, so
- * the record says what was seen, not only that something was.
- */
-async function captchaSeen(page) {
-  for (const frame of page.frames()) {
-    const shown = await frame
-      .evaluate(() => {
-        const big = (e) => {
-          const r = e.getBoundingClientRect();
-          const st = getComputedStyle(e);
-          return r.width > 40 && r.height > 40 && st.visibility !== "hidden" && st.display !== "none" && st.opacity !== "0";
-        };
-        const sel =
-          ".g-recaptcha, .h-captcha, .cf-turnstile, iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[title*='challenge' i]";
-        for (const e of document.querySelectorAll(sel)) {
-          if (e.getAttribute("data-size") === "invisible") continue;
-          if (e.closest(".grecaptcha-badge")) continue;
-          const src = e.getAttribute("src") || "";
-          if (/size=invisible/.test(src)) continue;
-          // reCAPTCHA's own frames: "anchor" is the checkbox, "bframe" the
-          // picture challenge. Anything else it loads is plumbing.
-          if (/recaptcha/.test(src) && !/anchor|bframe/.test(src)) continue;
-          if (!big(e)) continue;
-          const said = (src + " " + String(e.className || "")).toLowerCase().replace(/[-_]/g, "");
-          const vendor = /recaptcha/.test(said) ? "recaptcha" : /hcaptcha/.test(said) ? "hcaptcha" : /turnstile/.test(said) ? "turnstile" : "an unnamed";
-          const kind = vendor === "recaptcha" ? (/bframe/.test(src) ? "picture challenge" : "checkbox") : vendor === "an unnamed" ? "challenge frame" : "widget";
-          return `${vendor} ${kind}`;
-        }
-        return null;
-      })
-      .catch(() => null);
-    if (shown) return shown;
-  }
-  return null;
-}
-
-/** A note for a human-check stop, with what was seen and where. */
-async function checkNote(page, where) {
-  const seen = (await captchaSeen(page).catch(() => null)) ?? "a check";
-  return `human check: ${seen}, ${where}. The portal asks for a person here; open the posting to finish it.`;
-}
-
 /**
  * A yes or no for a question nothing on file answers.
  *
