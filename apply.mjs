@@ -1740,8 +1740,11 @@ async function icimsDoor(page, profile) {
     if (silent) {
       const kind = (await silent.getAttribute("name").catch(() => "")) || (await silent.getAttribute("id").catch(() => "")) || "";
       const vendor = /h-captcha/.test(kind) ? "hcaptcha" : /recaptcha/.test(kind) ? "recaptcha" : /turnstile/.test(kind) ? "turnstile" : "an unnamed";
+      // What the page itself said when it refused the step: the evidence
+      // that tells a check's refusal from a box left unticked or a defect.
+      const said = ((await f.evaluate(() => (Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140))).catch(() => "")) || "").trim();
       console.log("    icims: the email step carries a human check that runs unseen and it did not pass this visit; this application waits for the owner");
-      return { stop: { status: "needs_help", help_reason: "captcha", note: `The portal's first step ran its own invisible human check (${vendor}, its answer field present, the email refused twice) and did not let the email through. Open it to finish — the resume for this posting is ready.` } };
+      return { stop: { status: "needs_help", help_reason: "captcha", note: `The portal's first step ran its own invisible human check (${vendor}, its answer field present, the email refused twice; the page said: ${said ? `"${said}"` : "nothing"}) and did not let the email through. Open it to finish — the resume for this posting is ready.` } };
     }
   }
   return { passed: false };
@@ -13446,7 +13449,21 @@ const main = async () => {
       });
       if (walled?.length) console.log(`set out to be applied to by hand (a system-wide human check, met on ${seen.length} opened posting(s) this week): ${walled.length}`);
     } else if (rule === "probe") {
-      const queued = (await db("jobs?status=eq.queued&ats=eq.smartrecruiters&select=id&order=score.desc.nullslast&limit=500").catch(() => null)) ?? [];
+      let queued = (await db("jobs?status=eq.queued&ats=eq.smartrecruiters&select=id&order=score.desc.nullslast&limit=500").catch(() => null)) ?? [];
+      // Nothing waiting, because every posting was set out unopened: one of
+      // those (never opened, never sent) goes back as the probe, or the rule
+      // could never see whether the check still stands.
+      if (!queued.length) {
+        const [one] = (await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&select=id&order=score.desc.nullslast,found_at.desc&limit=1`).catch(() => null)) ?? [];
+        if (one) {
+          const back = await db(`jobs?id=eq.${one.id}&status=eq.needs_help`, {
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString() }),
+          }).catch(() => null);
+          if (back?.length) { queued = [{ id: one.id }]; console.log("a system-wide human check not met in the last week and nothing waiting: one posting set out unopened is offered as the probe"); }
+        }
+      }
       const rest = queued.slice(1).map((r) => r.id);
       for (let i = 0; i < rest.length; i += 50) {
         await db(`jobs?id=in.(${rest.slice(i, i + 50).join(",")})&status=eq.queued`, {

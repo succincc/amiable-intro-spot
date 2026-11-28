@@ -894,7 +894,11 @@ quiet.hideJob({ company: "ZQ" });
     stopClass("captcha", "Filled 9 fields and pressed submit; the portal answered with a captcha challenge (hcaptcha widget)."),
     stopClass("captcha", "Entered the email on the portal's first step; it then asked for a human check (turnstile widget, seen). Open it to finish"),
   ], Array(3).fill("genuine: a challenge was seen on this posting"));
-  check("stops: an invisible check is its own class", stopClass("captcha", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present"), "genuine: an invisible check refused the visit");
+  check("stops: an invisible check's field is not proof it was the cause", [
+    stopClass("captcha", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present"),
+    stopClass("captcha", "The portal's first step ran its own human check on the visit and did not let the email through."),
+  ], Array(2).fill("unproven: an invisible check's field present, the step refused, cause not shown"));
+  check("stops: an old after-submit note is a challenge seen", stopClass("captcha", "Filled 9 fields and pressed submit; the portal answered with a captcha challenge."), "genuine: a challenge was seen on this posting");
   check("stops: a rule is not evidence on this posting", [
     stopClass("captcha", "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application."),
     stopClass("captcha", "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out"),

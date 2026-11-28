@@ -63,8 +63,11 @@ export function stopClass(helpReason, note) {
   if (r === "captcha") {
     if (/try again later|too many/i.test(n)) return "not a check: the portal's 'try again later'";
     if (/^SmartRecruiters|asked for a human check on \d+ applications|held while one posting/i.test(n)) return "not shown on this posting: set out by an employer- or system-wide rule";
-    if (/invisible human check|ran its own human check/i.test(n)) return "genuine: an invisible check refused the visit";
-    if (/human check: [a-z]|human check \([^)]*seen\)|captcha challenge \(|frame on an otherwise empty page|prove it is a person before it shows the application|after the email step the portal asks|asked for a human check/i.test(n)
+    // A check's answer field on the page and the step not taken: the field
+    // is proven, its being the cause is not (a box unticked or a defect
+    // here would look the same).
+    if (/invisible human check|ran its own human check/i.test(n)) return "unproven: an invisible check's field present, the step refused, cause not shown";
+    if (/human check: [a-z]|human check \([^)]*seen\)|answered with a captcha challenge|frame on an otherwise empty page|prove it is a person before it shows the application|after the email step the portal asks|asked for a human check/i.test(n)
       && !/rule|asked for a human check on \d+ applications|held while one posting/i.test(n)) return "genuine: a challenge was seen on this posting";
     return "no evidence on record";
   }
