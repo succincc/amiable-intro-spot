@@ -81,4 +81,18 @@ describe("every table of people's own rows is limited to one person on the serve
       .filter((name) => !ACROSS_PEOPLE.has(name) && !OWN_TABLES.has(name));
     expect(missing).toEqual([]);
   });
+
+  it("each table a migration creates with a user_id is in OWN_TABLES too, before the baseline knows it", async () => {
+    const fs = await import("node:fs");
+    const ACROSS_PEOPLE = new Set(["app_owner", "members"]);
+    const made = new Set<string>();
+    for (const f of fs.readdirSync("supabase/migrations").filter((n: string) => n.endsWith(".sql"))) {
+      const sql = fs.readFileSync(`supabase/migrations/${f}`, "utf8");
+      for (const m of sql.matchAll(/create table (?:if not exists )?(?:public\.)?"?(\w+)"?\s*\(([\s\S]*?)\n\);/gi)) {
+        if (/\buser_id\b/i.test(m[2] ?? "")) made.add(String(m[1]).toLowerCase());
+      }
+    }
+    expect([...made].filter((t) => !ACROSS_PEOPLE.has(t) && !OWN_TABLES.has(t))).toEqual([]);
+    expect(made.has("posting_seen") && made.has("job_events")).toBe(true);
+  });
 });
