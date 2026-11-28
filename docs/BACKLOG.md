@@ -505,6 +505,16 @@ profile.updated_at, which bookkeeping writes move. Now profile.facts_at,
 moved only by a fact. Workday before: 18.7 questions an application sent
 (243 over 13, improve.mjs); after: not enough rounds yet.
 
+**Verified live after the 20:54 UTC round:** the event log records (14
+events: qualified, attempted, set out); the owner's retry ran and said "4
+waiting for the model": the 77 are held by a model refusing, not by the
+retry. **Discovery, split** (a072324): at employers already read 3 days
+before, median age when found 384 h over 318 postings; newly read
+(backfill) 190 h over 3,536; discovery to submission 12 h over 192. Open:
+why postings at monitored employers arrive older than backfill (a reader
+not seeing new postings early, or reposts carrying their first date):
+read it by reader and source before changing anything.
+
 **Scheduler** (e0481b4): the Gmail bridge and the extension now also ask
 the panel's clock address, so the database's timer and GitHub's are not the
 only things that start a round. The bridge needs its script pasted again.
