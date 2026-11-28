@@ -476,6 +476,13 @@ function answerQuestion(label, p) {
   if (has(label, "authorized to work", "legally authorized", "work authorization",
                  "legal authorization", "authorization to work", "authorised to work",
                  "eligible to work", "right to work")) return p.work_authorized;
+  // "Are you currently in F-1 status or J-1 status to attend a university in
+  // the US?" A citizen of the United States is in neither; for anybody else
+  // it is theirs to say, and nothing is assumed (28 Nov: a Workday form
+  // refused to move past it, unanswered).
+  if (STUDENT_STATUS.test(String(label))) {
+    return /^united states/i.test(String(p.citizenship ?? "").trim()) ? "No" : null;
+  }
   if (has(label, "sponsorship", "visa", "h-1b", "h1b", "work permit")) {
     // A citizen of the United States needs nobody's sponsorship to work in
     // it: where the box in the panel was left alone, the citizenship on
@@ -6307,7 +6314,12 @@ const SOURCE_PREFS = [
   /\bweb ?site\b/i,
   // Capital One's whole list is events, recruiters, agencies — and "Internet".
   /^internet$|\bonline\b|\binternet search\b|company web/i,
-  /job (board|posting|search)|search engine|google/i,
+  // "Job Sites" is the heading over the online boards on some Workday lists
+  // ("Advertisement, Career Fair, Contractor, Email, Job Sites, Professional
+  // Organization"): the employer's own careers site is one of them, and inside
+  // it the rules above choose that site first. Nothing matched "sites", and
+  // a required field stayed empty on 30 tries (28 Nov).
+  /job (boards?|postings?|search|sites?)|search engine|google/i,
   /linkedin|indeed/i,
   /\bother\b/i,
 ];
@@ -6368,6 +6380,9 @@ function chooseSource(offered, want, label, company = "") {
  *
  * Self-identification is never answered here; that is declined elsewhere.
  */
+/** A question about holding a student or exchange-visitor status (F-1, J-1). */
+const STUDENT_STATUS = /\b[fj]-?1\b[^?]{0,60}\bstatus\b|\bstatus\b[^?]{0,30}\b[fj]-?1\b|\b(student|exchange visitor) visa\b|\b[fj]-?1 (visa|student)\b/i;
+
 function defaultYesNo(label, p) {
   const l = String(label ?? "").toLowerCase().replace(/\s+/g, " ");
   const resume = String(p?.resume_text ?? "").toLowerCase();
@@ -6375,6 +6390,7 @@ function defaultYesNo(label, p) {
   const STATED = /public accounting firm|immigration reform and control act|employees work a variety of (days|shifts|hours)|^(travel (domestically|internationally)|work a flexible schedule|consider part.time work)$/;
   if (!/\?|^(are|do|does|did|have|has|can|will|would|is|were) /.test(l) && !STATED.test(l)) return null;
   if (/\b(race|ethnic|gender|sex|veteran|disabilit|hispanic|latin|religion|orientation|pronoun)/.test(l)) return null;
+  if (STUDENT_STATUS.test(l)) return null; // a person's own immigration status is never assumed
   // "In accordance with the Immigration Reform and Control Act… you will be
   // asked to provide proof of identity and eligibility to work." Whether
   // that can be done, which follows from being authorized to work.
