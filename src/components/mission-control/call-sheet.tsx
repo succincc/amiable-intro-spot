@@ -34,11 +34,11 @@ export function CallSheet() {
       const [jobs, profile] = await Promise.all([
         // The columns are newer than the generated types.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase.from("jobs") as any).select("id,title,company,location,description,applied_at,phone,call_state,call_note,call_at").eq("status", "applied").gte("applied_at", since).not("phone", "is", null).order("applied_at", { ascending: false }).limit(60),
-        supabase.from("profile").select("full_name,resume_text,timezone").eq("id", 1).maybeSingle(),
+        (supabase.from("jobs") as any).select("id,title,company,location,description:full_description,applied_at,phone,call_state,call_note,call_at").eq("status", "applied").gte("applied_at", since).not("phone", "is", null).order("applied_at", { ascending: false }).limit(60),
+        supabase.from("profile").select("full_name,resume_text").eq("id", 1).maybeSingle(),
       ]);
       if (jobs.error) throw jobs.error;
-      return { jobs: (jobs.data ?? []) as Row[], me: (profile.data ?? {}) as { full_name?: string | null; resume_text?: string | null; timezone?: string | null } };
+      return { jobs: (jobs.data ?? []) as Row[], me: (profile.data ?? {}) as { full_name?: string | null; resume_text?: string | null } };
     },
   });
 
@@ -61,7 +61,7 @@ export function CallSheet() {
   const due = q.data.jobs.filter((j) => !j.call_state || (j.call_state === "callback" && j.call_at && new Date(j.call_at).getTime() <= now));
   const made = q.data.jobs.filter((j) => j.call_state && j.call_state !== "skip" && !due.includes(j));
   if (!due.length && !made.length) return null;
-  const zone = String(q.data.me.timezone ?? "") || "America/New_York";
+  const zone = "America/New_York";
 
   return (
     <Section title={`calls to make (${due.length})`}>
