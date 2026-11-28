@@ -873,6 +873,7 @@ export type Database = {
           earliest_start: string | null
           education_level: string | null
           email: string | null
+          facts_at: string | null
           follow_up: boolean | null
           full_name: string | null
           gender: string | null
@@ -933,6 +934,7 @@ export type Database = {
           earliest_start?: string | null
           education_level?: string | null
           email?: string | null
+          facts_at?: string | null
           follow_up?: boolean | null
           full_name?: string | null
           gender?: string | null
@@ -993,6 +995,7 @@ export type Database = {
           earliest_start?: string | null
           education_level?: string | null
           email?: string | null
+          facts_at?: string | null
           follow_up?: boolean | null
           full_name?: string | null
           gender?: string | null
@@ -1371,6 +1374,22 @@ export type Database = {
       }
       compact_kind: {
         Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }
+        Returns: string
+      }
+      compact_kind_of: {
+        Args: {
+          applied_at: string
+          attempts: number
+          call_at: string
+          call_state: string
+          confirmed_at: string
+          found_at: string
+          help_reason: string
+          job: string
+          skip_reason: string
+          status: string
+          text_bytes: number
+        }
         Returns: string
       }
       compact_postings: {

@@ -386,6 +386,20 @@
       "when": 1795898010887,
       "tag": "0054_job_events",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795900299793,
+      "tag": "0055_compact_fast",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795900313014,
+      "tag": "0056_profile_facts_at",
+      "breakpoints": true
     }
   ]
 }
