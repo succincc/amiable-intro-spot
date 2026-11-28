@@ -1024,6 +1024,23 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Postings at employers already read: new, late (a coverage gap) or undated, by reader.
+  process.env.FRESHNESS_IMPORT_ONLY = "1";
+  const { freshness } = await import("./freshness.mjs");
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const h = (n) => new Date(now - n * 3_600_000).toISOString();
+  const lines = freshness([
+    { company: "A", source: "workday", ats: "workday", found_at: h(10), posted_at: h(34) },   // new, a day old
+    { company: "A", source: "workday", ats: "workday", found_at: h(20), posted_at: h(20 + 720) }, // late, at the cap
+    { company: "A", source: "workday", ats: "workday", found_at: h(30), posted_at: null },
+    { company: "B", source: "greenhouse", ats: "greenhouse", found_at: h(5), posted_at: h(6) }, // B first read 5 h ago: backfill, not counted
+  ], [["a", now - 10 * 86_400_000], ["a", now - 12 * 86_400_000]], now);
+  check("freshness: new, late and undated at employers already read; a first reading left out", lines, [
+    "workday/workday: 3 found at employers already read; new 1, median 24 h (quarter within 24 h), within a day 1; late 1, median 720 h (quarter within 720 h), within a day 0; undated 1; dated in whole days 2, at the 30-day cap 1",
+  ]);
+}
+
+{
   process.env.SCORECARD_IMPORT_ONLY = "1";
   const sc = await import("./scorecard.mjs");
   const now = Date.parse("2026-11-28T21:10:00Z");
