@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { postedFrom } from "./postdate.mjs";
+import { systemWall, wallNote } from "./walls.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -13648,23 +13649,48 @@ const main = async () => {
     });
     if (left?.length) { console.log(`left in hand by a run that stopped, now set out for a look by hand: ${left.length}`); used("posting left in hand by a stopped run, set out", left.length); }
   } catch { /* the queue is as it was */ }
-  // SmartRecruiters puts that check in front of every application opened
-  // from here: four employers out of four, an empty page and the check's
-  // frame. Its postings are still found — they are real openings, a press
-  // away for a person — and are put where the owner sees them, with the
-  // reason, without a browser being opened on each to learn it again.
+  // SmartRecruiters put a human check in front of every application opened
+  // from here on 27 Nov: four employers out of four, an empty page and the
+  // check's frame. Its postings are set out for the person without being
+  // opened only while that is still what an opened posting meets: the rule
+  // stands on an observation from the last week (walls.mjs). With none, one
+  // posting is opened this round as a probe and the rest are held; and if
+  // one has gone through since, the postings set out unopened are offered
+  // again (none of them was ever submitted).
   try {
-    const walled = await db("jobs?status=eq.queued&ats=eq.smartrecruiters", {
-      method: "PATCH",
-      headers: { Prefer: "return=representation" },
-      body: JSON.stringify({
-        status: "needs_help",
-        help_reason: "captcha",
-        last_error: "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application. Open the posting and apply by hand.",
-        updated_at: new Date().toISOString(),
-      }),
-    });
-    if (walled?.length) console.log(`set out to be applied to by hand (the portal's human check): ${walled.length}`);
+    const SR_SEEN = "or=(last_error.like.This%20portal%20asks*,last_error.like.human%20check:*,last_error.like.Filled*captcha*)";
+    const seen = (await db(`jobs?ats=eq.smartrecruiters&help_reason=eq.captcha&${SR_SEEN}&select=updated_at&order=updated_at.desc&limit=50`).catch(() => null)) ?? [];
+    const [went] = (await db("jobs?ats=eq.smartrecruiters&status=in.(applied,interview,offer,rejected)&select=applied_at&order=applied_at.desc.nullslast&limit=1").catch(() => null)) ?? [];
+    const seenAt = seen.length ? new Date(seen[0].updated_at).getTime() : null;
+    const wentAt = went?.applied_at ? new Date(went.applied_at).getTime() : null;
+    const rule = systemWall({ seenAt, wentAt });
+    const UNOPENED = "or=(last_error.like.SmartRecruiters%20asks*,last_error.like.SmartRecruiters:%20held*)";
+    if (rule === "set out") {
+      const walled = await db("jobs?status=eq.queued&ats=eq.smartrecruiters", {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: wallNote("SmartRecruiters", seen.length, seenAt), updated_at: new Date().toISOString() }),
+      });
+      if (walled?.length) console.log(`set out to be applied to by hand (a system-wide human check, met on ${seen.length} opened posting(s) this week): ${walled.length}`);
+    } else if (rule === "probe") {
+      const queued = (await db("jobs?status=eq.queued&ats=eq.smartrecruiters&select=id&order=score.desc.nullslast&limit=500").catch(() => null)) ?? [];
+      const rest = queued.slice(1).map((r) => r.id);
+      for (let i = 0; i < rest.length; i += 50) {
+        await db(`jobs?id=in.(${rest.slice(i, i + 50).join(",")})&status=eq.queued`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters: held while one posting is opened to see whether its human check still stands. Nothing has been sent.", updated_at: new Date().toISOString() }),
+        }).catch(() => {});
+      }
+      if (queued.length) { console.log(`a system-wide human check not met on any opened posting in the last week: one posting is opened this round to see, ${rest.length} held meanwhile`); used("system-wide human check probed again before being relied on"); }
+    } else {
+      const back = await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString() }),
+      }).catch(() => null);
+      if (back?.length) { console.log(`a system-wide human check let an application through after it was last seen: ${back.length} posting(s) set out unopened are offered again`); used("postings set out unopened offered again once the check was gone", back.length); }
+    }
   } catch { /* the queue is as it was */ }
   try {
     const gone = await db(`jobs?status=eq.queued&posted_at=lt.${encodeURIComponent(FRESH_SINCE)}`, {

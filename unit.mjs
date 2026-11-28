@@ -813,6 +813,20 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A system-wide human check is relied on only while an opened posting met it this week; else one is opened to see.
+  const { systemWall, wallNote, WEEK } = await import("./walls.mjs");
+  const now = Date.UTC(2026, 10, 28, 12);
+  check("walls: a system's check stands on a recent sighting; without one a single posting is opened; a success lifts it", [
+    systemWall({ seenAt: now - 2 * 86_400_000, wentAt: null, now }),
+    systemWall({ seenAt: now - WEEK - 1, wentAt: null, now }),
+    systemWall({ seenAt: null, wentAt: null, now }),
+    systemWall({ seenAt: now - 86_400_000, wentAt: now - 3600_000, now }),
+    systemWall({ seenAt: now - 3600_000, wentAt: now - 86_400_000, now }),
+    /met on 3 opened posting\(s\), the latest 2 day\(s\) ago/.test(wallNote("SmartRecruiters", 3, now - 2 * 86_400_000, now)),
+  ], ["set out", "probe", "probe", "open", "set out", true]);
+}
+
+{
   // The review's reading of a human-check stop: what its note says was seen, and nothing is called a check without it.
   process.env.REVIEW_IMPORT_ONLY = "1";
   const { checkEvidence, alertLinks } = await import("./review.mjs");

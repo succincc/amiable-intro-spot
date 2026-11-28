@@ -38,6 +38,7 @@ export function checkEvidence(note) {
   const n = String(note ?? "");
   if (!n.trim()) return "no note: nothing recorded about what was seen";
   if (/^SmartRecruiters asks an automated visitor/i.test(n)) return "set out by the SmartRecruiters rule, not opened";
+  if (/^SmartRecruiters: held while one posting is opened/i.test(n)) return "held while one posting is opened to check";
   if (/asked for a human check on \d+ applications in the last two weeks/i.test(n)) return "set out: check established at the employer, not opened";
   if (/human check: [a-z]+/i.test(n)) return `seen: ${(n.match(/human check: ([a-z-]+(?: [a-z-]+)?)/i) ?? [])[1].toLowerCase()}`;
   if (/prove it is a person before it shows the application/i.test(n)) return "seen: a check's frame on an empty page, before any form";
