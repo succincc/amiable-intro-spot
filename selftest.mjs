@@ -254,6 +254,7 @@ const REGIONS_FORM = `<!doctype html><html><head><title>Field Coordinator</title
     </select></div>
   <div><label for="refname">If applicable, please provide the name of the person you are referred by *</label><input id="refname" name="refname" required></div>
   <div><label for="county">County *</label><input id="county" name="county" required></div>
+  <div><label for="phonetype">Phone Device Type *</label><select id="phonetype" name="phonetype" required><option value="">Please Select</option><option value="cell">Cell Phone</option><option value="home">Home Phone</option></select></div>
   <fieldset id="age"><legend>Please select one, I am… *</legend>
     <label><input type="radio" name="question_71000001" value="a16"> 16 years old</label>
     <label><input type="radio" name="question_71000001" value="a17"> 17 years old</label>
@@ -270,14 +271,16 @@ const REGIONS_FORM = `<!doctype html><html><head><title>Field Coordinator</title
     const age = document.querySelector('input[name="question_71000001"]:checked')?.value ?? "";
     const ref = document.getElementById("refname").value;
     const county = document.getElementById("county").value;
+    const phonetype = document.getElementById("phonetype").value;
     const missing = [];
+    if (!phonetype) missing.push("Phone Device Type");
     if (!county.trim()) missing.push("County");
     if (!ref.trim()) missing.push("If applicable, please provide the name of the person you are referred by");
     if (!age) missing.push("Please select one, I am…");
     if (!ticked.length) missing.push("Please select the country or countries you anticipate working in for this role");
     if (!metro) missing.push("Which metro area are you located in?");
     if (missing.length) { const er = document.getElementById("err"); er.textContent = "Missing entry for required field: " + missing.join("; "); er.style.display = "block"; return; }
-    fetch("/regions/got", { method: "POST", body: JSON.stringify({ ticked, metro, age, ref, county }) }).catch(() => {});
+    fetch("/regions/got", { method: "POST", body: JSON.stringify({ ticked, metro, age, ref, county, phonetype }) }).catch(() => {});
     setTimeout(() => { document.body.innerHTML = "<h2>Application submitted</h2><p>Your application was successfully submitted.</p>"; }, 1200);
   });
 </script>
@@ -560,6 +563,7 @@ const cases = [
       : regionsGot.age !== "a18" ? `the list of ages holds "${regionsGot.age}"`
       : regionsGot.ref !== "N/A" ? `the box for a referrer's name holds ${JSON.stringify(regionsGot.ref)}`
       : regionsGot.county !== "Mercer" ? `the county holds ${JSON.stringify(regionsGot.county)}`
+      : regionsGot.phonetype !== "cell" ? `the phone type holds ${JSON.stringify(regionsGot.phonetype)}`
       : null,
   },
   {

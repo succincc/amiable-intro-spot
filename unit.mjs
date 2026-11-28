@@ -813,6 +813,16 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The kind of phone, in a list's spelling: a mobile is a cell phone; a home phone is not.
+  const { optionMeaning } = await import("./normalize.mjs");
+  check("phones: Mobile is the list's 'Cell Phone' or 'Mobile/Cell', never 'Home Phone' or 'Work'", [
+    optionMeaning(["Please Select", "Cell Phone", "Home Phone"], "Mobile", "Phone Device Type"),
+    optionMeaning(["Home", "Mobile/Cell", "Work"], "Mobile", "Phone Type"),
+    optionMeaning(["Home Phone", "Work Phone"], "Mobile", "Phone Device Type"),
+  ], [1, 1, -1]);
+}
+
+{
   // Waiting questions: one question in several writings waits once, keeping
   // the fullest list; a writing with options the kept one lacks, or with an
   // answer of any kind, is never set aside; the one named in the most

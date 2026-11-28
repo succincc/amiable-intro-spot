@@ -46,6 +46,11 @@ const DEGREES = [
   ["doctorate", "doctoral", "doctoral degree", "doctorate degree", "phd", "ph d", "doctor of philosophy"],
 ];
 
+// The kind of phone: the number on file is answered as a mobile (apply.mjs),
+// and lists spell that several ways. "Cell Phone" against "Mobile" stopped a
+// required "Phone Device Type" on 28 Nov with every other box filled.
+const PHONES = [["mobile", "mobile phone", "cell", "cell phone", "cellphone", "cellular", "cellular phone", "mobile cell", "cell mobile", "mobile cell phone", "smartphone"]];
+
 const YES = ["yes", "y", "true", "yes i do", "yes i am", "yes i have", "yes i can", "yes i will", "i do", "i am", "i have", "affirmative", "correct"];
 const NO = ["no", "n", "false", "no i do not", "no i am not", "no i have not", "no i cannot", "no i will not", "i do not", "i am not", "i have not", "negative"];
 
@@ -54,6 +59,7 @@ const put = (spelling, id) => { const k = flat(spelling); if (!k) return; if (!t
 for (const [code, name] of Object.entries(STATES)) { put(code, `state:${code}`); put(name, `state:${code}`); put(`${name} (${code})`, `state:${code}`); put(`${code} - ${name}`, `state:${code}`); }
 for (const [name, ...rest] of COUNTRIES) for (const s of [name, ...rest]) put(s, `country:${name}`);
 for (const [name, ...rest] of DEGREES) for (const s of [name, ...rest]) put(s, `degree:${name}`);
+for (const [name, ...rest] of PHONES) for (const s of [name, ...rest]) put(s, `phone:${name}`);
 for (const s of YES) put(s, "yesno:yes");
 for (const s of NO) put(s, "yesno:no");
 // "no" is never Norway and "in"/"or"/"me"/"as"/"ma"/"ms" are words before they
