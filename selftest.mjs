@@ -131,6 +131,59 @@ const PLAIN_FORM = `<!doctype html><html><head><title>Vendor Coordinator</title>
 </script>
 </body></html>`;
 
+// A portal seen on 28 Nov: the posting's Apply leads to Sign In, with the
+// way to make an account a line beneath it ("Don't have an account yet?")
+// beside a third party's sign-in that must never be pressed; that line
+// opens a privacy statement to agree to; the account form then draws
+// itself a beat late; and the account made, the application follows.
+const ACCT_JOB = `<!doctype html><html><head><title>Receiving Lead</title></head><body>
+<h1>Receiving Lead</h1><p>Lead the receiving dock: scheduling, vendor deliveries and inventory counts.</p>
+<p><a href="/acct/signin">Apply now</a></p></body></html>`;
+const ACCT_SIGNIN = `<!doctype html><html><head><title>Sign in</title></head><body>
+<h2>Sign in</h2>
+<form id="signin" onsubmit="event.preventDefault(); document.getElementById('err').textContent='Invalid username or password';">
+  <p><label for="u">Username or email</label><input id="u" name="username" type="text"></p>
+  <p><label for="p">Password</label><input id="p" name="password" type="password"></p>
+  <p><button type="submit">Sign in</button></p><p id="err" role="alert"></p>
+</form>
+<p><button type="button" onclick="location.href='/acct/thirdparty'">Sign in with LinkedIn</button></p>
+<p><a href="/acct/forgot">Forgot Username or Password?</a></p>
+<p><a href="/acct/privacy">Don't have an account yet?</a></p>
+</body></html>`;
+const ACCT_PRIVACY = `<!doctype html><html><head><title>Privacy Statement</title></head><body>
+<h2>Privacy Statement</h2><p>Before you create an account, please read and agree to how we handle the information you give us.</p>
+<p><button type="button" onclick="location.href='/acct/register'">Agree</button> <button type="button" onclick="location.href='/acct/declined'">Decline</button></p>
+</body></html>`;
+const ACCT_REGISTER = `<!doctype html><html><head><title>Create an account</title></head><body>
+<h2>Create an account</h2><div id="root">Loading…</div>
+<script>
+  setTimeout(() => {
+    document.getElementById("root").innerHTML =
+      '<form id="reg" method="post" action="/acct/create">' +
+      '<p><label for="em">Email address</label><input id="em" name="email" type="email" required></p>' +
+      '<p><label for="pw">Password</label><input id="pw" name="password" type="password" required></p>' +
+      '<p><label for="confirmPw">Confirm password</label><input id="confirmPw" name="confirm" type="password" required></p>' +
+      '<p><button type="submit">Create Account</button></p></form>';
+  }, 1500);
+</script></body></html>`;
+const ACCT_APPLY = `<!doctype html><html><head><title>Receiving Lead</title></head><body>
+<h1>Receiving Lead</h1>
+<form id="f">
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></p>
+  <p><label for="resume">Resume *</label><input id="resume" name="resume" type="file"></p>
+  <p><button type="submit">Submit Application</button></p>
+</form>
+<script>
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/acct/got", { method: "POST", body: JSON.stringify({ first: document.getElementById("first_name").value, resume: document.getElementById("resume").files[0]?.name ?? null }) }).catch(() => {});
+    setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been received.</p>"; }, 1500);
+  });
+</script></body></html>`;
+
 // The shape of an Ashby board: one name box called "Name", a phone box called
 // "Contact number", a question the resume answers, and a list to tick from.
 // Every one of these stopped a real form with the rest of it filled.
@@ -289,6 +342,10 @@ let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
 let boardGot = null;
+let acctCreated = null;
+let acctGot = null;
+let acctThirdParty = 0;
+let acctDeclined = 0;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/plain/got") {
@@ -308,6 +365,25 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
+  if (url.pathname === "/acct/create") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      const f = new URLSearchParams(body);
+      acctCreated = { email: f.get("email"), same: Boolean(f.get("password")) && f.get("password") === f.get("confirm"), long: String(f.get("password") ?? "").length >= 12 };
+      res.writeHead(302, { Location: "/acct/apply" });
+      res.end();
+    });
+    return;
+  }
+  if (url.pathname === "/acct/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/acct/thirdparty") { acctThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
+  if (url.pathname === "/acct/declined") { acctDeclined++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>declined</p>"); }
   if (url.pathname === "/refusing/pressed") { refusingPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/regions/got") {
     let body = "";
@@ -341,6 +417,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
   if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
+  if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
+  if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
+  if (url.pathname === "/acct/privacy") return send("text/html", ACCT_PRIVACY);
+  if (url.pathname === "/acct/register") return send("text/html", ACCT_REGISTER);
+  if (url.pathname === "/acct/apply") return send("text/html", ACCT_APPLY);
   if (url.pathname === "/api/public/email/verify-code") {
     codeRequests++;
     // A fresh code each time, as a real portal sends: the applier will not
@@ -486,6 +567,21 @@ const cases = [
     job: { id: "selftest-handed", url: `${base}/board-page/job`, apply_url: `${base}/board-page/job`, title: "Remote Coordinator", company: "Handed Co", ats: null, location: "Remote", remote: true, description: "Requirements: scheduling and vendor management." },
     check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
   },
+  {
+    name: "account: a sign-in page whose way to register is a line beneath it, a privacy statement to agree to, an account form drawn late, then the application",
+    job: { id: "selftest-acct", url: `${base}/acct/job`, apply_url: `${base}/acct/job`, title: "Receiving Lead", company: "Account Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
+    profile: { create_accounts: true },
+    check: () =>
+      acctThirdParty ? "a third party's sign-in was pressed"
+      : acctDeclined ? "the privacy statement was declined"
+      : !acctCreated ? "no account was made"
+      : acctCreated.email !== "sam.fixture@example.com" ? `the account was made for ${JSON.stringify(acctCreated.email)}`
+      : !acctCreated.same ? "the password and its confirmation differ"
+      : !acctCreated.long ? "the password is short"
+      : !acctGot ? "the application after the account was never sent"
+      : acctGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(acctGot.first)}`
+      : null,
+  },
   // Faults, put there on purpose. These pass when the application is NOT
   // written down as sent, and when the failure is an answer and not a crash.
   {
@@ -572,7 +668,9 @@ if (Number(process.env.ENDURANCE_ROUNDS) > 0) {
 }
 
 let failed = 0;
-for (const c of cases) {
+// SELFTEST_ONLY=<words>: only the cases whose name holds them, for working
+// on one; the gate runs them all.
+for (const c of cases.filter((x) => !process.env.SELFTEST_ONLY || x.name.includes(process.env.SELFTEST_ONLY))) {
   const context = await browser.newContext();
   const started = Date.now();
   let outcome;

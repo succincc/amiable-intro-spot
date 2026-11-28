@@ -1902,6 +1902,41 @@ async function ensureAccount(page, profile, job) {
       console.log("    the page opened on Sign In; pressing its own way to make an account");
       await el.click({ timeout: 5000 }).catch(() => el.evaluate((n) => n.click()).catch(() => {}));
       await page.waitForTimeout(2500);
+      // What came next on 28 Nov: no boxes at all, a privacy statement and
+      // "Agree" - the employer's own notice, agreed to before its account
+      // form, as SuccessFactors' and iCIMS' are. Agreed to here the same
+      // way (never "Decline", never a third party's button), then the
+      // account form is given time to draw itself.
+      const boxesShown = async () => {
+        for (const f of page.frames()) {
+          for (const b of await f.$$("input[type=password], input[type=email]").catch(() => [])) if (await b.isVisible().catch(() => false)) return true;
+        }
+        return false;
+      };
+      for (let turn = 0; turn < 2 && !(await boxesShown()); turn++) {
+        const said = ((await page.innerText("body").catch(() => "")) || "").toLowerCase();
+        if (!/privacy|terms|consent|data protection|personal (data|information)/.test(said)) break;
+        const agreed = await frame
+          .evaluateHandle(() => {
+            const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+            const words = (e) => (e.innerText || e.value || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+            const YES = /^(i )?(agree|accept)( and continue| & continue)?$|^(accept|agree) and proceed$/i;
+            const NOT = /google|linkedin|apple|facebook|microsoft|decline|disagree/i;
+            return Array.from(document.querySelectorAll("button, a, input[type=button], input[type=submit], [role=button]"))
+              .filter(shown)
+              .find((e) => YES.test(words(e)) && !NOT.test(words(e))) ?? null;
+          })
+          .catch(() => null);
+        const yes = agreed?.asElement();
+        if (!yes) break;
+        console.log("    a privacy statement before the account form: agreed to, as on the portal's own page");
+        await yes.click({ timeout: 5000 }).catch(() => yes.evaluate((n) => n.click()).catch(() => {}));
+        await page.waitForLoadState("domcontentloaded").catch(() => {});
+        await page.waitForTimeout(2000);
+        frame = (await richestFrame(page)).frame;
+      }
+      // A form drawn by the page's own script, a beat after the page.
+      for (let i = 0; i < 8 && !(await boxesShown()); i++) await page.waitForTimeout(1000);
       frame = (await richestFrame(page)).frame;
     }
   }
