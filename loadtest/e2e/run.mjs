@@ -164,12 +164,14 @@ for (const n of SIZES) {
   const t0 = Date.now();
   const v = spawnSync("npx", ["vitest", "run", "src/lib/mail-pipeline.e2e.test.ts"], {
     cwd: ROOT, encoding: "utf8",
-    env: { ...process.env, E2E_REST_URL: "http://127.0.0.1:54321", E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), GEMINI_API_KEY: "", GROQ_API_KEY: "" },
+    env: { ...process.env, E2E_REST_URL: "http://127.0.0.1:54321", E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), GEMINI_API_KEY: "", GROQ_API_KEY: "", NO_COLOR: "1", FORCE_COLOR: "0" },
   });
-  const said = `${v.stdout}\n${v.stderr}`;
+  // Colour codes stripped: on a runner the summary line carries them.
+  const said = `${v.stdout}\n${v.stderr}`.replace(/\u001b\[[0-9;]*m/g, "");
   const passed = Number((said.match(/Tests\s+(?:\d+ failed \| )?(\d+) passed/) ?? [])[1] ?? 0);
   const failed = Number((said.match(/Tests\s+(\d+) failed/) ?? [])[1] ?? 0);
-  const out = { test: "mail pipeline", people: n, checksPassed: passed, checksFailed: failed, seconds: Math.round((Date.now() - t0) / 1000), exit: v.status };
+  const summary = (said.match(/Tests\s+[^\n]+/) ?? [""])[0].trim().slice(0, 80);
+  const out = { test: "mail pipeline", people: n, summary, checksPassed: passed, checksFailed: failed, seconds: Math.round((Date.now() - t0) / 1000), exit: v.status };
   if (v.status !== 0) out.tail = said.split("\n").filter((l) => /FAIL|Assertion|expected|Error/.test(l)).slice(0, 8).join(" | ").slice(0, 900);
   console.log(JSON.stringify(out));
   results.push({ ...out, sentTwice: 0, mailFailed: v.status !== 0 || !passed });
