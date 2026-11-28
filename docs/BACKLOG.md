@@ -211,8 +211,21 @@ Install of the server 42-76 s, fetch 3-7 s, load 2-7 s, CPU only. The
 qwen2.5:1.5b's wrong picks include "Yes" to a forklift certification the
 resume does not show: a claimed qualification, so it is not fit for
 pick-one questions. For a resume (held to unsupportedClaims) and open
-answers (held to soundAnswer) it did as well as asked. Not in production;
-the hosted model's score on the same material is the line to compare with.
+answers (held to soundAnswer) it did as well as asked. Not in production.
+
+Second run, after 887f420 (a pick that plainly names an option is taken):
+
+| model | picks right / wrong / no option | s per pick | resume |
+|---|---|---|---|
+| hosted model in use (baseline) | 16 / 0 / 0 (was 14 / 0 / 2 before the fix) | 1.4 | 7 s, 0 unsupported |
+| qwen2.5:1.5b | 14 / 2 / 0 (POS "None of these"; veteran "No") | 7.4 | 36 s, 0 unsupported |
+| gemma2:2b | 11 / 3 / 2 (answered gender "Female") | 13.7 | not usable |
+
+The hosted model is better on every count. The 1.5B model's errors vary
+run to run (a claimed forklift certification in one run, a self-ID answer
+in the next): not fit for pick-one or self-identification questions. Its
+only defensible use is a resume when the hosted allowance is spent, held to
+unsupportedClaims as every resume is. The owner's decision.
 
 ## Open, in order (each with what it rests on)
 
