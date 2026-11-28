@@ -43,7 +43,7 @@ import { useOwnKey } from "./ownkey.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
-import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex } from "./normalize.mjs";
+import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE } from "./gone.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
@@ -13273,7 +13273,25 @@ async function refreshAnswers(profile) {
   }
   // Not the questions about the person themselves (candidate.mjs): those
   // are theirs alone to answer, never the rules' and never the model's.
-  const rows = await db("answers?confirmed=eq.false&question=not.ilike.About%20you:*&select=id,question,options&limit=500").catch(() => null);
+  let rows = await db("answers?confirmed=eq.false&question=not.ilike.About%20you:*&select=id,question,options,answer&limit=500").catch(() => null);
+  // The same question in several writings waits once, and the one whose
+  // answer would unblock the most stopped applications is named first
+  // (normalize.mjs groupWaiting).
+  const unblocks = new Map();
+  let merged = 0;
+  if (rows?.length) {
+    const stopped = await allRows(db, "jobs?status=eq.needs_help&help_reason=eq.incomplete&select=last_error&order=id.asc", 2000).catch(() => []);
+    const groups = groupWaiting(rows, stopped);
+    const extra = new Set();
+    for (const g of groups) {
+      unblocks.set(g.keep.id, g.unblocks);
+      for (const id of g.extra) {
+        const ok = await db(`answers?id=eq.${id}&confirmed=eq.false&or=(answer.is.null,answer.eq.)`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).then(() => true).catch(() => false);
+        if (ok) { extra.add(id); merged++; }
+      }
+    }
+    if (merged) { rows = rows.filter((r) => !extra.has(r.id)); used("waiting question that was another writing of one already waiting, merged", merged); }
+  }
   if (!rows?.length) {
     if (brought) {
       console.log(`Answers page: ${brought} saved answer(s) brought in line with the profile.`);
@@ -13364,7 +13382,7 @@ async function refreshAnswers(profile) {
         }
       }
       if (!want) {
-        if (leftSaid.length < 70) leftSaid.push(`${options.length ? `[${options.length}] ` : ""}${plain.slice(0, 70)}`);
+        leftSaid.push({ n: unblocks.get(row.id) ?? 0, line: `${options.length ? `[${options.length}] ` : ""}${plain.slice(0, 70)}` });
         const kind = /disabilit|veteran|\brace\b|ethnic|hispanic|gender|\bsex\b|orientation/i.test(plain) ? "about the person, no decline offered"
           : /sponsorship|\bvisa\b|authori[sz]ed to work/i.test(plain) ? "work status"
           : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
@@ -13382,9 +13400,14 @@ async function refreshAnswers(profile) {
       /* one row must not stop the rest */
     }
   }
-  console.log(`Answers page: ${rows.length} question(s) were waiting; ${answered} answered from the profile and the rules, ${removed} removed (never askable, or written afresh on each application), ${rows.length - answered - removed} left for the owner${brought ? `; ${brought} saved answer(s) brought in line with the profile` : ""}.`);
+  console.log(`Answers page: ${rows.length + merged} question(s) were waiting; ${merged} merged into the same question written another way, ${answered} answered from the profile and the rules, ${removed} removed (never askable, or written afresh on each application), ${rows.length - answered - removed} left for the owner${brought ? `; ${brought} saved answer(s) brought in line with the profile` : ""}.`);
   console.log(`Answers page: how they were answered ${JSON.stringify(tallyHow)}; the model was asked ${modelAsked} time(s), failed ${modelFailed}; what is left ${JSON.stringify(leftKinds)}`);
-  for (const line of leftSaid) console.log(`    still waiting: ${line}`);
+  // Most unblocking first: the answer the person gives first should be the
+  // one that lets the most stopped applications go.
+  leftSaid.sort((x, y) => y.n - x.n);
+  const blocking = leftSaid.filter((x) => x.n > 0);
+  console.log(`Answers page: of those left, ${blocking.length} are named in ${blocking.reduce((t, x) => t + x.n, 0)} stopped application(s)' notes; the rest stopped nothing on record.`);
+  for (const x of leftSaid.slice(0, 70)) console.log(`    still waiting${x.n ? ` (stops ${x.n})` : ""}: ${x.line}`);
   // A run made only to go through the answers follows a change — to the
   // profile, or to how forms are answered — and either is a reason to offer
   // the stalled applications again, whether or not this page gained an answer.

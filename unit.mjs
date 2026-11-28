@@ -813,6 +813,30 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Waiting questions: one question in several writings waits once, keeping
+  // the fullest list; a writing with options the kept one lacks, or with an
+  // answer of any kind, is never set aside; the one named in the most
+  // stopped applications comes first.
+  const { groupWaiting } = await import("./normalize.mjs");
+  const g = groupWaiting([
+    { id: 1, question: "Are you legally authorized to work in the United States?", options: ["Yes", "No"] },
+    { id: 2, question: "Are you legally authorised to work in the U.S.? *", options: [] },
+    { id: 3, question: "Are you legally authorized to work in the United States (required)", options: ["Yes", "No", "Prefer not to say"] },
+    { id: 4, question: "What is your desired hourly rate?", options: [] },
+    { id: 5, question: "What is your desired hourly rate", options: [], answer: "kept by the machine" },
+    { id: 6, question: "Do you have a valid forklift certification?", options: ["Yes", "No"] },
+  ], [
+    { last_error: "Filled 12 fields, then the portal refused to move past this screen over: What is your desired hourly rate?*; Do you have a valid forklift certification?" },
+    { last_error: "Filled 9 fields, then the portal refused to move past this screen over: What is your desired hourly rate" },
+    { last_error: "a page that would not open" },
+  ]);
+  const by = Object.fromEntries(g.map((x) => [x.keep.id, x]));
+  check("answers: the same question waits once, nothing a form offered or anyone answered is set aside, most unblocking first", [
+    g.length, by[3]?.extra.sort().join(","), by[4]?.extra.length, by[4]?.unblocks, by[6]?.unblocks, by[3]?.unblocks, g[0].keep.id,
+  ], [3, "1,2", 0, 2, 1, 0, 4]);
+}
+
+{
   // A posting's date, from its own page in the three forms pages give it; nothing from anything else.
   const { postedFrom } = await import("./postdate.mjs");
   const now = Date.UTC(2026, 10, 28, 12);

@@ -210,3 +210,49 @@ export function dateForms(value) {
   const month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1];
   return { iso: `${y}-${p(m)}-${p(day)}`, us: `${p(m)}/${p(day)}/${y}`, eu: `${p(day)}/${p(m)}/${y}`, monthYear: `${p(m)}/${y}`, long: `${month} ${day}, ${y}`, monthName: `${month} ${y}`, year: String(y) };
 }
+
+/**
+ * The questions waiting for the person, as the person should see them.
+ *
+ * The same question reaches the Answers page in several writings ("Are you
+ * legally authorized to work in the United States?" from one form, "Are
+ * you authorised to work in the US? *" from the next), and each waits as if
+ * it were new. An answer to any one of them is already used for all the
+ * others (answerIndex), so the extra writings ask the person for nothing
+ * more. They are grouped by meaning here; the writing kept is the one with
+ * the fullest list of options, and a duplicate is set aside only when its
+ * options are all in the kept one's, so nothing a form offered is lost.
+ * A writing that holds an answer of any kind is never one set aside.
+ *
+ * And ranked: by how many stopped applications name the question among
+ * the fields that stopped them (jobs.last_error), so the answer that
+ * unblocks the most comes first.
+ *
+ * @param rows     [{ id, question, options }] waiting
+ * @param stopped  [{ last_error }] applications stopped on a required answer
+ * @returns [{ key, keep, extra: [ids], unblocks }] most unblocking first
+ */
+export function groupWaiting(rows, stopped = []) {
+  const flat = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const groups = new Map();
+  for (const r of rows ?? []) {
+    const key = questionKey(r?.question);
+    if (key.length < 8) continue;
+    (groups.get(key) ?? groups.set(key, []).get(key)).push(r);
+  }
+  const notes = (stopped ?? []).map((s) => ` ${questionKey(s?.last_error)} `);
+  const out = [];
+  for (const [key, list] of groups) {
+    const opts = (r) => (Array.isArray(r.options) ? r.options.map(flat).filter(Boolean) : []);
+    const sorted = [...list].sort((a, b) => opts(b).length - opts(a).length || Number(a.id) - Number(b.id));
+    const keep = sorted[0];
+    const kept = new Set(opts(keep));
+    const extra = sorted.slice(1).filter((r) => !String(r.answer ?? "").trim() && opts(r).every((o) => kept.has(o))).map((r) => r.id);
+    // A field's label in a stop note is the form's own words; the start of
+    // the question, long enough not to match by chance, is what is looked for.
+    const probe = key.split(" ").slice(0, 8).join(" ");
+    const unblocks = probe.length >= 12 ? notes.filter((n) => n.includes(` ${probe}`)).length : 0;
+    out.push({ key, keep, extra, unblocks });
+  }
+  return out.sort((a, b) => b.unblocks - a.unblocks || b.extra.length - a.extra.length);
+}
