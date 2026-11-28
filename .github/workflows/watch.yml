@@ -214,7 +214,7 @@ jobs:
               pick='.workflow_runs[0]'
             fi
             last=$(gh api "repos/$REPO/actions/workflows/$wf/runs?per_page=30" \
-              --jq "$pick // empty | [.id, .status, (.conclusion // \"-\"), .run_attempt, .run_started_at] | @tsv" 2>/dev/null || true)
+              --jq "$pick // empty | [.id, .status, (.conclusion // \"-\"), .run_attempt, .created_at] | @tsv" 2>/dev/null || true)
             id=$(echo "$last" | cut -f1)
             if [ -z "$id" ]; then
               if start "$wf" "$give"; then action="never run; started"; started=$((started + 1)); else action="never run; could not be started"; fi
@@ -224,6 +224,9 @@ jobs:
             fi
             status=$(echo "$last" | cut -f2); how=$(echo "$last" | cut -f3)
             attempt=$(echo "$last" | cut -f4); at=$(echo "$last" | cut -f5)
+            # From when the round was first started, not from a rerun of a
+            # lane that failed: run_started_at moves with each attempt, and a
+            # rerun at 21:30 put the next whole round off until 22:30 (28 Nov).
             age_m=$(( (now - $(date -u -d "$at" +%s)) / 60 ))
             action="not due"
             if [ "$status" != "completed" ]; then
