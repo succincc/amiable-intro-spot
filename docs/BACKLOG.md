@@ -471,6 +471,75 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 28 Nov, late afternoon (intelligence, throughput, autonomy)
+
+**End to end, synthetic, real engine** (loadtest/e2e, e2e.yml; 6e509f0):
+a Postgres built from supabase/baseline, PostgREST 12.2.3 under the same
+ownership rules, a stand-in sign-in, mock employers on 127.0.0.1, and the
+real `forusers.mjs apply.mjs`. Locally at 2 people, 4 postings each: every
+ordinary posting sent once with its own person's details and a resume; a
+human check refused by the mock employer and set out; a broken page set
+out; nothing sent twice; two rounds at once sent nothing twice; a round
+killed partway left what it held alone, and 91 minutes on the engine set
+those out as "interrupted", never resent.
+On a GitHub runner (run 46173175134, 3 at a time as production), 4
+postings a person, 2 of them a human check and a broken page:
+
+| people | sent / ordinary | twice | wrong person | round | per minute |
+|---|---|---|---|---|---|
+| 2 | 4 / 4 | 0 | 0 | 56 s | 4.3 |
+| 5 | 10 / 10 | 0 | 0 | 110 s | 5.4 |
+| 10 | 20 / 20 | 0 | 0 | 217 s | 5.5 |
+| 20 | 40 / 40 | 0 | 0 | 382 s | 6.3 |
+| 30 | 60 / 60 | 0 | 0 | 550 s | 6.5 |
+
+Every human check refused by the employer and set out (30 of 30 at 30
+people), every broken page set out, none recorded as sent. Two rounds at
+once: nothing twice. Stopped partway: 1 in hand, left alone at once, set
+out as interrupted after 91 minutes, nothing resent. These are mock
+employers on the same machine: the round times measure the engine's own
+work (browser, filling, waits), not real portals.
+Not covered: mail, assessments, interviews and offers (panel code, tested
+in vitest only), quota exhaustion against a model (keys are empty).
+
+**Eligibility** (eligibility.mjs, a9428ab): any age threshold answered from
+the date of birth; a saved over-18 settles only the side it proves; years
+of experience are not an age. Unit-tested; live once a form asks.
+
+**Assessments: delegation apart from AI** (4d63a9a, migration 060000):
+"permitted" only where the invitation says someone else may complete it
+on the candidate's behalf; silence is treated as prohibited. Leave to use
+AI is never leave to delegate. Nothing is completed for anyone either way.
+
+**Onboarding report** (onboarding.mjs, second step of verify.yml), live at
+18:07 UTC: owner 16 of 18 on file or settled by rule, blank citizenship and
+date of birth; 14 postings waiting on an answer, 2 on the date of birth
+(an age other than 18), 1 on citizenship. Person 2: blank street address,
+city/state/zip, citizenship, availability; nothing waiting.
+
+**Storage, measured** (136d7e2), live 18:06 UTC: 68.3 MB of 500. The same
+posting saved for both people: 637 of 7,478 (8.5%), so one description per
+posting would save 4.2 MB: a shared postings table is not the lever it was
+taken to be. Skipped postings are 5,571 of 9,425 rows and 12.1 MB of the
+33.7 MB table; 2,980 found in a day for 2 people against a cap of 300 each.
+Proposal (needs the owner's yes; retention stays report-only): keep a
+skipped posting as a stub without its description from the start, so it
+still stops a duplicate. Projected 30 people, 30 days: about 1.4 GB instead
+of 2.6 GB, still over the free 500 MB; saving fewer postings than can never
+be applied to is the other half.
+
+**Undrafted replies**: 77 (owner) and 2 (person 2) marked "no draft was
+written", all inside the last 72 hours. A reset would offer them to the
+drafter again; drafts are not sent unless auto-reply is on. Owner's call.
+
+**Blocked postings, re-read at 18:03 UTC (169)**: the "possibly
+misclassified" group (19) is an invisible check's field present and the
+step refused: it cannot be told from a real score-based check without
+evidence this program does not keep, and working round one is declined,
+so these are not counted as recoverable. Defects (14) are named one by one
+in the stuck report (no submit button 4, registration 2, no form 4, Oracle
+issues 1, Workday search page 1, error 1, filed as a check 1).
+
 ## Sprint of 28 Nov, midday (verification, mail, rebuild, autonomy)
 
 **Verified live (production, not synthetic):**
