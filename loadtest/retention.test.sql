@@ -31,6 +31,18 @@ do $$ begin
 exception when raise_exception then
   if sqlerrm like 'FAIL%' then raise; end if;
 end $$;
+do $$ begin
+  perform public.schema_export();
+  raise exception 'FAIL: a member read the structure export';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if;
+end $$;
+do $$ begin
+  perform public.retention_apply('thin');
+  raise exception 'FAIL: a member ran retention';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if;
+end $$;
 rollback;
 
 begin;

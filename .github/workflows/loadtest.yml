@@ -39,7 +39,7 @@ jobs:
       - name: Retention keeps what it must (and the check catches a looser rule)
         run: |
           set -euo pipefail
-          ./loadtest/fresh.sh supabase/migrations/20261128030000_storage_and_retention.sql
+          ./loadtest/fresh.sh supabase/migrations/20261128030000_storage_and_retention.sql supabase/migrations/20261128040000_schema_export.sql
           psql -U postgres -d apn_test -v ON_ERROR_STOP=1 -q -f loadtest/retention.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
