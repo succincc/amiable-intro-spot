@@ -57,7 +57,7 @@ export const MEASURED = {
   freshSharedBudgetMin: 18, // sweep.yml BUDGET_MINUTES for the shared pass
   freshSecPerPersonShared: 3, // one person's setup in the shared pass: profile, boards, held vacancies
   mailGroups: 6, // watch.yml MAIL_GROUPS: mailboxes read by six callers at once
-  applyParallel: 1, // apply.yml FORUSERS_PARALLEL: people applied for side by side (off)
+  applyParallel: 3, // apply.yml FORUSERS_PARALLEL: three people side by side (fixtures: 3 at once took the 260 s of one)
 };
 
 /** Applying: what one lane round takes and what each person gets from it. */

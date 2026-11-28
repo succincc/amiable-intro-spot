@@ -538,12 +538,12 @@ quiet.hideJob({ company: "ZQ" });
     fu.freshShare(1, 8), fu.freshShare(2, 8), fu.freshShare(3, 8), fu.freshShare(30, 8), fu.freshShare(100, 8),
     before.reached, divided.reached, c30.fresh.reached, c2.fresh.reached,
     sc.cycles(30, perPerson).mailBusyEveryMin, c30.mailBusyEveryMin,
-    sc.applying(30, 3, { ...sc.MEASURED, applyParallel: 3 }).cycleMin, c30.today.cycleMin,
+    sc.applying(30, 3, { ...sc.MEASURED, applyParallel: 1 }).cycleMin, c30.today.cycleMin,
     sc.capacity(4).sweepEveryMin, c30.sweepEveryMin,
     sc.capacity(1).today.cycleMin, c2.today.cycleMin, c2.full.cycleMin > 60, sc.capacity(10).today.cycleMin > 60, c2.today.shareMin, c30.today.shareMin,
     c2.today.capBinds, sc.capacity(30, { ...sc.MEASURED, dailyCap: 50 }).today.capBinds,
     sc.limits(c30).length,
-  ], [8, 8, 6, 1, 1, 3, 23, 30, 2, 180, 30, 68, 203, 120, 144, 60, 60, true, true, 135, 9, true, true, 3]);
+  ], [8, 8, 6, 1, 1, 3, 23, 30, 2, 180, 30, 203, 68, 120, 144, 60, 60, true, false, 300, 27, true, true, 3]);
 }
 
 {
