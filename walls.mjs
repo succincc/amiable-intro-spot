@@ -36,3 +36,16 @@ export function wallNote(system, seenTimes, seenAt, now = Date.now()) {
   const days = Math.max(0, Math.round((now - seenAt) / 86_400_000));
   return `${system} asks an automated visitor to prove it is a person before it shows the application (met on ${seenTimes} opened posting(s), the latest ${days === 0 ? "today" : `${days} day(s) ago`}). Open the posting and apply by hand.`;
 }
+
+/**
+ * When a system-wide check was last met: the event log's time for the
+ * postings it was met on (a "set out" event, which no later write moves),
+ * or the posting's own updated_at where there is no log at all. A sighting
+ * the log does not date is not relied on (null: open one posting to see).
+ */
+export function sightingAt(seen, events) {
+  if (!seen?.length) return null;
+  if (!Array.isArray(events)) return new Date(seen[0].updated_at).getTime();
+  const t = events.map((e) => Date.parse(e.at)).filter(Number.isFinite);
+  return t.length ? Math.max(...t) : null;
+}

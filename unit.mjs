@@ -1252,7 +1252,18 @@ quiet.hideJob({ company: "ZQ" });
 
 {
   // A system-wide human check is relied on only while an opened posting met it this week; else one is opened to see.
-  const { systemWall, wallNote, WEEK } = await import("./walls.mjs");
+  const { systemWall, wallNote, WEEK, sightingAt } = await import("./walls.mjs");
+  {
+    const now0 = Date.parse("2026-11-29T12:00:00Z");
+    const rows = [{ id: "a", updated_at: "2026-11-29T11:00:00Z" }]; // touched an hour ago by an unrelated write
+    check("walls: a sighting is dated by the event log, not by a later write to the posting; undated, it is not relied on", [
+      sightingAt(rows, [{ at: "2026-11-21T09:00:00Z" }]),
+      systemWall({ seenAt: sightingAt(rows, [{ at: "2026-11-21T09:00:00Z" }]), wentAt: null, now: now0 }),
+      sightingAt(rows, []), systemWall({ seenAt: sightingAt(rows, []), wentAt: null, now: now0 }),
+      sightingAt(rows, null), sightingAt([], []),
+      systemWall({ seenAt: sightingAt(rows, [{ at: "2026-11-29T10:00:00Z" }]), wentAt: null, now: now0 }),
+    ], [Date.parse("2026-11-21T09:00:00Z"), "probe", null, "probe", Date.parse("2026-11-29T11:00:00Z"), null, "set out"]);
+  }
   const now = Date.UTC(2026, 10, 28, 12);
   check("walls: a system's check stands on a recent sighting; without one a single posting is opened; a success lifts it", [
     systemWall({ seenAt: now - 2 * 86_400_000, wentAt: null, now }),

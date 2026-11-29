@@ -20,7 +20,7 @@
 
 import { passwordFits, makePassword } from "./passwords.mjs";
 import { postedFrom } from "./postdate.mjs";
-import { systemWall, wallNote } from "./walls.mjs";
+import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -13569,9 +13569,18 @@ const main = async () => {
   // again (none of them was ever submitted).
   try {
     const SR_SEEN = "or=(last_error.like.This%20portal%20asks*,last_error.like.human%20check:*,last_error.like.Filled*captcha*)";
-    const seen = (await db(`jobs?ats=eq.smartrecruiters&help_reason=eq.captcha&${SR_SEEN}&select=updated_at&order=updated_at.desc&limit=50`).catch(() => null)) ?? [];
+    const seen = (await db(`jobs?ats=eq.smartrecruiters&help_reason=eq.captcha&${SR_SEEN}&select=id,updated_at&order=updated_at.desc&limit=50`).catch(() => null)) ?? [];
     const [went] = (await db("jobs?ats=eq.smartrecruiters&status=in.(applied,interview,offer,rejected)&select=applied_at&order=applied_at.desc.nullslast&limit=1").catch(() => null)) ?? [];
-    const seenAt = seen.length ? new Date(seen[0].updated_at).getTime() : null;
+    // When the check was met, from the event log (job_events): the moment the
+    // opened posting was set out, which no later write to the posting can
+    // move. updated_at moved with any write, so a sighting could look new
+    // for ever and hold every posting. A sighting the log does not date
+    // (before it began) is not relied on: one posting is opened to see.
+    const seenAt = await (async () => {
+      if (!seen.length) return null;
+      const ev = await db(`job_events?kind=eq.waiting&job_id=in.(${seen.map((r) => r.id).join(",")})&select=at&order=at.desc&limit=1`).catch(() => null);
+      return sightingAt(seen, ev);
+    })();
     const wentAt = went?.applied_at ? new Date(went.applied_at).getTime() : null;
     const rule = systemWall({ seenAt, wentAt });
     const UNOPENED = "or=(last_error.like.SmartRecruiters%20asks*,last_error.like.SmartRecruiters:%20held*)";
