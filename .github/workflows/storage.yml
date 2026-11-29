@@ -90,7 +90,9 @@ jobs:
             for m in $(ls supabase/migrations | awk -v v=$v '$0 >= "20261128060000" && (v == "all" || $0 < "20261129120000")'); do
               psql -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
             done
-            node loadtest/safeguards.mjs $db ${db}_t
+            # DEBUG: a row that does not come back the same is shown, column by
+            # column (made-up rows only), so a failure here says what differed.
+            DEBUG=1 node loadtest/safeguards.mjs $db ${db}_t
           done
 
   storage:
