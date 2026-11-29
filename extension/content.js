@@ -135,16 +135,27 @@
   // Questions the form is ASKING (as opposed to fields it wants filled in).
   // These are evaluated before field mapping, because a question that happens
   // to contain a field word must be answered as a question.
+  // The profile's work authorisation and sponsorship are about the United
+  // States: a question naming another country is the person's to answer.
+  // And a question that sets two conditions ("Are you 18 or older and able
+  // to lift 50 lbs?") is never answered from the one the profile holds.
+  // The applier's own reading is screening.mjs; this is the short form.
+  const ELSEWHERE = /\b(canada|canadian|united kingdom|u\.? ?k\.?|great britain|britain|british|england|scotland|wales|ireland|irish|europe|european|eu|eea|australia|new zealand|india|mexico|germany|france|spain|italy|netherlands|singapore|japan|china|philippines|brazil|ontario|quebec|another country|other countr(y|ies)|outside (of )?the (us|u\.s\.|united states))\b/i;
+  const twoInOne = (label) =>
+    /\?\s*\S[^?]*\?/.test(String(label)) ||
+    /\b(and|as well as|plus)\b(?!\s+(older|over|above|up)\b)/i.test(
+      String(label).replace(/\b(live and work|identity and (employment )?eligibility|background (check|screening)s? and (a )?drug (test|screen)\w*|terms and conditions|and\/or|and without (any )?restrictions?)\b/gi, " "),
+    );
   function booleanAnswer(label, p) {
     if (has(label, "authorized to work", "legally authorized", "work authorization",
                    "eligible to work", "right to work", "authorised to work")) {
-      return p.work_authorized;
+      return ELSEWHERE.test(label) || twoInOne(label) ? null : p.work_authorized;
     }
     if (has(label, "sponsorship", "visa", "h-1b", "h1b", "work permit")) {
-      return p.needs_sponsorship;
+      return ELSEWHERE.test(label) || twoInOne(label) ? null : p.needs_sponsorship;
     }
-    if (has(label, "18 years", "over 18", "age of majority", "at least 18")) return p.over_18;
-    if (has(label, "background check", "drug screen", "drug test")) return p.can_background_check;
+    if (has(label, "18 years", "over 18", "age of majority", "at least 18")) return twoInOne(label) ? null : p.over_18;
+    if (has(label, "background check", "drug screen", "drug test")) return twoInOne(label) ? null : p.can_background_check;
     if (has(label, "relocate", "relocation", "willing to move")) return p.willing_to_relocate;
     if (has(label, "veteran", "protected veteran")) return p.veteran_status;
     if (has(label, "disability", "disabled", "impairment")) return p.disability_status;

@@ -1,5 +1,5 @@
 {
- "about": "One list of examples for how a question is read under its several writings. normalize.mjs questionKey (unit.mjs), src/lib/questionnaire.ts (questionnaire.test.ts) and the database copy, migration 20261129050000 (loadtest/questionnaire.test.sql), are each held to it. Made-up wordings and employers only.",
+ "about": "One list of examples for how a question is read under its several writings. normalize.mjs questionKey (unit.mjs), src/lib/questionnaire.ts (questionnaire.test.ts) and the database copy, migration 20261129050000 (loadtest/questionnaire.test.sql), are each held to it. Made-up wordings and employers only; and which questions name another country or set two conditions (screening: screening.mjs, the panel, and the database's question_other_country and question_compound, migration 20261129080000).",
  "keys": [
   {
    "q": "Are you legally authorized to work in the United States?*",
@@ -320,6 +320,51 @@
    "q": "",
    "company": "",
    "key": ""
+  },
+  {
+   "q": "Do you have the right to work in the UK?",
+   "company": "",
+   "key": "do you have the right to work in the uk"
+  },
+  {
+   "q": "Will you require sponsorship for a UK visa?",
+   "company": "",
+   "key": "will you require sponsorship for a uk visa"
+  },
+  {
+   "q": "Are you authorised to work in Ireland?",
+   "company": "",
+   "key": "are you authorized to work in ireland"
+  },
+  {
+   "q": "Are you eligible to work outside of the U.S.?",
+   "company": "",
+   "key": "are you eligible to work outside of us"
+  },
+  {
+   "q": "Are you 18 or older and able to lift 50 lbs?",
+   "company": "",
+   "key": "are you 18 or older and able to lift 50 lbs"
+  },
+  {
+   "q": "Are you at least 18 and do you have a valid driver’s licence?",
+   "company": "",
+   "key": "are you at least 18 and do you have a valid drivers license"
+  },
+  {
+   "q": "Are you authorized to work in the US and available to work weekends?",
+   "company": "",
+   "key": "are you authorized to work in the us and available to work weekends"
+  },
+  {
+   "q": "Are you 18 or older? Are you able to lift 50 pounds?",
+   "company": "",
+   "key": "are you 18 or older are you able to lift 50 pounds"
+  },
+  {
+   "q": "Do you now, or will you in the future, require H-1B sponsorship?",
+   "company": "",
+   "key": "do you now or will you in the future require h 1b sponsorship"
   }
  ],
  "stops": [
@@ -704,6 +749,102 @@
   {
    "key": "are you 21 or older and able to work nights",
    "field": null
+  },
+  {
+   "key": "are you legally authorized to work in the united kingdom",
+   "field": null
+  },
+  {
+   "key": "do you have the right to work in the uk",
+   "field": null
+  },
+  {
+   "key": "will you require sponsorship for a uk visa",
+   "field": null
+  },
+  {
+   "key": "are you authorized to work in ireland",
+   "field": null
+  },
+  {
+   "key": "are you eligible to work outside of us",
+   "field": null
+  },
+  {
+   "key": "are you a canadian citizen",
+   "field": null
+  },
+  {
+   "key": "are you a citizen of us or canada",
+   "field": null
+  },
+  {
+   "key": "are you legally permitted to work in us",
+   "field": "work_authorized"
+  },
+  {
+   "key": "are you 18 or older and able to lift 50 lbs",
+   "field": null
+  },
+  {
+   "key": "are you at least 18 and do you have a valid drivers license",
+   "field": null
+  },
+  {
+   "key": "are you authorized to work in the us and available to work weekends",
+   "field": null
+  },
+  {
+   "key": "are you legally authorized to work in us and will you require sponsorship",
+   "field": null
+  },
+  {
+   "key": "are you a us citizen and able to obtain a security clearance",
+   "field": null
+  },
+  {
+   "key": "are you at least 18 and authorized to work in us",
+   "field": null
+  },
+  {
+   "key": "are you 18 or older are you able to lift 50 pounds",
+   "field": null
+  },
+  {
+   "key": "are you willing to undergo a background check and be able to lift 50 pounds",
+   "field": null
+  },
+  {
+   "key": "will you now or in the future require sponsorship",
+   "field": "needs_sponsorship"
+  },
+  {
+   "key": "do you now or will you in the future require h 1b sponsorship",
+   "field": "needs_sponsorship"
+  },
+  {
+   "key": "are you able to work in us without sponsorship",
+   "field": "needs_sponsorship"
+  },
+  {
+   "key": "are you legally authorized to work in us for any employer and without restriction",
+   "field": "work_authorized"
+  },
+  {
+   "key": "are you willing to undergo a background check and drug screen",
+   "field": "can_background_check"
+  },
+  {
+   "key": "are you 18 years of age and older",
+   "field": "over_18"
+  },
+  {
+   "key": "are you available to work at least 20 hours per week",
+   "field": null
+  },
+  {
+   "key": "which if any of the following countries are you a citizen of cuba iran and syria",
+   "field": "citizenship"
   }
  ],
  "matches": [
@@ -748,6 +889,153 @@
    "cut": false,
    "key": "",
    "same": false
+  }
+ ],
+ "screening": [
+  {
+   "key": "are you legally authorized to work in us",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "are you legally authorized to work in canada",
+   "compound": false,
+   "otherCountry": true
+  },
+  {
+   "key": "do you have the right to work in the uk",
+   "compound": false,
+   "otherCountry": true
+  },
+  {
+   "key": "will you require sponsorship for a uk visa",
+   "compound": false,
+   "otherCountry": true
+  },
+  {
+   "key": "are you eligible to work outside of us",
+   "compound": false,
+   "otherCountry": true
+  },
+  {
+   "key": "are you legally authorized to work in ontario",
+   "compound": false,
+   "otherCountry": true
+  },
+  {
+   "key": "are you a citizen of us or canada",
+   "compound": false,
+   "otherCountry": true
+  },
+  {
+   "key": "are you a us citizen",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "do you require sponsorship from us",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "are you 18 or older and able to lift 50 lbs",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you at least 18 and do you have a valid drivers license",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you authorized to work in the us and available to work weekends",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you legally authorized to work in us and will you require sponsorship",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you 18 or older are you able to lift 50 pounds",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you at least 18 and a member of a union",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you at least 21 years of age and able to work nights",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you 18 years of age and older",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "are you willing to undergo a background check and drug screen",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "do you now or will you in the future require h 1b sponsorship",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "are you legally authorized to work in us for any employer and without restriction",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "are you able to provide proof of identity and eligibility to work in us",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "which if any of the following countries are you a citizen of cuba iran and syria",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "do you have experience in sales and marketing",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "terms and conditions do you agree",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "do you have a high school diploma and or ged",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "which shifts are you available to work",
+   "compound": false,
+   "otherCountry": false
+  },
+  {
+   "key": "if you are under 18 do you have a work permit",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you at least 18 years of age and authorized to work in us",
+   "compound": true,
+   "otherCountry": false
+  },
+  {
+   "key": "are you willing to undergo a background check and be able to lift 50 pounds",
+   "compound": true,
+   "otherCountry": false
   }
  ]
 }

@@ -1043,6 +1043,99 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A fact on file answers only the question it is about (screening.mjs).
+  // The profile's work authorisation, sponsorship and citizenship are about
+  // the United States: "Are you legally authorized to work in Canada?" and
+  // "Will you require sponsorship for a UK visa?" were answered from them.
+  // A question setting two conditions was answered from the one on file:
+  // "Are you 18 or older and able to lift 50 lbs?" got Yes from being 18.
+  const sc = await import("./screening.mjs");
+  const { questionKey, answerIndex } = await import("./normalize.mjs");
+  const { ageThreshold } = await import("./eligibility.mjs");
+  const fs = await import("node:fs");
+  const list = JSON.parse(fs.readFileSync(new URL("./loadtest/question-keys.json", import.meta.url), "utf8"));
+  check("screening: the engine tells another country and two questions in one as the panel and the database do (loadtest/question-keys.json)",
+    list.screening.filter((e) => (sc.conditionsOf(e.key) !== null) !== e.compound || sc.OTHER_COUNTRY.test(e.key) !== e.otherCountry).map((e) => e.key), []);
+  check("screening: the list of examples is there", list.screening.length >= 20, true);
+  const us = { work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", citizenship: "United States only", can_background_check: "Yes" };
+  check("screening: another country, a place in one, or \"outside the US\" is never the United States; the United States, or no country on a US posting, is", [
+    "Are you legally authorized to work in Canada?", "Do you have the right to work in the UK?", "Will you require sponsorship for a UK visa?",
+    "Are you authorised to work in Ireland?", "Are you eligible to work in the EU?", "Are you legally authorized to work in Ontario?",
+    "Are you eligible to work outside of the U.S.?", "Are you a citizen of the United States or Canada?",
+  ].map((q) => sc.aboutUS(q, us)).concat([
+    sc.aboutUS("Are you legally authorized to work in the United States?", us), sc.aboutUS("Are you authorized to work in the U.S.?", us),
+    sc.aboutUS("Are you legally authorized to work in the country where this job is located?", us),
+    sc.aboutUS("Are you legally authorized to work in the country where this job is located?", { ...us, posting_country: "canada" }),
+    sc.aboutUS("Are you legally authorized to work in the US?", { ...us, posting_country: "canada" }),
+  ]), [false, false, false, false, false, false, false, false, true, true, true, false, true]);
+  check("screening: a posting's country from its location, only where it names one other than the United States", [
+    sc.postingCountry("Toronto, ON, Canada"), sc.postingCountry("London, England, United Kingdom"), sc.postingCountry("Princeton, NJ"),
+    sc.postingCountry("Remote - US"), sc.postingCountry(""), sc.postingCountry(null), sc.postingCountry("Vancouver, BC"),
+  ].map(Boolean), [true, true, false, false, false, false, true]);
+  check("screening: sponsorship from the record, for the United States only, turned round where it asks \"without\"", [
+    sc.sponsorshipAnswer("Will you now or in the future require sponsorship?", us),
+    sc.sponsorshipAnswer("Will you require sponsorship for a UK visa?", us),
+    sc.sponsorshipAnswer("Will you require visa sponsorship to work in Canada?", { citizenship: "United States only" }),
+    sc.sponsorshipAnswer("Will you require sponsorship?", { citizenship: "United States only" }),
+    sc.sponsorshipAnswer("Will you require sponsorship?", { citizenship: "Another country" }),
+    sc.sponsorshipAnswer("Are you able to work in the U.S. without sponsorship?", us),
+    sc.sponsorshipAnswer("Are you able to work in the U.S. without sponsorship?", { needs_sponsorship: "Yes" }),
+    sc.sponsorshipAnswer("Will you require sponsorship?", {}),
+  ], ["No", null, null, "No", null, "Yes", "No", null]);
+  const two = (q, p = us) => sc.compoundAnswer(q, p);
+  check("screening: two questions in one, each condition on its own: Yes only where every one is a Yes on file", [
+    two("Are you 18 or older and able to lift 50 lbs?"),
+    two("Are you at least 18 and do you have a valid driver's licence?"),
+    two("Are you authorized to work in the US and available to work weekends?"),
+    two("Are you 18 or older? Are you able to lift 50 pounds?"),
+    two("Are you at least 18 and a member of a union?"),
+    two("Are you 18 years of age or older and legally authorized to work in the United States?"),
+    two("Are you at least 18 years old and able to pass a background check?"),
+    two("Are you legally authorized to work in the U.S. and do not require sponsorship?"),
+  ].map((r) => [r.compound, r.answer]), [[true, null], [true, null], [true, null], [true, null], [true, null], [true, "Yes"], [true, "Yes"], [true, "Yes"]]);
+  check("screening: No only from a No on file, and nothing where one condition asks the other way round or names another country", [
+    two("Are you 18 or older and able to lift 50 lbs?", { ...us, over_18: "No" }),
+    two("Are you 18 or older and legally authorized to work in the United States?", { ...us, work_authorized: "No" }),
+    two("Are you legally authorized to work in the United States and will you require sponsorship?"),
+    two("Are you 18 or older and authorized to work in Canada?"),
+    two("Are you 18 or older and legally authorized to work in the United States?", {}),
+  ].map((r) => [r.compound, r.answer]), [[true, "No"], [true, "No"], [true, null], [true, null], [true, null]]);
+  check("screening: one question is not two: an age \"and older\", a background check and drug screen, identity and eligibility, now or in the future, a list of countries", [
+    "Are you 18 years of age and older?", "Are you willing to undergo a background check and drug screen?",
+    "Will you be able to provide proof of identity and eligibility to work in the United States?",
+    "Do you now, or will you in the future, require H-1B sponsorship?",
+    "Which, if any, of the following countries are you a citizen of: Cuba, Iran and Syria?",
+    "Which shifts are you available to work?", "Are you legally authorized to work in the U.S. for any employer and without restriction?",
+    "Do you have experience in sales and marketing?", "Terms and conditions: do you agree?",
+  ].map((q) => sc.isCompound(q)), [false, false, false, false, false, false, false, false, false]);
+  check("screening: a fact nothing on file holds is told apart: the body, the hours, travel, a licence, a clearance, a start", [
+    "Are you able to lift 50 pounds?", "Are you available to work nights?", "Can you work weekends?", "Are you willing to travel up to 50%?",
+    "Do you have a valid driver's license?", "Are you able to obtain a security clearance?", "Are you available to start immediately?", "Do you have reliable transportation?",
+    "Is the pay rate of $18/hour acceptable to you?", "Are you interested in this position?",
+  ].map((q) => sc.PERSONAL_FACT.test(q)), [true, true, true, true, true, true, true, true, false, false]);
+  check("eligibility: a number of hours, pounds or miles is not an age", [
+    ageThreshold("Are you available to work at least 20 hours per week?"), ageThreshold("Are you able to lift 25 pounds?"),
+    ageThreshold("Do you live within 15 miles of the store?"), ageThreshold("Are you at least 20 years of age?"),
+  ], [null, null, null, { n: 20, under: false }]);
+  check("citizenship: a question naming another country, or two questions in one, is not answered from the citizenship on file", [
+    fp.fromProfile("Are you a citizen of the United States or Canada?", us),
+    fp.fromProfile("Are you a U.S. citizen and able to obtain a security clearance?", us),
+    fp.fromProfile("Are you a U.S. citizen?", us),
+    fp.fromProfile("Which, if any, of the following countries are you a citizen of: Cuba, Iran and Syria?", us),
+  ], [null, null, "Yes", "None of the above"]);
+  const saved = answerIndex([
+    { q_key: "are you legally authorized to work in the united states", question: "Are you legally authorized to work in the United States?", answer: "Yes" },
+    { q_key: "are you 18 years of age or older", question: "Are you 18 years of age or older?", answer: "Yes" },
+    { q_key: "will you require sponsorship", question: "Will you require sponsorship?", answer: "No" },
+  ]);
+  check("answers: a saved answer about the United States, or to one condition, is never found for another country or for two questions in one", [
+    "Do you have the right to work in the UK?", "Are you legally authorized to work in the United Kingdom?", "Will you require sponsorship for a UK visa?",
+    "Are you 18 years of age or older and able to lift 50 lbs?", "Are you legally authorized to work in the United States and available to work weekends?",
+  ].map((q) => [saved.find(q), saved.near(q)]), [[null, null], [null, null], [null, null], [null, null], [null, null]]);
+  check("screening: keys as the engine writes them", questionKey("Are you 18 or older? Are you able to lift 50 pounds?"), "are you 18 or older are you able to lift 50 pounds");
+}
+
+{
   // The onboarding report: what the record settles by rule counts as
   // answered, a blank is a blank, and a stopped-on question finds its field.
   process.env.ONBOARDING_IMPORT_ONLY = "1";

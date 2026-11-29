@@ -33,6 +33,10 @@ export function ageThreshold(label) {
   let t = String(label ?? "").toLowerCase().replace(/\s+/g, " ");
   for (const [w, n] of Object.entries(WORDS)) t = t.replace(new RegExp(`\\b${w}\\b`, "g"), String(n));
   if (/experience|worked|employment history|in business|in the industry|in this role|of service/.test(t)) return null;
+  // A number of something else is not an age: "at least 20 hours per week",
+  // "lift 25 pounds", "within 15 miles" (copied in questionnaire.ts and the
+  // database's question_age).
+  t = t.replace(/\b(1[4-9]|2[0-5]) ?(hours?|hrs|miles?|pounds?|lbs?|kg|kilos?|days?|weeks?|months?|minutes?|mins?|credits?|units?|percent|dollars?|feet|ft|people|employees|shifts?|per)\b/g, " ");
   const N = "(1[4-9]|2[0-5])";
   const under = t.match(new RegExp(`\\b(?:under|younger than|below|less than)(?: the age of)? ${N}\\b`));
   if (under) return { n: Number(under[1]), under: true };

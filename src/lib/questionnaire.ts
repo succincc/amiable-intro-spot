@@ -204,8 +204,13 @@ export function ageThreshold(key: string): { n: number; under: boolean } | null 
     )
   )
     return null;
+  // A number of something else is not an age: "at least 20 hours per week".
+  const t2 = t.replace(
+    /\b(1[4-9]|2[0-5]) ?(hours?|hrs|miles?|pounds?|lbs?|kg|kilos?|days?|weeks?|months?|minutes?|mins?|credits?|units?|percent|dollars?|feet|ft|people|employees|shifts?|per)\b/g,
+    " ",
+  );
   const N = "(1[4-9]|2[0-5])";
-  const under = t.match(
+  const under = t2.match(
     new RegExp(`\\b(?:under|younger than|below|less than)(?: the age of)? ${N}\\b`),
   );
   if (under) return { n: Number(under[1]), under: true };
@@ -218,7 +223,7 @@ export function ageThreshold(key: string): { n: number; under: boolean } | null 
     new RegExp(`\\b${N} years? (?:old|of age)\\b`),
   ];
   for (const p of pats) {
-    const m = t.match(p);
+    const m = t2.match(p);
     if (m) return { n: Number(m[1]), under: false };
   }
   return null;
@@ -237,6 +242,75 @@ export function pureAge(key: string): boolean {
   );
 }
 
+// --------------------------------------------------------------------------
+// Another country, and two questions in one: the engine's screening.mjs,
+// word for word. The profile's work authorisation, sponsorship and
+// citizenship are about the United States, and a question setting two
+// conditions is never answered from one of them; such a question is never
+// shown as settled by the profile, nor saved into a profile field.
+// --------------------------------------------------------------------------
+export const OTHER_COUNTRY =
+  /\b(canada|canadian|united kingdom|u ?k|great britain|britain|british|england|scotland|wales|northern ireland|ireland|irish|europe|european|eu|eea|schengen|australia|australian|new zealand|india|indian|mexico|mexican|germany|german|france|french|spain|italy|netherlands|belgium|switzerland|sweden|norway|denmark|finland|poland|portugal|israel|singapore|japan|china|hong kong|philippines|brazil|argentina|colombia|chile|south africa|united arab emirates|uae|ontario|quebec|alberta|manitoba|saskatchewan|nova scotia|new brunswick|toronto|vancouver|montreal|london|dublin|sydney|melbourne|another country|other countr(y|ies)|countr(y|ies) other than|outside (of )?(the )?us)\b/;
+const WORK_AUTH =
+  /authorized to work|work authorization|legal authorization|authorization to work|eligible to work|right to work|permitted to work|entitled to work|permission to work/;
+const CONDITION = new RegExp(
+  [
+    "\\b(1[4-9]|2[0-5]) ?\\+",
+    "\\b(at least|over|under|older than|younger than|age of|aged|minimum age( of)?) (1[4-9]|2[0-5])\\b",
+    "\\b(1[4-9]|2[0-5])( years?)?( old| of age)? (or|and) (older|over|above|up)\\b",
+    "\\b(1[4-9]|2[0-5]) years? (old|of age)\\b",
+    "legal working age|age of majority",
+    WORK_AUTH.source,
+    "\\bsponsor|\\bvisa\\b|\\bh ?1b\\b|\\bwork permit\\b|\\bcitizen|\\b[fj] ?1\\b",
+    "background (check|screen|investigation)|drug (test|screen)|screening test|reference check",
+    "\\blicen[sc]e|\\blicensed\\b|\\bcertifi(ed|cation|cate)|\\bclearance\\b",
+    "\\b(degree|diploma|ged|bachelors?|associates?|masters?|high school)\\b",
+    "\\b(lift|lifting|carry|carrying|stand|standing|sit|sitting|walk|walking|climb|climbing|bend|bending|kneel|push|pull|physical|physically)\\b",
+    "\\b(weekends?|nights?|evenings?|holidays?|overtime|shifts?|saturdays?|sundays?|schedule|full time|part time)\\b",
+    "\\b(travel|relocate|relocation|relocating|commute|transportation|vehicle)\\b",
+  ].join("|"),
+);
+const ONE_CONDITION: Array<[RegExp, string]> = [
+  [/\b(1[4-9]|2[0-5])( years?)?( old| of age)? and (older|over|above|up)\b/g, "$1$2$3 or $4"],
+  [/\b(live and work|work and live)\b/g, "work"],
+  [/\bnow (and|or) (will you )?(at any time )?in the future\b/g, "now or in the future"],
+  [/\bidentity and (employment )?eligibility\b/g, "identity"],
+  [
+    /\bbackground (check|screen|screening|investigation)s? and (a |any )?(pre employment )?drug (test|screen|screening|testing)s?\b/g,
+    "background check",
+  ],
+  [
+    /\bdrug (test|screen|screening|testing)s? and (a |any )?background (check|screen|screening|investigation)s?\b/g,
+    "background check",
+  ],
+  [/\b(willing and able|able and willing)\b/g, "able"],
+  [/\band or\b/g, "or"],
+  [/\b(and )?without (any )?restrictions?\b/g, " "],
+];
+const ASKS =
+  /\b(able|ability|willing|willingness|available|have|has|hold|possess|own|can|could|will|would|pass|submit|provide|obtain|meet|agree|consent|comfortable|interested|work|perform|speak|member|graduate|valid|current|active|reliable|access|eligible|authorized|require|need|undergo|complete|completed)\b/;
+
+/** The conditions of a question (as a questionKey) that sets more than one; null for a question of one. As screening.mjs conditionsOf. */
+export function conditionsOf(key: string): string[] | null {
+  let t = String(key ?? "");
+  if (!CONDITION.test(t)) return null;
+  for (const [re, to] of ONE_CONDITION) t = t.replace(re, to);
+  t = t
+    .replace(/\b(and|as well as|plus|along with|in addition to)\b/g, "|")
+    .replace(
+      /(\byou\b[^|]*?) (are|do|does|have|has|can|could|will|would|did|is|were) you\b/g,
+      "$1|$2 you",
+    );
+  const parts = t
+    .split("|")
+    .map((x) => x.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+  const says = parts.filter((x) => CONDITION.test(x) || ASKS.test(x));
+  if (says.length < 2 || !says.some((x) => CONDITION.test(x))) return null;
+  return says;
+}
+
 const STUDENT_STATUS =
   /\b[fj] ?1\b.{0,60}\bstatus\b|\bstatus\b.{0,30}\b[fj] ?1\b|\b(student|exchange visitor) visa\b|\b[fj] ?1 (visa|student)\b/;
 const GENERAL_YEARS =
@@ -251,24 +325,20 @@ const GENERAL_YEARS =
  */
 export function profileFieldFor(key: string): string | null {
   const t = String(key ?? "");
+  // Two questions in one is a question of its own, whatever fact it names.
+  if (conditionsOf(t)) return null;
+  // The record's work authorisation, sponsorship and citizenship are for
+  // work in the United States.
+  const elsewhere = OTHER_COUNTRY.test(t);
   // An age, where that is all it asks: "are you 18 and able to lift 50
   // pounds" is a question of its own.
   const age = ageThreshold(t);
   if (age) return pureAge(t) ? (age.n === 18 ? "over_18" : "date_of_birth") : null;
   if (/\blegal working age\b/.test(t)) return "over_18";
-  if (/\bcitizen/.test(t) || STUDENT_STATUS.test(t)) return "citizenship";
-  // The record's answers are for work in the United States.
-  const elsewhere = /\b(canada|canadian|united kingdom|uk|europe|eu|australia|india|mexico)\b/.test(
-    t,
-  );
+  if (/\bcitizen/.test(t) || STUDENT_STATUS.test(t)) return elsewhere ? null : "citizenship";
   if (/\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/.test(t))
     return elsewhere ? null : "needs_sponsorship";
-  if (
-    /authorized to work|work authorization|legal authorization|authorization to work|eligible to work|right to work/.test(
-      t,
-    )
-  )
-    return elsewhere ? null : "work_authorized";
+  if (WORK_AUTH.test(t)) return elsewhere ? null : "work_authorized";
   if (
     /\b(salary|compensation|pay)\b.{0,60}\b(expect|expecting|expectation|looking for|seeking|require|desire|want)|\b(expect|desired|required|target|anticipated)\w*\s+(annual |base |total |yearly )*(salary|compensation|pay)\b/.test(
       t,

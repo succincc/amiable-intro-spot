@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import * as Q from "./questionnaire";
 // @ts-expect-error -- the engine's plain-JS copy
 const engine = await import("../../normalize.mjs");
+// @ts-expect-error -- the engine's plain-JS copy
+const screening = await import("../../screening.mjs");
 
 type Corpus = {
   keys: Array<{ q: string; company: string; key: string }>;
@@ -14,6 +16,7 @@ type Corpus = {
   person: Array<{ item: string; forPerson: boolean }>;
   fields: Array<{ key: string; field: string | null }>;
   matches: Array<{ stop: string; cut: boolean; key: string; same: boolean }>;
+  screening: Array<{ key: string; compound: boolean; otherCountry: boolean }>;
 };
 const corpus = JSON.parse(
   readFileSync(new URL("../../loadtest/question-keys.json", import.meta.url), "utf8"),
@@ -40,6 +43,21 @@ describe("one reading of a question, in the engine, the panel and the database",
   it("names the profile field a question comes from, and only where the applier answers it from that field", () => {
     for (const e of corpus.fields)
       expect([e.key, Q.profileFieldFor(e.key)]).toEqual([e.key, e.field]);
+  });
+  it("tells a question about another country, and one that sets two conditions, as the engine does", () => {
+    for (const e of corpus.screening) {
+      expect([e.key, Q.conditionsOf(e.key) !== null, Q.OTHER_COUNTRY.test(e.key)]).toEqual([
+        e.key,
+        e.compound,
+        e.otherCountry,
+      ]);
+      expect([
+        e.key,
+        screening.conditionsOf(e.key) !== null,
+        screening.OTHER_COUNTRY.test(e.key),
+      ]).toEqual([e.key, e.compound, e.otherCountry]);
+    }
+    expect(corpus.screening.length).toBeGreaterThanOrEqual(20);
   });
   it("matches a stop cut short only on the words it kept", () => {
     for (const e of corpus.matches)
@@ -211,6 +229,125 @@ describe("the questionnaire", () => {
     expect(x.groups[0]?.question).toBe(full);
     expect(x.groups[0]?.cut).toBe(false);
     expect(x.groups[0]?.members[0]?.waitingIds.length).toBe(1);
+  });
+});
+
+describe("a fact on file answers only the question it is about", () => {
+  // The profile's work authorisation, sponsorship and citizenship are about
+  // the United States; a question that sets two conditions is never one
+  // profile fact. Neither is shown as settled by the profile, nor saved
+  // into a profile field, because the applier does not answer either from
+  // it (screening.mjs).
+  const facts = {
+    over_18: "Yes",
+    work_authorized: "Yes",
+    needs_sponsorship: "No",
+    citizenship: "United States only",
+    can_background_check: "Yes",
+  };
+  const blankFacts = {
+    over_18: null,
+    work_authorized: null,
+    needs_sponsorship: null,
+    citizenship: null,
+    can_background_check: null,
+    date_of_birth: null,
+  };
+  const others = [
+    "Are you legally authorized to work in Canada?",
+    "Do you have the right to work in the UK?",
+    "Will you require sponsorship for a UK visa?",
+    "Are you a Canadian citizen?",
+    "Are you eligible to work outside of the U.S.?",
+  ];
+  const twoInOne = [
+    "Are you 18 or older and able to lift 50 lbs?",
+    "Are you at least 18 and do you have a valid driver's licence?",
+    "Are you authorized to work in the US and available to work weekends?",
+    "Are you legally authorized to work in the United States and will you require sponsorship?",
+    "Are you at least 18 years of age and authorized to work in the U.S.?",
+  ];
+
+  it.each([...others, ...twoInOne])(
+    "%j is the person's own question, with the US facts on file",
+    (asked) => {
+      const x = Q.buildQuestionnaire({
+        jobs: [job("Example Co", asked, "Desired hours (per week)")],
+        answers: [],
+        profile: facts,
+      });
+      const g = x.groups.find((h) => h.question === asked);
+      expect(g?.saveTo).toBe("answer");
+      expect(g?.profileField).toBeNull();
+      expect(g?.onFile).toBe(false);
+      expect(g?.key.startsWith("age:")).toBe(false);
+      expect(g?.kind).toBe("yesno");
+      // Answering the hours alone does not free the posting: this still waits.
+      expect(x.groups.find((h) => h.key === "desired hours per week")?.frees).toBe(0);
+      expect(x.answeredStillWaiting).toBe(0);
+    },
+  );
+
+  it.each([...others, ...twoInOne])(
+    "%j is never saved into a profile field, with those facts blank",
+    (asked) => {
+      const x = Q.buildQuestionnaire({
+        jobs: [job("Example Co", asked)],
+        answers: [],
+        profile: blankFacts,
+      });
+      expect(x.groups.map((g) => [g.saveTo, g.profileField])).toEqual([["answer", null]]);
+      expect(x.groups[0]?.key.startsWith("profile:")).toBe(false);
+    },
+  );
+
+  it("a question about the United States alone is still settled by the facts on file, and asked as that fact where it is blank", () => {
+    const us = [
+      "Are you legally authorized to work in the United States?",
+      "Will you now or in the future require sponsorship?",
+      "Are you 18 years of age or older?",
+      "Are you a U.S. citizen?",
+      "Are you willing to undergo a background check and drug screen?",
+    ];
+    const settled = Q.buildQuestionnaire({
+      jobs: [job("Example Co", ...us)],
+      answers: [],
+      profile: facts,
+    });
+    expect(settled.groups.every((g) => g.onFile)).toBe(true);
+    expect(settled.answeredStillWaiting).toBe(1);
+    const blank = Q.buildQuestionnaire({
+      jobs: [job("Example Co", ...us)],
+      answers: [],
+      profile: blankFacts,
+    });
+    expect(blank.groups.map((g) => g.key).sort()).toEqual([
+      "profile:can_background_check",
+      "profile:citizenship",
+      "profile:needs_sponsorship",
+      "profile:over_18",
+      "profile:work_authorized",
+    ]);
+  });
+
+  it("an age question and the same age with something else after it are never one group", () => {
+    const x = Q.buildQuestionnaire({
+      jobs: [
+        job("Example Co", "Are you 18 or older?"),
+        job("Other Co", "Are you 18 or older and able to lift 50 lbs?"),
+      ],
+      answers: [],
+      profile: blankFacts,
+    });
+    expect(x.groups.map((g) => g.key).sort()).toEqual([
+      "are you 18 or older and able to lift 50 lbs",
+      "profile:over_18",
+    ]);
+  });
+
+  it("a number of hours is not an age", () => {
+    expect(Q.ageThreshold("are you available to work at least 20 hours per week")).toBeNull();
+    expect(Q.ageThreshold("are you at least 20 years of age")).toEqual({ n: 20, under: false });
   });
 });
 

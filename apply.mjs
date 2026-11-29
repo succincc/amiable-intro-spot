@@ -46,13 +46,14 @@ import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
+import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS } from "./screening.mjs";
 import { resetRecently } from "./recovery.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
-import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered } from "./normalize.mjs";
+import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE } from "./gone.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
@@ -519,6 +520,14 @@ function answerQuestion(label, p) {
   // whether the applicant is one. The saved veteran answer is not an answer
   // to it, and no agency sent anyone.
   if (/veteran[^?]{0,40}\b(agency|organi[sz]ation|representative|program)\b/i.test(String(label))) return null;
+  // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
+  // each condition weighed on its own, and never answered from the one the
+  // record happens to hold (screening.mjs). Yes only where the record says
+  // yes to every part; otherwise the person answers it as written.
+  {
+    const two = compoundAnswer(label, p);
+    if (two.compound) return two.answer;
+  }
   // What the profile itself settles — citizenship in each shape it is asked
   // in, the owner's links. The answers page was already answered this way;
   // a live form was not, and one stopped on "which, if any, of these
@@ -527,24 +536,28 @@ function answerQuestion(label, p) {
     const settled = fromProfile(label, p);
     if (settled) return settled;
   }
+  // The work authorisation on file is for the United States: a question
+  // about Canada or the UK is never answered from it (screening.mjs).
   if (has(label, "authorized to work", "legally authorized", "work authorization",
                  "legal authorization", "authorization to work", "authorised to work",
-                 "eligible to work", "right to work")) return p.work_authorized;
+                 "eligible to work", "right to work") || WORK_AUTH.test(questionKey(label))) {
+    return aboutUS(label, p) ? p.work_authorized : null;
+  }
   // "Are you currently in F-1 status or J-1 status to attend a university in
   // the US?" A citizen of the United States is in neither; for anybody else
   // it is theirs to say, and nothing is assumed (28 Nov: a Workday form
   // refused to move past it, unanswered).
   if (STUDENT_STATUS.test(String(label))) {
-    return /^united states/i.test(String(p.citizenship ?? "").trim()) ? "No" : null;
+    return aboutUS(label, p) && /^united states/i.test(String(p.citizenship ?? "").trim()) ? "No" : null;
   }
   if (has(label, "sponsorship", "visa", "h-1b", "h1b", "work permit")) {
     // A citizen of the United States needs nobody's sponsorship to work in
     // it: where the box in the panel was left alone, the citizenship on
-    // file answers, and only for work in the United States.
-    const said = p.needs_sponsorship;
-    if (said !== null && said !== undefined && String(said).trim() !== "") return said;
-    const elsewhere = /\b(canada|canadian|united kingdom|uk|europe|eu|australia|india|mexico)\b/i.test(String(label));
-    return /^united states/i.test(String(p.citizenship ?? "").trim()) && !elsewhere ? "No" : said;
+    // file answers. Both are about the United States only: "a UK visa" or
+    // "to work in Canada" is never answered from them, and "can you work
+    // here without sponsorship" is the same answer turned round
+    // (screening.mjs).
+    return sponsorshipAnswer(label, p);
   }
   // "Are you 18 or over?" has as many wordings as there are forms. Where the
   // panel holds no answer, a resume that shows a finished college degree
@@ -559,8 +572,11 @@ function answerQuestion(label, p) {
       if (a) return a;
     }
   }
-  if (ageThreshold(label)?.n === 18 || has(label, "18 years", "over 18", "age of majority", "at least 18", "18 or over", "18 or older", "18 and over", "18 and older", "18+", "eighteen",
-                 "age of 18", "18 or above", "18 and above", "under 18", "legal working age")) {
+  // Years of service or experience are not an age, whatever the number
+  // ("employed for at least 18 years of service" was answered from over 18).
+  if (ageThreshold(label)?.n === 18 || (has(label, "18 years", "over 18", "age of majority", "at least 18", "18 or over", "18 or older", "18 and over", "18 and older", "18+", "eighteen",
+                 "age of 18", "18 or above", "18 and above", "under 18", "legal working age") &&
+                 !/experience|worked|employment history|in business|in the industry|in this role|of service|\b18 ?(hours?|hrs|miles?|pounds?|lbs?|months?|credits?)\b/i.test(String(label)))) {
     const over = p.over_18 ?? ageSays(p) ?? (/\b(bachelor|associate|master)('?s)?\b|\bB\.?[AS]\.?\b|\bA\.?[AS]\.?\b/.test(String(p.resume_text ?? "")) ? "Yes" : null);
     // "Are you under the age of 18?" is the same question turned round.
     if (over != null && /\b(under|younger than|below|less than)\b[^.?]{0,24}\b(18|eighteen)\b/i.test(String(label))) {
@@ -644,6 +660,7 @@ function answerQuestion(label, p) {
   }
   // "Are you a United States citizen?" from the citizenship in the profile.
   if (p.citizenship && /\b(u\.?s\.?a?\.?|united states)\s+citizen\b|\bcitizen of the (u\.?s\.?a?\.?|united states)\b/i.test(String(label))) {
+    if (!aboutUS(label, p)) return null;
     return /^united states/i.test(String(p.citizenship)) ? "Yes" : "No";
   }
   // "Do you meet all of the basic qualifications for this role as specified
@@ -729,12 +746,13 @@ function answerQuestion(label, p) {
   }
 
   // Working arrangements. The search only ever offers jobs inside the radius
-  // the user set, so being able to work at one of them is their own position;
-  // business travel is ordinary for the roles this applies to. Both are
-  // recorded as questions so either can be changed in the panel.
+  // the user set, so being able to work at one of them is their own position.
+  // Travel is not: nothing on file says how much of it the person will do
+  // ("up to 50%", overnight), so it is theirs to answer and was never
+  // something applying already claimed.
   if (has(label, "willing to travel", "able to travel", "travel for business",
                  "travel requirement")) {
-    return "Yes";
+    return null;
   }
   if (has(label, "on-site", "onsite", "in the office", "five days a week",
                  "work from the office", "hybrid schedule")) {
@@ -784,14 +802,17 @@ function answerQuestion(label, p) {
   }
 
   // Asked by every pharma employer, and the resume is what knows.
+  // A licence the resume names is a yes; one it does not name is the
+  // person's to answer, never a no on their behalf.
   if (has(label, "licensed physician", "licensed healthcare", "medical license",
                  "licensed practitioner")) {
     return /\b(m\.? ?d\.?|physician|doctor of medicine)\b/i.test(String(p.resume_text ?? ""))
       ? "Yes"
-      : "No";
+      : null;
   }
+  // The answer on file, or nothing: a background check is never assumed passable.
   if (has(label, "background check", "reference check", "drug screening")) {
-    return p.can_background_check ?? "Yes";
+    return p.can_background_check ?? null;
   }
   return null;
 }
@@ -865,7 +886,10 @@ function fieldValue(label, p) {
   }
   if (has(label, "street", "address line 1", "address 1", "addressline1")) return p.address;
   if (has(label, "address") && !has(label, "email", "e-mail")) return p.address;
-  if (has(label, "country")) return p.country;
+  // Not "Are you legally authorized to work in the country where this job
+  // is located?": a question to be answered yes or no, which the country on
+  // file is not an answer to.
+  if (has(label, "country") && !/^\s*(are|do|does|have|has|can|will|would|is|were)\b/i.test(String(label))) return p.country;
   // "What annual salary do you expect for this role? Please answer using the
   // currency applicable to the role location." It ends in the word location,
   // and was answered with the applicant's town on three Live Nation forms.
@@ -910,7 +934,14 @@ function fieldValue(label, p) {
     return p.current_company;
   }
   if (has(label, "current title", "current role", "job title", "position title")) return p.target_role;
-  if (has(label, "years of experience", "years experience", "how many years")) return p.years_experience;
+  // The years on file are years of all work: the answer to "How many years
+  // of experience do you have?", never to "...of retail experience" or "Do
+  // you have at least 5 years of experience?" (a yes or a no, which the
+  // rules for years give). As the panel and the database read it
+  // (screening.mjs GENERAL_YEARS).
+  if (has(label, "years of experience", "years experience", "how many years")) {
+    return !asksYesNo && GENERAL_YEARS.test(questionKey(label)) ? p.years_experience : null;
+  }
   if (has(label, "school", "university", "college")) return p.school;
   // "Have you completed a bachelor's degree?" wants a yes or a no, which the
   // yes/no rules give; only a question asking WHICH level gets the level.
@@ -6530,6 +6561,26 @@ function chooseSource(offered, want, label, company = "") {
  *
  * Self-identification is never answered here; that is declined elsewhere.
  */
+/**
+ * "At least N years of X", from the record. The years on file are years of
+ * all work, never years of X: five years in all says nothing of five years
+ * in nursing. So: fewer years in all than asked is a No (a stated fact);
+ * a question about work in general is answered from the years on file;
+ * one about a kind of work with no number ("previous experience conducting
+ * sales calls") is a Yes where the resume shows it; anything else is the
+ * person's to answer, and nothing is said on their behalf.
+ */
+function yearsAnswer(need, subject, shown, p) {
+  const raw = p?.years_experience;
+  const years = raw === null || raw === undefined || String(raw).trim() === "" || Number.isNaN(Number(raw)) ? null : Number(raw);
+  const words = String(subject ?? "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const general = words.every((w) => /^(total|overall|work|working|professional|paid|full|time|of|experience|employment|career|in)$/.test(w));
+  if (need > 0 && years !== null && years < need) return "No";
+  if (general) return need > 0 && years !== null ? "Yes" : null;
+  if (need === 0) return shown ? "Yes" : null;
+  return null;
+}
+
 /** A question about holding a student or exchange-visitor status (F-1, J-1). */
 const STUDENT_STATUS = /\b[fj]-?1\b[^?]{0,60}\bstatus\b|\bstatus\b[^?]{0,30}\b[fj]-?1\b|\b(student|exchange visitor) visa\b|\b[fj]-?1 (visa|student)\b/i;
 
@@ -6541,18 +6592,33 @@ function defaultYesNo(label, p) {
   if (!/\?|^(are|do|does|did|have|has|can|will|would|is|were) /.test(l) && !STATED.test(l)) return null;
   if (/\b(race|ethnic|gender|sex|veteran|disabilit|hispanic|latin|religion|orientation|pronoun)/.test(l)) return null;
   if (STUDENT_STATUS.test(l)) return null; // a person's own immigration status is never assumed
+  // A question that asks when, what, which or how is not answered Yes:
+  // "Which shifts are you available to work?" and "When are you available
+  // to start?" were.
+  if (/^\s*(when|what|which|where|how|why|who|whom|whose)\b/.test(l)) return null;
+  // Two questions in one ("Are you 18 or older and able to lift 50 lbs?")
+  // are weighed one condition at a time (screening.mjs, in answerQuestion);
+  // nothing here answers them from one of the two.
+  if (isCompound(l)) return null;
   // "In accordance with the Immigration Reform and Control Act… you will be
   // asked to provide proof of identity and eligibility to work." Whether
-  // that can be done, which follows from being authorized to work.
+  // that can be done, which follows from being authorized to work: a Yes
+  // on file, not merely the absence of a No.
   if (/immigration reform and control act/.test(l) && /proof|document|verif|eligib/.test(l)) {
-    return /^(no|false)$/i.test(String(p?.work_authorized ?? p?.authorized_to_work ?? "").trim()) ? null : "Yes";
+    return /^(yes|y|true)$/i.test(String(p?.work_authorized ?? p?.authorized_to_work ?? "").trim()) ? "Yes" : null;
   }
 
   // Read off the resume where it can be.
-  if (/familiar with|experience (with|in|using)|knowledge of|proficien|worked with|have you used/.test(l)) {
+  // Not where a number of years is asked: the resume naming the work says
+  // nothing of how long, and the rules for years below decide those.
+  if (/familiar with|experience (with|in|using)|knowledge of|proficien|worked with|have you used/.test(l) && !/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(or more\s+)?(years?|yrs)\b/.test(l)) {
     const subject = l.match(/(?:familiar with|experience (?:with|in|using)|knowledge of|proficient (?:in|with)|worked with|have you used)\s+([a-z0-9 .+#/&-]{2,40})/)?.[1] ?? "";
     const words = subject.split(/[^a-z0-9+#]+/).filter((w) => w.length > 2 && !/^(the|and|regulations?|requirements?|compliance|software|tools?|systems?)$/.test(w));
-    if (words.length) return words.some((w) => new RegExp(`\\b${w.replace(/[+#]/g, "\\$&")}\\b`).test(resume)) ? "Yes" : "No";
+    // Every word of what is asked about on the resume is a yes; one word of
+    // several was ("Example Ledger Cloud" on a resume that says "Example
+    // Ledger Desktop"). A resume that does not name it is the person's to answer: a
+    // No there turns away somebody who has it and did not write it down.
+    if (words.length) return words.every((w) => new RegExp(`\\b${w.replace(/[+#]/g, "\\$&")}\\b`).test(resume)) ? "Yes" : null;
   }
   if (/second job|outside (business|employment|activit)|other employment|moonlight/.test(l)) {
     return /\b(owner|founder|self-employed|freelance)\b[^\n]{0,80}\b(present|current)\b/.test(resume) ? "Yes" : "No";
@@ -6579,16 +6645,36 @@ function defaultYesNo(label, p) {
   // And "Have you completed the following level of education: Bachelor's
   // Degree?", which puts more words between the two.
   if (/\b(possess|have|hold|earned|completed)\b[^?]{0,60}\b(bachelor|associate|master|high school|college|university|ged)\b/.test(l)) {
-    // What the resume shows, or what the owner entered as their level.
+    // What the resume shows, or what the owner entered as their level; with
+    // neither, nothing is known (it used to be taken as a high school
+    // diploma, and a "Do you have a high school diploma?" answered Yes).
     const shown = `${resume} ${String(p?.education_level ?? "").toLowerCase()}`;
-    const level = /\bmaster|\bm\.?b\.?a\b|\bph\.?d|\bdoctor/.test(shown) ? 4 : /\bbachelor|\bb\.?[as]\.?\b/.test(shown) ? 3 : /\bassociate/.test(shown) ? 2 : 1;
+    const level = /\bmaster|\bm\.?b\.?a\b|\bph\.?d|\bdoctor/.test(shown) ? 4 : /\bbachelor|\bb\.?[as]\.?\b/.test(shown) ? 3 : /\bassociate/.test(shown) ? 2 : /\bhigh school|\bged\b|\bdiploma\b|\bsecondary school/.test(shown) ? 1 : 0;
     const asked = /\bmaster/.test(l) ? 4 : /\bbachelor|college|university/.test(l) ? 3 : /\bassociate/.test(l) ? 2 : 1;
-    if (level >= asked || (/equivalent[^?]{0,30}experience/.test(l) && Number(p?.years_experience ?? 0) >= 4)) return "Yes";
-    return "No";
+    const experienced = /equivalent[^?]{0,30}experience/.test(l) && Number(p?.years_experience ?? 0) >= 4;
+    // A degree in something ("Bachelor's in Nursing", "Master's degree in
+    // Social Work") is not any degree at that level: a yes only where the
+    // resume names the field too.
+    const field = (l.match(/\b(?:bachelor|associate|master|degree|diploma)\w*(?:'?s)?(?: degree)?(?: of (?:science|arts|business administration))? in (?:the field of )?([a-z][a-z &/,-]{2,60})/)?.[1] ?? "")
+      .replace(/\b(or|and)\b.*$/, "").replace(/[^a-z ]+/g, " ").trim();
+    const fieldWords = field.split(/\s+/).filter((w) => w.length > 2 && !/^(the|any|related|relevant|similar|field|area|discipline|equivalent)$/.test(w));
+    if (experienced) return "Yes";
+    if (!level) return null;
+    if (level < asked) return "No";
+    if (fieldWords.length && !fieldWords.every((w) => resume.includes(w))) return null;
+    return "Yes";
+  }
+  // "Do you have at least 5 years of experience?" asks about work in
+  // general, and the years on file are that (yearsAnswer).
+  {
+    const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+    const m = l.replace(/\s*\(\d+\)/g, "").match(/\b(?:minimum of|at least|more than|have)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(\+|or more)?\s*years?(?:'|s')?\s+(?:of\s+)?((?:total |overall |professional |paid |full[- ]time )*(?:work |working )?)experience\s*(?:in total|total|overall)?\s*\??\s*$/);
+    if (m) return yearsAnswer((Number(m[1]) || WORDS[m[1]] || 0) + (/\bmore than \S+ years?\b/.test(l) ? 1 : 0), m[3], true, p);
   }
   // "Do you have a minimum of five years of foodservice sales experience?"
   // The years come from the profile and the kind of work from the resume;
-  // both have to be there.
+  // both have to be there, and the years on file are of all work, not of
+  // this kind (yearsAnswer).
   {
     const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
     const m = l.match(/\b(?:minimum of|at least|have)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:or more\s+)?years?(?:'| of)?\s+(?:of\s+)?([a-z0-9 /&,-]{3,60}?)\s+experience\b/);
@@ -6599,8 +6685,7 @@ function defaultYesNo(label, p) {
         /^supervis|^manag|^leader/.test(w)
           ? /\b(supervis\w*|manag\w*|owner|led|lead|director)\b/.test(resume)
           : resume.includes(w.replace(/(ing|s)$/, ""));
-      const years = Number(p?.years_experience ?? 0);
-      return subject.every(shows) && (!years || years >= need) ? "Yes" : "No";
+      return yearsAnswer(need, m[2], subject.every(shows), p);
     }
   }
   // "Do you have at least one (1) year of experience in outside sales?" and
@@ -6621,10 +6706,9 @@ function defaultYesNo(label, p) {
         /^supervis|^manag|^leader/.test(w)
           ? /\b(supervis\w*|manag\w*|owner|led|lead|director)\b/.test(resume)
           : resume.includes(w.replace(/(ing|s)$/, ""));
-      const years = Number(p?.years_experience ?? 0);
       if (subject.length) {
         const hits = subject.filter(shows).length;
-        return hits * 2 >= subject.length && (!years || years >= need) ? "Yes" : "No";
+        return yearsAnswer(need, m[2], hits * 2 >= subject.length, p);
       }
     }
   }
@@ -6644,10 +6728,9 @@ function defaultYesNo(label, p) {
         /^supervis|^manag|^leader/.test(w)
           ? /\b(supervis\w*|manag\w*|owner|led|lead|director)\b/.test(resume)
           : resume.includes(w.replace(/(ing|s)$/, ""));
-      const years = Number(p?.years_experience ?? 0);
       if (subject.length) {
         const hits = subject.filter(shows).length;
-        return hits * 2 >= subject.length && (!years || years >= need) ? "Yes" : "No";
+        return yearsAnswer(need, m[2], hits * 2 >= subject.length, p);
       }
     }
   }
@@ -6659,7 +6742,11 @@ function defaultYesNo(label, p) {
   // "Do you reside in the same household with someone employed at Lowe's?"
   if (/same household|household member|live with (someone|anyone)/.test(l)) return "No";
   // "…may be asked to submit to a screening test to detect the presence of…"
-  if (/screening test|submit to a (drug|screening)|pre-?employment (drug|screen)/.test(l)) return "Yes";
+  // From the answer on file to "can you pass a background check", which
+  // the panel asks of everyone; never assumed without one.
+  if (/screening test|submit to a (drug|screening)|pre-?employment (drug|screen)/.test(l)) {
+    return /^(yes|y|true)$/i.test(String(p?.can_background_check ?? "").trim()) ? "Yes" : /^(no|n|false)$/i.test(String(p?.can_background_check ?? "").trim()) ? "No" : null;
+  }
   // The tax-credit questionnaire some employers offer before an application.
   // Optional, about the employer's taxes, and it leads off the form.
   if (/work opportunity tax credit|\bwotc\b/.test(l)) return "No";
@@ -6678,7 +6765,11 @@ function defaultYesNo(label, p) {
     }
   }
   // The Open Payments question: is the applicant a practising clinician.
-  if (/medicare and medicaid|open payments|sunshine act|licensed (physician|health ?care)|health ?care (professional|provider|practitioner)/.test(l)) {
+  // A licence the resume does not name is the person's to answer.
+  if (/licensed (physician|health ?care)/.test(l)) {
+    return /\b(physician|registered nurse|nurse practitioner|pharmacist|dentist|doctor of (medicine|osteopath\w*)|physician assistant)\b/.test(resume) ? "Yes" : null;
+  }
+  if (/medicare and medicaid|open payments|sunshine act|health ?care (professional|provider|practitioner)/.test(l)) {
     return /\b(physician|registered nurse|nurse practitioner|pharmacist|dentist|doctor of (medicine|osteopath\w*)|physician assistant)\b/.test(resume) ? "Yes" : "No";
   }
   // "Do you have any agreement that would restrict you from working here?"
@@ -6692,7 +6783,8 @@ function defaultYesNo(label, p) {
     const m = l.match(/have you (?:ever |previously )?(?:worked|been employed) (?:for|at|by) ([a-z0-9&.' -]{3,40})/);
     if (m) {
       const name = m[1].replace(/\b(or|and|any|its|the|a|an|before|previously|in the past)\b.*$/, "").trim().split(/\s+/)[0] ?? "";
-      return name.length > 2 && resume.includes(name) ? "Yes" : "No";
+      // "Have you been employed for at least 18 years..." names no employer.
+      if (name.length > 2 && !/^(at|least|more|over|than|\d+)$/.test(name)) return resume.includes(name) ? "Yes" : "No";
     }
   }
 
@@ -6712,22 +6804,38 @@ function defaultYesNo(label, p) {
     return /\b(present|current)\b/.test(resume) ? "Yes" : "No";
   }
 
-  // Conflicts, restrictions and adverse history: No.
-  if (/relationship|relative|related to|family member|financial interest|conflict of interest|non-?compete|restrictive covenant|subject to any|convicted|felony|misdemeanor|terminated|discharged|dismissed|disciplin|debarr|sanction|suspended|revoked|lawsuit|bankrupt|government official|require (visa )?sponsorship|represented by|recruiting agency|staffing agency|third.party recruiter/.test(l)) {
+  // Conflicts, restrictions and adverse history: No. Not sponsorship: that
+  // is the person's own immigration status, answered from what they put on
+  // file (answerQuestion) for the United States only, and never assumed.
+  if (/relationship|relative|related to|family member|financial interest|conflict of interest|non-?compete|restrictive covenant|subject to any|convicted|felony|misdemeanor|terminated|discharged|dismissed|disciplin|debarr|sanction|suspended|revoked|lawsuit|bankrupt|government official|represented by|recruiting agency|staffing agency|third.party recruiter/.test(l)) {
     return "No";
   }
 
-  // Able, willing, available: Yes. Applying for the job is already a claim
-  // to these. Not a licence held, an age, "at least N" of anything, or an
-  // eligibility: those are facts about the person, never assumed (29 Nov:
-  // "assumed Yes" was given for a driver's licence). They wait for the
-  // person's own answer, asked once in the questionnaire; an age question is
-  // still answered from a date of birth or an over-18 answer on file.
-  if (/\blicen[sc]e|\bat least \d+|\byears of age\b|\beligib/.test(l)) return null;
-  if (/\b(flexible schedule|part.time work|travel (domestically|internationally)|work (nights|weekends|holidays|overtime|evenings)|variety of (days|shifts|hours))\b/.test(l)) return "Yes";
-  if (/\b(able to|willing to|comfortable|available|can you|eligible|licen[sc]e|reliable transportation|at least \d+|years of age|background check|drug (test|screen)|lift|stand|on-?site|in-?person|shift|weekend|overtime|schedule|commute|travel|relocat|start|understand|agree|acknowledge|certify|confirm|hourly rate|pay rate|starting (pay|rate|salary)|salary range|compensation|within your|acceptable|meets? your|work for you|interested in)\b/.test(l)) {
+  // Facts about the person, never assumed: a licence, a certification, a
+  // clearance, an age, "at least N" of anything, an eligibility, the body
+  // (lifting, standing), the hours (nights, weekends, shifts, overtime, a
+  // schedule), when they can start, travel, relocation, transportation, a
+  // degree, a background check or drug test (screening.mjs PERSONAL_FACT).
+  // "Applying for the job is already a claim to these" was the rule here
+  // until 29 Nov, and it said Yes to "Are you available to work nights?"
+  // and "Are you able to lift 50 pounds?" for people nobody had asked.
+  // They wait for the person's own answer, asked once in the questionnaire
+  // and used again for the same question however a form writes it; the
+  // rules before this answer the ones the record does hold (a date of
+  // birth, "can you pass a background check", the start date on file).
+  // "Are you available to start immediately?" From the start on file.
+  if (/\b(start|begin|join)\b[^?]{0,20}\b(immediately|right away|asap|now)\b/.test(l)) {
+    return /\b(immediate(ly)?|asap|right away|now|any ?time)\b/i.test(String(p?.earliest_start ?? "")) ? "Yes" : null;
+  }
+  if (PERSONAL_FACT.test(l)) return null;
+  // What applying itself says: the employer's terms and process, its pay,
+  // an interest in the job, and working where the search was set to look
+  // (the radius the person chose).
+  if (/\b(understand|agree|acknowledge|certify|confirm|hourly rate|pay rate|starting (pay|rate|salary)|salary range|compensation|within your|acceptable|meets? your|work for you|interested in|commute|on-?site|in-?person)\b/.test(l)) {
     return "Yes";
   }
+  // Able, willing, available, comfortable, can you: about the person, and
+  // nothing on file says. Theirs to answer.
   return null;
 }
 
@@ -6738,6 +6846,10 @@ function defaultYesNo(label, p) {
  */
 function lastResort(label, p, job) {
   const l = String(label ?? "");
+  // Two questions in one, which answerQuestion weighed one condition at a
+  // time and found the record does not settle: nothing below answers it
+  // from one of the two (screening.mjs).
+  if (isCompound(l)) return null;
 
   // "Are you currently a U.S. citizen or national, an alien lawfully
   // admitted for permanent residence, a refugee…" — the export-control
@@ -6761,8 +6873,14 @@ function lastResort(label, p, job) {
       const text = String(p?.resume_text ?? "").toLowerCase();
       const words = what.split(/[^a-z0-9]+/).filter((w) => w.length > 1);
       const there = words.length > 0 && (text.includes(what) || (words.length === 1 && new RegExp(`\\b${words[0]}\\b`).test(text)));
-      console.log(`    assumed "${there ? "Yes" : "No"}" for "${l.slice(0, 50)}" (${there ? "the resume names it" : "the resume does not name it"})`);
-      return there ? "Yes" : "No";
+      // Never a No on the person's behalf: a licence held and not written
+      // on the resume would be denied to an employer under their name.
+      if (!there) {
+        console.log(`    "${l.slice(0, 50)}" is left for the person: the resume does not name it`);
+        return null;
+      }
+      console.log(`    assumed "Yes" for "${l.slice(0, 50)}" (the resume names it)`);
+      return "Yes";
     }
   }
   // "Do you have experience within B2B SaaS or Martech?" Yes where the
@@ -7156,8 +7274,13 @@ function bestOption(offered, want, label) {
 // And nothing about who the person is in law or in years: one run read
 // "a U.S. person is a citizen, legal permanent resident…" off a resume and
 // chose "None of the above", and another gave an age band.
-const NEVER_INFER =
+const NEVER_INFER_ABOUT_THEM =
   /disabilit|veteran|\brace\b|ethnic|hispanic|latino|gender|\bsex\b|pronoun|felony|convict|criminal|sponsorship|\bvisa\b|salary|compensation|relocat|commut|willing to|desired|expected pay|citizen|u\.?s\.? person|permanent resident|national origin|immigration|work authori[sz]|\bage\b|how old|date of birth|religio|marital|pregnan|orientation|transgender/i;
+// Nor facts about the person that the resume cannot show and a model would
+// only guess at: a licence, a clearance, an age, the body, the hours, travel,
+// transportation, a background check or drug test (screening.mjs). Their
+// own answer, or nothing.
+const NEVER_INFER = new RegExp(`${NEVER_INFER_ABOUT_THEM.source}|\\blicen[sc]e|\\bclearance\\b|\\b(lift|lifting|stand for|standing for)\\b|\\b(weekends?|nights?|overtime|holidays?|shifts?|evenings?)\\b|\\btravel\\b|\\btransportation\\b|\\bdrug (test|screen)|background check|\\b(1[4-9]|2[0-5]) ?(\\+|or older|years of age|years old)|\\bat least (1[4-9]|2[0-5])\\b`, "i");
 
 // What the resume says about education, read from its own words. No model
 // call, so it still works on a day when Gemini is returning 503 — which is
@@ -7867,6 +7990,10 @@ function evidenceOption(question, options, resume) {
   const q = String(question ?? "").toLowerCase();
   if (!/\b(which|what|where|do you (have|hold)|have you|select|in what|all that apply|any of (these|the following))\b/.test(q)) return null;
   if (options.length < 2 || options.length > 40) return null;
+  // A yes or a no is not a list of things the resume could name: "Do you
+  // have a valid driver's license?" over Yes / No was answered No because
+  // "Yes" names nothing. The person's to answer.
+  if (options.every((o) => /^\s*(yes|no|y|n|true|false)\b/i.test(String(o)))) return null;
   const text = String(resume ?? "").toLowerCase();
   if (!text.trim()) return null;
   const STOP = /^(with|from|that|this|have|been|work|worked|working|experience|years?|other|some|none|above|following|and\/or|such|like|using|including|general|basic|related)$/;
@@ -9387,9 +9514,20 @@ async function readPosting(page, job) {
   }).catch(() => {});
 }
 
+/** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS). */
+function forPosting(profile, job) {
+  const elsewhere = postingCountry(job?.location);
+  return elsewhere ? { ...profile, posting_country: elsewhere } : profile;
+}
+
 async function applyToJobOnce(context, job, profile, answers) {
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
+  // A posting outside the United States: "Are you legally authorized to
+  // work in the country where this job is located?" is then not answered
+  // from the profile's United States facts (screening.mjs aboutUS). This
+  // posting's own copy; the profile itself is left as it is.
+  profile = forPosting(profile, job);
   let page = await context.newPage();
   // The latest job, read once before any box is filled: from the resume
   // written for this posting, the resume on file, the roles entered by
@@ -14979,3 +15117,5 @@ const main = async () => {
 if (process.env.APPLY_SELFTEST !== "1") main();
 
 export { applyToJob, resumeHtml, renderResumePdf, ensureTailored, readPosting };
+// The answering rules, for the checks (unit.mjs) and nothing else.
+export { answerQuestion, fieldValue, lastResort, defaultYesNo, forPosting };

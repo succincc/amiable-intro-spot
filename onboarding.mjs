@@ -14,6 +14,8 @@ import "./quiet.mjs";
 process.env.STUCK_IMPORT_ONLY = "1";
 const { stoppedOn } = await import("./stuck.mjs");
 const { ageFrom } = await import("./eligibility.mjs");
+const { conditionsOf, OTHER_COUNTRY } = await import("./screening.mjs");
+const { questionKey } = await import("./normalize.mjs");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -54,6 +56,10 @@ const SELF_ID = ["veteran_status", "disability_status", "gender", "race_ethnicit
 export function fieldFor(shape) {
   // Shapes come lowercased from stuck.mjs, digits as "n".
   const s = String(shape ?? "").toLowerCase();
+  // Two questions in one, or another country's work status: never one of
+  // the profile's facts (screening.mjs).
+  if (conditionsOf(questionKey(s.replace(/\bn\b/g, "18")))) return "a saved answer (two questions in one)";
+  if (/citizen|sponsor|visa|authori[sz]ed|eligible to work|right to work/.test(s) && OTHER_COUNTRY.test(questionKey(s))) return "a saved answer (another country)";
   if (/\b(n|eighteen|twenty-one)\b.{0,20}\b(older|over)\b|\bage\b|years of age|years old/.test(s)) return "over_18 / date_of_birth";
   // F-1 or J-1 status: settled for a citizen of the United States, so it waits on citizenship.
   if (/citizen|\bf-n\b|\bj-n\b/.test(s)) return "citizenship";
