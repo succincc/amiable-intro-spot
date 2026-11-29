@@ -1,0 +1,521 @@
+{
+ "about": "One list of examples for the person's standing choice for voluntary self-identification: selfid.mjs (unit.mjs) and src/lib/selfid.ts (selfid.test.ts) read each the same way. prefs: a profile row and the review's record, and the choice each category comes to. save: what the review saves for an answer chosen there. items: the review's item a parked posting's note names. Made-up people only.",
+ "prefs": [
+  {
+   "name": "columns at their defaults, nothing confirmed: no choice",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [],
+   "expect": {
+    "gender": {
+     "choice": null,
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": null,
+     "value": null
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "no profile at all",
+   "profile": {},
+   "marks": [],
+   "expect": {
+    "gender": {
+     "choice": null,
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": null,
+     "value": null
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "a column the person set themselves is their own words",
+   "profile": {
+    "gender": "Female",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [],
+   "expect": {
+    "gender": {
+     "choice": "own",
+     "value": "Female"
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": "own",
+     "value": "I am a protected veteran"
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "a column set to a way of declining that is not the default is a standing decline",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I do not wish to answer",
+    "disability_status": "I do not want to answer"
+   },
+   "marks": [],
+   "expect": {
+    "gender": {
+     "choice": null,
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": "decline",
+     "value": "I do not wish to answer"
+    },
+    "disability": {
+     "choice": "decline",
+     "value": "I do not want to answer"
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "a default confirmed in the review is the person's",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [
+    {
+     "item": "fact:gender",
+     "state": "confirmed",
+     "value": "Decline to self-identify"
+    },
+    {
+     "item": "fact:veteran_status",
+     "state": "confirmed",
+     "value": "I am not a protected veteran"
+    }
+   ],
+   "expect": {
+    "gender": {
+     "choice": "decline",
+     "value": "Decline to self-identify"
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": "own",
+     "value": "I am not a protected veteran"
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "a default confirmed at another value is not this one",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [
+    {
+     "item": "fact:gender",
+     "state": "confirmed",
+     "value": "Male"
+    }
+   ],
+   "expect": {
+    "gender": {
+     "choice": null,
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": null,
+     "value": null
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "the review's own record: decline, ask, their own words",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [
+    {
+     "item": "selfid:gender",
+     "state": "confirmed",
+     "value": "decline"
+    },
+    {
+     "item": "selfid:race",
+     "state": "confirmed",
+     "value": "ask"
+    },
+    {
+     "item": "selfid:orientation",
+     "state": "confirmed",
+     "value": "own:Bisexual"
+    },
+    {
+     "item": "selfid:veteran",
+     "state": "confirmed",
+     "value": "decline"
+    },
+    {
+     "item": "selfid:disability",
+     "state": "confirmed",
+     "value": "own:Yes, I have a disability, or have had one in the past"
+    }
+   ],
+   "expect": {
+    "gender": {
+     "choice": "decline",
+     "value": "Decline to self-identify"
+    },
+    "race": {
+     "choice": "ask",
+     "value": null
+    },
+    "veteran": {
+     "choice": "decline",
+     "value": "I do not wish to answer"
+    },
+    "disability": {
+     "choice": "own",
+     "value": "Yes, I have a disability, or have had one in the past"
+    },
+    "orientation": {
+     "choice": "own",
+     "value": "Bisexual"
+    }
+   }
+  },
+  {
+   "name": "ask each time speaks over a column that holds an answer",
+   "profile": {
+    "gender": "Male",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [
+    {
+     "item": "selfid:gender",
+     "state": "confirmed",
+     "value": "ask"
+    }
+   ],
+   "expect": {
+    "gender": {
+     "choice": "ask",
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": null,
+     "value": null
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "a skipped item is no choice",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [
+    {
+     "item": "selfid:gender",
+     "state": "skipped",
+     "value": null
+    },
+    {
+     "item": "selfid:race",
+     "state": "skipped",
+     "value": "decline"
+    }
+   ],
+   "expect": {
+    "gender": {
+     "choice": null,
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": null,
+     "value": null
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  },
+  {
+   "name": "words the review never saves are no choice",
+   "profile": {
+    "gender": "Decline to self-identify",
+    "race_ethnicity": "Decline to self-identify",
+    "veteran_status": "I am not a protected veteran",
+    "disability_status": "I do not wish to answer"
+   },
+   "marks": [
+    {
+     "item": "selfid:gender",
+     "state": "confirmed",
+     "value": "own:"
+    },
+    {
+     "item": "selfid:race",
+     "state": "confirmed",
+     "value": "yes please"
+    }
+   ],
+   "expect": {
+    "gender": {
+     "choice": null,
+     "value": null
+    },
+    "race": {
+     "choice": null,
+     "value": null
+    },
+    "veteran": {
+     "choice": null,
+     "value": null
+    },
+    "disability": {
+     "choice": null,
+     "value": null
+    },
+    "orientation": {
+     "choice": null,
+     "value": null
+    }
+   }
+  }
+ ],
+ "save": [
+  {
+   "category": "gender",
+   "answer": "Decline to answer for me, every time",
+   "expect": {
+    "mark": "decline",
+    "profile": {
+     "gender": "Decline to self-identify"
+    }
+   }
+  },
+  {
+   "category": "gender",
+   "answer": "Ask me each time",
+   "expect": {
+    "mark": "ask",
+    "profile": null
+   }
+  },
+  {
+   "category": "gender",
+   "answer": "female",
+   "expect": {
+    "mark": "own:Female",
+    "profile": {
+     "gender": "Female"
+    }
+   }
+  },
+  {
+   "category": "gender",
+   "answer": "Something else",
+   "expect": null
+  },
+  {
+   "category": "race",
+   "answer": "Two or More Races",
+   "expect": {
+    "mark": "own:Two or More Races",
+    "profile": {
+     "race_ethnicity": "Two or More Races"
+    }
+   }
+  },
+  {
+   "category": "veteran",
+   "answer": "Decline to answer for me, every time",
+   "expect": {
+    "mark": "decline",
+    "profile": {
+     "veteran_status": "I do not wish to answer"
+    }
+   }
+  },
+  {
+   "category": "veteran",
+   "answer": "I am not a protected veteran",
+   "expect": {
+    "mark": "own:I am not a protected veteran",
+    "profile": {
+     "veteran_status": "I am not a protected veteran"
+    }
+   }
+  },
+  {
+   "category": "disability",
+   "answer": "Decline to answer for me, every time",
+   "expect": {
+    "mark": "decline",
+    "profile": {
+     "disability_status": "I do not want to answer"
+    }
+   }
+  },
+  {
+   "category": "orientation",
+   "answer": "Bisexual",
+   "expect": {
+    "mark": "own:Bisexual",
+    "profile": null
+   }
+  },
+  {
+   "category": "orientation",
+   "answer": "Decline to answer for me, every time",
+   "expect": {
+    "mark": "decline",
+    "profile": null
+   }
+  },
+  {
+   "category": "orientation",
+   "answer": "",
+   "expect": null
+  }
+ ],
+ "items": [
+  {
+   "item": "About you: your standing choice for voluntary gender questions",
+   "category": "gender"
+  },
+  {
+   "item": "about you your standing choice for voluntary race and ethnicity questions",
+   "category": "race"
+  },
+  {
+   "item": "About you: your standing choice for voluntary veteran questions*",
+   "category": "veteran"
+  },
+  {
+   "item": "About you: your standing choice for voluntary disability questions",
+   "category": "disability"
+  },
+  {
+   "item": "About you: your standing choice for voluntary sexual orientation questions",
+   "category": "orientation"
+  },
+  {
+   "item": "Veteran status",
+   "category": null
+  },
+  {
+   "item": "Gender",
+   "category": null
+  },
+  {
+   "item": "Your gender answer for your application to Example Bistro (posting pb0007)",
+   "category": null
+  }
+ ]
+}

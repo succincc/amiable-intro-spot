@@ -30,5 +30,15 @@
     {"question":"Do you have the right to work in Canada?","company":"","askable":null,"given":"Yes","answer":null},
     {"question":"Do you have at least 3 years of experience with SQL in Canada?","company":"","askable":null,"given":"4","answer":null},
     {"question":"Are you 18 or older?","company":"","askable":null,"given":"Yes","answer":null},
-    {"question":"What is your date of birth?","company":"","askable":null,"given":"1990","answer":null}
-  ]}
+    {"question":"What is your date of birth?","company":"","askable":null,"given":"1990","answer":null},
+    {"question":"About you: what is the lowest yearly pay you would accept, in US dollars?","company":"","askable":{"meaning":"pay:floor","label":"","question":"About you: what is the lowest yearly pay you would accept, in US dollars?","kind":"number"},"given":"$41,600","answer":"41600"},
+    {"question":"about you: what is the lowest yearly pay you would accept in us dollars","company":"","askable":{"meaning":"pay:floor","label":"","question":"About you: what is the lowest yearly pay you would accept, in US dollars?","kind":"number"},"given":"about forty","answer":null},
+    {"question":"About you: have you finished a bachelor's or anything higher?","company":"","askable":{"meaning":"degree:bachelor","label":"","question":"About you: have you finished a bachelor's or anything higher?","kind":"yesno"},"given":"yes","answer":"Yes"},
+    {"question":"About you: have you finished high school (a diploma or a GED) or anything higher?","company":"","askable":{"meaning":"degree:highschool","label":"","question":"About you: have you finished high school (a diploma or a GED) or anything higher?","kind":"yesno"},"given":"No","answer":"No"},
+    {"question":"About you: have you finished a bachelor's or anything higher in accounting?","company":"","askable":{"meaning":"degree:bachelor:account","label":"accounting","question":"About you: have you finished a bachelor's or anything higher in accounting?","kind":"yesno"},"given":"Yes","answer":"Yes"},
+    {"question":"About you: have you finished a doctorate?","company":"","askable":{"meaning":"degree:doctorate","label":"","question":"About you: have you finished a doctorate?","kind":"yesno"},"given":"4","answer":null},
+    {"question":"Do you meet the basic qualifications for this role as specified in the job description?","company":"","askable":null,"given":"Yes","answer":null},
+    {"question":"Is the pay rate of $18.00/hour acceptable to you?","company":"","askable":null,"given":"41600","answer":null},
+    {"question":"About you: your standing choice for voluntary gender questions","company":"","askable":null,"given":"Ask me each time","answer":null},
+    {"question":"Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?","company":"Example Freight","askable":null,"given":"Yes","answer":null}
+]}

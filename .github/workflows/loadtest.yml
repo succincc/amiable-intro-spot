@@ -271,6 +271,11 @@ jobs:
             psql -U postgres -d apn_dbsec -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_dbsec -v ON_ERROR_STOP=1 -qtA -f loadtest/dbsec.test.sql
+      - name: A posting parked on what the person is asked for a former default goes back when they answer, and no other; a standing choice is its person's own
+        run: |
+          set -euo pipefail
+          # The same structure as the step above (every migration applied); the test rolls its own rows back.
+          psql -U postgres -d apn_know -v ON_ERROR_STOP=1 -qtA -f loadtest/intel.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

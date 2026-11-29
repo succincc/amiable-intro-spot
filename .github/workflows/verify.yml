@@ -228,3 +228,17 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs coverage.mjs
+      # The three former defaults ("do you meet the basic qualifications",
+      # "is this pay acceptable", voluntary self-identification: intel.mjs,
+      # docs/DEFAULTS.md), per person: the questions of each kind on file and
+      # who answered them, the standing choices made for self-identification,
+      # whether a pay preference is on file, and postings waiting on one of
+      # the three. Reads only; counts and kinds only.
+      - name: "The three former defaults, per person: what rests on them and what the change would ask (counts only)"
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
+        run: node forusers.mjs intelcount.mjs

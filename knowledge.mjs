@@ -32,10 +32,23 @@
  * long it was used. Years "in a relevant field", "in a similar role", "with
  * our products" are a judgment, or this employer's: never derived, never
  * reused across employers. A date of birth is read for an age and never
- * returned. Self-identification, citizenship, sponsorship, clearance,
- * criminal history, prior employment, termination and conflicts stay with
- * the rules that already decline to guess them (screening.mjs, factgate.mjs,
- * options.mjs): this module answers none of them.
+ * returned. Citizenship, sponsorship, clearance, criminal history, prior
+ * employment, termination and conflicts stay with the rules that already
+ * decline to guess them (screening.mjs, factgate.mjs, options.mjs): this
+ * module answers none of them.
+ *
+ * Three questions that were answered for everybody are answered here where
+ * the caller asks for that (context.intel, with context.posting and
+ * context.selfid; docs/DEFAULTS.md): whether the person meets the
+ * posting's own minimum qualifications (requirements.mjs: Yes only where
+ * every stated one is met, No only where one is verifiably unmet), whether
+ * stated pay is acceptable (pay.mjs: from their own stated preference),
+ * and voluntary self-identification (selfid.mjs: their standing choice,
+ * never a decline chosen for them). The result then also carries `asks`
+ * (what the person is asked where the record does not settle it), `skip`
+ * (a verified No that stops the application before it is sent) and `hold`
+ * (they asked to be asked each time). A caller that does not ask is
+ * answered exactly as before.
  *
  * Also knowledgeSummary(kb): the person's own summary (what is verified,
  * derived, unknown, and the few missing items worth one answer each), which
@@ -47,9 +60,14 @@
  * (the panel's mirror, src/lib/knowledge.ts).
  */
 import { questionKey } from "./normalize.mjs";
-import { conditionsOf, conditionAnswer, OTHER_COUNTRY } from "./screening.mjs";
+import { conditionsOf, conditionAnswer, OTHER_COUNTRY, CONDITION } from "./screening.mjs";
 import { ageFrom } from "./eligibility.mjs";
 import { fitAnswer, rangeOf, readOption, degreeLevel, chooseByMeaning, aboutEmployer } from "./options.mjs";
+import { ageAnswer } from "./eligibility.mjs";
+import { sponsorshipAnswer, aboutUS, postingCountry } from "./screening.mjs";
+import { asksQualifications, readRequirements, postingQuestion, addUp } from "./requirements.mjs";
+import { asksPayAcceptable, asksDesiredPay, payAcceptable, payDesired, payInQuestion, PAY_FLOOR_QUESTION, PAY_FLOOR_MEANING } from "./pay.mjs";
+import { selfIdCategory, selfIdSay, selfIdPostingQuestion, SELFID_ITEM } from "./selfid.mjs";
 
 export const KNOWLEDGE_VERSION = 1;
 const LEVELS = ["highschool", "associate", "bachelor", "master", "doctorate"];
@@ -410,7 +428,30 @@ export function canonicalQuestion(meaning, label) {
   if (meaning === "years:total") return "How many years of work experience do you have in total?";
   if (meaning.startsWith("years:term:")) return `About you: how many years of experience do you have with ${label}?`;
   if (meaning.startsWith("licence:")) return `About you: do you hold a current, valid ${label}?`;
+  if (meaning === PAY_FLOOR_MEANING) return PAY_FLOOR_QUESTION;
+  if (meaning.startsWith("degree:")) {
+    const level = meaning.split(":")[1];
+    return DEGREE_ASK[level] ? `About you: have you finished ${DEGREE_ASK[level]}${label ? ` in ${label}` : ""}?` : null;
+  }
   return null;
+}
+// A level of education as the person is asked about it, once: a minimum, so
+// a higher one says yes. Worded without "degree" or "education level", which
+// the panel and the database read as the profile's own education field
+// (questionnaire.ts profileFieldFor): this is a question of its own.
+const DEGREE_ASK = { highschool: "high school (a diploma or a GED) or anything higher", associate: "an associate's or anything higher", bachelor: "a bachelor's or anything higher", master: "a master's or a doctorate", doctorate: "a doctorate" };
+const DEGREE_ASKED = /^about you:\s*have you finished (high school \(a diploma or a ged\) or anything higher|an associate[’']?s or anything higher|a bachelor[’']?s or anything higher|a master[’']?s or a doctorate|a doctorate)(?: in ([a-z][a-z &/+-]{1,60}?))?\s*\??\s*$/i;
+const DEGREE_OF = { "high school": "highschool", "an associate": "associate", "a bachelor": "bachelor", "a master": "master", "a doctorate": "doctorate" };
+/** One of this module's own questions about pay or schooling, read back: { meaning, label, question, kind } or null. */
+function ownAsk(question) {
+  const q = String(question ?? "").replace(/\s+/g, " ").trim();
+  if (questionKey(q) === questionKey(PAY_FLOOR_QUESTION)) return { meaning: PAY_FLOOR_MEANING, label: "", question: PAY_FLOOR_QUESTION, kind: "number" };
+  const m = q.match(DEGREE_ASKED);
+  if (!m) return null;
+  const level = DEGREE_OF[Object.keys(DEGREE_OF).find((k) => m[1].toLowerCase().startsWith(k))];
+  const field = (m[2] ?? "").trim().toLowerCase();
+  const meaning = `degree:${level}${field ? `:${stems(field).join(" ")}` : ""}`;
+  return { meaning, label: field, question: canonicalQuestion(meaning, field), kind: "yesno" };
 }
 
 /** An interval of years the person's own answers put a meaning in, or null; null too where they said two things that cannot both be true. */
@@ -872,6 +913,260 @@ function single(kb, question, query, options, ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// Three questions that were answered for everybody, now from the record:
+// the posting's minimum qualifications, pay, voluntary self-identification
+// (requirements.mjs, pay.mjs, selfid.mjs; docs/DEFAULTS.md). Asked only
+// where the caller says so (context.intel): a caller that does not is
+// answered as before.
+// ---------------------------------------------------------------------------
+/** The person's one answer to these very words (read with the employer asking), or null. */
+function saidTo(kb, question, company = "") {
+  const key = questionKey(question, company);
+  if (!key) return null;
+  const vals = [...new Set(kb.person.filter((a) => questionKey(String(a.question || a.q_key || ""), company) === key).map((a) => String(a.answer).trim()))];
+  return vals.length === 1 ? vals[0] : null;
+}
+const FACT_ASK = {
+  over_18: "Are you 18 or older?",
+  work_authorized: "Are you authorized to work in the United States?",
+  needs_sponsorship: "Will you need visa sponsorship to work?",
+  can_background_check: "Can you pass a background check?",
+  citizenship: "Citizenship",
+};
+const ynOf = (v) => (/^(y|true)/i.test(String(v ?? "").trim()) ? "Yes" : /^(n|false)/i.test(String(v ?? "").trim()) ? "No" : null);
+
+/**
+ * One requirement of a posting (requirements.mjs readRequirement) against
+ * the record: { answer: "Yes" | "No" | null, class, evidence, ask } where
+ * `ask` is the one question whose answer of the person's would settle it
+ * for this and every later posting ({ question, kind }), or null where
+ * only the person can weigh it for this posting.
+ */
+export function weighRequirement(kb, req, ctx = {}) {
+  const none = (ask = null, evidence = []) => ({ answer: null, class: "unknown", evidence, ask });
+  const company = String(ctx.company ?? "");
+  if (!req) return none();
+  if (req.kind === "any") {
+    const each = req.of.map((r) => weighRequirement(kb, r, ctx));
+    const yes = each.find((w) => w.answer === "Yes");
+    if (yes) return { ...yes, ask: null };
+    if (each.every((w) => w.answer === "No")) return { answer: "No", class: each.some((w) => w.class === "derived") ? "derived" : "verified", evidence: each.flatMap((w) => w.evidence), ask: null };
+    return none();
+  }
+  if (req.kind === "years") {
+    const subject = yearsSubject(req.before, req.after);
+    if (subject.kind === "judgment") return none();
+    if (subject.kind === "term") subject.label = subject.term;
+    const r = answerYears(kb, { type: "years", op: req.op, n: req.n, subject }, []);
+    return r.answer === null ? none(r.ask ?? null, r.evidence) : { answer: r.answer, class: r.class, evidence: r.evidence, ask: null };
+  }
+  if (req.kind === "degree") {
+    const want = LEVELS.indexOf(req.level);
+    const exact = req.field && !req.judgment;
+    const meaning = `degree:${req.level}${exact ? `:${stems(req.field).join(" ")}` : ""}`;
+    const question = canonicalQuestion(meaning, exact ? req.field : "");
+    const ask = question && !req.judgment && !req.orExperience ? { meaning, question, kind: "yesno" } : null;
+    // Their own answer to that very question, where they gave it.
+    const own = question && !req.judgment ? ynOf(saidTo(kb, question)) : null;
+    if (own === "Yes") return { answer: "Yes", class: "verified", evidence: [`Your answer to "${question.replace(/^about you:\s*/i, "")}": Yes`], ask: null };
+    if (own === "No" && !req.orExperience) return { answer: "No", class: "verified", evidence: [`Your answer to "${question.replace(/^about you:\s*/i, "")}": No`], ask: null };
+    // A degree in a named field: a finished one on the resume whose own line names it.
+    if (req.field) {
+      const r = answerDegree(kb, { type: "degree", op: "has", level: req.level, orHigher: true, orExperience: req.orExperience, field: req.field, raw: "" });
+      if (r.answer === "Yes") return { answer: "Yes", class: r.class, evidence: r.evidence, ask: null };
+    }
+    // The level, whatever the field: below it on the person's own word is unmet whatever the field.
+    const top = highestDegree(kb);
+    const resumeTop = kb.education.filter((e) => e.finished).reduce((m, e) => Math.max(m, LEVELS.indexOf(e.level)), -1);
+    const have = Math.max(top ? LEVELS.indexOf(top.level) : -1, resumeTop);
+    if (have >= want && want >= 0) {
+      if (req.field || req.judgment) return none(ask); // the level is held; the field is not shown, or is the employer's to judge
+      // "A high school diploma" alone, and a GED on file: two things, and either may be the one held.
+      if (req.level === "highschool" && !req.alt && have === want && /\bged\b/i.test(String(kb.own.text ?? "")) && !/diploma/i.test(String(kb.own.text ?? ""))) return none();
+      const by = top && LEVELS.indexOf(top.level) >= want ? top : { class: "derived", evidence: [`On your resume: ${kb.education.find((e) => e.finished && LEVELS.indexOf(e.level) === resumeTop)?.line}`] };
+      return { answer: "Yes", class: by.class, evidence: by.evidence, ask: null };
+    }
+    if (top && top.class === "verified" && !kb.own.inProgress && !req.orExperience && resumeTop < want) return { answer: "No", class: "verified", evidence: top.evidence, ask: null };
+    return none(ask);
+  }
+  if (req.kind === "licence") {
+    const name = /\bdrivers?\b/.test(req.name) ? "driver's" : asWritten(req.raw, req.name);
+    const label = /\b(license|licence|certification|certificate)\b/i.test(name) ? name : `${name} ${req.noun}`;
+    const query = { type: "licence", name: req.name, key: stems(req.name).join(" "), label };
+    const r = answerLicence(kb, query);
+    return r.answer === null ? none(r.ask ?? null, r.evidence) : { answer: r.answer, class: r.class, evidence: r.evidence, ask: null };
+  }
+  if (req.kind === "age") {
+    const question = req.n === 18 ? FACT_ASK.over_18 : `Are you at least ${req.n} years of age?`;
+    const v = ageAnswer(`at least ${req.n} years of age`, kb.profile, kb.now) ?? ynOf(saidTo(kb, question, company));
+    if (v) return { answer: v, class: kb.age !== null ? "derived" : "verified", evidence: [kb.age !== null ? "worked out from your date of birth (never typed into a form)" : "your own answer about your age"], ask: null };
+    return none({ question, kind: "yesno" });
+  }
+  if (req.kind === "condition") {
+    const p = { ...kb.profile, statements: kb.statements };
+    const ev = (what) => [`${what}, on your profile`];
+    if (req.topic === "work_authorized" || req.topic === "work_no_sponsorship") {
+      if (!aboutUS(req.text, p)) return none();
+      const auth = ynOf(p.work_authorized);
+      if (auth === "No") return { answer: "No", class: "verified", evidence: ev("Work authorization"), ask: null };
+      if (auth === null) return none({ question: FACT_ASK.work_authorized, kind: "yesno" });
+      if (req.topic === "work_authorized") return { answer: "Yes", class: "verified", evidence: ev("Work authorization"), ask: null };
+      const free = ynOf(sponsorshipAnswer(req.text, p));
+      if (free === null) return none({ question: FACT_ASK.needs_sponsorship, kind: "yesno" });
+      return { answer: free, class: "verified", evidence: ev("Work authorization and sponsorship"), ask: null };
+    }
+    if (req.topic === "citizenship") {
+      const r = conditionAnswer("us citizen", p, "us citizen");
+      return r.answer ? { answer: r.answer, class: "verified", evidence: ev("Citizenship"), ask: null } : none({ question: FACT_ASK.citizenship, kind: "choice" });
+    }
+    if (req.topic === "can_background_check") {
+      const v = ynOf(p.can_background_check);
+      return v ? { answer: v, class: "verified", evidence: ev("Background check"), ask: null } : none({ question: FACT_ASK.can_background_check, kind: "yesno" });
+    }
+  }
+  return none();
+}
+
+/** The question about one posting's pay, where neither a stated figure nor the person's floor settles it. */
+function payPostingQuestion(posting = {}) {
+  // The words of postingQuestion (requirements.mjs), about what the role pays.
+  return postingQuestion(posting).replace(/^Do you meet the minimum qualifications for /, "Would you accept what ").replace(/\?$/, " pays?");
+}
+
+/**
+ * "Do you meet the minimum qualifications?" for the posting in hand
+ * (context.posting: its description, title, employer), from the record.
+ * { answer, class, evidence, rule, asks, skip, read }.
+ */
+export function weighQualifications(kb, ctx = {}, lines = []) {
+  const posting = ctx.posting ?? null;
+  const company = String(ctx.company ?? posting?.company ?? "");
+  if (!posting) return { answer: null, class: "unknown", evidence: [], rule: "no posting in hand to read the requirements of", asks: [], skip: null, read: null };
+  const read = readRequirements(posting.description ?? "");
+  const perPosting = postingQuestion(posting);
+  // Their own answer about this posting given as one of this list's own lines ("I meet all of the minimum qualifications").
+  {
+    const mine = saidTo(kb, perPosting, company);
+    const line = mine !== null && ynOf(mine) === null ? (lines ?? []).find((o) => questionKey(o) === questionKey(mine)) : null;
+    if (line) return { answer: line, pick: line, class: "employer-specific", evidence: ["your own answer about this posting"], rule: "the person's own answer about this posting, in this list's words", asks: [], skip: null, read: { found: read.found, requirements: read.requirements.length, unread: read.unread.length, uncertain: Boolean(read.uncertain) } };
+  }
+  // A posting outside the United States: the profile's work rights are not about its country (screening.mjs aboutUS).
+  const abroad = kb.profile.posting_country ?? postingCountry(posting.location) ?? null;
+  const here = abroad && !kb.profile.posting_country ? { ...kb, profile: { ...kb.profile, posting_country: abroad } } : kb;
+  const sum = addUp(read, (r) => weighRequirement(here, r, { ...ctx, company }), ynOf(saidTo(kb, perPosting, company)));
+  const asks = sum.answer !== null ? [] : sum.perPosting ? [{ question: perPosting, kind: "yesno", perPosting: true }] : sum.asks;
+  const skip = sum.answer === "No"
+    ? { reason: sum.unmet?.by === "person" ? "you said you do not meet this posting's minimum qualifications" : `your record does not meet a minimum requirement this posting states: ${String(sum.unmet?.line ?? "").slice(0, 120)}` }
+    : null;
+  return { answer: sum.answer, class: sum.class, evidence: sum.evidence, rule: sum.rule, asks, skip, read: { found: read.found, requirements: read.requirements.length, unread: read.unread.length, uncertain: Boolean(read.uncertain) } };
+}
+
+/**
+ * One of the three questions, from the record: null for any other
+ * question. { kind, answer, class, evidence, rule, asks, skip, hold, pick,
+ * defer }: `asks` are what a form that will not go without the answer
+ * waits on (each { question, kind, options?, perPosting? }); `skip` says a
+ * verified No that should stop the application before it is sent; `hold`
+ * that the person asked to be asked each time.
+ */
+function intelAnswer(kb, q, lines, ctx) {
+  const company = String(ctx.company ?? "");
+  const posting = ctx.posting ?? null;
+  if (asksQualifications(q)) {
+    const w = weighQualifications(kb, ctx, lines);
+    const each = posting ? { question: postingQuestion(posting), kind: lines.length >= 2 ? "choice" : "yesno", options: lines, perPosting: true } : null;
+    const whole = { kind: "qualifications", answer: w.answer, pick: w.pick ?? null, class: w.class, evidence: w.evidence, rule: w.rule, asks: w.asks, skip: w.skip, hold: false, read: w.read, each };
+    if (w.pick) return whole;
+    // A requirement the question itself names ("... including a valid driver's
+    // license", "(18 or older, a high school diploma)") is the question's
+    // own, whatever the posting lists: the person's.
+    const aside = [...q.matchAll(/\(([^)]{4,})\)|[:—–]\s+([^?]{6,})/g)].map((m) => m[1] ?? m[2] ?? "").join(" ");
+    if (/\b(including|such as|which includes?|namely|specifically)\b/i.test(q) || (aside && CONDITION.test(questionKey(aside)))) return { ...whole, answer: null, class: "unknown", evidence: [], rule: "the question names a requirement of its own", skip: null, asks: w.answer === null ? w.asks : [] };
+    return withOtherClauses(kb, q, company, whole, asksQualifications);
+  }
+  if (asksPayAcceptable(q)) {
+    // Pay and something else in one ("$18 an hour on the overnight shift: is this acceptable?"): the person's, as written.
+    if (PAY_AND_MORE.test(q)) return { kind: "pay", answer: null, class: "unknown", evidence: [], rule: "pay and another condition in one question", asks: [], skip: null, hold: false };
+    const each = posting ? { question: payPostingQuestion(posting), kind: lines.length >= 2 ? "choice" : "yesno", options: lines, perPosting: true } : null;
+    // Their own answer about this posting's pay stands first: a yes or a no, or one of this list's own lines.
+    const about = each ? saidTo(kb, each.question, company) : null;
+    if (about !== null) {
+      const yn = ynOf(about);
+      const line = yn === null ? lines.find((o) => questionKey(o) === questionKey(about)) : null;
+      if (yn || line) return { kind: "pay", answer: yn ?? line, pick: line ?? null, class: "employer-specific", evidence: ["your own answer about this posting's pay"], rule: "the person's own answer about this posting", asks: [], skip: yn === "No" ? { reason: "you said you would not accept what this posting pays" } : null, hold: false, each };
+    }
+    // Their own answer to these very words, where the words state the pay.
+    const stated = payInQuestion(q);
+    const mine = stated ? ynOf(saidTo(kb, q, company)) : null;
+    if (mine) return { kind: "pay", answer: mine, class: "verified", evidence: ["your own answer to this question"], rule: "the person's own answer", asks: [], skip: null, hold: false, each };
+    const r = payAcceptable(q, { profile: kb.profile, search: kb.search, posting, own: saidTo(kb, PAY_FLOOR_QUESTION) });
+    const asks = r.answer !== null ? [] : r.ask ? [r.ask] : !stated && each ? [{ ...each, kind: "yesno", options: [] }] : [];
+    const skip = r.answer === "No" ? { reason: "the pay stated is below the least you said you would accept" } : null;
+    return withOtherClauses(kb, q, company, { kind: "pay", answer: r.answer, class: r.class, evidence: r.evidence, rule: r.rule, asks, skip, hold: false, each }, asksPayAcceptable);
+  }
+  if (asksDesiredPay(q)) {
+    const mine = saidTo(kb, q, company);
+    if (mine !== null) return null; // their own answer to these words stands (the caller's own rule)
+    const r = payDesired(q, { profile: kb.profile, search: kb.search, own: saidTo(kb, PAY_FLOOR_QUESTION) });
+    return { kind: "pay", answer: r.answer, class: r.class, evidence: r.evidence, rule: r.rule, asks: [], skip: null, hold: false };
+  }
+  const cat = selfIdCategory(q);
+  if (cat) {
+    const prefs = ctx.selfid ?? {};
+    const each = posting ? saidTo(kb, selfIdPostingQuestion(cat, posting), company) : null;
+    // No standing choice: their own answer to these very words stands (the caller's own rule).
+    if (each === null && !prefs?.[cat]?.choice && saidTo(kb, q, company) !== null) return null;
+    const s = selfIdSay(q, lines, { prefs, posting, own: each });
+    if (!s) return null;
+    const mineHere = posting ? { question: selfIdPostingQuestion(cat, posting), kind: lines.length >= 2 ? "choice" : "text", options: lines, perPosting: true } : null;
+    if (s.say === "wait") return { kind: "selfid", category: cat, answer: null, class: "unknown", evidence: [], rule: s.rule, asks: posting || !s.perPosting ? [s.ask] : [], skip: null, hold: Boolean(s.always), each: mineHere };
+    return {
+      kind: "selfid", category: cat, answer: s.value, pick: s.pick, class: s.perPosting ? "employer-specific" : "verified", each: mineHere,
+      evidence: [s.say === "decline" ? "your standing choice: decline to answer" : s.perPosting ? "your own answer for this application" : "the self-identification you gave"],
+      rule: s.rule, skip: null, hold: false,
+      // Their own words, and no line of this list says them: this application's own question.
+      asks: s.say === "own" && lines.length && !s.pick && posting ? [{ question: selfIdPostingQuestion(cat, posting), kind: "choice", options: lines, perPosting: true }] : [],
+    };
+  }
+  return null;
+}
+
+// Something else a pay question may ask in the same breath: a shift, a place, a schedule.
+const PAY_AND_MORE = /\b(shifts?|schedule|overnight|weekends?|nights?|evenings?|holidays?|hours (per|a|each) week|location|commut\w*|travel|relocat\w*|on-?site|in-?person|hybrid|part[- ]time|full[- ]time)\b/i;
+const SECOND_CLAUSE = /\b(?:and|as well as|plus|along with|in addition)\b(?= (?:are|do|does|did|have|has|can|could|will|would|is) you\b| (?:able|willing|available|authorized|eligible|at least|over|a valid|a current|1[4-9]|2[0-5])\b)/;
+
+/**
+ * One of these questions asked together with another ("Do you meet the
+ * minimum qualifications and are you at least 18?"): each part weighed on
+ * its own. No where this part is a verified No; Yes only where this part
+ * is Yes and the record says yes to every other part (screening.mjs
+ * conditionAnswer); otherwise the person's, as written. A question of one
+ * part is returned as it came.
+ */
+function withOtherClauses(kb, q, company, whole, isMine) {
+  const k = questionKey(q, company);
+  const parts = conditionsOf(k) ?? (SECOND_CLAUSE.test(k) ? k.split(SECOND_CLAUSE).map((x) => x.trim()).filter(Boolean) : null);
+  if (!parts || parts.length < 2) return whole;
+  const others = parts.filter((x) => !isMine(x));
+  if (!others.length || others.length === parts.length) return { ...whole, answer: null, class: "unknown", evidence: [], rule: "two questions in one, not every part read", asks: [], skip: null };
+  const p = { ...kb.profile, statements: kb.statements };
+  const said = others.map((part) => conditionAnswer(part, p, q));
+  const two = (rule) => ({ ...whole, answer: null, class: "unknown", evidence: [], rule, asks: [], skip: null });
+  if (/\bor\b/.test(k.replace(/\b(1[4-9]|2[0-5])( years?)?( old| of age)? or (older|over|above|up)\b/g, " ").replace(/\bnow or in the future\b/g, " ").replace(/\bdiploma or ged\b/g, " "))) return two("two questions joined by or: the person's, as written");
+  if (said.some((x) => x.against)) return two("a part asked the other way round, which one Yes or No cannot carry");
+  if (whole.answer === "No") return whole;
+  if (said.some((x) => x.answer === "No")) return { ...whole, answer: "No", class: "verified", evidence: ["one part of the question is a No on your record"], rule: "one part of two is not met on the record", asks: [], skip: null };
+  if (whole.answer === "Yes" && said.every((x) => x.answer === "Yes")) return { ...whole, rule: `${whole.rule}; and every other part of the question from the record` };
+  return two("two questions in one, not settled part by part");
+}
+
+/** Which of the three questions this is ("qualifications", "pay", "selfid"), or null: for a caller that only counts. */
+export function intelKind(question) {
+  const q = String(question ?? "");
+  return asksQualifications(q) ? "qualifications" : asksPayAcceptable(q) || asksDesiredPay(q) ? "pay" : selfIdCategory(q) ? "selfid" : null;
+}
+
+// ---------------------------------------------------------------------------
 // The one entry point
 // ---------------------------------------------------------------------------
 const CACHE = new Map();
@@ -880,7 +1175,7 @@ export function knowledgeFor(ctx = {}) {
   if (ctx.knowledge) return ctx.knowledge;
   const p = ctx.profile ?? {};
   const now = ctx.now ? new Date(ctx.now) : new Date();
-  const key = JSON.stringify([p.resume_text?.length ?? 0, p.resume_text?.slice(0, 80) ?? "", p.years_experience, p.education_level, p.earliest_start, p.date_of_birth ? 1 : 0, p.statements ?? ctx.statements ?? null, (ctx.roles ?? []).length, (ctx.answers ?? []).length, ctx.answersVersion ?? 0, now.toISOString().slice(0, 10)]);
+  const key = JSON.stringify([p.resume_text?.length ?? 0, p.resume_text?.slice(0, 80) ?? "", p.years_experience, p.education_level, p.earliest_start, p.date_of_birth ? 1 : 0, p.statements ?? ctx.statements ?? null, (ctx.roles ?? []).length, (ctx.answers ?? []).length, ctx.answersVersion ?? 0, now.toISOString().slice(0, 10), p.salary_expectation ?? null, ctx.search?.salary_floor ?? null, p.work_authorized ?? null, p.needs_sponsorship ?? null, p.over_18 ?? null, p.can_background_check ?? null, p.citizenship ?? null]);
   const hit = CACHE.get(key);
   if (hit && hit.profile === p) return hit.kb;
   const kb = buildKnowledge({ profile: p, roles: ctx.roles ?? [], answers: ctx.answers ?? [], statements: ctx.statements ?? null, search: ctx.search ?? null, now });
@@ -922,6 +1217,34 @@ export function knowledgeAnswer(question, options = [], context = {}) {
   };
   if (!q.trim()) return done(unknown("no question"));
   const key = questionKey(q, company);
+
+  // The posting's minimum qualifications, pay, voluntary self-identification:
+  // from the record and the person's standing choices, where the caller asks
+  // for that (context.intel); never from a default, and never from an answer
+  // given about another posting.
+  if (ctx.intel) {
+    const it = intelAnswer(kb, q, lines, ctx);
+    if (it) {
+      let pick = it.pick ?? null;
+      if (!pick && it.answer !== null && lines.length) pick = fitAnswer(it.answer, lines, q) ?? null;
+      const settled = it.answer;
+      // A list with no line for the answer: nothing is chosen from it, and the
+      // person is asked about this posting with the list's own lines. Their own
+      // self-identification is still theirs for the caller's own matching.
+      const noLine = lines.length > 0 && !pick && it.answer !== null;
+      const answer = noLine && it.kind !== "selfid" ? null : it.answer;
+      const asks = noLine && it.kind !== "selfid" && it.each ? [it.each] : it.asks ?? [];
+      const r = {
+        answer, pick, class: answer === null ? "unknown" : it.class, evidence: it.evidence ?? [], query: { type: it.kind, category: it.category ?? null }, meaning: asks[0]?.meaning ?? null,
+        ask: answer === null ? asks[0] ?? null : null, asks, blocks: answer === null, rule: noLine && it.kind !== "selfid" ? `${it.rule}; no line of this list says it` : it.rule,
+        intel: it.kind, skip: noLine ? null : it.skip ?? null, hold: Boolean(it.hold), settled, read: it.read ?? null,
+        // This posting's (or this application's) own question: what the person is asked where the form would not take what the record says.
+        each: it.each ?? null,
+      };
+      try { ctx.seen?.(q, lines, r); } catch { /* a caller's note must not change the answer */ }
+      return r;
+    }
+  }
 
   // The person's own answer to these very words stands: nothing here speaks over it.
   const mine = kb.person.filter((a) => questionKey(String(a.question || a.q_key || ""), company) === key);
@@ -1089,6 +1412,8 @@ export function knowledgeSummary(kb, asked = []) {
  */
 export function askableOf(question, company = "") {
   if (aboutEmployer(question, company)) return null;
+  const own = ownAsk(question);
+  if (own) return own;
   const query = queryOf(question, company);
   const meaning = meaningOf(query);
   if (!meaning) return null;
@@ -1104,6 +1429,9 @@ export function askableOf(question, company = "") {
 export function answerFromGiven(question, given, company = "", now = new Date()) {
   const a = askableOf(question, company);
   if (!a || blank(given)) return null;
+  // This module's own questions about pay and schooling: the answer as given.
+  if (a.meaning === PAY_FLOOR_MEANING) { const n = String(given).replace(/[$,\s]/g, ""); return /^\d{1,9}(\.\d{1,2})?$/.test(n) ? n : null; }
+  if (a.meaning.startsWith("degree:")) return yesNo(given);
   const profile = a.meaning === "years:total" ? { years_experience: String(given) } : {};
   const answers = a.meaning === "years:total" ? [] : [{ question: a.question, answer: String(given), confirmed: true, provenance: "person" }];
   const r = knowledgeAnswer(question, [], { profile, answers, company, now });

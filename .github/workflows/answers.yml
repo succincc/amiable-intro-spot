@@ -45,6 +45,9 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           ANSWERS_ONLY: "true"
+          # As the applier itself is switched (intel.mjs): a self-identification
+          # nobody chose is declined here only while it still is there.
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Opens secrets stored sealed (sealed.mjs); empty until the owner sets it, which changes nothing.
           SEAL_KEY: ${{ secrets.SEAL_KEY }}

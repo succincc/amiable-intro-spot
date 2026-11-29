@@ -4047,13 +4047,13 @@ quiet.hideJob({ company: "ZQ" });
       ["leverBoard"], ["gemBoard"], true, true,
       { 1: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 2: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 3: { systems: 3, found: 3, tried: 2, sent: 2, confirmed: 1 } }]);
 
-  // The workflows: the switch is the gate's, and the new reporter is the verify job's last step.
+  // The workflows: the switch is the gate's, and the new reporter is a step of the verify job.
   const flow = fs.readFileSync(new URL("./.github/workflows/discover.yml", import.meta.url), "utf8");
   const verify = fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8");
   const src = fs.readFileSync(new URL("./discover.mjs", import.meta.url), "utf8");
-  check("discover: its workflow hands the decision to the gate (no setting that saves by itself), passes the off switch through, keeps each person's answers for the next only for the run; the reader sends nothing but through its gate; the coverage reporter is the verify job's last step", [
+  check("discover: its workflow hands the decision to the gate (no setting that saves by itself), passes the off switch through, keeps each person's answers for the next only for the run; the reader sends nothing but through its gate; the coverage reporter is a step of the verify job", [
     /DISCOVER_MODE: \$\{\{ github\.event\.inputs\.mode \|\| 'auto' \}\}/.test(flow), /DISCOVER_SAVE: \$\{\{ vars\.DISCOVER_SAVE \}\}/.test(flow), /vars\.DISCOVER_SAVE == 'true'/.test(flow), /DISCOVER_SHARE_DIR: \$\{\{ runner\.temp \}\}/.test(flow),
-    (quiet.withoutComments(src).match(/client\.get\(/g) ?? []).length, /run: node forusers\.mjs coverage\.mjs\s*$/.test(verify.trimEnd()),
+    (quiet.withoutComments(src).match(/client\.get\(/g) ?? []).length, /^\s*run: node forusers\.mjs coverage\.mjs\s*$/m.test(verify),
     [D.turnSlice(1975, 20, 7), D.turnSlice(5, 20, 3), D.turnSlice(0, 20, 3)],
     D.compact({ sources: 3, listed: 0, out: {}, sites: { "postings read": 2, other: 0 }, mode: "report", run: { violations: 0, requests: 9 } }),
     (() => { const x = D.siteOf({ name: "N", careers_url: "https://www.x.test/careers", resolved_url: null, note: "browser: runs on breezy at x.breezy.hr, which the applier does not handle yet" }); return [x.domain, x.system, x.systemUrl, x.key.length]; })(),
@@ -4814,5 +4814,269 @@ quiet.hideJob({ company: "ZQ" });
     fns.map((f) => /\bexecute\b\s+'|create temp/i.test(f?.body ?? "")),
   ], [[true, true, true], [false, false, false], [true, true, true], [false, false, false]]);
 }
+{
+  // Three questions once answered for everybody (docs/DEFAULTS.md): "do you
+  // meet the basic qualifications" from the posting's own minimum
+  // requirements and the record (requirements.mjs), "is this pay
+  // acceptable" from the person's stated preference (pay.mjs), and
+  // voluntary self-identification from their standing choice (selfid.mjs);
+  // asked through knowledgeAnswer (context.intel), with the applier's side
+  // in intel.mjs. Never a default: Yes only from the record, No only where
+  // verified, otherwise the person, asked for the one missing fact.
+  const fs = await import("node:fs");
+  const R = await import("./requirements.mjs");
+  const P = await import("./pay.mjs");
+  const S = await import("./selfid.mjs");
+  const I = await import("./intel.mjs");
+  const K = await import("./knowledge.mjs");
+  const now = new Date("2026-11-29T12:00:00Z");
+  check("requirements: the question is one about the posting's minimum qualifications, as a yes or a no; an essay, the body and an age are other questions", [
+    "Do you meet the basic qualifications for this role as specified in the job description?", "Do you meet all of the minimum requirements listed in the job description?",
+    "I certify that I meet the minimum qualifications", "Do you possess the required qualifications?", "Do you meet the requirements for this position?",
+    "Please describe how you meet the minimum qualifications.", "Do you meet the physical requirements of this position?", "Do you meet the minimum age requirement of 18?",
+    "Are you able to meet the attendance requirements?", "Do you have experience?",
+  ].map(R.asksQualifications), [true, true, true, true, true, false, false, false, false, false]);
+  const posting = "About the job\nWe move freight.\n\nResponsibilities:\n- Load trucks\n\nMinimum Qualifications:\n• High school diploma or GED\n• 2+ years of warehouse experience\n• Must be at least 18 years of age\n• Legally authorized to work in the United States\n\nPreferred Qualifications:\n• Bachelor's degree\n\nBenefits\nHealth insurance.";
+  const read = R.readRequirements(posting);
+  check("requirements: the posting's own section, under its own heading, to the next heading; what it prefers is no minimum; a posting with no such heading is not read", [
+    read.found, read.lines.length, read.requirements.map((r) => r.kind), read.unread, read.uncertain,
+    R.readRequirements("Come and work with us. You should have a bachelor's degree.").found,
+    R.readRequirements("Minimum Qualifications: High school diploma or equivalent; 1 year of retail experience.\nPay: weekly.").requirements.map((r) => [r.kind, r.level ?? r.before]),
+    R.readRequirements("<p><strong>Basic Qualifications</strong></p><ul><li>Associate degree</li><li>Master's degree preferred</li></ul><p><strong>Benefits</strong></p><ul><li>10 years of vesting</li></ul>").requirements.map((r) => r.level),
+  ], [true, 4, ["degree", "years", "age", "condition"], [], false, false, [["degree", "highschool"], ["years", "retail"]], ["associate"]]);
+  check("requirements: where the section ends cannot be told, what was read may show a requirement unmet and never every one met; a line that lets something stand in for a requirement is kept", [
+    R.readRequirements("Minimum Qualifications\n- High school diploma or GED\nYou will also work weekends.\n- Bachelor's degree").uncertain,
+    R.readRequirements("Minimum Qualifications\n- High school diploma or GED\nYou will also work weekends.\n- Bachelor's degree").requirements.length,
+    R.readRequirements("Basic Qualifications\n- 3+ years of sales experience\nEven better if you have\n- Master's degree").requirements.map((r) => r.kind),
+    R.readRequirements("Requirements\n- Bachelor's degree\n- Equivalent experience may be considered in lieu of a degree").substitution,
+  ], [true, 1, ["years"], true]);
+  const kinds = (line) => { const r = R.readRequirement(line); return r?.preferred ? "preferred" : r?.unread ? "unread" : r.requirements.map((q) => (q.kind === "any" ? `any(${q.of.map((x) => x.kind).join(",")})` : q.kind)).join("+"); };
+  check("requirements: a line is read only as a kind that can be checked: years, a degree, a licence, an age, the right to work, a background check; anything else is not", [
+    "2+ years of warehouse experience", "Minimum of six (6) months of retail experience", "1-2 years of experience in customer service", "Bachelor's degree in Accounting", "High school diploma/GED",
+    "Associate degree and 2 years of customer service experience", "Must be 18+ with a valid driver's license", "A Bachelor's degree or a Master's degree", "Current CPR certification",
+    "Must pass a background check and drug screen", "US citizenship required", "Master's degree preferred", "Excellent communication skills", "Ability to lift 50 pounds",
+    "Experience with Excel", "Ability to obtain a forklift certification within 90 days", "CPR and First Aid certification",
+  ].map(kinds), ["years", "years", "years", "degree", "degree", "degree+years", "age+licence", "any(degree,degree)", "licence", "condition", "condition", "preferred", "unread", "unread", "unread", "unread", "unread"]);
+  const w = (answer, ask = null) => () => ({ answer, class: "verified", evidence: [], ask });
+  const two = { found: true, requirements: [{ kind: "degree", line: "A" }, { kind: "years", line: "B" }], unread: [], uncertain: false, substitution: false };
+  check("requirements: Yes only where every stated requirement is met; No where one is verifiably unmet; otherwise the one missing fact, or the posting's own question; the person's own answer about the posting first", [
+    R.addUp(two, w("Yes")).answer, R.addUp(two, (r) => w(r.line === "B" ? "No" : null)()).answer, R.addUp(two, (r) => w(r.line === "B" ? "No" : "Yes")()).unmet.line,
+    R.addUp(two, (r) => (r.line === "A" ? w("Yes")() : w(null, { question: "Q?" })())).asks, R.addUp(two, (r) => (r.line === "A" ? w("Yes")() : w(null)())).perPosting,
+    R.addUp({ ...two, unread: ["Team player"] }, w("Yes")).answer, R.addUp({ ...two, unread: ["Team player"] }, w("Yes")).perPosting, R.addUp({ ...two, uncertain: true }, w("Yes")).answer,
+    R.addUp({ ...two, unread: ["Team player"] }, (r) => w(r.line === "A" ? "No" : "Yes")()).answer, R.addUp({ ...two, unread: ["Equivalent experience"], substitution: true }, (r) => w(r.line === "A" ? "No" : "Yes")()).answer,
+    R.addUp({ found: false, requirements: [], unread: [] }, w("Yes")).perPosting, R.addUp({ found: true, requirements: [], unread: [] }, w("Yes")).answer,
+    R.addUp(two, w("No"), "Yes").answer, R.addUp(two, w("Yes"), "No").unmet.by,
+    // Under a plain "Requirements" a line may be a wish: every one met is a Yes, one unmet is the person's to say.
+    R.addUp({ ...two, strong: false }, w("Yes")).answer, R.addUp({ ...two, strong: false }, (r) => w(r.line === "B" ? "No" : "Yes")()).answer, R.addUp({ ...two, strong: false }, (r) => w(r.line === "B" ? "No" : "Yes")()).perPosting,
+    ["Requirements:\n- Bachelor's degree", "Minimum Requirements\n- Bachelor's degree", "Basic Qualifications: High school diploma", "Qualifications\n- CPR certification", "Must Haves\n- 2 years of experience"].map((d) => R.readRequirements(d).strong),
+  ], ["Yes", "No", "B", [{ question: "Q?" }], true, null, true, null, "No", null, true, null, "Yes", "person", "Yes", null, true, [false, true, true, false, true]]);
+  check("requirements: the question about one posting names its employer and role; a title that would read as another question is left out", [
+    R.postingQuestion({ id: "3f2a9c10-aaaa", title: "Dock Lead", company: "Example Freight" }), R.postingQuestion({ id: "x1", title: "Visa Sponsorship Clerk", company: "Acme; Inc" }), R.postingQuestion({}),
+  ], ["Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting 3f2a9c)?", "Do you meet the minimum qualifications for this role at Acme Inc (posting x1)?", "Do you meet the minimum qualifications for this role at this employer?"]);
+
+  check("pay: which questions ask whether stated pay suits the person, which ask what they want (and in what unit), and which only acknowledge it", [
+    ["Is the pay rate of $18/hour acceptable to you?", "This position pays $17.50 per hour. Are you comfortable with this rate?", "Does the compensation range of $50K-$60K align with your expectations?", "Would you accept an hourly rate of $22?",
+      "I understand the pay rate for this position is $15/hr", "Is the schedule acceptable to you?", "What is your desired salary?"].map(P.asksPayAcceptable),
+    ["What is your desired salary?", "Desired hourly rate", "What are your minimum salary requirements?", "What is your desired annual/monthly salary?", "What is your current salary?", "Is the pay rate of $18/hour acceptable to you?"].map((q) => { const a = P.asksDesiredPay(q); return a ? `${a.unit}${a.least ? " least" : ""}` : null; }),
+  ], [[true, true, true, true, false, false, false], ["year", "hour", "year least", "year", null, null]]);
+  const floor = { profile: { salary_expectation: 52000 }, search: { salary_floor: 41600 } };
+  const pa = (q, ctx) => P.payAcceptable(q, ctx).answer;
+  check("pay: Yes only where the whole of the stated pay is at or above the least they would accept (or, with no floor, what they hope for); No only where it is all below their floor; a straddle, no figure, another currency or no preference is theirs", [
+    pa("Is the pay rate of $20/hour acceptable to you?", floor), pa("Is the pay rate of $19.99/hour acceptable to you?", floor), pa("The range is $19.00 - $21.00 per hour. Is this acceptable?", floor),
+    pa("Is a salary of $60,000 acceptable?", { profile: { salary_expectation: 52000 } }), pa("Is a salary of $45,000 acceptable?", { profile: { salary_expectation: 52000 } }),
+    pa("Is the pay rate of $20/hour acceptable to you?", { profile: {} }), P.payAcceptable("Is the pay rate of $20/hour acceptable to you?", { profile: {} }).ask?.question,
+    pa("Is a salary of €40,000 acceptable?", floor), pa("Is the pay acceptable?", floor), pa("Is the pay acceptable?", { ...floor, posting: { salary_text: "$21 - $24 an hour" } }), pa("Is the pay acceptable?", { ...floor, posting: { salary_min: 30000, salary_max: 38000 } }),
+    pa("Is the pay rate of $20/hour acceptable to you?", { profile: {}, search: { salary_floor: 0 } }), pa("Is the pay rate of $20/hour acceptable to you?", { profile: {}, own: "36000" }), pa("Is the pay rate of $20/hour acceptable to you?", { profile: {}, search: { salary_floor: 36000 }, own: "45000" }),
+  ], ["Yes", "No", null, "Yes", null, null, P.PAY_FLOOR_QUESTION, null, null, "Yes", "No", null, "Yes", "No"]);
+  check("pay: an hour and a year compared as a year of full-time work; a posting's bare figures read as a year's or an hour's only where that is plain; a desired figure in the unit asked, only from what the person said", [
+    P.postingPay({ salary_text: "$18.50 - $22.00 per hour" }), P.postingPay({ salary_min: 18, salary_max: 21 })?.min, P.postingPay({ salary_min: 45000, salary_max: 52000 })?.max, P.postingPay({ salary_min: 2500 }), P.postingPay({ salary_text: "€40,000" }),
+    P.payDesired("Desired hourly rate", floor).answer, P.payDesired("What is your desired salary?", floor).answer, P.payDesired("What are your minimum salary requirements?", floor).answer,
+    P.payDesired("What is your desired salary?", { profile: {} }).answer, P.payDesired("What is your desired salary?", { profile: {}, search: { salary_floor: 41600 } }).answer, P.payPreference({ profile: {}, own: "22" }).floor,
+  ], [{ min: 38480, max: 45760, text: "$18.50 - $22 per hour" }, 37440, 52000, null, null, "25", "52000", "41600", null, null, 45760]);
+
+  const sk = JSON.parse(fs.readFileSync(new URL("./loadtest/selfid-keys.json", import.meta.url), "utf8"));
+  const bare = ({ hispanic: _h, ...rest }) => rest;
+  check("self-identification: the person's standing choice from the review's record and the columns they set themselves; a default nobody confirmed is no choice (loadtest/selfid-keys.json, as the panel reads it)", [
+    sk.prefs.filter((c) => JSON.stringify(bare(S.selfIdPrefs(c.profile, c.marks))) !== JSON.stringify(c.expect)).map((c) => c.name),
+    sk.save.filter((c) => JSON.stringify(S.selfIdSave(c.category, c.answer)) !== JSON.stringify(c.expect)).map((c) => `${c.category}: ${c.answer}`),
+    sk.items.filter((c) => S.selfIdItemCategory(c.item) !== c.category).map((c) => c.item), sk.prefs.length >= 8,
+  ], [[], [], [], true]);
+  const GENDER = ["Male", "Female", "Decline to self-identify"];
+  const prefs = (g) => ({ gender: g, race: { choice: null }, veteran: { choice: null }, disability: { choice: null }, orientation: { choice: null } });
+  const say = (q, o, p, more = {}) => { const s = S.selfIdSay(q, o, { prefs: p, posting: { id: "pa0001", company: "Example Freight" }, ...more }); return [s.say, s.pick, s.ask?.question ?? null, Boolean(s.always)]; };
+  check("self-identification: with no choice made nothing is said, and the form's own way of declining is never chosen for the person; decline only as their standing choice; their own words only on a line that is them; asked each time where they said so", [
+    say("Gender", GENDER, prefs({ choice: null })), say("Gender", GENDER, prefs({ choice: "decline", value: "Decline to self-identify" })), say("Gender", ["Male", "Female"], prefs({ choice: "decline", value: "Decline to self-identify" })),
+    say("Gender", ["Man", "Woman", "Prefer not to disclose"], prefs({ choice: "own", value: "Female" })), say("Please select your pronouns", ["She/her", "He/him"], prefs({ choice: "own", value: "Female" })),
+    say("Gender", GENDER, prefs({ choice: "ask", value: null })), say("Gender", GENDER, prefs({ choice: "ask", value: null }), { own: "Female" }),
+    // A question their own words do not answer is never worked out from them.
+    say("Are you Hispanic or Latino?", ["Yes", "No", "Decline"], { ...prefs({ choice: null }), race: { choice: "own", value: "White" } }), say("Are you Hispanic or Latino?", ["Yes", "No", "Decline"], { ...prefs({ choice: null }), race: { choice: "own", value: "Hispanic or Latino" } }),
+    say("Are you Hispanic or Latino?", ["Yes", "No", "Decline"], { ...prefs({ choice: null }), race: { choice: "own", value: "White" }, hispanic: "No" }).slice(0, 1), say("Do you identify as transgender?", ["Yes", "No"], { ...prefs({ choice: null }), orientation: { choice: "own", value: "Bisexual" } }).slice(0, 2),
+    S.selfIdCategory("Veteran employment agency or representative"), S.selfIdCategory("Do you need a disability accommodation to interview?"), S.selfIdCategory("What is your sexual orientation?"), S.selfIdCategory("Are you Hispanic or Latino?"),
+    S.ownLine("veteran", "I am not a protected veteran", ["I identify as one or more of the classifications of protected veteran", "I am not a protected veteran", "I do not wish to self-identify"]),
+    S.ownLine("veteran", "I am not a protected veteran", ["I AM NOT A VETERAN", "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN", "I DO NOT WISH TO ANSWER"]),
+    S.ownLine("race", "White", ["White (Not Hispanic or Latino)", "Hispanic or Latino", "Asian (Not Hispanic or Latino)"]), S.ownLine("race", "Hispanic or Latino", ["White (Not Hispanic or Latino)", "Hispanic or Latino"]),
+  ], [["wait", null, S.SELFID_ITEM.gender, false], ["decline", "Decline to self-identify", null, false], ["wait", null, "Your gender answer for your application to Example Freight (posting pa0001)", false],
+      ["own", "Woman", null, false], ["wait", null, "Your gender answer for your application to Example Freight (posting pa0001)", false], ["wait", null, "Your gender answer for your application to Example Freight (posting pa0001)", true], ["own", "Female", null, false],
+      ["wait", null, "Your race / ethnicity answer for your application to Example Freight (posting pa0001)", false], ["own", "Yes", null, false], ["own"], ["wait", null],
+      null, null, "orientation", "race", "I am not a protected veteran", null, "White (Not Hispanic or Latino)", "Hispanic or Latino"]);
+  const masked = S.maskSelfId({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer", hispanic_latino: "No", city: "Princeton" },
+    S.selfIdPrefs({ gender: "Female", veteran_status: "I am not a protected veteran" }, [{ item: "selfid:disability", state: "confirmed", value: "decline" }, { item: "selfid:race", state: "confirmed", value: "ask" }]));
+  check("self-identification: the profile the applier answers from holds what the person chose and nothing where they chose nothing or asked to be asked", [masked.gender, masked.race_ethnicity, masked.veteran_status, masked.disability_status, masked.hispanic_latino, masked.city],
+    ["Female", null, null, "I do not want to answer", null, "Princeton"]);
+
+  const resume = ["EXPERIENCE", "Warehouse Associate | Example Logistics | Jan 2021 - Present", "Forklift Operator | Sample Freight | Jun 2018 - Dec 2020", "EDUCATION", "High school diploma, Example High School, 2016", "CERTIFICATIONS", "Forklift Certification, expires 06/2027", "CPR/AED Certified (2019 - 2021)"].join("\n");
+  const person = { resume_text: resume, date_of_birth: "1995-04-02", education_level: "High school diploma", work_authorized: "Yes", statements: { resume_complete: "Yes" } };
+  const job = (description, more = {}) => ({ id: "pa0001", title: "Dock Lead", company: "Example Freight", description, ...more });
+  const BQ = "Do you meet the basic qualifications for this role?";
+  const ka = (q, ctx, o = []) => { const r = K.knowledgeAnswer(q, o, { now, intel: true, selfid: {}, company: "Example Freight", ...ctx }); return [r.answer, r.asks?.[0]?.question ?? null, Boolean(r.skip), r.blocks]; };
+  check("knowledge: the minimum qualifications from the posting's own words and the record: Yes where every one is met, the one missing fact asked for by name, a verified No that stops the application, the posting's own question where a line cannot be checked", [
+    ka(BQ, { profile: person, posting: job(posting) }),
+    ka(BQ, { profile: { ...person, resume_text: "" }, posting: job(posting) }),
+    ka(BQ, { profile: person, posting: job(posting.replace("High school diploma or GED", "Bachelor's degree")) }),
+    ka(BQ, { profile: person, posting: job(posting.replace("• Must be at least 18", "• Able to lift 50 pounds\n• Must be at least 18")) }),
+    ka(BQ, { profile: person, posting: job("Come and work with us.") }),
+    ka(BQ, { profile: person, posting: job(posting.replace("2+ years of warehouse", "12+ years of warehouse")) }),
+    ka(BQ, { profile: { ...person, statements: {} }, posting: job(posting.replace("2+ years of warehouse", "12+ years of warehouse")) }),
+    ka(BQ, { profile: person, posting: null }),
+  ], [["Yes", null, false, false], [null, "About you: how many years of experience do you have with warehouse?", false, true], ["No", null, true, false],
+      [null, "Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?", false, true],
+      [null, "Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?", false, true],
+      ["No", null, true, false], [null, "About you: how many years of experience do you have with warehouse?", false, true], [null, null, false, true]]);
+  const own = (question, answer) => ({ question, answer, confirmed: true, provenance: "person" });
+  check("knowledge: the person's own answer is reused for the same fact and the same posting only: years of a kind, a degree, a licence, this posting's own question; never another posting's", [
+    ka(BQ, { profile: { work_authorized: "Yes", over_18: "Yes" }, posting: job(posting), answers: [own("About you: how many years of experience do you have with warehouse?", "3"), own("About you: have you finished high school (a diploma or a GED) or anything higher?", "Yes")] })[0],
+    ka(BQ, { profile: { work_authorized: "Yes", over_18: "Yes" }, posting: job(posting), answers: [own("About you: how many years of experience do you have with warehouse?", "1"), own("About you: have you finished high school (a diploma or a GED) or anything higher?", "Yes")] }).slice(0, 3),
+    ka(BQ, { profile: {}, posting: job("x"), answers: [own("Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?", "Yes")] })[0],
+    ka(BQ, { profile: {}, posting: job("x", { id: "pa0002" }), answers: [own("Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?", "Yes")] })[0],
+    ka(BQ, { profile: {}, posting: job("x"), answers: [own(BQ, "Yes")] })[0],
+    ka(BQ, { profile: person, posting: job("Requirements\n- Valid driver's license"), answers: [own("About you: do you hold a current, valid driver's license?", "Yes")] })[0],
+    ka(BQ, { profile: person, posting: job("Requirements\n- Current CPR certification") }).slice(0, 2),
+  ], ["Yes", ["No", null, true], "Yes", null, null, "Yes", [null, "About you: do you hold a current, valid CPR certification?"]]);
+  check("knowledge: one of these asked together with another is weighed part by part; a requirement the question itself names is the person's; with the caller not asking for it, none of the three is answered here", [
+    ka("Do you meet the minimum qualifications and are you at least 18 years of age?", { profile: person, posting: job(posting) })[0],
+    ka("Do you meet the minimum qualifications and are you able to lift 50 pounds?", { profile: person, posting: job(posting) })[0],
+    ka("Do you meet the minimum qualifications and will you require sponsorship?", { profile: person, posting: job(posting) })[0],
+    ka("Do you meet the minimum qualifications, including a valid commercial driver's license?", { profile: person, posting: job(posting) })[0],
+    ka("This role pays $19.00 per hour on the overnight shift. Is this acceptable to you?", { profile: {}, search: { salary_floor: 30000 } })[0],
+    K.knowledgeAnswer(BQ, [], { now, profile: person, posting: job(posting) }).rule, K.knowledgeAnswer("Gender", GENDER, { now, profile: person }).intel ?? null,
+    K.intelKind(BQ), K.intelKind("Is the pay rate of $18/hour acceptable to you?"), K.intelKind("Veteran Status"), K.intelKind("Are you willing to commute?"),
+  ], ["Yes", null, null, null, null, "not a question about the record", null, "qualifications", "pay", "selfid", null]);
+  check("knowledge: pay and self-identification through the one entry point: a verified No to pay stops the application; no standing choice waits on the review's item, a standing decline is the list's own way of declining", [
+    ka("Is the pay rate of $18/hour acceptable to you?", { profile: {}, search: { salary_floor: 45000 } }, ["Yes", "No"]), ka("Is the pay rate of $18/hour acceptable to you?", { profile: {} }, ["Yes", "No"]),
+    K.knowledgeAnswer("What is your desired hourly rate?", [], { now, intel: true, profile: { salary_expectation: 52000 } }).answer,
+    ka("Gender", { profile: {} }, GENDER), K.knowledgeAnswer("Gender", GENDER, { now, intel: true, profile: {}, selfid: { gender: { choice: "decline", value: "Decline to self-identify" } } }).pick,
+    K.knowledgeAnswer("Veteran Status", ["I am not a protected veteran", "I do not wish to self-identify"], { now, intel: true, profile: {}, selfid: { veteran: { choice: "ask", value: null } }, posting: job("") }).hold,
+    K.chooseKnown({ question: "Gender", options: GENDER, profile: {}, know: { now, intel: true, profile: {}, selfid: {} } }).route,
+    K.chooseKnown({ question: "Gender", options: GENDER, profile: { gender: "Decline to self-identify" }, want: "Decline to self-identify", wantFrom: "rules", know: { now, profile: {} } }).pick,
+  ], [["No", null, true, false], [null, P.PAY_FLOOR_QUESTION, false, true], "25", [null, S.SELFID_ITEM.gender, false, true], "Decline to self-identify", true, "person", "Decline to self-identify"]);
+
+  const led = I.makeLedger();
+  const kr = (q, ctx, o = []) => K.knowledgeAnswer(q, o, { now, intel: true, selfid: {}, company: "Example Freight", seen: (a, b, c) => led.note(a, b, c), ...ctx });
+  kr(BQ, { profile: { ...person, resume_text: "" }, posting: job(posting) });
+  kr("gender gender select one required", { profile: {}, posting: job("") }, GENDER);
+  kr("Are you willing to commute?", { profile: {} });
+  const note = "Filled 9 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: Do you meet the basic qualifications for this role?; gender gender select one required [gender]; Desired hours (per week)";
+  check("intel: a form that waits on one of the three is parked on what the person is asked for it, once each, the rest of the note as it was", [
+    led.entries().length, I.noteWithAsks(note, (item) => led.asksFor(item)),
+    I.noteWithAsks(note, () => []), I.noteWithAsks("Never reached an application form", (item) => led.asksFor(item)),
+    I.noteWithAsks("Stopped before clicking: First name", () => [], [{ question: "Your gender answer for your application to Example Freight (posting pa0001)" }]),
+    led.asksFor("Do you meet the basic qualifications for").map((a) => a.question), led.asksFor("Desired hours (per week)"),
+  ], [2, `Filled 9 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: About you: how many years of experience do you have with warehouse?; ${S.SELFID_ITEM.gender}; Desired hours (per week)`,
+      note, "Never reached an application form", "Stopped before clicking: First name; Your gender answer for your application to Example Freight (posting pa0001)", ["About you: how many years of experience do you have with warehouse?"], []]);
+  const THREE = ["I meet all of the minimum qualifications", "I meet some of the minimum qualifications", "I do not meet the minimum qualifications"];
+  const led2 = I.makeLedger();
+  const kr2 = (q, ctx, o = []) => K.knowledgeAnswer(q, o, { now, intel: true, selfid: {}, company: "Example Freight", seen: (a, b, c) => led2.note(a, b, c), ...ctx });
+  const metNoLine = kr2(BQ, { profile: person, posting: job(posting) }, THREE);
+  kr2(BQ, { profile: person, posting: job(posting) });
+  kr2("Is the pay rate of $18/hour acceptable to you?", { profile: {}, search: { salary_floor: 30000 }, posting: job("") });
+  check("intel: where the record has an answer and the form would not take it (no line of its list says it), the person is asked about that posting with the list's own lines, and their answer in the list's words is used for that posting", [
+    [metNoLine.answer, metNoLine.settled, metNoLine.asks.map((a) => [a.question, a.kind, a.options.length])], led2.asksFor(BQ).map((a) => a.question),
+    led2.asksFor("Is the pay rate of $18/hour acceptable to you?").map((a) => a.question),
+    K.knowledgeAnswer(BQ, THREE, { now, intel: true, profile: {}, posting: job("x"), company: "Example Freight", answers: [own("Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?", "I meet all of the minimum qualifications")] }).pick,
+    K.knowledgeAnswer("Do you meet the minimum qualifications (18 or older, a high school diploma)?", [], { now, intel: true, profile: person, posting: job(posting) }).rule,
+  ], [[null, "Yes", [["Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?", "choice", 3]]], ["Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?"],
+      ["Would you accept what the Dock Lead role at Example Freight (posting pa0001) pays?"], "I meet all of the minimum qualifications", "the question names a requirement of its own"]);
+  const stops = (seenWith) => { const l = I.makeLedger(); seenWith((q, ctx, o = []) => K.knowledgeAnswer(q, o, { now, intel: true, selfid: {}, company: "Example Freight", seen: (a, b, c) => l.note(a, b, c), ...ctx })); const s = I.stopBeforeSubmit(l); return s ? [s.status, s.help_reason ?? null, /Stopped before clicking: Your veteran status answer/.test(s.note) || /minimum requirement/.test(s.skip_reason ?? "") || /least you said/.test(s.skip_reason ?? "")] : null; };
+  check("intel: a verified No is never sent, as a No or as a Yes: the application stops before Submit and is set aside with the reason; what the person asked to be asked about each time waits; anything else goes on", [
+    stops((ask) => ask(BQ, { profile: person, posting: job(posting.replace("High school diploma or GED", "Bachelor's degree")) })),
+    stops((ask) => ask("Is the pay rate of $18/hour acceptable to you?", { profile: {}, search: { salary_floor: 45000 } })),
+    stops((ask) => ask("Veteran Status", { profile: {}, selfid: { veteran: { choice: "ask", value: null } }, posting: job("") })),
+    stops((ask) => ask("Veteran Status", { profile: {}, selfid: { veteran: { choice: "ask", value: null } }, posting: job(""), answers: [own("Your veteran status answer for your application to Example Freight (posting pa0001)", "I am not a protected veteran")] })),
+    stops((ask) => { ask(BQ, { profile: person, posting: job(posting) }); ask("Gender", { profile: {} }, GENDER); }), I.stopBeforeSubmit(null),
+  ], [["skipped", null, true], ["skipped", null, true], ["needs_help", "incomplete", true], null, null, null]);
+  check("intel: the switch is the repository variable CANDIDATE_INTEL at 1 and nothing else; a saved answer about one posting's qualifications or pay, or a self-identification nobody gave, is not what the next form is answered from", [
+    I.intelOn({ CANDIDATE_INTEL: "1" }), I.intelOn({ CANDIDATE_INTEL: "true" }), I.intelOn({}), I.intelOn({ CANDIDATE_INTEL: "0" }),
+    I.notUsedNow({ question: BQ, answer: "Yes", provenance: "person" }), I.notUsedNow({ question: "Is the pay rate of $18/hour acceptable to you?", answer: "Yes", provenance: "rule" }),
+    I.notUsedNow({ question: "Gender", answer: "Decline to self-identify", provenance: "rule" }), I.notUsedNow({ question: "Gender", answer: "Female", provenance: "person" }),
+    I.notUsedNow({ question: "Gender", answer: "Female", provenance: "person" }, { gender: { choice: "ask" } }), I.notUsedNow({ question: "Are you willing to commute?", answer: "Yes", provenance: "rule" }),
+    I.tallyOf(K.knowledgeAnswer(BQ, [], { now, intel: true, profile: person, posting: job(posting) }), true), I.tallyOf(K.knowledgeAnswer("Gender", [], { now, intel: true, profile: {} })), I.tallyOf(K.knowledgeAnswer("Are you willing to commute?", [], { now, intel: true, profile: {} })),
+  ], [true, false, false, false, true, true, true, false, true, false, "former default, counted only: minimum qualifications asked: Yes from the record", "former default: self-identification asked: no standing choice: left empty, or waits where the form insists", null]);
+
+  const ev = await import("./optioneval.mjs");
+  const corpus = JSON.parse(fs.readFileSync(new URL("./loadtest/option-corpus.json", import.meta.url), "utf8"));
+  const r = ev.evaluate({ ...corpus, cases: corpus.cases.filter((c) => c.intel === true) });
+  check("intel: the corpus's cases on the three former defaults (requirement text, pay by the hour and the year, standing choices and none, two questions in one, employers' own lines): none wrong, each as expected, with what the person is asked", [
+    r.cases >= 60, r.wrong, r.missed.map((m) => m.id), r.intel.yes > 10, r.intel.no > 5, r.intel.askedFact > 5, r.intel.askedPosting > 5, r.intel.askedChoice > 3, r.intel.stopped > 5, r.intel.held,
+    corpus.cases.filter((c) => c.intel === true && c.expect.route === "deterministic" && c.expect.pick === "Yes" && !c.posting && /qualifications/i.test(c.question)).length,
+  ], [true, 0, [], true, true, true, true, true, true, 2, 0]);
+
+  process.env.INTELCOUNT_IMPORT_ONLY = "1";
+  const C = await import("./intelcount.mjs");
+  const counted = C.intelCounts({
+    profile: { gender: "Female", veteran_status: "I am not a protected veteran", salary_expectation: 50000 }, search: { salary_floor: 0 }, marks: [{ item: "selfid:race", state: "confirmed", value: "ask" }],
+    answers: [
+      { question: BQ, answer: "Yes", provenance: "rule", times_used: 7 }, { question: "Is the pay rate of $18/hour acceptable to you?", answer: "Yes", provenance: "assumed", times_used: 2 },
+      { question: "Gender", answer: "Decline to self-identify", provenance: "rule", times_used: 30 }, { question: "Veteran Status", answer: "", times_used: 0 },
+      { question: "What is your desired salary?", answer: "50000", provenance: "person", times_used: 4 }, { question: P.PAY_FLOOR_QUESTION, answer: "41600", provenance: "person" },
+      { question: "Are you willing to commute?", answer: "Yes", provenance: "rule", times_used: 9 },
+    ],
+    parked: [
+      { last_error: `Filled 2 fields. Stopped before clicking: ${S.SELFID_ITEM.gender}; First thing` },
+      { last_error: "Filled 2 fields. Stopped before clicking: Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting pa0001)?" },
+      { last_error: "Never reached an application form" },
+    ],
+  });
+  const printed = C.intelLines(counted).join("\n");
+  check("intelcount: the reporter's counts for one person: questions of each kind and who answered them, standing choices, a pay preference, postings waiting; counts and kinds only", [
+    counted.questions.qualifications, counted.questions["self-identification"], counted.questions["pay wanted"].byPerson, counted.choices, counted.pay, counted.waiting,
+    /Female|41600|50000|Example Freight|Dock Lead/.test(printed), C.intelLines(counted).length,
+  ], [{ asked: 1, used: 7, byPerson: 0, byRule: 1, unanswered: 0 }, { asked: 2, used: 30, byPerson: 0, byRule: 1, unanswered: 1 }, 1, { own: 1, decline: 0, ask: 1, none: 3 },
+      { floor: true, floorFrom: "your answer", hoped: true }, { postings: 2, qualifications: 1, pay: 0, selfid: 0, choice: 1 }, false, 8]);
+
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const wf = (name) => fs.readFileSync(new URL(`./.github/workflows/${name}`, import.meta.url), "utf8");
+  check("intel: the applier follows the switch at every place a decline was chosen by default, asks the record first and leaves what it left open, stops a verified No at the Submit gate before anything is written, and parks on what the person is asked", [
+    /let INTEL = intelOn\(\);\n[^\n]*\nlet DECLINE_BY_DEFAULT = !INTEL;/.test(src),
+    (src.match(/DECLINE_BY_DEFAULT/g) ?? []).length,
+    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
+    /async function beforeFinalSubmit\(job, where = "form"\) \{\n  const id = job\?\.id;\n(?:\s*\/\/[^\n]*\n)+  if \(INTEL\) \{\n    const stop = stopBeforeSubmit\(LEDGERS\.get\(id \?\? job\)\);\n    if \(stop\) \{[\s\S]{0,700}return \{ ok: false, outcome: stop \};/.test(src),
+    /const \{ note: named, asked \} = parkedOnAsks\(patch\.last_error, job\);/.test(src) && /const named = noteWithAsks\(note, \(item\) => \{ const a = asksFor\(item, job\); asked\.push\(\.\.\.a\); return a; \}, holds\);/.test(src),
+    /if \(job\) POSTING\.set\(out, job\);/.test(src) && !/out\.posting = job/.test(src),
+    /summary\.intel = \{ on: INTEL \};/.test(src),
+    /const drop = INTEL && notUsedNow\(a, SELF\.prefs\);/.test(src),
+    /if \(INTEL\) HOLD\.held = HOLD\.held\.filter\(\(f\) => f !== "veteran_status"\);/.test(src),
+    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n    return "Yes";/.test(src),
+    [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \}\}/g) ?? []).length),
+    /^\s*run: node forusers\.mjs intelcount\.mjs\s*$/m.test(wf("verify.yml")),
+  ], [true, 13, true, true, true, true, true, true, true, true, [2, 1], true]);
+}
+{
+  // A step's name with ": " or " #" in it, unquoted, is not a name to YAML: the
+  // whole workflow is refused by GitHub (verify.yml, 29 Nov: "per person: what").
+  const fs = await import("node:fs");
+  const dir = new URL("./.github/workflows/", import.meta.url);
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter((x) => /\.ya?ml$/.test(x))) {
+    fs.readFileSync(new URL(f, dir), "utf8").split("\n").forEach((line, n) => {
+      const m = line.match(/^\s*(?:-\s+)?name:\s+(.*)$/);
+      if (!m) return;
+      const v = m[1].trim();
+      if (/^["']/.test(v)) return;
+      if (/:\s/.test(v) || /:$/.test(v) || /\s#/.test(v) || /^[\[{>|*&!%@`]/.test(v)) bad.push(`${f}:${n + 1}`);
+    });
+  }
+  check("workflows: no name that YAML would read as something else (a colon and a space, or a comment sign, outside quotes)", bad, []);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

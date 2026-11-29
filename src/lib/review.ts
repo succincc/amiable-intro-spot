@@ -48,6 +48,17 @@
 // guessed or offered pre-chosen. A social security number and a date of
 // birth are never asked as a form's answer here.
 //
+// Voluntary self-identification (selfid.ts), once the applier follows the
+// person's standing choices (`intel`: the applier says so in
+// candidate_knowledge, with the repository variable CANDIDATE_INTEL at 1):
+// the four self-identification columns are no longer asked as facts to
+// confirm. In their place, one item per category (gender, race or
+// ethnicity, veteran status, disability, sexual orientation) asks for the
+// person's standing choice: their own self-identification, "Decline to
+// answer for me, every time", or "Ask me each time". Sensitive, skippable,
+// never offered pre-chosen; a column at its default is no choice. An item
+// skipped comes back only where an application waits on it.
+//
 // Pure: nothing here reads or writes the database (review.server.ts does);
 // the reporter (reviewcount.mjs) reads the same thing for the public log.
 // ============================================================================
@@ -67,6 +78,15 @@ import {
 import type { AnswerRow, Group, Kind, WaitingJob } from "./questionnaire.ts";
 import { ageFrom } from "./onboarding.ts";
 import { answerFromGiven, askableOf } from "./knowledge.ts";
+import {
+  SELFID,
+  SELFID_ASK,
+  SELFID_CATEGORIES,
+  SELFID_DECLINE,
+  SELFID_ITEM,
+  selfIdPrefs,
+  selfIdQuestion,
+} from "./selfid.ts";
 
 export type Provenance = "person" | "rule" | "assumed" | "legacy";
 export type ReviewClass = "verified" | "derived" | "unverified" | "missing";
@@ -422,7 +442,14 @@ export type ReviewItem = {
   /** Stable while the item waits; passed back to save it. */
   key: string;
   source: "fact" | "statement" | "question" | "answer";
-  reason: "default_fact" | "conflicting_fact" | "statement" | "blocking" | "unverified_answer";
+  reason:
+    | "default_fact"
+    | "conflicting_fact"
+    | "statement"
+    | "blocking"
+    | "unverified_answer"
+    /** The person's standing choice for one category of voluntary self-identification (selfid.ts). */
+    | "selfid_preference";
   /** What is on file for it now: "unverified" (an assumption) or "missing". */
   provenance: "unverified" | "missing";
   question: string;
@@ -485,6 +512,17 @@ export type Review = {
   answersOnUnverifiedFacts: number;
 };
 
+/** The profile columns that hold a self-identification (selfid.ts), and the review's items for them as a note names them. */
+const SELFID_FIELDS = new Set(
+  SELFID_CATEGORIES.map((c) => SELFID[c].field).filter((f): f is string => !!f),
+);
+const SELFID_ITEM_KEYS = new Set(SELFID_CATEGORIES.map((c) => questionKey(SELFID_ITEM[c])));
+/** Facts in the order they are asked; the standing choices for self-identification after them, in their own order. */
+const factRank = (e: Pick<ReviewItem, "key" | "profileField" | "reason">): number =>
+  e.reason === "selfid_preference"
+    ? 100 + SELFID_CATEGORIES.findIndex((c) => e.key === `selfid:${c}`)
+    : FACT_ORDER.indexOf(e.profileField ?? "");
+
 const TIER: Record<ReviewItem["source"], number> = {
   fact: 0,
   statement: 1,
@@ -503,8 +541,15 @@ export function buildReview(input: {
   /** Employers of the person's postings, to tell a question about one of them. */
   employers?: Iterable<string | null | undefined>;
   now?: Date;
+  /**
+   * Whether the applier follows the person's standing choices for voluntary
+   * self-identification (it says so in candidate_knowledge): only then are
+   * they asked for here, in place of the four columns as facts to confirm.
+   */
+  intel?: boolean;
 }): Review {
   const { profile, answers, marks } = input;
+  const intel = input.intel === true;
   const now = input.now ?? new Date();
   const skipped = new Set(marks.filter((m) => m.state === "skipped").map((m) => m.item));
   // The questionnaire as the applier and the database read the record: the
@@ -629,6 +674,8 @@ export function buildReview(input: {
   for (const f of FACT_ORDER) {
     const s = FACTS[f];
     if (!s || facts[f] !== "unverified" || skipped.has(`fact:${f}`)) continue;
+    // Asked below as the person's standing choice for its category, not as a fact to confirm.
+    if (intel && SELFID_FIELDS.has(f)) continue;
     // The postings parked on it, where the applier held it (factgate.mjs).
     const g = groupOf.get(`profile:${f}`);
     entries.push({
@@ -656,6 +703,48 @@ export function buildReview(input: {
       knowledge: null,
       rowIds: [],
     });
+  }
+  // 1a. The person's standing choice for each category of voluntary
+  //     self-identification they have not made one for (selfid.ts), with the
+  //     applications that wait on it. Skipped: back only while one waits.
+  if (intel) {
+    const prefs = selfIdPrefs(profile, marks);
+    for (const cat of SELFID_CATEGORIES) {
+      if (prefs[cat].choice !== null) continue;
+      const spec = SELFID[cat];
+      const waits = [
+        groupOf.get(questionKey(SELFID_ITEM[cat])),
+        spec.field ? groupOf.get(`profile:${spec.field}`) : undefined,
+      ].filter((g): g is Group => !!g);
+      const blocks = new Set(waits.flatMap((g) => g.jobIds)).size;
+      if (skipped.has(`selfid:${cat}`) && blocks === 0) continue;
+      entries.push({
+        key: `selfid:${cat}`,
+        source: "fact",
+        reason: "selfid_preference",
+        provenance: "missing",
+        question: selfIdQuestion(cat),
+        // Never offered pre-chosen: a column's default is no choice of theirs.
+        onFile: null,
+        conflicting: false,
+        kind: "choice",
+        options: [SELFID_DECLINE, SELFID_ASK, ...spec.choices],
+        sensitive: true,
+        skippable: true,
+        blocks,
+        frees: waits.reduce((t, g) => t + g.frees, 0),
+        uses: 0,
+        employer: null,
+        saveTo: "answer",
+        profileField: spec.field,
+        statement: null,
+        cut: false,
+        wordings: 1,
+        group: null,
+        knowledge: null,
+        rowIds: [],
+      });
+    }
   }
   // 1b. The statements, once each, until the person answers them.
   for (const [id, label] of Object.entries(STATEMENT_LABELS)) {
@@ -697,6 +786,8 @@ export function buildReview(input: {
   >();
   for (const g of q.groups) {
     if (g.onFile || skipped.has(`q:${g.key}`)) continue;
+    // Asked above, as the person's standing choice for that category.
+    if (intel && SELFID_ITEM_KEYS.has(g.key)) continue;
     if (g.key === "profile:years_experience" && !said.has("years:total")) {
       // Years in all, asked as the profile's own fact: one item with the
       // threshold wordings that come down to it.
@@ -722,6 +813,8 @@ export function buildReview(input: {
       g.statement ||
       (g.profileField && qi.held.includes(g.profileField) && g.saveTo === "profile")
     )
+      continue;
+    if (intel && g.profileField && SELFID_FIELDS.has(g.profileField) && g.saveTo === "profile")
       continue;
     entries.push({
       key: `q:${g.key}`,
@@ -823,9 +916,7 @@ export function buildReview(input: {
   entries.sort(
     (a, b) =>
       TIER[a.source] - TIER[b.source] ||
-      (a.source === "fact"
-        ? FACT_ORDER.indexOf(a.profileField ?? "") - FACT_ORDER.indexOf(b.profileField ?? "")
-        : 0) ||
+      (a.source === "fact" ? factRank(a) - factRank(b) : 0) ||
       (a.source === "statement"
         ? STATEMENT_ORDER.indexOf(a.statement ?? "") - STATEMENT_ORDER.indexOf(b.statement ?? "")
         : 0) ||

@@ -92,9 +92,14 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
   // The review, as the onboarding review card reads it.
   const { loadReview } = await import("@/lib/review.server");
   const { review, ready } = await loadReview(db);
+  // Not the standing choices for voluntary self-identification (selfid.ts):
+  // nothing is assumed or sent where none is made, so none is ever a
+  // precondition of anything.
   const toConfirm = review.entries.filter(
     (e) =>
-      e.source === "fact" || e.source === "statement" || (e.source === "answer" && e.conflicting),
+      (e.source === "fact" && e.reason !== "selfid_preference") ||
+      e.source === "statement" ||
+      (e.source === "answer" && e.conflicting),
   );
 
   return {

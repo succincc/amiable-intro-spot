@@ -151,6 +151,32 @@ const PLAIN_FORM = `<!doctype html><html><head><title>Vendor Coordinator</title>
 </script>
 </body></html>`;
 
+// A form that asks the two questions once answered "Yes" for everybody: does
+// the person meet the posting's minimum qualifications, and is the pay
+// acceptable. What it was given is told to the test's own server.
+const QUALS_FORM = `<!doctype html><html><head><title>Receiving Associate</title></head><body>
+<h1>Receiving Associate</h1>
+<form id="f">
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></p>
+  <p><label for="resume">Resume *</label><input id="resume" name="resume" type="file"></p>
+  <p><label for="quals">Do you meet the minimum qualifications for this role? *</label>
+     <select id="quals" name="quals" required><option value="">Select one</option><option>Yes</option><option>No</option></select></p>
+  <p><label for="pay">Is the pay rate of $18.00/hour acceptable to you? *</label>
+     <select id="pay" name="pay" required><option value="">Select one</option><option>Yes</option><option>No</option></select></p>
+  <p><button type="submit">Submit</button></p>
+</form>
+<script>
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/quals/got", { method: "POST", body: JSON.stringify({ quals: document.getElementById("quals").value, pay: document.getElementById("pay").value }) }).catch(() => {});
+    setTimeout(() => { document.body.innerHTML = "<h2>Application submitted</h2><p>We have received your application.</p>"; }, 800);
+  });
+</script>
+</body></html>`;
+
 // A posting behind a human check a person must operate: never got round,
 // set out for the person with what was seen written down.
 const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><body>
@@ -701,6 +727,7 @@ let ukgThirdParty = 0;
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
+let qualsGot = null;
 let wdGot = null;
 let ghBoardSent = 0;
 const wdRefused = [];
@@ -851,6 +878,16 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/quals/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      try { qualsGot = JSON.parse(body); } catch { qualsGot = {}; }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+    return;
+  }
   if (url.pathname === "/refusing/pressed") { refusingPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/regions/got") {
     let body = "";
@@ -892,6 +929,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/gh/job") return send("text/html", GREENHOUSE_PAGE);
   if (url.pathname === "/gh/form") return send("text/html", GREENHOUSE_FORM);
   if (url.pathname === "/plain/job") return send("text/html", PLAIN_FORM);
+  if (url.pathname === "/quals/job") return send("text/html", QUALS_FORM);
   if (url.pathname === "/board/job") return send("text/html", BOARD_FORM);
   if (url.pathname === "/regions/job") return send("text/html", REGIONS_FORM);
   if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
@@ -963,7 +1001,19 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks } = await import("./apply.mjs");
+const { PAY_FLOOR_QUESTION } = await import("./pay.mjs");
+const { selfIdPrefs, maskSelfId, SELFID_ITEM } = await import("./selfid.mjs");
+const { noteWithAsks } = await import("./intel.mjs");
+// A person's standing choices for voluntary self-identification, as the
+// applier is handed them (apply.mjs main): from the review's record
+// (review_marks "selfid:<category>") and the profile's own columns.
+const withChoices = (row, marks) => { const prefs = selfIdPrefs(row, marks); return { ...maskSelfId(row, prefs), selfid: prefs }; };
+const choice = (category, value) => ({ item: `selfid:${category}`, state: "confirmed", value });
+// "Decline to answer for me, every time", said once in the review for each category.
+const DECLINES_ALL = withChoices({}, ["gender", "race", "veteran", "disability", "orientation"].map((c) => choice(c, "decline")));
+// Whether this run's applier answers the three former defaults from the record (CANDIDATE_INTEL), before any case sets it by hand.
+const INTEL_AS_RUN = intelSwitch();
 process.env.STUCK_IMPORT_ONLY = "1";
 const { waitingClass } = await import("./stuck.mjs");
 process.env.PLATFORMS_IMPORT_ONLY = "1";
@@ -1083,7 +1133,9 @@ const profile = {
     ["Do you have any relatives working for this company?", said, null],
     // What the record does hold, still answered.
     ["Are you willing to undergo a background check?", us, "Yes"],
-    ["Is the pay rate of $18/hour acceptable to you?", us, "Yes"],
+    // The pay asked about against what the person said they hope for (a
+    // "Yes" for everybody until 30 Nov: docs/DEFAULTS.md).
+    ["Is the pay rate of $18/hour acceptable to you?", { ...us, salary_expectation: 36000 }, "Yes"],
     ["Are you willing to commute?", us, "Yes"],
   ];
   const quietLog = console.log;
@@ -1101,6 +1153,77 @@ const profile = {
   }
   console.log(`PASS  answering: ${rules.length + 2} questions answered only from what is on file`);
 }
+
+// The three questions once answered for everybody, with the applier
+// answering them from the record (CANDIDATE_INTEL; apply.mjs intelSwitch):
+// the posting's own minimum qualifications against the person's record,
+// pay against what they said they want, and voluntary self-identification
+// from their standing choice. Never a default: a posting whose
+// requirements cannot be read, pay with no preference on file and a
+// self-identification nobody chose are each left for the person.
+{
+  intelSwitch(true);
+  const us = { ...profile, citizenship: "United States only", can_background_check: "Yes", years_experience: 6, education_level: "Bachelor's degree" };
+  const job = (description, more = {}) => ({ id: "selftest-rules", title: "Dock Lead", company: "Employer Example", location: "Princeton, NJ", description, ...more });
+  const say = (q, p, j) => {
+    const own = forPosting({ ...p }, j);
+    return answerQuestion(q, own) ?? fieldValue(q, own) ?? lastResort(q, own, j) ?? null;
+  };
+  const MIN = "About the role\nRun the dock.\n\nMinimum Qualifications:\n- Bachelor's degree\n- 3+ years of experience\n- Must be at least 18 years of age\n\nPreferred Qualifications:\n- Master's degree\n";
+  const BQ = "Do you meet the basic qualifications for this role as specified in the job description?";
+  const PAY = "Is the pay rate of $18/hour acceptable to you?";
+  const rules = [
+    // Every stated minimum requirement met on the record: Yes. One verifiably unmet: No.
+    [BQ, us, job(MIN), "Yes"],
+    [BQ, us, job(MIN.replace("- Bachelor's degree", "- Master's degree")), "No"],
+    // A line that cannot be checked, no section at all, a fact not on file: the person, never Yes.
+    [BQ, us, job(MIN.replace("- Must be at least 18", "- Able to lift 50 pounds\n- Must be at least 18")), null],
+    [BQ, us, job("Come and run the dock with us."), null],
+    [BQ, { ...us, education_level: null, resume_text: "Sam Fixture" }, job(MIN), null],
+    ["Do you meet the minimum qualifications and are you able to lift 50 pounds?", us, job(MIN), null],
+    // Pay: from what the person said they want, or the person.
+    [PAY, us, job(""), null],
+    [PAY, { ...us, salary_expectation: 36000 }, job(""), "Yes"],
+    ["Is the compensation for this role acceptable to you?", { ...us, salary_expectation: 36000 }, job("", { salary_text: "$45,000 - $50,000 a year" }), "Yes"],
+    ["Is the compensation for this role acceptable to you?", { ...us, salary_expectation: 36000 }, job(""), null],
+    ["What is your desired hourly rate?", { ...us, salary_expectation: 52000 }, job(""), "25"],
+    // Self-identification: nothing chosen for the person; their standing choice where they made one.
+    ["Gender", us, job(""), null],
+    ["Veteran Status", { ...us, veteran_status: "I do not wish to answer" }, job(""), null],
+    ["Disability Status", us, job(""), null],
+    ["What is your sexual orientation?", us, job(""), null],
+    ["Gender", { ...us, ...DECLINES_ALL }, job(""), "Decline to self-identify"],
+    ["Disability Status", { ...us, ...DECLINES_ALL }, job(""), "I do not want to answer"],
+    ["What is your sexual orientation?", { ...us, ...DECLINES_ALL }, job(""), "Decline to self-identify"],
+    ["Gender", { ...us, ...withChoices({ gender: "Female" }, []) }, job(""), "Female"],
+    ["Veteran Status", { ...us, ...withChoices({}, [choice("veteran", "ask")]) }, job(""), null],
+  ];
+  const quietLog = console.log;
+  console.log = () => {};
+  const wrong = rules.map(([q, p, j, want]) => [q, want, say(q, p, j)]).filter(([, want, got]) => String(want) !== String(got));
+  console.log = quietLog;
+  // A form that insists on a self-identification nobody chose waits on the review's own item for it.
+  const parked = noteWithAsks("Filled 9 fields, then the portal refused to move past this screen over: gender; veteran status", (item) => (/gender/i.test(item) ? [{ question: SELFID_ITEM.gender }] : /veteran/i.test(item) ? [{ question: SELFID_ITEM.veteran }] : []));
+  if (!parked.endsWith(`${SELFID_ITEM.gender}; ${SELFID_ITEM.veteran}`)) wrong.push(["a parked note names the review's items", "the two items", parked]);
+  intelSwitch(INTEL_AS_RUN);
+  for (const [q, want, got] of wrong) console.log(`FAIL  answering from the record: "${q}": ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
+  if (wrong.length) {
+    console.error(`\nself-test: ${wrong.length} answering rule(s) wrong — not applying to anything real with this code.`);
+    process.exit(1);
+  }
+  console.log(`PASS  answering: ${rules.length + 1} former defaults answered from the record and the person's standing choices, or left for the person`);
+}
+
+// The cases that follow the person's standing choices and the posting's own
+// words run with the applier answering the three former defaults from the
+// record, whatever this run's switch says; the switch is put back after.
+const strict = { before: () => { intelSwitch(true); }, after: () => { intelSwitch(INTEL_AS_RUN); } };
+// A parked posting's note as the applier keeps it (apply.mjs parkedOnAsks), read after its case has ended.
+const keptNote = (o, job) => { intelSwitch(true); try { return parkedOnAsks(o.note, job).note; } finally { intelSwitch(INTEL_AS_RUN); } };
+const wdNoChoice = { id: "selftest-wd-nochoice", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." };
+const QUALS_JOB = (id, description, more = {}) => ({ id, url: `${base}/quals/job`, apply_url: `${base}/quals/job`, title: "Receiving Associate", company: "Example Depot", ats: null, location: "Princeton, NJ", description, ...more });
+const qualsUnread = QUALS_JOB("selftest-quals-unread", "Come and receive stock with us. Great team.");
+const QUALS_MET = "About the job\nReceive and count stock.\n\nMinimum Qualifications:\n- Bachelor's degree\n- 3+ years of experience\n\nPreferred Qualifications:\n- Forklift certification\n";
 
 const cases = [
   {
@@ -1320,8 +1443,11 @@ const cases = [
     job: { id: "selftest-wd", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     // Who the person is, as an onboarded one has it on file.
     // The person said once, in the review, that their resume names every
-    // employer they worked for; Example Freight is not on it.
-    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only" },
+    // employer they worked for; Example Freight is not on it. And, once for
+    // each kind of voluntary self-identification, "decline to answer for
+    // me": the form's own way of declining is their standing choice here,
+    // not one made for them (selfid.mjs).
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
     before: () => { wdGot = null; wdRefused.length = 0; },
     check: () => {
       const g = wdGot;
@@ -1348,10 +1474,98 @@ const cases = [
     job: { id: "selftest-wd-pickers", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     // The person said once, in the review, that their resume names every
     // employer they worked for; Example Freight is not on it.
-    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only" },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
     before: () => { wdGot = null; wdRefused.length = 0; },
     // Pressed once a screen: a press taken for a refusal is pressed again on the next screen, unanswered.
     check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}` : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => r.step))}` : !/do not wish/i.test(wdGot.gender ?? "") ? "the disclosures screen was not answered" : null),
+  },
+  {
+    name: "former default: workday with the person's standing choice to decline, the applier following standing choices — each disclosure declined as theirs, and sent",
+    job: { id: "selftest-wd-choice", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
+    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
+    after: strict.after,
+    check: () => {
+      const g = wdGot;
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => `${r.step}: ${r.empty.length}`))}`
+        : !/do not wish/i.test(g.gender ?? "") || !/do not wish/i.test(g.veteranStatus ?? "") || !/do not wish/i.test(g.ethnicity ?? "") ? `a disclosure was not declined as the person chose: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity])}`
+        : !/do not want to answer/i.test(g.disabilityStatus ?? "") ? `the disability set holds ${JSON.stringify(g.disabilityStatus)}`
+        : null;
+    },
+  },
+  {
+    name: "former default: workday disclosures the form insists on, and no standing choice made — nothing is declined or chosen for the person, and the application waits for them",
+    job: wdNoChoice,
+    // The columns as a person who never opened Settings has them: defaults, which are no choice.
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...withChoices({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer" }, []) },
+    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
+    after: strict.after,
+    expect: (o) => {
+      const last = wdRefused[wdRefused.length - 1];
+      return o.status === "applied" || wdGot ? "it was sent with a choice nobody made"
+        : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+        : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+        : !last || last.step !== "Voluntary Disclosures" ? `it stopped on ${last?.step ?? "no screen"}, not on the disclosures`
+        : last.empty.length !== 3 ? `the disclosures screen was refused over ${last.empty.length} of its three lists: something was chosen for the person`
+        : !/gender/i.test(String(o.note ?? "")) ? `the note does not name what it waits on: ${String(o.note ?? "").slice(0, 160)}`
+        // As it is kept: each list the portal named, as the review's own item for that standing choice
+        // (the portal's banner names two of the three in full; the third goes back with them once answered).
+        : ![SELFID_ITEM.gender, SELFID_ITEM.veteran].every((q) => keptNote(o, wdNoChoice).includes(q)) || /stopped on:\s*gender/i.test(keptNote(o, wdNoChoice)) ? `the kept note does not name the standing choices it waits on: ${keptNote(o, wdNoChoice).slice(0, 400)}`
+        : null;
+    },
+  },
+  {
+    name: "former default: workday disclosures that may be left empty, and no standing choice made — left empty, and sent",
+    job: { id: "selftest-wd-optional", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=optional`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=optional`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...withChoices({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer" }, []) },
+    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
+    after: strict.after,
+    check: () => {
+      const g = wdGot;
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => `${r.step}: ${r.empty.length}`))}`
+        : g.gender || g.veteranStatus || g.ethnicity || g.disabilityStatus ? `something was chosen for the person: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity, g.disabilityStatus])}`
+        : !g.agreementCheckbox || g.name !== "Sam Fixture" ? "the rest of the screens were not answered"
+        : null;
+    },
+  },
+  {
+    name: "former default: a form asking whether the minimum qualifications are met and the pay is acceptable — Yes to each from the posting's own requirements, the record and the pay the person hopes for, and sent",
+    job: QUALS_JOB("selftest-quals-met", QUALS_MET),
+    profile: { education_level: "Bachelor's degree", years_experience: 6, salary_expectation: 36000 },
+    before: () => { strict.before(); qualsGot = null; },
+    after: strict.after,
+    check: () => (!qualsGot ? "the form never said what it was given" : qualsGot.quals !== "Yes" || qualsGot.pay !== "Yes" ? `the form was given ${JSON.stringify(qualsGot)}` : null),
+  },
+  {
+    name: "former default: a minimum requirement the record verifiably does not meet — the truthful No is never sent, and never turned into a Yes: stopped before Submit and set aside with the reason",
+    job: QUALS_JOB("selftest-quals-unmet", QUALS_MET.replace("- Bachelor's degree", "- Master's degree")),
+    profile: { education_level: "Bachelor's degree", years_experience: 6, salary_expectation: 36000 },
+    before: () => { strict.before(); qualsGot = null; },
+    after: strict.after,
+    expect: (o) =>
+      qualsGot ? `the form was sent with ${JSON.stringify(qualsGot)}`
+      : o.status === "applied" ? "it was recorded as sent"
+      : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : o.status !== "skipped" || !/minimum requirement/i.test(String(o.skip_reason ?? "")) ? `it ended as ${o.status}/${o.help_reason ?? ""}: ${String(o.skip_reason ?? o.note ?? "").slice(0, 140)}`
+      : null,
+  },
+  {
+    name: "former default: a posting whose minimum qualifications cannot be read, and pay with no preference on file — neither is answered Yes: not sent, and set out for the person's answers",
+    job: qualsUnread,
+    profile: { education_level: "Bachelor's degree", years_experience: 6 },
+    before: () => { strict.before(); qualsGot = null; },
+    after: strict.after,
+    expect: (o) =>
+      qualsGot ? `the form was sent with ${JSON.stringify(qualsGot)}`
+      : o.status === "applied" ? "it was recorded as sent"
+      : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/qualifications/i.test(String(o.note ?? "")) || !/pay rate/i.test(String(o.note ?? "")) ? `the note does not name both questions: ${String(o.note ?? "").slice(0, 200)}`
+      // As it is kept: this posting's own question, and the one fact about pay asked once.
+      : !keptNote(o, qualsUnread).includes("Do you meet the minimum qualifications for the Receiving Associate role at Example Depot (posting selfte)?") || !keptNote(o, qualsUnread).includes(PAY_FLOOR_QUESTION) ? `the kept note does not name what the person is asked: ${keptNote(o, qualsUnread).slice(0, 300)}`
+      : null,
   },
   {
     name: "greenhouse board: a submission that goes on to the board's own confirmation address, whose page says nothing of thanks, is sent and confirmed, and pressed once",
@@ -1364,7 +1578,7 @@ const cases = [
     job: { id: "selftest-wd-ask", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=ask`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=ask`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     // The person said once, in the review, that their resume names every
     // employer they worked for; Example Freight is not on it.
-    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only" },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
     before: () => { wdGot = null; wdRefused.length = 0; },
     expect: (o) => {
       const c = waitingClass({ help_reason: o.help_reason, last_error: o.note, ats: "workday" });

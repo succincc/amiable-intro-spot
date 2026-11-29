@@ -202,12 +202,62 @@ function canonicalQuestion(meaning: string, label: string): string {
   if (meaning === "years:total") return "How many years of work experience do you have in total?";
   if (meaning.startsWith("years:term:"))
     return `About you: how many years of experience do you have with ${label}?`;
+  if (meaning === PAY_FLOOR_MEANING) return PAY_FLOOR_QUESTION;
+  if (meaning.startsWith("degree:")) {
+    const level = meaning.split(":")[1] ?? "";
+    return `About you: have you finished ${DEGREE_ASK[level] ?? ""}${label ? ` in ${label}` : ""}?`;
+  }
   return `About you: do you hold a current, valid ${label}?`;
+}
+
+// The engine's own questions about pay and schooling (pay.mjs
+// PAY_FLOOR_QUESTION, knowledge.mjs DEGREE_ASK), each asked once where a
+// posting's minimum qualifications or a pay question waits on it.
+export const PAY_FLOOR_MEANING = "pay:floor";
+export const PAY_FLOOR_QUESTION =
+  "About you: what is the lowest yearly pay you would accept, in US dollars?";
+// Worded without "degree" or "education level", which profileFieldFor
+// (questionnaire.ts) and the database read as the profile's education field.
+const DEGREE_ASK: Record<string, string> = {
+  highschool: "high school (a diploma or a GED) or anything higher",
+  associate: "an associate's or anything higher",
+  bachelor: "a bachelor's or anything higher",
+  master: "a master's or a doctorate",
+  doctorate: "a doctorate",
+};
+const DEGREE_ASKED =
+  /^about you:\s*have you finished (high school \(a diploma or a ged\) or anything higher|an associate[’']?s or anything higher|a bachelor[’']?s or anything higher|a master[’']?s or a doctorate|a doctorate)(?: in ([a-z][a-z &/+-]{1,60}?))?\s*\??\s*$/i;
+const DEGREE_OF: Array<[string, string]> = [
+  ["high school", "highschool"],
+  ["an associate", "associate"],
+  ["a bachelor", "bachelor"],
+  ["a master", "master"],
+  ["a doctorate", "doctorate"],
+];
+
+/** One of the engine's own questions about pay or schooling, read back (knowledge.mjs ownAsk), or null. */
+function ownAsk(question: string): Askable | null {
+  const q = String(question ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (questionKey(q) === questionKey(PAY_FLOOR_QUESTION))
+    return { meaning: PAY_FLOOR_MEANING, label: "", question: PAY_FLOOR_QUESTION, kind: "number" };
+  const m = q.match(DEGREE_ASKED);
+  if (!m) return null;
+  const said = String(m[1] ?? "").toLowerCase();
+  const level = DEGREE_OF.find(([k]) => said.startsWith(k))?.[1] ?? "";
+  const field = String(m[2] ?? "")
+    .trim()
+    .toLowerCase();
+  const meaning = `degree:${level}${field ? `:${stems(field).join(" ")}` : ""}`;
+  return { meaning, label: field, question: canonicalQuestion(meaning, field), kind: "yesno" };
 }
 
 /** The one question a wording comes down to (knowledge.mjs askableOf), or null. */
 export function askableOf(question: string, company = ""): Askable | null {
   if (aboutEmployer(question, company)) return null;
+  const own = ownAsk(question);
+  if (own) return own;
   const q = queryOf(question, company);
   if (!q) return null;
   if (q.type === "licence") {
@@ -287,6 +337,13 @@ export function answerFromGiven(question: string, given: string, company = ""): 
   const a = askableOf(question, company);
   const v = String(given ?? "").trim();
   if (!a || !v) return null;
+  // The engine's own questions about pay and schooling: the answer as given.
+  if (a.meaning === PAY_FLOOR_MEANING) {
+    const n = v.replace(/[$,\s]/g, "");
+    return /^\d{1,9}(\.\d{1,2})?$/.test(n) ? n : null;
+  }
+  if (a.meaning.startsWith("degree:"))
+    return /^(y|yes|true)\b/i.test(v) ? "Yes" : /^(n|no|false)\b/i.test(v) ? "No" : null;
   const q = queryOf(question, company);
   if (!q) return null;
   if (q.type === "licence")
