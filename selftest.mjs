@@ -1294,7 +1294,9 @@ const cases = [
     name: "workday: six screens — a multiselect, prompt lists, a radio group, the resume, questions, disclosures, an agreement, self-identification with a date in three boxes — each answered, and Submit pressed on the review screen",
     job: { id: "selftest-wd", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     // Who the person is, as an onboarded one has it on file.
-    profile: { citizenship: "United States only" },
+    // The person said once, in the review, that their resume names every
+    // employer they worked for; Example Freight is not on it.
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only" },
     before: () => { wdGot = null; wdRefused.length = 0; },
     check: () => {
       const g = wdGot;
@@ -1319,7 +1321,9 @@ const cases = [
   {
     name: "workday: two screens in a row drawn with nothing but lists, the same heading over both, are told apart and the application goes on to Submit",
     job: { id: "selftest-wd-pickers", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
-    profile: { citizenship: "United States only" },
+    // The person said once, in the review, that their resume names every
+    // employer they worked for; Example Freight is not on it.
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only" },
     before: () => { wdGot = null; wdRefused.length = 0; },
     // Pressed once a screen: a press taken for a refusal is pressed again on the next screen, unanswered.
     check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}` : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => r.step))}` : !/do not wish/i.test(wdGot.gender ?? "") ? "the disclosures screen was not answered" : null),
@@ -1333,7 +1337,9 @@ const cases = [
   {
     name: "fault: a Workday screen of nothing but lists, refused over a question nothing on file answers, is set out for the person's answer — never a page with no form, never this program's defect",
     job: { id: "selftest-wd-ask", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=ask`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=ask`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
-    profile: { citizenship: "United States only" },
+    // The person said once, in the review, that their resume names every
+    // employer they worked for; Example Freight is not on it.
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only" },
     before: () => { wdGot = null; wdRefused.length = 0; },
     expect: (o) => {
       const c = waitingClass({ help_reason: o.help_reason, last_error: o.note, ats: "workday" });
