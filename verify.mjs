@@ -102,6 +102,15 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
   const note = encodeURIComponent("Applied by the person in their own browser.");
   console.log(`who sent, all time: applied by the person themselves ${await count(`jobs?${sent}&apply_mode=eq.by_hand`)}, found already with the employer ${await count(`jobs?${sent}&apply_mode=eq.found_applied`)}, with the person at a human check ${await count(`jobs?${sent}&apply_mode=eq.assisted`)}, of ${await count(`jobs?${sent}`)} on record`);
   console.log(`  recorded as the person's own before the mark existed, still unmarked: by "I applied" ${await count(`jobs?${sent}&apply_mode=is.null&last_error=eq.${note}`)}; from a job board's own receipt ${await count(`jobs?${sent}&apply_mode=is.null&url=like.*%23applied-*`)}`);
+  // The day's cap (migration 20261130170000): the database's own count of
+  // today, against today's applications with and without the person's own.
+  // It can be told apart only on a day the person applied to something themselves.
+  const day = encodeURIComponent(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  const today = await count(`jobs?applied_at=gte.${day}`);
+  const own = await count(`jobs?applied_at=gte.${day}&apply_mode=eq.by_hand`);
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/applications_today`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}" });
+  const said = res.ok ? Number(await res.json()) : null;
+  console.log(`  the day's cap (migration 20261130170000): applications today ${today}, of which the person's own ${own}; the database counts ${said ?? `n/a (${res.status})`} against the cap: ${said === null || typeof today !== "number" || typeof own !== "number" ? "not read" : own === 0 ? "cannot be told today (none made by the person today)" : said === today - own ? "applied (the person's own are left out)" : said === today ? "not applied yet (the person's own still count, which errs toward fewer sends)" : "neither count (a send in the moment between the two readings)"}`);
 }
 const assess = await rows("assessments?select=status,kind,due_at,provider,message_id");
 if (Array.isArray(assess)) {
