@@ -54,6 +54,19 @@ export function gapH(from, to) {
   return Number.isFinite(a) && Number.isFinite(b) ? (b - a) / HOUR : NaN;
 }
 
+// The words the notices' lines print (kinds, states, how each ended, whose
+// scheduling page, what kind of page), written here so the public log prints
+// them whole: quiet.mjs keeps only this program's own words.
+export const NOTICE_WORDS = {
+  kinds: "interview_request scheduling_link deadline assessment offer",
+  states: "open acted superseded expired dismissed recorded live",
+  how: "replied booked completed done_by_person newer_message rejected deadline_passed too_old dismissed nothing_to_do not recorded",
+  told: "email moment_email feed",
+  providers: "calendly cal_com ms_bookings google_appointments savvycal youcanbookme hubspot_meetings acuity oncehub chilipiper zcal tidycal zoho_bookings doodle setmore koalendar goodtime modernloop hirevue_scheduling greenhouse lever ashby smartrecruiters icims workable jobvite bamboohr workday paradox",
+  pages: "public form candidate token account conversation notice only now designed booking flow off known provider",
+  bookings: "requested holding confirming booked stopped uncertain expired cancelled",
+};
+
 /**
  * The immediate notices (urgent_notices), measured: time to notice (the
  * message arriving to the person being told) and time to action (arriving to

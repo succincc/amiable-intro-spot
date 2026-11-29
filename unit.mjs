@@ -4030,6 +4030,9 @@ quiet.hideJob({ company: "ZQ" });
     lines[0], /more than two reminders for one message \(must be 0\) 1$/.test(lines[4]), R.noticeLines(null, null, 30), /@|https?:/.test(lines.join(" ")),
     lines.map((l) => quiet.asPublic(l, false) === l).every(Boolean),
   ], ["  immediate notices, 30 days: 4 on record (told or shown 3, recorded only 1); notices are not live: recorded and measured only, nothing sent", true, ["  immediate notices: the database has none yet (migration 20261130220000 not applied)"], false, true]);
+  // Every word those lines can print passes the public log's net whole.
+  const words = Object.values(R.NOTICE_WORDS).join(" ").split(" ");
+  check("notices: every kind, state, ending, provider and page the reporters print is a word the public log keeps", words.filter((w) => quiet.asPublic(`{"${w}":1}`, false) !== `{"${w}":1}`), []);
   const C = await import("./conversations.mjs");
   const slot = "2026-12-03T19:00:00Z";
   const att = C.attention({ notices: rows, sched: { book_from_links: true }, bookings: [{ state: "booked", acceptable: [Date.parse(slot) / 1000], slot_start: slot, pressed_at: iso(3), created_at: iso(5) }, { state: "uncertain", acceptable: [1], slot_start: slot, pressed_at: null, created_at: iso(4) }], switches: { scheduling: true }, now, days: 30 });

@@ -88,6 +88,17 @@ describe("the correspondence report, with immediate attention and scheduling", (
   });
 });
 
+describe("the words the reporters print", () => {
+  it("every scheduling provider, kind of page and kind of notice the engine can write is listed for the public log", async () => {
+    // @ts-expect-error: a plain script, untyped
+    const { NOTICE_WORDS } = await import("../../reporting.mjs");
+    const listed = new Set(Object.values(NOTICE_WORDS as Record<string, string>).join(" ").split(" "));
+    expect(schedlink.SCHED_PROVIDERS.map((p) => p.key).filter((k) => !listed.has(k))).toEqual([]);
+    expect(urgent.URGENT_KINDS.filter((k) => !listed.has(k))).toEqual([]);
+    for (const p of schedlink.SCHED_PROVIDERS) for (const w of p.flow.split("_")) expect(listed.has(w)).toBe(true);
+  });
+});
+
 describe("the assessment report, with deadlines", () => {
   const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
   const row = (over: Record<string, unknown>) => ({ status: "invited", provider_key: null, test_kind: "unknown", ai_stance: "not stated", delegation: "not stated", executor: "person", executor_reason: "delegation_not_stated", invited_at: at(100), nudges: 0, has_link: true, ...over });
