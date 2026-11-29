@@ -569,6 +569,37 @@ describe("the journey, read with the person's own session", () => {
     });
   });
 
+  it("interviews with a time settled are listed soonest first, each with its own posting, and only the person's own", async () => {
+    const store = world();
+    const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    Object.assign(store["profile"]!.find((p) => p["user_id"] === A)!, {
+      interview_holds: [
+        { start: at(50), end: at(51), kind: "virtual", ref: jid(5), state: "booked" },
+        { start: at(26), end: at(27), kind: "phone", ref: jid(1), state: "booked" },
+        // Offered, not settled; and one already past: neither is an interview to go to.
+        { start: at(30), end: at(31), kind: "phone", ref: jid(2), state: "offered" },
+        { start: at(-5), end: at(-4), kind: "phone", ref: jid(2), state: "booked" },
+        // Booked from a message linked to no posting.
+        { start: at(80), end: at(81), kind: null, ref: "thread-xyz", state: "booked" },
+      ],
+    });
+    Object.assign(store["profile"]!.find((p) => p["user_id"] === B)!, {
+      interview_holds: [{ start: at(10), end: at(11), kind: "in_person", ref: jid(13), state: "booked" }],
+    });
+    const a = await readActivity(sessionOf(store, A).db, 14);
+    expect(a.booked.map((b) => [b.jobId, b.title, b.employer, b.kind])).toEqual([
+      [jid(1), "Role 01", "Employer Alpha 01", "phone"],
+      [jid(5), "Role 05", "Employer Alpha 05", "virtual"],
+      [null, null, null, null],
+    ]);
+    expect(a.booked[0]!.start < a.booked[1]!.start).toBe(true);
+    const b = await readActivity(sessionOf(store, B).db, 14);
+    expect(b.booked.map((x) => x.title)).toEqual(["Role 13"]);
+    expect(JSON.stringify(b.booked)).not.toMatch(/Alpha/);
+    // Nobody with nothing booked has an empty list, not an error.
+    expect((await readActivity(sessionOf(world(), A).db, 14)).booked).toEqual([]);
+  });
+
   it("takes no person from the caller and never reaches for the server's own key", () => {
     for (const f of ["journey.server.ts", "journey.functions.ts", "journey.ts"]) {
       const src = fs.readFileSync(new URL(`./${f}`, import.meta.url), "utf8");

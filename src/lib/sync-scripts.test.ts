@@ -706,3 +706,92 @@ describe("the extension-free audit (autonomy.mjs)", () => {
     expect(mixed[5]).toMatch(/1 application\(s\) sent alone outside any server round on record/);
   });
 });
+
+describe("the interface brief (docs/UI-OVERHAUL.md)", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const doc = fs.readFileSync(`${root}/docs/UI-OVERHAUL.md`, "utf8");
+  const ticks = [...doc.matchAll(/`([^`\n]+)`/g)].map((m) => String(m[1]));
+  const { made, typed } = schema.structureOf(root);
+
+  it("names every server function there is, and no server function that is not there", () => {
+    const exported = new Map<string, string>();
+    for (const f of fs.readdirSync(`${root}/src/lib`).filter((x) => x.endsWith(".functions.ts"))) {
+      const text = fs.readFileSync(`${root}/src/lib/${f}`, "utf8");
+      for (const m of text.matchAll(/export\s+const\s+(\w+)\s*=\s*createServerFn\(/g)) exported.set(String(m[1]), f);
+    }
+    expect(exported.size).toBeGreaterThan(30);
+    // Every one of them has its control, or its reason, in the brief.
+    expect([...exported.keys()].filter((fn) => !new RegExp(`\\b${fn}\\b`).test(doc))).toEqual([]);
+    // Every module the brief sends the interface to exists, with the functions it is said to hold.
+    for (const m of doc.matchAll(/`@\/lib\/([\w.-]+)`/g)) {
+      expect(fs.existsSync(`${root}/src/lib/${m[1]}.ts`), `@/lib/${m[1]}`).toBe(true);
+    }
+    const reference = doc.slice(doc.indexOf("### 15.1"), doc.indexOf("### 15.2"));
+    expect(reference.length).toBeGreaterThan(1000);
+    for (const row of reference.split("\n").filter((l) => /^\| `\w+`/.test(l) && /`@\/lib\/[\w.-]+\.functions`/.test(l))) {
+      const file = `${String((row.match(/`@\/lib\/([\w.-]+\.functions)`/) ?? [])[1])}.ts`;
+      const names = [...(row.split("|")[1] ?? "").matchAll(/`(\w+)`/g)].map((m) => String(m[1]));
+      for (const fn of names) expect(exported.get(fn), `${fn} in ${file}`).toBe(file);
+    }
+    // A call written as a server function's (a camelCase name and its brackets) is one, or a helper that exists.
+    const helpers = new Set(["extractResumeText", "looksScanned", "cleanResumeText", "normalizeEmploymentTypes", "reviewItemDisabled", "relTime", "navigate", "useStats", "useAgent", "useRuns", "useEmailStats", "useJobsByStatus", "useRealtimeInvalidate", "useAnswersNeedingCount", "standing", "set"]);
+    // (A camelCase name called on its own; a method after a dot is the browser's or the client's.)
+    const calls = new Set(ticks.flatMap((t) => [...t.matchAll(/(?<![.\w])([a-z]+[A-Z][a-zA-Z]*)\(/g)].map((m) => String(m[1]))));
+    expect(calls.size).toBeGreaterThan(30);
+    const all = fs.readdirSync(`${root}/src/lib`).concat(fs.readdirSync(`${root}/src/hooks`)).filter((x) => /\.tsx?$/.test(x) && !/\.test\./.test(x));
+    const sources = all.map((f) => fs.readFileSync(fs.existsSync(`${root}/src/lib/${f}`) ? `${root}/src/lib/${f}` : `${root}/src/hooks/${f}`, "utf8")).join("\n");
+    const unknown = [...calls].filter(
+      (c) => !exported.has(c) && !made.functions.has(c) && !(helpers.has(c) && (new RegExp(`export (?:async )?(?:function|const) ${c}\\b`).test(sources) || ["navigate", "set"].includes(c))),
+    );
+    expect(unknown).toEqual([]);
+  });
+
+  it("names only tables, columns, views and database functions that exist", () => {
+    const missing: string[] = [];
+    for (const t of ticks) {
+      if (t.startsWith("@/") || /\.(tsx?|mjs|json|md|zip)\b/.test(t)) continue; // a module or a file, not a column
+      for (const m of t.matchAll(/\b([a-z_]+)\.([a-z_][a-z0-9_]*)\b/g)) {
+        const table = String(m[1]);
+        const column = String(m[2]);
+        const isTable = made.tables.has(table);
+        const isView = made.views.has(table);
+        if (!isTable && !isView) continue; // not a table's column (a file name, an object's field)
+        const has = isTable ? made.tables.get(table).has(column) || Boolean(made.computed.get(table)?.has(column)) : Boolean(typed.tables.get(table)?.has(column));
+        if (!has) missing.push(`${table}.${column}`);
+      }
+    }
+    expect([...new Set(missing)]).toEqual([]);
+    // Each table and view named in the reference list is one.
+    const list = String((doc.match(/### 15\.2[\s\S]*?\n\n([\s\S]*?)\n\n###/) ?? [])[1] ?? "");
+    const named = [...list.matchAll(/`([a-z_]+)`/g)].map((m) => String(m[1]));
+    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter((n) => !made.tables.has(n) && !made.views.has(n) && !made.functions.has(n) && n !== "artifacts")).toEqual([]);
+    // What the page may listen to is what the database publishes.
+    expect([...made.published].sort()).toEqual(["agent", "emails", "jobs", "runs"]);
+  });
+
+  it("names only components and pages that exist, and accounts for every one of today's", () => {
+    const files = [...new Set(ticks.flatMap((t) => [...t.matchAll(/\b([\w-]+\.tsx)\b/g)].map((m) => String(m[1]))))];
+    const here = (f: string) =>
+      fs.existsSync(`${root}/src/components/mission-control/${f}`) || fs.existsSync(`${root}/src/routes/_authenticated/${f}`) || fs.existsSync(`${root}/src/routes/${f}`);
+    expect(files.filter((f) => !here(f))).toEqual([]);
+    // Every page under the signed-in layout, and every mission-control component that renders something, is in the inventory.
+    const pages = fs.readdirSync(`${root}/src/routes/_authenticated`).filter((f) => f.endsWith(".tsx") && f !== "route.tsx").map((f) => `/${f.replace(/\.tsx$/, "")}`);
+    expect(pages.filter((p) => !doc.includes(`\`${p}\``))).toEqual([]);
+    const components = fs.readdirSync(`${root}/src/components/mission-control`).filter((f) => f.endsWith(".tsx"));
+    const exportedNames = components.flatMap((f) =>
+      [...fs.readFileSync(`${root}/src/components/mission-control/${f}`, "utf8").matchAll(/export function ([A-Z]\w+)\(/g)].map((m) => String(m[1])),
+    );
+    // Building blocks with no data of their own are not controls.
+    const blocks = new Set(["Section", "Btn", "Cursor", "Empty", "ErrorLine", "Block", "Field", "SaveLine", "AppShell", "EmploymentTypeTags", "SettingsControls", "JourneyHome", "DashboardDiagnostics"]);
+    expect(exportedNames.filter((n) => !blocks.has(n) && !new RegExp(`\\b${n}\\b`).test(doc))).toEqual([]);
+  });
+
+  it("gives every prompt the sections it rests on, and every defect a prompt", () => {
+    const prompts = doc.slice(doc.indexOf("## 17."));
+    const defects = [...doc.slice(doc.indexOf("## 13."), doc.indexOf("## 14.")).matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    expect(defects).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    for (const d of defects) expect(new RegExp(`13\\.${d}\\b`).test(prompts), `defect 13.${d} has a prompt`).toBe(true);
+    expect([...prompts.matchAll(/\*\*Prompt ([A-E])/g)].map((m) => m[1])).toEqual(["A", "B", "C", "D", "E"]);
+  });
+});

@@ -236,6 +236,19 @@ export type ActivityResult = {
   alreadyThere: number;
   /** Job-board postings waiting on the "Apply yourself" list (optional for the person; not part of needsYou). */
   applyYourself: number;
+  /**
+   * Interviews with a time on the calendar, soonest first (profile.interview_holds
+   * marked booked, as the mailbox reader settles them): the time is the
+   * employer's own, and the posting is named where the hold says which.
+   */
+  booked: Array<{
+    start: string;
+    end: string;
+    kind: "in_person" | "phone" | "virtual" | null;
+    jobId: string | null;
+    title: string | null;
+    employer: string | null;
+  }>;
   /** Of the counts, how many things need the person now. */
   needsYou: number;
   items: FeedItem[];
@@ -385,19 +398,31 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
         .eq("status", "needs_help")
         .eq("help_reason", "apply_yourself"),
     ),
-    db.from("profile").select("autopilot,auto_reply").eq("id", 1).maybeSingle(),
+    db.from("profile").select("autopilot,auto_reply,interview_holds").eq("id", 1).maybeSingle(),
     (async () => {
       const { loadReview } = await import("@/lib/review.server");
       const { review: r } = await loadReview(db);
       return { waiting: r.requiredToUnblock, postings: r.waitingPostings };
     })(),
   ]);
-  // Jobs an email or assessment names, so each can say whose it is.
+  const p = (profile.error ? null : profile.data) as {
+    autopilot?: boolean;
+    auto_reply?: boolean;
+    interview_holds?: unknown;
+  } | null;
+  // Interviews with a time settled, still ahead.
+  const { cleanHolds } = await import("@/lib/availability");
+  const holds = cleanHolds(p?.interview_holds, new Date())
+    .filter((h) => h.state === "booked")
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(0, 20);
+  const heldFor = holds.map((h) => h.ref).filter((r) => /^[0-9a-f-]{36}$/i.test(r));
+  // Jobs an email, an assessment or a booked interview names, so each can say whose it is.
   const jobs = [...movingRows, ...waitingRows, ...sentRows];
   const known = new Set(jobs.map((j) => j.id));
   const named = [
     ...new Set(
-      [...emails.map((e) => e.job_id), ...assessments.map((a) => a.job_id)].filter(
+      [...emails.map((e) => e.job_id), ...assessments.map((a) => a.job_id), ...heldFor].filter(
         (id): id is string => !!id && !known.has(id),
       ),
     ),
@@ -421,10 +446,18 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     sent: Math.max(0, sentTotal - byYou.sentByYou - sentFound),
     confirmed: Math.max(0, confirmedTotal - byYou.confirmedByYou - confirmedFound),
   };
-  const p = (profile.error ? null : profile.data) as {
-    autopilot?: boolean;
-    auto_reply?: boolean;
-  } | null;
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const booked = holds.map((h) => {
+    const j = byId.get(h.ref);
+    return {
+      start: h.start,
+      end: h.end,
+      kind: h.kind,
+      jobId: j ? j.id : null,
+      title: j?.title ?? null,
+      employer: j?.company ?? null,
+    };
+  });
   return {
     since,
     running: p?.autopilot === true,
@@ -432,6 +465,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     byYou: { sent: byYou.sentByYou, confirmed: byYou.confirmedByYou },
     alreadyThere: byYou.alreadyThere,
     applyYourself,
+    booked,
     needsYou:
       counts.question +
       counts.handoff +
