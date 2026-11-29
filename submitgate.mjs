@@ -59,6 +59,7 @@ const HELD_WHY = {
   stopped: "autopilot was switched off before Submit was pressed",
   cap: "today's daily cap was reached before Submit was pressed",
   unknown: "whether Submit may be pressed could not be read from the database",
+  stopping: "the run was told to stop (its browser closed) before Submit was pressed",
 };
 
 /**
@@ -195,6 +196,16 @@ export function mayOfferAgain(row) {
     return note.includes(NOT_PRESSED) || PRE_PRESS.test(note);
   }
   return true;
+}
+
+/**
+ * Whether a posting parked as an error was in fact submitted and then left
+ * by the page: the note is a screen reader's word that another page opened
+ * ("Search for Jobs page is loaded"), read after Submit as a refusal. Such
+ * a posting may be with the employer; it is never offered again.
+ */
+export function sentPerhaps(job) {
+  return String(job?.help_reason ?? "") === "error" && /\bpage (is |has )?(now )?(loaded|loading)\b/i.test(String(job?.last_error ?? ""));
 }
 
 /** Whether a posting waiting on an emailed link or code may be tried again (apply.mjs requeueAwaitingMail). */

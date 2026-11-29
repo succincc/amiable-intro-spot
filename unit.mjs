@@ -1152,12 +1152,21 @@ quiet.hideJob({ company: "ZQ" });
   const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
   const sql = fs.readFileSync(new URL("./supabase/migrations/20261129090000_submit_guard.sql", import.meta.url), "utf8");
   check("submit: every final press in the engine comes right after the gate; the boards' too", [
-    /const gate = await beforeFinalSubmit\(job, "form"\);\s*if \(!gate\.ok\) return \{ \.\.\.gate\.outcome, filled \};\s*\}\s*await press\(submit\);/.test(engine),
-    (engine.match(/await press\(submit\)/g) ?? []).length,
-    /const gate = await opts\.beforeSubmit\(\);[\s\S]{0,400}await submitBtn\.click/.test(boards),
-    (boards.match(/submitBtn\.click/g) ?? []).length,
+    /const gate = await beforeFinalSubmit\(job, "form"\);\s*if \(!gate\.ok\) return \{ \.\.\.gate\.outcome, filled \};\s*\}\s*await press\(submit, \{ ready: true \}\);/.test(engine),
+    (engine.match(/await press\(submit\b/g) ?? []).length,
+    /const gate = await opts\.beforeSubmit\(\);[\s\S]{0,400}await finalBtn\.click\(\{ timeout/.test(boards),
+    (boards.match(/finalBtn\.click\(\{ timeout/g) ?? []).length,
     /SUBMIT\.abandoned\.add\(job\.id\)/.test(engine), /settleAfterPress\(outcome, pressed\)/.test(engine),
   ], [true, 1, true, 1, true, true]);
+  // The mark as close to the press as it can be: the button made ready
+  // (scrolled to, Playwright's own checks run without a click) before the
+  // press is written down, so between the mark and the click there is the
+  // click alone. A runner killed there leaves it marked: held, never resent.
+  check("submit: the button is made ready before the press is written down, here and on the boards", [
+    /await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\s*await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\s*\{\s*const gate = await beforeFinalSubmit/.test(engine),
+    /await finalBtn\.click\(\{ trial: true[^)]*\}\)\.catch\(\(\) => \{\}\);\s*if \(opts\.beforeSubmit\)/.test(boards),
+    /if \(!ready\) await btn\.scrollIntoViewIfNeeded/.test(engine),
+  ], [true, true, true]);
   check("submit: the migration writes the press before it, holds STOP and the cap under the claim's lock, and keeps pressed postings out of claims and requeues", [
     /set lock_timeout = '5s'/.test(sql),
     /create or replace function public\.begin_submit[\s\S]*pg_advisory_xact_lock\(20261129, hashtext\(me::text\)\)[\s\S]*'stopped'[\s\S]*'cap'[\s\S]*set submitted_at = now\(\)/.test(sql),
@@ -1166,6 +1175,155 @@ quiet.hideJob({ company: "ZQ" });
     ["j.user_id = me", "j.status = 'queued'", "j.attempts < 3", "if done >= cap then", "if counted >= cap then", "for update skip locked", "attempts = j.attempts + 1", "(done % 4) = 3", "interval '48 hours'"].every((c) => sql.includes(c)),
     !/^\s*(update|delete|insert)\b(?![\s\S]*\$\$)/im.test(sql.split("create or replace function")[0]),
   ], [true, true, true, true, true, true, true]);
+}
+
+{
+  // A posting a fix was made for is offered once, only from a record that
+  // says nothing of a press, and the offer is written on it; the reports
+  // read the same rules (refixed.mjs, recovered.mjs).
+  const r = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const M = " [the same again after a retry: not retried again]";
+  const sf = { status: "needs_help", ats: "successfactors", help_reason: "login", last_error: "Could not get past the sign-in wall: the SuccessFactors registration form did not go through." + M, updated_at: "2026-11-28T20:21:00Z" };
+  check("refixed: never offered twice for one fix, whatever its dates say", [
+    r.refixedStop(sf)?.key, r.refixedStop({ ...sf, reoffered_for: "sf-registration" }), r.refixedStop({ ...sf, reoffered_for: "oracle-apply-now" })?.key,
+    new Set(r.REFIXED.map((f) => f.key)).size === r.REFIXED.length, r.REFIXED.every((f) => /^[a-z-]+$/.test(f.key)),
+  ], ["sf-registration", null, "sf-registration", true, true]);
+  check("refixed: a marked posting is offered only from a record that says nothing of a press", [
+    r.markedOfferable(sf),
+    r.markedOfferable({ ...sf, submitted_at: "2026-11-29T10:00:00Z" }),
+    r.markedOfferable({ ...sf, applied_at: "2026-11-29T10:00:00Z" }),
+    r.markedOfferable({ ...sf, confirm_state: "pending" }),
+    r.markedOfferable({ ...sf, confirmed_at: "2026-11-29T10:00:00Z" }),
+    r.markedOfferable({ ...sf, help_reason: "unconfirmed" }),
+    r.markedOfferable({ ...sf, help_reason: "interrupted" }),
+    r.markedOfferable({ ...sf, help_reason: "submitting" }),
+    r.markedOfferable({ ...sf, status: "queued" }),
+    r.markedOfferable({ ...sf, last_error: "Clicked submit after filling 9 fields; the page then left the form" + M }),
+    r.markedOfferable({ ...sf, help_reason: "error", last_error: "Search for Jobs page is loaded" + M }),
+    r.markedOfferable({ ...sf, help_reason: "error", last_error: "No submit button found after filling 3 fields." + M }),
+    r.markedOfferable({ ...sf, help_reason: "error", last_error: "Gave up after 420s on this form." + M }),
+    r.markedOfferable({ ...sf, last_error: sf.last_error.replace(M, "") }),
+    r.markedOfferable(null),
+  ], [true, false, false, false, false, false, false, false, false, false, false, true, false, false, false]);
+  check("refixed: a stop is reported by its kind, never its words", [
+    r.stopClass({ help_reason: "login", last_error: sf.last_error }, r.REFIXED[0]),
+    r.stopClass({ help_reason: "unconfirmed", last_error: "Submit was pressed" }),
+    r.stopClass({ help_reason: "error", last_error: "Gave up after 420s on this form." }),
+    r.stopClass({ help_reason: "no_form", last_error: "Never reached an application form" }),
+    r.stopClass({ help_reason: "login", last_error: "Acme's board takes applications only from an account" }),
+    r.stopClass({ help_reason: "error", last_error: "Acme Corp said no" }),
+  ], ["the same stop as before", "Submit pressed, no confirmation (held)", "time budget", "no form", "sign-in or registration", "error"]);
+  // One list of notes, read by the engine and the database alike
+  // (loadtest/pressed-notes.json, loadtest/pressed.test.sql).
+  const fs = await import("node:fs");
+  const notes = JSON.parse(fs.readFileSync(new URL("./loadtest/pressed-notes.json", import.meta.url), "utf8")).notes;
+  check("submit: every note on the shared list reads as the engine says it does", notes.filter((n) => g.pressEvidence({ help_reason: "incomplete", last_error: n.note }) !== n.js).map((n) => n.note.slice(0, 50)), []);
+  check("submit: the list holds a refusal the database sends back and the engine never offers again", notes.some((n) => n.js && !n.sql) && notes.filter((n) => n.js !== n.sql).every((n) => /pressed Submit; the form refused it/.test(n.note)), true);
+  const mig = fs.readFileSync(new URL("./supabase/migrations/20261129130000_reoffered_and_pressed_notes.sql", import.meta.url), "utf8");
+  check("submit: the questionnaire sends back nothing whose press is on the record or in its note", [
+    /and jb\.submitted_at is null\s+and not public\.note_says_pressed\(jb\.last_error\)/.test(mig),
+    /add column if not exists reoffered_for text/.test(mig), /set lock_timeout = '5s'/.test(mig),
+    !/^\s*(update|delete|insert)\b/im.test(mig.split("create or replace function")[0]),
+  ], [true, true, true, true]);
+  // The requeues in the engine: each reads the press guards before it puts
+  // a parked posting back, and the fix's offer is written down.
+  const engine = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const stale = engine.slice(engine.indexOf("async function requeueStaleParked"), engine.indexOf("async function requeueAwaitingMail"));
+  const mail = engine.slice(engine.indexOf("async function requeueAwaitingMail"), engine.indexOf("const heartbeat"));
+  check("submit: every requeue of a parked posting asks the press guards first", [
+    (stale.match(/applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/g) ?? []).length,
+    /\.filter\(markedOfferable\)/.test(stale), /stale\.filter\(mayOfferAgain\)/.test(stale),
+    /reoffered_for: f\.key, reoffered_at: now/.test(stale),
+    /\.filter\(mayRetryMail\)/.test(mail), /submitted_at=is\.null/.test(mail),
+  ], [2, true, true, true, true, true]);
+  check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
+    /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
+    /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
+    (engine.match(/ats=eq\.smartrecruiters&\$\{UNOPENED\}&applied_at=is\.null&confirm_state=is\.null/g) ?? []).length,
+  ], [true, true, 2]);
+  // Told to stop (SIGTERM, SIGINT): Playwright closes the browsers, so no
+  // press may be written down after it, a press written down as it came is
+  // taken off (no click can follow), and the process ends once no press is
+  // being written down.
+  check("submit: told to stop, nothing is written down or pressed, and the process ends", [
+    /for \(const sig of \["SIGTERM", "SIGINT"\]\)/.test(engine),
+    /if \(STOPPING\.at\) return hold\("stopping"\);/.test(engine),
+    /if \(verdict === "go" && STOPPING\.at\) \{[\s\S]{0,400}submitted_at: null/.test(engine),
+    /STOPPING\.inGate\+\+;\s*try \{/.test(engine), /\} finally \{\s*STOPPING\.inGate--;/.test(engine),
+    /STOPPING\.inGate === 0 \|\| Date\.now\(\) - STOPPING\.at > 6000/.test(engine),
+    /if \(SUBMIT\.stopHit \|\| SUBMIT\.capHit \|\| STOPPING\.at\) break;/.test(engine),
+    (await import("./submitgate.mjs")).heldOutcome("stopping").status,
+  ], [true, true, true, true, true, true, true, "queued"]);
+  // Oracle's second press, after its repairs: what the form says after it
+  // is what is weighed, never what it said after the first.
+  check("submit: a second press is judged by what the form says after it", [
+    /await oracleRepair\(page, form, profile, job, true, lookupSaved\);[\s\S]{0,700}errors = \(await freshNotices\(\)\)\.slice\(0, 5\);\s*invalid = await form/.test(engine),
+    /let errors = \(await freshNotices\(\)\)\.slice\(0, 5\);/.test(engine),
+  ], [true, true]);
+}
+
+{
+  // On a job board's own form, a button whose words send the application
+  // is pressed only through the Submit gate, whichever list found it
+  // (major-boards-engine.mjs): Indeed's way on lists Submit and Apply.
+  check("boards: the words that send an application, and the ways on that do not", [
+    "Submit application", "Submit your application", "Submit", "Apply", "Send application", "Finish", "Apply now",
+    "Continue", "Next", "Review your application", "Continue to next step", "Save and continue", "Continue to apply", "", "Save draft",
+  ].map(mbEng.sendsApplication), [true, true, true, true, true, true, true, false, false, false, false, false, false, false, false]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
+  check("boards: the way on is never a button that sends the application", [
+    /nextsShown\.find\(\(b\) => !sendsApplication\(b\.words\)\)/.test(src),
+    /submitsShown\.find\(\(b\) => sendsApplication\(b\.words\)\) \?\? nextsShown\.find\(\(b\) => sendsApplication\(b\.words\)\)/.test(src),
+    /scope\.locator\(nextSel\)\.first\(\)/.test(src),
+  ], [true, true, false]);
+}
+
+{
+  // What the report of recovered postings says of a row, from its record
+  // and its event log alone (recovered.mjs).
+  process.env.RECOVERED_IMPORT_ONLY = "1";
+  const rec = await import("./recovered.mjs");
+  const M = " [the same again after a retry: not retried again]";
+  const base = { status: "needs_help", ats: "successfactors", help_reason: "login", last_error: "Could not get past the sign-in wall: the SuccessFactors registration form did not go through." + M, updated_at: "2026-11-28T20:21:00Z" };
+  const after = "2026-11-29T05:00:00Z";
+  check("recovered: waiting, held, re-offered (recorded, or from its note and the event log)", [
+    rec.standing(base)?.state, rec.standing({ ...base, help_reason: "unconfirmed" })?.state, rec.standing({ ...base, submitted_at: after })?.state,
+    rec.standing({ ...base, status: "queued", help_reason: null, updated_at: after }, [{ kind: "qualified", at: after }])?.how,
+    rec.standing({ ...base, updated_at: after })?.state,
+    rec.standing({ status: "applied", ats: "successfactors", reoffered_for: "sf-registration", reoffered_at: after })?.how,
+    rec.standing({ ...base, ats: "workday" }),
+  ], ["waiting", "held", "held", "note", "held", "recorded", null]);
+  const at = Date.parse(after);
+  check("recovered: what became of an offer: attempted, pressed, sent, confirmed, or stopped again", [
+    rec.since({ status: "queued", updated_at: after }, [], at).now,
+    rec.since({ status: "applied", applied_at: "2026-11-29T06:00:00Z", confirmed_at: "2026-11-29T07:00:00Z" }, [{ kind: "attempted", at: "2026-11-29T05:30:00Z" }], at),
+    rec.since({ status: "needs_help", help_reason: "unconfirmed", last_error: "Submit was pressed" }, [{ kind: "attempted", at: "2026-11-29T05:30:00Z" }, { kind: "submitting", at: "2026-11-29T05:40:00Z" }], at).now,
+    rec.since({ status: "needs_help", help_reason: "login", last_error: "x" }, [{ kind: "attempted", at: "2026-11-29T05:30:00Z" }, { kind: "waiting", at: "2026-11-29T05:35:00Z" }], at),
+    rec.since({ status: "applied", applied_at: "2026-11-28T06:00:00Z" }, [], at).sent,
+  ], [
+    "waiting in the queue",
+    { attempted: true, pressed: true, sent: true, confirmed: true, now: "sent, confirmed by the employer" },
+    "Submit pressed, no confirmation (held, never sent again)",
+    { attempted: true, pressed: false, sent: false, confirmed: false, now: "stopped again: sign-in or registration" },
+    false,
+  ]);
+  check("recovered: sign-ins, UKG and ADP stops by kind only", [
+    rec.sfAccountKind({ status: "active", note: "SuccessFactors account made and confirmed" }),
+    rec.sfAccountKind({ status: "failed", note: "an account already exists for this email on this SuccessFactors portal" }),
+    rec.sfAccountKind({ status: "pending_verification", note: "SuccessFactors: the portal emailed a passcode" }),
+    rec.sfStopKind("Could not get past the sign-in wall: the SuccessFactors registration form did not go through."),
+    rec.sfStopKind("No submit button found after filling 3 fields."),
+    rec.ukgKind({ last_error: (await import("./recovery.mjs")).ukgRecoveryOffNote() }),
+    rec.ukgKind({ last_error: "This employer's board takes applications only from an account, and one could not be made or signed in to: the board says an account already exists under this email" }),
+    rec.adpKind({ status: "needs_help", last_error: (await import("./pageshape.mjs")).ADP_SIGNIN_NOTE }),
+  ], [
+    "registered and confirmed", "refused: an account already exists for the email", "waiting on the portal's emailed passcode",
+    "registration refused by the form", null,
+    "holds an account; recovery switched off", "holds an account; recovery not done",
+    "ADP sign-in or registration (page shape recorded)",
+  ]);
 }
 
 {

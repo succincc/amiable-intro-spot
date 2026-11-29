@@ -57,11 +57,11 @@ import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
-import { refixedStop, MARK as REFIX_MARK } from "./refixed.mjs";
+import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-selectors.mjs";
 import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
-import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail } from "./submitgate.mjs";
+import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -141,6 +141,8 @@ let DRY_RUN = process.env.DRY_RUN === "true";
  * Submit pressed and when, which a worker gave up on (abandoned: their
  * Submit is never pressed after), and what was held at the button.
  */
+/** Whether jobs.reoffered_for and reoffered_at are there (migration 20261129130000); asked in main(). */
+const REOFFER_COLUMN = { on: false };
 const SUBMIT = {
   watched: false,
   rpc: null,
@@ -266,6 +268,7 @@ async function beforeFinalSubmit(job, where = "form") {
     return { ok: false, outcome: heldOutcome(verdict, where) };
   };
   if (!id) return hold("unknown", "no record to write the press on");
+  if (STOPPING.at) return hold("stopping");
   if (SUBMIT.abandoned.has(id)) return hold("abandoned");
   if (SUBMIT.pressedAt.has(id)) return hold("pressed", "", true);
   // From here the press may happen: a worker that gives up on this posting
@@ -273,53 +276,109 @@ async function beforeFinalSubmit(job, where = "form") {
   SUBMIT.pressedAt.set(id, Date.now());
   let verdict = "unknown";
   let why = "";
-  if (SUBMIT.rpc !== false) {
-    try {
-      verdict = verdictOf(await rpc("begin_submit", { p_job: id, p_watched: SUBMIT.watched }));
-      SUBMIT.rpc = true;
-    } catch (e) {
-      if (SUBMIT.rpc !== true && rpcMissing(e?.message)) SUBMIT.rpc = false;
-      else why = String(e?.message ?? e).slice(0, 90);
-    }
-  }
-  if (SUBMIT.rpc === false) {
-    try {
-      let autopilot;
-      if (SUBMIT.watched) {
-        const [now] = (await db("profile?id=eq.1&select=autopilot")) ?? [];
-        autopilot = now ? now.autopilot === true : undefined;
+  STOPPING.inGate++;
+  try {
+    if (SUBMIT.rpc !== false) {
+      try {
+        verdict = verdictOf(await rpc("begin_submit", { p_job: id, p_watched: SUBMIT.watched }));
+        SUBMIT.rpc = true;
+      } catch (e) {
+        if (SUBMIT.rpc !== true && rpcMissing(e?.message)) SUBMIT.rpc = false;
+        else why = String(e?.message ?? e).slice(0, 90);
       }
-      const day = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
-      const [cfg] = (await db("search_config?id=eq.1&select=daily_cap")) ?? [];
-      const sent = Number(await rpc("applications_today"));
-      const unconfirmed = ((await db(`jobs?help_reason=eq.unconfirmed&applied_at=is.null&updated_at=gte.${encodeURIComponent(day)}&select=id&limit=1000`)) ?? []).length;
-      const pressing = ((await db(`jobs?status=eq.applying&help_reason=eq.${PRESSING}&id=neq.${id}&select=id&limit=1000`)) ?? []).length;
-      const pre = fallbackVerdict({ watched: SUBMIT.watched, autopilot, cap: Number(cfg?.daily_cap ?? 50), pressedToday: sent + unconfirmed + pressing, marked: true });
-      if (pre !== "go") verdict = pre;
-      else {
-        const marked = (await db(`jobs?id=eq.${id}&status=eq.applying`, {
-          method: "PATCH",
-          headers: { Prefer: "return=representation" },
-          body: JSON.stringify({ help_reason: PRESSING, updated_at: new Date().toISOString() }),
-        })) ?? [];
-        verdict = marked.length ? "go" : "gone";
-      }
-    } catch (e) {
-      verdict = "unknown";
-      why = String(e?.message ?? e).slice(0, 90);
     }
+    if (SUBMIT.rpc === false) {
+      try {
+        let autopilot;
+        if (SUBMIT.watched) {
+          const [now] = (await db("profile?id=eq.1&select=autopilot")) ?? [];
+          autopilot = now ? now.autopilot === true : undefined;
+        }
+        const day = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
+        const [cfg] = (await db("search_config?id=eq.1&select=daily_cap")) ?? [];
+        const sent = Number(await rpc("applications_today"));
+        const unconfirmed = ((await db(`jobs?help_reason=eq.unconfirmed&applied_at=is.null&updated_at=gte.${encodeURIComponent(day)}&select=id&limit=1000`)) ?? []).length;
+        const pressing = ((await db(`jobs?status=eq.applying&help_reason=eq.${PRESSING}&id=neq.${id}&select=id&limit=1000`)) ?? []).length;
+        const pre = fallbackVerdict({ watched: SUBMIT.watched, autopilot, cap: Number(cfg?.daily_cap ?? 50), pressedToday: sent + unconfirmed + pressing, marked: true });
+        if (pre !== "go") verdict = pre;
+        else {
+          const marked = (await db(`jobs?id=eq.${id}&status=eq.applying`, {
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({ help_reason: PRESSING, updated_at: new Date().toISOString() }),
+          })) ?? [];
+          verdict = marked.length ? "go" : "gone";
+        }
+      } catch (e) {
+        verdict = "unknown";
+        why = String(e?.message ?? e).slice(0, 90);
+      }
+    }
+    // Told to stop while the press was being written down: it is certain no
+    // click follows (the press is made only after this answer), so the mark
+    // comes off again and the posting goes back as it was. Should this
+    // process end first, the mark stays and the posting is held: the safe
+    // side.
+    if (verdict === "go" && STOPPING.at) {
+      const back = await db(`jobs?id=eq.${id}&status=eq.applying`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", help_reason: null, attempts: Math.max(0, (job.attempts ?? 1) - 1), ...(SUBMIT.column ? { submitted_at: null } : {}), last_error: heldOutcome("stopping").note, updated_at: new Date().toISOString() }),
+      }).then(() => true, () => false);
+      traceSubmit(id, back ? "unmarked" : "marked, not unmarked");
+      console.log(`    told to stop while the press was being written down: not pressed${back ? "; the mark is taken off and the posting is back in the queue" : "; the mark stays, so it is held"}`);
+      return hold("stopping");
+    }
+    if (verdict !== "go") return hold(verdict, why);
+    // Given up on while the press was being written down: not pressed. (The
+    // record says pressed, which errs the safe way: it is never sent again.)
+    if (SUBMIT.abandoned.has(id)) { console.log("    the worker gave up on this posting at the Submit button; not pressed"); return { ok: false, outcome: heldOutcome("abandoned", where) }; }
+    SUBMIT.counts.pressed++;
+    SUBMIT.pressedAt.set(id, Date.now());
+    traceSubmit(id, "marked");
+    console.log(`    pressing the final Submit (${where}); the press is on the record first`);
+    return { ok: true };
+  } finally {
+    STOPPING.inGate--;
   }
-  if (verdict !== "go") return hold(verdict, why);
-  // Given up on while the press was being written down: not pressed. (The
-  // record says pressed, which errs the safe way: it is never sent again.)
-  if (SUBMIT.abandoned.has(id)) { console.log("    the worker gave up on this posting at the Submit button; not pressed"); return { ok: false, outcome: heldOutcome("abandoned", where) }; }
-  SUBMIT.counts.pressed++;
-  SUBMIT.pressedAt.set(id, Date.now());
-  console.log(`    pressing the final Submit (${where}); the press is on the record first`);
-  return { ok: true };
 }
 /** Whether this posting's final Submit was pressed (or may have been) in this run. */
 const submitPressed = (job) => Boolean(job?.id) && SUBMIT.pressedAt.has(job.id);
+
+// Told to stop (SIGTERM: a stopped round, `pkill -f apply.mjs`; SIGINT: a
+// cancelled one). Playwright closes every browser on the signal and this
+// process went on without them: a worker that reached its Submit button
+// after that wrote the press down and then could not press, leaving a
+// posting marked and never pressed, held as sent and unconfirmed (the
+// killed-mid-submit defect). Now, once told: no press is written down and
+// none is made; a press written down while the signal arrived is taken
+// off again, the posting put back as it was, since it is certain no click
+// followed; and the process ends as soon as no press is being written down
+// (at most a few seconds). Whatever it had in hand otherwise is set out by
+// the next run, as a stopped run's always is (submitgate.mjs leftInHand).
+const STOPPING = { at: null, inGate: 0 };
+for (const sig of ["SIGTERM", "SIGINT"]) {
+  process.on(sig, () => {
+    if (STOPPING.at) return;
+    STOPPING.at = Date.now();
+    traceSubmit("-", `signal ${sig}`);
+    console.log(`told to stop (${sig}): nothing more is pressed or taken in hand; ending once no press is being written down`);
+    const end = setInterval(() => {
+      if (STOPPING.inGate === 0 || Date.now() - STOPPING.at > 6000) { clearInterval(end); process.exit(sig === "SIGINT" ? 130 : 143); }
+    }, 50);
+  });
+}
+/**
+ * The moments around a final Submit, for the end-to-end test only: with
+ * SUBMIT_TRACE naming a file on this machine, one line per moment (the
+ * posting's id, "marked" once the press is on the record, "click" as the
+ * click is sent, "clicked" once it returns), written at once, so a runner
+ * killed a moment later has left them. Nothing else, and nothing without it.
+ */
+function traceSubmit(id, step) {
+  if (!process.env.SUBMIT_TRACE || !id) return;
+  try { fs.appendFileSync(process.env.SUBMIT_TRACE, `${JSON.stringify({ id, step, at: Date.now() })}\n`); } catch { /* a trace is never a reason to stop */ }
+}
 
 /** Report status so the panel can show the cloud agent as alive.
  *
@@ -342,7 +401,7 @@ const submitPressed = (job) => Boolean(job?.id) && SUBMIT.pressedAt.has(job.id);
 // "login" joined once there was something new to try at a sign-in wall: the
 // portal's own password reset. One attempt per portal per run, so a wall that
 // still will not open costs one visit, not one per posting.
-const RETRYABLE_PARKED = ["incomplete", "error", "no_form", "login"];
+// (RETRYABLE_PARKED: refixed.mjs, where the reporters read it too.)
 // The mark on a posting that showed no form after being offered again.
 const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
 /**
@@ -355,15 +414,9 @@ export function sameStopAgain(job, outcome) {
   const now = String(outcome?.note ?? "").trim();
   return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
-/**
- * Whether a posting parked as an error was in fact submitted and then left
- * by the page: the note is a screen reader's word that another page opened
- * ("Search for Jobs page is loaded"), read after Submit as a refusal. Such
- * a posting may be with the employer; it is never offered again.
- */
-export function sentPerhaps(job) {
-  return String(job?.help_reason ?? "") === "error" && /\bpage (is |has )?(now )?(loaded|loading)\b/i.test(String(job?.last_error ?? ""));
-}
+// Whether a posting parked as an error was in fact submitted and then left
+// by the page (submitgate.mjs, where the reporters read it too).
+export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
 const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs"];
@@ -460,24 +513,32 @@ async function requeueStaleParked() {
         `&last_error=like.*${encodeURIComponent(REFIX_MARK)}*` +
         // As above: nothing whose Submit was, or may have been, pressed.
         `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
-        `&select=id,ats,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=1000`,
-    ).catch(() => null)) ?? []).filter((r) => !sentPerhaps(r)).filter(mayOfferAgain);
+        `&select=id,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&order=score.desc.nullslast&limit=1000`,
+    ).catch(() => null)) ?? []).filter(markedOfferable);
     const again = marked.map((r) => [r, refixedStop(r)]).filter(([, f]) => f);
     if (again.length) {
-      const ids = again.map(([r]) => r.id);
+      // One fix at a time, so each offer carries the fix it was made for
+      // (jobs.reoffered_for, where the database has it): never offered
+      // twice for one fix, and counted afterwards (recovered.mjs).
+      const groups = new Map();
+      for (const [r, f] of again) groups.set(f, [...(groups.get(f) ?? []), r.id]);
       let back = 0;
-      for (let i = 0; i < ids.length; i += 50) {
-        const ok = await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})`, {
-          method: "PATCH",
-          headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: new Date().toISOString() }),
-        }).then(() => true).catch(() => false);
-        if (!ok) break;
-        back += Math.min(50, ids.length - i);
-      }
       const by = {};
-      for (const [, f] of again.slice(0, back)) by[f.why.split(" (")[0].slice(0, 70)] = (by[f.why.split(" (")[0].slice(0, 70)] ?? 0) + 1;
-      if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}`); used("marked postings offered once more after a fix for their stop", back); }
+      for (const [f, ids] of groups) {
+        for (let i = 0; i < ids.length; i += 50) {
+          const now = new Date().toISOString();
+          const ok = await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help`, {
+            method: "PATCH",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: now, ...(REOFFER_COLUMN.on ? { reoffered_for: f.key, reoffered_at: now } : {}) }),
+          }).then(() => true).catch(() => false);
+          if (!ok) break;
+          const n = Math.min(50, ids.length - i);
+          back += n;
+          by[f.why.split(" (")[0].slice(0, 70)] = (by[f.why.split(" (")[0].slice(0, 70)] ?? 0) + n;
+        }
+      }
+      if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("marked postings offered once more after a fix for their stop", back); }
     }
   }
   if (!stale?.length) return;
@@ -13224,14 +13285,17 @@ async function applyToJobOnce(context, job, profile, answers) {
     // the checks, and the one that matters — enabled — has just been made by
     // hand. Forcing before that check is what clicked a dead button all
     // afternoon.
-    const press = async (btn) => {
-      await btn.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+    const press = async (btn, { ready = false } = {}) => {
+      if (!ready) await btn.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+      traceSubmit(job.id, "click");
       try {
         await btn.click({ timeout: 4000 });
+        traceSubmit(job.id, "clicked");
         return;
       } catch {}
       try {
         await btn.click({ timeout: 4000, force: true });
+        traceSubmit(job.id, "clicked");
         return;
       } catch {}
       // MongoDB's button is "outside of the viewport" even after scrolling —
@@ -13240,6 +13304,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       // so deliver the click to it directly; a submit button takes that the
       // same way it takes a finger.
       await btn.evaluate((b) => b.click());
+      traceSubmit(job.id, "clicked");
     };
     const whenEnabled = (btn, ms = 15_000) =>
       until(
@@ -13271,11 +13336,22 @@ async function applyToJobOnce(context, job, profile, answers) {
     // The last word before the press: written down, the switch and the
     // day's cap read again (beforeFinalSubmit). Not pressed: nothing was
     // sent, and the posting goes back as it was.
+    //
+    // The press is written down as late as it can be and still come before
+    // the click: the button is scrolled to and Playwright's own checks on
+    // it (shown, steady, enabled, nothing lying over it) are made first,
+    // without clicking (trial), so between the mark and the click there is
+    // the click alone. A runner killed in that moment leaves a posting
+    // marked and never pressed, which is held as sent and unconfirmed: the
+    // safe side, since from the record a press there cannot be told from
+    // one that went (killed-mid-submit, loadtest/e2e/scenarios.mjs).
+    await submit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+    await submit.click({ trial: true, timeout: 4000 }).catch(() => {});
     {
       const gate = await beforeFinalSubmit(job, "form");
       if (!gate.ok) return { ...gate.outcome, filled };
     }
-    await press(submit);
+    await press(submit, { ready: true });
 
     // Read the FORM's document, not the top one.
     //
@@ -13505,9 +13581,9 @@ async function applyToJobOnce(context, job, profile, answers) {
     // field with aria-invalid and render the message in their own class names,
     // so the original three selectors found nothing on the forms that failed —
     // which is how a rejected submission came back looking clean.
-    const errors = (await freshNotices()).slice(0, 5);
+    let errors = (await freshNotices()).slice(0, 5);
 
-    const invalid = await form
+    let invalid = await form
       .$$('[aria-invalid="true"]')
       .then((els) => els.length)
       .catch(() => 0);
@@ -13607,6 +13683,14 @@ async function applyToJobOnce(context, job, profile, answers) {
             console.log(`    oracle: what the form says at the end: ${JSON.stringify(says)}`);
           }
           await oracleRepair(page, form, profile, job, true, lookupSaved);
+          // Submit was pressed a second time: what the form says now is
+          // what is weighed below, not what it said after the first press.
+          // Read from before, a page slow to leave the form after a second
+          // press that went through looked like the form still refusing on
+          // its boxes; filed as refused, its press came off the record and
+          // the posting could have been sent again.
+          errors = (await freshNotices()).slice(0, 5);
+          invalid = await form.$$('[aria-invalid="true"]').then((els) => els.length).catch(() => 0);
         }
       }
     }
@@ -14235,6 +14319,7 @@ const main = async () => {
   // Whether the record has a place for the press (migration 20261129090000):
   // without it, the mark is help_reason 'submitting' on the row in hand.
   SUBMIT.column = await db("jobs?select=submitted_at&limit=1").then(() => true, () => false);
+  REOFFER_COLUMN.on = await db("jobs?select=reoffered_for,reoffered_at&limit=1").then(() => true, () => false);
 
   // --- how many may still go out today -------------------------------------
   // daily_cap existed and nothing read it. MAX_JOBS is per RUN, so eight
@@ -14325,7 +14410,7 @@ const main = async () => {
       // those (never opened, never sent) goes back as the probe, or the rule
       // could never see whether the check still stands.
       if (!queued.length) {
-        const [one] = (await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&select=id&order=score.desc.nullslast,found_at.desc&limit=1`).catch(() => null)) ?? [];
+        const [one] = (await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id&order=score.desc.nullslast,found_at.desc&limit=1`).catch(() => null)) ?? [];
         if (one) {
           const back = await db(`jobs?id=eq.${one.id}&status=eq.needs_help`, {
             method: "PATCH",
@@ -14345,7 +14430,7 @@ const main = async () => {
       }
       if (queued.length) { console.log(`a system-wide human check not met on any opened posting in the last week: one posting is opened this round to see, ${rest.length} held meanwhile`); used("system-wide human check probed again before being relied on"); }
     } else {
-      const back = await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}`, {
+      const back = await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString() }),
@@ -14632,7 +14717,7 @@ const main = async () => {
   // offered once more; one refused after that date is not touched by this.
   if (!DRY_RUN && LEADS_THE_ROUND) {
     const again =
-      (await db("jobs?status=eq.needs_help&help_reason=eq.login&last_error=ilike.*password%20rejected%20by%20portal*&updated_at=lt.2026-11-28T02:00:00Z", {
+      (await db(`jobs?status=eq.needs_help&help_reason=eq.login&last_error=ilike.*password%20rejected%20by%20portal*&updated_at=lt.2026-11-28T02:00:00Z&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString() }),
@@ -14644,7 +14729,7 @@ const main = async () => {
   // sitting in the by-hand list for no reason. They go back in the queue.
   if (!DRY_RUN && LEADS_THE_ROUND) {
     const back =
-      (await db("jobs?status=eq.needs_help&help_reason=eq.dry_run", {
+      (await db(`jobs?status=eq.needs_help&help_reason=eq.dry_run&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString() }),
@@ -14857,7 +14942,7 @@ const main = async () => {
           if (taken >= limit) break;
           // Held at a Submit button by STOP or by the day's cap: nothing more
           // is taken in this round.
-          if (SUBMIT.stopHit || SUBMIT.capHit) break;
+          if (SUBMIT.stopHit || SUBMIT.capHit || STOPPING.at) break;
           // A job takes minutes; starting one with less than that left only
           // guarantees it is interrupted.
           if (Date.now() > deadline - 4 * 60_000) {

@@ -6,6 +6,7 @@
 // integrated with ApplyNow.lol's truthful profile/answer/resume/verification pipeline.
 
 import { existsSync } from "node:fs";
+import { finalWords } from "./submitgate.mjs";
 import {
   BOARD_HOSTS,
   BOARD_SELECTORS,
@@ -379,6 +380,32 @@ async function dismissLinkedInDiscard(page) {
 }
 
 /**
+ * Whether a button's words send the application: the Submit gate's own
+ * list (submitgate.mjs finalWords), or a submit or apply that is not a way
+ * on to another step. Pure; unit.mjs checks it.
+ */
+export function sendsApplication(words) {
+  const t = String(words ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!t) return false;
+  return finalWords(t) || (/\b(submit|apply)\b/.test(t) && !/continue|next|review|save|draft/.test(t));
+}
+
+/** The buttons a selector finds that are shown, each with its words (at most ten). */
+async function shownButtons(scope, selector) {
+  if (!selector) return [];
+  const all = scope.locator(selector);
+  const n = Math.min(await all.count().catch(() => 0), 10);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const el = all.nth(i);
+    if (!(await el.isVisible().catch(() => false))) continue;
+    const words = ((await el.innerText().catch(() => "")) || (await el.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim();
+    out.push({ el, words });
+  }
+  return out;
+}
+
+/**
  * Execute a complete job application workflow on LinkedIn, Indeed, or ZipRecruiter.
  *
  * Returns one of:
@@ -497,20 +524,31 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
       }
     }
 
-    // Final Submit button
-    const submitBtn = scope.locator(sel.submitButton).first();
-    const hasSubmit = (await submitBtn.count().catch(() => 0)) > 0 && (await submitBtn.isVisible().catch(() => false));
-    if (hasSubmit) {
-      const submitText = ((await submitBtn.innerText().catch(() => "")) || "").toLowerCase();
-      const isFinal = /submit|apply/.test(submitText) && !/continue|next|review/.test(submitText);
-      if (isFinal) {
+    // The buttons shown on this step, by their words. One that sends the
+    // application is pressed only through the Submit gate, never as a step,
+    // whichever list found it. Indeed's way on lists "Submit your
+    // application" and "Apply" among its words: with the Submit list's first
+    // match hidden, or the final button saying only "Apply", the way on was
+    // pressed as a step, with no gate asked and nothing on the record that
+    // Submit had been pressed, so a stop after it could be offered again.
+    const nextSel = sel.nextStepButton || sel.continueButton;
+    const submitsShown = await shownButtons(scope, sel.submitButton);
+    const nextsShown = await shownButtons(scope, nextSel);
+    const final = submitsShown.find((b) => sendsApplication(b.words)) ?? nextsShown.find((b) => sendsApplication(b.words)) ?? null;
+    {
+      if (final) {
+        const finalBtn = final.el;
         if (dryRun) {
           if (platform === "linkedin") await dismissLinkedInDiscard(page);
           return { status: "needs_help", help_reason: "dry_run", note: `dry run (${platform}): filled ${totalFilled} field(s), stopped before Submit`, unknown: allUnknown };
         }
         // The last word before the press (apply.mjs beforeFinalSubmit): the
         // press written down, the switch and the day's cap read again. Not
-        // pressed: nothing was sent.
+        // pressed: nothing was sent. The button is made ready first
+        // (scrolled to, Playwright's checks on it made without a click), so
+        // between the mark and the click there is the click alone.
+        await finalBtn.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+        await finalBtn.click({ trial: true, timeout: 4000 }).catch(() => {});
         if (opts.beforeSubmit) {
           const gate = await opts.beforeSubmit();
           if (!gate?.ok) {
@@ -518,7 +556,7 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
             return { ...(gate?.outcome ?? { status: "queued", heldAtSubmit: "unknown", note: `${platform}: not pressed` }), filled: totalFilled };
           }
         }
-        await submitBtn.click({ timeout: 6000 }).catch(() => {});
+        await finalBtn.click({ timeout: 6000 }).catch(() => {});
         await humanDelay(2000, 3500);
         if ((await page.locator(sel.successConfirmation).count().catch(() => 0)) > 0) {
           return { status: "applied", note: `${platform}: application submitted and confirmed`, filled: totalFilled };
@@ -538,10 +576,9 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
       }
     }
 
-    // Next / Continue button
-    const nextSel = sel.nextStepButton || sel.continueButton;
-    const nextBtn = nextSel ? scope.locator(nextSel).first() : null;
-    if (!nextBtn || (await nextBtn.count().catch(() => 0)) === 0 || !(await nextBtn.isVisible().catch(() => false))) {
+    // Next / Continue: a shown one whose words do not send the application.
+    const nextBtn = nextsShown.find((b) => !sendsApplication(b.words))?.el ?? null;
+    if (!nextBtn) {
       if (platform === "linkedin") await dismissLinkedInDiscard(page);
       return { status: "needs_help", help_reason: "no_submit_button", note: `${platform}: no Next or Submit button found at step ${step + 1}`, unknown: allUnknown };
     }

@@ -39,6 +39,9 @@
 //   killed-mid-submit  the runner killed after Submit was pressed and before
 //                   the confirmation came: never sent again, and set out as
 //                   sent-unconfirmed, not as a stop of unknown kind
+//   signal-at-submit  the runner told to stop while a press is being
+//                   written down: no press written or made after the
+//                   signal, the mark taken off again, sent once next round
 //
 //   PGHOST=... PGPORT=... POSTGREST_BIN=... node loadtest/e2e/scenarios.mjs [all|name,name] [people]
 //
@@ -49,10 +52,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, stopRound, portalGet, processTable, descendants } from "./stack.mjs";
+import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
@@ -813,21 +816,46 @@ SCENARIOS["uncertain-after-submit"] = async (n) => {
   };
 };
 
+const tallyWhy = (list) => list.reduce((a, k) => ((a[k] = (a[k] ?? 0) + 1), a), {});
+
 // 12. The runner killed between the press and the confirmation.
 SCENARIOS["killed-mid-submit"] = async (n) => {
   await stack(n, 1, { extraSql: [GUARD_SQL, ...people(n).map((i) => postings(i, 1, 2, "?slow"))].join("\n"), portalEnv: { PORTAL_SLOW_MS: "180000" } });
-  const env = guarded(`${TMP}/net-killed.jsonl`, { WORKERS: "2" });
+  // The moments around each press (apply.mjs traceSubmit), for this test.
+  const TRACE = `${TMP}/submit-trace.jsonl`;
+  fs.writeFileSync(TRACE, "");
+  const env = guarded(`${TMP}/net-killed.jsonl`, { WORKERS: "2", SUBMIT_TRACE: TRACE });
   const first = round(env);
   for (let i = 0; i < 3000; i++) {
     if ((await portalGet("/_stats").catch(() => [])).some((s) => s.posting % 1000 !== 0)) break;
     await sleep(200);
   }
-  await sleep(1500);
-  stopRound(round.last);
+  await sleep(Number(process.env.E2E_KILL_AFTER_MS || 1500));
+  const killAt = Date.now();
+  const under = stopRound(round.last);
   await first;
+  // Read the moment the runner is gone, as this test used to: what the
+  // portal had then, before its browsers were.
+  const early = new Set((await portalGet("/_stats")).map((s) => s.posting));
+  // What the portal has is read once nothing of the stopped round is left:
+  // a browser still closing can deliver a press the moment after its
+  // runner died, and read before that, a posting the employer received
+  // would be counted as never pressed.
+  const leftOver = await gone(under);
+  await sleep(500);
   const atKill = await portalGet("/_stats");
+  const begunAtKill = new Set((await portalGet("/_started")).map((s) => s.posting));
   const pressedAtKill = [...new Set(atKill.filter((s) => s.posting % 1000 !== 0).map((s) => s.posting))];
   const inHand = rowsOf().filter((r) => r.status === "applying");
+  const postingOfId = Object.fromEntries(psql("select id || '|' || url from jobs").split("\n").filter(Boolean).map((l) => { const [id, url] = l.split("|"); return [id, url.match(/apply\/(\d+)/)[1]]; }));
+  const traced = {};
+  const markedAt = {};
+  for (const l of fs.readFileSync(TRACE, "utf8").split("\n").filter(Boolean)) {
+    const t = JSON.parse(l);
+    const k = postingOfId[t.id];
+    if (k) (traced[k] ??= new Set()).add(t.step);
+    if (k && t.step === "marked") markedAt[k] = t.at;
+  }
   // At once: what the stopped run had in hand is left alone.
   const r2 = await round(env);
   const subs2 = await portalGet("/_stats");
@@ -841,7 +869,8 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
   const received = receivedOf(await portalGet("/_stats"));
   const rows = rowsOf();
   const killedRows = rows.filter((r) => pressedAtKill.includes(r.posting));
-  const leftNotPressed = rows.filter((r) => inHand.some((h) => h.posting === r.posting) && !pressedAtKill.includes(r.posting));
+  const receivedAtKill = new Set(atKill.map((s) => s.posting));
+  const leftNotPressed = rows.filter((r) => inHand.some((h) => h.posting === r.posting) && !receivedAtKill.has(r.posting));
   return {
     counts: {
       guarded: GUARDED, pressedWhenKilled: pressedAtKill.length, inHandWhenKilled: inHand.length,
@@ -849,6 +878,18 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
       sentAgainAtOnce: subs2.filter((s) => pressedAtKill.includes(s.posting)).length - pressedAtKill.length,
       pressedOnesFiledAs: tallyBy(killedRows), notPressedOnesFiledAs: tallyBy(leftNotPressed),
       notPressedButMarked: leftNotPressed.filter((r) => r.pressedAt > 0).length, notPressedUnmarked: leftNotPressed.filter((r) => !(r.pressedAt > 0)).length,
+      // Of those marked and not received, why, from the trace and the
+      // portal: killed between the mark and the click (no click sent);
+      // the click sent and the request never begun; the request begun and
+      // cut off with the browser (the employer has nothing).
+      markedNotPressedWhy: tallyWhy(leftNotPressed.filter((r) => r.pressedAt > 0).map((r) => markedAt[r.posting] >= killAt ? "marked after the runner was told to stop" : !traced[r.posting]?.has("click") ? "killed between the mark and the click" : !begunAtKill.has(r.posting) ? "click sent as the browser closed, no request reached the portal" : "request begun, cut off with the browser")),
+      markedAfterTheStop: Object.values(markedAt).filter((t) => t >= killAt).length,
+      inHandSentByALaterRound: leftNotPressed.filter((r) => received[r.posting] > 0).length,
+      processesLeftAfterKill: leftOver,
+      // Pressed and received after the runner was gone, while its browser
+      // closed: read at once (as before), each would have counted as never
+      // pressed though the employer has it.
+      receivedAfterTheRunnerWasGone: [...receivedAtKill].filter((p) => !early.has(p)).length,
       receivedMoreThanOnce: Object.values(received).filter((v) => v > 1).length,
       exits: [r2.code, r3.code, r4.code], sentTwice: c.sentTwice, leftApplying: rows.filter((r) => r.status === "applying").length,
     },
@@ -862,8 +903,73 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
       // have been pressed as far as the engine can know, so it is held as
       // sent and unconfirmed; one with no mark is set out as interrupted.
       notPressedSetOutAsInterrupted: leftNotPressed.every((r) => r.status === "needs_help" && (r.pressedAt > 0 ? r.help === "unconfirmed" : r.help === "interrupted")),
+      inHandNeverSentLater: leftNotPressed.every((r) => !(received[r.posting] > 0)),
+      // Told to stop, the runner writes no press down and makes none.
+      nothingMarkedAfterTheStop: Object.values(markedAt).every((t) => t < killAt),
       nothingLeftInHand: rows.every((r) => r.status !== "applying"),
       roundsComplete: [r2, r3, r4].every((r) => r.code === 0),
+    },
+  };
+};
+
+// 13. Told to stop while the press is being written down. The database's
+// begin_submit is made slow (four seconds) so the runner can be told to stop
+// exactly then, every time. Before, Playwright closed the browser on the
+// signal and the runner went on: the press was on the record, the click
+// could not be made, and the posting was held as sent though nothing went.
+// Now the mark comes off again (it is certain no click followed) and the
+// posting goes back to the queue, and is sent once by the next round.
+SCENARIOS["signal-at-submit"] = async (n) => {
+  if (!GUARDED) return { counts: { guarded: false }, checks: { guarded: false } };
+  const SLOW_GATE = [
+    "alter function public.begin_submit(uuid, boolean) rename to begin_submit_inner;",
+    "create function public.begin_submit(p_job uuid, p_watched boolean default true) returns text language plpgsql set search_path = public as $$ begin perform pg_sleep(4); return public.begin_submit_inner(p_job, p_watched); end $$;",
+    "grant execute on function public.begin_submit(uuid, boolean) to authenticated;",
+  ].join("\n");
+  await stack(n, 1, { extraSql: [GUARD_SQL, SLOW_GATE].join("\n") });
+  const TRACE = `${TMP}/signal-trace.jsonl`;
+  fs.writeFileSync(TRACE, "");
+  const env = guarded(`${TMP}/net-signal.jsonl`, { WORKERS: "1", SUBMIT_TRACE: TRACE });
+  const first = round(env);
+  const inGate = () => Number(psql("select count(*) from pg_stat_activity where state = 'active' and query ilike '%begin_submit%' and pid <> pg_backend_pid()"));
+  let caught = 0;
+  for (let i = 0; i < 1500 && !caught; i++) { caught = inGate(); if (!caught) await sleep(200); }
+  const killAt = Date.now();
+  const under = stopRound(round.last);
+  await first;
+  const leftOver = await gone(under);
+  // The slow answers finish in the database whatever became of the runner.
+  for (let i = 0; i < 100 && inGate(); i++) await sleep(200);
+  await sleep(500);
+  const atStop = await portalGet("/_stats");
+  const rows1 = rowsOf();
+  const trace = fs.readFileSync(TRACE, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const markedLater = trace.filter((t) => t.step === "marked" && t.at >= killAt).length;
+  const unmarked = trace.filter((t) => t.step === "unmarked").length;
+  const got = new Set(atStop.map((s) => s.posting));
+  const markedNotSent = rows1.filter((r) => r.pressedAt > 0 && !got.has(r.posting));
+  // The next round, with whatever the stopped one left in hand set out.
+  age("status = 'applying'", "now() - interval '91 minutes'");
+  const r2 = await round(env);
+  const c = await check(n);
+  const received = receivedOf(await portalGet("/_stats"));
+  const rows2 = rowsOf();
+  const back = rows1.filter((r) => r.status === "queued");
+  return {
+    counts: {
+      guarded: GUARDED, pressesBeingWrittenWhenStopped: caught, receivedWhenStopped: got.size,
+      markedAfterTheStop: markedLater, takenOffAgain: unmarked, markedAndNeverPressed: markedNotSent.length,
+      afterTheStop: tallyBy(rows1), afterTheNextRound: tallyBy(rows2), processesLeftAfterKill: leftOver,
+      sentTwice: c.sentTwice, exit: r2.code,
+    },
+    checks: {
+      stoppedWhileThePressWasWritten: caught > 0,
+      noPressWrittenAfterTheStop: markedLater === 0,
+      noPostingMarkedAndNeverPressed: markedNotSent.length === 0,
+      takenOffAndBackInTheQueue: unmarked >= 1 && back.length >= unmarked,
+      thoseSentOnceByTheNextRound: back.every((r) => received[r.posting] === 1),
+      nothingTwice: c.sentTwice === 0 && Object.values(received).every((v) => v === 1),
+      roundComplete: r2.code === 0,
     },
   };
 };

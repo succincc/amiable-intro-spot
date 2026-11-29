@@ -532,6 +532,21 @@ let sfGot = null;
 // moment after the press. The press cannot land through the bubble; the
 // page presses it instead, five seconds on, and the new tab comes after the
 // wait for one had ended. Expected: the employer's form, reached and sent.
+// A job board's own application (Indeed's, served here under a name of its
+// own): one step, whose button that sends it says only "Apply", with a
+// hidden "Submit" of another layout after it. Indeed's way on lists
+// "Apply" among its words, so the step's sending button was pressed as a
+// way on, with no gate asked and nothing on the record of the press.
+const INDEED_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Stock Lead - Indeed</title></head><body>
+<h1>Stock Lead</h1><p>Indeed Co is hiring a Stock Lead in Princeton, NJ. Requirements: inventory counts and receiving.</p>
+<button id="indeedApplyButton" onclick="location.href='/indeed/apply'">Apply now</button></body></html>`;
+const INDEED_STEP = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Indeed</title></head><body>
+<h1>Answer a few questions</h1>
+<div class="ia-Questions-item"><label for="yrs">How many years of inventory experience do you have?</label><input id="yrs" name="yrs" type="text"></div>
+<button type="button" id="send" onclick="fetch('/indeed/pressed',{method:'POST'}).then(()=>{document.body.innerHTML='<h1>Your application has been submitted</h1>'})">Apply</button>
+<button type="button" style="display:none" id="old-submit">Submit</button>
+</body></html>`;
+let indeedPressed = 0;
 const BOARD2_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Remote Media Coordinator</title></head><body style="margin:0">
 <div style="padding:8px"><input type="text" placeholder="🔍 Search" name="q"> <input type="text" placeholder="🌏 Location" name="where"> <select name="sort"><option>Latest jobs</option><option>Highest paid</option></select></div>
 <h1>Remote Media Coordinator</h1>
@@ -746,6 +761,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/asks/pressed") { asksPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/asks/got") { asksGot++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/indeed/pressed") { indeedPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/leaves/pressed") { leavesPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/check/pressed") { checkPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/acct/create") {
@@ -818,6 +834,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
   if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
   if (url.pathname === "/board2/job") return send("text/html", BOARD2_PAGE);
+  if (url.pathname === "/viewjob") return send("text/html", INDEED_JOB);
+  if (url.pathname === "/indeed/apply") return send("text/html", INDEED_STEP);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
@@ -863,7 +881,8 @@ const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
 const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().port}`;
 const ADP = `http://selftest.adp.com:${server.address().port}`;
 const UKG = `http://selftest.ultipro.com:${server.address().port}`;
-const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
+const INDEED = `http://selftest.indeed.com:${server.address().port}`;
+const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -1285,6 +1304,16 @@ const cases = [
     expect: (o) =>
       o.status === "applied" ? "it was recorded as sent"
       : o.status === "threw" && !/net::ERR_|ERR_CONNECTION|goto/i.test(String(o.note)) ? `it failed some other way: ${o.note}`
+      : null,
+  },
+  {
+    name: "board form: a job board's step whose sending button says only Apply is pressed through the Submit gate, once, never as a way on",
+    job: { id: "selftest-indeed", url: `${INDEED}/viewjob?from=selftest`, apply_url: `${INDEED}/viewjob?from=selftest`, title: "Stock Lead", company: "Indeed Co", ats: "indeed", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    expect: (o) =>
+      o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : indeedPressed !== 1 ? `its Apply was pressed ${indeedPressed} time(s)`
+      : gateAsked["selftest-indeed"] !== 1 ? `the Submit gate was asked ${gateAsked["selftest-indeed"] ?? 0} time(s) before the press that sent it`
+      : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
       : null,
   },
 ];

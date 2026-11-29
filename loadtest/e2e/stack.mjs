@@ -173,9 +173,21 @@ export function descendants(pid, table = processTable()) {
  */
 export function stopRound(p) {
   const table = processTable();
-  const appliers = descendants(p.pid, table).filter((x) => /apply\.mjs/.test(table.get(x)?.cmd ?? ""));
+  const all = descendants(p.pid, table);
+  const appliers = all.filter((x) => /apply\.mjs/.test(table.get(x)?.cmd ?? ""));
   p.kill("SIGKILL");
   for (const x of appliers) { try { process.kill(x, "SIGTERM"); } catch { /* gone */ } }
+  // Everything that was under it (the appliers and their browsers), for a
+  // caller that must wait until none of it can still reach the portal.
+  return all;
+}
+
+/** Until none of these processes is left (or `ms` has passed): how many are left. */
+export async function gone(pids, ms = 20_000) {
+  const alive = () => pids.filter((x) => { try { process.kill(x, 0); return !fs.readFileSync(`/proc/${x}/stat`, "utf8").includes(") Z "); } catch { return false; } });
+  const t0 = Date.now();
+  while (alive().length && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100));
+  return alive().length;
 }
 
 /** The employers' record against the database's, for N people. */
