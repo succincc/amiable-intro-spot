@@ -179,6 +179,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     else delete env.AP_ACT_AS;
     if (script === "apply.mjs" && rest.length) env.RUN_BUDGET_MIN = String(share);
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
+    // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
+    if (script === "discover.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 6, 70));
     return spawnSync(process.execPath, ["--import", QUIET, script, ...args], { stdio: "inherit", env }).status ?? 1;
   };
 

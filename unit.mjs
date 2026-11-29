@@ -3487,5 +3487,162 @@ quiet.hideJob({ company: "ZQ" });
       "place not read", "place not read", "distance or place", "distance or place", "a person's answer"]);
 }
 
+{
+  // Discovery beyond the known systems (discover.mjs and its parts), on the
+  // synthetic sites and feeds in loadtest/discover: nothing leaves the machine.
+  const R = await import("./robots.mjs");
+  const F = await import("./jobfeed.mjs");
+  const N = await import("./postingnorm.mjs");
+  const A = await import("./atsid.mjs");
+  const P = await import("./prefilter.mjs");
+  const SJ = await import("./samejob.mjs");
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  const D = await import("./discover.mjs");
+  const W = await import("./loadtest/discover/world.mjs");
+  const cd = await import("./cadence.mjs");
+  const fs = await import("node:fs");
+  const fx = (n) => fs.readFileSync(new URL(`./loadtest/discover/${n}`, import.meta.url), "utf8");
+  const now = Date.UTC(2026, 10, 29, 12);
+
+  const rb = R.parseRobots("User-agent: *\nDisallow: /private/\nAllow: /private/open\nDisallow: /*.pdf$\nDisallow: /search\nCrawl-delay: 4\n\nUser-agent: ApplyNow\nUser-agent: OtherBot\nDisallow: /nope\n\nSitemap: https://s.test/map.xml\n");
+  const star = R.parseRobots("User-agent: *\nDisallow: /private/\nAllow: /private/open\nDisallow: /*.pdf$\nAllow: /x\nDisallow: /x\nCrawl-delay: 4\nSitemap: https://s.test/map.xml");
+  check("discover: a robots file read as the standard says — the agent's own group, the longest rule, allow on a tie, * and $, crawl-delay, its sitemaps; no file allows all, no answer allows nothing", [
+    R.allowed(rb, "https://s.test/nope/1"), R.allowed(rb, "https://s.test/private/a"),
+    R.allowed(star, "https://s.test/private/a"), R.allowed(star, "https://s.test/private/open/1"), R.allowed(star, "https://s.test/doc.pdf"), R.allowed(star, "https://s.test/doc.pdf?x=1"),
+    R.allowed(star, "https://s.test/x"), R.allowed(star, "https://s.test/robots.txt"), R.crawlDelay(star), R.crawlDelay(rb), rb.sitemaps,
+    R.allowed(R.robotsFrom(404, ""), "https://s.test/a"), R.allowed(R.robotsFrom(403, ""), "https://s.test/a"), R.allowed(R.robotsFrom(503, ""), "https://s.test/a"), R.allowed(R.robotsFrom(0, ""), "https://s.test/a"),
+  ], [false, true, false, true, false, true, true, true, 4, null, ["https://s.test/map.xml"], true, true, false, false]);
+
+  const zlib = await import("node:zlib");
+  const idx = F.sitemapEntries(fx("alpha-sitemap-index.xml"));
+  const set = F.sitemapEntries(F.bodyText(zlib.gzipSync(fx("alpha-jobs-sitemap.xml"))));
+  check("discover: a map of maps and a gzipped map of pages; only maps about jobs followed; a posting's own page told from lists and landing pages", [
+    idx.kind, idx.entries.length, idx.entries.filter((e) => F.jobsMap(e.loc)).map((e) => e.loc.split("/").pop()), set.kind, set.entries.length, new Date(set.entries[0].lastmod).toISOString(),
+    set.entries.map((e) => F.jobUrlScore(e.loc)),
+    [F.jobUrlScore("https://x.test/job/R-12345/store-manager"), F.jobUrlScore("https://x.test/careers/search?q=manager"), F.jobUrlScore("https://x.test/careers?gh_jid=4455667"), F.jobUrlScore("https://x.test/jobs/locations/denver"), F.jobUrlScore("https://x.test/jobs/brochure.pdf")],
+    F.slugWords("https://x.test/careers/jobs/10421-store-manager-boulder"), F.slugWords("https://x.test/careers/jobs/10431"),
+  ], ["index", 3, ["jobs.xml.gz"], "urlset", 8, "2026-11-26T09:00:00.000Z", [3, 3, 3, 3, 3, 2, 0, 0], [3, 0, 2, 0, 0], "store manager boulder", ""]);
+
+  const rss = F.feedItems(fx("gov-feed.rss"));
+  const atom = F.feedItems(fx("assoc-feed.atom"));
+  const xml = F.feedItems(fx("xml-jobfeed.xml"));
+  const js = F.jsonItems(JSON.parse(fx("open-data.json")), W.FEEDS[3].map);
+  check("discover: RSS, Atom, an XML job feed and an open-data portal's rows, each to the same fields", [
+    rss.length, [rss[1].title, rss[1].company, rss[1].location, rss[1].employment, rss[1].posted.slice(0, 16)],
+    [atom[0].title, atom[0].company, atom[0].url, atom[0].posted],
+    [xml[0].title, xml[0].company, xml[0].location, xml[0].posted, xml[0].id, xml[0].salary],
+    [js[0].title, js[0].company, js[0].location, js[0].salary_min, js[0].salary_unit, js[0].employment, js[0].qualifications, js.length],
+    F.feedLinks(fx("alpha-careers.html"), "https://www.alpha-hardware.test/careers/"),
+  ], [4, ["Library Assistant", "Example County", "Denver, CO", "Full-time", "Fri, 27 Nov 2026"],
+      ["District Store Manager", "Beta Grocers", "https://board.example-assoc.test/job/3301", "2026-11-28T08:00:00Z"],
+      ["Assistant Store Manager", "Beta Grocers", "Lakewood, CO", "2 days ago", "ASM-88", "$24 - $27 an hour"],
+      ["Store Manager, Parks Concessions", "Example City", "Aurora, CO", "58000", "Annual", "F", "Two years of retail supervision.", 2],
+      ["https://www.alpha-hardware.test/careers/feed.rss"]]);
+
+  const day = (ms) => (ms === null ? null : new Date(ms).toISOString().slice(0, 10));
+  check("discover: dates as postings write them, relative ones counted back from now; nothing guessed", [
+    "today", "Posted yesterday", "3 days ago", "30+ days ago", "an hour ago", "2 weeks ago", "2026-11-20", "11/20/2026", "Nov 20, 2026", "20 November 2026", "Fri, 27 Nov 2026 12:00:00 +0000", "soon", "",
+  ].map((s) => day(N.dateOf(s, now))), ["2026-11-29", "2026-11-28", "2026-11-26", "2026-10-30", "2026-11-29", "2026-11-15", "2026-11-20", "2026-11-20", "2026-11-20", "2026-11-20", "2026-11-27", null, null]);
+  const pay = (x) => { const c = N.compensation(x); return c && [c.min, c.max, c.unit, c.annual_min, c.annual_max]; };
+  check("discover: pay as a range, by the hour or the year, from structured data and from words; a sum not stated is null", [
+    pay({ currency: "USD", value: { minValue: 62000, maxValue: 74000, unitText: "YEAR" } }), pay("$18.50 - $22.00 per hour"), pay("$65K–$80K/yr"), pay("up to $25 an hour"),
+    pay("Salary: 52,000 - 61,000 annually"), pay("from $20/hr"), pay("Competitive pay and benefits"), pay(null), N.compensation({ min: "58000", max: "69000", unit: "Annual" })?.text,
+  ], [[62000, 74000, "year", 62000, 74000], [18.5, 22, "hour", 38480, 45760], [65000, 80000, "year", 65000, 80000], [null, 25, "hour", null, 52000],
+      [52000, 61000, "year", 52000, 61000], [20, null, "hour", 41600, null], null, null, "$58,000 - $69,000 per year"]);
+  check("discover: qualifications from their own fields, else from under their heading, up to the next", [
+    N.qualificationsOf({ qualifications: "Three years.", educationRequirements: { credentialCategory: "high school" } }),
+    N.qualificationsOf({}, "About the role\nRun things.\nMinimum Qualifications\nHigh school diploma.\nOne year of service.\nBenefits\nPension."),
+    N.qualificationsOf({}, "Nothing of the kind here."),
+  ], ["Three years.\nhigh school", "High school diploma.\nOne year of service.", null]);
+
+  const jp = (await import("./jobposting.mjs")).postingsIn(fx("alpha-job-10421.html"))[0];
+  const norm = N.normalizePosting({ ...N.rawFromJobPosting(jp, "https://www.alpha-hardware.test/careers/jobs/10421-store-manager-boulder", "Alpha Hardware"), source_kind: "employer_site" }, { now });
+  check("discover: a JobPosting page, normalised: place, type, pay, qualifications, date, its own number", [
+    norm.title, norm.company, norm.location, norm.place.places.map((p) => p.name), norm.employment_type, norm.salary.text, norm.qualifications.slice(0, 26), norm.posted_at.slice(0, 10), norm.closes_at.slice(0, 10), norm.ids, norm.description.startsWith("Run a busy"),
+  ], ["Store Manager", "Alpha Hardware", "Boulder, CO", ["Boulder, CO"], ["full_time"], "$62,000 - $74,000 per year", "Three years of retail mana", "2026-11-26", "2026-12-26", ["10421"], true]);
+
+  const sys = (n, url) => { const r = A.identify({ url, html: fx(n) }); return [r.best?.name ?? null, r.best?.evidence ?? [], r.unfamiliar.map((u) => u.host)]; };
+  check("discover: the system behind a careers page told from its insides — PeopleSoft by its components, BrassRing by its link, Phenom by its script; an unfamiliar one by where it sends applicants; an employer's own form is nobody's system", [
+    sys("peoplesoft-careers.html", "https://www.example-university.test/employment"), sys("brassring-careers.html", "https://www.example-health.test/careers"),
+    sys("phenom-careers.html", "https://careers.example-retail.test/"), sys("unknown-careers.html", "https://www.gammaclinics.test/careers"),
+    sys("unknown2-careers.html", "https://www.delta-foods.test/jobs"), sys("alpha-careers.html", "https://www.alpha-hardware.test/careers/"),
+    [A.systemOfUrl("https://x.taleo.net/careersection/2/jobsearch.ftl")?.name, A.systemOfUrl("https://agency.governmentjobs.com/x")?.kind, A.systemOfUrl("https://hcm.inforcloudsuite.com/hcm/Jobs/form/x")?.name, A.systemOfUrl("https://www.infor.com/about")?.name ?? null, A.systemOfUrl("https://acme.wd5.myworkdayjobs.com/en-US/ext")?.reader],
+  ], [["peoplesoft", ["link", "frame", "markup"], []], ["brassring", ["link", "markup"], []], ["phenom", ["script", "markup"], []], [null, [], ["novelhire.test"]], [null, [], ["hirequarry.test"]], [null, [], []],
+      ["taleo", "gov", "infor", null, "quick.mjs"]]);
+  check("discover: unplaced employers counted by system and by why, from the resolver's notes", A.tallySystems([
+    { note: "browser: no application system recognised after 3 page(s); unfamiliar: novelhire.test, hirequarry.test" },
+    { note: "browser: no application system recognised after 2 page(s); unfamiliar: novelhire.test" },
+    { note: "browser: runs on taleo at x.taleo.net, which the applier does not handle yet" },
+    { note: "browser: the careers site refused the visit (HTTP 403)" },
+    { note: "", resolved_url: "https://hr.u.test/psc/hrprd/EMPLOYEE/HRMS/c/HRS_HRAM.HRS_APP_SCHJOB.GBL" },
+  ]), { known: [["taleo", 1], ["peoplesoft", 1]], unfamiliar: [["novelhire.test", 2], ["hirequarry.test", 1]], reasons: { "nothing recognised": 2, "known system, no reader": 2, refused: 1 } });
+
+  const person = P.personFrom({ home_lat: 39.74, home_lon: -104.99, home_state: "CO" }, { titles: ["store manager", "forklift operator", "library assistant", "cashier"], exclude_titles: ["intern"], radius_miles: 40, employment_types: ["full_time", "part_time"] });
+  const g = (loc, more) => (loc ? (P.placeTest(person, (N.normalizePosting({ title: "Store Manager", url: "https://x.test/j", location: loc, ...more }, { now }) ?? {}).place, false)) : null);
+  check("discover: the cheap tests before a page is fetched, and after — title, age, type, place", [
+    P.listing(person, { words: "assistant store manager boulder", lastmod: now - 86_400_000 }, now).keep, P.listing(person, { words: "senior accountant denver", lastmod: now }, now).why,
+    P.listing(person, { words: "", lastmod: now - 60 * 86_400_000 }, now).why, P.listing(person, { words: "" }, now).keep,
+    P.ageTest(null, null, now).why, P.ageTest(now - 40 * 86_400_000, null, now).why, P.ageTest(now - 86_400_000, now - 1000, now).why,
+    P.typeTest(person, ["contract"]).why, P.typeTest(person, []).keep, P.typeTest(person, ["part_time", "contract"]).keep,
+    g("Boulder, CO").keep, g("Austin, TX").why, g("Lakewood, CO").keep, g("Cheyenne, WY").why, g("Smalltownia, WY").keep, g("Smalltownia, MT").why, g("Bengaluru, India").why,
+    P.placeTest(person, { places: [], states: [], unread: [], mode: "remote", reside: ["TX"] }, true).why, P.placeTest(person, { places: [], states: [], unread: [], mode: null, reside: [] }, false).why,
+  ], [true, "title not wanted", "unchanged for longer than the window", true, "no date", "older than the window", "closed",
+      "employment type not chosen", true, true, true, "too far", true, "too far", true, "another state", "abroad", "remote, not open to the person's state", "no place"]);
+
+  const mk = (o) => ({ title: "Store Manager", company: "Alpha Hardware", location: "Boulder, CO", url: "https://x.test/a", description: "x", ...o });
+  const m = SJ.mergeSame([
+    mk({ url: "https://board.test/j/1?utm_source=x", source_kind: "board", posted_at: "2026-11-25T00:00:00Z", salary: { text: "$1" } }),
+    mk({ url: "https://www.alpha-hardware.test/careers/jobs/10421-store-manager-boulder", source_kind: "employer_site", posted_at: "2026-11-26T00:00:00Z", ids: ["10421"], description: "longer text" }),
+    mk({ url: "https://WWW.alpha-hardware.test/careers/jobs/10421-store-manager-boulder?utm_source=county#x", source_kind: "government" }),
+    mk({ title: "Store Manager", location: "Austin, TX", url: "https://x.test/other", source_kind: "feed" }),
+    mk({ title: "Cashier", url: "https://x.test/c", source_kind: "feed", company: "Beta Grocers", ids: ["10421"] }),
+  ]);
+  check("discover: the same posting from a board, a county feed and the employer's own site is one row, under the employer's address, with the earliest date and what the others add; another town or another employer's number is another job", [
+    m.kept.length, m.merged, m.kept[0].url, m.kept[0].posted_at.slice(0, 10), m.kept[0].salary?.text, m.kept[0].also.sort(), m.groups.length,
+    SJ.canonicalUrl("https://WWW.Acme.test/jobs/123/?utm_source=x&b=2&a=1#top"), SJ.postingNumber("https://acme.wd5.myworkdayjobs.com/en-US/ext/job/Denver/Manager_R-12345"),
+  ], [3, 2, "https://www.alpha-hardware.test/careers/jobs/10421-store-manager-boulder", "2026-11-25", "$1", ["board", "government"], 1, "https://acme.test/jobs/123?a=1&b=2", "R12345"]);
+
+  // A whole round on the synthetic web, twice: the second asks "only if changed".
+  const log = [];
+  const state = {};
+  const round = async () => {
+    const client = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(log), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+    const gate = D.robotsGate(client, state, { now: () => now, sleep: async () => {} });
+    const held = { urls: new Set(), keys: new Set([SJ.jobKey({ title: "Store Manager, Parks Concessions", company: "Example City", location: "Aurora, CO" })]) };
+    const r = await D.discoverRound({ sites: W.SITES, feeds: W.FEEDS, person, gate, state, now, held });
+    return { r, client, gate };
+  };
+  const one = await round();
+  const asked1 = log.splice(0);
+  const two = await round();
+  const asked2 = log.splice(0);
+  const at = (h) => asked1.filter((a) => a.url.includes(h)).map((a) => a.url.replace(/^https:\/\/[^/]+/, ""));
+  check("discover: a round reads robots first and keeps to it, follows only maps about jobs, fetches only postings that could be wanted, makes one row of one job, and names each site's system", [
+    one.r.postings.map((p) => [p.title, p.source_kind, p.employment_type, p.salary?.annual_min ?? null]).sort(),
+    asked1.filter((a) => /\/robots\.txt$/.test(a.url)).length, at("epsilon-motors"), at("zeta-shop"), asked1.some((a) => /internal|blog-posts|products-1|9001|10422/.test(a.url)) ? asked1.filter((a) => /internal|blog-posts|products-1|9001/.test(a.url)).map((a) => a.url) : [],
+    asked1.every((a) => a.ua === D.USER_AGENT), one.client.counts.maxPerHost <= 2, one.r.systems, Object.keys(one.r.unfamiliar).sort(), one.r.by.government.merged, one.r.by.government.held,
+    one.r.by.employer_site.out, one.r.by.association.out,
+  ], [[["Assistant Store Manager", "board", ["full_time", "contract_to_hire"], 49920], ["Forklift Operator", "employer_site", ["part_time"], 40560], ["Library Assistant", "government", ["full_time"], 41000], ["Store Manager", "employer_site", ["full_time"], 62000]],
+      // 12 sites and feeds; the one that answered 503 was asked once more after a wait.
+      13, ["/robots.txt", "/robots.txt"], ["/robots.txt"], [], true, true, { peoplesoft: 1, brassring: 1, phenom: 1 }, ["hirequarry.test", "novelhire.test"], 1, 1,
+      { "unchanged for longer than the window": 1, "title not wanted": 1, "too little text to judge": 1 }, { "no place": 1 }]);
+  check("discover: the second round asks robots of nobody, every map and feed with its validator, and finds nothing new", [
+    asked2.filter((a) => /\/robots\.txt$/.test(a.url)).length, asked2.filter((a) => a.inm).length, two.client.counts.notModified, two.r.postings.length, asked2.length < asked1.length / 2,
+  ], [0, 5, 5, 0, true]);
+  const row = D.asJobRow(one.r.postings.find((p) => p.title === "Library Assistant"));
+  check("discover: a qualified posting as the queue's row — new, its own source, pay a year, its qualifications kept with its text", [
+    row.status, row.source, row.ats, row.salary_text, row.salary_min, row.salary_max, row.employment_type, /Qualifications|High school diploma/.test(row.description), row.posted_at.slice(0, 10),
+  ], ["new", "discover:government", null, "$41,000 - $48,500 per year", 41000, 48500, ["full_time"], true, "2026-11-27"]);
+  check("discover: switched to report only unless told to save; a month of runs costed", [
+    D.MODE, D.monthly({ requests: 35, kb: 9, db_kb: 40, minutes: 2 }, { runsPerDay: 4, people: 30 }),
+  ], ["report", { runs_a_month: 3600, site_requests: 126000, site_mb: 32, supabase_egress_mb: 141, supabase_egress_share: "2.7% of 5 GB", actions_minutes: 7200 }]);
+  const rep = await (async () => { process.env.DISCOREPORT_IMPORT_ONLY = "1"; return import("./discoreport.mjs"); })();
+  check("discover: the report adds rounds up per kind of source", rep.addUp([
+    { mode: "report", ms: 60000, requests: 10, qualified: 2, by_source: { feed: { listed: 5, qualified: 2, out: { "too far": 3 } } }, systems: { taleo: 1 }, unfamiliar: { "novelhire.test": 1 } },
+    { mode: "save", ms: 60000, requests: 5, saved: 1, by_source: { feed: { listed: 1, saved: 1, out: { "too far": 1 } } }, systems: { taleo: 2 }, unfamiliar: {} },
+  ]), { tot: { rounds: 2, report: 1, save: 1, requests: 15, not_modified: 0, forbidden: 0, kb: 0, db_kb: 0, qualified: 2, saved: 1, minutes: 2 },
+    by: { feed: { sources: 0, listed: 6, listed_out: 0, fetched: 0, postings: 0, eligible: 0, merged: 0, held: 0, qualified: 2, saved: 1, out: { "too far": 4 } } }, systems: [["taleo", 3]], unfamiliar: [["novelhire.test", 1]] });
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

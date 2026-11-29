@@ -171,6 +171,7 @@ jobs:
           feeds.yml|12|apply=true
           successfactors.yml|4|apply=true
           jobposting.yml|4|apply=true
+          discover.yml|6|-
           icims.yml|4|apply=true
           adp.yml|4|apply=true
           ukg.yml|4|apply=true

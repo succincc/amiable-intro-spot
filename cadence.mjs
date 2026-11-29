@@ -293,9 +293,10 @@ export function retryAfterMs(value, now = Date.now()) {
  *                lot: [{ test: /…/, limit }]
  *   rewrite      (url) => url, for the benchmark's mock employers only
  *
- * `get(url, { validators, method, body, headers, tally })` answers
- * { status, notModified, json, text, etag, lastModified, retryAt } and
- * never throws; status 0 is no answer.
+ * `get(url, { validators, method, body, headers, tally, raw })` answers
+ * { status, notModified, json, text, etag, lastModified, retryAt } (with
+ * `raw`, the body as bytes in `buf` instead) and never throws; status 0 is
+ * no answer.
  */
 export const GROUPS = [{ test: /\.myworkdayjobs\.com$/i, limit: 3 }];
 export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GROUPS, maxWaitMs = 30_000, trip = 3, timeoutMs = 15_000, userAgent = "ApplyNow/1.0 (job search; reads public job lists)", fetchImpl = fetch, rewrite = (u) => u, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
@@ -329,7 +330,7 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
     // Whoever waits for room overall, or in this host's group, looks again.
     if (running < total) { const all = queue.splice(0); for (const r of all) r(); }
   };
-  async function get(url, { validators = null, method = "GET", body = undefined, headers = {}, tally = null } = {}) {
+  async function get(url, { validators = null, method = "GET", body = undefined, headers = {}, tally = null, raw = false, maxBytes = 0 } = {}) {
     // Each count kept twice: for the run, and for whoever asked (one employer's read).
     const bump = (k, n = 1) => { counts[k] += n; if (tally) tally[k] = (tally[k] ?? 0) + n; };
     let h;
@@ -386,6 +387,13 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
         return { status: res.status };
       }
       s.fails = 0;
+      // A body that may be binary (a gzipped sitemap): handed back as bytes.
+      if (raw) {
+        const buf = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
+        const cut = maxBytes > 0 && buf.length > maxBytes ? buf.subarray(0, maxBytes) : buf;
+        bump("bytes", cut.length);
+        return { status: res.status, buf: cut, etag, lastModified, type: res.headers.get("content-type") ?? "", url: res.url || url };
+      }
       const text = await res.text().catch(() => "");
       bump("bytes", text.length);
       let json = null;

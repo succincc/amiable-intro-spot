@@ -1,0 +1,82 @@
+name: discover
+
+# Discovery beyond the hiring systems already read (discover.mjs): the
+# employers' own careers sites by their public maps and JobPosting data,
+# and the job feeds each person has added (county, city, association and
+# niche boards' RSS, Atom, XML and JSON). Every site's robots file first; at
+# most two requests at once to a host, a second apart, its Crawl-delay kept
+# to; maps and feeds asked "only if changed". No model is asked anything.
+#
+# The switch: until the owner has read its reports and set the repository
+# variable DISCOVER_SAVE to true, every run reports only — it counts what it
+# would add and saves no posting. A run started by hand may ask for either.
+# Each run's counts go to discovery_rounds; discoreport.mjs reports them
+# (the last step of verify.yml).
+#
+# Started by watch.yml every six hours. What it knows between runs is kept
+# in this repository's cache, sealed with a key from its secrets.
+#
+# Free: a public-repo runner; employers' public pages and feeds.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto (follow the DISCOVER_SAVE switch), report (save nothing), save"
+        type: choice
+        required: false
+        default: "auto"
+        options: ["auto", "report", "save"]
+
+concurrency:
+  group: applypilot-discover
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: What the last run knew (sealed)
+        uses: actions/cache/restore@v4
+        with:
+          path: .discover
+          key: discover-state-${{ github.run_id }}
+          restore-keys: discover-state-
+      - name: Read employers' sites and feeds
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          DISCOVER_MODE: ${{ (github.event.inputs.mode == 'save' || ((github.event.inputs.mode || 'auto') == 'auto' && vars.DISCOVER_SAVE == 'true')) && 'save' || 'report' }}
+          DISCOVER_STATE_DIR: .discover
+          DISCOVER_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
+          DISCOVER_RUNS_A_DAY: "4"
+        run: |
+          mkdir -p .discover
+          echo "mode: ${DISCOVER_MODE}"
+          node forusers.mjs discover.mjs
+      - name: Keep what this run knew for the next (sealed)
+        if: always() && hashFiles('.discover/*.bin') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .discover
+          key: discover-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Let go of older ones
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "${{ github.repository }}" --key discover-state- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' 2>/dev/null \
+            | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" >/dev/null 2>&1 || true
+          echo "older kept states let go"
