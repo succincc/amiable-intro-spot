@@ -166,7 +166,7 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     console.log(`      posted -> found ${hrs(pf)}; found -> sent ${hrs(fs)}`);
   }
   const otherShapes = {};
-  for (const j of jobs) if (setAsideClass(j.skip_reason) === "other") { const sh = reasonShape(String(j.skip_reason).replace(/(?<=\S\s+)\b[A-Z][\w.-]*/g, "<name>")).slice(0, 60); otherShapes[sh] = (otherShapes[sh] ?? 0) + 1; }
+  for (const j of jobs) if (setAsideClass(j.skip_reason) === "other") { const sh = reasonShape(j.skip_reason).slice(0, 60); otherShapes[sh] = (otherShapes[sh] ?? 0) + 1; }
   console.log(`set aside as "other", by the shape of the reason: ${JSON.stringify(Object.fromEntries(Object.entries(otherShapes).sort((a, b) => b[1] - a[1]).slice(0, 12)))}`);
   console.log(`employers waiting to be resolved or not supported, by system and state: ${JSON.stringify(cand)}`);
   const fromVendor = {};

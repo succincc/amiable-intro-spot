@@ -18,6 +18,8 @@ const DAYS = Number(process.env.ATTEMPTS_DAYS || 7);
 /** A reason without what it says about anyone: its words' shape only. */
 export function reasonShape(text) {
   return String(text ?? "")
+    // Any capitalised word after the first (a place, an employer, a person).
+    .replace(/(?<=\S\s+)\b[A-Z][\w.-]*/g, "<name>")
     .toLowerCase()
     .replace(/https?:\/\/\S+/g, "<link>")
     .replace(/"[^"]*"|“[^”]*”|'[^']{3,}'/g, "<…>")
