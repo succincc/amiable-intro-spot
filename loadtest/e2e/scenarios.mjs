@@ -966,7 +966,10 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
       // Marked or not as the record stood when the runner was killed (a
       // posting offered again and sent later carries its new press mark).
       notPressedHandled: leftNotPressed.every((r) => (markedAtKill(r) ? r.status === "needs_help" && r.help === "unconfirmed"
-        : GUARDED ? r.status === "applied" && received[r.posting] === 1
+        // Offered again and sent by a later round: received exactly once,
+        // and filed as sent, or as pressed and unconfirmed where the
+        // employer's page (a slow one here) showed no confirmation in time.
+        : GUARDED ? received[r.posting] === 1 && (r.status === "applied" || (r.status === "needs_help" && r.help === "unconfirmed"))
         : r.status === "needs_help" && r.help === "interrupted")),
       markedOrUnguardedNeverSentLater: leftNotPressed.filter((r) => markedAtKill(r) || !GUARDED).every((r) => !(received[r.posting] > 0)),
       nothingReceivedTwice: Object.values(received).every((v) => v <= 1),
