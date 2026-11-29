@@ -1,12 +1,14 @@
 name: major-boards
 
-# Postings found on LinkedIn, Indeed, ZipRecruiter and Monster, routed
-# (boardpass.mjs, docs/BOARDS.md): to the employer's own application where
-# its address is on record, otherwise to the person's "apply yourself" list.
-# No board page is opened and no board account is signed in to: the board
-# search this workflow used to run, signed in to each person's board
-# account, was retired on 30 Nov 2026 because every one of these boards
-# forbids it. The schedule (watch.yml) is unchanged.
+# Postings found on LinkedIn, Indeed, ZipRecruiter, Monster and Glassdoor,
+# routed (boardpass.mjs, docs/BOARDS.md): to the employer's own application
+# where it can be found without opening the board, otherwise to the person's
+# "apply yourself" list. No board page is opened and no board account is
+# signed in to: the board search this workflow used to run, signed in to
+# each person's board account, was retired on 30 Nov 2026 because every one
+# of these boards forbids it, and its code has since been removed. The
+# schedule (watch.yml) is unchanged, and so is this file's name, which the
+# schedule knows it by.
 
 on:
   repository_dispatch:
@@ -43,6 +45,16 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event.inputs.apply || github.event.client_payload.apply || 'true' }}
+          # The wider reading (docs/BOARDS.md), off unless these repository
+          # variables are "on": BOARD_WIDER (a redirect read more widely, the
+          # same role under another listing's dress, an employer address in
+          # the posting's own text, unknown employers handed to the resolver)
+          # and, with it, BOARD_TENANT_LOOKUP (the employer's own public list
+          # at the hiring system on record asked for the same role). Off, the
+          # pass still counts what they would have found, and changes nothing
+          # by them. They need migration 20261130200500 published first.
+          BOARD_WIDER: ${{ vars.BOARD_WIDER }}
+          BOARD_TENANT_LOOKUP: ${{ vars.BOARD_TENANT_LOOKUP }}
         run: node forusers.mjs boardpass.mjs
 
       - name: Measure distances for new postings

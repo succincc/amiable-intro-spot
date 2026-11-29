@@ -832,7 +832,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
   hideNames(list.map((c) => c.name));
   console.log(`${list.length} employer(s) to look at; ${APPLY && !LOCAL ? "saving what is found" : "report only"}.`);
 
-  const browser = await chromium.launch({ args: ["--disable-blink-features=AutomationControlled", "--no-sandbox"] });
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const started = Date.now();
   const tally = { found: 0, other: 0, nothing: 0, blocked: 0, unverified: 0, skipped: 0 };
   const byAts = {};

@@ -19,7 +19,7 @@
 // switched off, or the cap used, and the button is not pressed and the
 // posting goes back to the queue as it was.
 //
-// Pure: apply.mjs and major-boards-engine.mjs ask these; unit.mjs checks them.
+// Pure: apply.mjs and agent.mjs ask these; unit.mjs checks them.
 
 /** What begin_submit (or the fallback in apply.mjs) may answer. */
 export const VERDICTS = ["go", "stopped", "cap", "pressed", "gone", "unknown"];

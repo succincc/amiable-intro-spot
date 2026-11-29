@@ -10,8 +10,8 @@
 //   signin-refused  the portal refuses some people's sign-in: those postings
 //                   set out as "login", everyone else unaffected, no retry storm
 //   session-expired a portal session the portal no longer accepts: a fresh
-//                   sign-in each time; a stored board session that is
-//                   refused is replaced by a fresh one; sealed values sealed
+//                   sign-in each time; a job board's sign-in is refused by
+//                   the database for every person; sealed values sealed
 //   start-stop      autopilot switched off for some people mid-round: nothing
 //                   new for them after it; the rest go on; on again resumes
 //   key-rotation    SEAL_KEY rotated (the old one kept as SEAL_KEY_PREVIOUS):
@@ -150,8 +150,7 @@ async function secretsStanding(db, keys) {
         try {
           const plain = await open(v, `${table}.${c}`, keys);
           out.opened++;
-          // (A board account, from the session-expired scenario, has its own password.)
-          const want = c === "session_state" ? null : r.h && r.h !== "127.0.0.1" ? `board-pass-person${i + 1}` : SECRETS[`${table}.${c}`]?.(i);
+          const want = c === "session_state" ? null : SECRETS[`${table}.${c}`]?.(i);
           if (want === null || plain === want) out.openedAsSeeded++;
         } catch {
           out.failedToOpen++;
@@ -348,7 +347,10 @@ SCENARIOS["signin-refused"] = async (n) => {
 // 3. Sessions the portal no longer accepts.
 SCENARIOS["session-expired"] = async (n) => {
   const SIGNIN = 2;
-  const extra = [`update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A, { ownKeys: () => false })];
+  // With the removal of job board sign-ins as it will be published
+  // (migration 20261130200000): the database refuses a board's host.
+  const NO_BOARD_SIGN_INS = fs.readFileSync(path.join(ROOT, "supabase/migrations/20261130200000_board_credentials_removed.sql"), "utf8");
+  const extra = [NO_BOARD_SIGN_INS, `update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A, { ownKeys: () => false })];
   for (const i of people(n)) extra.push(postings(i, 4, SIGNIN, "?signin"));
   // Each portal session is good for one application: the next one in the
   // same browser presents a cookie the portal has expired.
@@ -364,18 +366,23 @@ SCENARIOS["session-expired"] = async (n) => {
   const jobs = jobsByPerson();
   const signinJobs = jobs.filter((j) => j.kind === "signin");
   const signinSubs = subs.filter((s) => s.signedInAs);
-  // The stored board session: the engine's own code (major-boards-engine.mjs)
-  // against a stand-in board, through the real database.
-  const board = spawnSync(process.execPath, [path.join(HERE, "boardsession.mjs")], {
-    cwd: ROOT, encoding: "utf8",
-    env: { ...process.env, ...guarded(`${TMP}/net-board.jsonl`), SEAL_KEY: KEY_A, E2E_PEOPLE: String(n), E2E_REST_URL: REST, E2E_DB: DB },
-  });
-  let b = {};
-  try { b = JSON.parse(board.stdout.trim().split("\n").at(-1)); } catch { b = { error: (board.stderr || board.stdout).slice(-400) }; }
+  // A job board's sign-in, asked of the real database API as each person
+  // (a password, and a saved session): refused every time, nothing stored.
+  // The code that once kept and used such sign-ins is removed (docs/BOARDS.md).
+  const b = { asked: 0, refused: 0, stored: 0 };
+  for (const i of people(n)) {
+    for (const row of [{ host: "linkedin.com", email: emailOf(i), password: "made-up-board-password" }, { host: "secure.indeed.com", email: emailOf(i), password: "", session_state: { cookies: [{ name: "made_up", value: "made-up-board-session" }] } }]) {
+      b.asked++;
+      const res = await fetch(`${REST}/rest/v1/site_accounts?on_conflict=user_id,host`, { method: "POST", headers: { apikey: "e2e", Authorization: `Bearer ${await tokenFor(i)}`, "content-type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(row) });
+      const said = await res.text();
+      if (!res.ok && /23514|site_accounts_not_a_job_board/.test(said)) b.refused++;
+    }
+  }
+  b.stored = Number(psql(`select count(*) from public.site_accounts where public.is_board_host(host)`));
   const standing = await secretsStanding(DB, await keysOf(KEY_A));
   // No password in the clear, anywhere in the database or the round's log.
   const dump = sh("pg_dump", ["-U", "postgres", "-d", DB, "--data-only"]);
-  const plainInDump = (dump.match(/portal-pass-person\d+/g) ?? []).length + (dump.match(/expired-session-person\d+|fresh-board-session/g) ?? []).length;
+  const plainInDump = (dump.match(/portal-pass-person\d+/g) ?? []).length + (dump.match(/expired-session-person\d+|made-up-board-(password|session)/g) ?? []).length;
   const plainInLog = (r.log.match(/portal-pass-person\d+/g) ?? []).length;
   return {
     counts: {
@@ -391,7 +398,7 @@ SCENARIOS["session-expired"] = async (n) => {
       expiredSessionMet: staleCookies > 0,
       freshSignInUsedEachTime: signinJobs.every((j) => j.status === "applied") && signins.filter((s) => s.ok).length >= signinJobs.length && expiredSubmits === 0,
       nothingSentOnAnotherSession: signinSubs.every((s) => s.signedInAs === s.email),
-      storedBoardSessionReplaced: b.ok === true,
+      boardSignInRefusedForEveryone: b.asked === 2 * n && b.refused === b.asked && b.stored === 0,
       sealedValuesStaySealed: standing.plain === 0 && standing.failedToOpen === 0 && plainInDump === 0 && plainInLog === 0,
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
     },

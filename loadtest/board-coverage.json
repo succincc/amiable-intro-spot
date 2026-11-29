@@ -1,0 +1,1217 @@
+{
+ "about": "Made-up job board postings, with what a person's record already holds beside them (postings read from employers' own feeds, the employers' hiring systems on record, employers waiting to be resolved, and what each employer's own public list answers where it is asked). Each case says the route it gets today (plain) and the route the wider reading gives it with the employer's own list asked (want). Composed to hold every way a board posting reaches the employer's own application, and the look-alikes that must not: a measure of what the code does with each pattern, not of how often each occurs. Synthetic: no real employer, person or posting. Read by boardbench.mjs and unit.mjs.",
+ "now": "2026-11-30T12:00:00Z",
+ "others": [
+  {
+   "id": "e1",
+   "title": "Assistant Store Manager",
+   "company": "Acme Example Inc.",
+   "location": "Exampleton, NJ",
+   "url": "https://acmeexample.wd5.myworkdayjobs.com/en-US/External/job/Exampleton-NJ/Assistant-Store-Manager_R100",
+   "ats": "workday",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e2",
+   "title": "Shift Lead",
+   "company": "Example Foods",
+   "location": "Otherville, NJ",
+   "url": "https://boards.greenhouse.io/examplefoods/jobs/7000007",
+   "ats": "greenhouse",
+   "status": "applied",
+   "applied_at": "2026-11-28T10:00:00Z",
+   "found_at": "2026-11-27T10:00:00Z"
+  },
+  {
+   "id": "e3",
+   "title": "Senior Customer Service Representative",
+   "company": "Sample Works LLC",
+   "location": "Sampleville, New Jersey, United States",
+   "url": "https://jobs.lever.co/sampleworks/0a000000-0000-4000-8000-000000000003",
+   "ats": "lever",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e4",
+   "title": "Store Manager",
+   "company": "Fixture Mart",
+   "location": "US-NJ-Exampleton",
+   "url": "https://fixturemart.wd1.myworkdayjobs.com/en-US/Careers/job/Exampleton/Store-Manager_R4004",
+   "ats": "workday",
+   "status": "review",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e5",
+   "title": "Line Cook",
+   "company": "Example Foods",
+   "location": "Exampleton, NJ",
+   "url": "https://boards.greenhouse.io/examplefoods/jobs/7000005",
+   "ats": "greenhouse",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e6",
+   "title": "Warehouse Associate",
+   "company": "Placeholder Logistics",
+   "location": "Sampleville, NJ",
+   "employment_type": [
+    "full_time"
+   ],
+   "url": "https://jobs.ashbyhq.com/placeholderlogistics/0a000000-0000-4000-8000-000000000006",
+   "ats": "ashby",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e7",
+   "title": "Registered Nurse",
+   "company": "Demo Health",
+   "location": "Saint Sample, NJ",
+   "url": "https://demohealth.wd3.myworkdayjobs.com/en-US/Jobs/job/Saint-Sample/Registered-Nurse_R7007",
+   "ats": "workday",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e8",
+   "title": "Cashier",
+   "company": "Fixture Mart",
+   "location": "Sampleville, NJ",
+   "url": "https://fixturemart.wd1.myworkdayjobs.com/en-US/Careers/job/Sampleville/Cashier_R4008",
+   "ats": "workday",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e9",
+   "title": "Manager",
+   "company": "Example Goods",
+   "location": "Exampleton, NJ",
+   "url": "https://boards.greenhouse.io/examplegoods/jobs/7000009",
+   "ats": "greenhouse",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e10",
+   "title": "Delivery Driver - Full Time",
+   "company": "Placeholder Logistics",
+   "location": "Exampleton, NJ",
+   "url": "https://jobs.ashbyhq.com/placeholderlogistics/0a000000-0000-4000-8000-000000000010",
+   "ats": "ashby",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e11",
+   "title": "Teller",
+   "company": "Acme",
+   "location": "Exampleton, NJ",
+   "url": "https://boards.greenhouse.io/acme/jobs/7000011",
+   "ats": "greenhouse",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e12",
+   "title": "Stocker",
+   "company": "Fixture Mart",
+   "location": "Exampleton, NJ",
+   "url": "https://fixturemart.wd1.myworkdayjobs.com/en-US/Careers/job/Exampleton/Stocker_R4012",
+   "ats": "workday",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e13",
+   "title": "Stocker",
+   "company": "Fixture Mart",
+   "location": "Otherville, NJ",
+   "url": "https://fixturemart.wd1.myworkdayjobs.com/en-US/Careers/job/Otherville/Stocker_R4013",
+   "ats": "workday",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  },
+  {
+   "id": "e14",
+   "title": "Barista",
+   "company": "Example Foods",
+   "location": "Exampleton, NJ",
+   "url": "https://www.linkedin.com/jobs/view/2000000099/",
+   "ats": "linkedin",
+   "status": "queued",
+   "found_at": "2026-11-29T10:00:00Z"
+  }
+ ],
+ "companies": [
+  {
+   "name": "Acme Example",
+   "ats": "workday",
+   "token": "acmeexample",
+   "pod": "wd5",
+   "site": "External"
+  },
+  {
+   "name": "Example Foods",
+   "ats": "greenhouse",
+   "token": "examplefoods",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Sample Works",
+   "ats": "lever",
+   "token": "sampleworks",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Fixture Mart",
+   "ats": "workday",
+   "token": "fixturemart",
+   "pod": "wd1",
+   "site": "Careers"
+  },
+  {
+   "name": "Placeholder Logistics",
+   "ats": "ashby",
+   "token": "placeholderlogistics",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Northside Example Clinic",
+   "ats": "greenhouse",
+   "token": "northsideexample",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Sample Robotics",
+   "ats": "lever",
+   "token": "samplerobotics",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Example Outfitters",
+   "ats": "workday",
+   "token": "exampleoutfitters",
+   "pod": "wd5",
+   "site": "Jobs"
+  },
+  {
+   "name": "Fixture Bank",
+   "ats": "ashby",
+   "token": "fixturebank",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Demo Freight",
+   "ats": "greenhouse",
+   "token": "demofreight",
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Sample Pharmacy",
+   "ats": "workday",
+   "token": "samplepharmacy",
+   "pod": "wd1",
+   "site": "Careers"
+  }
+ ],
+ "candidates": [
+  {
+   "name": "Example Hotels USA",
+   "status": "pending",
+   "ats": null,
+   "token": null,
+   "pod": null,
+   "site": null
+  },
+  {
+   "name": "Demo Grocers, Inc.",
+   "status": "ok",
+   "ats": "smartrecruiters",
+   "token": "DemoGrocers",
+   "pod": null,
+   "site": null
+  }
+ ],
+ "lists": {
+  "https://boards-api.greenhouse.io/v1/boards/northsideexample/jobs": {
+   "jobs": [
+    {
+     "title": "Medical Receptionist",
+     "location": {
+      "name": "Exampleton, NJ"
+     },
+     "absolute_url": "https://boards.greenhouse.io/northsideexample/jobs/8000001"
+    },
+    {
+     "title": "Medical Assistant",
+     "location": {
+      "name": "Exampleton, NJ"
+     },
+     "absolute_url": "https://boards.greenhouse.io/northsideexample/jobs/8000002"
+    }
+   ]
+  },
+  "https://api.lever.co/v0/postings/samplerobotics?mode=json": [
+   {
+    "text": "Field Service Technician II",
+    "categories": {
+     "location": "Sampleville, NJ"
+    },
+    "hostedUrl": "https://jobs.lever.co/samplerobotics/0b000000-0000-4000-8000-000000000001"
+   },
+   {
+    "text": "Field Service Technician II",
+    "categories": {
+     "location": "Farplace, NY"
+    },
+    "hostedUrl": "https://jobs.lever.co/samplerobotics/0b000000-0000-4000-8000-000000000002"
+   }
+  ],
+  "https://exampleoutfitters.wd5.myworkdayjobs.com/wday/cxs/exampleoutfitters/Jobs/jobs": {
+   "total": 2,
+   "jobPostings": [
+    {
+     "title": "Sales Associate",
+     "locationsText": "Exampleton, NJ",
+     "externalPath": "/job/Exampleton-NJ/Sales-Associate_R9001"
+    },
+    {
+     "title": "Sales Associate",
+     "locationsText": "2 Locations",
+     "externalPath": "/job/Otherville-NJ/Sales-Associate_R9002"
+    },
+    {
+     "title": "Sales Lead",
+     "locationsText": "Exampleton, NJ",
+     "externalPath": "/job/Exampleton-NJ/Sales-Lead_R9003"
+    }
+   ]
+  },
+  "https://api.ashbyhq.com/posting-api/job-board/fixturebank": {
+   "jobs": [
+    {
+     "title": "Personal Banker",
+     "location": "Otherville, NJ",
+     "jobUrl": "https://jobs.ashbyhq.com/fixturebank/0c000000-0000-4000-8000-000000000001"
+    }
+   ]
+  },
+  "https://boards-api.greenhouse.io/v1/boards/demofreight/jobs": {
+   "jobs": [
+    {
+     "title": "Dispatcher",
+     "location": {
+      "name": "Exampleton, NJ"
+     },
+     "absolute_url": "https://boards.greenhouse.io/demofreight/jobs/8000011"
+    },
+    {
+     "title": "Dispatcher",
+     "location": {
+      "name": "Sampleville, NJ"
+     },
+     "absolute_url": "https://boards.greenhouse.io/demofreight/jobs/8000012"
+    }
+   ]
+  },
+  "https://samplepharmacy.wd1.myworkdayjobs.com/wday/cxs/samplepharmacy/Careers/jobs": {
+   "total": 1,
+   "jobPostings": [
+    {
+     "title": "Pharmacy Technician",
+     "locationsText": "3 Locations",
+     "externalPath": "/job/Pharmacy-Technician_R9100"
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "name": "the employer's Workday as the apply address",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c1",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000001",
+    "apply_url": "https://acmeexample.wd5.myworkdayjobs.com/en-US/External/job/R201",
+    "ats": "indeed",
+    "title": "Stock Associate",
+    "company": "Acme Example"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "apply_url"
+   }
+  },
+  {
+   "name": "the employer's Greenhouse as the apply address",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c2",
+    "url": "https://www.linkedin.com/jobs/view/2000000002/",
+    "apply_url": "https://boards.greenhouse.io/examplefoods/jobs/7000022",
+    "ats": "linkedin",
+    "title": "Prep Cook",
+    "company": "Example Foods"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "apply_url"
+   }
+  },
+  {
+   "name": "the employer's own careers page as the apply address",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c3",
+    "url": "https://www.monster.com/job-openings/made-up-3--c0v3",
+    "apply_url": "https://careers.example.test/jobs/clerk-23",
+    "source": "monster",
+    "ats": null,
+    "title": "Clerk",
+    "company": "Example Test"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "apply_url"
+   }
+  },
+  {
+   "name": "a Glassdoor posting that came with the employer's Lever address",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c4",
+    "url": "https://www.glassdoor.com/job-listing/made-up-4-JV_KO0,5_IL.htm?jl=1000004",
+    "apply_url": "https://jobs.lever.co/sampleworks/0a000000-0000-4000-8000-000000000024",
+    "ats": "glassdoor",
+    "title": "Support Specialist",
+    "company": "Sample Works"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "apply_url"
+   }
+  },
+  {
+   "name": "LinkedIn's apply-on-company-site redirect, url=",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c5",
+    "url": "https://www.linkedin.com/jobs/view/externalApply/2000000005?url=https%3A%2F%2Fboards.greenhouse.io%2Fsampleco%2Fjobs%2F7000025%3Fgh_src%3Dx&urlHash=Ab",
+    "ats": "linkedin",
+    "title": "Office Coordinator",
+    "company": "Sample Co"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param"
+   }
+  },
+  {
+   "name": "Indeed's redirect, dest=",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c6",
+    "url": "https://www.indeed.com/rc/clk?jk=cov6&dest=https%3A%2F%2Fjobs.ashbyhq.com%2Fplaceholderlogistics%2F0a000000-0000-4000-8000-000000000026",
+    "ats": "indeed",
+    "title": "Route Planner",
+    "company": "Placeholder Logistics"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param"
+   }
+  },
+  {
+   "name": "the same role, written the same, from the employer's feed",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c7",
+    "url": "https://www.linkedin.com/jobs/view/2000000007/",
+    "ats": "linkedin",
+    "title": "Assistant Store Manager - R100",
+    "company": "Acme Example",
+    "location": "Exampleton, New Jersey, United States"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting",
+    "job_id": "e1"
+   }
+  },
+  {
+   "name": "the same role already applied to on the employer's portal",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c8",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000008",
+    "ats": "indeed",
+    "title": "Shift Lead",
+    "company": "Example Foods",
+    "location": "Otherville, NJ"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting",
+    "job_id": "e2"
+   }
+  },
+  {
+   "name": "a redirect that names the employer's address under joburl=",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c9",
+    "url": "https://www.indeed.com/applystart?jk=cov9&joburl=https%3A%2F%2Fjobs.lever.co%2Fsampleworks%2F0a000000-0000-4000-8000-000000000029",
+    "ats": "indeed",
+    "title": "Billing Clerk",
+    "company": "Sample Works"
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param"
+   }
+  },
+  {
+   "name": "a redirect whose address is written in base64",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c10",
+    "url": "https://www.ziprecruiter.com/ek/l/cov10?u=aHR0cHM6Ly9ib2FyZHMuZ3JlZW5ob3VzZS5pby9leGFtcGxlZ29vZHMvam9icy83MDAwMDMw",
+    "ats": "ziprecruiter",
+    "title": "Merchandiser",
+    "company": "Example Goods"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param"
+   }
+  },
+  {
+   "name": "a redirect whose address comes after the #",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c11",
+    "url": "https://www.indeed.com/rc/clk?jk=cov11#url=https%3A%2F%2Fcareers.example.test%2Fjobs%2Fporter-31",
+    "ats": "indeed",
+    "title": "Porter",
+    "company": "Example Test"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param"
+   }
+  },
+  {
+   "name": "a redirect whose address is written into its path",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c12",
+    "url": "https://www.monster.com/redirect/https%3A%2F%2Ffixturemart.wd1.myworkdayjobs.com%2Fen-US%2FCareers%2Fjob%2FExampleton%2FGreeter_R4032",
+    "ats": "monster",
+    "title": "Greeter",
+    "company": "Fixture Mart"
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param"
+   }
+  },
+  {
+   "name": "a redirect through a click counter that names the employer's Greenhouse",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c13",
+    "url": "https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fclick.tracker.test%2Fr%3Fid%3D9%26dest%3Dhttps%253A%252F%252Fboards.greenhouse.io%252Fexamplefoods%252Fjobs%252F7000033",
+    "ats": "linkedin",
+    "title": "Host",
+    "company": "Example Foods"
+   },
+   "plain": "direct",
+   "want": {
+    "route": "direct",
+    "via": "redirect_param",
+    "url": "https://boards.greenhouse.io/examplefoods/jobs/7000033"
+   }
+  },
+  {
+   "name": "short forms written out: Sr. Customer Service Rep",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c14",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000014",
+    "ats": "indeed",
+    "title": "Sr. Customer Service Rep",
+    "company": "Sample Works",
+    "location": "Sampleville, NJ"
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting_near",
+    "job_id": "e3"
+   }
+  },
+  {
+   "name": "the words of the role in another order: Manager, Store",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c15",
+    "url": "https://www.linkedin.com/jobs/view/2000000015/",
+    "ats": "linkedin",
+    "title": "Manager, Store",
+    "company": "Fixture Mart",
+    "location": "Exampleton, NJ 07001"
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting_near",
+    "job_id": "e4"
+   }
+  },
+  {
+   "name": "a place and a pay rate tacked onto the title",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c16",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-16/c0v00016",
+    "ats": "ziprecruiter",
+    "title": "Now Hiring: Line Cook - Exampleton, NJ ($18/hr)",
+    "company": "Example Foods",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting_near",
+    "job_id": "e5"
+   }
+  },
+  {
+   "name": "the employer under the words listings add: Placeholder Logistics USA, Inc.",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c17",
+    "url": "https://www.glassdoor.com/job-listing/made-up-17-JV_KO0,5_IL.htm?jl=1000017",
+    "ats": "glassdoor",
+    "title": "Warehouse Associate",
+    "company": "Placeholder Logistics USA, Inc.",
+    "location": "Greater Sampleville Area"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting_near",
+    "job_id": "e6"
+   }
+  },
+  {
+   "name": "RN for Registered Nurse, St. for Saint, the hours named on one side only",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c18",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000018",
+    "ats": "indeed",
+    "title": "RN (Part-Time)",
+    "company": "Demo Health",
+    "location": "St. Sample, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting_near",
+    "job_id": "e7"
+   }
+  },
+  {
+   "name": "a trading name: Example Holdings d/b/a Fixture Mart",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c19",
+    "url": "https://www.monster.com/job-openings/made-up-19--c0v19",
+    "ats": "monster",
+    "title": "Cashier",
+    "company": "Example Holdings LLC d/b/a Fixture Mart",
+    "location": "Sampleville, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_posting_near",
+    "job_id": "e8"
+   }
+  },
+  {
+   "name": "the employer's Greenhouse posting named in the posting's own text",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c20",
+    "url": "https://www.linkedin.com/jobs/view/2000000020/",
+    "ats": "linkedin",
+    "title": "Bookkeeper",
+    "company": "Example Goods",
+    "description": "Example Goods is hiring a Bookkeeper. To apply, visit https://boards.greenhouse.io/examplegoods/jobs/7000040 and send your resume."
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "posting_text",
+    "url": "https://boards.greenhouse.io/examplegoods/jobs/7000040"
+   }
+  },
+  {
+   "name": "the employer's Workday posting named in the text, its system on record",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c21",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000021",
+    "ats": "indeed",
+    "title": "Inventory Clerk",
+    "company": "Acme Example",
+    "description": "Apply on our careers site: https://acmeexample.wd5.myworkdayjobs.com/en-US/External/job/Exampleton-NJ/Inventory-Clerk_R2410. Acme Example is an equal opportunity employer."
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "posting_text",
+    "url": "https://acmeexample.wd5.myworkdayjobs.com/en-US/External/job/Exampleton-NJ/Inventory-Clerk_R2410"
+   }
+  },
+  {
+   "name": "the employer's Lever posting named in the text",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c22",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-22/c0v00022",
+    "ats": "ziprecruiter",
+    "title": "Scheduler",
+    "company": "Sample Works LLC",
+    "description": "Full description at https://jobs.lever.co/sampleworks/0a000000-0000-4000-8000-000000000042 (Sample Works)."
+   },
+   "plain": "pending",
+   "want": {
+    "route": "direct",
+    "via": "posting_text",
+    "url": "https://jobs.lever.co/sampleworks/0a000000-0000-4000-8000-000000000042"
+   }
+  },
+  {
+   "name": "on the employer's Greenhouse list, the same role and town",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c23",
+    "url": "https://www.linkedin.com/jobs/view/2000000023/",
+    "ats": "linkedin",
+    "title": "Medical Receptionist",
+    "company": "Northside Example Clinic",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_tenant",
+    "url": "https://boards.greenhouse.io/northsideexample/jobs/8000001"
+   }
+  },
+  {
+   "name": "on the employer's Lever list, the one of two places the board names",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c24",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000024",
+    "ats": "indeed",
+    "title": "Field Service Tech II",
+    "company": "Sample Robotics",
+    "location": "Sampleville, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_tenant",
+    "url": "https://jobs.lever.co/samplerobotics/0b000000-0000-4000-8000-000000000001"
+   }
+  },
+  {
+   "name": "on the employer's Workday list, searched for the title",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c25",
+    "url": "https://www.glassdoor.com/job-listing/made-up-25-JV_KO0,5_IL.htm?jl=1000025",
+    "ats": "glassdoor",
+    "title": "Sales Associate",
+    "company": "Example Outfitters",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_tenant",
+    "url": "https://exampleoutfitters.wd5.myworkdayjobs.com/en-US/Jobs/job/Exampleton-NJ/Sales-Associate_R9001"
+   }
+  },
+  {
+   "name": "on the employer's Ashby list",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c26",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-26/c0v00026",
+    "ats": "ziprecruiter",
+    "title": "Personal Banker",
+    "company": "Fixture Bank",
+    "location": "Otherville, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "direct",
+    "via": "employer_tenant",
+    "url": "https://jobs.ashbyhq.com/fixturebank/0c000000-0000-4000-8000-000000000001"
+   }
+  },
+  {
+   "name": "an employer on file, the posting a few hours old",
+   "job": {
+    "status": "new",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c27",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-27/c0v00027",
+    "ats": "ziprecruiter",
+    "title": "Driver",
+    "company": "Sample Works LLC"
+   },
+   "plain": "pending",
+   "want": {
+    "route": "pending"
+   }
+  },
+  {
+   "name": "an employer on file under another form of its name",
+   "job": {
+    "status": "new",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c28",
+    "url": "https://www.linkedin.com/jobs/view/2000000028/",
+    "ats": "linkedin",
+    "title": "Night Auditor",
+    "company": "Example Hotels"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "pending"
+   }
+  },
+  {
+   "name": "the same role and employer in another town",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c29",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000029",
+    "ats": "indeed",
+    "title": "Shift Lead",
+    "company": "Example Foods",
+    "location": "Farplace, NY"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a word more is another role: Assistant Manager is not Manager",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c30",
+    "url": "https://www.linkedin.com/jobs/view/2000000030/",
+    "ats": "linkedin",
+    "title": "Assistant Manager",
+    "company": "Example Goods",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "part-time is not the full-time posting",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c31",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-31/c0v00031",
+    "ats": "ziprecruiter",
+    "title": "Delivery Driver (Part-Time)",
+    "company": "Placeholder Logistics",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a longer name is another employer: Acme Bank is not Acme",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c32",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000032",
+    "ats": "indeed",
+    "title": "Teller",
+    "company": "Acme Bank",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the role at two of the employer's places, the board naming neither",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c33",
+    "url": "https://www.monster.com/job-openings/made-up-33--c0v33",
+    "ats": "monster",
+    "title": "Stocker - Now Hiring",
+    "company": "Fixture Mart"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "another board's posting of the role is never the employer's",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c34",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000034",
+    "ats": "indeed",
+    "title": "Barista",
+    "company": "Example Foods",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a redirect that carries a picture, not a page",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c35",
+    "url": "https://www.indeed.com/rc/clk?jk=cov35&link=https%3A%2F%2Fcdn.example.test%2Flogos%2Fsampleco.png",
+    "ats": "indeed",
+    "title": "Receptionist",
+    "company": "Sample Co"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a redirect back to the board's own sign-in",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c36",
+    "url": "https://www.linkedin.com/jobs/view/2000000036/?next=https%3A%2F%2Fwww.linkedin.com%2Flogin%3Fsession_redirect%3Dx",
+    "ats": "linkedin",
+    "title": "Analyst",
+    "company": "Sample Co"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "an address in the text on another employer's list",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c37",
+    "url": "https://www.linkedin.com/jobs/view/2000000037/",
+    "ats": "linkedin",
+    "title": "Bookkeeper",
+    "company": "Example Goods",
+    "location": "Otherville, NJ",
+    "description": "See similar roles at https://boards.greenhouse.io/someotherfirm/jobs/7000099."
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "two different postings named in the text",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c38",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000038",
+    "ats": "indeed",
+    "title": "Buyer",
+    "company": "Example Goods",
+    "description": "Apply: https://boards.greenhouse.io/examplegoods/jobs/7000051 or https://boards.greenhouse.io/examplegoods/jobs/7000052"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the text names only the employer's list, not a posting",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c39",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-39/c0v00039",
+    "ats": "ziprecruiter",
+    "title": "Planner",
+    "company": "Example Goods",
+    "description": "All openings: https://boards.greenhouse.io/examplegoods"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "on the employer's own list at two places, the board naming neither",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c40",
+    "url": "https://www.glassdoor.com/job-listing/made-up-40-JV_KO0,5_IL.htm?jl=1000040",
+    "ats": "glassdoor",
+    "title": "Dispatcher",
+    "company": "Demo Freight"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the employer's list names no place for the role",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c41",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000041",
+    "ats": "indeed",
+    "title": "Pharmacy Technician",
+    "company": "Sample Pharmacy",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the employer's list does not have the role",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c42",
+    "url": "https://www.linkedin.com/jobs/view/2000000042/",
+    "ats": "linkedin",
+    "title": "Phlebotomist",
+    "company": "Northside Example Clinic",
+    "location": "Exampleton, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a board's own application and nothing else, the employer unknown",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c43",
+    "url": "https://www.linkedin.com/jobs/view/2000000043/",
+    "ats": "linkedin",
+    "title": "Account Manager",
+    "company": "Unknown Example Partners"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the same, on Indeed",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c44",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000044",
+    "ats": "indeed",
+    "title": "Dental Assistant",
+    "company": "Made-up Dental Group"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the same, on ZipRecruiter",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c45",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-45/c0v00045",
+    "ats": "ziprecruiter",
+    "title": "Forklift Operator",
+    "company": "Imaginary Warehousing"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the same, on Monster",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c46",
+    "url": "https://www.monster.com/job-openings/made-up-46--c0v46",
+    "ats": "monster",
+    "title": "Security Officer",
+    "company": "Pretend Security Services"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "the same, on Glassdoor",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c47",
+    "url": "https://www.glassdoor.com/job-listing/made-up-47-JV_KO0,5_IL.htm?jl=1000047",
+    "ats": "glassdoor",
+    "title": "Payroll Specialist",
+    "company": "Fictional Payroll Co"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a seasonal posting is not the employer's ordinary one",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c49",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000049",
+    "ats": "indeed",
+    "title": "Seasonal Cashier",
+    "company": "Fixture Mart",
+    "location": "Sampleville, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "part-time on the board, the employer's own posting on record as full-time",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c50",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-50/c0v00050",
+    "ats": "ziprecruiter",
+    "title": "Warehouse Associate (Part-Time)",
+    "company": "Placeholder Logistics",
+    "location": "Sampleville, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a staffing firm's listing: no employer of its own to find",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-30T08:00:00Z",
+    "id": "c48",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000048",
+    "ats": "indeed",
+    "title": "Machine Operator",
+    "company": "Example Staffing Solutions"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  }
+ ]
+}

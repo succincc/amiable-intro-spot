@@ -212,6 +212,31 @@ jobs:
             psql -U postgres -d apn_boards -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_boards -v ON_ERROR_STOP=1 -qtA -f loadtest/board-routes.test.sql
+      - name: Job board sign-ins are removed for everyone and refused from then on; every other sign-in is as it was
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-boardcreds.sql"
+          psql -U postgres -q -c "drop database if exists apn_boardcreds" -c "create database apn_boardcreds"
+          psql -U postgres -d apn_boardcreds -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_boardcreds -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-boardcreds.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_boardcreds -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          # Run from the repository's root: the test runs the migration again over rows as an older version left them.
+          psql -U postgres -d apn_boardcreds -v ON_ERROR_STOP=1 -qtA -f loadtest/board-credentials.test.sql
+      - name: A discovery source's kind is one of the kinds the reader knows; a person's sources stay their own
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-dkinds.sql"
+          psql -U postgres -q -c "drop database if exists apn_dkinds" -c "create database apn_dkinds"
+          psql -U postgres -d apn_dkinds -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_dkinds -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-dkinds.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_dkinds -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_dkinds -v ON_ERROR_STOP=1 -qtA -f loadtest/discovery-kinds.test.sql
+      - name: ZipRecruiter's read-only search client against a stand-in endpoint over HTTP (answered, refused at the door, limited, unreachable; never a tool that applies)
+        run: node loadtest/zip-standin.mjs
       - name: Each person's knowledge summary is their own; one answer to a fact sends back only the postings its wordings held
         run: |
           set -euo pipefail

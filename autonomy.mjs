@@ -72,7 +72,6 @@ export const CAPABILITIES = [
   { id: "message:TEST", what: "check the sign-in: profile, resume, queue", kind: "server", by: [{ fn: "src/lib/journey.functions.ts#getJourney" }] },
   { id: "message:LOGIN", what: "the extension's own sign-in with the panel's email and password", kind: "local" },
   { id: "message:LOGOUT", what: "the extension's own sign-out", kind: "local" },
-  { id: "message:SYNC_SESSIONS", what: "used to copy the person's LinkedIn, Indeed and ZipRecruiter session cookies from Chrome into site_accounts", kind: "retire", note: "retired on 30 Nov 2026 (docs/BOARDS.md): the extension refuses the message, its button and the cookies permission are gone, and no board account is signed in to anywhere; never moved to the server" },
   { id: "alarm:hb", what: "the extension's heartbeat in the agent table", kind: "server", by: [{ file: "apply.mjs" }], note: "the cloud applier writes the same row as cloud-agent; the health check reads the last run as well as the heartbeat" },
   { id: "alarm:clock", what: "asks the panel's clock route every ten minutes while the browser is open", kind: "server", by: [{ workflow: "watch.yml" }, { tick: "watch" }, { tick: "mail" }, { tick: "health" }, { tick: "calls" }], note: "a spare: the watch job asks the same route on every run, six chances an hour" },
   { id: "content:FILL", what: "fill a form in the open tab from the profile and answers", kind: "server", by: [{ file: "apply.mjs" }, { file: "formkit.mjs" }] },

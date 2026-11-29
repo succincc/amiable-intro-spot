@@ -14,7 +14,7 @@
 
 /** The tables whose rows belong to a person. */
 export const OWN_TABLES = new Set([
-  "agent", "answer_picks", "answers", "assessments", "board_routes", "call_keys", "candidate_knowledge", "companies", "company_candidates", "email_sync", "emails", "experience",
+  "agent", "answer_picks", "answers", "assessments", "board_routes", "board_search_log", "call_keys", "candidate_knowledge", "companies", "company_candidates", "email_sync", "emails", "experience",
   "archive_ledger", "archive_stubs", "discovery_rounds", "discovery_sources", "discovery_sweeps", "google_tokens", "job_events", "jobs", "outreach", "past_application_audit", "posting_reconsiderations", "posting_seen", "profile", "reply_switches", "review_marks", "runs", "search_config", "site_accounts", "user_keys",
 ]);
 

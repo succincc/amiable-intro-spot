@@ -102,7 +102,6 @@ counts it apart (`reporting.mjs sentBy`).
 | `START_HAND` (by-hand list) | Opens postings behind a human check (`captcha`) or a sign-in (`login`) in the person's own browser, fills them once they pass the check | The feed (`getActivity`) links each one; the person applies on a phone or any computer and presses "I applied" / "Not applying" (`recordHandledMyself`) | handoff (stays the person's) |
 | `STATUS`, `TEST` | Popup counts and a sign-in check | `getActivity` and `getJourney` | server |
 | `LOGIN`, `LOGOUT` | The extension's own sign-in | n/a | local |
-| `SYNC_SESSIONS` | Used to copy job-board session cookies into `site_accounts` | Retired on 30 Nov 2026: the extension refuses it, its button and the `cookies` permission are gone (1.4.1), and no board account is signed in to anywhere (`docs/BOARDS.md`) | retired |
 | alarm `hb` | Heartbeat in `agent` | `apply.mjs` writes the same row as `cloud-agent`. The health check reads the last server round as well as the heartbeat | server |
 | alarm `clock` | Posts to `/api/public/cron/tick` every 10 minutes while the browser is open | A spare only. `watch.yml` asks the same route on every run, and the route starts the next run itself | server |
 | content `FILL`, `ATTACH`, `CLICK_APPLY`, `CLICK_NEXT`, `INSPECT`, `STATE` | Reads and fills the open form | `apply.mjs`, `formkit.mjs`, `pageshape.mjs` (Playwright on the runner) | server |
@@ -167,6 +166,23 @@ on, `jobs.apply_mode` records it (`by_hand`, `assisted`, `found_applied`,
 empty for the engine), and the last step of `verify.yml` prints it per person
 (`node forusers.mjs autonomy.mjs person`): who wrote the last heartbeat, how
 many applications went out inside a server round, and who sent each.
+
+## Job boards (removed)
+
+`SYNC_SESSIONS` copied the person's LinkedIn, Indeed and ZipRecruiter
+session cookies from Chrome into `site_accounts`, for a scheduled job that
+signed in to those accounts with a stealth script. Two binding rules forbid
+that: "never automate a person's LinkedIn/Indeed/ZipRecruiter … account
+against those platforms' terms" and "no stealth/fingerprint evasion". It
+was never moved to the server, and it is now gone (extension 1.4.2,
+`docs/BOARDS.md`): the message and the button are deleted, the extension
+asks for no board's host and keeps its page script off every board domain,
+the board runner and its stealth helpers are deleted, the Settings card is
+removed, and the stored sign-ins are deleted by migration 20261130200000.
+
+Postings from those boards that link to an employer's own ATS are still
+reachable through the employer readers; the rest go to the person's
+apply-yourself list.
 
 ## Production verification
 

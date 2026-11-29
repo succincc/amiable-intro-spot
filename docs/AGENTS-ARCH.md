@@ -35,7 +35,7 @@ optional local model (`LOCAL_AI_URL`) stays optional.
 
 | Role | Lives in | Asks the model for | Gate it cannot pass |
 |---|---|---|---|
-| Discovery | `feeds.mjs`, `boards.mjs`, `crawl.mjs`, `resolve.mjs`, `jobposting.mjs`, `major-boards.mjs` | nothing (official feeds and the posting's own structured data) | the boards' terms: no account automation on LinkedIn/Indeed/ZipRecruiter/Glassdoor/Monster, no search-result scraping |
+| Discovery | `feeds.mjs`, `boards.mjs`, `crawl.mjs`, `resolve.mjs`, `jobposting.mjs`, `boardpass.mjs` (routes board-found postings; opens no board page) | nothing (official feeds and the posting's own structured data) | the boards' terms: no account automation on LinkedIn/Indeed/ZipRecruiter/Glassdoor/Monster, no search-result scraping |
 | Application | `apply.mjs` (general filler and adapters), **`agent.mjs`** (fall-back reader, new) | the fall-back reader: which control leads on and which contact fact belongs in a box with no readable name, one call a screen | `beforeFinalSubmit` → `begin_submit`; human checks, sign-ins, SSO never pressed |
 | Candidate intelligence | `answers.mjs`, `options.mjs`, `screening.mjs`, `factgate.mjs`, `normalize.mjs`, `candidate.mjs`, `resumeread.mjs`, `tailor.mjs`, `quality.mjs` | a pick from an employer's list (batched per page: `chooseOptions`), an open answer, the latest job | the fact gate (unconfirmed defaults held), person-only topics never answered, `soundAnswer` |
 | Communication | `outreach.mjs`, `conversations.mjs`, `src/lib/replykind.ts`, `gmail-bridge/` | a draft, always the person's to send where a model wrote it | `reply_switches`, `profile.autopilot`, `auto_reply` |

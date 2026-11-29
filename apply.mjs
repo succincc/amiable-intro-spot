@@ -64,9 +64,7 @@ import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
 import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
-import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-selectors.mjs";
-import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
-import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote } from "./boardroute.mjs";
+import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
@@ -263,6 +261,9 @@ async function sealAccountBody(init) {
   return { ...init, body: await sealPasswordsIn(init.body, await sealing()) };
 }
 async function dbOnce(path, init = {}) {
+  // A job board's sign-in is never stored or changed (boardroute.mjs,
+  // docs/BOARDS.md): refused here, before anything is sealed or sent.
+  if (boardSignInWrite(path, init.method, init.body)) throw new Error("refused: a job board's sign-in is never stored");
   if (/^site_accounts\b/.test(String(path)) && init.method && init.method !== "GET") init = await sealAccountBody(init);
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
@@ -479,7 +480,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -10448,10 +10449,6 @@ function previousWorker(profile) {
   return statementAnswer("Have you ever worked for this employer?", profile);
 }
 
-// A board's own application form (Easy Apply, Indeed Apply, 1-Click Apply)
-// is never used: see boardGate.
-const BOARD_FORMS = false;
-
 /**
  * What the applier does with a posting found on a job board, before any
  * page is opened: { job } to open the employer's own application instead,
@@ -10462,7 +10459,9 @@ export function boardGate(job) {
   if (!board) return {};
   const at = String(job.apply_url || job.url || "");
   if (at && !boardOf(at)) return { job: { ...job, ats: systemOf(at) ?? (BOARDS.includes(String(job.ats ?? "")) ? null : job.ats) } };
-  const carried = carriedAddress(job.apply_url) ?? carriedAddress(job.url);
+  // Read as widely as the routing pass reads it, under the same switch (BOARD_WIDER).
+  const wide = { wide: process.env.BOARD_WIDER === "on" };
+  const carried = carriedAddress(job.apply_url, wide) ?? carriedAddress(job.url, wide);
   if (carried) return { job: { ...job, apply_url: carried, ats: systemOf(carried) } };
   return { handoff: true };
 }
@@ -10661,153 +10660,6 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (!FOLLOW_UP) {
       await readPosting(page, job);
       await ensureTailored(job, profile);
-    }
-
-    // LinkedIn, Indeed, and ZipRecruiter: restore saved browser session, run
-    // native Easy Apply / Indeed Apply / 1-Click Apply with truthful profile
-    // answers, or follow external employer links straight into our ATS engine.
-    const boardPlatform =
-      detectBoardPlatform(page.url()) ||
-      (["linkedin", "indeed", "ziprecruiter"].includes(String(job.ats || "").toLowerCase())
-        ? String(job.ats).toLowerCase()
-        : null);
-    // Never true: a board's own form is not used (boardGate above, and
-    // docs/BOARDS.md). What follows is kept, unused, until the owner removes
-    // it with major-boards-engine.mjs.
-    if (BOARD_FORMS && boardPlatform && !FOLLOW_UP) {
-      const boardHost = BOARD_HOSTS[boardPlatform];
-      const acctRows = (await db(`site_accounts?host=ilike.*${encodeURIComponent(boardHost)}*&select=*`).catch(() => [])) ?? [];
-      const boardAccount = acctRows.find((r) => r.status !== "failed") ?? acctRows[0] ?? null;
-      await applyStealth(context);
-      if (boardAccount?.session_state) {
-        await restoreBoardSession(context, boardAccount.session_state, boardPlatform);
-      }
-      const resumeText = String(job.tailored_resume || profile.resume_text || "").trim();
-      let resumePath = null;
-      try {
-        const own = ownResumeFile(profile);
-        if (own && profile.tailor_resumes === false) resumePath = own;
-        else if (resumeText) resumePath = await (COST.pdfs++, buildResumePdf)(context, resumeText, profile, job.id);
-      } catch {
-        resumePath = null;
-      }
-      let coverLetterPath = null;
-      try {
-        const letter = await coverLetterFor(job, profile);
-        if (letter) coverLetterPath = await buildLetterPdf(context, letter, profile, job.id);
-      } catch {
-        coverLetterPath = null;
-      }
-      const listKey = (label, list) => `${label}\u0001${[...list].sort().join("\u0001")}`;
-      // What the record settles for one of the board's list questions, and
-      // whether it is left for the resume and the model: one reading, used
-      // by the page's batch (prefetchAnswers) and by each question after it.
-      const readOnce = new Map();
-      const listReading = (label, list) => {
-        const k = listKey(label, list);
-        if (!readOnce.has(k)) readOnce.set(k, listReadingNow(label, list));
-        return readOnce.get(k);
-      };
-      const listReadingNow = (label, list) => {
-        const ruled = answerQuestion(label, profile);
-        const savedHere = ruled == null ? lookupSaved(label) : null;
-        const direct = ruled ?? savedHere ?? fieldValue(label, profile);
-        // The line of the board's own list that the record settles; a
-        // saved answer only where a line means it (options.mjs).
-        const from = ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : direct != null ? "rules" : null;
-        const read = chooseKnown({ question: label, options: list, profile, posting: job, want: direct, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") }, know: knowCtx(profile) });
-        const typed = !read.pick && read.route !== "person" && direct != null && from !== "generated" && String(direct).trim() !== "" ? String(direct).trim() : null;
-        return { read, typed, forModel: !read.pick && read.route !== "person" && typed === null };
-      };
-      // The page's list questions left for the resume and the model, put to
-      // it together before the page is answered (major-boards-engine.mjs
-      // readBoardListQuestions): one call for the page, not one each.
-      const fetched = new Map();
-      const prefetchAnswers = async (items) => {
-        const ask = [];
-        for (const it of items ?? []) {
-          const list = Array.isArray(it?.options) ? it.options.map(String).filter(Boolean) : [];
-          const k = listKey(String(it?.label ?? ""), list);
-          if (!list.length || fetched.has(k) || ask.some((a) => a.k === k)) continue;
-          if (listReading(String(it.label), list).forModel) ask.push({ k, question: String(it.label), options: list });
-        }
-        if (ask.length < 2) return;
-        const chosen = await answerManyFromResume(ask.map((a) => ({ question: a.question, options: a.options })), profile, job).catch(() => ask.map(() => null));
-        ask.forEach((a, i) => fetched.set(a.k, { pick: chosen[i] ?? null, source: chosen.sources?.[i] ?? null }));
-      };
-      const resolveAnswer = async (label, fieldType, options) => {
-        const list = Array.isArray(options) ? options.map(String).filter(Boolean) : [];
-        if (list.length) {
-          const { read, typed } = listReading(label, list);
-          if (read.pick) { used(read.route === "saved" ? Q_SAVED : Q_RULES); return read.pick; }
-          if (read.route === "person") return null;
-          if (typed !== null) return typed;
-          // The list's own line, from the resume and the model: put to it
-          // with the rest of the page where it was (prefetchAnswers).
-          const k = listKey(label, list);
-          if (fetched.has(k)) {
-            const got = fetched.get(k);
-            fetched.delete(k);
-            if (got.pick) { used(got.source === "model" ? Q_MODEL : got.source === "kept" ? Q_SAVED : Q_RULES); return String(got.pick).trim(); }
-            return null;
-          }
-          const picked = await answerManyFromResume([{ question: label, options: list }], profile, job).catch(() => null);
-          if (picked?.[0]) { used(picked.sources?.[0] === "model" ? Q_MODEL : picked.sources?.[0] === "kept" ? Q_SAVED : Q_RULES); return String(picked[0]).trim(); }
-          return null;
-        }
-        const ruled = answerQuestion(label, profile);
-        const savedHere = ruled == null ? lookupSaved(label) : null;
-        const direct = ruled ?? savedHere ?? fieldValue(label, profile);
-        if (direct !== null && direct !== undefined && String(direct).trim() !== "") return String(direct).trim();
-        // An open question in a box for prose: written from the resume and
-        // the posting (the model where it can, the writer without one where
-        // it cannot). A one-line or number box is never given prose.
-        if (fieldType !== "textarea" || personOnly(label) || NEVER_INFER.test(String(label ?? ""))) return null;
-        if (oneFactBox(label)) { used("box for one fact, never written by the model"); return null; }
-        if (process.env.GEMINI_API_KEY && !modelSpent()) {
-          askedNoting(label);
-          const gen = await (used("model asked for an answer"), generateAnswer)({ question: label, job, resume: job.tailored_resume || profile?.resume_text, profile, apiKey: process.env.GEMINI_API_KEY }).catch(() => null);
-          if (gen?.answer) return String(gen.answer).trim();
-        }
-        const own = composeAnswer({ question: label, job, resume: job.tailored_resume || profile?.resume_text, profile });
-        return own ? String(own).trim() : null;
-      };
-      const boardRes = await applyBoardJob(page, boardPlatform, job, {
-        dryRun: DRY_RUN,
-        // The board's own final Submit, through the same gate as a form's.
-        beforeSubmit: () => beforeFinalSubmit(job, `${boardPlatform} form`),
-        account: boardAccount,
-        resumePath,
-        coverLetterPath,
-        resolveAnswer,
-        prefetchAnswers,
-        waitForCode: (host, co) => waitForVerificationCode(host, co, 6, 10_000),
-        onSessionUpdated: async (fresh) => {
-          await db("site_accounts?on_conflict=user_id,host", {
-            method: "POST",
-            headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-            body: JSON.stringify({
-              host: boardAccount?.host || boardHost,
-              email: boardAccount?.email || profile.email || "",
-              password: boardAccount?.password || "",
-              status: "active",
-              session_state: fresh,
-              session_updated_at: new Date().toISOString(),
-            }),
-          }).catch(() => {});
-        },
-      });
-      if (boardRes.status === "delegate_external" && boardRes.page) {
-        console.log(`    ${boardPlatform}: redirected to direct employer ATS, continuing with ATS engine`);
-        page = boardRes.page;
-        await page.waitForLoadState("domcontentloaded", { timeout: 25_000 }).catch(() => {});
-        await readPosting(page, job);
-      } else {
-        if (Array.isArray(boardRes.unknown) && boardRes.unknown.length) {
-          await recordUnknowns(boardRes.unknown).catch(() => {});
-        }
-        return { ...boardRes, filled: boardRes.filled ?? filled };
-      }
     }
 
     // A SuccessFactors posting's Apply button opens a small menu first —
@@ -15813,9 +15665,9 @@ const main = async () => {
 
   await heartbeat({ online: true, state: "applying" });
 
-  const browser = await chromium.launch({
-    args: ["--disable-blink-features=AutomationControlled", "--no-sandbox"],
-  });
+  // No switch that hides the browser's automation from a site: a site that
+  // asks whether a program is visiting is told the truth (docs/BOARDS.md).
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
 
   const tally = { applied: 0, needs_help: 0, skipped: 0, errors: 0 };
   // One line per job, printed together at the very end. Four workers

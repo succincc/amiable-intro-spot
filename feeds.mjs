@@ -424,61 +424,94 @@ async function fromJooble(titles, excludes, where, tally) {
  * which employers are hiring, and the resolver finds each one's own
  * application. Two switches, both off by default: the person's own
  * (ziprecruiter among their search sources), and the owner's
- * ZIPRECRUITER=on for the runner, since the endpoint refused this runner
- * outright (403 at its front door) on both tries and a refusal is not
- * knocked on twice a day.
+ * ZIPRECRUITER=on for the runner (the repository variable ZIPRECRUITER,
+ * feeds.yml), since the endpoint refused this runner outright (403 at its
+ * front door) on both tries.
+ *
+ * A refusal is an answer (zipmcp.mjs): it ends the search, is written to
+ * the person's own record of asks (board_search_log, migration
+ * 20261130200500) with how every other ask ended, and is not knocked on
+ * again for a week, by this person (the record) or by anybody else in the
+ * same run (a note left on the runner). boardreport.mjs prints the tally.
  */
 export function zipSearchOn(sources, env = process.env) {
   return env.ZIPRECRUITER === "on" && Array.isArray(sources) && sources.map((s) => String(s).toLowerCase()).includes("ziprecruiter");
 }
-async function fromZipRecruiter(titles, excludes, where, tally, sources) {
-  if (!zipSearchOn(sources)) return null;
+// Left on the runner by the first person's refusal (or limit), for the others
+// of the same run. Only on a runner (a run has a number): on somebody's own
+// machine a note would outlive the run it was about.
+const ZIP_NOTE = () => (process.env.GITHUB_RUN_ID ? `${process.env.RUNNER_TEMP || process.env.TMPDIR || "/tmp"}/applynow-ziprecruiter-${process.env.GITHUB_RUN_ID}.stopped` : null);
+/** What this run has already been told by the endpoint, if anything: "refused" or "limited". */
+export async function zipStoppedThisRun(file = ZIP_NOTE()) {
+  if (!file) return null;
+  const fs = await import("node:fs");
+  try { const t = fs.readFileSync(file, "utf8").trim(); return t === "refused" || t === "limited" ? t : null; } catch { return null; }
+}
+/**
+ * One person's ZipRecruiter search, with its switches, its record and its
+ * waits. `io` is how it reads and writes (the database, the search itself,
+ * the runner's note), so the checks can run it against stand-ins. Answers
+ * null where it is switched off, otherwise the employers found (none where
+ * it did not go through).
+ */
+export async function zipSearch({ titles, excludes, where, tally, sources, env = process.env, io }) {
+  if (!zipSearchOn(sources, env)) return null;
   const zip = await import("./zipmcp.mjs");
-  let mcp;
-  try {
-    mcp = await zip.open();
-  } catch (e) {
-    tally.errors.push(`ziprecruiter: ${String(e?.message ?? e).slice(0, 220)}`);
+  const record = async (row) => io.write(row).then(() => true, () => false);
+  // Somebody else in this run was refused, or asked to slow down: stood aside, and said so.
+  const stopped = await io.stoppedThisRun();
+  if (stopped) {
+    await record({ board: "ziprecruiter", outcome: stopped === "refused" ? "not_asked_refused" : "limited", http_status: null, calls: 0 });
+    console.log(`  ziprecruiter: not asked (the endpoint ${stopped === "refused" ? "refused this runner" : "asked for a pause"} earlier in this run)`);
     return [];
   }
-  if (!mcp.tool) {
-    tally.errors.push("ziprecruiter: no search tool offered");
+  const log = await io.read().catch(() => null);
+  const due = zip.askAgain(log ?? []);
+  if (!due.ask) {
+    console.log(`  ziprecruiter: not asked (${due.why})`);
     return [];
   }
-  // What the tool takes, by name and kind; never what is put in it.
-  const props = mcp.tool.inputSchema?.properties ?? {};
-  console.log(`  ziprecruiter: tool "${mcp.tool.name}" takes ${JSON.stringify(Object.fromEntries(Object.entries(props).map(([k, v]) => [k, Array.isArray(v?.enum) ? v.enum : v?.type ?? "?"])))}`);
-  const out = [];
   const turn = Math.floor(Date.now() / (12 * 3_600_000));
   const startAt = titles.length ? (turn * 6) % titles.length : 0;
-  let shown = false;
-  for (const title of [...titles.slice(startAt), ...titles.slice(0, startAt)].slice(0, 6)) {
-    for (const offset of [0, 5]) {
-      let result;
-      try {
-        result = await mcp.call(zip.argsFor(mcp.tool.inputSchema, { title, where, radius: 40, days: 30, offset }));
-      } catch (e) {
-        tally.errors.push(`ziprecruiter "${title.slice(0, 16)}": ${String(e?.message ?? e).slice(0, 40)}`);
-        break;
-      }
-      const rows = zip.jobsIn(result);
-      if (!shown) {
-        shown = true;
-        const kinds = (result?.content ?? []).map((c) => `${c?.type}${typeof c?.text === "string" ? ` of ${c.text.length}` : ""}`);
-        console.log(`  ziprecruiter: an answer holds ${JSON.stringify(kinds)}${result?.structuredContent ? ` and a structure with ${JSON.stringify(Object.keys(result.structuredContent).slice(0, 8))}` : ""}; a posting has ${JSON.stringify(rows[0]?.keys?.slice(0, 16) ?? [])}`);
-      }
-      tally.read += rows.length;
-      for (const r of rows) {
-        if (r.posted && !fresh14(r.posted)) continue;
-        if (!wanted(r.title, titles, excludes)) continue;
-        out.push({ name: r.company, source: "ziprecruiter" });
-      }
-      if (rows.length < 5) break;
-      await pause(1200);
-    }
-    await pause(900);
+  const got = await io.search({
+    titles: [...titles.slice(startAt), ...titles.slice(0, startAt)].slice(0, 6), where,
+    // What the tool takes and what an answer is made of, by name and kind; never what is put in it.
+    onSchema: (tool, result, rows) => {
+      const props = tool.inputSchema?.properties ?? {};
+      console.log(`  ziprecruiter: tool "${tool.name}" takes ${JSON.stringify(Object.fromEntries(Object.entries(props).map(([k, v]) => [k, Array.isArray(v?.enum) ? v.enum : v?.type ?? "?"])))}`);
+      const kinds = (result?.content ?? []).map((c) => `${c?.type}${typeof c?.text === "string" ? ` of ${c.text.length}` : ""}`);
+      console.log(`  ziprecruiter: an answer holds ${JSON.stringify(kinds)}${result?.structuredContent ? ` and a structure with ${JSON.stringify(Object.keys(result.structuredContent).slice(0, 8))}` : ""}; a posting has ${JSON.stringify(rows[0]?.keys?.slice(0, 16) ?? [])}`);
+    },
+  });
+  const out = [];
+  for (const r of got.hits ?? []) {
+    if (r.posted && !fresh14(r.posted)) continue;
+    if (!wanted(r.title, titles, excludes)) continue;
+    out.push({ name: r.company, source: "ziprecruiter" });
   }
+  tally.read += got.postings ?? 0;
+  if (got.outcome === "refused" || got.outcome === "limited") await io.noteStopped(got.outcome).catch(() => {});
+  if (got.outcome !== "answered") tally.errors.push(`ziprecruiter: ${got.outcome}${got.http_status ? ` (HTTP ${got.http_status})` : ""}: ${String(got.said ?? "").slice(0, 160)}`);
+  const kept = await record({ board: "ziprecruiter", outcome: got.outcome, http_status: got.http_status || null, calls: got.calls ?? 0, postings: got.postings ?? 0, employers: new Set(out.map((o) => flat(o.name))).size, ms: got.ms ?? null });
+  console.log(`  ziprecruiter: ${got.outcome}${got.http_status ? ` (HTTP ${got.http_status})` : ""}; tools offered ${(got.tools ?? []).length}, the one read with ${got.tool ? "is a search" : "none"}; calls ${got.calls ?? 0}; postings read ${got.postings ?? 0}; employers for this person's titles ${new Set(out.map((o) => flat(o.name))).size}; ${Math.round((got.ms ?? 0) / 100) / 10} s; ${kept ? "recorded" : "not recorded (board_search_log is not in this database yet: migration 20261130200500)"}`);
   return out;
+}
+async function fromZipRecruiter(titles, excludes, where, tally, sources) {
+  const fs = await import("node:fs");
+  return zipSearch({
+    titles, excludes, where, tally, sources,
+    io: {
+      read: () => db("board_search_log?board=eq.ziprecruiter&select=at,outcome&order=at.desc&limit=10"),
+      write: async (row) => {
+        await db("board_search_log", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) });
+        // The record is short: what is older than ninety days goes.
+        await db(`board_search_log?at=lt.${encodeURIComponent(new Date(Date.now() - 90 * 86_400_000).toISOString())}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => {});
+      },
+      search: async (o) => (await import("./zipmcp.mjs")).runSearch(o),
+      stoppedThisRun: () => zipStoppedThisRun(),
+      noteStopped: async (how) => { if (ZIP_NOTE()) fs.writeFileSync(ZIP_NOTE(), how); },
+    },
+  });
 }
 
 if (process.env.FEEDS_IMPORT_ONLY !== "1") {

@@ -1469,6 +1469,21 @@ const cases = [
       : null,
   },
   {
+    // Glassdoor is a job board like the others (its applications are
+    // Indeed's; its terms forbid automated access): a posting found there,
+    // with nothing but Glassdoor's own page, is handed to the person
+    // unopened. Its name resolves to nothing here, so a page asked for
+    // would be an error and not this ending.
+    name: "board form: a job board posting on Glassdoor is never opened; it goes to the person's apply-yourself list",
+    job: { id: "selftest-glassdoor", url: "https://www.glassdoor.com/job-listing/stock-lead-selftest-JV_KO0,10.htm?jl=1000000001", apply_url: null, title: "Stock Lead", company: "Glass Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    expect: (o) =>
+      o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : (gateAsked["selftest-glassdoor"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-glassdoor"]} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "apply_yourself" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
+      : !/^Glassdoor takes this application only on its own site/.test(String(o.note ?? "")) ? `its note does not say whose site: ${String(o.note ?? "").slice(0, 80)}`
+      : null,
+  },
+  {
     // The direct route (boardroute.mjs): an Indeed posting whose "apply on
     // company site" redirect is already on record carries the employer's
     // own form in it. The applier goes straight to that form, under the
