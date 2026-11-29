@@ -234,13 +234,16 @@ describe("the schema check (schemacheck.mjs)", () => {
       `alter table public.jobs add column long_gone text;`,
       `alter table public.commands add column note text; alter table public.jobs add column also_gone text;`,
       texts[1],
-      // Guarded, on a table that is not there: nothing, and no sign of age.
-      `alter table if exists public.never_there add column x text; alter table storage.objects enable row level security;`,
+      // Guarded on one of those tables, and another schema's table: nothing, and no sign of age.
+      `alter table if exists public.commands add column x text; alter table storage.objects enable row level security;`,
+      // A table this cannot place (made in a way it does not read) is taken as there, as it always was: no sign of age.
+      `alter table public.made_some_other_way add column y text;`,
     ];
     const st2 = schema.readMigrations(older, baseline);
     expect(st2.olderThanBaseline).toBe(3);
     expect([...st2.tables.get("jobs")].sort()).toEqual(["description", "id", "submitted_at", "url"]);
-    expect(st2.tables.has("commands") || st2.tables.has("never_there") || st2.tables.has("objects")).toBe(false);
+    expect(st2.tables.has("commands") || st2.tables.has("objects")).toBe(false);
+    expect([...st2.tables.get("made_some_other_way")]).toEqual(["y"]);
   });
   it("this repository: the ten migrations older than the baseline are left to it, and nothing they made lingers", () => {
     const { made: all } = schema.structureOf(new URL("../..", import.meta.url).pathname);

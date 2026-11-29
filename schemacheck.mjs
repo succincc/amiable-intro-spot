@@ -152,10 +152,11 @@ function foreignKeys(table, item) {
  *
  * A migration that could not run on top of the baseline (it creates, with
  * no "if not exists", a table the baseline already has and nothing dropped;
- * or it alters, with no "if exists", a table of the public schema that is
- * not there at that point) is older than the baseline, and so is every
- * migration before it: what they did is the baseline's to say, and they are
- * not replayed. `olderThanBaseline` says how many were left to it.
+ * or it alters, with no "if exists", a table that only such an older
+ * migration made and the baseline no longer has) is older than the
+ * baseline, and so is every migration before it: what they did is the
+ * baseline's to say, and they are not replayed. `olderThanBaseline` says
+ * how many were left to it.
  */
 export function readMigrations(texts, start = null) {
   let from = 0;
@@ -189,9 +190,14 @@ function replay(texts, start, from) {
     computed.delete(t);
     for (let i = fks.length - 1; i >= 0; i--) if (fks[i].table === t || fks[i].ref === t) fks.splice(i, 1);
   };
+  // Tables only a migration older than the baseline made (and the baseline does not have).
+  const olderMade = new Set();
   for (const raw of texts) {
     index++;
-    if (index < from) continue;
+    if (index < from) {
+      for (const m of sqlWithoutComments(raw).matchAll(new RegExp(`create\\s+(?:unlogged\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?${NAME}\\s*\\(`, "gi"))) if (!tables.has(ident(m[1]))) olderMade.add(ident(m[1]));
+      continue;
+    }
     const sql = sqlWithoutComments(raw);
     const events = [];
     for (const m of sql.matchAll(new RegExp(`create\\s+(?:unlogged\\s+)?table\\s+(if\\s+not\\s+exists\\s+)?${NAME}\\s*\\(`, "gi"))) events.push({ at: m.index, kind: "create table", m: Object.assign([m[0], m[2]], { index: m.index }), guarded: Boolean(m[1]) });
@@ -233,10 +239,11 @@ function replay(texts, start, from) {
         let t = ident(m[1]);
         // A table of another schema (auth, storage) is not one this keeps.
         if (elsewhere) continue;
-        // Not there, over a baseline: the table was made by a migration
-        // older than the baseline and dropped before it, so this one could
-        // not have run after it either.
-        if (start && !tables.has(t) && !views.has(t)) {
+        // Not there, and made only by a migration older than the baseline
+        // (so dropped before it): this one could not have run after the
+        // baseline either. (A table this cannot place at all is left as it
+        // always was: taken as there, with what is added to it.)
+        if (start && !tables.has(t) && !views.has(t) && olderMade.has(t)) {
           if (!guarded) conflictAt = Math.max(conflictAt, index);
           continue;
         }
