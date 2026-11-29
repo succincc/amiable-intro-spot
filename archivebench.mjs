@@ -44,6 +44,9 @@ const arg = (name, dflt) => {
 };
 const RATE = { light: { apps: 3, alerts: 10 }, measured: { apps: 14, alerts: 18 }, heavy: { apps: 33, alerts: 25 } }[arg("rate", "measured")];
 const MONTHS = Number(arg("months", 1));
+// --only codecs,packs,dedupe: only those sections (every one by default).
+const ONLY = arg("only", null)?.split(",") ?? null;
+const want = (name) => !ONLY || ONLY.includes(name);
 const RATE_LIGHT = { apps: 3, alerts: 10 };
 
 // ---------------------------------------------------------------------------
@@ -311,6 +314,7 @@ async function main() {
   const people = Array.from({ length: 10 }, (_, i) => person(W, i));
   const report = { rate: RATE, months: MONTHS, node: process.version, codecs: Object.keys(CODECS), sets: {} };
   // Months of three people of different trades, as archive.mjs files them.
+  if (want("codecs")) {
   const slimLines = [];
   const rowLines = [];
   const byEmployer = [];
@@ -351,46 +355,175 @@ async function main() {
     }
     if (texts.length) report.sets["control: real English (package READMEs)"] = sum([Buffer.concat(texts)]);
   }
-  // Shared descriptions: how much of the slim files' text is the same
-  // posting another person applied to, at the sharing storagebench measured.
-  // Nine people, three of each of three trades, a month at the light rate:
-  // a share of each person's applications go to postings another person of
-  // their trade also applies to (storagebench's sharing of what people keep).
-  const sharing = {};
-  const crowd = [0, 1, 2, 10, 11, 12, 20, 21, 22].map((i) => person(W, i));
-  for (const [label, share] of [["one metro (77% of postings kept by more than one person)", 0.77], ["three metros (32%)", 0.32]]) {
-    const shared = Object.fromEntries(W.trades.map((t) => [t, Array.from({ length: 3 * 90 }, (_, n) => {
-      const e = W.employers[(n * 7) % W.employers.length];
-      const post = { ...posting(W, t, e, 5_000_000 + n), employer: e };
-      return [post, post, post];
-    }).flat().map((x) => [W.rand(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1])]));
-    const files = [];
-    const unique = new Map();
-    let refBytes = 0;
-    for (const p of crowd) {
-      const mo = month(W, p, { ...RATE_LIGHT, shared, share });
-      for (const j of mo.slim.jobs) unique.set(crypto.createHash("sha256").update(j.f.description).digest("hex"), j.f.description);
-      files.push(fileText(ar.shapeLines2("slim", "2025-03", 1, mo.slim)));
-      const refs = { ...mo.slim, jobs: mo.slim.jobs.map((j) => ({ ...j, f: { ...j.f, description: { sha256: crypto.createHash("sha256").update(j.f.description).digest("hex") } } })) };
-      refBytes += CODECS["brotli q10, 16 MB window (archive.mjs)"](fileText(ar.shapeLines2("slim", "2025-03", 1, refs))).length;
-    }
-    const own = files.reduce((a, f) => a + CODECS["brotli q10, 16 MB window (archive.mjs)"](f).length, 0);
-    const pack = CODECS["brotli q10, 16 MB window (archive.mjs)"](Buffer.from([...unique.values()].join("\n"))).length;
-    sharing[label] = { per_person_files: own, with_shared_pack: refBytes + pack, saved: 1 - (refBytes + pack) / own };
   }
-  report.shared_descriptions = sharing;
+  // Each section its own seeded world, so each reads the same whichever are run.
+  if (want("packs")) report.shared_descriptions = await sharedPacks(world(2));
+  if (want("dedupe")) {
+    const W3 = world(3);
+    report.dedupe = dedupe(W3, person(W3, 0));
+  }
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(report, null, 1));
     return;
   }
-  console.log(`archive files, a person a month at ${RATE.apps} applications and ${RATE.alerts} alerts a day (${MONTHS} month${MONTHS > 1 ? "s" : ""} of 3 people); ${process.version}`);
   const names = Object.keys(CODECS);
-  console.log(`| set | raw | ${names.join(" | ")} |`);
-  console.log(`|---|---|${names.map(() => "---").join("|")}|`);
-  for (const [set, v] of Object.entries(report.sets)) {
-    console.log(`| ${set} | ${(v.raw_bytes / 1024).toFixed(0)} KB | ${names.map((c) => `${(v[c].bytes / 1024).toFixed(v[c].bytes < 10240 ? 1 : 0)} KB (${v[c].ratio.toFixed(2)}x, ${v[c].ms} ms)`).join(" | ")} |`);
+  if (want("codecs")) {
+    console.log(`archive files, a person a month at ${RATE.apps} applications and ${RATE.alerts} alerts a day (${MONTHS} month${MONTHS > 1 ? "s" : ""} of 3 people); ${process.version}`);
+    console.log(`| set | raw | ${names.join(" | ")} |`);
+    console.log(`|---|---|${names.map(() => "---").join("|")}|`);
+    for (const [set, v] of Object.entries(report.sets)) {
+      console.log(`| ${set} | ${(v.raw_bytes / 1024).toFixed(0)} KB | ${names.map((c) => `${(v[c].bytes / 1024).toFixed(v[c].bytes < 10240 ? 1 : 0)} KB (${v[c].ratio.toFixed(2)}x, ${v[c].ms} ms)`).join(" | ")} |`);
+    }
   }
-  for (const [k, v] of Object.entries(sharing)) console.log(`shared descriptions, ${k}: per-person files ${(v.per_person_files / 1024).toFixed(0)} KB; with one owner-only pack of the descriptions ${(v.with_shared_pack / 1024).toFixed(0)} KB (${(v.saved * 100).toFixed(0)}% less)`);
+  const kb = (b) => `${(b / 1024).toFixed(0)} KB`;
+  const less = (b, of) => `${((1 - b / of) * 100).toFixed(1)}%`;
+  if (report.shared_descriptions) {
+    console.log("shared descriptions, nine people (three of each of three trades), a month at the light rate, slim files in brotli q10:");
+    console.log("| sharing | applications to a posting another person also applied to | per-person files (now) | encrypted packs (built) | one plaintext pool, owner-only (not built) | plaintext pool of the shared ones, members-readable (not built) |");
+    console.log("|---|---|---|---|---|---|");
+    for (const [k, v] of Object.entries(report.shared_descriptions)) {
+      console.log(`| ${k} | ${(v.held_shared * 100).toFixed(0)}% | ${kb(v.own)} | ${kb(v.built)} (${less(v.built, v.own)} less; ${v.entries} entries in ${v.packs} packs) | ${kb(v.pool_all)} (${less(v.pool_all, v.own)} less) | ${kb(v.pool_shared)} (${less(v.pool_shared, v.own)} less) |`);
+    }
+  }
+  if (report.dedupe) {
+    console.log(`identical blobs within a person's files, a person-month at ${RATE.apps} applications and ${RATE.alerts} alerts a day, brotli q10:`);
+    console.log("| case | exact duplicates | as written | duplicates as SHA-256 references | saved |");
+    console.log("|---|---|---|---|---|");
+    for (const [k, v] of Object.entries(report.dedupe)) console.log(`| ${k} | ${v.duplicates} | ${kb(v.as_written)} | ${kb(v.deduped)} | ${less(v.deduped, v.as_written)} |`);
+  }
+}
+
+const BR = (b) => ar.CODECS.br.compress(b);
+const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+
+/**
+ * Shared description packs, measured with archive.mjs's own steps
+ * (packTexts, withRefs, packLines, shapeLines3): nine people, three of each
+ * of three trades; a share of each person's applications go to postings the
+ * other people of their trade (one metro: both others; three metros: one
+ * other) also apply to. People are archived one after another, as the
+ * weekly run does, each finding the entries recorded before it. Against:
+ * each person's files as now, and two pools not built (one plaintext pack
+ * of every description, readable only by the owner, so a person's own
+ * retrieval would lack them; one of the shared ones, readable by every
+ * member, which would say what others applied to).
+ */
+export async function sharedPacks(W) {
+  const out = {};
+  const secret = crypto.createHash("sha256").update("archivebench secret").digest("base64");
+  for (const [label, share, holders] of [["one metro (77%; three apply to each shared posting)", 0.77, 3], ["three metros (32%; two apply)", 0.32, 2]]) {
+    const crowd = [0, 1, 2, 10, 11, 12, 20, 21, 22].map((i) => person(W, i));
+    const N = RATE_LIGHT.apps * 30;
+    const pools = {};
+    for (const t of new Set(crowd.map((p) => p.trade))) {
+      pools[t] = Array.from({ length: Math.ceil((share * N * 3) / holders) + 10 }, (_, n) => {
+        const e = W.employers[(n * 7 + t.length) % W.employers.length];
+        return { ...posting(W, t, e, 5_000_000 + n), employer: e, holders: new Set(Array.from({ length: holders }, (_, h) => (n + h) % 3)) };
+      });
+    }
+    const slot = new Map();
+    const months = crowd.map((p) => {
+      const j = slot.get(p.trade) ?? 0;
+      slot.set(p.trade, j + 1);
+      return { p, mo: month(W, p, { ...RATE_LIGHT, shared: { [p.trade]: pools[p.trade].filter((x) => x.holders.has(j)) }, share }) };
+    });
+    const urlsOf = months.map(({ mo }) => new Set(mo.slim.jobs.map((x) => x.k.url)));
+    const heldBy = (url, i) => urlsOf.some((s, k) => k !== i && s.has(url));
+    const apps = months.reduce((a, { mo }) => a + mo.slim.jobs.length, 0);
+    const heldShared = months.reduce((a, { mo }, i) => a + mo.slim.jobs.filter((x) => heldBy(x.k.url, i)).length, 0);
+    const r = { apps, held_shared: heldShared / apps, own: 0, built: 0, entries: 0, packs: 0, pool_all: 0, pool_shared: 0 };
+    const recorded = new Map();
+    const every = new Map();
+    const sharedOnes = new Map();
+    let refsAll = 0;
+    let refsShared = 0;
+    for (const [i, { p, mo }] of months.entries()) {
+      r.own += BR(fileText(ar.shapeLines2("slim", "2025-03", 1, mo.slim))).length;
+      // archive.mjs's own choice, the database's answers made from the crowd.
+      const rpc = async (name, body) => {
+        if (name === "archive_pack_lookup") return Object.fromEntries(body.p_entries.filter((e) => recorded.has(e)).map((e) => [e, recorded.get(e)]));
+        if (name === "archive_pack_shared") return Object.fromEntries(body.p_urls.map((u) => [u, urlsOf.filter((x, k) => k !== i && x.has(u)).length]).filter(([, n]) => n > 0));
+        throw new Error(name);
+      };
+      const pt = await ar.packTexts({ rpc, user: p.id, entries: mo.slim, secret });
+      let newSha = null;
+      if (pt.newEntries.size) {
+        const pw = ar.pack(ar.packLines(pt.newEntries), "br");
+        newSha = pw.sha256;
+        for (const e of pt.newEntries.keys()) recorded.set(e, newSha);
+        r.built += pw.bytes;
+        r.entries += pt.newEntries.size;
+        r.packs++;
+      }
+      const wr = ar.withRefs(mo.slim, pt.chosen ?? [], pt.found ?? {}, newSha);
+      r.built += BR(fileText(wr.packs.length ? ar.shapeLines3("slim", "2025-03", 1, wr.entries, wr.packs) : ar.shapeLines2("slim", "2025-03", 1, wr.entries))).length;
+      // The pools not built: a reference by hash in place of the text.
+      const byHash = (pick) => ({ ...mo.slim, jobs: mo.slim.jobs.map((x) => {
+        if (!pick(x)) return x;
+        const { description, ...rest } = x.f;
+        return { ...x, f: rest, p: { "f.description": { h: sha(description) } } };
+      }) });
+      for (const x of mo.slim.jobs) {
+        every.set(sha(x.f.description), x.f.description);
+        if (heldBy(x.k.url, i)) sharedOnes.set(sha(x.f.description), x.f.description);
+      }
+      refsAll += BR(fileText(ar.shapeLines2("slim", "2025-03", 1, byHash(() => true)))).length;
+      refsShared += BR(fileText(ar.shapeLines2("slim", "2025-03", 1, byHash((x) => heldBy(x.k.url, i))))).length;
+    }
+    r.pool_all = refsAll + BR(Buffer.from([...every.values()].join("\n"))).length;
+    r.pool_shared = refsShared + BR(Buffer.from([...sharedOnes.values()].join("\n"))).length;
+    out[label] = r;
+  }
+  return out;
+}
+
+/**
+ * Identical blobs in one person's files, and what keying them by SHA-256
+ * would save over brotli with a 16 MB window (which already finds a repeat
+ * anywhere in the same file). Cases: the month as made (tailored resumes are
+ * each written for their posting: no two alike); three in ten applications
+ * sent with a resume identical to one already sent that month; two in ten
+ * mails a reply quoting the mail before it whole; and the same resumes again
+ * in the next month's file, where one file cannot see the other.
+ */
+export function dedupe(W, p) {
+  const out = {};
+  const mo = month(W, p, { ...RATE });
+  const as = (slim) => BR(fileText(ar.shapeLines2("slim", "2025-03", 1, slim))).length;
+  /** Every f field seen before in these entries (by SHA-256) replaced by a reference. */
+  const keyed = (lists, seen = new Map()) => {
+    let dups = 0;
+    const res = lists.map((slim) => Object.fromEntries(Object.entries(slim).map(([t, list]) => [t, list.map((en) => {
+      const f = { ...en.f };
+      const p2 = {};
+      for (const [k, v] of Object.entries(en.f ?? {})) {
+        if (typeof v !== "string" || v.length < 256) continue;
+        const h = sha(v);
+        if (seen.has(h)) {
+          delete f[k];
+          p2[`f.${k}`] = { h };
+          dups++;
+        } else seen.set(h, true);
+      }
+      return Object.keys(p2).length ? { ...en, f, p: p2 } : en;
+    })])));
+    return { res, dups };
+  };
+  const plain = keyed([mo.slim]);
+  out["the month as made"] = { duplicates: plain.dups, as_written: as(mo.slim), deduped: as(plain.res[0]) };
+  // Three in ten resumes the same as one sent before in the month.
+  const rep = structuredClone(mo.slim);
+  for (let i = 1; i < rep.jobs.length; i++) if (W.rand() < 0.3) rep.jobs[i].f.tailored_resume = rep.jobs[Math.floor(W.rand() * i)].f.tailored_resume;
+  // Two in ten mails a reply quoting the one before whole.
+  for (let i = 1; i < rep.emails.length; i++) if (W.rand() < 0.2) rep.emails[i].f.body = `${W.w.sentence(8, 16)}\n\nOn an earlier day, someone wrote:\n${rep.emails[i - 1].f.body.split("\n").map((l) => `> ${l}`).join("\n")}`;
+  const r1 = keyed([rep]);
+  out["3 in 10 resumes repeated, 2 in 10 mails quoting the last (one file)"] = { duplicates: r1.dups, as_written: as(rep), deduped: as(r1.res[0]) };
+  // The next month: half its resumes the same as this month's.
+  const next = month(W, p, { ...RATE, start: Date.UTC(2025, 3, 1) }).slim;
+  for (const j of next.jobs) if (W.rand() < 0.5) j.f.tailored_resume = W.w.pick(rep.jobs).f.tailored_resume;
+  const two = keyed([rep, next]);
+  out["the next month's file, half its resumes the same as this month's (two files)"] = { duplicates: two.dups - r1.dups, as_written: as(rep) + as(next), deduped: as(two.res[0]) + as(two.res[1]) };
+  return out;
 }
 
 if (process.env.ARCHIVEBENCH_IMPORT_ONLY !== "1") await main();

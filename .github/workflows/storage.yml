@@ -31,6 +31,8 @@ name: storage
 # brotli once migration 20261129120000 is applied). Every step checks itself
 # against the database before it removes anything; the level decides how
 # soon (docs/STORAGE.md). usage.mjs prints what the free plan counts.
+# ARCHIVE_PACKS "0" keeps every description in its person's own files (default:
+# shared ones in encrypted packs once migration 20261129200000 is applied).
 
 on:
   schedule:
@@ -56,7 +58,7 @@ jobs:
     # Only where archival could be done: the weekly run and mode archive.
     if: github.event_name == 'schedule' || github.event.inputs.mode == 'archive'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:16
@@ -79,15 +81,20 @@ jobs:
         run: |
           set -euo pipefail
           node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
-          # Twice: with every migration, and without 20261129120000 (brotli
-          # files), which production may not have applied yet; archive.mjs
-          # then writes gzip, and that path is proved too.
-          for v in all before_codec; do
+          # Three times: with every migration; without 20261129200000 (shared
+          # description packs), which production may not have applied yet,
+          # so archive.mjs writes each person's descriptions in their own
+          # files, as before; and without 20261129120000 too (brotli files),
+          # so archive.mjs writes gzip. Each path is proved.
+          for v in all before_packs before_codec; do
             db=apn_safeguards_$v
             psql -q -c "drop database if exists $db" -c "create database $db"
             psql -d $db -q -f loadtest/supabase-shim.sql
             psql -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
-            for m in $(ls supabase/migrations | awk -v v=$v '$0 >= "20261128060000" && (v == "all" || $0 < "20261129120000")'); do
+            upto=99999999999999
+            if [ $v = before_packs ]; then upto=20261129200000; fi
+            if [ $v = before_codec ]; then upto=20261129120000; fi
+            for m in $(ls supabase/migrations | awk -v u=$upto '$0 >= "20261128060000" && substr($0, 1, 14) < u'); do
               psql -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
             done
             # DEBUG: a row that does not come back the same is shown, column by
@@ -132,6 +139,7 @@ jobs:
           MODE: adaptive
           ARCHIVE_APPLY: ${{ (needs.safeguards.result == 'success' && (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY != '0'))) && '1' || '0' }}
           ARCHIVE_CODEC: ${{ vars.ARCHIVE_CODEC || 'br' }}
+          ARCHIVE_PACKS: ${{ vars.ARCHIVE_PACKS || '1' }}
         run: node archive.mjs
       - name: What the free plan counts, measured (read only; counts and sizes)
         if: always()
