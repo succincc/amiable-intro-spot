@@ -1169,6 +1169,20 @@ quiet.hideJob({ company: "ZQ" });
   const { ageThreshold } = await import("./eligibility.mjs");
   const fs = await import("node:fs");
   const list = JSON.parse(fs.readFileSync(new URL("./loadtest/question-keys.json", import.meta.url), "utf8"));
+  // An answer the rules once assumed is not used for a question only the
+  // person can answer (apply.mjs refreshAnswers puts it back to waiting).
+  check("screening: questions only the person can answer, whatever else is on file",
+    ["Are you legally authorized to work in Canada?", "Are you 18 or older and able to lift 50 lbs?", "Are you available to work weekends?", "Do you have a valid driver's license?", "Can you start within two weeks?", "Are you able to travel 25% of the time?"].map(sc.personOnly),
+    [true, true, true, true, true, true]);
+  check("screening: questions a fact on file does answer are not the person's alone",
+    ["Are you legally authorized to work in the United States?", "Will you now or in the future require sponsorship?", "What is your email address?", ""].map(sc.personOnly),
+    [false, false, false, false]);
+  {
+    const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+    check("screening: the applier never uses, and puts back, an assumed answer to a person-only question",
+      [/a\.generated === true && personOnly\(/.test(src), /confirmed=eq\.true&generated=eq\.true/.test(src) && /&generated=eq\.true`, \{ method: "PATCH"[^\n]*confirmed: false/.test(src)],
+      [true, true]);
+  }
   check("screening: the engine tells another country and two questions in one as the panel and the database do (loadtest/question-keys.json)",
     list.screening.filter((e) => (sc.conditionsOf(e.key) !== null) !== e.compound || sc.OTHER_COUNTRY.test(e.key) !== e.otherCountry).map((e) => e.key), []);
   check("screening: the list of examples is there", list.screening.length >= 20, true);

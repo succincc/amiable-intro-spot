@@ -249,3 +249,16 @@ export function compoundAnswer(question, p) {
  */
 export const PERSONAL_FACT =
   /\blicen[sc]e|\blicensed\b|\bcertifi(ed|cation|cate)s?\b|\bclearance\b|\bat least \d+|\byears of age\b|\beligib|\b(lift|lifting|carry|carrying|stand|standing|sit|sitting|walk|walking|climb|climbing|ladders?|bend|bending|kneel|kneeling|push|pull|physical|physically|essential functions|perform the (essential |job |duties)|job duties)\b|\b(nights?|weekends?|holidays?|overtime|evenings?|shifts?|saturdays?|sundays?|rotating|on.call|full.time|part.time|hours (per|a|each) (week|day)|flexible schedule|schedule|variety of (days|shifts|hours))\b|\b(travel|relocat\w*|transportation|vehicle|drive|driving)\b|\b(background|drug)\b|\b(degree|diploma)\b|\b(start|begin)\b|\b(cold|hot|outdoor|noisy|fast.paced|team) (environment|conditions|weather)\b/i;
+
+/**
+ * Whether a question is one only the person can answer, whatever is on file
+ * about other things: another country's work rights, two questions in one,
+ * or a fact of the kinds PERSONAL_FACT names. An answer this program once
+ * assumed for such a question (answers.generated, saved confirmed by the
+ * answers pass before 29 Nov) is not theirs, and is not used.
+ */
+export function personOnly(question) {
+  const q = String(question ?? "");
+  if (!q.trim()) return false;
+  return PERSONAL_FACT.test(q) || OTHER_COUNTRY.test(questionKey(q)) || isCompound(q);
+}

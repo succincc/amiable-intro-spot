@@ -46,7 +46,7 @@ import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
-import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS } from "./screening.mjs";
+import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly } from "./screening.mjs";
 import { resetRecently } from "./recovery.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
@@ -13609,6 +13609,25 @@ async function refreshAnswers(profile) {
       await db(`answers?id=eq.${row.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want }) }).then(() => brought++).catch(() => {});
     }
   }
+  // Answers this pass once assumed for a question only the person can
+  // answer (another country's work rights, two questions in one, an
+  // availability, a physical requirement, a licence): saved confirmed and
+  // marked generated, so they were used on every form after as if the
+  // person had said them. They are put back to waiting, their wording kept,
+  // and the person is asked. Nothing is deleted; what the person saved
+  // themselves (generated false) is never touched.
+  {
+    const assumedRows = (await allRows(db, "answers?confirmed=eq.true&generated=eq.true&select=id,question,q_key&order=id.asc", 4000).catch(() => [])) ?? [];
+    const back = assumedRows.filter((a) => personOnly(a.question || a.q_key)).map((a) => a.id);
+    let undone = 0;
+    for (let i = 0; i < back.length; i += 50) {
+      const ok = await db(`answers?id=in.(${back.slice(i, i + 50).join(",")})&generated=eq.true`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ confirmed: false }) }).then(() => true).catch(() => false);
+      if (!ok) break;
+      undone += back.slice(i, i + 50).length;
+    }
+    if (assumedRows.length) console.log(`Answers page: ${assumedRows.length} answer(s) once assumed by the rules; ${undone} of them to questions only the person can answer, put back to waiting for the person (wording kept, nothing deleted).`);
+    if (undone) used("assumed answer to a question only the person can answer, no longer used", undone);
+  }
   // Not the questions about the person themselves (candidate.mjs): those
   // are theirs alone to answer, never the rules' and never the model's.
   let rows = await db("answers?confirmed=eq.false&question=not.ilike.About%20you:*&select=id,question,options,answer&limit=500").catch(() => null);
@@ -14295,7 +14314,11 @@ const main = async () => {
     if (back.length) { console.log(`rehearsed, never sent: ${back.length} posting(s) put back in the queue.`); used("stops put back in the queue", back.length); }
   }
   // All of them: the database gives a thousand at a time (pages.mjs).
-  const everyAnswer = await allRows(db, "answers?confirmed=eq.true&select=q_key,question,answer&order=q_key.asc", 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer")) ?? [];
+  // An answer the rules once assumed (generated) for a question only the
+  // person can answer is never used, even where the answers pass above could
+  // not put it back.
+  const everyAnswer = ((await allRows(db, "answers?confirmed=eq.true&select=q_key,question,answer,generated&order=q_key.asc", 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer"))) ?? [])
+    .filter((a) => !(a.generated === true && personOnly(a.question || a.q_key)));
   CONFIRMED_QUALS = confirmedQualifications(everyAnswer);
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
