@@ -111,6 +111,17 @@ jobs:
           done
           psql -U postgres -d apn_archive -v ON_ERROR_STOP=1 -qtA -f loadtest/archive.test.sql
           PGUSER=postgres node loadtest/archive-engine.mjs apn_archive_engine
+      - name: An answer saved sends back only that person's postings waiting on it, on the production structure
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          psql -U postgres -q -c "drop database if exists apn_q" -c "create database apn_q"
+          psql -U postgres -d apn_q -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_q -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+          for m in 20261128080000_compact_postings 20261128090000_job_events 20261128100000_compact_fast 20261128110000_profile_facts_at 20261128120000_compact_keep_referenced 20261129020000_employment_type 20261129050000_questionnaire_reconsider; do
+            psql -U postgres -d apn_q -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
+          done
+          psql -U postgres -d apn_q -v ON_ERROR_STOP=1 -qtA -f loadtest/questionnaire.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

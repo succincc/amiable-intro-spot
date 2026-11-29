@@ -1,0 +1,753 @@
+{
+ "about": "One list of examples for how a question is read under its several writings. normalize.mjs questionKey (unit.mjs), src/lib/questionnaire.ts (questionnaire.test.ts) and the database copy, migration 20261129050000 (loadtest/questionnaire.test.sql), are each held to it. Made-up wordings and employers only.",
+ "keys": [
+  {
+   "q": "Are you legally authorized to work in the United States?*",
+   "company": "",
+   "key": "are you legally authorized to work in us"
+  },
+  {
+   "q": "are you legally authorised to work in the U.S. (required)",
+   "company": "",
+   "key": "are you legally authorized to work in us"
+  },
+  {
+   "q": "Are you legally authorized to work in the USA? Required",
+   "company": "",
+   "key": "are you legally authorized to work in us"
+  },
+  {
+   "q": "Are you authorized to work in the United States?",
+   "company": "",
+   "key": "are you authorized to work in us"
+  },
+  {
+   "q": "Are you legally authorized to work in Canada?",
+   "company": "",
+   "key": "are you legally authorized to work in canada"
+  },
+  {
+   "q": "Are you 18 years of age or older?",
+   "company": "",
+   "key": "are you 18 years of age or older"
+  },
+  {
+   "q": "Are you eighteen years of age or older? *",
+   "company": "",
+   "key": "are you 18 years of age or older"
+  },
+  {
+   "q": "Are you 21 years of age or older?",
+   "company": "",
+   "key": "are you 21 years of age or older"
+  },
+  {
+   "q": "Are you twenty-one years of age or older?",
+   "company": "",
+   "key": "are you 21 years of age or older"
+  },
+  {
+   "q": "Are you under 18?",
+   "company": "",
+   "key": "are you under 18"
+  },
+  {
+   "q": "3. Are you 18 years of age or older?",
+   "company": "",
+   "key": "are you 18 years of age or older"
+  },
+  {
+   "q": "Q2: Are you 18 years of age or older?",
+   "company": "",
+   "key": "are you 18 years of age or older"
+  },
+  {
+   "q": "Required: Are you 18 years of age or older?",
+   "company": "",
+   "key": "are you 18 years of age or older"
+  },
+  {
+   "q": "How many years of retail experience do you have?",
+   "company": "",
+   "key": "how many years of retail experience do you have"
+  },
+  {
+   "q": "How many years of management experience do you have?",
+   "company": "",
+   "key": "how many years of management experience do you have"
+  },
+  {
+   "q": "How many years of experience do you have?",
+   "company": "",
+   "key": "how many years of experience do you have"
+  },
+  {
+   "q": "How many years of experience do you have in sales?",
+   "company": "",
+   "key": "how many years of experience do you have in sales"
+  },
+  {
+   "q": "Do you have at least 2 years of experience?",
+   "company": "",
+   "key": "do you have at least 2 years of experience"
+  },
+  {
+   "q": "Do you have at least two years of experience?",
+   "company": "",
+   "key": "do you have at least 2 years of experience"
+  },
+  {
+   "q": "Do you have at least 3 years of experience?",
+   "company": "",
+   "key": "do you have at least 3 years of experience"
+  },
+  {
+   "q": "Have you ever worked for Acme Parts, Inc.?",
+   "company": "Acme Parts",
+   "key": "have you ever worked for this employer"
+  },
+  {
+   "q": "Have you ever worked for Acme Parts?",
+   "company": "Acme Parts",
+   "key": "have you ever worked for this employer"
+  },
+  {
+   "q": "Have you ever worked for this company?",
+   "company": "Acme Parts",
+   "key": "have you ever worked for this employer"
+  },
+  {
+   "q": "Have you ever worked for Acme Parts?",
+   "company": "Beta Foods",
+   "key": "have you ever worked for acme parts"
+  },
+  {
+   "q": "Have you read Acme Parts' code of conduct?",
+   "company": "Acme Parts LLC",
+   "key": "have you read this employer code of conduct"
+  },
+  {
+   "q": "Have you ever been charged with gross misconduct?",
+   "company": "Ross Widgets",
+   "key": "have you ever been charged with gross misconduct"
+  },
+  {
+   "q": "Terms & Conditions: do you agree?",
+   "company": "",
+   "key": "terms and conditions do you agree"
+  },
+  {
+   "q": "Terms and conditions: do you agree? (Yes/No)",
+   "company": "",
+   "key": "terms and conditions do you agree"
+  },
+  {
+   "q": "Please indicate your desired hours per week",
+   "company": "",
+   "key": "indicate your desired hours per week"
+  },
+  {
+   "q": "Desired hours (per week)",
+   "company": "",
+   "key": "desired hours per week"
+  },
+  {
+   "q": "What is your total preferred hours per week?",
+   "company": "",
+   "key": "what is your total preferred hours per week"
+  },
+  {
+   "q": "What is your cumulative GPA?",
+   "company": "",
+   "key": "what is your cumulative gpa"
+  },
+  {
+   "q": "Are you a first-generation professional?",
+   "company": "",
+   "key": "are you a first generation professional"
+  },
+  {
+   "q": "Are you currently in F-1 status or J-1 status to attend a university in the U.S.?",
+   "company": "",
+   "key": "are you currently in f 1 status or j 1 status to attend a university in us"
+  },
+  {
+   "q": "Are you a U.S. citizen?",
+   "company": "",
+   "key": "are you a us citizen"
+  },
+  {
+   "q": "Do you hold a valid driver's licence?",
+   "company": "",
+   "key": "do you hold a valid drivers license"
+  },
+  {
+   "q": "do you hold a valid drivers license",
+   "company": "",
+   "key": "do you hold a valid drivers license"
+  },
+  {
+   "q": "Which shifts are you available to work? (select one)",
+   "company": "",
+   "key": "which shifts are you available to work"
+  },
+  {
+   "q": "Café experience — do you have any?",
+   "company": "",
+   "key": "cafe experience do you have any"
+  },
+  {
+   "q": "What is your e-mail address?",
+   "company": "",
+   "key": "what is your email address"
+  },
+  {
+   "q": "Can you work weekends?",
+   "company": "",
+   "key": "can you work weekends"
+  },
+  {
+   "q": "Are you able to lift 50 pounds?",
+   "company": "",
+   "key": "are you able to lift 50 pounds"
+  },
+  {
+   "q": "Are you able to lift 25 pounds?",
+   "company": "",
+   "key": "are you able to lift 25 pounds"
+  },
+  {
+   "q": "Are you a cashier?",
+   "company": "",
+   "key": "are you a cashier"
+  },
+  {
+   "q": "Are you a manager?",
+   "company": "",
+   "key": "are you a manager"
+  },
+  {
+   "q": "Have you previously worked at Pine?",
+   "company": "Pine",
+   "key": "have you previously worked at this employer"
+  },
+  {
+   "q": "Have you ever handled pineapples?",
+   "company": "Pine",
+   "key": "have you ever handled pineapples"
+  },
+  {
+   "q": "Did you work for Summit One before?",
+   "company": "Summit One",
+   "key": "did you work for this employer before"
+  },
+  {
+   "q": "  Are   you willing to relocate?  ",
+   "company": "",
+   "key": "are you willing to relocate"
+  },
+  {
+   "q": "What is your desired salary?",
+   "company": "",
+   "key": "what is your desired salary"
+  },
+  {
+   "q": "What are your salary expectations?",
+   "company": "",
+   "key": "what are your salary expectations"
+  },
+  {
+   "q": "What is your highest level of education?",
+   "company": "",
+   "key": "what is your highest level of education"
+  },
+  {
+   "q": "Have you completed a bachelor's degree?",
+   "company": "",
+   "key": "have you completed a bachelors degree"
+  },
+  {
+   "q": "Will you now or in the future require sponsorship for employment visa status?",
+   "company": "",
+   "key": "will you now or in the future require sponsorship for employment visa status"
+  },
+  {
+   "q": "Are you willing to undergo a background check?",
+   "company": "",
+   "key": "are you willing to undergo a background check"
+  },
+  {
+   "q": "Are you at least 16 years old?",
+   "company": "",
+   "key": "are you at least 16 years old"
+  },
+  {
+   "q": "Are you 18+?",
+   "company": "",
+   "key": "are you 18+"
+  },
+  {
+   "q": "Are you at least 18 and able to lift 50 pounds?",
+   "company": "",
+   "key": "are you at least 18 and able to lift 50 pounds"
+  },
+  {
+   "q": "Have you been employed for at least 18 years of service?",
+   "company": "",
+   "key": "have you been employed for at least 18 years of service"
+  },
+  {
+   "q": "Will you require visa sponsorship to work in Canada?",
+   "company": "",
+   "key": "will you require visa sponsorship to work in canada"
+  },
+  {
+   "q": "Do you have the legal right to work in the UK?",
+   "company": "",
+   "key": "do you have the legal right to work in the uk"
+  },
+  {
+   "q": "Are you at least 21 years of age?",
+   "company": "",
+   "key": "are you at least 21 years of age"
+  },
+  {
+   "q": "Are you 21 or older and able to work nights?",
+   "company": "",
+   "key": "are you 21 or older and able to work nights"
+  },
+  {
+   "q": "",
+   "company": "",
+   "key": ""
+  }
+ ],
+ "stops": [
+  {
+   "note": "Filled 12 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you 18 or older?*; Desired hours (per week)",
+   "items": [
+    {
+     "item": "Are you 18 or older?*",
+     "cut": false
+    },
+    {
+     "item": "Desired hours (per week)",
+     "cut": false
+    }
+   ]
+  },
+  {
+   "note": "Filled 9 fields, then the portal refused to move past this screen over: Error-Are you 18 or older? The field Are you 18 or older? is required and must have a value.; What is your cumulative GPA?",
+   "items": [
+    {
+     "item": "Are you 18 or older?",
+     "cut": false
+    },
+    {
+     "item": "What is your cumulative GPA?",
+     "cut": false
+    }
+   ]
+  },
+  {
+   "note": "stopped on: desired hours (per week) [the same again after a retry: not retried again]",
+   "items": [
+    {
+     "item": "desired hours (per week)",
+     "cut": false
+    }
+   ]
+  },
+  {
+   "note": "Filled 3 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you currently in F-1 status or J-1 status to attend a university i [question_1234]",
+   "items": [
+    {
+     "item": "Are you currently in F-1 status or J-1 status to attend a university i",
+     "cut": true
+    }
+   ]
+  },
+  {
+   "note": "Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: How many years of experience do you have working in a high-v",
+   "items": [
+    {
+     "item": "How many years of experience do you have working in a high-v",
+     "cut": true
+    }
+   ]
+  },
+  {
+   "note": "Filled 1 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Resume; a list would not take the answer on file for \"State\"; unnamed field",
+   "items": [
+    {
+     "item": "Resume",
+     "cut": false
+    },
+    {
+     "item": "a list would not take the answer on file for \"State\"",
+     "cut": false
+    },
+    {
+     "item": "unnamed field",
+     "cut": false
+    }
+   ]
+  },
+  {
+   "note": "Never reached an application form — the page has no fields on it at all.",
+   "items": []
+  },
+  {
+   "note": "",
+   "items": []
+  }
+ ],
+ "person": [
+  {
+   "item": "Are you 18 or older?",
+   "forPerson": true
+  },
+  {
+   "item": "Resume",
+   "forPerson": false
+  },
+  {
+   "item": "Upload your CV",
+   "forPerson": false
+  },
+  {
+   "item": "Password",
+   "forPerson": false
+  },
+  {
+   "item": "Date of Birth",
+   "forPerson": false
+  },
+  {
+   "item": "unnamed field",
+   "forPerson": false
+  },
+  {
+   "item": "First Name",
+   "forPerson": false
+  },
+  {
+   "item": "Email",
+   "forPerson": false
+  },
+  {
+   "item": "Phone Number",
+   "forPerson": false
+  },
+  {
+   "item": "Address Line 1",
+   "forPerson": false
+  },
+  {
+   "item": "City",
+   "forPerson": false
+  },
+  {
+   "item": "County",
+   "forPerson": false
+  },
+  {
+   "item": "Phone Device Type",
+   "forPerson": false
+  },
+  {
+   "item": "input-23",
+   "forPerson": false
+  },
+  {
+   "item": "textarea",
+   "forPerson": false
+  },
+  {
+   "item": "GPA",
+   "forPerson": true
+  },
+  {
+   "item": "What is your cumulative GPA?",
+   "forPerson": true
+  },
+  {
+   "item": "Which shifts can you work?",
+   "forPerson": true
+  },
+  {
+   "item": "a list would not take the answer on file for \"Country\"",
+   "forPerson": false
+  },
+  {
+   "item": "Are you willing to share your email for job alerts?",
+   "forPerson": true
+  },
+  {
+   "item": "Social Security Number (last 4)",
+   "forPerson": false
+  },
+  {
+   "item": "Company",
+   "forPerson": false
+  },
+  {
+   "item": "Desired hours (per week)",
+   "forPerson": true
+  }
+ ],
+ "fields": [
+  {
+   "key": "are you legally authorized to work in us",
+   "field": "work_authorized"
+  },
+  {
+   "key": "are you authorized to work in us",
+   "field": "work_authorized"
+  },
+  {
+   "key": "are you legally authorized to work in canada",
+   "field": null
+  },
+  {
+   "key": "are you 18 years of age or older",
+   "field": "over_18"
+  },
+  {
+   "key": "are you 21 years of age or older",
+   "field": "date_of_birth"
+  },
+  {
+   "key": "are you under 18",
+   "field": "over_18"
+  },
+  {
+   "key": "how many years of retail experience do you have",
+   "field": null
+  },
+  {
+   "key": "how many years of management experience do you have",
+   "field": null
+  },
+  {
+   "key": "how many years of experience do you have",
+   "field": "years_experience"
+  },
+  {
+   "key": "how many years of experience do you have in sales",
+   "field": null
+  },
+  {
+   "key": "do you have at least 2 years of experience",
+   "field": null
+  },
+  {
+   "key": "do you have at least 3 years of experience",
+   "field": null
+  },
+  {
+   "key": "have you ever worked for acme parts inc",
+   "field": null
+  },
+  {
+   "key": "have you ever worked for acme parts",
+   "field": null
+  },
+  {
+   "key": "have you ever worked for this employer",
+   "field": null
+  },
+  {
+   "key": "have you read acme parts code of conduct",
+   "field": null
+  },
+  {
+   "key": "have you ever been charged with gross misconduct",
+   "field": null
+  },
+  {
+   "key": "terms and conditions do you agree",
+   "field": null
+  },
+  {
+   "key": "indicate your desired hours per week",
+   "field": null
+  },
+  {
+   "key": "desired hours per week",
+   "field": null
+  },
+  {
+   "key": "what is your total preferred hours per week",
+   "field": null
+  },
+  {
+   "key": "what is your cumulative gpa",
+   "field": null
+  },
+  {
+   "key": "are you a first generation professional",
+   "field": null
+  },
+  {
+   "key": "are you currently in f 1 status or j 1 status to attend a university in us",
+   "field": "citizenship"
+  },
+  {
+   "key": "are you a us citizen",
+   "field": "citizenship"
+  },
+  {
+   "key": "do you hold a valid drivers license",
+   "field": null
+  },
+  {
+   "key": "which shifts are you available to work",
+   "field": null
+  },
+  {
+   "key": "cafe experience do you have any",
+   "field": null
+  },
+  {
+   "key": "what is your email address",
+   "field": null
+  },
+  {
+   "key": "can you work weekends",
+   "field": null
+  },
+  {
+   "key": "are you able to lift 50 pounds",
+   "field": null
+  },
+  {
+   "key": "are you able to lift 25 pounds",
+   "field": null
+  },
+  {
+   "key": "are you a cashier",
+   "field": null
+  },
+  {
+   "key": "are you a manager",
+   "field": null
+  },
+  {
+   "key": "have you previously worked at pine",
+   "field": null
+  },
+  {
+   "key": "have you ever handled pineapples",
+   "field": null
+  },
+  {
+   "key": "did you work for summit 1 before",
+   "field": null
+  },
+  {
+   "key": "are you willing to relocate",
+   "field": "willing_to_relocate"
+  },
+  {
+   "key": "what is your desired salary",
+   "field": "salary_expectation"
+  },
+  {
+   "key": "what are your salary expectations",
+   "field": "salary_expectation"
+  },
+  {
+   "key": "what is your highest level of education",
+   "field": "education_level"
+  },
+  {
+   "key": "have you completed a bachelors degree",
+   "field": null
+  },
+  {
+   "key": "will you now or in the future require sponsorship for employment visa status",
+   "field": "needs_sponsorship"
+  },
+  {
+   "key": "are you willing to undergo a background check",
+   "field": "can_background_check"
+  },
+  {
+   "key": "are you at least 16 years old",
+   "field": "date_of_birth"
+  },
+  {
+   "key": "are you 18+",
+   "field": "over_18"
+  },
+  {
+   "key": "are you at least 18 and able to lift 50 pounds",
+   "field": null
+  },
+  {
+   "key": "have you been employed for at least 18 years of service",
+   "field": null
+  },
+  {
+   "key": "will you require visa sponsorship to work in canada",
+   "field": null
+  },
+  {
+   "key": "do you have the legal right to work in the uk",
+   "field": null
+  },
+  {
+   "key": "are you at least 21 years of age",
+   "field": "date_of_birth"
+  },
+  {
+   "key": "are you 21 or older and able to work nights",
+   "field": null
+  }
+ ],
+ "matches": [
+  {
+   "stop": "are you 18 years of age or older",
+   "cut": false,
+   "key": "are you 18 years of age or older",
+   "same": true
+  },
+  {
+   "stop": "are you 18 years of age or older",
+   "cut": false,
+   "key": "are you 21 years of age or older",
+   "same": false
+  },
+  {
+   "stop": "how many years of experience do you have working in a high v",
+   "cut": true,
+   "key": "how many years of experience do you have working in a high volume store",
+   "same": true
+  },
+  {
+   "stop": "how many years of experience do you have working in a high v",
+   "cut": false,
+   "key": "how many years of experience do you have working in a high volume store",
+   "same": false
+  },
+  {
+   "stop": "how many years of",
+   "cut": true,
+   "key": "how many years of experience",
+   "same": false
+  },
+  {
+   "stop": "are you currently in f 1 status or j 1 status to attend a university i",
+   "cut": true,
+   "key": "are you currently in f 1 status or j 1 status to attend a university in us",
+   "same": true
+  },
+  {
+   "stop": "",
+   "cut": false,
+   "key": "",
+   "same": false
+  }
+ ]
+}

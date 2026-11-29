@@ -1356,6 +1356,70 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // A confirmed answer is used again for the same question however a form
+  // writes it, and never across a different age, number, role, place,
+  // qualifier or employer: a wrong answer there goes to an employer under
+  // the person's name.
+  const { questionKey, answerIndex, sameQuestion } = await import("./normalize.mjs");
+  const fs = await import("node:fs");
+  const list = JSON.parse(fs.readFileSync(new URL("./loadtest/question-keys.json", import.meta.url), "utf8"));
+  check("answers: the engine reads every listed question as the panel and the database do (loadtest/question-keys.json)",
+    list.keys.filter((e) => questionKey(e.q, e.company) !== e.key).map((e) => e.q), []);
+  const said = answerIndex([
+    { q_key: "are you legally authorized to work in the united states", question: "Are you legally authorized to work in the United States?", answer: "Yes" },
+    { q_key: "are you 18 years of age or older", question: "Are you 18 years of age or older?", answer: "Yes" },
+    { q_key: "how many years of retail experience do you have", question: "How many years of retail experience do you have?", answer: "4" },
+    { q_key: "do you have at least 2 years of cashier experience", question: "Do you have at least 2 years of cashier experience?", answer: "Yes" },
+    { q_key: "are you able to lift 25 pounds", question: "Are you able to lift 25 pounds?", answer: "Yes" },
+    { q_key: "can you work weekends", question: "Can you work weekends?", answer: "Yes" },
+    { q_key: "have you ever worked for acme parts", question: "Have you ever worked for Acme Parts?", answer: "No" },
+    { q_key: "what is your desired salary", question: "What is your desired salary?", answer: "52000" },
+    { q_key: "are you a first generation professional  required", question: "Are you a first-generation professional? (required)", answer: "No" },
+    { q_key: "terms and conditions  do you agree", question: "Terms and conditions: do you agree?", answer: "Yes" },
+  ], "Acme Parts");
+  check("answers: the same question in another writing is answered: marks, \"(required)\", a number in front, \"&\", a number in words, \"authorised\", the employer's own name", [
+    said.find("Are you legally authorised to work in the U.S.? * Required"),
+    said.find("2. Are you eighteen years of age or older? (Yes/No)"),
+    said.find("Q3: How many years of retail experience do you have?*"),
+    said.find("Do you have at least two years of cashier experience?"),
+    said.find("Have you ever worked for Acme Parts, Inc.?"), said.find("Have you ever worked for this company?"), said.find("Have you ever worked for Acme Parts' stores?"),
+    said.find("Are you a first generation professional?"),
+    said.find("Terms & Conditions - do you agree?"),
+    said.near("Please answer below: what is your desired salary (USD)?"),
+  ], ["Yes", "Yes", "4", "Yes", "No", "No", null, "No", "Yes", "52000"]);
+  const other = answerIndex([
+    { q_key: "have you ever worked for acme parts", question: "Have you ever worked for Acme Parts?", answer: "No" },
+  ], "Beta Foods");
+  const never = [
+    ["a different age", "Are you 21 years of age or older?"],
+    ["the same age turned round", "Are you under 18?"],
+    ["an age and something else", "Are you 18 years of age or older and able to work nights?"],
+    ["another kind of experience", "How many years of management experience do you have?"],
+    ["experience in general", "How many years of experience do you have?"],
+    ["another number of years", "Do you have at least 3 years of cashier experience?"],
+    ["another role", "Do you have at least 2 years of manager experience?"],
+    ["another weight", "Are you able to lift 50 pounds?"],
+    ["another time of the week", "Can you work nights?"],
+    ["another country", "Are you legally authorized to work in Canada?"],
+    ["a word less", "Are you authorized to work in the United States?"],
+    ["a qualifier more", "How many years of retail experience do you have in a supervisory role?"],
+    ["a word that says something round it", "What is your desired salary range?"],
+  ];
+  check("answers: never used again across a different age, number, role, place, qualifier or wording",
+    never.filter(([, q]) => said.find(q) !== null || said.near(q) !== null).map(([why]) => why), []);
+  check("answers: a question naming one employer is never another employer's; an employer's name is matched as whole words", [
+    other.find("Have you ever worked for this company?"), other.find("Have you ever worked for Beta Foods?"), other.find("Have you ever worked for Acme Parts?"),
+    questionKey("Have you ever been charged with gross misconduct?", "Ross Widgets").includes("gross"),
+  ], [null, null, "No", true]);
+  check("answers: one writing inside another is the same question only with a form's filler round it", [
+    sameQuestion("Please answer below: what is your desired salary", "What is your desired salary?"),
+    sameQuestion("How many years of experience do you have in sales?", "How many years of experience do you have?"),
+    sameQuestion("Are you at least 18 and able to lift 50 pounds?", "Are you at least 18?"),
+    sameQuestion("Do you have a valid license", "Do you have a valid license here"),
+  ], [true, false, false, true]);
+}
+
+{
   // Whose session a token is, for the isolation tests; nothing for a token that is not one.
   process.env.ISOLATION_IMPORT_ONLY = "1";
   const { subjectOf, PERSONAL } = await import("./isolation.mjs");

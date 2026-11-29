@@ -160,21 +160,77 @@ export function ageOption(options, adult) {
  * answer the person gave to the first is their answer to the second. Two
  * questions are the same here only when they come to the same words once
  * the marks a form adds are taken off: capitals, punctuation, the star and
- * "(required)", the employer's own name, and three spellings that differ
- * between forms and never between meanings. Nothing is matched by being
- * near: one word more or less is another question.
+ * "(required)", a number in front ("3."), "&" for "and", "please" at the
+ * start and "(yes/no)" at the end, the employer's own name, numbers written
+ * as words ("eighteen" is 18), and spellings that differ between forms and
+ * never between meanings. Nothing is matched by being near: one word more
+ * or less is another question, and a number is never another number.
+ *
+ * The employer is matched as whole words ("Ross" is not in "gross"), and
+ * "this company", "this organization", "our company" are "this employer":
+ * each is the employer at hand. A question naming one employer is never
+ * another's: with company "Beta", "Have you worked for Acme?" keeps its
+ * "acme".
+ *
+ * The database holds a copy of this (public.question_key, migration
+ * 20261129050000) and the panel another (src/lib/questionnaire.ts); all
+ * three are held to one list of examples (loadtest/question-keys.json).
  */
+const NUMBER_WORDS = [
+  ["twenty one", "21"], ["twenty five", "25"],
+  ["one", "1"], ["two", "2"], ["three", "3"], ["four", "4"], ["five", "5"], ["six", "6"], ["seven", "7"], ["eight", "8"], ["nine", "9"], ["ten", "10"],
+  ["eleven", "11"], ["twelve", "12"], ["thirteen", "13"], ["fourteen", "14"], ["fifteen", "15"], ["sixteen", "16"], ["seventeen", "17"], ["eighteen", "18"],
+  ["nineteen", "19"], ["twenty", "20"], ["thirty", "30"], ["forty", "40"], ["fifty", "50"],
+];
+const SPELLINGS = [
+  ["authorised", "authorized"], ["authorisation", "authorization"], ["organisation", "organization"], ["licence", "license"], ["licences", "licenses"],
+  ["labour", "labor"], ["centre", "center"], ["programme", "program"], ["behaviour", "behavior"], ["favour", "favor"], ["honour", "honor"], ["e mail", "email"],
+];
+const SPELLING_RES = SPELLINGS.map(([from, to]) => [new RegExp(`\\b${from}\\b`, "g"), to]);
+const NUMBER_RES = NUMBER_WORDS.map(([from, to]) => [new RegExp(`\\b${from}\\b`, "g"), to]);
 export function questionKey(question, company = "") {
   let t = String(question ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  t = t.replace(/\((required|optional|if applicable)\)/g, " ").replace(/\*+/g, " ");
+  // What a form adds around a question, before its punctuation goes.
+  t = t.replace(/[([]\s*(required|optional|if applicable|select one|choose one|please select|please choose|yes\s*\/\s*no|y\s*\/\s*n)\s*[)\]]/g, " ");
+  t = t.replace(/([?*:])\s*(required|mandatory|optional)\s*$/, "$1");
+  t = t.replace(/^\s*(required|mandatory|optional)\s*[:*-]\s*/, "");
+  t = t.replace(/\*+/g, " ");
+  t = t.replace(/^\s*q(uestion)?\s*\d{1,2}\s*[.):-]\s*/, "").replace(/^\s*\d{1,2}\s*[.)]\s+/, "");
+  t = t.replace(/&/g, " and ");
   const firm = String(company ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\b(inc|llc|ltd|corp|corporation|company|co|group|holdings|the)\b/g, " ").replace(/\s+/g, " ").trim();
   t = t.replace(/['\u2019]/g, "").replace(/[^a-z0-9+ ]+/g, " ").replace(/\s+/g, " ").trim();
-  if (firm.length >= 3) t = t.split(firm).join("this employer").replace(/this employer( (inc|llc|ltd|corp|corporation|co|company|group|holdings))+\b/g, "this employer");
-  t = t
-    .replace(/\bauthorised\b/g, "authorized").replace(/\borganisation\b/g, "organization").replace(/\blicence\b/g, "license")
-    .replace(/\b(the )?(united states of america|united states|u s a|u s|usa)\b/g, "us")
-    .replace(/\s+/g, " ").trim();
-  return t;
+  t = t.replace(/^please /, "").replace(/ (yes or no|yes no|y n)$/, "");
+  if (firm.length >= 3) t = t.replace(new RegExp(`\\b${firm}s?\\b`, "g"), "this employer");
+  t = t.replace(/\b(this|our) (company|organization|organisation|firm|business)\b/g, "this employer").replace(/this employer( (inc|llc|ltd|corp|corporation|co|company|group|holdings))+\b/g, "this employer");
+  for (const [re, to] of SPELLING_RES) t = t.replace(re, to);
+  t = t.replace(/\b(the )?(united states of america|united states|u s a|u s|usa)\b/g, "us");
+  for (const [re, to] of NUMBER_RES) t = t.replace(re, to);
+  return t.replace(/\s+/g, " ").trim();
+}
+
+// Words a form may put before or after a question without changing what it
+// asks: "Please answer below: what is your desired salary (USD)".
+const FILLER = new Set(["please", "kindly", "answer", "below", "here", "usd"]);
+
+/**
+ * Whether two writings ask one thing: the same words (questionKey), or the
+ * one inside the other with nothing round it but a form's filler. Never a
+ * word that says something: "how many years of experience do you have" is
+ * not "... in sales", "are you 18 or older" is not "... and able to lift 50
+ * pounds", and no number is another.
+ */
+export function sameQuestion(a, b, company = "") {
+  return sameKeys(questionKey(a, company), questionKey(b, company));
+}
+function sameKeys(ka, kb) {
+  if (ka.length < 12 || kb.length < 12) return false;
+  if (ka === kb) return true;
+  const [s, l] = ka.length <= kb.length ? [ka.split(" "), kb.split(" ")] : [kb.split(" "), ka.split(" ")];
+  for (let at = 0; at + s.length <= l.length; at++) {
+    if (!s.every((w, i) => l[at + i] === w)) continue;
+    if ([...l.slice(0, at), ...l.slice(at + s.length)].every((w) => FILLER.has(w))) return true;
+  }
+  return false;
 }
 
 /**
@@ -182,20 +238,28 @@ export function questionKey(question, company = "") {
  * written. Where two saved questions come to the same words and hold
  * different answers, that writing answers nothing: the person said two
  * things, and which applies here is not this program's to choose.
+ *
+ * A row is found by its q_key and, where the row carries it, by its
+ * question as the form wrote it: a q_key is the question with its marks
+ * already turned to spaces, so "(required)" in it is the word "required"
+ * and no longer a mark questionKey can take off.
  */
 export function answerIndex(rows, company = "") {
   const exact = new Map();
   const byKey = new Map();
   const clash = new Set();
+  const norm = (a) => String(a).trim().toLowerCase();
   for (const r of rows ?? []) {
     const q = String(r?.q_key ?? "");
     const a = r?.answer;
     if (!q || a === null || a === undefined || String(a).trim() === "") continue;
     exact.set(q, a);
-    const k = questionKey(q, company);
-    if (k.length < 12) continue;
-    if (byKey.has(k) && String(byKey.get(k)).trim().toLowerCase() !== String(a).trim().toLowerCase()) clash.add(k);
-    else byKey.set(k, a);
+    const keys = new Set([questionKey(q, company), r?.question ? questionKey(r.question, company) : ""]);
+    for (const k of keys) {
+      if (k.length < 12) continue;
+      if (byKey.has(k) && norm(byKey.get(k)) !== norm(a)) clash.add(k);
+      else byKey.set(k, a);
+    }
   }
   for (const k of clash) byKey.delete(k);
   return {
@@ -203,6 +267,15 @@ export function answerIndex(rows, company = "") {
     find(question) {
       const k = questionKey(question, company);
       return k.length >= 12 && byKey.has(k) ? byKey.get(k) : null;
+    },
+    /** The one answer given to this question with only a form's filler round it (sameQuestion); null for none, or for two that differ. */
+    near(question) {
+      const same = this.find(question);
+      if (same !== null) return same;
+      const kq = questionKey(question, company);
+      const said = new Map();
+      for (const [k, a] of byKey) if (sameKeys(k, kq)) said.set(norm(a), a);
+      return said.size === 1 ? [...said.values()][0] : null;
     },
   };
 }
