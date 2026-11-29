@@ -154,7 +154,13 @@ export function assessmentLink(text: string | null | undefined): string | null {
   if (known) return known.url;
   const said = urls.find((u) => /assess|questionnaire|survey|screening|\b(?:start|begin|complete|continue|take|launch|open)\b|get started|click here|next step/i.test(u.label));
   if (said) return said.url;
-  return urls.length === 1 ? urls[0]!.url : null;
+  // The only link there is, where it leads somewhere in particular (never a bare front page).
+  const only = urls.length === 1 ? urls[0]!.url : null;
+  try {
+    return only && (new URL(only).pathname.length > 1 || new URL(only).search.length > 1) ? only : null;
+  } catch {
+    return null;
+  }
 }
 
 /** "by December 3", "within 5 days", "expires in 72 hours" — as the email words it. */

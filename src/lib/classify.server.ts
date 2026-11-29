@@ -862,12 +862,12 @@ export async function draftReply(opts: {
     .replace("{TITLE}", job?.title || "the role")
     .replace("{FENCE_RULE}", () => FENCE_RULE)
     .replace("{EMAIL}", () =>
-      fenced("EMAIL", `Subject: ${email.subject || ""}\n${email.body || ""}`, 2600),
+      fenced("EMAIL", `Subject: ${email.subject || ""}\n${withoutLinks(email.body)}`, 2600),
     )
     .replace("{HISTORY}", () => {
       const earlier = conversationBefore(opts.thread ?? [], email.received_at ?? null);
       return earlier.length
-        ? earlier.map((t) => fenced(t.direction === "out" ? "YOU_WROTE" : "THEY_WROTE", `Subject: ${t.subject || ""}\n${t.body || ""}`, 700)).join("\n")
+        ? earlier.map((t) => fenced(t.direction === "out" ? "YOU_WROTE" : "THEY_WROTE", `Subject: ${t.subject || ""}\n${withoutLinks(t.body)}`, 700)).join("\n")
         : "(none: this is the first message)";
     })
     .replace("{RESUME}", (profile.resume_text || "").slice(0, 2500));
@@ -947,8 +947,9 @@ export async function draftReply(opts: {
         profile.full_name,
         email.from_addr,
         email.subject,
-        email.body,
-        ...(opts.thread ?? []).map((t) => `${t.subject ?? ""}\n${t.body ?? ""}`),
+        // Their words only: an address kept beneath a message vouches for nothing a reply says.
+        withoutLinks(email.body),
+        ...(opts.thread ?? []).map((t) => `${t.subject ?? ""}\n${withoutLinks(t.body)}`),
       ]
         .filter(Boolean)
         .join("\n"),

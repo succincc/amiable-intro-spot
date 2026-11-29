@@ -263,7 +263,8 @@ export async function findVerificationCode(
     // Oracle's "Confirm your identity" names the employer nowhere but in
     // the sender's name; two of them a minute apart could not be told
     // apart, and neither application got its code.
-    if (code) found.push({ code, text: `${message.from_name ?? ""}\n${text}`, at });
+    // Whose code it is, is read from the message's own words, as the code is.
+    if (code) found.push({ code, text: `${message.from_name ?? ""}\n${withoutLinks(text)}`, at });
   }
   if (!found.length) return null;
 
