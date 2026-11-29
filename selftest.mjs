@@ -349,6 +349,209 @@ const HANDED_FORM = `<!doctype html><html><head><title>Apply</title></head><body
 </body></html>`;
 let handedGot = null;
 
+// A form whose Submit takes the browser to the portal's job search, which
+// announces itself to a screen reader in an alert: "Search for Jobs page is
+// loaded". Two Workday postings ended like that on 28 Nov; the alert was
+// read as the form's refusal, filed as an error, offered again after the
+// next change, and each was submitted a second time. Whatever the new page
+// says, the application may have gone: it is sent and unconfirmed, never an
+// error to try again, and Submit is pressed once.
+const LEAVES_FORM = `<!doctype html><html><head><title>Inventory Lead</title></head><body>
+<h1>Inventory Lead</h1>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></div>
+  <p><button type="submit">Submit</button></p>
+</form>
+<script>
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/leaves/pressed", { method: "POST", body: "{}" }).then(() => { location.href = "/leaves/search"; });
+  });
+</script>
+</body></html>`;
+const LEAVES_SEARCH = `<!doctype html><html><head><title>Careers</title></head><body>
+<div role="alert" aria-live="polite" style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden"></div>
+<h2>Search for Jobs</h2><p><input type="text" placeholder="Search for jobs or keywords" aria-label="Search for jobs or keywords"> <button type="button">Search for Jobs</button></p>
+<script>setTimeout(() => { document.querySelector("[role=alert]").textContent = "Search for Jobs page is loaded"; }, 400);</script>
+</body></html>`;
+let leavesPressed = 0;
+
+// A form that shows two questions about the employer's own history with
+// the applicant — nothing on file can answer them, and none may be guessed —
+// and refuses on Submit over them, in Oracle's words. Filed as an error, the
+// posting counted as this program's defect; it is the person's answer that
+// is missing, and it is set out as that, naming the questions.
+const ASKS_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Dock Lead</title></head><body>
+<h1>Dock Lead</h1>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></div>
+  <div class="q"><span id="q1">Have you ever taken any employment tests at any of Fixture Co's companies or subsidiaries?</span>
+    <div role="radiogroup" aria-labelledby="q1" id="g1"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+  <div class="q"><span id="q2">Have you ever been a contractor of Fixture Co's companies or subsidiaries?</span>
+    <div role="radiogroup" aria-labelledby="q2" id="g2"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+  <div id="issues"></div>
+  <p><button type="submit">Submit</button></p>
+</form>
+<script>
+  for (const r of document.querySelectorAll("[role=radio]")) r.addEventListener("click", () => {
+    for (const o of r.parentElement.children) o.setAttribute("aria-checked", String(o === r));
+  });
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/asks/pressed", { method: "POST", body: "{}" }).catch(() => {});
+    const open = Array.from(document.querySelectorAll("[role=radiogroup]")).filter((g) => !g.querySelector('[aria-checked="true"]'));
+    if (open.length) {
+      document.getElementById("issues").innerHTML = '<div role="alert">(1 out of ' + open.length + ' issues)</div><div role="alert">You need to add or update some info before submitting your job application.</div>';
+      for (const g of open) g.insertAdjacentHTML("afterend", '<div class="error">This info is required.</div>');
+      return;
+    }
+    fetch("/asks/got", { method: "POST", body: "{}" }).catch(() => {});
+    document.body.innerHTML = "<h2>Thank you for applying</h2>";
+  });
+</script>
+</body></html>`;
+let asksPressed = 0;
+let asksGot = 0;
+
+// An Oracle posting's own page, left as the form with its APPLY NOW
+// unpressed: four postings at two employers on 28 Nov ("oracle has no email
+// box", then "no submit button" at job/<id> with APPLY NOW offered twice).
+// Why it was not pressed the logs do not show; here the page is taken for
+// the form because of what an assistant's chat panel brings onto it — a
+// box to type in, a job-alert signup, and a file box for attachments,
+// hidden — one way that happens. The way in is pressed all the same, and
+// the application behind it (email first, as Oracle's is) is sent. The
+// portal's name is a local one: the browser here resolves it to this test.
+const ORC_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Yard Lead</title></head><body>
+<h1>Yard Lead</h1><h2>JOB DESCRIPTION</h2><p>Lead the yard: trailer moves, scheduling and safety walks.</p><h2>QUALIFICATIONS</h2><p>Two years leading a team.</p>
+<p><button type="button" class="apply">APPLY NOW</button> <button type="button">Copy Link</button></p>
+<div id="assistant" style="position:fixed;right:0;bottom:0;width:320px;background:#fff;border:1px solid #ccc">
+  <p>Get alerts for jobs like this</p><input type="text" placeholder="Keywords" aria-label="Keywords"> <input type="text" placeholder="Where" aria-label="Where">
+  <textarea id="chat-user-text-input" aria-label="Ask a question" rows="2"></textarea>
+  <input type="file" id="chat-attachment" style="display:none">
+</div>
+<p><button type="button" class="apply">APPLY NOW</button></p>
+<script>for (const b of document.querySelectorAll(".apply")) b.addEventListener("click", () => { location.href = location.pathname + "/apply/email"; });</script>
+</body></html>`;
+const ORC_EMAIL = `<!doctype html><html><head><meta charset="utf-8"><title>Job application form</title></head><body>
+<h2>Job application form</h2><p>Enter your email to start.</p>
+<p><label for="primary-email-0">Email Address</label><input id="primary-email-0" type="email"></p>
+<p><input type="checkbox" id="legal-0"><label for="legal-0">I have read and agree to the privacy terms</label></p>
+<p><button type="button" id="next">NEXT</button></p>
+<script>document.getElementById("next").addEventListener("click", () => {
+  if (!document.getElementById("primary-email-0").value || !document.getElementById("legal-0").checked) return;
+  location.href = location.pathname.replace(/email$/, "section/1");
+});</script>
+</body></html>`;
+const ORC_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Job application form</title></head><body>
+<h2>Contact Information</h2>
+<form id="f" novalidate>
+  <div><label for="lastName-12">Last Name *</label><input id="lastName-12" required></div>
+  <div><label for="firstName-13">First Name *</label><input id="firstName-13" required></div>
+  <div><label for="email-14">Email Address *</label><input id="email-14" type="email" required></div>
+  <div><label for="phone-15">Phone Number *</label><input id="phone-15" type="tel" required></div>
+  <div><label for="resume-16">Resume *</label><input id="resume-16" type="file"></div>
+  <p><button type="submit">SUBMIT</button></p>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/orc/got", { method: "POST", body: JSON.stringify({ host: location.hostname, first: document.getElementById("firstName-13").value, email: document.getElementById("email-14").value, resume: document.getElementById("resume-16").files[0]?.name ?? null }) }).catch(() => {});
+  setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>We have received your application.</p>"; }, 800);
+});</script>
+</body></html>`;
+let orcGot = null;
+
+// A SuccessFactors portal's registration, the commonest programming defect
+// of 28 Nov ("successfactors: registration did not go through", four
+// postings). The portal's own words then: "Password must not be longer
+// than 18 characters", "The following fields require a valid input:
+// Password" (symbols beyond a few refused) and "Make My Profile Visible to
+// is required". The fix for those shipped untried on a real portal; this
+// is the same form, refusing the same things, so that it is tried here.
+const SF_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Yard Lead</title></head><body>
+<h1>Yard Lead</h1><p>Lead the yard: trailer moves, scheduling and safety walks.</p>
+<p><a href="/talentcommunity/apply/123456/?locale=en_US">Apply now »</a></p></body></html>`;
+const SF_SIGNIN = `<!doctype html><html><head><meta charset="utf-8"><title>Career Opportunities: Sign In</title></head><body>
+<h1>Career Opportunities: Sign In</h1><h2>Already have an account?</h2>
+<form id="si" onsubmit="event.preventDefault(); document.getElementById('err').textContent='Invalid username or password';">
+  <p><label for="username">Email Address</label><input id="username" type="text"></p>
+  <p><label for="password">Password</label><input id="password" type="password"></p>
+  <p><button type="submit">Sign In</button></p><p id="err" role="alert"></p>
+</form>
+<p><a href="#">Forgot your password?</a></p>
+<h2>Not a registered user yet?</h2><p><a href="/sf/register">Create an account</a></p>
+</body></html>`;
+const sfRegister = (said = "") => `<!doctype html><html><head><meta charset="utf-8"><title>Create an Account</title></head><body>
+<h1>Create an Account</h1>
+<form id="reg" method="post" action="/sf/create">
+  <p><label for="fbclc_userName">Email *</label><input id="fbclc_userName" name="email" type="email"></p>
+  <p><label for="fbclc_emailConf">Retype Email *</label><input id="fbclc_emailConf" name="email2" type="email"></p>
+  <p><label for="fbclc_pwd">Choose Password *</label><input id="fbclc_pwd" name="pwd" type="password"></p>
+  <p><label for="fbclc_pwdConf">Retype Password *</label><input id="fbclc_pwdConf" name="pwd2" type="password"></p>
+  <p><label for="fbclc_fName">First Name *</label><input id="fbclc_fName" name="first"></p>
+  <p><label for="fbclc_lName">Last Name *</label><input id="fbclc_lName" name="last"></p>
+  <p><label for="fbclc_country">Country of Residence *</label><select id="fbclc_country" name="country"><option value="">Select</option><option value="CA">Canada</option><option value="US">United States</option></select></p>
+  <p><label for="vis">Make My Profile Visible to *</label><select id="vis" name="vis"><option value="">Select</option><option value="all">All recruiters and agencies</option><option value="internal">Internal recruiters only</option><option value="none">Not visible</option></select></p>
+  <p><button id="fbclc_createAccountButton" type="submit">Create Account</button></p>
+  <div class="feedback error" role="alert">${said}</div>
+</form></body></html>`;
+const SF_APPLY = `<!doctype html><html><head><meta charset="utf-8"><title>Apply: Yard Lead</title></head><body>
+<p><a href="#">Sign Out</a></p><h1>Apply: Yard Lead</h1>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume *</label><input id="resume" name="resume" type="file"></div>
+  <p><button type="submit">Apply</button></p>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/sf/got", { method: "POST", body: JSON.stringify({ first: document.getElementById("first_name").value, resume: document.getElementById("resume").files[0]?.name ?? null }) }).catch(() => {});
+  setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been received.</p>"; }, 800);
+});</script>
+</body></html>`;
+let sfMade = null;
+let sfRefused = [];
+let sfGot = null;
+
+// The remote board of 28 Nov, whose two postings stopped on "No submit
+// button found after filling 1 fields" with "Apply now" and "Apply for this
+// job" on the page unfollowed. Its own search boxes (three, so the page
+// counts as having a form), a chat bubble from the board's assistant over
+// the corner where the Apply link sits (the logs show its greeting as an
+// alert), and an Apply link that opens the employer's form in a new tab a
+// moment after the press. The press cannot land through the bubble; the
+// page presses it instead, five seconds on, and the new tab comes after the
+// wait for one had ended. Expected: the employer's form, reached and sent.
+const BOARD2_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Remote Media Coordinator</title></head><body style="margin:0">
+<div style="padding:8px"><input type="text" placeholder="🔍 Search" name="q"> <input type="text" placeholder="🌏 Location" name="where"> <select name="sort"><option>Latest jobs</option><option>Highest paid</option></select></div>
+<h1>Remote Media Coordinator</h1>
+<p>Coordinate schedules and vendors for a remote team.</p>
+<p style="position:fixed;right:30px;bottom:40px;margin:0"><a id="apply" href="/l/888" target="_blank" style="display:inline-block;padding:10px 18px;background:#ff4742;color:#fff">Apply now</a></p>
+<div id="chat" style="position:fixed;right:0;bottom:0;width:340px;height:160px;background:#fff;border:1px solid #ccc;z-index:10">
+  <div role="alert">👋 Hi! I am the board's assistant, ask me anything!</div>
+  <button type="button" onclick="document.getElementById('chat').style.height='160px'">×</button>
+  <button type="button">Open assistant</button>
+</div>
+<script>
+  document.getElementById("apply").addEventListener("click", function (e) {
+    e.preventDefault();
+    const to = this.href;
+    // ?dead: a press that does nothing at all, the link's address its only way on.
+    if (!/dead/.test(location.search)) setTimeout(() => window.open(to, "_blank"), 900);
+  });
+</script>
+</body></html>`;
+
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
@@ -370,6 +573,7 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/l/888") { res.writeHead(302, { Location: `http://localhost:${server.address().port}/handed/job?from=board2` }); return res.end(); }
   if (url.pathname === "/l/777") { res.writeHead(302, { Location: `http://localhost:${server.address().port}/handed/job` }); return res.end(); }
   if (url.pathname === "/handed/got") {
     let body = "";
@@ -377,6 +581,44 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
+  if (url.pathname === "/sf/create") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      const f = new URLSearchParams(body);
+      const pw = String(f.get("pwd") ?? "");
+      // What the portal refuses, in its own words.
+      const why = [];
+      if (pw.length > 18) why.push("Password must not be longer than 18 characters");
+      if (!pw || /[^A-Za-z0-9!@#$]/.test(pw) || pw !== f.get("pwd2")) why.push("Please complete all required fields and re-submit. The following fields require a valid input: Password");
+      if (!f.get("vis")) why.push("Make My Profile Visible to is required");
+      if (!f.get("email") || f.get("email") !== f.get("email2") || !f.get("first") || !f.get("last") || !f.get("country")) why.push("Please complete all required fields and re-submit.");
+      if (why.length) {
+        sfRefused.push(...why);
+        res.writeHead(200, { "Content-Type": "text/html" });
+        return res.end(sfRegister(why.join(" ")));
+      }
+      sfMade = { email: f.get("email"), length: pw.length, vis: f.get("vis"), country: f.get("country") };
+      res.writeHead(302, { Location: "/sf/apply" });
+      res.end();
+    });
+    return;
+  }
+  if (url.pathname === "/sf/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { sfGot = JSON.parse(body); } catch { sfGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/orc/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { orcGot = JSON.parse(body); } catch { orcGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/asks/pressed") { asksPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/asks/got") { asksGot++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/leaves/pressed") { leavesPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/check/pressed") { checkPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/acct/create") {
     let body = "";
@@ -429,8 +671,19 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/regions/job") return send("text/html", REGIONS_FORM);
   if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
   if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
+  if (url.pathname === "/board2/job") return send("text/html", BOARD2_PAGE);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
+  if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
+  if (url.pathname === "/asks/job") return send("text/html", ASKS_FORM);
+  if (url.pathname === "/job/Yard-Lead-Princeton-NJ/123456/") return send("text/html", SF_JOB);
+  if (url.pathname === "/talentcommunity/apply/123456/") return send("text/html", SF_SIGNIN);
+  if (url.pathname === "/sf/register") return send("text/html", sfRegister());
+  if (url.pathname === "/sf/apply") return send("text/html", SF_APPLY);
+  if (/\/sites\/CX_1\/job\/5041$/.test(url.pathname)) return send("text/html", ORC_JOB);
+  if (/\/sites\/CX_1\/job\/5041\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL);
+  if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
+  if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
   if (url.pathname === "/acct/privacy") return send("text/html", ACCT_PRIVACY);
@@ -455,6 +708,13 @@ const server = http.createServer((req, res) => {
 
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
+// Portals that this program knows by their address are served here under
+// names of their own, which the browser below resolves to this server and
+// nothing else: every other name it is asked for resolves to nothing, so
+// no page of this test can reach anywhere real.
+const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
+const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().port}`;
+const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -471,7 +731,9 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps } = await import("./apply.mjs");
+process.env.STUCK_IMPORT_ONLY = "1";
+const { waitingClass } = await import("./stuck.mjs");
 
 const profile = {
   id: 1,
@@ -583,6 +845,43 @@ const cases = [
     check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
   },
   {
+    name: "board page: an Apply link under the board's chat bubble that opens the employer's form in a new tab a moment late is followed there",
+    job: { id: "selftest-board2", url: `${base}/board2/job`, apply_url: `${base}/board2/job`, title: "Remote Media Coordinator", company: "Bubble Co", ats: null, location: "Remote", remote: true, description: "Requirements: scheduling and vendor management." },
+    before: () => { handedGot = null; },
+    check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : handedGot.email !== "sam.fixture@example.com" ? "the employer's form was not given the email" : null),
+  },
+  {
+    name: "board page: an Apply link whose press does nothing, on a page with search boxes, is followed to its own address",
+    job: { id: "selftest-board3", url: `${base}/board2/job?dead=1`, apply_url: `${base}/board2/job?dead=1`, title: "Remote Media Coordinator", company: "Dead Link Co", ats: null, location: "Remote", remote: true, description: "Requirements: scheduling and vendor management." },
+    before: () => { handedGot = null; },
+    check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
+  },
+  {
+    name: "oracle: a posting's own page taken for the form, its APPLY NOW unpressed, is entered by APPLY NOW and its email-first application sent",
+    job: { id: "selftest-orc", url: `${ORACLE}/hcmUI/CandidateExperience/en/sites/CX_1/job/5041`, apply_url: `${ORACLE}/hcmUI/CandidateExperience/en/sites/CX_1/job/5041`, title: "Yard Lead", company: "Yard Co", ats: "oracle", location: "Princeton, NJ", description: "Requirements: scheduling and safety." },
+    check: () =>
+      !orcGot ? "the application never said what it was given"
+      : orcGot.host !== "selftest.oraclecloud.com" ? `it was sent from ${orcGot.host}`
+      : orcGot.first !== "Sam" || orcGot.email !== "sam.fixture@example.com" ? "the application's boxes were not filled from the profile"
+      : !/_Resume_/.test(orcGot.resume ?? "") ? `the resume box holds ${orcGot.resume ?? "nothing"}`
+      : null,
+  },
+  {
+    name: "successfactors: an account made within the portal's own password rules and its profile kept private, then the application",
+    job: { id: "selftest-sf", url: `${SUCCESSFACTORS}/job/Yard-Lead-Princeton-NJ/123456/`, apply_url: `${SUCCESSFACTORS}/job/Yard-Lead-Princeton-NJ/123456/`, title: "Yard Lead", company: "Yard Co", ats: "successfactors", location: "Princeton, NJ", description: "Requirements: scheduling and safety." },
+    profile: { create_accounts: true },
+    check: () =>
+      !sfMade ? `no account was made; the portal said ${JSON.stringify([...new Set(sfRefused)])}`
+      : sfRefused.length ? `the portal refused it first: ${JSON.stringify([...new Set(sfRefused)])}`
+      : sfMade.email !== "sam.fixture@example.com" ? `the account was made for ${JSON.stringify(sfMade.email)}`
+      : sfMade.length < 12 ? `the password is ${sfMade.length} characters`
+      : sfMade.vis !== "none" ? `the profile was made visible to ${JSON.stringify(sfMade.vis)}`
+      : sfMade.country !== "US" ? `the country chosen was ${JSON.stringify(sfMade.country)}`
+      : !sfGot ? "the application after the account was never sent"
+      : sfGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(sfGot.first)}`
+      : null,
+  },
+  {
     name: "account: a sign-in page whose way to register is a line beneath it, a privacy statement to agree to, an account form drawn late, then the application",
     job: { id: "selftest-acct", url: `${base}/acct/job`, apply_url: `${base}/acct/job`, title: "Receiving Lead", company: "Account Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
     profile: { create_accounts: true },
@@ -610,6 +909,32 @@ const cases = [
       : null,
   },
   {
+    name: "fault: a form whose Submit leaves for the job search, which announces 'page is loaded', is sent-unconfirmed and pressed once, never an error to retry",
+    job: { id: "selftest-leaves", url: `${base}/leaves/job`, apply_url: `${base}/leaves/job`, title: "Inventory Lead", company: "Leaves Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent, with nothing confirming it"
+      : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : leavesPressed !== 1 ? `Submit was pressed ${leavesPressed} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
+      // And the two already parked that way are never put back in the queue.
+      : !sentPerhaps({ help_reason: "error", last_error: "Search for Jobs page is loaded" }) || sentPerhaps({ help_reason: "error", last_error: "Something went wrong. Please try again later." }) || sentPerhaps({ help_reason: "unconfirmed", last_error: "Search for Jobs page is loaded" })
+        ? "a parked posting of that shape would be offered again"
+      : null,
+  },
+  {
+    name: "fault: a form refused over questions about the employer's own history that nothing on file answers is set out for the person's answer, naming them, never as this program's defect",
+    job: { id: "selftest-asks", url: `${base}/asks/job`, apply_url: `${base}/asks/job`, title: "Dock Lead", company: "Fixture Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling." },
+    expect: (o) => {
+      const c = waitingClass({ help_reason: o.help_reason, last_error: o.note, ats: "oracle" });
+      return o.status === "applied" || asksGot ? "it was recorded as sent"
+        : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+        : !asksPressed ? "the form was never submitted, so its refusal was never met"
+        : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+        : c.group !== "missing candidate information" || !/employment tests/.test(c.detail) ? `stuck.mjs reads it as ${c.group}: ${c.detail}`
+        : null;
+    },
+  },
+  {
     name: "fault: a posting behind a human check a person must operate is set out with what was seen, and nothing is sent",
     job: { id: "selftest-check", url: `${base}/check/job`, apply_url: `${base}/check/job`, title: "Stock Lead", company: "Check Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory." },
     expect: (o) =>
@@ -634,7 +959,7 @@ const cases = [
   },
 ];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: [RESOLVE_HERE] });
 
 // ---------------------------------------------------------------------------
 // Endurance: the same three forms, all at once, round after round, with one
@@ -696,6 +1021,7 @@ let failed = 0;
 // SELFTEST_ONLY=<words>: only the cases whose name holds them, for working
 // on one; the gate runs them all.
 for (const c of cases.filter((x) => !process.env.SELFTEST_ONLY || x.name.includes(process.env.SELFTEST_ONLY))) {
+  c.before?.();
   const context = await browser.newContext();
   const started = Date.now();
   let outcome;

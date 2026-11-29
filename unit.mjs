@@ -523,6 +523,7 @@ quiet.hideJob({ company: "ZQ" });
     w("unconfirmed", "Clicked submit after filling 8 fields, but nothing confirmed it."),
     w("assessment", ""),
     w("email_verification", "Oracle emailed a verification code and it could not be read from the inbox.", "oracle"),
+    w("error", "Search for Jobs page is loaded"),
   ], [
     "missing candidate information / the person's answer", "desired hours (per week) / are you legally authorized to work",
     "set out by a rule, nothing seen on the posting / this program", "genuine human check / never",
@@ -530,6 +531,7 @@ quiet.hideJob({ company: "ZQ" });
     "unsupported workflow: the board takes only a signed-in account / never", "programming defect / this program",
     "programming defect / this program", "missing candidate information / the person's answer",
     "sent, not confirmed (never resent) / not to be resent", "assessment / never", "authentication / this program",
+    "sent, not confirmed (never resent) / not to be resent",
   ]);
 }
 

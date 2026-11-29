@@ -244,6 +244,16 @@ export function sameStopAgain(job, outcome) {
   const now = String(outcome?.note ?? "").trim();
   return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
+/**
+ * Whether a posting parked as an error was in fact submitted and then left
+ * by the page: the note is a screen reader's word that another page opened
+ * ("Search for Jobs page is loaded"), read after Submit as a refusal. Such
+ * a posting may be with the employer; it is never offered again.
+ */
+export function sentPerhaps(job) {
+  return String(job?.help_reason ?? "") === "error" && /\bpage (is |has )?(now )?(loaded|loading)\b/i.test(String(job?.last_error ?? ""));
+}
+const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
 const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
 
@@ -297,14 +307,31 @@ async function requeueStaleParked() {
     return;
   }
 
-  const stale = await db(
+  // Postings filed as an error after their Submit was pressed and the page
+  // left the form: refiled as sent and unconfirmed before anything is put
+  // back, so they are never submitted again (two were, on 28 Nov).
+  if (!DRY_RUN) {
+    const perhaps = ((await db(`jobs?status=eq.needs_help&help_reason=eq.error&last_error=ilike.*${encodeURIComponent("page is loaded")}*&select=id,help_reason,last_error&limit=200`).catch(() => null)) ?? []).filter(sentPerhaps);
+    let refiled = 0;
+    for (const r of perhaps) {
+      const ok = await db(`jobs?id=eq.${r.id}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ help_reason: "unconfirmed", last_error: `${String(r.last_error ?? "").slice(0, 200)} ${SENT_PERHAPS_MARK}`, updated_at: new Date().toISOString() }),
+      }).then(() => true).catch(() => false);
+      if (ok) refiled++;
+    }
+    if (refiled) { console.log(`refiled ${refiled} posting(s) parked as an error after their Submit was pressed and the page left the form: sent and unconfirmed, not offered again`); used("posting refiled as sent-unconfirmed: submitted, then the page left the form", refiled); }
+  }
+
+  const stale = ((await db(
     `jobs?status=eq.needs_help&help_reason=in.(${RETRYABLE_PARKED.join(",")})` +
       `&or=(last_error.is.null,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)` +
-      `&updated_at=lt.${encodeURIComponent(since)}&select=id&order=score.desc.nullslast&limit=200`,
+      `&updated_at=lt.${encodeURIComponent(since)}&select=id,help_reason,last_error&order=score.desc.nullslast&limit=200`,
   ).catch((e) => {
     console.log(`Looking for parked jobs failed: ${String(e?.message ?? e).slice(0, 120)}`);
     return null;
-  });
+  })) ?? []).filter((r) => !sentPerhaps(r));
   if (!stale?.length) return;
 
   let done = 0;
@@ -5086,9 +5113,35 @@ async function oracleStart(page, profile, job) {
     console.log(`    oracle ${when}: ${JSON.stringify(shape).slice(0, 700)}`);
   };
 
-  let email = null;
-  for (const el of await page.$$('input[id^="primary-email"], input[type=email], input[name*="email" i]').catch(() => [])) {
-    if (await shown(el)) { email = el; break; }
+  const emailBox = async () => {
+    for (const el of await page.$$('input[id^="primary-email"], input[type=email], input[name*="email" i]').catch(() => [])) {
+      if (await shown(el)) return el;
+    }
+    return null;
+  };
+  let email = await emailBox();
+  // Still the posting's own page, its APPLY NOW unpressed. Four postings at
+  // two employers on 28 Nov: "oracle has no email box", and then "no
+  // submit button" on a page at job/<id> offering APPLY NOW twice, with
+  // nothing on it to fill. Whatever kept the way in from being pressed, it
+  // is pressed here, once, as a person would.
+  if (!email && /\/job\/\d+\/?$/i.test(new URL(page.url()).pathname)) {
+    let pressed = null;
+    for (const b of await page.$$("button, a, [role=button]").catch(() => [])) {
+      if (!(await shown(b))) continue;
+      const t = plainWords(((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " "));
+      if (!/^apply( now)?$/i.test(t)) continue;
+      await b.click({ timeout: 4000 }).catch(() => b.evaluate((n) => n.click()).catch(() => {}));
+      pressed = t;
+      break;
+    }
+    if (pressed) {
+      console.log(`    oracle: still on the posting's own page; pressed "${pressed.slice(0, 20)}"`);
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      await page.waitForSelector('input[id^="primary-email"], input[type=email]', { timeout: 15000 }).catch(() => {});
+      await dismissBanners(page).catch(() => {});
+      email = await emailBox();
+    }
   }
   if (!email) {
     await say("has no email box");
@@ -8868,7 +8921,42 @@ async function revealForm(page) {
 
   let found = await richestFrame(page);
   if (found.count >= 3) {
-    if (await applicationLike(found.frame)) return { frame: found.frame, page };
+    if (await applicationLike(found.frame)) {
+      // Taken for the form before anything was pressed, with an Apply
+      // control on show: what the page is made of, by shape, so the next
+      // look at such a stop is not blind (two Oracle postings on 28 Nov
+      // were left on their own page, APPLY NOW unpressed, for a reason the
+      // logs do not show). Tags, types, counts and short button words only.
+      const shape = await found.frame
+        .evaluate((src) => {
+          const re = new RegExp(src, "i");
+          const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+          const words = (e) => (e.innerText || e.getAttribute("aria-label") || e.value || "").replace(/\s+/g, " ").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+          // A way in, not the form's own button: an "Apply" that submits a
+          // form is where an application ends, not where it starts.
+          const apply = Array.from(document.querySelectorAll("a, button, [role=button]")).filter((b) => vis(b) && re.test(words(b)) && !(b.type === "submit" && b.closest("form")));
+          if (!apply.length) return null;
+          const boxes = Array.from(document.querySelectorAll("input, textarea, select")).filter((e) => e.type !== "hidden");
+          const kinds = {};
+          for (const e of boxes.filter(vis)) {
+            const k = `${e.tagName.toLowerCase()}:${e.type || ""}${e.closest("[role=dialog], dialog") ? "@dialog" : ""}`;
+            kinds[k] = (kinds[k] ?? 0) + 1;
+          }
+          return {
+            path: location.pathname.split("/").filter(Boolean).slice(-3).map((x) => (/^(jobs?|apply|careers?|application|candidate|posting|job-details?|en|us|en-us|sites|requisitions|preview|search|email)$/i.test(x) ? x.toLowerCase() : /^\d+$/.test(x) ? "[id]" : "#")).join("/"),
+            shownBoxes: kinds,
+            files: boxes.filter((e) => e.type === "file").length,
+            filesShown: boxes.filter((e) => e.type === "file" && vis(e)).length,
+            passwords: boxes.filter((e) => e.type === "password" && vis(e)).length,
+            apply: apply.slice(0, 3).map((b) => `${b.tagName.toLowerCase()}:${words(b).slice(0, 30)}`),
+            dialogs: Array.from(document.querySelectorAll("[role=dialog], dialog")).filter(vis).length,
+            frames: document.querySelectorAll("iframe").length,
+          };
+        }, APPLY_RE.source)
+        .catch(() => null);
+      if (shape) console.log(`    taken for the application before anything was pressed, an Apply control on show: ${JSON.stringify(shape)}`);
+      return { frame: found.frame, page };
+    }
     // Boxes, but not an application's. DuPont's posting page has a search
     // bar, a language picker and a "send me job alerts" signup — more than
     // three boxes — and the applier sat down and filled in the signup. An
@@ -8906,8 +8994,28 @@ async function revealForm(page) {
   // Apply, then the manual-or-autofill choice, then past a sign-in wall — and
   // two attempts could never get there however good the selectors were.
   const seenControls = [];
+  // Each press and what came of it, by shape: printed only where no form
+  // was reached. A careers site's postings ended four times on 28 Nov as
+  // "pressed Apply Now", a cookie banner answered after it, and then a page
+  // with nothing to fill and Apply Now still on it, with nothing to say
+  // whether the press had moved the page, opened a tab, or been lost.
+  const trail = [];
+  const whereNow = (from) => {
+    try {
+      const a = new URL(page.url());
+      const b = new URL(from);
+      return a.host !== b.host ? "another host" : a.pathname !== b.pathname ? "another path" : a.search !== b.search || a.hash !== b.hash ? "same path, new query" : "same address";
+    } catch {
+      return "?";
+    }
+  };
   for (let attempt = 0; attempt < 4; attempt++) {
     let clicked = false;
+    // What the press was: where its link pointed, the address it was made
+    // from, and whether a tab came of it. Read after the press below.
+    let pressedHref = "";
+    let pressedFrom = "";
+    let pressedTab = null;
     const onPage = [];
     // A banner that arrives late sits over the button about to be pressed;
     // it is looked for before every press, not once at the door.
@@ -8956,12 +9064,25 @@ async function revealForm(page) {
         .evaluate((n) => { const a = n.closest("a[href]"); try { return a ? new URL(a.getAttribute("href"), location.href).href : ""; } catch { return ""; } })
         .catch(() => "");
       const before = page.url();
-      const [tab] = await Promise.all([
+      const tabsBefore = new Set(page.context().pages());
+      let [tab] = await Promise.all([
         page.context().waitForEvent("page", { timeout: 5000 }).catch(() => null),
         // Where something lies over the button and the press cannot land,
         // the button is pressed by the page itself.
         pick.control.click({ timeout: 5000 }).catch(() => pick.control.evaluate((n) => n.click()).catch(() => {})),
       ]);
+      // A tab that opens after the wait for one has ended. A board's chat
+      // bubble lay over its Apply link (28 Nov): the press could not land,
+      // the page pressed it itself five seconds on, and the employer's form
+      // opened in a new tab no one was waiting for any more, while the
+      // board's own search boxes were taken for the application.
+      for (let i = 0; !tab && i < 8; i++) {
+        tab = page.context().pages().find((p) => !tabsBefore.has(p) && !p.isClosed()) ?? null;
+        if (!tab) await page.waitForTimeout(500);
+      }
+      pressedHref = /^https?:/i.test(href) ? href : "";
+      pressedFrom = before;
+      pressedTab = tab;
       if (tab) {
         await tab.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
         console.log("    that opened the application in a new tab; carrying on there");
@@ -8980,7 +9101,17 @@ async function revealForm(page) {
     // from here is what made this take three attempts to find.
     if (onPage.length && seenControls.length === 0) seenControls.push(...onPage);
 
-    if (!clicked) break;
+    if (!clicked) {
+      if (attempt > 0) {
+        trail.push({
+          attempt,
+          nothingToPress: true,
+          shownControls: onPage.length,
+          loading: await page.evaluate(() => document.readyState).catch(() => "unreadable"),
+        });
+      }
+      break;
+    }
 
     // The click may navigate, open the form in place, or reveal an iframe.
     await page.waitForLoadState("domcontentloaded").catch(() => {});
@@ -8989,7 +9120,33 @@ async function revealForm(page) {
       .catch(() => {});
 
     found = await richestFrame(page);
-    if (found.count >= 3) return { frame: found.frame, page };
+    trail.push({
+      attempt,
+      tab: Boolean(pressedTab),
+      landed: pressedTab ? "a new tab" : whereNow(pressedFrom),
+      link: pressedHref ? (pressedHref.split("#")[0] === pressedFrom.split("#")[0] ? "to this page" : "elsewhere") : "none",
+      boxes: found.count,
+      tabsOpen: page.context().pages().length,
+    });
+    if (found.count >= 3) {
+      // The press left the page exactly as it was — no new tab, the same
+      // address — and its boxes are still not an application's: the press
+      // did not land. Where it was a link to somewhere else, that is where
+      // a person would end up, so go there rather than fill the page's own
+      // search boxes and report that it has no submit button.
+      const stayed = !pressedTab && page.url() === pressedFrom;
+      if (stayed && pressedHref && pressedHref.split("#")[0] !== pressedFrom.split("#")[0] && !(await applicationLike(found.frame))) {
+        console.log("    the press left the page as it was and its boxes are not an application's; going to the link's own address");
+        await page.goto(pressedHref, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+        await page
+          .waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 12000 })
+          .catch(() => {});
+        found = await richestFrame(page);
+        if (found.count >= 3) return { frame: found.frame, page };
+        continue;
+      }
+      return { frame: found.frame, page };
+    }
   }
 
   // Still nothing. A description page that links out to the ATS is common
@@ -9008,6 +9165,7 @@ async function revealForm(page) {
   if (found.count < 3 && seenControls.length) {
     console.log(`    no form; buttons on page: ${JSON.stringify(seenControls)}`);
   }
+  if (found.count < 3 && trail.length) console.log(`    no form after ${trail.filter((t) => !t.nothingToPress).length} press(es); what each did: ${JSON.stringify(trail)}`);
 
   return { frame: found.frame, page };
 }
@@ -12667,7 +12825,12 @@ async function applyToJobOnce(context, job, profile, answers) {
     // Nor is a portal saying what it is doing with a form it has accepted:
     // "You're all set! Saving candidate info…" was read as a refusal, and an
     // application that had gone through was filed as one that had not.
-    const BENIGN = /successfully uploaded|upload(ed)? (complete|success)|\.(pdf|docx?)\b|^saving\b|^submitting\b|^loading\b|^please wait\b|^processing\b|^uploading\b|you.{0,2}re all set/i;
+    // Nor is a screen reader's word that another page has opened: Workday,
+    // its Submit pressed, went to its job search and announced "Search for
+    // Jobs page is loaded" in an alert. That was read as the form's refusal,
+    // filed as an error, and the same two postings were offered again after
+    // the next change and submitted a second time (28 Nov).
+    const BENIGN = /successfully uploaded|upload(ed)? (complete|success)|\.(pdf|docx?)\b|^saving\b|^submitting\b|^loading\b|^please wait\b|^processing\b|^uploading\b|you.{0,2}re all set|\bpage (is |has )?(now )?(loaded|loading)\b/i;
     const freshNotices = async () =>
       (await noticeTexts()).filter((t) => t && t.length < 200 && !saidBefore.has(t) && !BENIGN.test(t));
 
@@ -13008,6 +13171,56 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     if (errors.length || invalid > invalidBefore) {
+      // A complaint on a page the form has left is not the form refusing.
+      // Submit was pressed and the boxes are gone: whatever the new page
+      // says, the application may be with the employer, and an "error" is
+      // offered again after the next change to this program, which is how
+      // two Workday postings were submitted twice on 28 Nov. Filed as sent
+      // and unconfirmed, which is never sent again from here.
+      const boxesLeft = await form
+        .$$eval("input:not([type=hidden]), textarea, select", (els) => els.length)
+        .catch(() => -1);
+      if (boxesLeft < 3) {
+        const moved = (() => {
+          try {
+            const a = new URL(page.url());
+            const b = new URL(urlBefore);
+            return a.host !== b.host || a.pathname !== b.pathname;
+          } catch {
+            return page.url() !== urlBefore;
+          }
+        })();
+        console.log(`    submitted, and the page then left the form (${moved ? "to another address" : "in place"}; ${Math.max(0, boxesLeft)} box(es) left; ${errors.length} notice(s) on it); filed as unconfirmed, never as a refusal`);
+        return {
+          status: "needs_help",
+          help_reason: "unconfirmed",
+          filled,
+          note:
+            `Clicked submit after filling ${filled} fields; the page then left the form ` +
+            `${moved ? "for another address" : "in place"} with no confirmation` +
+            `${errors.length ? ` and said: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : ""}. ` +
+            "It may have gone through, so it is not sent again from here. Open it to check.",
+        };
+      }
+      // Refused, with questions on the form that nothing on file answers:
+      // the refusal is over those, and they are the person's to answer
+      // (they are on the Answers page already). Filed as an error, they
+      // were counted as this program's defect: an Oracle form refused over
+      // two questions about the employer's own history with the applicant,
+      // and a form refused over a county nothing on file gave (28 Nov).
+      const open = [...new Set([...unknown.map((u) => String(u?.question ?? "")), ...unanswered.map(String)].map((q) => q.replace(/\s+/g, " ").trim()).filter((q) => q.length >= 3))];
+      if (open.length && (!errors.length || errors.some((t) => /required|need to add|missing|please (enter|select|complete|answer)|must (be|have)|cannot be (blank|empty)/i.test(t)))) {
+        console.log(`    the form refused it, and ${open.length} question(s) on it have no answer on file; set out for the person's answers`);
+        return {
+          status: "needs_help",
+          help_reason: "incomplete",
+          filled,
+          note:
+            `Filled ${filled} fields and pressed Submit; the form refused it, and ${open.length} question(s) on it have no answer on file ` +
+            `(they are on the Answers page). Stopped on: ${open.slice(0, 3).map((q) => q.replace(/[;|[\]]/g, ",").slice(0, 90)).join("; ")}` +
+            `${errors.length ? ` | the form said: ${errors[0].slice(0, 90)}` : ""}`,
+        };
+      }
       return {
         status: "needs_help",
         help_reason: "error",

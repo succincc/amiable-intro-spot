@@ -65,6 +65,9 @@ export function waitingClass(job) {
   if (r === "unconfirmed") return out("sent, not confirmed (never resent)", `${ats}`, "not to be resent");
   if (r === "no_form") return out("programming defect", `${ats}: no form reached`, "this program");
   if (r === "error") {
+    // Submit pressed, and the page went on to another ("Search for Jobs
+    // page is loaded"): may be with the employer, so never resent.
+    if (/\bpage (is |has )?(now )?(loaded|loading)\b/i.test(n)) return out("sent, not confirmed (never resent)", `${ats}: submitted, then the page left the form`, "not to be resent");
     if (/try again later/i.test(n)) return out("portal said try again later", `${ats}`, "this program");
     if (/no submit button|search for jobs page|not an application form|issues\)/i.test(n)) return out("programming defect", `${ats}: ${n.replace(/\[.*$/, "").replace(/\d+/g, "N").slice(0, 60).trim()}`, "this program");
     if (/\?\s*\*|\* \|/.test(n)) return out("missing candidate information", "a written question nothing on file answers", "the person's answer");
