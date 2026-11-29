@@ -135,7 +135,9 @@ const TIER = { 1: "1 recognised only", 2: "2 working reader", 3: "3 working appl
 export function coverageMarkdown(rows, evidence = {}) {
   const lines = [];
   const count = (t) => rows.filter((r) => r.tier === t).length;
-  lines.push(`${rows.length} systems: ${count(3)} with a working application workflow, ${count(2)} with a working reader and no application proven, ${count(1)} recognised only.`);
+  const read = rows.filter((r) => r.tier === 2);
+  const seen = read.filter((r) => r.reader_evidence.found > 0).length;
+  lines.push(`${rows.length} systems: ${count(3)} with a working application workflow, ${count(2)} with a reader and no application proven (${seen} of them seen finding postings in production, ${read.length - seen} checked against made-up answers only), ${count(1)} recognised only.`);
   lines.push("");
   lines.push(`Production numbers: ${evidence.source ?? "none on file"}${evidence.as_of ? `, as of ${evidence.as_of}` : ""}${evidence.people ? `, ${evidence.people} people together, ${evidence.window ?? "30 days"}` : ""}. A reader or a path with no production number has not been seen working in production.`);
   lines.push("");
@@ -148,7 +150,8 @@ export function coverageMarkdown(rows, evidence = {}) {
     const readerEv = [re.fixtures.length ? `fixture ${re.fixtures.map((f) => `\`${f}\``).join(", ")}` : null, re.unit_loads_it ? "unit checks load it" : null, re.seen ? `production: ${re.found} found` : "production: none yet"].filter(Boolean).join("; ");
     const path = !r.path ? "none proven" : r.path.own ? `\`apply.mjs\`: ${r.path.own} function(s) of its own (${r.path.names.map((n) => `\`${n}\``).join(", ")}${r.path.own > 3 ? ", …" : ""})` : "the general form engine (`apply.mjs`, `formkit.mjs`)";
     const applyEv = [ae.selftest_sent ? `selftest: ${ae.selftest_sent} form(s) sent` : null, ae.selftest_other ? `selftest: ${ae.selftest_other} form(s) that end with the person, not a send` : null, re.seen ? `production: ${ae.tried} tried, ${ae.sent} sent, ${ae.confirmed} confirmed` : "production: none yet"].filter(Boolean).join("; ");
-    lines.push(`| ${r.system} | ${r.who} | ${TIER[r.tier]} | ${r.reader ? `\`${r.reader}\`` : "none"} | ${[r.reads, r.reader_note].filter(Boolean).join("; ") || (r.reader ? "its public list of postings" : "named only")} | ${r.reader ? readerEv : re.seen ? `production: ${re.found} found` : "none"} | ${path} | ${applyEv} |`);
+    const tier = r.tier === 2 && !(re.found > 0) ? "2 reader, not yet seen working in production" : TIER[r.tier];
+    lines.push(`| ${r.system} | ${r.who} | ${tier} | ${r.reader ? `\`${r.reader}\`` : "none"} | ${[r.reads, r.reader_note].filter(Boolean).join("; ") || (r.reader ? "its public list of postings" : "named only")} | ${r.reader ? readerEv : re.seen ? `production: ${re.found} found` : "none"} | ${path} | ${applyEv} |`);
   }
   return lines.join("\n");
 }
@@ -221,7 +224,7 @@ async function report() {
   };
   const { rows } = rowsFromHere();
   const count = (t) => rows.filter((r) => r.tier === t).length;
-  console.log(`coverage, from the code: ${rows.length} systems; tier 3 (working application workflow) ${count(3)}, tier 2 (working reader) ${count(2)}, tier 1 (recognised only) ${count(1)}`);
+  console.log(`coverage, from the code: ${rows.length} systems; tier 3 (working application workflow) ${count(3)}, tier 2 (a reader, no application proven) ${count(2)}, tier 1 (recognised only) ${count(1)}`);
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const jobs = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since)}&select=ats,attempts,applied_at,confirmed_at`, 60000);
   const got = tiersFromJobs(rows, jobs);
