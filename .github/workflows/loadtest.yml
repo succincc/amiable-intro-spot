@@ -83,6 +83,20 @@ jobs:
           psql -U postgres -d apn_texts -v ON_ERROR_STOP=1 -qtA -f loadtest/texts.test.sql
           psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129030000_description_copies.sql
           psql -U postgres -d apn_texts -v ON_ERROR_STOP=1 -qtA -f loadtest/texts2.test.sql
+      - name: The fast lane's claim on the production structure, in order, under the cap, each posting once, each person apart
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          for db in apn_fast apn_race; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in 20261128080000_compact_postings 20261128090000_job_events 20261128100000_compact_fast 20261129060000_fast_lane; do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
+            done
+          done
+          psql -U postgres -d apn_fast -v ON_ERROR_STOP=1 -qtA -f loadtest/fastlane.test.sql
+          ./loadtest/fastlane.race.sh apn_race
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

@@ -72,6 +72,26 @@ export function stages(events) {
   return `stages (event log): queued to taken in hand ${say(gap("qualified", "attempted"))}; taken in hand to sent ${say(gap("attempted", "sent"))}; queued to sent ${say(gap("qualified", "sent"))}`;
 }
 
+/**
+ * The fast lane's own figure (fastlane.mjs): of postings qualified within
+ * 48 h of being put up, how long from qualified to sent, from the event log.
+ * The target is within about an hour.
+ */
+export function fastLane(events, jobs, now = Date.now(), days = 7) {
+  const posted = new Map((jobs ?? []).filter((j) => j.id && j.posted_at).map((j) => [j.id, Date.parse(j.posted_at)]));
+  const at = {};
+  for (const e of events ?? []) ((at[e.job_id] ??= {})[e.kind] ??= Date.parse(e.at));
+  const hours = [];
+  let waiting = 0;
+  for (const [id, x] of Object.entries(at)) {
+    const p = posted.get(id);
+    if (!x.qualified || !Number.isFinite(p) || now - x.qualified > days * DAY || x.qualified - p > 48 * 3_600_000 || x.qualified < p) continue;
+    if (x.sent && x.sent >= x.qualified) hours.push((x.sent - x.qualified) / 3_600_000);
+    else if (!x.sent && !x.waiting) waiting++;
+  }
+  return `fast lane (event log, ${days} days; qualified within 48 h of being put up): ${hours.length ? `qualified to sent median ${median(hours).toFixed(1)} h over ${hours.length}, within an hour ${hours.filter((h) => h <= 1).length}` : "none sent yet"}; not yet sent or set out ${waiting}`;
+}
+
 /** The scorecard's lines from a person's rows. Pure, so it is tested. */
 export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const within = (iso, days) => iso && now - Date.parse(iso) <= days * DAY;
@@ -174,7 +194,7 @@ async function main() {
     return out;
   };
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
-  const jobs = await all(`jobs?select=status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
+  const jobs = await all(`jobs?select=id,status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
   const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
@@ -191,6 +211,7 @@ async function main() {
     const prior = funnel(events.filter((e) => Date.now() - Date.parse(e.at) > 7 * DAY), Date.now() - 7 * DAY);
     console.log(week.line);
     console.log(stages(events));
+    console.log(fastLane(events, jobs));
     console.log(week.coverage);
     console.log(`the week before: ${prior.line.replace(/^funnel, 7 days, by when each step happened: /, "")}`);
   } else console.log("funnel: the event log is not there yet (migration 20261128090000)");
