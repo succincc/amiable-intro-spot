@@ -311,6 +311,10 @@ jobs:
           LOCAL_AI_URL: ${{ vars.LOCAL_AI_URL }}
           LOCAL_AI_MODEL: ${{ vars.LOCAL_AI_MODEL }}
           LOCAL_AI_FIRST: ${{ vars.LOCAL_AI_FIRST }}
+          # The fall-back reader for pages the engine's own filler cannot read
+          # (agent.mjs). Off unless the repository variable AGENT_FALLBACK is 1.
+          AGENT_FALLBACK: ${{ vars.AGENT_FALLBACK }}
+          AGENT_MAX_MODEL_CALLS: ${{ vars.AGENT_MAX_MODEL_CALLS }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}

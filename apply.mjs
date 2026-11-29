@@ -37,7 +37,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { chromium } from "playwright";
 
-import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox } from "./answers.mjs";
+import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey } from "./answers.mjs";
+import { runAgent, fallbackFits, agentOn } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
@@ -476,7 +477,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -10111,6 +10112,9 @@ async function applyToJobFree(context, job, profile, answers) {
   // Pressed once: never a second way in for the same posting. (A human
   // check met after the press is the employer's answer to a submission.)
   if (submitPressed(job) || first.heldAtSubmit) return first;
+  // A page the engine's own filler could not read (no form, no button it
+  // knows): the fall-back reader, where it is switched on (agent.mjs).
+  if (agentOn() && fallbackFits(first, job)) return await agentFallback(context, job, profile, answers, first);
 
   const at = String(job.apply_url || job.url || "");
   const jid = at.match(/[?&]gh_jid=(\d+)/)?.[1];
@@ -10134,6 +10138,99 @@ async function applyToJobFree(context, job, profile, answers) {
     second.status === "needs_help" &&
     (second.help_reason === "no_form" || /after filling 0 fields/.test(String(second.note ?? "")));
   return stillNothing ? first : second;
+}
+
+/**
+ * The fall-back reader on a page the engine's own filler stopped on
+ * (agent.mjs runAgent): every value from this file's own answer stack, in
+ * applyToJobOnce's order (the rules, a field's value, a saved answer, the
+ * latest job, what is left); a list's line chosen by bestOption; the resume
+ * by attachResume; the final Submit through beforeFinalSubmit; the model
+ * only through the shared client, for what is still unreadable. Where it
+ * gets no further than the engine did, the engine's own stop is kept, with
+ * the reader's word beside it.
+ */
+async function agentFallback(context, job, profile, answers, first) {
+  const { own, answer } = await agentAnswerer(profile, job, answers);
+  const page = await context.newPage();
+  console.log("    the engine's own filler stopped here; the fall-back reader takes the page from its start");
+  let out;
+  try {
+    await page.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
+    await dismissBanners(page).catch(() => {});
+    const key = modelKey();
+    out = await runAgent(page, {
+      job,
+      answer,
+      pick: (offered, want, label) => bestOption(offered, want, label) ?? null,
+      upload: async (frame) => (await attachResume(context, page, frame, own, job))?.note === "resume attached",
+      beforeSubmit: () => beforeFinalSubmit(job, "form read by the fall-back reader"),
+      model: key && !modelSpent() ? (prompt) => askForAgent(prompt, key) : null,
+      humanCheck: (pg) => visibleCaptcha(pg),
+      maxModelCalls: Math.max(0, Number(process.env.AGENT_MAX_MODEL_CALLS || 3)),
+      log: (line) => console.log(line),
+    });
+  } catch (e) {
+    out = { status: "needs_help", help_reason: "error", note: `The fall-back reader stopped: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`, agent: {} };
+  } finally {
+    await page.close().catch(() => {});
+  }
+  const a = out.agent ?? {};
+  console.log(`    fall-back reader: ${out.status}${out.help_reason ? `/${out.help_reason}` : ""}; ${a.steps ?? 0} screen(s), ${a.filled ?? 0} filled, ${a.uploads ?? 0} upload(s), ${a.modelCalls ?? 0} model call(s), ${a.cacheHits ?? 0} reused, ${a.rejected ?? 0} model choice(s) refused, ${a.blocked ?? 0} navigation(s) off the employer's sites refused`);
+  used(`fall-back reader: ${out.status === "applied" ? "applied" : submitPressed(job) ? "pressed, unconfirmed" : "stopped"}`);
+  if (a.modelCalls) used("fall-back reader: model call", a.modelCalls);
+  if (a.rejected) used("fall-back reader: model choice refused", a.rejected);
+  delete out.agent;
+  if (Array.isArray(out.unknown) && out.unknown.length) await recordUnknowns(out.unknown).catch(() => {});
+  // Nothing pressed and no further than the engine got (no more boxes
+  // filled): the engine's own stop stands, which the reports already know
+  // how to read.
+  if (!submitPressed(job) && out.status === "needs_help" && !out.heldAtSubmit && (["no_form", "error"].includes(out.help_reason) || (out.help_reason === first.help_reason && first.help_reason !== "incomplete" && (out.filled ?? 0) <= (first.filled ?? 0)))) {
+    return { ...first, note: `${String(first.note ?? "").slice(0, 220)} [fall-back reader: ${out.help_reason}]`.slice(0, 300) };
+  }
+  return out;
+}
+
+/**
+ * The answer stack the fall-back reader is given: the profile as this
+ * posting reads it, and one question's answer in applyToJobOnce's order
+ * (the rules, a field's value, a saved answer, the latest job, what is
+ * left), or null where nothing on file answers it.
+ */
+async function agentAnswerer(profile, job, answers) {
+  const own = forPosting(profile, job);
+  await workHistory(own, job).catch(() => null);
+  const saved = savedLookup(answers, job);
+  const answer = async (label) => {
+    const l = String(label ?? "").trim();
+    if (!l) return null;
+    return answerQuestion(l, own) ?? fieldValue(l, own) ?? saved(l) ?? (await workAnswer(l, own, job).catch(() => null)) ?? lastResort(l, own, job) ?? null;
+  };
+  return { own, answer };
+}
+
+/**
+ * The saved answers by question, as applyToJobOnce's lookupSaved reads
+ * them (the same helpers in the same order, without its counting): exact,
+ * the same question written another way, with a form's filler round it,
+ * the person's own answer in other words; an answer about an employer only
+ * where it was given about this one.
+ */
+function savedLookup(answers, job) {
+  const company = job?.company ?? "";
+  const exact = new Map((answers || []).map((a) => [a.q_key, a.answer]));
+  const byMeaning = answerIndex(answers || [], company);
+  const memory = memoryIndex(answers || [], company);
+  const firmRows = savedForEmployer(answers || [], company);
+  const firm = new Map(firmRows.map((a) => [a.q_key, a.answer]));
+  const firmByMeaning = answerIndex(firmRows, company);
+  return (label) => {
+    const l = String(label ?? "").trim();
+    if (!l) return null;
+    if (aboutEmployer(l, company)) return (firm.has(l) ? firm.get(l) : firmByMeaning.near(l)) ?? null;
+    if (exact.has(l)) return exact.get(l);
+    return byMeaning.find(l) ?? byMeaning.near(l) ?? memory.find(l) ?? null;
+  };
 }
 
 // Every role the owner has entered in settings, read once a run.
@@ -13996,6 +14093,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     // marked and never pressed, which is held as sent and unconfirmed: the
     // safe side, since from the record a press there cannot be told from
     // one that went (killed-mid-submit, loadtest/e2e/scenarios.mjs).
+    // What the page said before the press: words of thanks already there
+    // ("Thank you for your interest in ..." over the form) are no evidence
+    // after it, and were read as a confirmation of a form that sent nothing
+    // (agentfixtures.mjs elm). Then they count only with the form gone.
+    // Read before the gate, so that between the mark and the click there
+    // is still the click alone.
+    const pageBefore = `${await form.evaluate(() => document.body?.innerText ?? "").catch(() => "")}\n${await page.innerText("body").catch(() => "")}`.toLowerCase();
     await submit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
     await submit.click({ trial: true, timeout: 4000 }).catch(() => {});
     {
@@ -14021,15 +14125,18 @@ async function applyToJobOnce(context, job, profile, answers) {
     // run was recording that nothing confirmed it. It had already gone
     // through. The theory being tested at that moment — that the browser was
     // silently refusing the submit on validity — was wrong.
+    let formGoneNow = false;
     const bodyText = async () => {
       const inFrame = await form
         .evaluate(() => document.body?.innerText ?? "")
         .catch(() => "");
       const inPage = await page.innerText("body").catch(() => "");
+      if (thanksBefore) formGoneNow = await form.$$("input:not([type=hidden]), textarea, select").then((e) => e.length < 3).catch(() => true);
       return `${inFrame}\n${inPage}`.toLowerCase();
     };
 
-    const landed = (t) =>
+    const landed = (t) => landedWords(t) && (!thanksBefore || formGoneNow);
+    const landedWords = (t) =>
       // "Thanks for taking the time to apply to MongoDB!" — two applications
       // were submitted, verified by emailed code and accepted, and then filed
       // as unconfirmed because the thank-you was not one of four spellings.
@@ -14039,6 +14146,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       // Oracle's own screen once a form is accepted, shown while it saves.
       (ON_ORACLE && /you.{0,2}re all set/.test(t));
     const ON_ORACLE = /\.oraclecloud\.com$/i.test(hostOf(page.url()) ?? "");
+    const thanksBefore = landedWords(pageBefore);
 
     // The confirmation where the reading of the form's frame and the top
     // page cannot see it (formkit.mjs): the address went on to the portal's
@@ -14059,7 +14167,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         const seen = await f
           .evaluate(() => ({ text: (document.body?.innerText ?? "").toLowerCase().slice(0, 6000), boxes: document.querySelectorAll("input:not([type=hidden]), textarea, select").length }))
           .catch(() => null);
-        if (seen && seen.boxes < 3 && landed(seen.text)) return "a frame of the same portal";
+        if (seen && seen.boxes < 3 && landedWords(seen.text)) return "a frame of the same portal";
       }
       return null;
     };
@@ -16437,4 +16545,4 @@ if (process.env.APPLY_SELFTEST !== "1") main();
 
 export { applyToJob, resumeHtml, renderResumePdf, ensureTailored, readPosting };
 // The answering rules, for the checks (unit.mjs) and nothing else.
-export { answerQuestion, fieldValue, lastResort, defaultYesNo, forPosting };
+export { answerQuestion, fieldValue, lastResort, defaultYesNo, forPosting, agentAnswerer, bestOption };

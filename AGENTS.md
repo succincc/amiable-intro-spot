@@ -19,6 +19,7 @@
 - Scoring uses Gemini only when `GEMINI_API_KEY` is set, otherwise a free local keyword scorer — the user requires zero cost.
 - Applying happens only in the Chrome extension (`extension/`, packaged to `public/applypilot-extension.zip`); it signs in with the panel's email/password because RLS allows `authenticated` only. Re-zip after editing it.
 - Cloud applying runs in GitHub Actions (`apply.mjs` + `.github/workflows/apply.yml`), triggered by `runApplier` via GITHUB_TOKEN/GITHUB_REPO; it signs in with the panel email/password from repo secrets because no service key exists on Lovable Cloud.
+- Pages the engine's own filler cannot read (no form, no button it knows, boxes named only by machine names) go to a fall-back reader, `agent.mjs`, off unless the repository variable `AGENT_FALLBACK` is `1`. Values come only from the answer stack; its model only chooses from a fixed action schema checked in code (contact-fact keys, element numbers), navigation is held to the employer's and its hiring system's domains, and its one final press goes through `begin_submit` (`docs/AGENTS-ARCH.md`, `docs/AGENT-EVAL.md`).
 - LinkedIn, Indeed, and ZipRecruiter integrations live in `major-boards-selectors.mjs`, `major-boards-engine.mjs`, and `major-boards.mjs` (wired into `apply.mjs`, `watch.yml`, `apply.yml`, Settings, and Chrome extension cookie sync) so they reuse existing per-user `site_accounts` RLS, zero-cost AI/answer pipelines, and direct employer ATS delegation.
 
 ## Who owns what
