@@ -1511,6 +1511,104 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // UKG account recovery is the person's own decision, by their switch in
+  // Settings: exactly true allows it, anything else parks with where the
+  // switch is. And no path in the applier asks a UKG board for a reset
+  // without going through that decision.
+  const { ukgRecovery, ukgRecoveryOffNote, RECOVERY_SWITCH } = await import("./recovery.mjs");
+  check("ukg recovery: only the person's own switch allows it; once a run and once a week a board", [
+    ukgRecovery({ allowed: true }).go,
+    ukgRecovery({ allowed: false }).why, ukgRecovery({ allowed: undefined }).why, ukgRecovery({ allowed: "true" }).why, ukgRecovery({ allowed: 1 }).why, ukgRecovery().why,
+    ukgRecovery({ allowed: true, triedThisRun: true }).go, ukgRecovery({ allowed: true, recent: true }).go,
+    ukgRecovery({ allowed: false, triedThisRun: false, recent: false }).go,
+  ], [true, "off", "off", "off", "off", "off", false, false, false]);
+  const off = ukgRecoveryOffNote();
+  check("ukg recovery: switched off, the note says where the switch is and that it is the person's", [
+    off.includes(RECOVERY_SWITCH), /in Settings/.test(off), /only you can allow/.test(off), /sign in there yourself/.test(off),
+  ], [true, true, true, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("async function ukgAccount("), src.indexOf("const UKG_LOOKED"));
+  check("ukg recovery: every reset in the UKG account path is gated by the person's switch", [
+    /profile\.account_recovery\s*===\s*true/.test(body),
+    (body.match(/ukgRecovery\(\{ allowed: profile\.account_recovery/g) ?? []).length,
+    /mayReset && \(await press\(\/create or reset your password/.test(body),
+    /if \(recovery\.go\) \{[\s\S]{0,900}resetPassword\(page, key/.test(body),
+    /recovery\.why === "off"\) return \{ ok: false, reason: "recovery_off" \}/.test(body),
+  ], [false, 2, true, true, true]);
+}
+
+{
+  // ADP's sign-in, met, is written down by shape only: no value, no query
+  // value, nothing of the person's, whatever the page held.
+  const { safeShape, pathShape, isSecurityQuestion, SECURITY_QUESTIONS_NOTE, isAdpHost, tidyWords } = await import("./pageshape.mjs");
+  const raw = {
+    steps: ["Sign in", "Step 2 of 3"],
+    fields: [
+      { kind: "email", label: "Email or mobile", required: true, filled: true, value: "sam.fixture@example.com" },
+      { kind: "password", label: "Password", required: true, filled: false },
+      { kind: "text", label: "Contact sam.fixture@example.com at 732 555 0100", filled: true },
+    ],
+    buttons: ["Next", "Sign in with Google", "Next"],
+    links: ["Forgot your user ID/password?", "Create account", "https://example.com/x?y=1"],
+    frames: 1,
+    checks: 0,
+    value: "sam.fixture@example.com",
+  };
+  const snap = safeShape(raw, "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=1a2b3c4d-1111-2222-3333-444455556666&ccId=19000101_000001&jobId=987654&lang=en_US#/signin?email=sam.fixture@example.com");
+  const text = JSON.stringify(snap);
+  check("adp snapshot: shapes and labels, never a value, a query's value, an address or a number", [
+    /sam\.fixture|example\.com|7325550100|732 555|1a2b3c4d|987654|19000101|en_US/.test(text),
+    snap.at.path, JSON.stringify(snap.at.query), snap.counts.passwords, snap.counts.fields,
+    snap.fields[0].holds, snap.fields[1].holds ?? null, "value" in snap.fields[0], "value" in snap,
+    snap.buttons.length, snap.links.includes("[link]"),
+  ], [false, "mascsr/default/mdf/recruitment/recruitment.html", '["cid","ccId","jobId","lang"]', 1, 3, "something", null, false, false, 2, true]);
+  check("adp snapshot: an address's path parts that are not the portal's own words are '#'", [
+    pathShape("https://myjobs.adp.com/somefirm/cx/job-details?reqId=5001").path, pathShape("not a url").path, isAdpHost("workforcenow.adp.com"), isAdpHost("adp.com.example.net"), tidyWords("Call 555 0100"),
+  ], ["#/#/#", "", true, false, "Call N N"]);
+  check("security questions: an account form's question or answer box is known by its label, name or id; nothing else is", [
+    isSecurityQuestion("securityQuestion1Answer"), isSecurityQuestion("Security Question 1"), isSecurityQuestion("secret_answer"), isSecurityQuestion("Challenge question"), isSecurityQuestion("password hint"),
+    isSecurityQuestion("Password"), isSecurityQuestion("Confirm password"), isSecurityQuestion("Do you have a security clearance?"), isSecurityQuestion("Questions about this job"), isSecurityQuestion("Answer"),
+  ], [true, true, true, true, true, false, false, false, false, false]);
+  check("security questions: the person is told it is theirs, and nothing is made up", [/^Needs your security-question answers/.test(SECURITY_QUESTIONS_NOTE), /Nothing is made up/.test(SECURITY_QUESTIONS_NOTE)], [true, true]);
+}
+
+{
+  // A portal's own maintenance page is not a posting with no form, and a
+  // page that says it does not exist is a posting gone.
+  const { portalDown, GONE_RE } = await import("./gone.mjs");
+  check("portal down: by its own title or heading, never by a posting's words", [
+    portalDown({ title: "Workday is currently unavailable.", heading: "Workday is currently unavailable." }),
+    portalDown({ title: "Careers", heading: "We are down for scheduled maintenance" }),
+    portalDown({ title: "Service Unavailable", heading: "" }),
+    portalDown({ title: "Store Associate", heading: "Store Associate" }),
+    portalDown({ title: "Careers", heading: "" }),
+    portalDown({ title: "Inventory Lead", heading: "Shifts currently open" }),
+  ], [true, true, true, false, false, false]);
+  check("gone: 'the page you are looking for doesn't exist' is a posting gone", [
+    GONE_RE.test("The page you are looking for doesn't exist."), GONE_RE.test("The page you are looking for doesn\u2019t exist."), GONE_RE.test("Find the page you are looking for in our menu."),
+  ], [true, true, false]);
+}
+
+{
+  // A posting marked as stopping twice the same way is offered once more
+  // only for a fix made after its mark, and only for its own stop.
+  const { refixedStop } = await import("./refixed.mjs");
+  const M = " [the same again after a retry: not retried again]";
+  const sf = { ats: "successfactors", last_error: "Could not get past the sign-in wall: the SuccessFactors registration form did not go through." + M, updated_at: "2026-11-28T20:21:00Z" };
+  check("refixed: one more offer per fix, for the stop it was made for, never before or again", [
+    !!refixedStop(sf),
+    !!refixedStop({ ...sf, updated_at: "2026-11-29T03:00:00Z" }),
+    !!refixedStop({ ...sf, last_error: sf.last_error.replace(M, "") }),
+    !!refixedStop({ ...sf, ats: "workday" }),
+    !!refixedStop({ ats: "ukg", last_error: "This employer's board takes applications only from a signed-in account. Open the posting, sign in or register there, and apply." + M, updated_at: "2026-11-28T20:21:00Z" }),
+    !!refixedStop({ ats: "workday", last_error: "Never reached an application form — the page has no fields on it at all." + M, updated_at: "2026-11-28T10:00:00Z" }),
+    !!refixedStop({ ats: null, last_error: "No submit button found after filling 1 fields." + M, updated_at: "2026-11-28T16:00:00Z" }),
+    !!refixedStop({ ats: "oracle", last_error: "No submit button found after filling 0 fields." + M, updated_at: "bad" }),
+  ], [true, false, false, false, false, true, true, false]);
+}
+
+{
   // Being eighteen, against a list of ages: the one line that says it, and
   // never a choice between two, a guess at an age, or anything for a no.
   const { ageOption } = await import("./normalize.mjs");

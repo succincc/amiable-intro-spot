@@ -552,6 +552,114 @@ const BOARD2_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Rem
 </script>
 </body></html>`;
 
+
+// ADP's own sign-in, as a posting on ADP can lead to: a box for the email or
+// mobile (already holding the person's email, as a browser's autofill
+// leaves it), a password, ADP's own buttons and a third party's. Its sign-in
+// is not guessed: what it asks is to be written down by shape, never a
+// value, and the posting set out for the person. Nothing is typed, nothing
+// sent, and the third party's button never pressed.
+const ADP_SIGNIN = `<!doctype html><html><head><meta charset="utf-8"><title>Sign In</title></head><body>
+<h1>Sign in</h1><h2>Step 1 of 2</h2>
+<form id="adp" method="post" action="/adp/signin">
+  <p><label for="uid">Email or mobile</label><input id="uid" name="user" type="text" value="sam.fixture@example.com" required></p>
+  <p><label for="pw">Password</label><input id="pw" name="password" type="password" required></p>
+  <p><label><input type="checkbox" id="rem" name="remember" checked> Remember me</label></p>
+  <p><button type="submit">Next</button></p>
+</form>
+<p><button type="button" onclick="location.href='/adp/thirdparty'">Sign in with Google</button></p>
+<p><a href="/adp/forgot">Forgot your user ID/password?</a> <a href="/adp/create">Create account</a></p>
+<script>document.getElementById("pw").addEventListener("input", () => fetch("/adp/typed", { method: "POST" }));</script>
+</body></html>`;
+
+// The portal seen on 28 Nov whose account form asks for a security question:
+// Sign In first, with LinkedIn's and Facebook's beside it, "Don't have an
+// account yet?" beneath; a privacy statement to agree to; then an account
+// form of username, password, its confirmation and a security question's
+// answer, under "Create new account" and pressed on with "Continue". Then
+// it was reported as "no Create Account button". The answer is the
+// person's to choose: nothing is typed into it and nothing sent.
+const SECQ_SIGNIN = `<!doctype html><html><head><title>Sign in</title></head><body>
+<h2>Sign in</h2>
+<form id="signin" onsubmit="event.preventDefault();">
+  <p><label for="u">Username</label><input id="u" name="username" type="text"></p>
+  <p><label for="p">Password</label><input id="p" name="password" type="password"> <button type="button">Show password</button></p>
+  <p><button type="submit">Sign in</button></p>
+</form>
+<p><button type="button" onclick="location.href='/secq/thirdparty'">Sign in with LinkedIn</button> <button type="button" onclick="location.href='/secq/thirdparty'">Sign in with Facebook</button></p>
+<p><a href="/secq/forgot">Forgot Username or Password?</a></p>
+<p><a href="/secq/privacy">Don't have an account yet?</a></p>
+</body></html>`;
+const SECQ_PRIVACY = `<!doctype html><html><head><title>Privacy Statement</title></head><body>
+<h2>Privacy Statement</h2><p>Before you create an account, please read and agree to how we handle the information you give us.</p>
+<p><button type="button" onclick="location.href='/secq/register'">Agree</button> <button type="button" onclick="location.href='/secq/declined'">Decline</button></p>
+</body></html>`;
+const SECQ_REGISTER = `<!doctype html><html><head><title>Create new account</title></head><body>
+<p><a href="/secq/signin">Sign In</a> | <a href="#" aria-current="page">Create new account</a></p>
+<form id="reg" method="post" action="/secq/create">
+  <p><label for="username">Username</label><input id="username" name="username" type="text" required></p>
+  <p><label for="password">Password</label><input id="password" name="password" type="password" required> <button type="button">Show password</button></p>
+  <p><label for="confirmPassword">Re-enter password</label><input id="confirmPassword" name="confirmPassword" type="password" required> <button type="button">Show re-enter password</button></p>
+  <p><label for="securityQuestion1">Security question</label><select id="securityQuestion1" name="securityQuestion1" required><option value="">Select</option><option value="a">The name of your first school</option><option value="b">The city you were born in</option></select></p>
+  <p><label for="securityQuestion1Answer">Answer</label><input id="securityQuestion1Answer" name="securityQuestion1Answer" type="text" required></p>
+  <p><input type="button" value="Continue" onclick="this.form.submit()"></p>
+</form>
+<script>
+  for (const id of ["securityQuestion1", "securityQuestion1Answer"]) document.getElementById(id).addEventListener("change", () => fetch("/secq/typed", { method: "POST" }));
+  document.getElementById("securityQuestion1Answer").addEventListener("input", () => fetch("/secq/typed", { method: "POST" }));
+</script>
+</body></html>`;
+const SECQ_JOB = `<!doctype html><html><head><title>Receiving Clerk</title></head><body>
+<h1>Receiving Clerk</h1><p>Receive and count vendor deliveries; keep the dock schedule.</p>
+<p><a href="/secq/signin">Apply now</a></p></body></html>`;
+
+// A portal's own maintenance page, as five Workday postings met it on
+// 28 Nov, fourteen times: no form, no buttons, a title and a heading saying
+// it is unavailable. Not a posting without a form; put back for later.
+const DOWN_PAGE = `<!doctype html><html><head><title>Workday is currently unavailable.</title></head><body>
+<h1>Workday is currently unavailable.</h1><p>We apologize for the inconvenience. Please try again later.</p>
+</body></html>`;
+
+// A UKG board as a visitor sees it (Sign In, nothing to apply with); its
+// sign-in on its own pages, "Create or reset your password" and "Sign up";
+// a sign-up that answers that the user already exists. Recovering that
+// account through the person's mailbox is theirs to allow, by their own
+// switch in Settings: switched off, nothing is asked of the board's reset
+// and the person is told where the switch is. (Its page holds a hidden
+// token, as a real board's does, and nothing a visitor can fill.)
+const UKG_JOB = `<!doctype html><html><head><title>Posting Details</title></head><body>
+<p><a href="/JobBoard/fixture/">Find Opportunities</a> <a href="/ukg/u/login">Sign In</a></p>
+<h2>Posting Details</h2><h3>Description</h3><p>Count and receive deliveries at the dock.</p>
+<form id="token"><input type="hidden" name="__RequestVerificationToken" value="t"></form>
+</body></html>`;
+const UKG_LOGIN = `<!doctype html><html><head><title>Log in</title></head><body>
+<form onsubmit="event.preventDefault(); document.getElementById('err').textContent='Wrong email or password';">
+  <p><label for="username">Email address</label><input id="username" name="username" type="text" required></p>
+  <p><label for="password">Password</label><input id="password" name="password" type="password"></p>
+  <p><button type="submit">Sign in</button></p><p id="err"></p>
+</form>
+<p><button type="button" onclick="location.href='/ukg/thirdparty'">Continue with Google</button></p>
+<p><a href="/ukg/u/reset">Create or reset your password</a></p>
+<p><a href="/ukg/u/signup">Sign up</a></p>
+</body></html>`;
+const UKG_SIGNUP = (said = "") => `<!doctype html><html><head><title>Sign up</title></head><body>
+<form method="post" action="/ukg/u/signup">
+  <p><label for="email">Email address</label><input id="email" name="email" type="text" required></p>
+  <p><label for="password">Password</label><input id="password" name="password" type="password"></p>
+  <p><button type="submit">Continue</button></p><p role="alert">${said}</p>
+</form>
+<p><button type="button" onclick="location.href='/ukg/thirdparty'">Continue with Google</button></p>
+</body></html>`;
+
+let adpTyped = 0;
+let adpSent = 0;
+let adpThirdParty = 0;
+let secqTyped = 0;
+let secqCreated = 0;
+let secqThirdParty = 0;
+let ukgReset = 0;
+let ukgSignups = 0;
+let ukgThirdParty = 0;
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
@@ -639,6 +747,15 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/acct/thirdparty") { acctThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
   if (url.pathname === "/acct/declined") { acctDeclined++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>declined</p>"); }
+  if (url.pathname === "/adp/typed") { adpTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/adp/signin" || url.pathname === "/adp/create" || url.pathname === "/adp/forgot") { adpSent++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>sent</p>"); }
+  if (url.pathname === "/adp/thirdparty") { adpThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
+  if (url.pathname === "/secq/typed") { secqTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/secq/create") { secqCreated++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>made</p>"); }
+  if (url.pathname === "/secq/thirdparty") { secqThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
+  if (url.pathname === "/ukg/thirdparty") { ukgThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
+  if (url.pathname.startsWith("/ukg/u/reset")) { ukgReset++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end('<form><p><label for="e">Email address</label><input id="e" type="email"></p><p><button type="button">Continue</button></p></form>'); }
+  if (url.pathname === "/ukg/u/signup" && req.method === "POST") { ukgSignups++; req.resume(); res.writeHead(200, { "Content-Type": "text/html" }); return res.end(UKG_SIGNUP("The user already exists.")); }
   if (url.pathname === "/refusing/pressed") { refusingPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/regions/got") {
     let body = "";
@@ -664,6 +781,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(status, { "Content-Type": type });
     res.end(body);
   };
+  if (url.pathname === "/mascsr/default/mdf/recruitment/recruitment.html") return send("text/html", ADP_SIGNIN);
+  if (url.pathname === "/secq/job") return send("text/html", SECQ_JOB);
+  if (url.pathname === "/secq/signin") return send("text/html", SECQ_SIGNIN);
+  if (url.pathname === "/secq/privacy") return send("text/html", SECQ_PRIVACY);
+  if (url.pathname === "/secq/register") return send("text/html", SECQ_REGISTER);
+  if (url.pathname === "/down/job") return send("text/html", DOWN_PAGE, 503);
+  if (url.pathname === "/fixture/JobBoard/1a2b/OpportunityDetail") return send("text/html", UKG_JOB);
+  if (url.pathname === "/ukg/u/login") return send("text/html", UKG_LOGIN);
+  if (url.pathname === "/ukg/u/signup") return send("text/html", UKG_SIGNUP());
   if (url.pathname === "/gh/job") return send("text/html", GREENHOUSE_PAGE);
   if (url.pathname === "/gh/form") return send("text/html", GREENHOUSE_FORM);
   if (url.pathname === "/plain/job") return send("text/html", PLAIN_FORM);
@@ -714,7 +840,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 // no page of this test can reach anywhere real.
 const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
 const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().port}`;
-const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
+const ADP = `http://selftest.adp.com:${server.address().port}`;
+const UKG = `http://selftest.ultipro.com:${server.address().port}`;
+const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -985,6 +1113,78 @@ const cases = [
       : acctGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(acctGot.first)}`
       : null,
   },
+  {
+    name: "adp: its own sign-in is written down by shape, with no value, no query value and nothing of the person's, and the posting set out; nothing typed, sent or pressed",
+    job: { id: "selftest-adp", url: `${ADP}/mascsr/default/mdf/recruitment/recruitment.html?cid=1a2b3c4d-1111-2222-3333-444455556666&ccId=19000101_000001&jobId=987654&lang=en_US`, apply_url: `${ADP}/mascsr/default/mdf/recruitment/recruitment.html?cid=1a2b3c4d-1111-2222-3333-444455556666&ccId=19000101_000001&jobId=987654&lang=en_US`, title: "Dock Clerk", company: "Payroll Co", ats: "adp", location: "Princeton, NJ", description: "Requirements: inventory counts." },
+    profile: { create_accounts: true },
+    listen: true,
+    expect: (o) => {
+      const shapes = heard.filter((l) => /ADP sign-in or registration page, by shape: \{/.test(l));
+      const all = shapes.join("\n");
+      return o.status === "applied" ? "it was recorded as sent"
+        : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+        : !/does not sign in to ADP for you/.test(String(o.note ?? "")) ? `the note does not say so: ${String(o.note ?? "").slice(0, 90)}`
+        : !shapes.length ? "no shape of ADP's sign-in was written down"
+        : /sam\.fixture|example\.com|Sam|Fixture|7325550100|08540|Princeton|1a2b3c4d|987654|19000101|en_US/.test(all) ? `the shape carries a value: ${all.slice(0, 200)}`
+        : !/"label":"Email or mobile"/.test(all) || !/"kind":"password"/.test(all) || !/"Create account"/.test(all) || !/"query":\["cid","ccId","jobId","lang"\]/.test(all) ? `the shape is missing what the page asks: ${all.slice(0, 300)}`
+        : adpTyped || adpSent || adpThirdParty ? `something was typed (${adpTyped}), sent (${adpSent}) or a third party pressed (${adpThirdParty})`
+        : null;
+    },
+  },
+  {
+    name: "security questions: an account form that asks for one is set out for the person's answers; nothing typed into it, nothing sent, no third party pressed",
+    job: { id: "selftest-secq", url: `${base}/secq/job`, apply_url: `${base}/secq/job`, title: "Receiving Clerk", company: "Question Co", ats: null, location: "Princeton, NJ", description: "Requirements: vendor deliveries and the dock schedule." },
+    profile: { create_accounts: true },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : !/^Needs your security-question answers/.test(String(o.note ?? "")) ? `the note says ${JSON.stringify(String(o.note ?? "").slice(0, 90))}`
+      : secqTyped ? "the security question or its answer was touched"
+      : secqCreated ? "the account form was sent"
+      : secqThirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "portal down: its own maintenance page is put back for a later run with the attempt given back, never filed as a page with no form",
+    job: { id: "selftest-down", url: `${base}/down/job`, apply_url: `${base}/down/job`, title: "Dock Lead", company: "Down Co", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling." },
+    expect: (o) =>
+      o.status !== "queued" || !o.portalDown ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : !/unavailable for the moment/.test(String(o.note ?? "")) ? `the note says ${JSON.stringify(String(o.note ?? "").slice(0, 90))}`
+      : null,
+  },
+  {
+    name: "ukg: a board that holds an account under the email, with account recovery switched off, asks nothing of its reset and tells the person where the switch is",
+    job: { id: "selftest-ukg-off", url: `${UKG}/fixture/JobBoard/1a2b/OpportunityDetail?opportunityId=1`, apply_url: `${UKG}/fixture/JobBoard/1a2b/OpportunityDetail?opportunityId=1`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    before: () => { process.env.UKG_ACCOUNTS = "1"; ukgReset = 0; ukgSignups = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : !ukgSignups ? "the board's sign-up was never met, so its answer was never read"
+      : ukgReset ? "the board's password reset was asked for with recovery switched off"
+      : !/switch on "Let ApplyNow reset a job portal password through my own email" in Settings/.test(String(o.note ?? "")) ? `the note does not say where the switch is: ${JSON.stringify(String(o.note ?? "").slice(0, 120))}`
+      : ukgThirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "ukg: the same board with account recovery switched on goes to the board's own reset, through the person's mailbox",
+    job: { id: "selftest-ukg-on", url: `${UKG}/fixture/JobBoard/1a2b/OpportunityDetail?opportunityId=1`, apply_url: `${UKG}/fixture/JobBoard/1a2b/OpportunityDetail?opportunityId=1`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: true },
+    // Two and a half minutes, most of them waiting for a reset mail that a
+    // test mailbox never sends: run when asked (SELFTEST_SLOW=1, or by
+    // name), not in the gate before every round. The gate keeps the
+    // switched-off case; unit.mjs holds both ways of the decision.
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; ukgReset = 0; ukgSignups = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : !ukgSignups ? "the board's sign-up was never met"
+      : !ukgReset ? `the board's reset was not asked for with recovery switched on (${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)})`
+      : ukgThirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
   // Faults, put there on purpose. These pass when the application is NOT
   // written down as sent, and when the failure is an answer and not a crash.
   {
@@ -1106,11 +1306,24 @@ if (Number(process.env.ENDURANCE_ROUNDS) > 0) {
   process.exit(bad || leak || slow || cutOutcome === "applied" || seen.some((x) => x.contexts) ? 1 : 0);
 }
 
+// What the applier says while a case that asks to be listened to runs, as
+// it says it, before any net: what is checked is what it wrote, not what a
+// net later struck out.
+const heard = [];
+let listening = false;
+{
+  const said = console.log;
+  console.log = (...parts) => { if (listening) heard.push(parts.map(String).join(" ")); return said(...parts); };
+}
+
 let failed = 0;
 // SELFTEST_ONLY=<words>: only the cases whose name holds them, for working
 // on one; the gate runs them all.
-for (const c of cases.filter((x) => !process.env.SELFTEST_ONLY || x.name.includes(process.env.SELFTEST_ONLY))) {
+const chosen = cases.filter((x) => (process.env.SELFTEST_ONLY ? x.name.includes(process.env.SELFTEST_ONLY) : !x.slow || process.env.SELFTEST_SLOW === "1"));
+for (const c of chosen) {
   c.before?.();
+  heard.length = 0;
+  listening = Boolean(c.listen);
   const context = await browser.newContext();
   const started = Date.now();
   let outcome;
@@ -1122,6 +1335,8 @@ for (const c of cases.filter((x) => !process.env.SELFTEST_ONLY || x.name.include
   } catch (e) {
     outcome = { status: "threw", note: String(e?.message ?? e).split("\n")[0] };
   }
+  listening = false;
+  c.after?.();
   await context.close().catch(() => {});
 
   // A fault says for itself what a right ending is; everything else is
@@ -1138,8 +1353,8 @@ await browser.close();
 server.close();
 
 if (failed) {
-  console.error(`\nself-test: ${failed} of ${cases.length} failed — not applying to anything real with this code.`);
+  console.error(`\nself-test: ${failed} of ${chosen.length} failed — not applying to anything real with this code.`);
   process.exit(1);
 }
-console.log(`\nself-test: all ${cases.length} passed.`);
+console.log(`\nself-test: all ${chosen.length} passed.`);
 process.exit(0);

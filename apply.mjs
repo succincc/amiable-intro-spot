@@ -47,7 +47,8 @@ import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly } from "./screening.mjs";
-import { resetRecently } from "./recovery.mjs";
+import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
+import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
@@ -55,7 +56,8 @@ import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
-import { GONE_RE } from "./gone.mjs";
+import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
+import { refixedStop, MARK as REFIX_MARK } from "./refixed.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-selectors.mjs";
 import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
@@ -256,7 +258,7 @@ export function sentPerhaps(job) {
 }
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -333,6 +335,33 @@ async function requeueStaleParked() {
     console.log(`Looking for parked jobs failed: ${String(e?.message ?? e).slice(0, 120)}`);
     return null;
   })) ?? []).filter((r) => !sentPerhaps(r));
+
+  // Marked as stopping the same way twice, before a change made for that
+  // very stop (refixed.mjs): offered once more, each, so the fix reaches
+  // them. Once offered, their next word is newer than the fix.
+  {
+    const marked = ((await db(
+      `jobs?status=eq.needs_help&help_reason=in.(${RETRYABLE_PARKED.join(",")})` +
+        `&last_error=like.*${encodeURIComponent(REFIX_MARK)}*&select=id,ats,help_reason,last_error,updated_at&order=score.desc.nullslast&limit=1000`,
+    ).catch(() => null)) ?? []).filter((r) => !sentPerhaps(r));
+    const again = marked.map((r) => [r, refixedStop(r)]).filter(([, f]) => f);
+    if (again.length) {
+      const ids = again.map(([r]) => r.id);
+      let back = 0;
+      for (let i = 0; i < ids.length; i += 50) {
+        const ok = await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: new Date().toISOString() }),
+        }).then(() => true).catch(() => false);
+        if (!ok) break;
+        back += Math.min(50, ids.length - i);
+      }
+      const by = {};
+      for (const [, f] of again.slice(0, back)) by[f.why.split(" (")[0].slice(0, 70)] = (by[f.why.split(" (")[0].slice(0, 70)] ?? 0) + 1;
+      if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}`); used("marked postings offered once more after a fix for their stop", back); }
+    }
+  }
   if (!stale?.length) return;
 
   let done = 0;
@@ -1868,12 +1897,24 @@ async function icimsDoor(page, profile) {
   return { passed: false };
 }
 
+// Portals whose account form asked for security questions, this run.
+const SECURITY_WALLS = new Set();
+
+/** What a person is told when an account could not be made or used. */
+export function signInWallNote(account) {
+  if (account?.reason === "security_questions") return SECURITY_QUESTIONS_NOTE;
+  return `Could not get past the sign-in wall: ${account?.reason}.`;
+}
+
 async function ensureAccount(page, profile, job) {
   const host = hostOf(page.url());
   if (!host) return { ok: false, reason: "no host" };
   // SAP's portals have their own two screens and their own way of telling
   // employers apart.
   if (/(^|\.)(successfactors\.(com|eu)|sapsf\.(com|eu))$/i.test(host)) return await successFactorsAccount(page, profile, job);
+  // A portal whose account wants security questions wants them for every
+  // posting on it: said as that, not as a refusal.
+  if (SECURITY_WALLS.has(host)) return { ok: false, reason: "security_questions" };
   if (WALLED_HOSTS.has(host)) {
     return { ok: false, reason: "this portal's sign-in already refused an earlier job in this run; not trying it again" };
   }
@@ -2071,6 +2112,35 @@ async function ensureAccount(page, profile, job) {
       // A form drawn by the page's own script, a beat after the page.
       for (let i = 0; i < 8 && !(await boxesShown()); i++) await page.waitForTimeout(1000);
       frame = (await richestFrame(page)).frame;
+    }
+  }
+
+  // An account form (or a sign-in) that asks for security questions. Their
+  // answers are what the person sets up for themselves, so nothing is typed
+  // into them, nothing is guessed, and nothing else on this form is sent: the
+  // posting is set out for the person with that reason. Seen on 28 Nov: an
+  // account form of username, password, its confirmation and
+  // "securityQuestion1Answer", reported then as "no Create Account button".
+  {
+    const asked = [];
+    for (const f of page.frames()) {
+      const got = await f
+        .evaluate((src) => {
+          const re = new RegExp(src, "i");
+          const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+          const labelOf = (e) => ((e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText) || e.closest("label")?.innerText || "").replace(/\s+/g, " ");
+          return Array.from(document.querySelectorAll("input, select, textarea"))
+            .filter((e) => e.type !== "hidden" && shown(e))
+            .filter((e) => [e.getAttribute("name"), e.id, e.getAttribute("aria-label"), e.getAttribute("placeholder"), labelOf(e)].some((t) => re.test(String(t ?? ""))))
+            .map((e) => (e.tagName === "SELECT" ? "select" : e.type || e.tagName.toLowerCase()));
+        }, SECURITY_QUESTION_RE.source)
+        .catch(() => []);
+      asked.push(...got);
+    }
+    if (asked.length) {
+      console.log(`    the account form asks for security questions (${asked.length} box(es): ${JSON.stringify(asked.slice(0, 6))}); their answers are the person's own, so nothing is typed or sent`);
+      SECURITY_WALLS.add(host);
+      return { ok: false, reason: "security_questions" };
     }
   }
 
@@ -7442,7 +7512,7 @@ const plainLog = console.log.bind(console);
 // two rounds into one.
 const EVIDENCE = new Map();
 const EVIDENCE_RE =
-  /offered \[|offers to press|dismissed a banner|offers \[|offering \[|-> empty|did not take|refused|missing "|no options|never enabled|no box was found|what the form shows|own verdict|what was clicked|page offered|no form here|registering at|source trace|skills trace|prompt skeleton|password reset|    oracle |oracle:|resume reader|from the resume|is yes\/no but|self-identified|opened a second|pressed "|pressing "|pressed it|form state|click did not land|asked for a box|still on the login|page complaints|assumed "|wall|code lookup|no security code|has no answer|required but no answer|page says|second list|found a subject|code in the boxes|after the code/;
+  /offered \[|offers to press|dismissed a banner|offers \[|offering \[|-> empty|did not take|refused|missing "|no options|never enabled|no box was found|what the form shows|own verdict|what was clicked|page offered|no form here|registering at|source trace|skills trace|prompt skeleton|password reset|    oracle |oracle:|resume reader|from the resume|is yes\/no but|self-identified|opened a second|pressed "|pressing "|pressed it|form state|click did not land|asked for a box|still on the login|page complaints|assumed "|wall|code lookup|no security code|by shape:|security questions|has no answer|required but no answer|page says|second list|found a subject|code in the boxes|after the code/;
 console.log = (...parts) => {
   const n = TAG.getStore();
   if (n === undefined) return plainLog(...parts);
@@ -7731,7 +7801,11 @@ async function ukgAccount(page, form, profile, job) {
     }
     // The board's own "Create or reset your password", for the account this
     // bot made there: a link is mailed, and a new password set through it.
-    if (process.env.UKG_RESET === "1" && (await press(/create or reset your password|forgot (your )?password|reset (your )?password/i))) {
+    // Only where the person allowed recovery in Settings, as below: the
+    // board's reset is asked for at most once a run and once a week.
+    const mayReset = process.env.UKG_RESET === "1" && ukgRecovery({ allowed: profile.account_recovery, triedThisRun: RESET_TRIED.has(key), recent: !(await resetNotRecent(key)) }).go;
+    if (mayReset) RESET_TRIED.add(key);
+    if (mayReset && (await press(/create or reset your password|forgot (your )?password|reset (your )?password/i))) {
       await page.waitForTimeout(3500);
       console.log(`    its reset screen: ${JSON.stringify(await shapeNow())}`);
       const box = await inAny('input[name=email], input[type=email], input[name=username], input[type=text]');
@@ -7905,7 +7979,9 @@ async function ukgAccount(page, form, profile, job) {
     // board's own "forgot password", its link read from their inbox, a new
     // password saved sealed, and the sign-in done again with it.
     let asked = false;
-    if (profile.account_recovery === true && !RESET_TRIED.has(key) && (await resetNotRecent(key))) {
+    const recovery = ukgRecovery({ allowed: profile.account_recovery, triedThisRun: RESET_TRIED.has(key), recent: !(await resetNotRecent(key)) });
+    if (!recovery.go) console.log(`    UKG holds an account under this email; no password reset asked (${recovery.why === "off" ? "account recovery is switched off in Settings" : recovery.why})`);
+    if (recovery.go) {
       RESET_TRIED.add(key);
       asked = true;
       console.log("    UKG holds an account under this email; asking UKG for a password reset to the person's own mailbox (they allowed account recovery)");
@@ -7924,6 +8000,9 @@ async function ukgAccount(page, form, profile, job) {
       console.log("    UKG's password reset did not go through");
     }
     await saveAccount(key, email, password, "failed", job.id, `the board says an account already exists under this email${asked ? "; password reset requested through the portal's own email link, and it did not go through" : ""}`);
+    // Switched off: the person is told where their switch is, not left to
+    // guess why an account they hold was not used.
+    if (recovery.why === "off") return { ok: false, reason: "recovery_off" };
     return { ok: false, reason: "the board says an account already exists under this email" };
   }
   if (shape.accept) await press(/^\s*(accept|authorize|allow|continue)\s*$/i);
@@ -8805,6 +8884,35 @@ function hostOf(url) {
   } catch {
     return "";
   }
+}
+
+/**
+ * ADP's own sign-in or registration page, met anywhere: what it asks for is
+ * written to the log by shape (pageshape.mjs: its steps, box labels and
+ * kinds, buttons and links, the address without the query's values; never
+ * a value), and the posting is set out for the person. Nothing is typed
+ * and nothing is pressed. Null where the page is not ADP's.
+ */
+async function adpSignInWall(page) {
+  if (!isAdpHost(hostOf(page.url()))) return null;
+  await logAdpShape(page, "ADP sign-in or registration page");
+  return { status: "needs_help", help_reason: "login", note: ADP_SIGNIN_NOTE };
+}
+
+/** ADP's page as it stands, by shape only, frame by frame. */
+async function logAdpShape(page, what) {
+  let said = 0;
+  for (const f of page.frames()) {
+    if (f !== page.mainFrame() && !isAdpHost(hostOf(f.url()))) continue;
+    const raw = await f.evaluate(readShape).catch(() => null);
+    if (!raw) continue;
+    const snap = safeShape(raw, f.url());
+    if (!snap.counts.fields && !snap.buttons.length && !snap.links.length) continue;
+    console.log(`    ${what}, by shape: ${JSON.stringify(snap).slice(0, 1500)}`);
+    said++;
+  }
+  if (!said) console.log(`    ${what}, by shape: nothing readable on it`);
+  return said;
 }
 
 /**
@@ -9900,6 +10008,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       .catch(() => null);
 
     if (wall) {
+      // ADP's own sign-in or registration: not guessed, whatever the
+      // setting. What it asks for is recorded by shape, and it is the
+      // person's to do.
+      const adp = await adpSignInWall(page);
+      if (adp) return adp;
       if (profile.create_accounts !== true) {
         return {
           status: "needs_help",
@@ -9915,7 +10028,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           note:
             account.reason === "email_verification"
               ? "Registered, but the portal emailed a verification code. The account is saved in Settings."
-              : `Could not get past the sign-in wall: ${account.reason}.`,
+              : signInWallNote(account),
         };
       }
       // Registered or signed in. The application itself is a step further on,
@@ -12275,6 +12388,8 @@ async function applyToJobOnce(context, job, profile, answers) {
     // "1 required item is still empty: password" invites you to go and type
     // one, when the actual answer is that the applier should have registered.
     if (missing.some((m) => /password/i.test(m))) {
+      const adp = await adpSignInWall(page);
+      if (adp) return { ...adp, filled };
       if (profile.create_accounts !== true) {
         return {
           status: "needs_help",
@@ -12303,7 +12418,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             account.reason === "email_verification"
               ? "Registered, and the portal emailed a verification code. The account is saved " +
                 "in Settings → applying."
-              : `Could not get past the sign-in wall: ${account.reason}.`,
+              : signInWallNote(account),
         };
       }
       // Getting past the wall — by registering OR by signing in — earns
@@ -12405,6 +12520,8 @@ async function applyToJobOnce(context, job, profile, answers) {
               note: "The page was still being drawn when it was read. Requeued to apply.",
             };
           }
+          const adp = await adpSignInWall(page);
+          if (adp) return adp;
           if (profile.create_accounts === true) {
             const account = await ensureAccount(page, profile, job);
             console.log(
@@ -12420,7 +12537,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             return {
               status: "needs_help",
               help_reason: "login",
-              note: `This portal's sign-in rendered no fields at all: ${account.reason}`.slice(0, 300),
+              note: account.reason === "security_questions" ? SECURITY_QUESTIONS_NOTE : `This portal's sign-in rendered no fields at all: ${account.reason}`.slice(0, 300),
             };
           }
         }
@@ -12437,6 +12554,13 @@ async function applyToJobOnce(context, job, profile, answers) {
           }))
           .catch(() => null);
         console.log(`    no form here: ${JSON.stringify(where)}`);
+        // The portal's own maintenance or outage page: not a posting without
+        // a form, and not one to give up on. Put back for a later run, and
+        // the employer's other postings wait with it.
+        if (where && portalDown(where)) {
+          console.log("    the portal says it is unavailable for the moment; put back for a later run");
+          return { status: "queued", help_reason: null, portalDown: true, note: PORTAL_DOWN_NOTE };
+        }
         if (await postingGone(page)) {
           console.log("    the page says the posting is no longer open");
           return { status: "skipped", skip_reason: "the posting is no longer open, by its own page" };
@@ -12735,10 +12859,29 @@ async function applyToJobOnce(context, job, profile, answers) {
               console.log("    ADP holds an account under the email on file; taking this up again under the same mailbox's plus-address");
               return { status: "queued", help_reason: null, note: "ADP holds an account under the email on file; retried under the same mailbox's plus-address." };
             }
+            // Evidence for building ADP's sign-in from what it really shows,
+            // not from a guess: this screen by shape, and once a run the
+            // screen behind ADP's own plain "Sign in" (never a third
+            // party's), by shape too. Nothing is typed into either.
+            await logAdpShape(page, "ADP's form, after it said an account exists");
+            let looked = false;
+            if (!ADP_LOOKED.done) {
+              ADP_LOOKED.done = true;
+              const THIRD = /google|linkedin|apple|facebook|microsoft|github|okta|\bsso\b|single[- ]sign/i;
+              const way = page.locator("a, button, sdf-button, sdf-link").filter({ hasText: /^\s*(sign in|log in|already have an account\??( sign in)?)\s*$/i }).filter({ visible: true });
+              for (let k = 0, n = Math.min(await way.count().catch(() => 0), 6); k < n && !looked; k++) {
+                const one = way.nth(k);
+                if (THIRD.test((await one.innerText().catch(() => "")) || "")) continue;
+                await one.click({ timeout: 5000 }).catch(() => {});
+                await page.waitForTimeout(5000);
+                looked = (await logAdpShape(page, "ADP sign-in page")) > 0;
+              }
+              if (!looked) console.log("    ADP shows no plain sign-in to look at on this screen");
+            }
             return {
               status: "needs_help",
               help_reason: "login",
-              note: "ADP says an account already exists under this email, and takes applications from it only signed in. Open the posting, sign in to ADP, and apply.",
+              note: `ADP says an account already exists under this email, and takes applications from it only signed in. Open the posting, sign in to ADP, and apply.${looked ? " (ADP's sign-in was recorded by shape, no values, to build it from.)" : ""}`,
             };
           }
         }
@@ -12775,7 +12918,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             return {
               status: "needs_help",
               help_reason: "login",
-              note: `This employer's board takes applications only from an account, and one could not be made or signed in to: ${account.reason}`.slice(0, 300),
+              note: account.reason === "recovery_off" ? ukgRecoveryOffNote() : `This employer's board takes applications only from an account, and one could not be made or signed in to: ${account.reason}`.slice(0, 300),
             };
           }
           if (wall) {
@@ -14149,6 +14292,12 @@ const main = async () => {
       const said = (await db("jobs?last_error=ilike.*ADP%20says%20an%20account%20already%20exists*&select=id,ats&limit=3").catch(() => null)) ?? [];
       const waiting = (await db("jobs?status=eq.queued&or=(ats.eq.adp,url.ilike.*adp.com*,apply_url.ilike.*adp.com*)&select=id&limit=200").catch(() => null)) ?? [];
       if (said.length || waiting.length) console.log(`note: ADP has said an account exists ${said.length >= 3 ? "three times or more" : `${said.length} time(s)`} on record (their portal is recorded as ${JSON.stringify([...new Set(said.map((r) => r.ats ?? "none"))])}); ${waiting.length} ADP posting(s) are queued`);
+      // One is left to be opened while nothing on record says ADP's sign-in
+      // was looked at by shape: what it really asks for is the evidence the
+      // next change is built from (nothing is typed into it).
+      const looked = said.length >= 3 && waiting.length ? ((await db("jobs?last_error=ilike.*ADP%27s%20sign-in%20was%20recorded%20by%20shape*&select=id&limit=1").catch(() => null)) ?? []) : [];
+      const probe = said.length >= 3 && waiting.length && !looked.length ? waiting.shift() : null;
+      if (probe) console.log("one ADP posting left queued, to record ADP's sign-in by shape (nothing typed into it)");
       if (said.length >= 3 && waiting.length) {
         const moved = (await db(`jobs?status=eq.queued&id=in.(${waiting.map((r) => r.id).join(",")})`, {
           method: "PATCH",
@@ -14869,6 +15018,13 @@ const main = async () => {
       }
       if (!DRY_RUN && outcome.help_reason) patch.help_reason = outcome.help_reason;
       if (!DRY_RUN && outcome.skip_reason) patch.skip_reason = outcome.skip_reason;
+      // An outage is not the posting's: the attempt it took is given back,
+      // the first time. Met again straight after, it is spent, so a portal
+      // that stays down stops being visited after its three.
+      if (!DRY_RUN && outcome.portalDown) {
+        patch.help_reason = null;
+        if (!String(job.last_error ?? "").startsWith(PORTAL_DOWN_NOTE)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
+      }
       // The note is kept either way: on a dry run it is the only record of
       // what the applier saw on that form.
       if (outcome.note) patch.last_error = outcome.note;
@@ -14921,7 +15077,7 @@ const main = async () => {
       // to the same refusal. One is enough to know; the rest stay queued for
       // a later run and the time goes to employers that are letting
       // applications through.
-      if (outcome.status === "needs_help" && (outcome.help_reason === "captcha" || /try again later|too many (requests|attempts)|temporarily unavailable/i.test(String(outcome.note ?? "")))) {
+      if (outcome.portalDown || (outcome.status === "needs_help" && (outcome.help_reason === "captcha" || /try again later|too many (requests|attempts)|temporarily unavailable/i.test(String(outcome.note ?? ""))))) {
         if (!STALLED_COMPANIES.has(companyOf(job))) console.log("    this employer's portal turned this visit away; its other postings wait for a later run");
         STALLED_COMPANIES.add(companyOf(job));
       }
