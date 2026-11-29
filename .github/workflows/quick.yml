@@ -95,4 +95,4 @@ jobs:
         if: steps.read.outputs.handon == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true || echo "could not start measuring"
+        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true -f fresh_only=true || echo "could not start measuring"

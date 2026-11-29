@@ -24,6 +24,10 @@ on:
         description: "Score what is still within reach once measured (set by the sweep; leave false)"
         required: false
         default: "false"
+      fresh_only:
+        description: "Start a round only for fresh qualified postings, never a full one (set by the hourly quick reader; leave false)"
+        required: false
+        default: "false"
   schedule:
     # Every two hours: discovery now brings postings in six times a day, and
     # one that has not been measured cannot be applied to.
@@ -137,5 +141,8 @@ jobs:
           case "${said}" in
             fresh:*) gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f fresh_only=true -f max_jobs=60 || echo "could not start applying" ;;
             none:*) ;;
-            *) gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f max_jobs=60 || echo "could not start applying" ;;
+            # The hourly quick reader hands on only for the fast lane: more
+            # frequent discovery, not more full application rounds (those keep
+            # the sweep's and the timer's cadence).
+            *) if [ "${{ github.event.inputs.fresh_only }}" = "true" ]; then echo "fresh only: no full round from the quick reader"; else gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f max_jobs=60 || echo "could not start applying"; fi ;;
           esac
