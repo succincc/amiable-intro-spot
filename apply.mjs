@@ -26,6 +26,7 @@ import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
+import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { readAgain, allRows } from "./pages.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -420,7 +421,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -5850,6 +5851,35 @@ async function findSubmit(page, frame) {
 }
 const SF_SAID = new Set();
 
+/**
+ * A wizard screen that would not move on, said as what stopped it. Where
+ * every item it names is a question nothing on file answers, the answers
+ * are the person's (they are on the Answers page): said as that, "Stopped
+ * on", so no report counts it as this program's defect. Otherwise the
+ * portal's own words, as before.
+ */
+function refusedScreen(filled, blockedBy, unknown) {
+  const names = refusalNames(blockedBy);
+  const open = unansweredOf(names, unknown);
+  if (names.length && open.length === names.length) {
+    console.log(`    the screen was refused over ${open.length} question(s) with no answer on file; set out for the person's answers`);
+    return {
+      status: "needs_help",
+      help_reason: "incomplete",
+      filled,
+      note:
+        `Filled ${filled} fields, then the portal refused to move past this screen over ${open.length} question(s) ` +
+        `with no answer on file (they are on the Answers page). Stopped on: ${open.slice(0, 3).map((q) => q.replace(/[;|[\]]/g, ",").slice(0, 90)).join("; ")}`.slice(0, 300),
+    };
+  }
+  return {
+    status: "needs_help",
+    help_reason: "incomplete",
+    filled,
+    note: `Filled ${filled} fields, then the portal refused to move past this screen over: ${(names.length ? names : blockedBy).join("; ")}`.slice(0, 300),
+  };
+}
+
 // Workday names its wizard button in markup; everyone else only in words.
 const NEXT_SELECTORS = [
   '[data-automation-id="bottom-navigation-next-button"]',
@@ -5880,15 +5910,28 @@ const NOT_NEXT_RE =
  */
 async function screenSignature(frame) {
   return await frame
-    .evaluate(() => {
+    .evaluate((drawn) => {
       const head = (document.querySelector("h1, h2")?.innerText ?? "").trim().slice(0, 60);
       const ids = Array.from(document.querySelectorAll("input, select, textarea"))
         .map((e) => e.getAttribute("data-automation-id") || e.id || e.name || "")
         .filter(Boolean)
         .slice(0, 40)
         .join(",");
-      return `${location.pathname}|${head}|${ids}`;
-    })
+      // Two Workday screens in a row drawn only with list buttons, under the
+      // same heading, read as one screen: the press that moved on was taken
+      // for a refusal. The step the progress bar marks, the screen's own
+      // headings and the questions its drawn controls ask tell them apart.
+      const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const step = (document.querySelector('[data-automation-id="progressBarActiveStep"], [aria-current="step"]')?.innerText ?? "").trim().slice(0, 40);
+      const subs = Array.from(document.querySelectorAll("h3, [role=heading]")).filter(shown).map((h) => (h.innerText ?? "").trim().slice(0, 30)).slice(0, 4).join("/");
+      const controls = Array.from(document.querySelectorAll(drawn))
+        .filter((e) => !/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && shown(e))
+        .map((e) => e.getAttribute("data-automation-id") || e.id || e.getAttribute("aria-label")?.slice(0, 24) || "")
+        .filter(Boolean)
+        .slice(0, 30)
+        .join(",");
+      return `${location.pathname}|${head}|${ids}|${step}|${subs}|${controls}`;
+    }, FIELD_SELECTOR)
     .catch(() => "");
 }
 
@@ -6066,6 +6109,94 @@ async function workdayAvailability(page, form) {
   return ticked;
 }
 
+/**
+ * Workday's self-identification screen closes with the applicant's name
+ * and the date it is signed on: a box, and a date drawn as three
+ * spinbuttons (month, day, year) whose own labels say only "Month", "Day"
+ * and "Year". The field walk reads those three words and nothing of the
+ * question around them, so a finished application stopped with "7 required
+ * items are still empty: name; month; day; year; …". The name is the
+ * person's own and the date is today's: both are filled here, once, and
+ * only inside the signing block of that screen. Nothing else is answered.
+ */
+async function workdaySigning(page, form, profile) {
+  if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
+  const blocks = await form
+    .$$('[data-automation-id^="formField-"]')
+    .catch(() => []);
+  if (!blocks.length) return 0;
+  const said = await form.evaluate(() => (document.body?.innerText ?? "").slice(0, 8000)).catch(() => "");
+  // The signing block of a self-identification screen, and only that.
+  if (!/disabilit|self[- ]?identif|voluntary self|signature/i.test(said)) return 0;
+  let filled = 0;
+  const today = new Date();
+  // The disability set: three boxes, the last of which declines. With an
+  // answer on file the field walk ticks the box that says it; with none,
+  // the set's own way of declining is ticked, as every other portal's
+  // self-identification is left (selfIdGroups) and as Workday's own lists
+  // of the same are. Only where no box of the set is ticked yet.
+  const onFile = answerQuestion("Please check one of the boxes below: disability status", profile);
+  if (!onFile) {
+    const decline = await form
+      .evaluate(() => {
+        for (const set of document.querySelectorAll("fieldset, [data-automation-id^='formField']")) {
+          const boxes = Array.from(set.querySelectorAll("input[type=checkbox]"));
+          if (boxes.length < 2 || !/disabilit/i.test(set.innerText ?? "")) continue;
+          if (boxes.some((c) => c.checked)) return null;
+          const words = (c) => ((c.id && document.querySelector(`label[for="${CSS.escape(c.id)}"]`)?.innerText) || c.closest("label")?.innerText || c.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+          const own = boxes.find((c) => /\b(do not|don'?t) (want|wish) to (answer|self[- ]?identify)|prefer not to (answer|say)|i decline/i.test(words(c)));
+          if (!own) return null;
+          own.setAttribute("data-ap-decline", "1");
+          return true;
+        }
+        return null;
+      })
+      .catch(() => null);
+    if (decline) {
+      const box = await form.$('[data-ap-decline="1"]').catch(() => null);
+      if (box && (await checkBox(box, "disability: decline to answer").catch(() => false))) {
+        filled++;
+        console.log("    self-identification: nothing on file, so the set's own way of declining is ticked");
+      }
+    }
+  }
+  for (const b of blocks.slice(0, 40)) {
+    const about = await b
+      .evaluate((n) => ({
+        key: (n.getAttribute("data-automation-id") || "").replace(/^formField-/, ""),
+        label: (n.querySelector("label, legend")?.innerText || "").replace(/\*/g, "").replace(/\s+/g, " ").trim(),
+        parts: n.querySelectorAll('[data-automation-id^="dateSection"][data-automation-id$="-input"], [id*="dateSectionMonth-input"], [id*="dateSectionDay-input"], [id*="dateSectionYear-input"]').length,
+      }))
+      .catch(() => null);
+    if (!about) continue;
+    const dateBlock = about.parts >= 2 && (/date ?signed|signedon|signaturedate|todaysdate/i.test(about.key) || /^(date|today'?s date|date signed)$/i.test(about.label));
+    const nameBlock = !about.parts && (/^(name|signaturename|fullname|legalname)$/i.test(about.key) || (/^(your )?name$/i.test(about.label) && /^name/i.test(about.key)));
+    if (dateBlock) {
+      for (const [part, value] of [["Month", today.getMonth() + 1], ["Day", today.getDate()], ["Year", today.getFullYear()]]) {
+        const box = await b.$(`[data-automation-id="dateSection${part}-input"], [id$="dateSection${part}-input"]`).catch(() => null);
+        if (!box) continue;
+        const now = String((await box.inputValue().catch(() => "")) || (await box.getAttribute("aria-valuenow").catch(() => "")) || "").trim();
+        if (now) continue;
+        await box.click({ force: true, timeout: 3000 }).catch(() => {});
+        await page.keyboard.type(String(value), { delay: 40 }).catch(() => {});
+        // A box that takes keys but not events from the keyboard: its value set and said.
+        if (!String((await box.inputValue().catch(() => "")) || "").trim()) {
+          await box.fill(String(value)).catch(() => {});
+          await box.dispatchEvent("change").catch(() => {});
+        }
+        if (String((await box.inputValue().catch(() => "")) || "").trim()) filled++;
+      }
+      if (filled) console.log("    signing: today's date entered beside the signature");
+    } else if (nameBlock && profile?.full_name) {
+      const box = await b.$("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").catch(() => null);
+      if (!box || String((await box.inputValue().catch(() => "")) || "").trim()) continue;
+      await box.fill(String(profile.full_name)).catch(() => {});
+      if (String((await box.inputValue().catch(() => "")) || "").trim()) { filled++; console.log("    signing: the person's own name typed as the signature"); }
+    }
+  }
+  return filled;
+}
+
 async function advanceStep(page, form, stepNo, job = null) {
   await workdayAvailability(page, form).catch(() => 0);
   let found = null;
@@ -6137,9 +6268,14 @@ async function advanceStep(page, form, stepNo, job = null) {
     // One", "Yes No" — which names nothing. The LABEL is what says which
     // question was left unanswered, so read that and the markup around it.
     const errs = [];
-    for (const el of (
-      await form.$$('[aria-invalid="true"], [data-automation-id*="error" i]').catch(() => [])
-    ).slice(0, 6)) {
+    // Only what is on the screen: Workday keeps an empty, hidden error
+    // banner on every screen, and it was read as a refusal.
+    const shownErrs = [];
+    for (const el of (await form.$$('[aria-invalid="true"], [data-automation-id*="error" i]').catch(() => [])).slice(0, 24)) {
+      if (shownErrs.length >= 6) break;
+      if (await el.isVisible().catch(() => false)) shownErrs.push(el);
+    }
+    for (const el of shownErrs) {
       const about = await el
         .evaluate((n) => ({
           tag: n.tagName,
@@ -10538,6 +10674,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       // Entries Workday's reader of the resume left half-filled.
       if (/myworkdayjobs\.com$|myworkdaysite\.com$/i.test(hostOf(page.url()) ?? "")) {
         filled += await workdayWorkHistory(page, form, profile).catch(() => 0);
+        filled += await workdaySigning(page, form, profile).catch(() => 0);
       }
 
       const controls = await form.$$("input, select, textarea");
@@ -12351,7 +12488,12 @@ async function applyToJobOnce(context, job, profile, answers) {
       const deferred = [];
       for (const btn of pickers.slice(0, 30)) {
           try {
-            const label = String((await btn.evaluate(readLabel).catch(() => "")) || "");
+            const read = String((await btn.evaluate(readLabel).catch(() => "")) || "");
+            // The question once, where the label as read carries it twice
+            // (formkit.mjs) and has no answer as it stands: then the single
+            // copy is the question, for the answer and for the list's lines.
+            const once = questionOf(read);
+            const label = once !== read && answerQuestion(read, profile) == null && fieldValue(read, profile) == null && (answerQuestion(once, profile) != null || fieldValue(once, profile) != null) ? once : read;
             const autoId =
               (await btn.getAttribute("data-automation-id").catch(() => null)) ??
               (await btn.getAttribute("id").catch(() => null));
@@ -12534,7 +12676,9 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (moved.ok) await page.waitForTimeout(2500);
       if (moved.rejected?.length) {
         blockedBy = moved.rejected
-          .map((r) => (r.id === "errorHeading" && r.shows ? r.shows : r.label || r.id || r.shows))
+          // An item of the error list says which field in its own words
+          // ("Error-<label>"); its label is often empty and its id says nothing.
+          .map((r) => (r.id === "errorHeading" && r.shows ? r.shows : /^error\s*[-:]/i.test(r.shows ?? "") ? r.shows : r.label || r.id || r.shows))
           .filter(Boolean)
           .slice(0, 4);
       }
@@ -12921,7 +13065,13 @@ async function applyToJobOnce(context, job, profile, answers) {
       // cannot finish it" versus "we never reached the application". Reporting
       // both as "no submit button found after filling 0 fields" is what made
       // 25 Workday postings look like one problem when they were another.
-      const controls = await form.$$("input, textarea, select").catch(() => []);
+      // A screen of the application that refused to move on is the
+      // application, whatever it is drawn with (formkit.mjs): said as that
+      // before anything below reads it as a page with no form.
+      if (blockedBy.length) return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String)]);
+      // Workday draws a screen of questions with buttons that open lists and
+      // groups of role=radio, and no input among them: those are fields.
+      const controls = await form.$$(FIELD_SELECTOR).catch(() => []);
       if (controls.length === 0) {
         // A step that is nothing but "Take Assessment": the employer's own
         // test, which is the applicant's to sit. Everything before it is
@@ -13085,16 +13235,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       // screen refused to advance, and the portal named the fields it was
       // unhappy with — report THAT, not the absence of a button we were
       // never going to reach.
-      if (blockedBy.length) {
-        return {
-          status: "needs_help",
-          help_reason: "incomplete",
-          filled,
-          note:
-            `Filled ${filled} fields, then the portal refused to move past this ` +
-            `screen over: ${blockedBy.join("; ")}`.slice(0, 300),
-        };
-      }
+      if (blockedBy.length) return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String)]);
       // Say what there is to press. "No submit button" on a form that took
       // eighteen answers means the button is there under a name or a shape
       // this does not look for, and only the page can say which.
@@ -13461,6 +13602,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     const urlBefore = page.url();
+    const formUrlBefore = (() => { try { return form.url(); } catch { return urlBefore; } })();
     // force: true for the same reason as every other click in this file. This
     // was the last unforced one, and the cookie banner taught that lesson six
     // runs in a row: a submit button under a sticky footer does not fail
@@ -13638,6 +13780,31 @@ async function applyToJobOnce(context, job, profile, answers) {
       (ON_ORACLE && /you.{0,2}re all set/.test(t));
     const ON_ORACLE = /\.oraclecloud\.com$/i.test(hostOf(page.url()) ?? "");
 
+    // The confirmation where the reading of the form's frame and the top
+    // page cannot see it (formkit.mjs): the address went on to the portal's
+    // own confirmation page ("/confirmation", "/thank-you") with the form
+    // gone from it; or the thank-you was drawn in a new frame of the same
+    // portal, the form's own frame replaced (an employer's board that embeds
+    // Greenhouse). Evidence of the same kind as the words: nothing is ever
+    // pressed again on it, and a page that only mentions thanks is not it.
+    const confirmedElsewhere = async () => {
+      const formGone = await form.$$("input:not([type=hidden]), textarea, select").then((e) => e.length < 3).catch(() => true);
+      const nowForm = (() => { try { return form.url(); } catch { return ""; } })();
+      if (formGone && (confirmationAddress(urlBefore, page.url()) || (nowForm && confirmationAddress(formUrlBefore, nowForm)))) return "the portal's confirmation address";
+      const home = hostOf(formUrlBefore) ?? "";
+      for (const f of page.frames()) {
+        if (f === form || f === page.mainFrame()) continue;
+        const h = hostOf(f.url()) ?? "";
+        if (!h || !(h === home || (/greenhouse\.io$/i.test(h) && /greenhouse\.io$/i.test(home)))) continue;
+        const seen = await f
+          .evaluate(() => ({ text: (document.body?.innerText ?? "").toLowerCase().slice(0, 6000), boxes: document.querySelectorAll("input:not([type=hidden]), textarea, select").length }))
+          .catch(() => null);
+        if (seen && seen.boxes < 3 && landed(seen.text)) return "a frame of the same portal";
+      }
+      return null;
+    };
+    let confirmedBy = null;
+
     // Poll instead of sleeping once. The old code waited exactly 5s and read
     // the page a single time, so a confirmation that rendered at 6s was
     // recorded as "nothing confirmed it" — the submission went through and
@@ -13648,6 +13815,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     await until(async () => {
       after = await bodyText();
       if (landed(after)) return true;
+      if ((confirmedBy = await confirmedElsewhere())) return true;
       if (/security code|verification code|enter the code|resubmit your application/.test(after)) return true;
       if ((await freshNotices()).length > 0) return true;
       const invalidNow = await form.$$('[aria-invalid="true"]').then((e) => e.length).catch(() => 0);
@@ -13662,7 +13830,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // waits. Without reading it the application stops one step from done —
     // everything filled, resume attached, and the last thing between it and
     // the employer sitting in a mailbox this system can already read.
-    if (!landed(after) && /security code|verification code|enter the code|resubmit your application/.test(after)) {
+    if (!landed(after) && !confirmedBy && /security code|verification code|enter the code|resubmit your application/.test(after)) {
       // Find the box by where it is, not by what it might be called.
       //
       // Datadog's form was valid, submitted, and showing the security-code
@@ -13789,10 +13957,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       await press(again).catch(() => {});
       await until(async () => {
         after = await bodyText();
-        return landed(after) ? true : null;
+        if (landed(after)) return true;
+        return (confirmedBy = await confirmedElsewhere()) ? true : null;
       }, 25_000, 1000);
-      console.log(`    entered the code and resubmitted${landed(after) ? " — accepted" : " — no confirmation yet"}`);
-      if (!landed(after)) {
+      console.log(`    entered the code and resubmitted${landed(after) || confirmedBy ? " — accepted" : " — no confirmation yet"}`);
+      if (!landed(after) && !confirmedBy) {
         const now = await form
           .evaluate(() => {
             const t = (document.body?.innerText ?? "").toLowerCase();
@@ -13811,7 +13980,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         console.log(`    what the form shows after the code: ${JSON.stringify(now)}`);
       }
 
-      if (!landed(after)) {
+      if (!landed(after) && !confirmedBy) {
         return {
           status: "needs_help",
           help_reason: "email_verification",
@@ -13825,6 +13994,10 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     if (landed(after)) return { status: "applied", filled };
+    if (confirmedBy || (confirmedBy = await confirmedElsewhere())) {
+      console.log(`    confirmed by ${confirmedBy}`);
+      return { status: "applied", filled };
+    }
 
     // Cast wider than [role=alert] alone. Greenhouse and Ashby mark a rejected
     // field with aria-invalid and render the message in their own class names,

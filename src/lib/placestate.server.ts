@@ -120,3 +120,30 @@ export function statesWritten(raw: string | null | undefined): string[] {
 export function countOnly(raw: string | null | undefined): boolean {
   return /^\s*(?:multiple|various|several|\d+)\s+locations?\s*$/i.test(String(raw ?? ""));
 }
+
+/**
+ * Every place a posting names, as one location: its own field first, then
+ * the rest of its list, each once. A posting open in an office near home
+ * and three far away was read as the first one only and set aside as far.
+ */
+type PlaceLike = {
+  location?: string;
+  address?: { postalAddress?: { addressLocality?: string; addressRegion?: string } };
+};
+
+export function placesOf(first: unknown, more: unknown): string | undefined {
+  const out: string[] = [];
+  for (const x of [first, ...(Array.isArray(more) ? more : [])]) {
+    const p = (typeof x === "object" && x ? x : {}) as PlaceLike;
+    const at = p.address?.postalAddress;
+    const t = String(
+      typeof x === "string"
+        ? x
+        : (p.location ?? [at?.addressLocality, at?.addressRegion].filter(Boolean).join(", ")),
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+  }
+  return out.length ? out.slice(0, 8).join("; ") : undefined;
+}

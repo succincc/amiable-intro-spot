@@ -4,7 +4,7 @@
 
 import { employmentOf } from "@/lib/employment";
 import { cleanLocation, coarsePlace, greenhousePlace, milesBetween } from "@/lib/careers";
-import { countOnly, statesWritten } from "@/lib/placestate.server";
+import { countOnly, placesOf, statesWritten } from "@/lib/placestate.server";
 import { cachedGeocode, geocode } from "@/lib/geo.server";
 import { suggestTitles } from "@/lib/titles.server";
 import { fetchWorkday } from "@/lib/workday.server";
@@ -125,13 +125,18 @@ async function greenhouse(token: string, name: string): Promise<Job[]> {
 }
 
 async function lever(token: string, name: string): Promise<Job[]> {
-  const data = await getJSON(`https://api.lever.co/v0/postings/${token}?mode=json`);
+  // An account kept in Lever's European region answers only on its own
+  // host; the global one says it does not exist.
+  const data = await getJSON(`https://api.lever.co/v0/postings/${token}?mode=json`).catch(async (e) => {
+    if (!/HTTP 404/.test(String(e?.message ?? e))) throw e;
+    return await getJSON(`https://api.eu.lever.co/v0/postings/${token}?mode=json`);
+  });
   return (data ?? []).map((j: any) => ({
     url: j.hostedUrl,
     apply_url: j.applyUrl ?? j.hostedUrl,
     title: j.text,
     company: name,
-    location: j.categories?.location,
+    location: placesOf(j.categories?.location, j.categories?.allLocations),
     remote: REMOTE_RE.test(j.categories?.location ?? "") || REMOTE_RE.test(j.workplaceType ?? ""),
     salary_text: j.salaryRange
       ? `${j.salaryRange.min}-${j.salaryRange.max} ${j.salaryRange.currency ?? ""}`
@@ -158,7 +163,7 @@ async function ashby(token: string, name: string): Promise<Job[]> {
     apply_url: j.applyUrl ?? j.jobUrl,
     title: j.title,
     company: name,
-    location: j.location,
+    location: placesOf(j.location, j.secondaryLocations),
     remote: !!j.isRemote || REMOTE_RE.test(j.location ?? ""),
     salary_text: j.compensation?.compensationTierSummary,
     // Tidied when first read, as a Greenhouse description is.

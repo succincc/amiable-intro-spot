@@ -21,6 +21,7 @@
 // A check: made-up people only. Its printing goes through the same nets as everything else.
 import "./quiet.mjs";
 import http from "node:http";
+import { workdayPage } from "./selftest-workday.mjs";
 
 const CODE = "48213907";
 
@@ -94,6 +95,24 @@ const GREENHOUSE_FORM = `<!doctype html><html><body>
   });
 </script>
 </body></html>`;
+
+// Greenhouse's newer job boards: the form is the page itself, and a
+// submission goes on to the board's own confirmation address, whose page
+// says nothing this program reads as thanks ("Your submission is with the
+// team"). Twelve submissions in a month were held as "nothing confirmed it"
+// in this shape's neighbourhood.
+const GH_BOARD_FORM = `<!doctype html><html><head><title>Receiving Clerk</title></head><body>
+<h1>Receiving Clerk</h1>
+<form id="application-form" method="post" action="/ghconf/jobs/4012345/submit">
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></p>
+  <p><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></p>
+  <p><button type="submit">Submit application</button></p>
+</form></body></html>`;
+const GH_BOARD_DONE = `<!doctype html><html><head><title>Receiving Clerk</title></head><body>
+<h1>Example Depot</h1><p>Your submission is with the team.</p><p><a href="/ghconf">Back to jobs</a></p></body></html>`;
 
 // No iframe; an alert on the page before anything is submitted; and a
 // confirmation that takes seven seconds — longer than the old fixed wait.
@@ -678,6 +697,9 @@ let ukgThirdParty = 0;
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
+let wdGot = null;
+let ghBoardSent = 0;
+const wdRefused = [];
 let boardGot = null;
 let checkPressed = 0;
 // The last word before every final Submit (apply.mjs beforeFinalSubmit, the
@@ -792,6 +814,18 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/ukg/thirdparty") { ukgThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
   if (url.pathname.startsWith("/ukg/u/reset")) { ukgReset++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end('<form><p><label for="e">Email address</label><input id="e" type="email"></p><p><button type="button">Continue</button></p></form>'); }
   if (url.pathname === "/ukg/u/signup" && req.method === "POST") { ukgSignups++; req.resume(); res.writeHead(200, { "Content-Type": "text/html" }); return res.end(UKG_SIGNUP("The user already exists.")); }
+  if (url.pathname === "/wd/got" || url.pathname === "/wd/refused") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      let j = {};
+      try { j = JSON.parse(body); } catch { /* none */ }
+      if (url.pathname === "/wd/got") wdGot = j; else wdRefused.push(j);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+    return;
+  }
   if (url.pathname === "/refusing/pressed") { refusingPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/regions/got") {
     let body = "";
@@ -818,6 +852,10 @@ const server = http.createServer((req, res) => {
     res.end(body);
   };
   if (url.pathname === "/mascsr/default/mdf/recruitment/recruitment.html") return send("text/html", ADP_SIGNIN);
+  if (url.pathname.startsWith("/en-US/External/job/")) return send("text/html", workdayPage(url.searchParams.get("mode") ?? ""));
+  if (url.pathname === "/ghconf/jobs/4012345") return send("text/html", GH_BOARD_FORM);
+  if (url.pathname === "/ghconf/jobs/4012345/submit") { ghBoardSent++; req.resume(); res.writeHead(303, { Location: "/ghconf/jobs/4012345/confirmation" }); return res.end(); }
+  if (url.pathname === "/ghconf/jobs/4012345/confirmation") return send("text/html", GH_BOARD_DONE);
   if (url.pathname === "/secq/job") return send("text/html", SECQ_JOB);
   if (url.pathname === "/secq/signin") return send("text/html", SECQ_SIGNIN);
   if (url.pathname === "/secq/privacy") return send("text/html", SECQ_PRIVACY);
@@ -882,7 +920,8 @@ const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().po
 const ADP = `http://selftest.adp.com:${server.address().port}`;
 const UKG = `http://selftest.ultipro.com:${server.address().port}`;
 const INDEED = `http://selftest.indeed.com:${server.address().port}`;
-const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
+const WORKDAY = `http://selftest.wd1.myworkdayjobs.com:${server.address().port}`;
+const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP selftest.wd1.myworkdayjobs.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -902,6 +941,8 @@ const { chromium } = await import("playwright");
 const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting } = await import("./apply.mjs");
 process.env.STUCK_IMPORT_ONLY = "1";
 const { waitingClass } = await import("./stuck.mjs");
+process.env.PLATFORMS_IMPORT_ONLY = "1";
+const { stopClass: platformsStop } = await import("./platforms.mjs");
 
 const profile = {
   id: 1,
@@ -1227,6 +1268,63 @@ const cases = [
   },
   // Faults, put there on purpose. These pass when the application is NOT
   // written down as sent, and when the failure is an answer and not a crash.
+  {
+    name: "workday: six screens — a multiselect, prompt lists, a radio group, the resume, questions, disclosures, an agreement, self-identification with a date in three boxes — each answered, and Submit pressed on the review screen",
+    job: { id: "selftest-wd", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    // Who the person is, as an onboarded one has it on file.
+    profile: { citizenship: "United States only" },
+    before: () => { wdGot = null; wdRefused.length = 0; },
+    check: () => {
+      const g = wdGot;
+      const today = new Date();
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => `${r.step}: ${r.empty.length}`))}`
+        : g.legalNameSection_firstName !== "Sam" || g.email !== "sam.fixture@example.com" ? "the name or email boxes were not filled from the profile"
+        : !g.source ? "How did you hear about us was left empty"
+        : g.candidateIsPreviousWorker !== "No" ? `previously employed holds ${JSON.stringify(g.candidateIsPreviousWorker)}`
+        : g.addressSection_countryRegion !== "New Jersey" ? `the state holds ${JSON.stringify(g.addressSection_countryRegion)}`
+        : g["phone-device-type"] !== "Mobile" ? `the phone device type holds ${JSON.stringify(g["phone-device-type"])}`
+        : !/_Resume_/.test(g.resume ?? "") ? `the resume box holds ${g.resume ?? "nothing"}`
+        : g["q-age"] !== "Yes" || g["q-auth"] !== "Yes" || g["q-sponsor"] !== "No" ? `the questions hold ${JSON.stringify([g["q-age"], g["q-auth"], g["q-sponsor"]])}`
+        : !/do not wish/i.test(g.gender ?? "") || !/do not wish/i.test(g.veteranStatus ?? "") || !/do not wish/i.test(g.ethnicity ?? "") ? `a disclosure was answered for the person: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity])}`
+        : !g.agreementCheckbox ? "the terms were not agreed to"
+        : g.name !== "Sam Fixture" ? `the self-identification name holds ${JSON.stringify(g.name)}`
+        : g.dateSignedOn !== `${today.getMonth() + 1}/${today.getDate()}/${today.getFullYear()}` ? `the date holds ${JSON.stringify(g.dateSignedOn)}`
+        : !/do not want to answer/i.test(g.disabilityStatus ?? "") ? `the disability set holds ${JSON.stringify(g.disabilityStatus)}`
+        : null;
+    },
+  },
+  {
+    name: "workday: two screens in a row drawn with nothing but lists, the same heading over both, are told apart and the application goes on to Submit",
+    job: { id: "selftest-wd-pickers", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { citizenship: "United States only" },
+    before: () => { wdGot = null; wdRefused.length = 0; },
+    // Pressed once a screen: a press taken for a refusal is pressed again on the next screen, unanswered.
+    check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}` : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => r.step))}` : !/do not wish/i.test(wdGot.gender ?? "") ? "the disclosures screen was not answered" : null),
+  },
+  {
+    name: "greenhouse board: a submission that goes on to the board's own confirmation address, whose page says nothing of thanks, is sent and confirmed, and pressed once",
+    job: { id: "selftest-ghconf", url: `${base}/ghconf/jobs/4012345`, apply_url: `${base}/ghconf/jobs/4012345`, title: "Receiving Clerk", company: "Example Depot", ats: "greenhouse", location: "Princeton, NJ", description: "Requirements: receiving, inventory counts and scheduling." },
+    before: () => { ghBoardSent = 0; },
+    check: () => (ghBoardSent !== 1 ? `the form was sent ${ghBoardSent} time(s)` : null),
+  },
+  {
+    name: "fault: a Workday screen of nothing but lists, refused over a question nothing on file answers, is set out for the person's answer — never a page with no form, never this program's defect",
+    job: { id: "selftest-wd-ask", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=ask`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=ask`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { citizenship: "United States only" },
+    before: () => { wdGot = null; wdRefused.length = 0; },
+    expect: (o) => {
+      const c = waitingClass({ help_reason: o.help_reason, last_error: o.note, ats: "workday" });
+      return o.status === "applied" || wdGot ? "it was recorded as sent"
+        : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+        : !wdRefused.length ? "the screen was never refused, so the refusal was never met"
+        : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+        : !/no answer on file/.test(String(o.note ?? "")) || !/forklift/i.test(String(o.note ?? "")) ? `the note does not name the question: ${String(o.note ?? "").slice(0, 160)}`
+        : c.group !== "missing candidate information" ? `stuck.mjs reads it as ${c.group}: ${c.detail}`
+        : platformsStop({ help_reason: o.help_reason, last_error: o.note }) !== "a person's answer" ? `platforms.mjs reads it as ${platformsStop({ help_reason: o.help_reason, last_error: o.note })}`
+        : null;
+    },
+  },
   {
     name: "fault: a form that takes everything and then says it was not submitted is never recorded as sent",
     job: { id: "selftest-refusing", url: `${base}/refusing/job`, apply_url: `${base}/refusing/job`, title: "Shift Lead", company: "Refusing Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling." },

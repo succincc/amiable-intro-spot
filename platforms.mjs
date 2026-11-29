@@ -33,13 +33,29 @@ export function setAsideClass(reason) {
   // The place not read (yet): a different thing from a place read and far.
   if (/not placed yet|could not be placed|no usable location|no state given/.test(r)) return "place not read";
   if (/^outside [a-z ]{2,20}:/.test(r) && !/^outside the us\b/.test(r)) return "distance or place";
-  if (/mi away|radius|outside the united states|residents of other states|no place|unplaced|commut|not in .* state/.test(r)) return "distance or place";
+  if (/mi away|radius|outside the united states|^outside the us\b|residents of other states|no place|unplaced|commut|not in .* state/.test(r)) return "distance or place";
   if (/score below|below .*threshold|below the bar/.test(r)) return "scored below the bar";
   if (/closed|no longer|gone/.test(r)) return "closed";
   if (/posted more than|older than|no posting date/.test(r)) return "too old or undated";
   if (/already app|same role|duplicate/.test(r)) return "already applied (same role)";
   if (/title|excluded/.test(r)) return "title not wanted";
   return "other";
+}
+
+/**
+ * Where a qualified posting that was never tried stands, from its record:
+ * held unopened by a system-wide human-check rule (walls.mjs), held while
+ * one posting is opened to see, waiting, or set aside.
+ */
+export function untriedClass(j) {
+  const e = String(j.last_error ?? "");
+  if (/^[A-Za-z]+ asks an automated visitor to prove it is a person/.test(e) && /met on \d+ opened posting/.test(e)) return "set out unopened: a system-wide human check met this week (on the by-hand list)";
+  if (/held while one posting is opened to see/.test(e)) return "held while one posting is opened to see whether the check stands";
+  if (j.status === "queued") return "in the queue";
+  if (j.status === "new" || j.status === "review") return `waiting: ${j.status}`;
+  if (j.status === "needs_help") return `set out: ${j.help_reason ?? "no reason"}`;
+  if (j.status === "skipped") return `skipped: ${setAsideClass(j.skip_reason) ?? "no reason"}`;
+  return String(j.status ?? "unknown");
 }
 
 /** What stopped a posting that was tried and not sent, from its record. */
@@ -166,6 +182,17 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     const share = tried.length ? `${Math.round((100 * sent.length) / tried.length)}%` : "-";
     console.log(`  ${ats}: employers watched ${watched[ats] ?? 0}; found ${list.length}; set aside ${JSON.stringify(aside)}; below the bar ${below}; qualified ${qualified}; tried ${tried.length}; sent ${sent.length} (${share} of tried, with no person); confirmed by the employer ${confirmed.length}; confirmation emails linked ${confByAts[ats] ?? 0}`);
     if (Object.keys(stops).length) console.log(`      not sent, why: ${JSON.stringify(stops)}`);
+    // Qualified and never tried: where each stands, so a system whose
+    // qualified postings are never opened says why.
+    {
+      const untried = {};
+      for (const j of list) {
+        if (!(bar != null && j.score != null && j.score >= bar) || (j.attempts ?? 0) > 0 || j.applied_at) continue;
+        const c = untriedClass(j);
+        untried[c] = (untried[c] ?? 0) + 1;
+      }
+      if (Object.keys(untried).length) console.log(`      qualified, never tried, where they stand: ${JSON.stringify(Object.fromEntries(Object.entries(untried).sort((a, b) => b[1] - a[1])))}`);
+    }
     console.log(`      posted -> found ${hrs(pf)}; found -> sent ${hrs(fs)}`);
   }
   const otherShapes = {};

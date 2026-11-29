@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countOnly, statesWritten } from "./placestate.server";
+import { countOnly, placesOf, statesWritten } from "./placestate.server";
 
 describe("statesWritten: the state a location names, however it is written", () => {
   it("reads a state written with hyphens, first, beside a building, dotted, or as a region", () => {
@@ -26,5 +26,19 @@ describe("statesWritten: the state a location names, however it is written", () 
     expect(countOnly("2 Locations")).toBe(true);
     expect(countOnly("Multiple Locations")).toBe(true);
     expect(countOnly("Princeton, NJ")).toBe(false);
+  });
+});
+
+describe("placesOf: every place a posting names, as one location", () => {
+  it("joins a posting's own place with the rest of its list, each once", () => {
+    expect(placesOf("Austin, TX", ["Austin, TX", "Newark, NJ"])).toBe("Austin, TX; Newark, NJ");
+    expect(placesOf("Remote", [{ location: "Edison, NJ" }])).toBe("Remote; Edison, NJ");
+    expect(
+      placesOf(undefined, [
+        { address: { postalAddress: { addressLocality: "Hoboken", addressRegion: "NJ" } } },
+      ]),
+    ).toBe("Hoboken, NJ");
+    expect(placesOf("Boston, MA", undefined)).toBe("Boston, MA");
+    expect(placesOf(undefined, [])).toBeUndefined();
   });
 });
