@@ -735,3 +735,16 @@ export async function resumeFacts({ resume, apiKey }) {
 export function geminiForTitles(prompt, apiKey, maxTokens = 600, purpose = "writing") {
   return asFor(purpose, () => gemini(prompt, apiKey, maxTokens));
 }
+
+/**
+ * The fall-back reader's one question about a screen (agent.mjs): through
+ * the same client, fall-backs and allowance as every other call, counted
+ * under its own purpose ("agent"), at temperature 0 so the same screen is
+ * read the same way. Its reply is only ever a list of choices that
+ * agent.mjs checks against the page; nothing it says is typed anywhere.
+ */
+export function askForAgent(prompt, apiKey, maxTokens = 500) {
+  if (!apiKey) return Promise.resolve(null);
+  if (modelSpent()) return Promise.reject(new Error("RATE_LIMIT"));
+  return asFor("agent", () => gemini(prompt, apiKey, maxTokens, 0, 0));
+}

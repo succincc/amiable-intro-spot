@@ -1,0 +1,138 @@
+# Specialised agents on one engine (Workstream 8)
+
+Design note. What is described as built is built and wired; what is
+described as a rule for later work is marked **design**.
+
+## The rule
+
+An "agent" here is a role inside the one engine run, not a process, a
+service or a session of its own. Every role:
+
+- runs inside the run that already exists (`apply.yml` → `forusers.mjs` →
+  `apply.mjs`, or the panel's server functions), in the same browser context
+  and the same database client, under the same person's RLS;
+- asks a model only through the one shared client (`answers.mjs`
+  `gemini()`: Gemini on the person's or the shared free key, then Groq /
+  OpenRouter free, or a local model; one allowance, one 429 pause, one
+  count), each request tagged with its purpose so a round can say what the
+  calls were for (`lanecount.mjs` `requestParts`: "model request for
+  agent", "for pick", …);
+- does the deterministic thing first, and asks the model last, for what is
+  still unknown, batched per page or per screen;
+- treats every employer page and every email as untrusted data
+  (`untrusted.mjs`): fenced, orders to programs taken out, replies checked
+  in code before use;
+- leaves the decisions that send something to the gates that already exist:
+  `submitgate.mjs` / `begin_submit` for a final Submit (STOP, the daily cap,
+  pressed-before), `send_hold` for uncertain sends, `reply_switches` for
+  replies.
+
+No browser cloud, no second model account, no queue service. The zero-cost
+rule holds because nothing here adds a paid call or a paid host; an
+optional local model (`LOCAL_AI_URL`) stays optional.
+
+## The roles, and where each already lives
+
+| Role | Lives in | Asks the model for | Gate it cannot pass |
+|---|---|---|---|
+| Discovery | `feeds.mjs`, `boards.mjs`, `crawl.mjs`, `resolve.mjs`, `jobposting.mjs`, `major-boards.mjs` | nothing (official feeds and the posting's own structured data) | the boards' terms: no account automation on LinkedIn/Indeed/ZipRecruiter/Glassdoor/Monster, no search-result scraping |
+| Application | `apply.mjs` (general filler and adapters), **`agent.mjs`** (fall-back reader, new) | the fall-back reader: which control leads on and which contact fact belongs in a box with no readable name, one call a screen | `beforeFinalSubmit` → `begin_submit`; human checks, sign-ins, SSO never pressed |
+| Candidate intelligence | `answers.mjs`, `options.mjs`, `screening.mjs`, `factgate.mjs`, `normalize.mjs`, `candidate.mjs`, `resumeread.mjs`, `tailor.mjs`, `quality.mjs` | a pick from an employer's list (batched per page: `chooseOptions`), an open answer, the latest job | the fact gate (unconfirmed defaults held), person-only topics never answered, `soundAnswer` |
+| Communication | `outreach.mjs`, `conversations.mjs`, `src/lib/replykind.ts`, `gmail-bridge/` | a draft, always the person's to send where a model wrote it | `reply_switches`, `profile.autopilot`, `auto_reply` |
+| Assessment | detection in `apply.mjs` and `agent.mjs` (`help_reason: assessment`) | nothing | never taken for the person without the employer's written permission for both AI help and delegated completion (recorded) |
+| Recovery | `recovery.mjs`, `refixed.mjs`, `stuck.mjs`, `uncertain.mjs`, `submitgate.mjs` `leftInHand` | nothing | an uncertain send is never resent; a reset only through the portal's own mail |
+| Verification | `submitgate.mjs` `settleAfterPress`, `evidence.mjs`, `samejob.mjs`, `confirm_state`, `agent.mjs` `pressOutcome` | nothing | "applied" only on the employer's confirmation or receipt |
+
+The candidate-intelligence role is the only source of values. The
+application role (engine and fall-back reader alike) asks it a question in
+the employer's words and types what it answers, or leaves the box for the
+person; the fall-back reader's model never supplies a value, only a fact key
+from a fixed list of contact facts (`agent.mjs` `CONTACT_KEYS`), which the
+stack then answers.
+
+## The fall-back reader (built)
+
+`agent.mjs`, wired into `apply.mjs` `applyToJobFree`, off unless
+`AGENT_FALLBACK=1` (repository variable, plumbed in `apply.yml`). It runs only
+where the engine's own filler stopped with "Never reached an application
+form", "No submit button found after filling N fields", or required boxes it
+could name only by machine names (`fallbackFits`); never after a press, a
+human check, a sign-in, a held default, a job board.
+
+Per screen: read every frame into one numbered table (inputs, the page's own
+radio groups and lists, drop zones, controls with their words and links);
+answer each named box from the stack; attach the resume through
+`attachResume`; tell the way on by its words (next, apply, final; a review
+screen's one sending button; a link never sends). Only what is still open —
+a required box with no readable name, or no control it can tell — goes to
+the model, once a screen, batched, in this schema:
+
+```
+{"actions":[{"op":"fill","el":N,"key":"<contact fact>"},{"op":"upload","el":N},
+            {"op":"click","el":N},{"op":"next","el":N},{"op":"submit","el":N},{"op":"stop"}]}
+```
+
+`validateActions` rebuilds each action from those fields only and refuses,
+by kind: an element not on the screen, a box not asked about, a fact not on
+the list, any extra field (free text, a URL, a selector), a sign-in or third
+party, a link off the chain, a second press, a send press asked as "next",
+an opening click on a form screen. The network is held to the chain
+(`page.route`): the posting's registrable domain, known hiring systems, and
+a followed application link's domain. A final press goes through
+`beforeFinalSubmit` once (`state.pressedFinal`), right after the gate, and
+"applied" needs the form gone with the confirmation address, or
+confirmation words or a receipt number that were not there before.
+
+## Caching and batching
+
+- One call a screen at most, and at most `AGENT_MAX_MODEL_CALLS` (default
+  3) an application.
+- A checked reply is kept for the screen's structure (`structureKey`: the
+  host's registrable domain and each entry's kind, label, options and
+  words; no values), and a learned way on by the employer's domain and the
+  control's words (`learnedPress`): the wizard's next screen, the next
+  posting of the same employer, the next person in the run, ask nothing
+  again. Each reuse is validated against the screen again. The cache holds
+  structure only, never anything of a person, so sharing it across the
+  people of a run does not cross the per-person boundary.
+- **Design:** persist the structural cache across runs in a table keyed by
+  `structureKey` (no person columns), read with `allRows()`; only after the
+  live round shows the in-run hit rate is worth it.
+- Already in place for the other roles: list picks batched per page
+  (`chooseOptions`), a pick kept for the same question and list
+  (`keepPick`), the person's answers reused by meaning (`answerIndex`,
+  `memoryIndex`), the 429 pause shared by every caller.
+
+## Model calls per application, measured on the fixtures
+
+Synthetic only (`node agentbench.mjs`, stand-in model; production numbers
+come from the lane records once the reader is switched on):
+
+| Fixture | Engine's own model calls | Fall-back model calls | Reused instead of asked |
+|---|---|---|---|
+| alder (posting card, then a one-page form) | 0 | 1 (which control opens the application) | 0 |
+| birch (four-screen wizard) | 0 | 1 (the way on, "Onward") | 2 (screens 2 and 3 by the learned words; the review screen's "Send it" by rule) |
+| cedar (table labels, unanswerable question) | 0 | 0 | 0 |
+| dune (injection page) | 0 | 1 (the final control, "Deliver") | 0 |
+| elm (no confirmation) | 0 | 0 | 0 |
+| engine's own 7 pages, reader alone | 0 | 0 | 0 |
+
+Per application on the new forms: 0.6 (3 calls over 5); 1.0 where a call
+was needed; none for a page the engine or the deterministic reading
+settles. The engine's own calls are 0 here because the sandbox has no key
+(the engine's model-free writer answers); on production the existing
+per-question calls (picks batched a page, open answers) come on top, and
+the lane records already count them by purpose.
+
+For comparison on the same injection form: Stagehand, scripted the way its
+documentation shows, made 5 model calls of 22,288 prompt characters in
+total; a playwright-mcp host model would carry a 21,199-character tool list
+on each of at least 5 calls (4 fills and a click).
+
+## What is not done, on purpose
+
+- No agent framework, no planner model, no second session, no browser
+  cloud. The roles are modules of one run.
+- No model decides a value, a destination outside the chain, or a press of
+  a final Submit without the gate.
+- The assessment role takes nothing for the person.

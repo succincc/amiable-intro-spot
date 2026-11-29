@@ -97,7 +97,8 @@ of them.
 | Py528/stagehand-local | none stated | Not used: no licence, no right to reuse |
 | TheCromazone/Personal-JobPilot | — | Could not be read (private or gone) |
 | microsoft/playwright | Apache-2.0 | Already the browser layer, as a dependency |
-| browserbase/stagehand, Skyvern-AI/skyvern, browser-use/browser-use | MIT / AGPL-3.0 / MIT | Not adopted. Each drives the page by asking a model at every step; this engine reads the page itself and asks a model last, which is cheaper, repeatable, and does not stop when a free allowance does. Skyvern's licence would also bind this whole codebase |
+| browserbase/stagehand, Skyvern-AI/skyvern, browser-use/browser-use | MIT / AGPL-3.0 / MIT | Not adopted. Each drives the page by asking a model at every step; this engine reads the page itself and asks a model last, which is cheaper, repeatable, and does not stop when a free allowance does. Skyvern's licence would also bind this whole codebase. Stagehand 4.5 and browser-use 1.0.9 evaluated again on 29 Nov with playwright-mcp: `docs/AGENT-EVAL.md` |
+| microsoft/playwright-mcp | Apache-2.0 | Its accessibility-snapshot reading is already in the Playwright the engine runs; the server itself not used (`docs/AGENT-EVAL.md`). The fall-back reader for unfamiliar pages is `agent.mjs` (`docs/AGENTS-ARCH.md`) |
 | ollama/ollama | MIT | Not bundled. Its server is what `LOCAL_AI_URL` can point at |
 
 See also the header of `quality.mjs` for the document checks and their
