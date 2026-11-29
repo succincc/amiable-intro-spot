@@ -1,0 +1,19 @@
+{
+  "about": "Notes the applier writes, and whether each says the posting's Submit was, or may have been, pressed: by the engine (submitgate.mjs pressEvidence, js) and by the database (note_says_pressed, migration 20261129130000, sql). They differ in one place on purpose: the form's own refusal of a press, the form still standing, which the questionnaire may send back once answered (sql false) and a change to the code never offers again (js true). unit.mjs and loadtest/pressed.test.sql read this list.",
+  "notes": [
+    { "note": "Filled 12 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Desired hours (per week)", "js": false, "sql": false },
+    { "note": "Filled 9 fields, then the portal refused to move past this screen over: Error-Desired hours (per week) The field Desired hours (per week) is required and must have a value.", "js": false, "sql": false },
+    { "note": "Filled 8 fields and pressed Submit; the form refused it, and 1 question(s) on it have no answer on file (they are on the Answers page). Stopped on: Desired hours (per week)", "js": true, "sql": false },
+    { "note": "Submit was pressed, and what followed was not a confirmation (needs_help/incomplete: Filled 8 fields). It may be with the employer, so it is not sent again from here. Look for a receipt, or open it to finish by hand.", "js": true, "sql": true },
+    { "note": "Clicked submit after filling 9 fields; the page then left the form for another address with no confirmation. It may have gone through, so it is not sent again from here. Open it to check.", "js": true, "sql": true },
+    { "note": "Search for Jobs page is loaded", "js": true, "sql": true },
+    { "note": "Gave up after 420s on this form. It is still being filled when every other application has finished, which usually means a widget that never settles.", "js": true, "sql": true },
+    { "note": "The page has a form with only 0 fillable field(s) and nowhere for a resume — that is not an application form, so nothing was submitted.", "js": false, "sql": false },
+    { "note": "The application was submitted and the emailed security code was entered, but the portal did not confirm it.", "js": true, "sql": true },
+    { "note": "Enter the code to resubmit your application.", "js": true, "sql": true },
+    { "note": "Never reached an application form — the page has no fields on it at all.", "js": false, "sql": false },
+    { "note": "Could not get past the sign-in wall: the SuccessFactors registration form did not go through. [the same again after a retry: not retried again]", "js": false, "sql": false },
+    { "note": "Search for Jobs page is loaded [Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]", "js": true, "sql": true },
+    { "note": "It has not been submitted. Stopped before clicking: Are you a U.S. citizen?", "js": false, "sql": false }
+  ]
+}

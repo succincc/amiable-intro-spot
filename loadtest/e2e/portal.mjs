@@ -26,7 +26,9 @@
 //   /apply/<n>?code     the ordinary form; a submission is recorded, and the
 //                       answer asks for a security code sent by email, which
 //                       never comes
-// Every opening of a form is kept too (/_opened: posting, kind, time).
+// Every opening of a form is kept too (/_opened: posting, kind, time), and
+// every submission begun, the moment its request arrives and before its body
+// is read (/_started): a browser stopped mid-send is begun and not received.
 // Every submission is kept (posting, applicant's email, answers) so the test
 // can check who applied where, that nobody's details reached another's
 // application, and that nothing went twice.
@@ -45,6 +47,7 @@ const USES = Number(process.env.PORTAL_SESSION_USES || 0);
 const HOLD_MS = Number(process.env.PORTAL_HOLD_MS || 8000);
 const SLOW_MS = Number(process.env.PORTAL_SLOW_MS || 60000);
 const opened = [];
+const started = [];
 const sessionOf = (req) => {
   const sid = (String(req.headers.cookie ?? "").match(/(?:^|;\s*)portal_sid=([^;]+)/) ?? [])[1];
   if (!sid) return null;
@@ -82,10 +85,12 @@ http
     const m = url.pathname.match(/^\/(apply|submit|signin)\/(\d+)$/);
     if (url.pathname === "/_stats") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(submissions));
     if (url.pathname === "/_refused") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(refused));
+    if (url.pathname === "/_started") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(started));
     if (url.pathname === "/_opened") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(opened));
     if (url.pathname === "/_signins") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ signins, staleCookies, expiredSubmits }));
     if (!m) return res.writeHead(404).end("not found");
     const n = m[2];
+    if (m[1] === "submit") started.push({ posting: n, at: Date.now() });
     if (url.searchParams.has("signin")) {
       const html = { "content-type": "text/html" };
       if (m[1] === "signin") {

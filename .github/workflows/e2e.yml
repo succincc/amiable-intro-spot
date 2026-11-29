@@ -33,7 +33,7 @@ on:
         required: false
         default: "false"
       scenarios:
-        description: "Certification scenarios after the sizes (loadtest/e2e/scenarios.mjs): none, all, or names, comma-separated: ai-quota, signin-refused, session-expired, start-stop, key-rotation, backup-restore, fair-share, sustained"
+        description: "Certification scenarios after the sizes (loadtest/e2e/scenarios.mjs): none, all, or names, comma-separated: ai-quota, signin-refused, session-expired, start-stop, key-rotation, backup-restore, fair-share, sustained, stop-at-submit, cap-at-submit, uncertain-after-submit, killed-mid-submit, signal-at-submit"
         required: false
         default: "none"
       scenario_people:
