@@ -7,6 +7,11 @@ name: e2e
 # employers on 127.0.0.1 (loadtest/e2e). No real employer, mailbox, model
 # or production row is reached: the model keys are empty and the database
 # address is local. By hand only.
+#
+# The certification scenarios (quota exhausted, sign-in refused, expired
+# sessions, autopilot switched off and on, a sealing key rotated, a backup
+# restored, fair shares, rounds in a row) are chosen with the "scenarios"
+# input; they run after the sizes, and the sizes can be skipped ("none").
 
 on:
   workflow_dispatch:
@@ -27,6 +32,14 @@ on:
         description: "Skip the two-rounds and stopped-round tests (benchmarking)"
         required: false
         default: "false"
+      scenarios:
+        description: "Certification scenarios after the sizes (loadtest/e2e/scenarios.mjs): none, all, or names, comma-separated: ai-quota, signin-refused, session-expired, start-stop, key-rotation, backup-restore, fair-share, sustained"
+        required: false
+        default: "none"
+      scenario_people:
+        description: "People in each certification scenario"
+        required: false
+        default: "5"
 
 permissions:
   contents: read
@@ -80,7 +93,17 @@ jobs:
           echo "9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c  pgrst.tar.xz" | sha256sum -c -
           tar -xJf pgrst.tar.xz && ./postgrest --version
       - name: People at once through the real engine
+        if: github.event.inputs.sizes != 'none'
         env:
           E2E_PARALLEL: ${{ github.event.inputs.parallel }}
           E2E_ONLY_SIZES: ${{ github.event.inputs.only_sizes == 'true' && '1' || '' }}
         run: node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
+      - name: Certification scenarios
+        if: ${{ !cancelled() && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
+        env:
+          SCENARIOS: ${{ github.event.inputs.scenarios }}
+          SCENARIO_PEOPLE: ${{ github.event.inputs.scenario_people }}
+        run: |
+          set -o pipefail
+          pg_dump --version
+          node loadtest/e2e/scenarios.mjs "$SCENARIOS" "$SCENARIO_PEOPLE" | tee "$RUNNER_TEMP/scenarios.txt"
