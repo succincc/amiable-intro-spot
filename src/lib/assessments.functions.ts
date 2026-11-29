@@ -25,6 +25,19 @@ export type AssessmentRow = {
   invited_at: string;
   completed_at: string | null;
   job?: { title: string | null; company: string | null } | null;
+  /** The assessment agent's (migration 20261130130000); absent before it is applied. */
+  provider_key?: string | null;
+  test_kind?: "screening_questionnaire" | "skills_test" | "cognitive" | "personality" | "video_interview" | "coding" | "work_sample" | "written_questions" | "unknown";
+  /** person (the default), form_engine (a factual questionnaire filled from verified facts), agent (never without both permissions in writing). */
+  executor?: "person" | "form_engine" | "agent";
+  executor_reason?: string | null;
+  /** Each statement read on AI help or on someone else completing it, and where: the employer's words, for this person only. */
+  permission_evidence?: Array<{ about: "ai" | "delegation"; stance: "permitted" | "prohibited"; where: "invitation" | "provider_page"; host: string | null; hash: string; quote: string; at: string }>;
+  brief?: import("@/lib/assessagent").Brief | null;
+  page_status?: "completed" | "expired" | "login" | "open" | "unreadable" | null;
+  completed_by?: "employer_email" | "provider_email" | "provider_page" | "form_engine" | null;
+  resumed_at?: string | null;
+  source?: "email" | "portal";
 };
 
 /** Open ones first (soonest due first), then the rest, newest first. */
@@ -39,7 +52,10 @@ export const listAssessments = createServerFn({ method: "POST" })
         .select(select)
         .order("invited_at", { ascending: false })
         .limit(100);
-    let { data, error } = await read(`${cols},delegation`);
+    const agent = "provider_key,test_kind,executor,executor_reason,permission_evidence,brief,page_status,completed_by,resumed_at,source";
+    let { data, error } = await read(`${cols},delegation,${agent}`);
+    // Before the assessment agent's migration is applied, the rest still shows.
+    if (error) ({ data, error } = await read(`${cols},delegation`));
     // Before the delegation column's migration is applied, the rest still shows.
     if (error) ({ data, error } = await read(cols));
     // Before the table exists, there is nothing to show rather than an error.

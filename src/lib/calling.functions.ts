@@ -14,7 +14,7 @@ async function own(userId: string): Promise<any> {
   return forUser(supabaseAdmin, userId);
 }
 
-type Keys = { voice_key?: string; voice_id?: string; phone_sid?: string; phone_token?: string; phone_number?: string };
+type Keys = { voice_key?: string; voice_id?: string; phone_sid?: string; phone_token?: string; phone_number?: string; call_jurisdiction?: string };
 
 /** Which of the user's own provider keys are set. Never the keys themselves. */
 export const callingStatus = createServerFn({ method: "POST" })
@@ -22,7 +22,9 @@ export const callingStatus = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const supabaseAdmin = await own(context.userId);
     // call_keys is newer than the generated types.
-    const { data, error } = await supabaseAdmin.from("call_keys").select("voice_key, voice_id, phone_sid, phone_token, phone_number").eq("id", 1).maybeSingle();
+    let { data, error } = await supabaseAdmin.from("call_keys").select("voice_key, voice_id, phone_sid, phone_token, phone_number, call_jurisdiction").eq("id", 1).maybeSingle();
+    // Before migration 20261130130000 there is no jurisdiction to show.
+    if (error) ({ data, error } = await supabaseAdmin.from("call_keys").select("voice_key, voice_id, phone_sid, phone_token, phone_number").eq("id", 1).maybeSingle());
     if (error) return { ok: false as const, message: error.message };
     return {
       ok: true as const,
@@ -31,6 +33,9 @@ export const callingStatus = createServerFn({ method: "POST" })
       phone: Boolean(data?.phone_sid && data?.phone_token),
       // The number is the user's own and is shown back; the secrets are not.
       number: (data?.phone_number as string | null) ?? null,
+      // Where calls are placed, as set up: the recording notice follows it
+      // (caller.ts recordingNotice). Unset is read as the strictest.
+      jurisdiction: (data?.call_jurisdiction as string | null | undefined) ?? null,
     };
   });
 
@@ -45,6 +50,9 @@ export const saveCallingKeys = createServerFn({ method: "POST" })
       const v = String(data[k] ?? "").trim();
       if (v) patch[k] = v.slice(0, 200);
     }
+    // Where calls are placed: a US state code, or US. Not a secret.
+    const place = String(data.call_jurisdiction ?? "").trim().toUpperCase().replace(/^US-/, "");
+    if (place && /^(US|[A-Z]{2})$/.test(place)) patch["call_jurisdiction"] = place;
     if (!Object.keys(patch).length) return { ok: true as const, saved: 0 };
     // The two secrets sealed where a key is set (sealed.ts); ids and numbers stay readable.
     const { seal } = await import("@/lib/sealed");
@@ -55,7 +63,12 @@ export const saveCallingKeys = createServerFn({ method: "POST" })
     const fresh: Record<string, null> = {};
     if (patch["voice_key"] || patch["voice_id"]) fresh["agent_id"] = null;
     if (patch["voice_key"] || patch["phone_sid"] || patch["phone_token"] || patch["phone_number"]) fresh["phone_id"] = null;
-    const { error } = await supabaseAdmin.from("call_keys").upsert({ id: 1, ...patch, ...fresh, updated_at: new Date().toISOString() }, { onConflict: "id" });
+    let { error } = await supabaseAdmin.from("call_keys").upsert({ id: 1, ...patch, ...fresh, updated_at: new Date().toISOString() }, { onConflict: "id" });
+    // Before migration 20261130130000 the keys are still saved, without the place.
+    if (error && patch["call_jurisdiction"] && /call_jurisdiction/.test(error.message)) {
+      delete patch["call_jurisdiction"];
+      ({ error } = await supabaseAdmin.from("call_keys").upsert({ id: 1, ...patch, ...fresh, updated_at: new Date().toISOString() }, { onConflict: "id" }));
+    }
     return error ? { ok: false as const, message: error.message } : { ok: true as const, saved: Object.keys(patch).length };
   });
 

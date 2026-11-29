@@ -109,6 +109,8 @@ function mailFor(i: number, now: Date) {
   ];
 }
 
+const agentRuns: Array<{ state: string }> = [];
+
 describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
   let admin: any;
   const now = new Date();
@@ -143,6 +145,10 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
           await ingestMessages(scoped, mailFor(i, now));
           await tellOwner(scoped, now);
           await assessmentsMoveOn(scoped, now);
+          // The assessment agent, where its migration is applied. The page
+          // reader is given nothing: no employer site is reached from here.
+          const { runAssessmentAgent } = await import("@/lib/assessagent.server");
+          agentRuns.push(await runAssessmentAgent(scoped, now, { readPage: async () => ({ ok: false, why: "failed" }), send: async () => ({ ok: true }) }));
           await redraftHeld(scoped, { deadline: Date.now() + 20_000, most: 4, now });
         }),
       );
@@ -169,6 +175,23 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
       expect(mine[0].provider).toBe("HireVue");
       expect(mine[0].ai_stance).toBe("prohibited");
       expect(String(mine[0].link)).toContain(`/i/${i * 1000}`);
+    }
+  });
+
+  it("the assessment agent keeps each person's HireVue interview theirs, with the employer's words as evidence, and the database refuses to hand it to anyone else", async () => {
+    // Before migration 20261130130000 the agent does nothing, and says so.
+    if (agentRuns.every((r) => r.state === "not migrated")) return;
+    const { data } = await admin
+      .from("assessments")
+      .select("id, user_id, provider_key, test_kind, executor, executor_reason, ai_stance, delegation, permission_evidence, brief");
+    for (let i = 0; i < N; i++) {
+      const mine = (data ?? []).filter((a: any) => a.user_id === uid(i));
+      expect(mine.length).toBe(1);
+      expect(mine[0]).toMatchObject({ provider_key: "hirevue", test_kind: "video_interview", executor: "person", executor_reason: "measures_the_person", ai_stance: "prohibited", delegation: "prohibited" });
+      expect(mine[0].permission_evidence.map((e: any) => `${e.about}:${e.where}:${e.stance}`).sort()).toEqual(["ai:invitation:prohibited", "delegation:invitation:prohibited"]);
+      expect(mine[0].brief).toMatchObject({ yours: true, time_from: "provider" });
+      const { error } = await admin.from("assessments").update({ executor: "agent" }).eq("id", mine[0].id);
+      expect(String(error?.message ?? "")).toMatch(/assessments_agent_needs_both/);
     }
   });
 

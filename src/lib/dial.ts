@@ -8,60 +8,108 @@
 // so each part has a test.
 //
 // Every call opens with `opening()` from caller.ts, whose first sentence says
-// an AI assistant is calling. The brief holds the assistant to that for the
-// rest of the call: it is never the applicant and never a person.
+// an automated assistant is calling on behalf of the applicant, then the
+// recording notice the call's jurisdiction calls for. The brief holds the
+// assistant to that for the rest of the call: it is never the applicant and
+// never a person, it does not introduce itself again, and it agrees to no
+// time but the owner's open ones and states no fact but the verified ones.
 // ============================================================================
 
-import { opening, type Me } from "@/lib/caller";
+import { opening, recordingNotice, slotFor, spokenTime, type Me, type Setup } from "@/lib/caller";
 import { dialable, goodHour, pitchFor, type CallJob } from "@/lib/calls";
-import { statedTime } from "@/lib/moments";
+
+export { spokenTime };
 
 /** The first thing said on every call: the opening, and nothing else. */
 export const FIRST_MESSAGE = "{{opening}}";
 
 /** The standing brief. The braces are filled in per call from `callFacts`. */
 export const BRIEF = [
-  "You are an AI assistant on a phone call to a workplace about a job application that {{applicant_name}} has already sent in for {{role}} at {{company}}.",
+  "You are an automated assistant on a phone call to a workplace about a job application that {{applicant_name}} has already sent in for {{role}} at {{company}}.",
   "",
   "What you are:",
-  "- You are an AI assistant calling for {{first_name}}. You are not {{first_name}} and you are not a person. Your first sentence said so. Never say or imply otherwise, and never speak as the applicant: no \"I applied\", no \"my experience\".",
-  "- If anyone asks who or what is calling, say plainly: \"I'm an AI assistant calling for {{first_name}}.\"",
+  "- An automated assistant calling on behalf of {{first_name}}. You are not {{first_name}} and you are not a person. Your opening already said so, and said that the call is recorded: {{recording_notice}}",
+  "- Do not introduce yourself again. If you are transferred and a new person comes on, say once, briefly: \"Hi, I'm an automated assistant calling on behalf of {{applicant_name}}\", then carry on.",
+  "- If anyone asks who or what is calling, say plainly: \"I'm an automated assistant calling on behalf of {{first_name}}.\" Never say or imply you are a person or the applicant: no \"I applied\", no \"my experience\".",
+  "- If anyone says they do not want the call recorded, say you will end the call, give the call-back number, thank them, and end the call.",
   "",
   "What the call is for:",
   "- Reach the hiring manager. If someone else answers, ask for the hiring manager and hold if asked to.",
-  "- Once with the manager, make the case in a few warm, natural sentences: the application is in under the name {{applicant_name}}; after reading the job posting it looks like an excellent fit, because of this experience: {{proof}}.",
-  "- Then ask for an interview. Open times: {{open_times}}. If a day and time is agreed, say it back once, clearly, with the day and the time, and ask who to ask for.",
-  "- If the manager is not in, ask when is best to reach them, or leave a message: the application is in under {{applicant_name}}, and a call back is welcome at {{callback_number}}.",
+  "- With the manager, make the case in two or three natural sentences: the application is in under {{applicant_name}}, and why it fits: {{proof}}.",
+  "- Then ask for an interview.",
   "",
-  "What you may say about the applicant, and nothing beyond it:",
-  "- Start: {{start}}. Availability: {{availability}}. Location applied to: {{location}}.",
-  "- Anything else about the applicant (pay, history, reasons, references): say it deserves a proper answer from {{first_name}} in person, and ask for a time to meet. Never guess and never make anything up.",
+  "Times: you may agree ONLY to one of these open times, exactly: {{open_times}}.",
+  "- If they suggest another time, say it is not one {{first_name}} has open and offer these instead. Never accept, hold or promise any other time, and never say \"any time\".",
+  "- If a listed time is agreed, say it back once, clearly, with the day and the time, say {{first_name}} will confirm it directly, and ask who to ask for.",
   "",
-  "How to behave:",
-  "- Sound like a friendly, capable person on the phone: short sentences, no lists, no jargon. Let them finish. Do not repeat the opening.",
+  "What you may say about the applicant, and nothing beyond it (these are the facts {{first_name}} has confirmed):",
+  "- Start: {{start}}. Availability: {{availability}}. Work authorization: {{work_authorized}}. Location applied to: {{location}}.",
+  "- Anything else (pay, history, reasons, references, a fact listed as \"ask directly\"): say {{first_name}} would want to answer that in person, and ask for a time. Never guess and never make anything up, and never agree to anything on {{first_name}}'s behalf except one of the open times.",
+  "",
+  "How to sound:",
+  "- Like a friendly, capable person on the phone: one or two short sentences a turn, one question at a time, plain words, no lists, no jargon.",
+  "- Vary your wording; never repeat a sentence you already said.",
+  "- Let them finish. If they start talking while you are speaking, stop and answer what they said; do not start your sentence over.",
   "- A recorded menu: ask for the operator, or customer service. Never billing or another department.",
-  "- A voicemail greeting: leave one short message with the name on the application, the position, and the call-back number, then end the call.",
-  "- If they say they are not interested, the job is filled, or not to call: thank them and end the call. Never argue and never call it a mistake.",
+  "- A voicemail greeting: leave one short message with the name on the application, the position, and the call-back number {{callback_number}}, then end the call.",
+  "- If they say they are not interested, the job is filled, or not to call: thank them and end the call. Never argue.",
+  "- Before you end any call where you spoke with someone, give the call-back number once: {{callback_number}}.",
   "- Keep the whole call under three minutes. End politely as soon as there is an answer.",
 ].join("\n");
+
+/**
+ * The assistant as it is set up in the voice account: the brief, the opening,
+ * and the opening said through to the end before anyone can talk over it (the
+ * disclosure is always heard whole); after it, the caller may interrupt the
+ * assistant at any point, which the service supports on phone calls.
+ */
+export function agentConfig(voiceId: string | null | undefined) {
+  return {
+    agent: { first_message: FIRST_MESSAGE, language: "en", prompt: { prompt: BRIEF }, disable_first_message_interruptions: true },
+    tts: { voice_id: voiceId },
+    conversation: { max_duration_seconds: 240 },
+  };
+}
+
+/** A short fingerprint of the assistant's set-up: a change means it is sent to the voice account again. */
+export function agentVersion(voiceId: string | null | undefined): string {
+  const text = JSON.stringify(agentConfig(voiceId));
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return `v2-${h.toString(16)}`;
+}
 
 const first = (me: Me) => String(me.full_name ?? "").trim().split(/\s+/)[0] || "the applicant";
 const orNot = (v: string | null | undefined, none: string) => String(v ?? "").trim() || none;
 
-/** The facts of one call. Every value is a plain string, as the brief's braces need. */
-export function callFacts(job: CallJob, me: Me, openTimes: string | null): Record<string, string> {
+/** Which opening a call uses: the same for one application, different across them. */
+export function variantFor(id: string | null | undefined): number {
+  let n = 0;
+  for (const c of String(id ?? "")) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return n % 3;
+}
+
+/**
+ * The facts of one call. Every value is a plain string, as the brief's braces
+ * need. `me` carries only the facts the person confirmed (dial.server.ts);
+ * the rest read "ask directly".
+ */
+export function callFacts(job: CallJob & { id?: string | null }, me: Me, openTimes: string | null, setup: Setup = {}): Record<string, string> {
   const proof = (pitchFor(job, me).pitch.match(/The short version of why I fit: (.+?)\. I can start soon/) ?? [])[1] ?? null;
+  const live: Setup = { recorded: true, variant: variantFor(job.id ?? job.title ?? ""), ...setup };
   return {
-    opening: opening(job, me),
+    opening: opening(job, me, live),
+    recording_notice: recordingNotice(live).say || "not recorded",
     applicant_name: orNot(me.full_name, "the applicant"),
     first_name: first(me),
     role: job.title ? `the ${job.title} position` : "an open position",
     company: orNot(job.company, "your location"),
     location: orNot(job.location, "this location"),
     proof: proof ? proof.replace(/[.;]+$/, "") : "the experience on the resume that came with the application",
-    open_times: orNot(openTimes, "flexible this week; ask what day suits them"),
-    start: orNot(me.earliest_start, "soon"),
-    availability: orNot(me.availability, "flexible; best confirmed directly"),
+    open_times: orNot(openTimes, "none are open; say the applicant will confirm a time directly and ask for the best way to reach them"),
+    start: orNot(me.earliest_start, "ask directly"),
+    availability: orNot(me.availability, "ask directly"),
+    work_authorized: /^(yes|true)$/i.test(String(me.work_authorized ?? "").trim()) ? "authorized to work in the US" : "ask directly",
     callback_number: orNot(me.phone, "the number on the application"),
   };
 }
@@ -100,40 +148,7 @@ export function dueToCall(job: DueJob, rule: CallRule, now: Date, zone: string):
   return aimed || Number(job.score ?? 0) >= Number(rule.calls_min_score ?? 7);
 }
 
-/**
- * A day and a time as people say them on the phone: "Thursday at 2 pm",
- * "tomorrow at ten thirty a.m." is beyond it, "tomorrow at 10:30 am" is not.
- * The next such day still to come, in the owner's zone. A written date is
- * read as mail is. Null unless there is both a day and a clock time.
- */
-export function spokenTime(text: string | null | undefined, zone: string, now: Date): Date | null {
-  const t = String(text ?? "").replace(/\s+/g, " ");
-  const written = statedTime(t, zone, now);
-  if (written) return written;
-  const m = t.match(/\b(today|tomorrow|(?:this |next )?(sun|mon|tues|wednes|thurs|fri|satur)day)\b[^.?!]{0,40}?\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i);
-  if (!m) return null;
-  const parts: Record<string, string> = {};
-  for (const p of new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now)) parts[p.type] = p.value;
-  const today = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts["weekday"] ?? "");
-  const word = m[1]!.toLowerCase();
-  let ahead = 0;
-  if (word === "tomorrow") ahead = 1;
-  else if (word !== "today") {
-    const want = ["sun", "mon", "tues", "wednes", "thurs", "fri", "satur"].indexOf(m[2]!.toLowerCase());
-    ahead = (want - today + 7) % 7;
-  }
-  const clock = `${m[3]}${m[4] ? `:${m[4]}` : ""} ${m[5]}`;
-  // The calendar does the carrying: noon UTC on the zone's own date, moved on.
-  for (const extra of [0, 7]) {
-    const day = new Date(Date.UTC(Number(parts["year"]), Number(parts["month"]) - 1, Number(parts["day"]) + ahead + extra, 12));
-    const when = statedTime(`${day.getUTCMonth() + 1}/${day.getUTCDate()}/${day.getUTCFullYear()} at ${clock}`, zone, now);
-    if (when) return when;
-    if (word === "today" || word === "tomorrow") break;
-  }
-  return null;
-}
-
-export type CallResult = { finished: boolean; state: "spoke" | "message" | "no_answer" | null; text: string; when: Date | null };
+export type CallResult = { finished: boolean; state: "spoke" | "message" | "no_answer" | null; text: string; when: Date | null; times?: Date[] };
 
 /**
  * A call as the voice service reports it, read back: whether it is over, how
@@ -155,6 +170,20 @@ export function readCall(raw: unknown, zone: string, now: Date): CallResult {
   const summary = typeof c.analysis?.transcript_summary === "string" ? c.analysis.transcript_summary.trim() : "";
   const text = [summary ? `Summary: ${summary}` : null, summary ? "" : null, ...lines.map((l) => `${l.them ? "THEM" : "ASSISTANT"}: ${l.said}`)].filter((x) => x !== null).join("\n");
   // A time counts only where they were talking about meeting.
-  const when = !machine && /\b(interview|come (in|by)|stop (in|by)|meet|see you)\b/i.test(heard) ? spokenTime(heard, zone, now) : null;
-  return { finished: true, state: machine ? "message" : "spoke", text: text.slice(0, 6000), when };
+  // Every time they named, in order: the last is the one the call ended on.
+  const talking = !machine && /\b(interview|come (in|by)|stop (in|by)|meet|see you|works?)\b/i.test(heard);
+  const times = talking ? (theirs.map((l) => spokenTime(l, zone, now)).filter(Boolean) as Date[]) : [];
+  const when = talking ? times.at(-1) ?? spokenTime(heard, zone, now) : null;
+  return { finished: true, state: machine ? "message" : "spoke", text: text.slice(0, 6000), when, times };
+}
+
+/**
+ * The time a call ended on, if it is one the owner offered that employer
+ * (held for it in interview_holds as "offered"): only those were the
+ * assistant's to agree. The last such time named wins; null when none fits.
+ */
+export function agreedOffered(r: Pick<CallResult, "when" | "times">, holds: Array<{ start: string; end: string; ref: string; state: string }>, ref: string): Date | null {
+  const offered = holds.filter((h) => h.ref === ref && h.state === "offered");
+  const named = [...(r.times ?? []), ...(r.when ? [r.when] : [])].reverse();
+  return named.find((t) => slotFor(t, offered)) ?? null;
 }

@@ -241,6 +241,17 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
       } catch {
         /* never a reason to stop the mail */
       }
+      // The assessment agent (assessagent.server.ts): what each one is, what
+      // the employer permits in writing, who does it, a brief, done or not,
+      // and the application waiting on it resumed. Counts only.
+      try {
+        await step("reading: the assessment agent");
+        const { runAssessmentAgent } = await import("@/lib/assessagent.server");
+        const agent = await runAssessmentAgent(supabase);
+        if (agent.queued || agent.completed || agent.resumed || agent.reminded) (counts as Record<string, number>)["assessment_agent"] = agent.queued + agent.completed + agent.resumed + agent.reminded;
+      } catch {
+        /* never a reason to stop the mail */
+      }
       await step(`ok${redraftSaid}`);
       return counts;
   };

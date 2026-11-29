@@ -44,6 +44,8 @@ The owner sets direction. Lovable hosts the app and owns the interface. The engi
 
 **Default facts:** a profile fact still at its column's default and never confirmed by the person is not sent on forms (`factgate.mjs`, `docs/DEFAULTS.md`); the onboarding review (`src/lib/review.functions.ts`) asks it once and its confirmation sends back the postings that waited on it.
 
+**Assessments:** `assessments` (migrations 20261128050000, 20261128060000, 20261130130000) is one record per assessment, from an invitation (`source` email) or an application stopped at the employer's own assessment step (`source` portal). The assessment agent (`src/lib/assessagent.ts`, `assessagent.server.ts`, once an hour after the mailbox) sets `provider_key`, `test_kind` (screening_questionnaire, skills_test, cognitive, personality, video_interview, coding, work_sample, written_questions, unknown), `ai_stance` and `delegation` from the employer's written words with `permission_evidence` (where each was read, a hash, the words: the person's own), `executor` (`person` by default; `form_engine` only for a factual screening questionnaire, sent through the application engine and its gates; `agent` refused by the database without both permissions, and never set while no test-taking agent exists) with `executor_reason`, and a preparation `brief`. Completion is `completed_by` (employer_email, provider_email, provider_page, form_engine, with `submission` times for the last); `resumed_at` is when the application waiting on it went back to the queue (never one pressed or held). Read through `listAssessments` (`src/lib/assessments.functions.ts`).
+
 **Publishing:** a migration is applied only when the owner's publish request names it.
 
 ## This repository is public

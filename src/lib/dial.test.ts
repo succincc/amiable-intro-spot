@@ -9,9 +9,9 @@ const tue = new Date("2026-12-01T15:30:00Z");
 const zone = "America/New_York";
 
 describe("the live call", () => {
-  it("opens with the opening and nothing else, and the opening says an AI assistant is calling", () => {
+  it("opens with the opening and nothing else, and the opening says an automated assistant is calling on behalf of the applicant", () => {
     expect(FIRST_MESSAGE).toBe("{{opening}}");
-    expect(callFacts(job, me, null)["opening"]).toMatch(/^Hi, this is an AI assistant calling about Pat Example's application/);
+    expect(callFacts(job, me, null)["opening"]).toMatch(/^Hi, this is an automated assistant calling on behalf of Pat Example[,.]/);
   });
 
   it("holds the assistant to being an assistant, and to the facts it was given", () => {
