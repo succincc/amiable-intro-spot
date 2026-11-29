@@ -72,6 +72,9 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
     }
     const same = page.filter((x) => x.f === x.d).length;
     const noOwn = await rows("jobs?description=is.null&select=f:full_description&limit=5000");
+    const sent = await count("jobs?status=in.(applied,interview,offer,rejected)");
+    const sentOwn = await count("jobs?status=in.(applied,interview,offer,rejected)&description=not.is.null");
+    console.log(`shared descriptions: sent applications keeping their own text ${sentOwn} of ${sent}`);
     console.log(`shared descriptions: ${own} postings with their own text, ${same} of ${page.length} read the same through full_description; without their own text ${Array.isArray(noOwn) ? noOwn.length : "?"}, of which ${Array.isArray(noOwn) ? noOwn.filter((x) => x.f).length : "?"} have the catalogue's`);
   }
 }
