@@ -13495,7 +13495,7 @@ async function refreshAnswers(profile) {
   if (!rows?.length) {
     if (brought) {
       console.log(`Answers page: ${brought} saved answer(s) brought in line with the profile.`);
-      await requeueForAnswers();
+      requeueForAnswers();
     }
     return;
   }
@@ -13611,25 +13611,20 @@ async function refreshAnswers(profile) {
   // A run made only to go through the answers follows a change — to the
   // profile, or to how forms are answered — and either is a reason to offer
   // the stalled applications again, whether or not this page gained an answer.
-  if (answered || brought || process.env.ANSWERS_ONLY === "true") await requeueForAnswers();
+  if (answered || brought || process.env.ANSWERS_ONLY === "true") requeueForAnswers();
 }
 
 /**
- * An answer that arrived is an application that can now be finished. The
- * ones that stopped with something required left empty are offered again,
- * once: this runs only when an answer has actually been filled in.
+ * An answer that arrived is an application that can now be finished, but
+ * only where it was the last thing missing. The database does that itself
+ * (migration 20261129050000: a confirmed answer saved, or a profile fact
+ * changed, sends back exactly the postings of that person whose every
+ * outstanding question is now settled). This used to send back every
+ * incomplete posting, up to 200, whenever any answer was filled in here;
+ * those that were still missing something only stopped again.
  */
-async function requeueForAnswers() {
-  const rows = await db("jobs?status=eq.needs_help&help_reason=eq.incomplete&select=id&order=score.desc.nullslast&limit=200").catch(() => null);
-  if (!rows?.length) return;
-  let done = 0;
-  for (let i = 0; i < rows.length; i += 50) {
-    const ids = rows.slice(i, i + 50).map((r) => r.id);
-    const ok = await db(`jobs?id=in.(${ids.join(",")})`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: new Date().toISOString() }) }).then(() => true).catch(() => false);
-    if (!ok) break;
-    done += ids.length;
-  }
-  if (done) { console.log(`Requeued ${done} application(s) that had stopped on an unanswered question.`); used("stalled applications offered again once an answer came", done); }
+function requeueForAnswers() {
+  console.log("Answers page: postings waiting on these answers are sent back by the database, each only once nothing it waits on is left.");
 }
 
 async function recordUnknowns(all) {
