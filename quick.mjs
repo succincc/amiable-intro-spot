@@ -1,0 +1,554 @@
+/**
+ * The quick reader: every employer's newest postings, read about as often as
+ * that employer puts up postings somebody here wants (cadence.mjs).
+ *
+ * Measured on 29 Nov (latency.mjs, 14 days): a fresh posting was found a
+ * median 21 h after going up, and the rest of the way to an application
+ * took five. The readers came round every four hours, and the panel's own
+ * round reads each employer for three titles at a time, so most of the time
+ * a posting waited was for its employer's turn. This comes round every hour
+ * and reads only what is due: an employer with several relevant openings a
+ * week every hour, one with one a month every few hours, one failing less
+ * and less often. Each read asks as little as it can: a list that has not
+ * changed answers "not modified" (its validators are sent back), a
+ * newest-first Workday list is read until a page holds nothing new, and
+ * each employer is asked once for everyone.
+ *
+ * Read here: Workday (the employer's own public list, newest first),
+ * Greenhouse, Lever and Ashby (their public job-board lists). The readers
+ * of the other systems keep their own turns (watch.yml).
+ *
+ * Each person's titles, exclusions, home and boards are applied as the
+ * fresh Workday reader applies them (wdfresh.mjs: keepFor, placeOf), and
+ * what is kept is saved as "new" under the address the panel gives the same
+ * posting, so nothing is held twice. Only for people whose autopilot is on.
+ *
+ * What it knows between runs (which postings each employer showed, its
+ * validators, its rate) is kept in the runner's cache, sealed with a key
+ * from the repository's secrets (QUICK_STATE_KEY): the public repository's
+ * caches hold nothing readable. Without the key, or with no cache, it starts
+ * cold, which reads as the fresh reader always has.
+ *
+ * Each run writes one row of counts to discovery_sweeps (requests, answers
+ * "not modified", postings new to the reader and where their time went),
+ * which discospeed.mjs reports. Nothing printed names an employer or a
+ * posting: counts only.
+ *
+ *   APPLY=true QUICK_STATE_FILE=… QUICK_STATE_KEY=… node quick.mjs
+ */
+import { guardLogs, hideNames } from "./quiet.mjs";
+import fs from "node:fs";
+import crypto from "node:crypto";
+import {
+  COLD_DAYS, emptyState, judgePage, newestFirst, plan, politeClient, postingId, pruneSeen, rateOf, RATE_DAYS,
+  seal, sortedScore, splitLatency, tiers, unseal, windowDays,
+} from "./cadence.mjs";
+import { jobKey } from "./samejob.mjs";
+import { allRows } from "./pages.mjs";
+import { FRESH_DAYS } from "./fresh.mjs";
+
+process.env.WDFRESH_IMPORT_ONLY = "1";
+const { postedDays, postingUrl, wantedTitle, placeOf } = await import("./wdfresh.mjs");
+guardLogs();
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** The systems read here. */
+export const PROVIDERS = ["workday", "greenhouse", "lever", "ashby"];
+/** Pages of twenty a Workday read goes to at most. */
+const MAX_PAGES = Number(process.env.QUICK_MAX_PAGES || 5);
+/** Descriptions asked for at one Greenhouse employer in one read, at most (only for postings someone keeps). */
+const DETAILS_PER_EMPLOYER = 5;
+/** Postings saved for one person in one run, at most: a cold start of a new board is spread over runs. */
+const SAVE_PER_PERSON = Number(process.env.QUICK_SAVE_PER_PERSON || 150);
+/** New postings a run keeps for the report, at most. */
+const SAMPLES = 400;
+
+/** One employer's key: its system and its board, the same for everyone who reads it. */
+export function boardKey(c) {
+  return c.ats === "workday" ? `workday|${c.token}|${c.site}` : `${c.ats}|${c.token}`;
+}
+
+/** Text from a description in HTML, briefly (the panel's own clean() does the same). */
+export function plain(html) {
+  return String(html ?? "")
+    .replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6])>/gi, "\n").replace(/<li[^>]*>/gi, "• ")
+    .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#39;|&rsquo;/g, "'").replace(/&quot;|&ldquo;|&rdquo;/g, '"').replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 20000);
+}
+
+const REMOTE_RE = /\b(remote|anywhere|work from home|wfh|distributed|telecommute)\b/i;
+
+/**
+ * One posting as every system's reader gives it here:
+ * { id, title, where, url, apply_url, remote, posted (ms or null),
+ *   precision ("exact", "days" or "updated"), days (whole days old),
+ *   description (or null), ref (the system's own id, for details) }.
+ */
+export const read = {
+  /** Workday: the employer's list, newest first mostly, a page of twenty at a time. */
+  async workday(c, e, client, now) {
+    const seen = new Set(Object.keys(e?.seen ?? {}));
+    const sorted = (e?.sorted ?? 0) >= 2;
+    const window = sorted ? COLD_DAYS : windowDays(e, now);
+    const out = [];
+    const ages = [];
+    let requests = 0;
+    let total = Infinity;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      requests++;
+      const r = await client.get(`https://${c.token}.${c.pod ?? "wd1"}.myworkdayjobs.com/wday/cxs/${c.token}/${c.site}/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: page * 20, searchText: "" }),
+      });
+      if (r.status !== 200 || !r.json) {
+        if (page === 0) return { status: r.status, retryAt: r.retryAt, refused: r.refused, requests };
+        break;
+      }
+      const list = r.json.jobPostings ?? [];
+      total = Number(r.json.total ?? total);
+      const days = list.map((p) => postedDays(p.postedOn));
+      const ids = list.map((p) => postingId(p.externalPath));
+      ages.push(...days);
+      const verdict = judgePage({ days, ids, seen, window, sorted, full: list.length >= 20 && (page + 1) * 20 < total });
+      for (const i of verdict.fresh) {
+        const p = list[i];
+        if (!p.externalPath) continue;
+        out.push({
+          id: ids[i], title: p.title, where: String(p.locationsText ?? ""), url: postingUrl(c, p.externalPath), apply_url: postingUrl(c, p.externalPath),
+          remote: /remote|work from home|virtual/i.test(String(p.locationsText ?? "")), posted: now - days[i] * DAY, precision: "days", days: days[i], description: null,
+        });
+      }
+      if (!verdict.more) break;
+    }
+    return { status: 200, postings: out, requests, sortedNow: newestFirst(ages), full: false };
+  },
+
+  /** Greenhouse: the board's list without its texts (the texts asked for only for what someone keeps). */
+  async greenhouse(c, e, client) {
+    const r = await client.get(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c.token)}/jobs`, { validators: e?.val });
+    if (r.notModified) return { status: 304, requests: 1, validators: { etag: r.etag, lastModified: r.lastModified } };
+    if (r.status !== 200 || !r.json) return { status: r.status, retryAt: r.retryAt, refused: r.refused, requests: 1 };
+    const postings = (r.json.jobs ?? []).map((j) => {
+      const first = Date.parse(j.first_published ?? "");
+      const upd = Date.parse(j.updated_at ?? "");
+      const posted = Number.isFinite(first) ? first : Number.isFinite(upd) ? upd : null;
+      return {
+        id: postingId(j.id), ref: j.id, title: j.title, where: String(j.location?.name ?? ""), url: j.absolute_url, apply_url: j.absolute_url,
+        remote: REMOTE_RE.test(j.location?.name ?? ""), posted, precision: Number.isFinite(first) ? "exact" : "updated", description: null,
+      };
+    });
+    return { status: 200, postings, requests: 1, validators: { etag: r.etag, lastModified: r.lastModified }, full: true };
+  },
+
+  /** Lever: the employer's postings, with their texts. */
+  async lever(c, e, client) {
+    const r = await client.get(`https://api.lever.co/v0/postings/${encodeURIComponent(c.token)}?mode=json`, { validators: e?.val });
+    if (r.notModified) return { status: 304, requests: 1, validators: { etag: r.etag, lastModified: r.lastModified } };
+    if (r.status !== 200 || !Array.isArray(r.json)) return { status: r.status, retryAt: r.retryAt, refused: r.refused, requests: 1 };
+    const postings = r.json.map((j) => ({
+      id: postingId(j.id), title: j.text, where: String(j.categories?.location ?? ""), url: j.hostedUrl, apply_url: j.applyUrl ?? j.hostedUrl,
+      remote: REMOTE_RE.test(j.categories?.location ?? "") || REMOTE_RE.test(j.workplaceType ?? ""),
+      posted: Number.isFinite(Number(j.createdAt)) ? Number(j.createdAt) : null, precision: "exact", description: plain(j.descriptionPlain ?? j.description) || null,
+    }));
+    return { status: 200, postings, requests: 1, validators: { etag: r.etag, lastModified: r.lastModified }, full: true };
+  },
+
+  /** Ashby: the employer's job board, with its texts. */
+  async ashby(c, e, client) {
+    const r = await client.get(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(c.token)}?includeCompensation=true`, { validators: e?.val });
+    if (r.notModified) return { status: 304, requests: 1, validators: { etag: r.etag, lastModified: r.lastModified } };
+    if (r.status !== 200 || !r.json) return { status: r.status, retryAt: r.retryAt, refused: r.refused, requests: 1 };
+    const postings = (r.json.jobs ?? []).map((j) => {
+      const t = Date.parse(j.publishedAt ?? "");
+      return {
+        id: postingId(j.id ?? j.jobUrl), title: j.title, where: String(j.location ?? ""), url: j.jobUrl, apply_url: j.applyUrl ?? j.jobUrl,
+        remote: !!j.isRemote || REMOTE_RE.test(j.location ?? ""), posted: Number.isFinite(t) ? t : null, precision: "exact",
+        description: plain(j.descriptionPlain ?? j.descriptionHtml) || null,
+      };
+    });
+    return { status: 200, postings, requests: 1, validators: { etag: r.etag, lastModified: r.lastModified }, full: true };
+  },
+};
+
+/** The description of one Greenhouse posting, for a posting someone keeps; null where it cannot be had. */
+async function greenhouseText(c, ref, client) {
+  const r = await client.get(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(c.token)}/jobs/${encodeURIComponent(ref)}`);
+  return r.status === 200 && r.json ? plain(r.json.content ? r.json.content.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&") : "") || null : null;
+}
+
+/** Whether a posting is one this person would keep, and where it is: their titles, exclusions and home (wdfresh.mjs's rules). */
+export function judgeFor(person, posting) {
+  if (!posting.url || !wantedTitle(posting.title, person.titles, person.excludes)) return null;
+  const reach = placeOf(posting.where, person.state);
+  return reach === "far" ? null : reach;
+}
+
+/**
+ * Which postings of one read are new to the reader, and the employer's state
+ * after it. Pure (apart from the clock it is given), so it is tested.
+ *
+ *   e        the employer's state before (or undefined: never read)
+ *   result   what read[ats] answered
+ *   relevant (posting) => whether anyone would keep it
+ *
+ * Answers { e, fresh, samples }: fresh are the postings to judge for each
+ * person (new ones; on a cold start, those of the last three days, which the
+ * database's own check makes harmless if already held), samples where each
+ * new one's time went (splitLatency).
+ */
+export function afterRead(e, result, now, relevant = () => true, provider = "workday") {
+  const was = e ?? {};
+  const next = { ...was, val: was.val, seen: { ...(was.seen ?? {}) }, hits: [...(was.hits ?? [])] };
+  // A first read looks three days back, so the rate is counted from then.
+  next.first = Number.isFinite(was.first) ? was.first : now - COLD_DAYS * DAY;
+  next.cost = Math.round(((Number.isFinite(was.cost) ? was.cost : result.requests ?? 1) * 0.5 + (result.requests ?? 1) * 0.5) * 10) / 10;
+  if (result.status === 304) {
+    for (const id of Object.keys(next.seen)) next.seen[id] = now;
+    next.prev = was.last;
+    next.last = now;
+    next.err = 0;
+    delete next.wait;
+    if (result.validators) next.val = result.validators;
+    next.hits = next.hits.filter((t) => now - t <= RATE_DAYS * DAY);
+    return { e: next, fresh: [], samples: [] };
+  }
+  if (result.status !== 200) {
+    next.err = (was.err ?? 0) + 1;
+    if (result.refused) next.wait = now + DAY;
+    else if (Number.isFinite(result.retryAt)) next.wait = result.retryAt;
+    return { e: next, fresh: [], samples: [] };
+  }
+  const cold = !Number.isFinite(was.last) || !Object.keys(was.seen ?? {}).length;
+  const fresh = [];
+  const samples = [];
+  for (const p of result.postings ?? []) {
+    const known = Object.prototype.hasOwnProperty.call(was.seen ?? {}, p.id);
+    next.seen[p.id] = now;
+    if (known) continue;
+    const age = Number.isFinite(p.posted) ? now - p.posted : null;
+    if (age !== null && age > FRESH_DAYS * DAY) continue;
+    // A cold start knows nothing, so everything on the list looks new: only
+    // the last three days are taken, and none of it is counted as found now.
+    if (cold && (age === null || age > COLD_DAYS * DAY)) continue;
+    fresh.push(p);
+    const rel = relevant(p);
+    if (rel) next.hits.push(cold ? Math.max(now - COLD_DAYS * DAY, p.posted ?? now) : now);
+    if (!cold && samples.length < SAMPLES) {
+      const s = splitLatency({ posted: p.posted, found: now, before: was.last, precision: p.precision });
+      samples.push([provider, p.precision, s.wait, s.late, s.gap, p.days ?? null, rel ? 1 : 0]);
+    }
+  }
+  // A full list (Greenhouse, Lever, Ashby) shows everything there is, so
+  // what it no longer shows is let go; a paged list keeps what it saw lately.
+  next.seen = result.full ? Object.fromEntries(Object.entries(next.seen).filter(([, t]) => t === now)) : pruneSeen(next.seen, now);
+  next.hits = next.hits.filter((t) => now - t <= RATE_DAYS * DAY).slice(-200);
+  if (result.sortedNow !== undefined) next.sorted = sortedScore(was.sorted, result.sortedNow);
+  if (result.validators && (result.validators.etag || result.validators.lastModified)) next.val = result.validators;
+  else delete next.val;
+  next.prev = was.last;
+  next.last = now;
+  next.err = 0;
+  delete next.wait;
+  return { e: next, fresh, samples };
+}
+
+/**
+ * Whether this run hands what it saved on to be measured and scored now.
+ *
+ * Scoring asks a free model about twenty postings at a time, so a handful
+ * handed on every hour would spend several times the requests the same
+ * postings cost in one batch. So: at once when five or more are waiting to
+ * be scored, and otherwise once two hours have passed since the last hand-on
+ * (a posting saved waits two hours at most to be scored). Kept in the
+ * state as { pending, at }.
+ */
+export const HANDON = { atOnce: 5, everyMs: 2 * HOUR - 10 * 60_000 };
+export function handOn(state, saved, now) {
+  const h = (state.h ??= { pending: 0, at: 0 });
+  h.pending += Math.max(0, saved || 0);
+  if (h.pending >= HANDON.atOnce || (h.pending > 0 && now - h.at >= HANDON.everyMs)) {
+    h.pending = 0;
+    h.at = now;
+    return true;
+  }
+  return false;
+}
+
+/** An empty tally for one system. */
+const tallyOf = () => ({ employers: 0, requests: 0, conditional: 0, not_modified: 0, limited: 0, errors: 0, refused: 0, new: 0, relevant: 0, saved: 0, cold: 0 });
+
+/**
+ * One run over what is due, for any set of employers and any client: the
+ * part the benchmark drives against its mock employers.
+ *
+ *   employers  [{ key, ats, token, site, pod, name }]
+ *   state      the sealed state, opened (mutated in place)
+ *   relevant   (c, posting) => whether anyone would keep it
+ *   onFresh    async (c, postings, client) => what to do with what is new:
+ *              the number saved, or { saved, retry: [ids not saved] }
+ *   budget     requests this run may spend; parallel: employers at once
+ */
+export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, budget = 1500, parallel = 6, deadline = Infinity, night, k }) {
+  const byKey = new Map(employers.map((c) => [c.key, c]));
+  const planned = plan([...byKey.keys()], state, now, { budget, night, k });
+  const by = {};
+  const samples = [];
+  let i = 0;
+  const work = async () => {
+    while (i < planned.keys.length) {
+      if (Date.now() > deadline) return;
+      const c = byKey.get(planned.keys[i++]);
+      const t = (by[c.ats] ??= tallyOf());
+      const mine = {};
+      const view = { get: (u, o = {}) => client.get(u, { ...o, tally: mine }), counts: client.counts };
+      const e = state.e[c.key];
+      if (!e || !Number.isFinite(e.last)) t.cold++;
+      const result = await read[c.ats](c, e, view, now).catch(() => ({ status: 0, requests: 1 }));
+      const after = afterRead(e, result, now, (p) => relevant(c, p), c.ats);
+      state.e[c.key] = after.e;
+      t.employers++;
+      t.new += after.fresh.length;
+      t.relevant += after.fresh.filter((p) => relevant(c, p)).length;
+      for (const s of after.samples) if (samples.length < SAMPLES) samples.push(s);
+      if (after.fresh.length) {
+        const got = await onFresh(c, after.fresh, view);
+        t.saved += typeof got === "number" ? got : got?.saved ?? 0;
+        // What could not be saved is found again next run.
+        // (and its list is asked for whole, not "if changed", so that it is).
+        for (const id of got?.retry ?? []) delete state.e[c.key].seen[id];
+        if (got?.retry?.length) delete state.e[c.key].val;
+      }
+      // The read's requests, the texts asked for what was kept among them.
+      t.requests += mine.requests ?? 0;
+      t.conditional += mine.conditional ?? 0;
+      t.not_modified += mine.notModified ?? 0;
+      t.limited += mine.limited ?? 0;
+      t.errors += mine.errors ?? 0;
+      t.refused += mine.refused ?? 0;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, parallel) }, work));
+  return { by, samples, planned: planned.keys.length, due: planned.due, deferred: planned.deferred, tiers: tiers([...byKey.keys()], state, now) };
+}
+
+// ---------------------------------------------------------------------------
+// The run itself: the people, their boards, saving, the state and the row.
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const APPLY = process.env.APPLY === "true";
+const BUDGET_MS = Number(process.env.BUDGET_MINUTES || 15) * 60_000;
+const STATE_FILE = process.env.QUICK_STATE_FILE || "";
+const STATE_KEY = process.env.QUICK_STATE_KEY || "";
+/** How long a person's list of boards is used before it is read again (unless its count changes). */
+const BOARDS_FOR_MS = 24 * HOUR;
+
+/** A person's place in the state, never their id. */
+const personTag = (id) => (id ? crypto.createHash("sha256").update(`quick:${id}`).digest("hex").slice(0, 16) : "owner");
+
+async function main() {
+  const started = Date.now();
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const ACCESS = (await sign.json()).access_token;
+  const dbFor = (who) => async (path, init = {}) => {
+    const as = who ? { "x-act-as": who } : {};
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: ANON_KEY, ...as, Authorization: `Bearer ${ACCESS}`, "Content-Type": "application/json", ...(init.headers || {}) } });
+    if (!res.ok) throw new Error(`DB ${res.status}`);
+    if (init.method === "HEAD") return res.headers.get("content-range");
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  };
+
+  // Without a key nothing is kept between runs, and every run would read
+  // every employer as a first read does: then it reads no more often than
+  // the readers before it did, every four hours.
+  if (!STATE_KEY) {
+    const [lastRow] = (await dbFor(null)("discovery_sweeps?select=started_at&order=started_at.desc&limit=1").catch(() => [])) ?? [];
+    const ago = Date.now() - Date.parse(lastRow?.started_at ?? "");
+    if (Number.isFinite(ago) && ago < 3.5 * HOUR) {
+      console.log(`quick: no key to keep what it knows, and the last run was ${Math.round(ago / 60_000)} min ago; this run reads nothing (every four hours without a key).`);
+      if (process.env.QUICK_OUT) fs.writeFileSync(process.env.QUICK_OUT, "saved=0\nhandon=0\n");
+      return;
+    }
+  }
+  let state = null;
+  if (STATE_FILE && STATE_KEY && fs.existsSync(STATE_FILE)) state = unseal(fs.readFileSync(STATE_FILE), STATE_KEY);
+  const coldStart = !state;
+  if (!state) state = emptyState();
+  state.c ??= {};
+  console.log(coldStart ? `quick: no state from the last run (${STATE_KEY ? "none kept, or not readable" : "no key to keep it with"}); starting cold.` : `quick: state from the last run, ${Object.keys(state.e).length} employers known.`);
+
+  process.env.FORUSERS_IMPORT_ONLY = "1";
+  const { others } = await import("./forusers.mjs");
+  const ids = [null, ...(await others())];
+  const people = [];
+  for (let n = 0; n < ids.length; n++) {
+    const db = dbFor(ids[n]);
+    const label = `person ${n + 1} of ${ids.length}`;
+    const [me] = (await db("profile?select=autopilot,home_state,state&limit=1").catch(() => [])) ?? [];
+    if (me?.autopilot !== true) { console.log(`${label}: autopilot is off; not read for them.`); continue; }
+    const [cfg] = (await db("search_config?select=titles,exclude_titles,sources&limit=1").catch(() => [])) ?? [];
+    const sources = Array.isArray(cfg?.sources) && cfg.sources.length ? PROVIDERS.filter((p) => cfg.sources.includes(p)) : PROVIDERS;
+    if (!sources.length) { console.log(`${label}: none of these systems among their sources.`); continue; }
+    // Their boards: kept from an earlier run while their count is the same
+    // and it is not a day old, so the list is not read every hour (a board
+    // switched on or off changes the count, and is read at once).
+    const tag = personTag(ids[n]);
+    const q = `companies?enabled=eq.true&ats=in.(${sources.join(",")})`;
+    const range = await db(`${q}&select=id`, { method: "HEAD", headers: { Prefer: "count=exact", Range: "0-0" } }).catch(() => null);
+    const count = Number(String(range ?? "").split("/")[1]);
+    const kept = state.people[tag];
+    let boards;
+    const recent = kept && kept.count === count && Number.isFinite(count) && started - kept.at < BOARDS_FOR_MS && kept.sources === sources.join(",");
+    const rows = recent ? null : await allRows(db, `${q}&select=id,name,ats,token,pod,site`).catch(() => null);
+    if (rows === null) {
+      // Recent enough, or not readable now: the list from before, if any.
+      if (!kept) { console.log(`${label}: their boards cannot be read now.`); continue; }
+      boards = kept.boards;
+      kept.last = started;
+    } else {
+      boards = [];
+      for (const c of rows) {
+        if (!c.token || (c.ats === "workday" && !c.site)) continue;
+        const key = boardKey(c);
+        state.c[key] = { name: c.name, ats: c.ats, token: c.token, pod: c.pod ?? null, site: c.site ?? null };
+        boards.push(key);
+      }
+      state.people[tag] = { at: started, last: started, count: Number.isFinite(count) ? count : rows.length, sources: sources.join(","), boards };
+    }
+    people.push({
+      db, label, tag, state: me?.home_state || me?.state || "", boards: new Set(boards),
+      titles: (cfg?.titles ?? []).filter(Boolean), excludes: (cfg?.exclude_titles ?? []).filter(Boolean),
+      held: null, heldFor: new Map(), saved: 0, kept: 0,
+    });
+  }
+  // A person out of the line for three days (gone, or their autopilot off)
+  // is let go from the state, and so is what only they read; a run that
+  // could not see the line for a moment loses nothing.
+  for (const [tag, p] of Object.entries(state.people)) if (!people.some((x) => x.tag === tag) && !(started - (p.last ?? p.at ?? 0) < 3 * DAY)) delete state.people[tag];
+  if (!people.length) { console.log("quick: nobody to read for."); return finish(state, null, started, { people: 0 }); }
+
+  const keep = new Set(Object.values(state.people).flatMap((p) => p.boards ?? []));
+  for (const k of Object.keys(state.e)) if (!keep.has(k)) delete state.e[k];
+  for (const k of Object.keys(state.c)) if (!keep.has(k)) delete state.c[k];
+  const keys = new Set(people.flatMap((p) => [...p.boards]));
+  const employers = [...keys].map((key) => ({ key, ...state.c[key] })).filter((c) => c.ats && read[c.ats]);
+  hideNames(employers.map((c) => c.name));
+
+  const since = new Date(started - 60 * DAY).toISOString();
+  // Whether this person already holds the same vacancy under another
+  // address (samejob.mjs), asked per employer only where something new is
+  // to be saved; on a cold start with much to save, read once in bulk.
+  const heldAt = async (person, c) => {
+    if (person.held) return person.held;
+    if (person.heldFor.has(c.name)) return person.heldFor.get(c.name);
+    const set = new Set();
+    const rows = (await person.db(`jobs?company=eq.${encodeURIComponent(c.name)}&found_at=gte.${encodeURIComponent(since)}&select=title,company,location&limit=1000`).catch(() => null)) ?? [];
+    for (const r of rows) { const k = jobKey(r); if (k) set.add(k); }
+    person.heldFor.set(c.name, set);
+    if (person.heldFor.size > 40 && !person.held) {
+      person.held = new Set();
+      const all = (await allRows(person.db, `jobs?found_at=gte.${encodeURIComponent(since)}&select=title,company,location`).catch(() => [])) ?? [];
+      for (const r of all) { const k = jobKey(r); if (k) person.held.add(k); }
+      return person.held;
+    }
+    return set;
+  };
+
+  // The benchmark's mock employers (discobench.mjs) stand in for every
+  // system's address when it names one on this machine; nothing else can.
+  const mock = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.QUICK_MOCK_EMPLOYERS ?? "") ? process.env.QUICK_MOCK_EMPLOYERS : null;
+  const rewrite = mock ? (u) => { const x = new URL(u); return `${mock}/${x.host}${x.pathname}${x.search}`; } : (u) => u;
+  const client = politeClient({ perHost: 2, gapMs: Number(process.env.QUICK_GAP_MS || 400), total: 8, rewrite });
+  const relevant = (c, p) => people.some((person) => person.boards.has(c.key) && judgeFor(person, p) !== null);
+  // What is new is saved for each person who would keep it. A posting that
+  // could not be saved for someone (the save failed, or their share of this
+  // run was used up) is not counted as seen, so the next run finds it again.
+  const onFresh = async (c, postings, view = client) => {
+    let saved = 0;
+    let details = 0;
+    const retry = new Set();
+    for (const person of people) {
+      if (!person.boards.has(c.key)) continue;
+      const keep = [];
+      const ids = [];
+      for (const p of postings) {
+        if (judgeFor(person, p) === null) continue;
+        const held = await heldAt(person, c);
+        const k = jobKey({ title: p.title, company: c.name, location: p.where });
+        if (k && held.has(k)) continue;
+        if (c.ats === "greenhouse" && p.description === null && p.ref !== undefined && details < DETAILS_PER_EMPLOYER) {
+          details++;
+          p.description = await greenhouseText(c, p.ref, view).catch(() => null);
+        }
+        keep.push({
+          url: p.url, apply_url: p.apply_url ?? p.url, title: p.title, company: c.name, location: p.where || null, remote: !!p.remote,
+          description: p.description ?? null, source: c.ats, ats: c.ats, posted_at: Number.isFinite(p.posted) ? new Date(p.posted).toISOString() : null, status: "new",
+        });
+        ids.push({ id: p.id, k });
+      }
+      person.kept += keep.length;
+      if (!APPLY || !keep.length) continue;
+      const room = Math.max(0, SAVE_PER_PERSON - person.saved);
+      for (const x of ids.slice(room)) retry.add(x.id);
+      if (!room) continue;
+      const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep.slice(0, room)) }).catch(() => null);
+      if (rows === null) { for (const x of ids.slice(0, room)) retry.add(x.id); continue; }
+      const held = await heldAt(person, c);
+      for (const x of ids.slice(0, room)) if (x.k) held.add(x.k);
+      person.saved += rows.length;
+      saved += rows.length;
+    }
+    return { saved, retry: [...retry] };
+  };
+
+  const run = await sweepDue({
+    employers, state, client, now: started, relevant, onFresh,
+    budget: Number(process.env.QUICK_REQUESTS || 1500), parallel: 6, deadline: started + BUDGET_MS,
+  });
+  const summary = {
+    people: people.length, employers: employers.length, due: run.due, read: run.planned, deferred: run.deferred,
+    requests: client.counts.requests, conditional: client.counts.conditional, not_modified: client.counts.notModified,
+    limited: client.counts.limited, refused: client.counts.refused, errors: client.counts.errors, hosts_left: client.counts.tripped,
+    max_per_host: client.counts.maxPerHost, kb: Math.round(client.counts.bytes / 1024),
+    kept: people.reduce((a, p) => a + p.kept, 0), saved: people.reduce((a, p) => a + p.saved, 0), cold: coldStart,
+  };
+  console.log(`quick: ${JSON.stringify(summary)} in ${Math.round((Date.now() - started) / 1000)}s${APPLY ? "" : " (report only: nothing saved)"}`);
+  console.log(`quick, by system: ${JSON.stringify(run.by)}`);
+  console.log(`quick, employers by interval: ${JSON.stringify(run.tiers)}`);
+  for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}`);
+  return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples });
+}
+
+async function finish(state, db, started, row) {
+  const go = APPLY && handOn(state, row.saved ?? 0, started);
+  if (process.env.QUICK_OUT) fs.writeFileSync(process.env.QUICK_OUT, `saved=${row.saved ?? 0}\nhandon=${go ? 1 : 0}\n`);
+  if (APPLY) console.log(go ? "quick: what was saved is handed on to be measured and scored now." : `quick: ${state.h?.pending ?? 0} saved waiting to be scored with the next hand-on.`);
+  // Only a run that saves keeps what it saw: a run that only counts must
+  // not mark as seen what nobody saved.
+  if (STATE_FILE && STATE_KEY && APPLY) {
+    fs.writeFileSync(STATE_FILE, seal(state, STATE_KEY));
+    console.log(`quick: state kept for the next run (${Math.round(fs.statSync(STATE_FILE).size / 1024)} KB, sealed).`);
+  }
+  if (!db || !APPLY) return;
+  const ok = await db("discovery_sweeps", {
+    method: "POST", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      started_at: new Date(started).toISOString(), ms: Date.now() - started, people: row.people ?? 0, employers: row.employers ?? 0,
+      due: row.due ?? 0, read: row.read ?? 0, deferred: row.deferred ?? 0, requests: row.requests ?? 0, conditional: row.conditional ?? 0,
+      not_modified: row.not_modified ?? 0, limited: row.limited ?? 0, errors: row.errors ?? 0, saved: row.saved ?? 0, cold: !!row.cold,
+      by_system: row.by ?? {}, tiers: row.tiers ?? {}, samples: row.samples ?? [],
+    }),
+  }).then(() => true, () => false);
+  console.log(ok ? "quick: this run's counts recorded." : "quick: this run's counts not recorded (the table is not there yet, or refused).");
+}
+
+if (process.env.QUICK_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`quick: not read (${String(e?.message ?? e).slice(0, 100)})`); process.exit(1); });

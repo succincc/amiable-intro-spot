@@ -2745,5 +2745,171 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, false, true, false, true]);
 }
 
+{
+  // The quick reader's cadence (cadence.mjs): how often each employer is
+  // read, when a list's next page is worth asking for, where a posting's
+  // time went, the sealed state, and the polite client's limits.
+  const cd = await import("./cadence.mjs");
+  process.env.QUICK_IMPORT_ONLY = "1";
+  const qk = await import("./quick.mjs");
+  const H = 3_600_000;
+  const D = 24 * H;
+  const now = Date.UTC(2026, 10, 30, 15);
+  check("cadence: four relevant a week hourly, one a week two-hourly, one a month four-hourly, a quiet one eight at most; the US night doubles; failures back off to a day", [
+    cd.intervalFor({ rate: 4 }), cd.intervalFor({ rate: 20 }), cd.intervalFor({ rate: 1 }), cd.intervalFor({ rate: 0.25 }), cd.intervalFor({ rate: 0 }),
+    cd.intervalFor({ rate: 4, hourUtc: 6 }), cd.intervalFor({ rate: 0.25, hourUtc: 6 }), cd.intervalFor({ rate: 4, hourUtc: 15 }),
+    cd.intervalFor({ rate: 4, errors: 1 }), cd.intervalFor({ rate: 4, errors: 3 }), cd.intervalFor({ rate: 4, errors: 9 }),
+  ], [1, 1, 2, 4, 8, 2, 8, 1, 2, 8, 24]);
+  check("cadence: the rate starts at about one a week, rises with what is found, falls over quiet weeks", [
+    Math.round(cd.rateOf({ first: now, hits: [] }, now) * 10) / 10,
+    Math.round(cd.rateOf({ first: now - 7 * D, hits: Array.from({ length: 13 }, (_, i) => now - i * 12 * H) }, now) * 10) / 10,
+    Math.round(cd.rateOf({ first: now - 60 * D, hits: [] }, now) * 100) / 100,
+    Math.round(cd.rateOf({ first: now - 60 * D, hits: [now - 40 * D] }, now) * 100) / 100,
+  ], [1, 7, 0.2, 0.2]);
+  {
+    const st = { e: {
+      never: undefined,
+      hot: { first: now - 20 * D, last: now - 1.1 * H, hits: Array.from({ length: 30 }, (_, i) => now - i * 15 * H) },
+      quiet: { first: now - 60 * D, last: now - 2 * H, hits: [] },
+      quietLate: { first: now - 60 * D, last: now - 9 * H, hits: [] },
+      waiting: { first: now - 60 * D, last: now - 30 * H, hits: [], wait: now + H },
+    } };
+    const all = cd.plan(Object.keys(st.e), st, now, { night: false });
+    const tight = cd.plan(Object.keys(st.e), st, now, { night: false, budget: 3 });
+    check("cadence: due first what was never read, then the most overdue; the quiet one waits its eight hours; asked to wait is left; over the budget is left for the next run", [all.keys, all.due, tight.keys, tight.deferred], [["never", "quietLate", "hot"], 3, ["never"], 2]);
+  }
+  check("cadence: a page read on only while it holds something new, or ends inside yesterday, where the list is newest first and something is known; otherwise while it holds anything in the window", [
+    cd.judgePage({ days: [0, 0, 1, 2], ids: ["a", "b", "c", "d"], seen: new Set(["a", "b", "c", "d"]), sorted: true }).more,
+    cd.judgePage({ days: [0, 0, 0, 0], ids: ["a", "b", "c", "d"], seen: new Set(["a", "b", "c", "d"]), sorted: true }).more,
+    cd.judgePage({ days: [0, 2, 3, 5], ids: ["x", "b", "c", "d"], seen: new Set(["b", "c", "d"]), sorted: true }),
+    cd.judgePage({ days: [2, 3, 5, 9], ids: ["a", "b", "c", "d"], seen: new Set(["a", "b"]), sorted: false, window: 2 }).more,
+    cd.judgePage({ days: [4, 5, 9, 12], ids: ["a", "b", "c", "d"], seen: new Set(), sorted: false }).more,
+    cd.judgePage({ days: [0, 1, 2], ids: ["a", "b", "c"], seen: new Set(), sorted: true }).more,
+    cd.judgePage({ days: [0, 0], ids: ["x", "y"], seen: new Set(["a"]), sorted: true, full: false }).more,
+    [cd.newestFirst([0, 0, 1, null, 3]), cd.newestFirst([0, 2, 1]), cd.sortedScore(1, true), cd.sortedScore(4, false), cd.sortedScore(5, true)],
+    [cd.windowDays(undefined, now), cd.windowDays({ last: now - H, seen: { a: now } }, now), cd.windowDays({ last: now - 50 * H, seen: { a: now } }, now)],
+  ], [false, true, { fresh: [0, 1, 2], unknown: [0], more: true }, true, false, true, false, [true, false, 2, -3, 5], [3, 2, 3]]);
+  check("cadence: where a posting's time went: our wait from it going up (or our read before) to the read that found it; late where our read before came after it and missed it; whole-day dates only bound the wait", [
+    cd.splitLatency({ posted: now - 3 * H, found: now, before: now - H, precision: "exact" }),
+    cd.splitLatency({ posted: now - 0.5 * H, found: now, before: now - H, precision: "exact" }),
+    cd.splitLatency({ posted: now - D, found: now, before: now - H, precision: "days" }),
+  ], [{ wait: 1, late: 2, gap: 1, bounded: false }, { wait: 0.5, late: 0, gap: 1, bounded: false }, { wait: 1, late: null, gap: 1, bounded: true }]);
+  {
+    const st = { v: 1, e: { "workday|a|b": { last: now, seen: { x: now } } }, people: {} };
+    const sealed = cd.seal(st, "key one");
+    const bent = Buffer.from(sealed); bent[bent.length - 1] ^= 1;
+    check("cadence: the state between runs is sealed: opened with its key, nothing with another key, nothing when bent, and none of it readable", [
+      cd.unseal(sealed, "key one"), cd.unseal(sealed, "key two"), cd.unseal(bent, "key one"), cd.unseal(null, "key one"), sealed.includes(Buffer.from("workday")),
+    ], [st, null, null, null, false]);
+  }
+  {
+    const p = (id, ageH, extra = {}) => ({ id, title: "Store Manager", where: "Edison, NJ", url: `https://example.test/${id}`, posted: now - ageH * H, precision: "exact", ...extra });
+    const cold = qk.afterRead(undefined, { status: 200, requests: 1, full: true, postings: [p("a", 2), p("b", 100), p("c", 30 * 24 + 5)] }, now);
+    const later = now + H;
+    const warm = qk.afterRead(cold.e, { status: 200, requests: 1, full: true, validators: { etag: '"v2"' }, postings: [p("a", 3), p("n", -0.5)] }, later);
+    const same = qk.afterRead(warm.e, { status: 304, requests: 1, validators: { etag: '"v2"' } }, later + H);
+    const limited = qk.afterRead(same.e, { status: 429, requests: 1, retryAt: later + 3 * H }, later + 2 * H);
+    const refused = qk.afterRead(same.e, { status: 403, requests: 1, refused: true }, later + 2 * H);
+    check("quick: a cold start takes the last three days and counts nothing as found now; then only what is new, with where its time went; 'not modified' changes nothing; asked to wait, it waits; refused, it is left a day", [
+      cold.fresh.map((x) => x.id), cold.samples.length, Object.keys(cold.e.seen).sort(), cold.e.hits.length,
+      warm.fresh.map((x) => x.id), warm.samples, Object.keys(warm.e.seen).sort(), warm.e.val, warm.e.prev === now, warm.e.last === later,
+      same.fresh.length, same.e.last === later + H, same.e.val, Object.keys(same.e.seen).sort(),
+      [limited.e.err, limited.e.wait === later + 3 * H, limited.e.last === later + H], [refused.e.err, refused.e.wait === later + 2 * H + D],
+    ], [
+      ["a"], 0, ["a", "b", "c"], 1,
+      ["n"], [["workday", "exact", 0.5, 0, 1, null, 1]], ["a", "n"], { etag: '"v2"' }, true, true,
+      0, true, { etag: '"v2"' }, ["a", "n"],
+      [1, true, true], [1, true],
+    ]);
+    {
+      const st = {};
+      const t0 = now;
+      check("quick: what is saved is handed on to scoring at once when five wait, otherwise once two hours have passed, so the free model is asked in batches", [
+        qk.handOn(st, 2, t0), qk.handOn(st, 1, t0 + H), qk.handOn(st, 0, t0 + 1.5 * H), qk.handOn(st, 4, t0 + 1.6 * H), st.h.pending,
+        qk.handOn(st, 1, t0 + 2 * H), qk.handOn(st, 0, t0 + 5 * H), qk.handOn(st, 1, t0 + 5 * H), st.h.pending,
+      ], [true, false, false, true, 0, false, true, false, 1]);
+    }
+    const person = { titles: ["store manager"], excludes: ["assistant"], state: "NJ" };
+    check("quick: each person's titles, exclusions and home, as the fresh Workday reader keeps them", [
+      qk.judgeFor(person, p("a", 1)), qk.judgeFor(person, p("b", 1, { where: "Dallas, TX" })), qk.judgeFor(person, p("c", 1, { title: "Assistant Store Manager" })), qk.judgeFor(person, p("d", 1, { where: "Remote - USA" })),
+      qk.boardKey({ ats: "workday", token: "acme", site: "Careers" }), qk.boardKey({ ats: "greenhouse", token: "acme" }), qk.plain("<p>One &amp; two</p><li>three</li>"),
+    ], ["near", null, null, "near", "workday|acme|Careers", "greenhouse|acme", "One & two\n• three"]);
+  }
+  {
+    // The polite client, against a made-up host: validators sent back, at
+    // most two at once to a host, a short Retry-After waited out and a long
+    // one kept to, a host failing three times left for the run.
+    let inFlight = 0;
+    let most = 0;
+    const asked = [];
+    const answer = (status, headers = {}, body = "{}") => new Response(status === 304 ? null : body, { status, headers });
+    const fake = async (url, init) => {
+      asked.push({ url, inm: init.headers["If-None-Match"] ?? null, ims: init.headers["If-Modified-Since"] ?? null, ua: init.headers["User-Agent"] });
+      inFlight++; most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      if (url.includes("/same")) return init.headers["If-None-Match"] === '"e1"' ? answer(304, { ETag: '"e1"' }) : answer(200, { ETag: '"e1"' });
+      if (url.includes("/busy-short")) return asked.filter((a) => a.url.includes("/busy-short")).length === 1 ? answer(429, { "Retry-After": "0" }) : answer(200);
+      if (url.includes("busy-long")) return answer(503, { "Retry-After": "3600" });
+      if (url.includes("down.")) return answer(500);
+      return answer(200);
+    };
+    const c = cd.politeClient({ fetchImpl: fake, gapMs: 1, perHost: 5, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5))) });
+    const first = await c.get("https://a.example.test/same");
+    const again = await c.get("https://a.example.test/same", { validators: { etag: first.etag } });
+    await Promise.all(Array.from({ length: 6 }, (_, i) => c.get(`https://b.example.test/p${i}`)));
+    const short = await c.get("https://c.example.test/busy-short");
+    const long = await c.get("https://busy-long.example.test/x");
+    const afterLong = await c.get("https://busy-long.example.test/y");
+    for (let i = 0; i < 4; i++) await c.get(`https://down.example.test/${i}`);
+    check("cadence: the polite client sends validators back, holds to two at once a host whatever it is asked, waits out a short Retry-After, keeps to a long one, and leaves a failing host", [
+      first.status, again.status, again.notModified, asked[1].inm, most, short.status, long.status, afterLong.skipped,
+      asked.filter((a) => a.url.includes("down.")).length, c.counts.notModified, c.counts.conditional, c.counts.limited, c.counts.tripped,
+      asked.every((a) => /^ApplyNow\/1\.0/.test(a.ua)), [cd.retryAfterMs("120", now), cd.retryAfterMs(new Date(now + 5000).toUTCString(), now), cd.retryAfterMs("soon")],
+    ], [200, 304, true, '"e1"', 2, 200, 503, "asked to wait", 3, 1, 1, 2, 1, true, [120000, 5000, null]]);
+  }
+}
+
+{
+  // The discovery speed report (discospeed.mjs): per system, before and
+  // after the quick reader's first run, dated to the minute apart from
+  // whole days; employers' relevant postings a week; the reader's own rows.
+  const ds = await import("./discospeed.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 11, 10, 12);
+  const iso = (h) => new Date(now - h * H).toISOString();
+  check("discospeed: a date's kind: Workday in whole days, midnight a date only, the rest to the minute", [
+    ds.precisionOf({ ats: "workday", posted_at: iso(30), found_at: iso(6) }),
+    ds.precisionOf({ ats: "oracle", posted_at: "2026-12-01T00:00:00.000Z", found_at: iso(1) }),
+    ds.precisionOf({ ats: "greenhouse", posted_at: iso(5.3), found_at: iso(1) }),
+    ds.precisionOf({ ats: "icims", posted_at: iso(49), found_at: iso(1) }),
+    ds.precisionOf({ ats: "lever", posted_at: null }),
+  ], ["days", "date", "exact", "days", "undated"]);
+  const jobs = [
+    { ats: "greenhouse", company: "A", posted_at: iso(100), found_at: iso(90), score: 7 },
+    { ats: "greenhouse", company: "A", posted_at: iso(30.5), found_at: iso(20), score: 4 },
+    { ats: "greenhouse", company: "A", posted_at: iso(10.5), found_at: iso(10), score: 8 },
+    { ats: "workday", company: "B", posted_at: iso(24 + 5), found_at: iso(5), score: 6 },
+  ];
+  const sweeps = [
+    { started_at: iso(15), ms: 60000, employers: 10, due: 4, read: 4, deferred: 0, requests: 6, conditional: 2, not_modified: 1, limited: 0, errors: 0, saved: 1, cold: true, by_system: { greenhouse: { employers: 2, requests: 2, conditional: 2, not_modified: 1 } }, tiers: { "0h": 10 }, samples: [] },
+    { started_at: iso(10), ms: 60000, employers: 10, due: 3, read: 3, deferred: 1, requests: 4, conditional: 3, not_modified: 3, limited: 1, errors: 0, saved: 2, cold: false, by_system: { workday: { employers: 1, requests: 2 } }, tiers: { "1h": 2, "4h": 8 },
+      samples: [["greenhouse", "exact", 0.5, 0, 1, null, 1], ["greenhouse", "exact", 0.4, 2, 1, null, 0], ["workday", "days", 1, null, 1, 0, 1], ["workday", "days", 1, null, 1, 3, 0]] },
+  ];
+  const out = ds.report({ jobs, sweeps, bar: 6, now, days: 14 });
+  check("discospeed: before and after the first run per system, the dates' kinds, employers a week, the reader's requests and 'not modified' rate, and where the time went", [
+    out.some((l) => /greenhouse: 3 found; dated exact 100% \(3 of 3\)/.test(l)),
+    out.some((l) => /posted -> found, dated to the minute only: before median 10\.3 h.*n=2.*after median 30 min.*n=1/.test(l)),
+    out.some((l) => /dated in whole days only: the hours above/.test(l)),
+    out.some((l) => /employers with something saved for this person in 28 days: 2/.test(l)),
+    out.some((l) => /2 runs \(1 cold\)/.test(l)),
+    out.some((l) => /answered "not modified" 80% \(4 of 5\) of them \(40% \(4 of 10\) of all requests\); asked to wait 1/.test(l)),
+    out.some((l) => /greenhouse \(dated to the minute\): 2 \(relevant 1\); our wait median 27 min.*shown late by the system 50% \(1 of 2\)/.test(l)),
+    out.some((l) => /workday \(dated in whole days\): 2 \(relevant 1\); our wait at most.*median 1\.0 h.*50% \(1 of 2\)/.test(l)),
+    out.some((l) => l.includes('{"1h":2,"4h":8}')),
+    ds.report({ jobs: [], sweeps: null, now }).some((l) => /no rows \(the table cannot be read/.test(l)),
+  ], [true, true, true, true, true, true, true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -35,7 +35,7 @@ on:
         default: "both"
         options: ["both", "discover", "score"]
       fresh:
-        description: "The newest Workday postings first: save them (true) or only count them (false)"
+        description: "No longer used: the quick reader (quick.yml) reads the newest postings every hour"
         type: choice
         required: false
         default: "false"
@@ -84,40 +84,13 @@ jobs:
           echo "people in the line: $(echo "${list}" | tr ',' '\n' | wc -l)"
           echo "list=[${list}]" >> "$GITHUB_OUTPUT"
 
-  # Every Workday employer's newest postings, whatever their title, read
-  # before the sweep so that its scoring takes them in the same round
-  # (wdfresh.mjs). Not when only scoring is asked for. A failure here never
-  # holds the sweep back.
-  fresh:
-    if: github.event.inputs.only != 'score' && github.event.client_payload.only != 'score'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: The newest Workday postings, every title
-        continue-on-error: true
-        env:
-          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          # Timed runs save (read first in report-only form on 28 Nov: 2,317 by
-          # title, 430 within reach, 1,887 out of reach and dropped), and so
-          # do the runs watch starts on the panel's clock (fresh=true). A
-          # run started by hand only counts unless asked to save.
-          APPLY: ${{ github.event.inputs.fresh || 'true' }}
-          # One pass over the employers for everyone (each list fetched once,
-          # each person's own titles, home and boards applied to it), in the
-          # time the job has, rather than a pass per person in turn.
-          FRESH_SHARED: "1"
-          BUDGET_MINUTES: "18"
-        run: node wdfresh.mjs
+  # Every Workday employer's newest postings, whatever their title, used to
+  # be read here first (wdfresh.mjs), every four hours. The quick reader
+  # (quick.yml) now reads them, and Greenhouse, Lever and Ashby lists, every
+  # hour for the employers that post most, so they are not read twice.
 
   sweep:
-    needs: [people, fresh]
+    needs: [people]
     if: always() && needs.people.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60

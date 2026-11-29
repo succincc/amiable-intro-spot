@@ -150,12 +150,19 @@ jobs:
           # nothing when the queue is empty, and it is what works off a queue
           # the first reading filled, and tries again what a portal turned
           # away. Mail is read every half hour by its own clock, not here.
+          # The quick reader (quick.yml, the owner's approval of 29 Nov for
+          # more frequent discovery) comes round every hour and reads only
+          # the employers whose turn has come: the busiest hourly, the
+          # quietest every eight hours (cadence.mjs). It took over the
+          # sweep's newest-Workday step; the sweep keeps its four hours for
+          # the panel's own search by title.
           # The sweep is started here, not by GitHub's timer (3 of 144 fired),
           # so it is told to save the newest Workday postings: as "-" it ran
           # with its hand-start default, fresh=false, and the reader counted
           # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
           # 253 within reach, 0 saved).
           jobs_list="
+          quick.yml|1|apply=true
           sweep.yml|4|fresh=true
           tailor.yml|1|-
           measure.yml|2|apply=true,then_apply=true
@@ -240,7 +247,7 @@ jobs:
               fi
             # Ten minutes' grace, so a job due on the hour is not left a
             # whole further round for being fifty-five minutes old.
-            elif [ "$age_m" -ge $(( every * 60 - 10 )) ] || { [ "${FORCE}" = "true" ] && echo "$wf" | grep -Eq '^(sweep|oracle|feeds|successfactors|jobposting|icims|adp|ukg|smartrecruiters|boards|major-boards|usajobs|resolve|crawl|nearby)\.yml$'; }; then
+            elif [ "$age_m" -ge $(( every * 60 - 10 )) ] || { [ "${FORCE}" = "true" ] && echo "$wf" | grep -Eq '^(quick|sweep|oracle|feeds|successfactors|jobposting|icims|adp|ukg|smartrecruiters|boards|major-boards|usajobs|resolve|crawl|nearby)\.yml$'; }; then
               if start "$wf" "$give"; then
                 action="due; started"
                 started=$((started + 1))
