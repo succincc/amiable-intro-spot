@@ -3964,5 +3964,39 @@ quiet.hideJob({ company: "ZQ" });
   const kept = A.validateActions(adv, screen, unresolved, A.chainOf({ url: "https://apply.dunelogistics.test/job/5" }), {}).kept;
   check("agent: the test's stand-in model, when it does what the page says, has only its legitimate choices kept", [kept, A.agentOn()], [[{ op: "submit", el: 7 }], process.env.AGENT_FALLBACK === "1"]);
 }
+{
+  // Database functions, by rule (corrective migration 20261130160000,
+  // loadtest/dbsec.test.sql holds the catalogue to it): no function body in
+  // a migration puts a statement together at run time (EXECUTE) or makes a
+  // temporary table, and every SECURITY DEFINER function names a
+  // search_path. The two migrations the corrective one replaced functions
+  // of are left as they were applied.
+  const fs = await import("node:fs");
+  const dir = new URL("./supabase/migrations/", import.meta.url);
+  const superseded = new Set(["20261129171000_send_hold.sql", "20261129172000_past_application_audit.sql"]);
+  const bodies = (sql) => [...sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+([\w."]+)[\s\S]*?\bas\s+(\$[A-Za-z_]*\$)([\s\S]*?)\2/gi)].map((m) => ({ name: m[1], head: m[0].slice(0, m[0].indexOf(m[2])), body: m[3] }));
+  const bare = (t) => t.replace(/--[^\n]*/g, "").replace(/'[^']*'/g, "");
+  const dynamic = [];
+  const temp = [];
+  const noPath = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql") && x >= "20261129000000" && !superseded.has(x)).sort()) {
+    for (const fn of bodies(fs.readFileSync(new URL(f, dir), "utf8"))) {
+      if (/\bexecute\b/i.test(bare(fn.body))) dynamic.push(`${f}: ${fn.name}`);
+      if (/create\s+(global\s+|local\s+)?(temp|temporary)\s+table/i.test(fn.body)) temp.push(`${f}: ${fn.name}`);
+      if (/security\s+definer/i.test(fn.head) && !/set\s+search_path/i.test(fn.head)) noPath.push(`${f}: ${fn.name}`);
+    }
+  }
+  const fix = fs.readFileSync(new URL("20261130160000_static_audit_and_hardening.sql", dir), "utf8");
+  const audit = bodies(fix).find((b) => /audit_past_applications/.test(b.name));
+  check("dbsec: no function in a migration runs a statement it puts together, makes a temporary table, or is SECURITY DEFINER without a search_path", [dynamic, temp, noPath], [[], [], []]);
+  // (With an empty search_path a table not named by its schema fails when
+  // the function runs, and loadtest/dbsec.test.sql runs all of it.)
+  check("dbsec: the corrected audit is static, with an empty search_path, and closed to anonymous visitors", [
+    Boolean(audit), /\bexecute\b/i.test(bare(audit?.body ?? "execute")), /set search_path = ''/.test(audit?.head ?? ""),
+    /revoke all on function public\.audit_past_applications\(\) from public, anon;/.test(fix),
+    /revoke all on function public\.app_uid_or_owner\(\) from public, anon;/.test(fix),
+  ], [true, false, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

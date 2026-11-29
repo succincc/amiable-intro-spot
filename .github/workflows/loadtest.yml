@@ -223,6 +223,29 @@ jobs:
             psql -U postgres -d apn_know -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_know -v ON_ERROR_STOP=1 -qtA -f loadtest/knowledge.test.sql
+      # The security rules every database function is held to (corrective
+      # migration 20261130160000), on the whole structure with every
+      # migration: no statement put together at run time, no temporary
+      # table, SECURITY DEFINER closed to anonymous visitors and checking
+      # who calls, row-level security everywhere; and, on made-up people with
+      # hostile words in every column, the corrected audit returning what the
+      # old one did while nothing else moves. The made-up rows go in before
+      # the corrective migration so the old function's answer can be kept.
+      - name: Database security by rule; anonymous, member, pending and owner each reach only what is theirs; stored words change nothing that runs
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-sec.sql"
+          psql -U postgres -q -c "drop database if exists apn_dbsec" -c "create database apn_dbsec"
+          psql -U postgres -d apn_dbsec -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_dbsec -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-sec.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 < "20261130160000"'); do
+            psql -U postgres -d apn_dbsec -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_dbsec -q -v ON_ERROR_STOP=1 -f loadtest/dbsec.seed.sql
+          for m in $(ls supabase/migrations | awk '$0 >= "20261130160000"'); do
+            psql -U postgres -d apn_dbsec -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_dbsec -v ON_ERROR_STOP=1 -qtA -f loadtest/dbsec.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

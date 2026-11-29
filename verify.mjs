@@ -139,6 +139,26 @@ if (Array.isArray(assess)) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers });
     console.log(`${what}: ${r.ok ? "applied" : `not applied (${r.status})`}`);
   }
+  // The security correction (migration 20261130160000), seen from outside,
+  // as an anonymous visitor with the public key and no session: before it,
+  // app_uid_or_owner() answered (with the owner's id, which is not printed
+  // or kept here); after it, the door is shut. And what the audit and the
+  // reconsideration hold for this person: every audit row is about a
+  // posting of their own, or it is counted.
+  {
+    const anon = { apikey: ANON_KEY, "Content-Type": "application/json" };
+    const door = async (fn, body = {}) => (await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: anon, body: JSON.stringify(body) })).status;
+    const [owner, report, audit] = [await door("app_uid_or_owner"), await door("schema_report"), await door("audit_past_applications")];
+    console.log(`security correction (migration 20261130160000), as an anonymous visitor: app_uid_or_owner ${owner === 200 ? "ANSWERS (not applied yet)" : `refused (${owner})`}; schema_report ${[401, 403, 404].includes(report) ? `refused at the door (${report})` : `reached the function (${report})`}; audit_past_applications ${[401, 403, 404].includes(audit) ? `refused (${audit})` : `REACHED (${audit})`}`);
+    const mine = await rows("past_application_audit?select=job_id&limit=5000");
+    if (Array.isArray(mine)) {
+      const ids = [...new Set(mine.map((r) => r.job_id))];
+      let found = 0;
+      for (let i = 0; i < ids.length; i += 80) found += (await rows(`jobs?id=in.(${ids.slice(i, i + 80).join(",")})&select=id`)).length;
+      const recon = await rows("posting_reconsiderations?select=uncertain&limit=5000");
+      console.log(`  this person's audit rows: ${mine.length}, about postings of their own ${found} of ${ids.length}; deliberate reconsiderations on record: ${Array.isArray(recon) ? recon.length : "n/a"} (of possibly-sent ones ${Array.isArray(recon) ? recon.filter((r) => r.uncertain).length : "n/a"})`);
+    }
+  }
   console.log(`archive ledger (migration 20261129070000): ${led.ok ? `applied; ${(await led.json()).length ? "has" : "no"} archived years` : `not applied (${led.status})`}`);
 }
 console.log(`Workday postings saved without a description in the last day (the fresh reader saves none): ${await count(`jobs?source=eq.workday&description=is.null&found_at=gte.${since(24)}`)}`);
