@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { passwordFits, makePassword } from "./passwords.mjs";
+import { employmentVerdict } from "./employment.mjs";
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
@@ -1297,6 +1298,8 @@ async function buildResumePdf(context, text, profile, jobId) {
  * the usual rules; a portal that needs something it lacks gets a generated
  * one, saved in the panel as before. Never logged.
  */
+let EMPLOYMENT_WANT = { types: null, unknown: true };
+
 function portalPassword(rules = {}) {
   const own = String(AP_PASSWORD ?? "");
   // Sixteen at least: a Workday portal refused a shorter one in its own
@@ -13469,6 +13472,11 @@ async function recordUnknowns(all) {
 // ---------------------------------------------------------------------------
 const main = async () => {
   const [profileRow] = await db("profile?id=eq.1&select=*");
+  {
+    // The person's employment-type choices, once a run (employment.mjs): none chosen, nothing filtered.
+    const [c] = (await db("search_config?select=employment_types,employment_unknown&limit=1").catch(() => null)) ?? [];
+    EMPLOYMENT_WANT = { types: c?.employment_types ?? null, unknown: c?.employment_unknown !== false };
+  }
   // From here on nothing this run prints can carry the owner's name, email,
   // phone, street, or the employers and schools on their resume.
   try {
@@ -14305,6 +14313,21 @@ const main = async () => {
           if (!job.description) {
             const [text] = (await db(`jobs?id=eq.${job.id}&select=description:full_description`).catch(() => null)) ?? [];
             if (text?.description) job.description = text.description;
+          }
+          // Its employment type, if known, against the person's choices: a
+          // posting whose type was learnt after it was queued is not applied
+          // to when the person did not choose that type.
+          {
+            const [t] = (await db(`jobs?id=eq.${job.id}&select=employment_type`).catch(() => null)) ?? [];
+            const v = employmentVerdict(t?.employment_type ?? [], EMPLOYMENT_WANT.types, EMPLOYMENT_WANT.unknown);
+            if (!v.keep) {
+              hideJob(job);
+              console.log(`    not applying to ${job.title} @ ${job.company ?? "?"}: ${v.why}`);
+              await patchJob(job.id, { status: "skipped", skip_reason: v.why }).catch(() => {});
+              used("set aside at the last moment: an employment type not chosen");
+              taken--;
+              continue;
+            }
           }
           if (!withinReach(job)) {
             const why =

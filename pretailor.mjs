@@ -20,7 +20,7 @@
 //
 // Free: a public-repo runner, public feeds, the free Gemini tier.
 
-import { normalizeEmployment } from "./employment.mjs";
+import { normalizeEmployment, employmentVerdict } from "./employment.mjs";
 import { isBlocked } from "./blocked.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { tailorResume, rolesText, structureResume } from "./tailor.mjs";
@@ -286,6 +286,11 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
     process.exit(0);
   }
 
+  // The person's employment-type choices (employment.mjs): none chosen, nothing filtered.
+  const WANT = await (async () => {
+    const [c] = (await db("search_config?select=employment_types,employment_unknown&limit=1").catch(() => null)) ?? [];
+    return { types: c?.employment_types ?? null, unknown: c?.employment_unknown !== false };
+  })();
   // The jobs the applier will reach first: queued, best score first.
   const jobs =
     ((await db(
@@ -308,12 +313,20 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
       }
       job.description = text;
       tally.postingsRead++;
+      // Its type now known from Workday's own field: judged against the
+      // person's choices before any resume is written for it.
+      const typed = typePatch();
+      const verdict = typed.employment_type ? employmentVerdict(typed.employment_type, WANT.types, WANT.unknown) : { keep: true };
       if (WRITE) {
         await db(`jobs?id=eq.${job.id}`, {
           method: "PATCH",
           headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ description: text, ...typePatch() }),
+          body: JSON.stringify({ description: text, ...typed, ...(verdict.keep ? {} : { status: "skipped", skip_reason: verdict.why }) }),
         }).catch(() => {});
+      }
+      if (!verdict.keep) {
+        tally.notChosen = (tally.notChosen ?? 0) + 1;
+        continue;
       }
     }
 
