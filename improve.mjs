@@ -96,11 +96,13 @@ export function modelUse(lanes, cut) {
     p.model += (Number(l.parts?.["model asked for an answer"]) || 0) + (Number(l.parts?.["model asked to pick from a list"]) || 0);
     p.reused += Number(l.parts?.["answers the model wrote before, kept for reuse"]) || 0;
     // A question answered from what was saved, as against put to the model.
+    p.near = (p.near ?? 0) + (Number(l.parts?.["model asked though a closely similar saved answer existed"]) || 0);
+    p.newq = (p.newq ?? 0) + (Number(l.parts?.["model asked a question with no similar saved answer"]) || 0);
     p.hits += ["answer kept from before, used again", "answer kept from before, used for the same question written another way", "answer recognised under another spelling"].reduce((a, k) => a + (Number(l.parts?.[k]) || 0), 0);
   }
   const lines = [];
   for (const lane of [...new Set([...Object.keys(side.before), ...Object.keys(side.after)])].sort()) {
-    const say = (p) => (p ? `${p.sent ? (p.model / p.sent).toFixed(1) : "-"} an application sent (${p.model} questions, ${p.sent} sent, ${p.tried} tried, ${p.rounds} rounds${p.reused ? `, ${p.reused} reusable answers loaded` : ""}${p.hits + p.model ? `, answered from saved ${Math.round((100 * p.hits) / (p.hits + p.model))}% of ${p.hits + p.model} questions` : ""})` : "no rounds");
+    const say = (p) => (p ? `${p.sent ? (p.model / p.sent).toFixed(1) : "-"} an application sent (${p.model} questions, ${p.sent} sent, ${p.tried} tried, ${p.rounds} rounds${p.reused ? `, ${p.reused} reusable answers loaded` : ""}${p.hits + p.model ? `, answered from saved ${Math.round((100 * p.hits) / (p.hits + p.model))}% of ${p.hits + p.model} questions` : ""}${p.tried ? `, ${(p.model / p.tried).toFixed(1)} model questions an attempt` : ""}${p.near || p.newq ? `; of those put to the model, a similar saved answer existed for ${p.near}, none for ${p.newq}` : ""})` : "no rounds");
     if ((side.before[lane]?.tried ?? 0) + (side.after[lane]?.tried ?? 0) === 0) continue;
     lines.push(`${lane}: before ${say(side.before[lane])}; after ${say(side.after[lane])}`);
   }

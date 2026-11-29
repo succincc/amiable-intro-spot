@@ -9224,6 +9224,17 @@ async function applyToJobOnce(context, job, profile, answers) {
   // the readers that need dates in a set shape had been asked.
   await workHistory(profile, job).catch(() => null);
   const answerMap = new Map((answers || []).map((a) => [a.q_key, a.answer]));
+  // For measuring only: before a question goes to the model, was a saved
+  // answer there for a closely similar question (shared words 70% or more)?
+  // Says whether the matching is too strict or the question is new; it
+  // never answers anything.
+  const savedWords = [...answerMap.keys()].map((k) => new Set(String(k).toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 2)));
+  const nearSaved = (label) => {
+    const w = new Set(String(label ?? "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((x) => x.length > 2));
+    if (w.size < 3) return false;
+    return savedWords.some((s) => { let n = 0; for (const x of w) if (s.has(x)) n++; return n / Math.max(w.size, s.size) >= 0.7; });
+  };
+  const askedNoting = (label) => used(nearSaved(label) ? "model asked though a closely similar saved answer existed" : "model asked a question with no similar saved answer");
   // The same answers, by the question however a form writes it (normalize.mjs).
   const answersByMeaning = answerIndex(answers || [], job?.company ?? "");
   const lookupSaved = (label) => {
@@ -9367,6 +9378,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           const picked = await (used("model asked to pick from a list"), chooseOption)(label, options, profile, job).catch(() => null);
           if (picked) return String(picked).trim();
         }
+        askedNoting(label);
         const gen = await (used("model asked for an answer"), generateAnswer)(label, profile, job, fieldType).catch(() => null);
         return gen ? String(gen).trim() : null;
       };
@@ -11369,6 +11381,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 continue;
               }
             }
+            if (process.env.GEMINI_API_KEY) askedNoting(label);
             const written = process.env.GEMINI_API_KEY
               ? await (used("model asked for an answer"), generateAnswer)({
                   question: label,
