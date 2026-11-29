@@ -18,6 +18,7 @@
 // ============================================================================
 
 import { BY_HAND } from "@/lib/journey";
+import { withoutLinks } from "@/lib/maillinks";
 
 export type AlertMessage = {
   from_addr?: string | null;
@@ -72,7 +73,8 @@ function plausibleCompany(name: string): boolean {
  * Newark, NJ", or a line that is followed by a line that is only a place.
  */
 export function companiesFromAlert(m: AlertMessage): string[] {
-  const lines = String(m.body ?? "")
+  // The alert's own words: the addresses kept beneath a message (maillinks.ts) name nobody.
+  const lines = withoutLinks(m.body)
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, " ").trim())
     .filter(Boolean)
@@ -112,7 +114,7 @@ export function boardReceipt(m: AlertMessage): { board: string; company: string;
   const board = (from.match(BOARDS) ?? [])[1];
   if (!board) return null;
   const subject = String(m.subject ?? "").replace(/\s+/g, " ").trim();
-  const body = String(m.body ?? "").replace(/\r/g, "");
+  const body = withoutLinks(m.body).replace(/\r/g, "");
   const first = body.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 12);
   const clean = (v: string | undefined | null) => tidy(String(v ?? "").replace(/[.!]+$/, ""));
   let company = "";

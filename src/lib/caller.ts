@@ -18,7 +18,7 @@
 // ============================================================================
 
 import { pitchFor, type CallJob } from "@/lib/calls";
-import { statedTime } from "@/lib/moments";
+import { sayWhen, statedTime } from "@/lib/moments";
 
 export type Me = { full_name?: string | null; resume_text?: string | null; earliest_start?: string | null; availability?: string | null; work_authorized?: string | null; phone?: string | null; email?: string | null };
 export type Stage = "front" | "manager" | "close" | "done";
@@ -62,11 +62,19 @@ const fullName = (me: Me) => String(me.full_name ?? "").trim() || first(me);
  */
 export const ALL_PARTY_CONSENT = new Set(["CA", "CT", "DE", "FL", "IL", "MD", "MA", "MI", "MT", "NV", "NH", "OR", "PA", "WA"]);
 
-/** The recording notice for the call's jurisdiction: always given; an opt-out where all parties must agree or the place is unknown. */
+/** The states (and the District) a call setup may name. Anything else is a place this does not know. */
+const US_STATES = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" "));
+
+/**
+ * The recording notice for the call's jurisdiction: always given; an opt-out
+ * where all parties must agree or the place is not known. "US" with no state
+ * is not known: the other end may be anywhere, so it is read as the strictest,
+ * as is any code that is not a state's.
+ */
 export function recordingNotice(setup: Setup = {}): { say: string; consentNeeded: boolean } {
   if (setup.recorded === false) return { say: "", consentNeeded: false };
   const j = String(setup.jurisdiction ?? "").trim().toUpperCase().replace(/^US-/, "");
-  const strict = !j || ALL_PARTY_CONSENT.has(j) || !/^[A-Z]{2}$/.test(j);
+  const strict = !US_STATES.has(j) || ALL_PARTY_CONSENT.has(j);
   return strict
     ? { say: "The call is recorded and transcribed; just say if you'd rather it wasn't.", consentNeeded: true }
     : { say: "The call is recorded and transcribed.", consentNeeded: false };
@@ -157,6 +165,33 @@ export function slotFor(when: Date | null, slots: OpenSlot[] | null | undefined)
   return (slots ?? []).find((s) => Math.abs(Date.parse(s.start) - t) <= 15 * 60_000) ?? null;
 }
 
+/**
+ * One of the open times picked without its clock: "the first one", "the
+ * later one", or by its day alone ("Thursday works") where only one open
+ * time falls on that day. `one` is that time; `several` are the open times
+ * that fit what was said when more than one does, to be asked about. Null
+ * where nothing was picked this way.
+ */
+export function pickedSlot(heard: string, slots: OpenSlot[] | null | undefined, zone: string): { one: OpenSlot } | { several: OpenSlot[] } | null {
+  const open = [...(slots ?? [])].filter((s) => Number.isFinite(Date.parse(s.start))).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  if (!open.length) return null;
+  const t = String(heard ?? "").toLowerCase();
+  // A clock time is heard exactly, elsewhere: this is only for a pick without one.
+  if (/\b\d{1,2}(:\d{2})? ?(a\.?m\.?|p\.?m\.?)/.test(t)) return null;
+  if (!/\b(works?|is (good|fine|great|ok|okay|better|best)|let'?s (do|say|go with)|sounds good|perfect|that one|we can do|i can do|go with|take)\b/.test(t)) return null;
+  const ord = t.match(/\b(?:the )?(first|second|third|earlier|earliest|later|latest|last) (?:one|time|slot|option)?\b/);
+  if (ord) {
+    const i = { first: 0, earlier: 0, earliest: 0, second: 1, third: 2, later: open.length - 1, latest: open.length - 1, last: open.length - 1 }[ord[1]!];
+    const hit = i === undefined ? undefined : open[i];
+    if (hit && !(ord[1] === "later" && open.length === 1)) return { one: hit };
+  }
+  const day = t.match(/\b(sun|mon|tues|wednes|thurs|fri|satur)day\b/);
+  if (!day) return null;
+  const on = open.filter((s) => new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(new Date(s.start)).toLowerCase().startsWith(day[1]!));
+  if (on.length === 1) return { one: on[0]! };
+  return on.length > 1 ? { several: on } : null;
+}
+
 /** What the assistant says next, given what it just heard. */
 export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   const t = String(heard ?? "").toLowerCase().trim();
@@ -187,6 +222,10 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   const key = menuKey(heard);
   if (key) return say(`[presses ${key}]`);
 
+  // A voicemail greeting: one short message, then the call ends.
+  if (has(t, /\bafter the (tone|beep)\b|\bvoice ?mail\b|\bmailbox\b|\brecord your message\b|\b(can'?t|cannot|unable to) (take|come to) (your call|the phone)\b/)) {
+    return say(`Hello, this is an automated assistant with a message on behalf of ${full || name}, about the application for ${role}.${callback || " The number is on the application."} Thank you.`, { stage: "done", outcome: "message" });
+  }
   // No recording, please: the call ends there.
   if (has(t, /\b(don'?t|do not|didn'?t) (want|consent|agree)[^.?!]{0,30}\brecord|\bstop recording|\bno recording|\b(i )?(don'?t|do not) consent\b|\brather (it )?(wasn'?t|not be) recorded/)) {
     return say(`Of course. I'll end the call now.${callback} Thank you.`, { stage: "done", outcome: "no_consent" });
@@ -194,6 +233,24 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   // Asked what it is, at any point: it says so again, plainly.
   if (has(t, /\b(are you (a |an )?(robot|ai|bot|machine|real|recording|human|person|automated)|is this (a |an )?(robot|ai|bot|recording|real person|automated)|who (is|am i) (this|speaking|talking))\b/)) {
     return say(`I'm an automated assistant calling on behalf of ${name}; I'm not ${name}. I can pass anything on, or ${name} can call you directly.`);
+  }
+  // Asked to say it again: the last thing, shorter, never the whole opening over.
+  if (has(t, /\b(say (that|it) again|repeat (that|it)|come again|didn'?t (catch|hear) (that|you)|what was that|pardon( me)?\??$|sorry\?+$|can you repeat|one more time)\b/)) {
+    if (call.stage === "front") return say(`Sure. I'm an automated assistant calling for ${name} about the application for ${role}. Is the hiring manager available?`);
+    const last = [...call.lines].reverse().find((l) => l.who === "assistant")?.said ?? "";
+    const short = last.split(/(?<=[.?!])\s+/).filter((x) => !/^(Thanks for taking the call|Great, thank you|Thanks for your time|Thanks so much|Hi, I'm an automated assistant)/.test(x));
+    return say(short.length && short.length <= 2 ? `Sure. ${short.join(" ")}` : `Sure. ${full || name}'s application for ${role} is in, and ${name} would welcome an interview. Is there a time that works?`);
+  }
+  // Is this a sales call? No: one plain sentence, and back to the point.
+  if (has(t, /\b(sales|selling|solicit\w*|telemarket\w*|vendor|trying to sell)\b/)) {
+    return say(call.stage === "front" ? `No, nothing to sell. It's about a job application for ${role}. Is the hiring manager available?` : `No, nothing to sell. It's about ${full || name}'s application for ${role}.`);
+  }
+  // Which job is it about, or did the application come in.
+  if (has(t, /\b(which|what) (position|job|role|opening|posting)\b/)) {
+    return say(`${job.title ? `The ${job.title} position` : "The open position"}${job.company ? ` at ${job.company}` : ""}${job.location ? `, ${String(job.location).split(",")[0]}` : ""}.`);
+  }
+  if (has(t, /\b(did|has) (he|she|they|your (client|person)) (apply|applied|already applied)|is the application (in|submitted|complete)|have (you|they) applied\b/)) {
+    return say(`Yes, the online application is in${full ? `, under ${full}` : ""}.`);
   }
   // Whose application it is: the name as it stands on the application.
   if (has(t, /\b(what'?s|what is|what was|can i (get|have)|give me) (the|his|her|their|your) (full )?name|who applied|whose application|name on the application|under what name|what name (is it|should i look)\b/)) {
@@ -206,6 +263,19 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   // Apply-online-only brush-off.
   if (has(t, /\b(apply|applications?) (are |is )?(only )?(online|on the website|through the (site|website|portal))|just apply online|we don'?t take calls\b/)) {
     return say("Thanks. The online application is already in; this was just to make sure it reached the right person. Have a good day.", { stage: "done", outcome: "no_manager" });
+  }
+  // One of the open times picked by its day or its place in the list: said
+  // back in full before it counts; where two fit, asked which.
+  {
+    const zone = setup.zone ?? "America/New_York";
+    const pick = pickedSlot(heard, setup.slots, zone);
+    if (pick && "one" in pick) {
+      return say(`Great: ${sayWhen(new Date(pick.one.start), zone)}. ${name} will confirm it with you directly. Who should ${name} ask for?`, { stage: "close", outcome: "spoke", agreed: pick.one.start, holding: false });
+    }
+    if (pick && "several" in pick) {
+      const clock = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
+      return say(`Which time that day: ${pick.several.map((x) => clock.format(new Date(x.start))).join(" or ")}?`, { stage: "manager", holding: false });
+    }
   }
   // A time is offered: agreed only where it is one of the owner's open times.
   const timeTalk = has(t, /\b(come (in|by)|stop (in|by)|interview|meet|see (him|her|them)|works? for|how about|what about)\b/) && has(t, /\b(mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|\d{1,2}(:\d{2})? ?(am|pm|a\.m|p\.m)|morning|afternoon\b/);
@@ -232,9 +302,13 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     if (has(t, /\b(speaking|this is (he|she|him|her|the manager)|i'?m the (hiring |store |general )?manager|that'?s me|you'?ve got (him|her)|how can i help)\b/)) return say(pitch(), { stage: "manager", pitched: true });
     if (has(t, /\b(hold on|one (moment|second|sec)|let me (get|grab|transfer|check)|transferring|i'?ll (get|grab|transfer)|just a (moment|minute|sec))\b/)) return say("Thank you, I'll hold.", { holding: true });
     if (has(t, /\b(not (in|here|available)|out (today|right now|of the office)|busy|with a customer|in a meeting|gone for the day|off today|on (break|lunch))\b/)) {
-      return say(`No problem. When's a good time to reach the hiring manager? Or I can leave a message: the application is in${full ? ` under ${full}` : ""}.${callback}`, { stage: "close", outcome: "callback" });
+      return say(`No problem. When's a good time to reach the hiring manager?${callback}`, { stage: "close", outcome: "callback" });
     }
-    if (has(t, /\b(take a message|leave a message|what'?s (it|this) (about|regarding)|can i (ask|tell them) what)\b/)) {
+    // What is it about: said in one sentence, and the manager asked for again.
+    if (has(t, /\b(what'?s|what is) (it|this|the call) (about|regarding|in regards? to|concerning)|regarding what|what'?s this for|can i (ask|tell (them|him|her)) what (it|this)|may i ask what\b/)) {
+      return say(`It's about the online application for ${role}${full ? `, under ${full}` : ""}. Is the hiring manager available?`);
+    }
+    if (has(t, /\b(take a message|leave a message)\b/)) {
       return say(`Sure. It's about the online application for ${role}${full ? `, under ${full}` : ""}.${callback || " The number is on the application."} Thank you.`, { stage: "close", outcome: "message" });
     }
     // Anyone who keeps talking after the opening is treated as the person to talk to.
@@ -242,7 +316,15 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   }
 
   if (call.stage === "manager") {
-    if (has(t, /\b(when|how soon) (can|could|would) (he|she|they|you) start|start date|available to start\b/)) return say(me.earliest_start ? `Available to start ${/^(two|2) weeks?$/i.test(me.earliest_start.trim()) ? "with two weeks' notice" : me.earliest_start.trim()}.` : `${name} can confirm the start date directly.`);
+    // Asked to wait: it waits, and does not start over when they are back.
+    if (has(t, /^(hold on|hang on|one (moment|second|sec|minute)|just a (moment|minute|sec|second)|give me a (moment|minute|second|sec)|bear with me)\b/)) return say("Of course, take your time.");
+    // Still looking at applications: thanked, and left there.
+    if (has(t, /\b(still (reviewing|going through|looking at|sorting)|haven'?t (looked|reviewed|gotten to|got to)|in (the )?process of reviewing|early in the process)\b/)) return say(`Understood, thank you.${callback} Have a good day.`, { stage: "done", outcome: "spoke" });
+    // Call back another time: passed on, never promised.
+    if (has(t, /\b(call (back|again)|try (back|again)|ring back) (later|tomorrow|next week|this afternoon|in the morning|on \w+day|after \d)/)) return say(`Thanks, I'll let ${name} know.${callback} Have a good day.`, { stage: "done", outcome: "callback" });
+    // The best way to reach the applicant: the number on the profile, where there is one.
+    if (has(t, /\b(best|good) (number|way) to (reach|call|contact)|(his|her|their) (phone )?number|how (can|do) (i|we) (reach|contact|get hold of)\b/)) return say(me.phone ? `${name} can be reached at ${me.phone}.` : "The number is on the application.");
+    if (has(t, /\b(when|how soon) (can|could|would) (he|she|they|you) start|\b(can|could|would) (he|she|they) start\b|start date|available to start\b/)) return say(me.earliest_start ? `Available to start ${/^(two|2) weeks?$/i.test(me.earliest_start.trim()) ? "with two weeks' notice" : me.earliest_start.trim()}.` : `${name} can confirm the start date directly.`);
     if (has(t, /\b(availab|what (days|hours|shifts)|weekends?|nights?|evenings?|open availability)\b/)) return say(me.availability ? `${me.availability.trim().replace(/^./, (c) => c.toUpperCase())}.` : `${name} can go through the schedule directly.`);
     // Only a fact the person confirmed (dial.server.ts leaves the rest empty).
     if (has(t, /\b(authori[sz]ed to work|work authori[sz]ation|eligible to work|legally (work|able))\b/)) return say(/^(yes|true)$/i.test(String(me.work_authorized ?? "").trim()) ? "Yes, authorized to work in the US." : `${name} can answer that directly.`);
@@ -250,7 +332,12 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     if (has(t, /\b(send|email|drop off|bring).{0,20}\b(resume|cv)\b|have (him|her|them) (call|come|email)\b/)) return say(`I'll pass that on to ${name} today. Thanks for your time.`, { stage: "done", outcome: "spoke" });
     if (has(t, /\b(we'?ll (be in touch|call|review|look)|i'?ll (take a look|look (it|for it) up|pull (it|the application))|thanks for calling|okay,? thank)\b/)) return say(`Thank you, that's much appreciated.${callback} Have a good day.`, { stage: "done", outcome: "spoke" });
     // A question about the person that only the person should answer.
-    if (has(t, /\?|\b(tell me|why|what|how|describe|experience|salary|pay|wage)\b/)) return say(pick([`That one deserves a proper answer in person from ${name}. Is there a time this week for an interview?`, `That deserves a proper answer in person, from ${name}. Could we set up an interview?`]));
+    // Said a different way each time it comes up: the same sentence is not said twice in a call.
+    if (has(t, /\?|\b(tell me|why|what|how|describe|experience|salary|pay|wage)\b/)) {
+      const ways = [`That one deserves a proper answer in person from ${name}. Is there a time this week for an interview?`, `That deserves a proper answer in person, from ${name}. Could we set up an interview?`, `${name} would want to give that a proper answer in person as well. Would an interview this week work?`, `That is ${name}'s to answer, in person. What day would suit for an interview?`];
+      const spoken = new Set(call.lines.filter((l) => l.who === "assistant").map((l) => l.said));
+      return say(ways.find((w) => !spoken.has(w)) ?? pick(ways));
+    }
     return say("Thanks. Is there a good time to come in, or someone to follow up with?", { stage: "close", outcome: "spoke" });
   }
 

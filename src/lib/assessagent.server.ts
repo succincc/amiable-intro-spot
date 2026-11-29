@@ -36,8 +36,10 @@ import {
   earlyReminderWanted,
   evidenceFrom,
   executorFor,
+  finalReminderWanted,
   formSent,
   mergeEvidence,
+  nudgeWanted,
   pageStatus,
   providerOf,
   PROVIDERS,
@@ -63,12 +65,16 @@ export type AgentCounts = {
   resumed: number;
   reminded: number;
   person: number;
+  /** A link or a due date read from an invitation that had none on its record. */
+  filled?: number;
+  /** Closed without being done: its page expired, or the application was turned down. */
+  closed?: number;
 };
 
 const COLS =
   "id, job_id, message_id, provider, provider_key, kind, test_kind, ai_stance, delegation, link, due_text, due_at, status, invited_at, reminded_at, early_reminded_at, executor, executor_reason, permission_evidence, brief, queued_job_id, page_checked_at, page_status, source";
 
-type Deps = { readPage?: (link: string) => Promise<{ ok: true; host: string; text: string } | { ok: false; why: string }>; send?: (subject: string, body: string) => Promise<{ ok: boolean }> };
+type Deps = { readPage?: (link: string) => Promise<{ ok: true; host: string; text: string } | { ok: false; why: string }>; send?: (subject: string, body: string) => Promise<{ ok: boolean }>; /** Whether notices are live; asked of the database where not given. */ live?: boolean };
 
 /** Applications stopped at the employer's own assessment step, each kept as a record. */
 async function recordPortalAssessments(supabase: any, now: Date): Promise<number> {
@@ -126,8 +132,19 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
 
   out.portal = await recordPortalAssessments(supabase, now).catch(() => 0);
 
-  const { data: open, error } = await supabase.from("assessments").select(COLS).in("status", ["invited", "reminded"]).limit(100);
+  // The deadline columns are newer still (20261130222000): without them the
+  // pass does what it did before, and nothing here asks for them.
+  const deadlines = !(await supabase.from("assessments").select("id, final_reminded_at, nudges, closed_reason").limit(1)).error;
+  const { data: open, error } = await supabase.from("assessments").select(deadlines ? `${COLS}, final_reminded_at, nudges, nudged_at, closed_reason` : COLS).in("status", ["invited", "reminded"]).limit(100);
   if (error) return { ...out, state: "not migrated" };
+  if (deadlines) {
+    // One that ran past its date says so (moments.server.ts marks it expired).
+    try {
+      await supabase.from("assessments").update({ closed_reason: "past_due" }).eq("status", "expired").is("closed_reason", null).lt("due_at", now.toISOString());
+    } catch {
+      /* a label for the reporter, never a reason to stop the pass */
+    }
+  }
   if (!open?.length) return { ...out, state: "nothing open" };
 
   const readPage = deps.readPage ?? (async (link: string) => (await import("@/lib/assesspage.server")).readCandidatePage(link));
@@ -152,7 +169,26 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
 
   const { data: profile } = await supabase.from("profile").select("notify_moments").eq("id", 1).maybeSingle();
   const speak = profile?.notify_moments !== false;
+  // The zone a deadline's end of day is read in: the person's scheduling preferences', where they set one.
+  const { personZone } = await import("@/lib/schedprefs.server");
+  const zone = await personZone(supabase, null);
   const { assessmentDone } = await import("@/lib/assessment");
+  const { assessmentLink } = await import("@/lib/moments");
+  const { deadlineOf } = await import("@/lib/deadline");
+  // The newer reminders (three hours ahead; a note where no date is stated)
+  // go only once notices are live (urgent.server.ts) and the person has not
+  // switched assessment reminders off.
+  let newReminders = false;
+  if (deadlines && speak) {
+    try {
+      const { noticesLive } = await import("@/lib/urgent.server");
+      const { cleanNoticePrefs } = await import("@/lib/urgent");
+      const { data: np } = await supabase.from("notice_prefs").select("*").limit(1).maybeSingle();
+      newReminders = cleanNoticePrefs(np).assessment_reminders && (deps.live ?? (await noticesLive(supabase)));
+    } catch {
+      newReminders = false;
+    }
+  }
 
   // Later mail in an invitation's own conversation, or from its provider.
   const threads = [...new Set((invites ?? []).map((e: any) => e.thread_id).filter(Boolean))];
@@ -179,9 +215,33 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
     const text = invite ? `${invite.subject ?? ""}\n${invite.body ?? ""}` : "";
     const job = a.job_id ? jobOf.get(a.job_id) ?? null : null;
 
+    // 0. What the record lacks and the invitation says: a link kept beneath
+    //    an HTML message, a deadline in words the older reader did not hear.
+    const filled: Record<string, unknown> = {};
+    if (!a.link && invite) {
+      const link = assessmentLink(text);
+      if (link && /^https:\/\//i.test(link)) {
+        a.link = link;
+        filled["link"] = link;
+      }
+    }
+    if (!a.due_at && invite) {
+      const due = deadlineOf(text, new Date(a.invited_at ?? invite.received_at ?? now), zone);
+      if (due?.at && due.at.getTime() > Date.parse(a.invited_at ?? "") ) {
+        a.due_at = due.at.toISOString();
+        a.due_text = a.due_text ?? due.text;
+        filled["due_at"] = a.due_at;
+        filled["due_text"] = a.due_text;
+        if (deadlines) filled["due_from"] = "stated";
+      }
+    }
+    if (Object.keys(filled).length) out.filled = (out.filled ?? 0) + 1;
+
     // 1. What it is.
     const provider = providerOf({ link: a.link, from: invite?.from_addr, text }) ?? PROVIDERS.find((p) => p.key === a.provider_key) ?? null;
-    const kind: TestKind = a.test_kind && a.test_kind !== "unknown" ? a.test_kind : testKindOf(text, provider, a.kind);
+    const read = testKindOf(text, provider, a.kind);
+    // A background or reference check is that whatever the record said before.
+    const kind: TestKind = read === "background_check" || read === "reference_check" ? read : a.test_kind && a.test_kind !== "unknown" ? a.test_kind : read;
     if (a.test_kind !== kind || a.provider_key !== (provider?.key ?? null)) out.classified++;
 
     // 2. What the employer says, and where.
@@ -230,9 +290,12 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
       const from = Date.parse(a.invited_at ?? "") || 0;
       const later = (m: any) => Date.parse(m.received_at ?? "") > from && m.message_id !== a.message_id && assessmentDone(m.subject, m.body);
       const inThread = invite?.thread_id ? (threadMail ?? []).filter((m: any) => m.thread_id === invite.thread_id && later(m)) : [];
-      // From the provider only where this is the one open assessment with it.
-      const sameProvider = provider ? open.filter((o: any) => (o.provider_key ?? null) === provider.key).length === 1 : false;
-      const fromProvider = sameProvider && provider ? providerMail.filter((m: any) => provider.hosts.some((h) => String(m.from_addr ?? "").toLowerCase().includes(h)) && later(m)) : [];
+      // From the provider where this is the one open assessment with it; or,
+      // of several, where its mail names this application's employer.
+      const withProvider = provider ? open.filter((o: any) => (o.provider_key ?? null) === provider.key).length : 0;
+      const names = String(job?.company ?? "").toLowerCase().replace(/\b(?:inc|llc|ltd|corp|corporation|company|group|the)\b/g, " ").split(/[^a-z0-9]+/).filter((w: string) => w.length >= 4);
+      const namesIt = (m: any) => names.length > 0 && names.every((w: string) => `${m.subject ?? ""} ${m.body ?? ""}`.toLowerCase().includes(w));
+      const fromProvider = provider && withProvider >= 1 ? providerMail.filter((m: any) => provider.hosts.some((h) => String(m.from_addr ?? "").toLowerCase().includes(h)) && later(m) && (withProvider === 1 || namesIt(m))) : [];
       const first = [...inThread, ...fromProvider].sort((x, y) => Date.parse(x.received_at) - Date.parse(y.received_at))[0];
       if (first) done = { by: fromProvider.includes(first) ? "provider_email" : "employer_email", at: new Date(Math.min(Date.parse(first.received_at), now.getTime())).toISOString() };
     }
@@ -250,6 +313,7 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
       page_checked_at: pageAt,
       page_status: page,
       updated_at: now.toISOString(),
+      ...filled,
     };
     if (!a.provider && provider) patch["provider"] = provider.name;
 
@@ -273,6 +337,11 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
           out.resumed++;
         }
       }
+    } else if (deadlines && (page === "expired" || job?.status === "rejected")) {
+      // Not done, and no longer open: its page says it expired, or the
+      // application was turned down. Nothing more is asked of the person.
+      Object.assign(patch, { status: "expired", closed_reason: page === "expired" ? "page_expired" : "rejected" });
+      out.closed = (out.closed ?? 0) + 1;
     } else if (speak && earlyReminderWanted({ ...a, executor: decision.executor }, now)) {
       // 7. Three days ahead, with the brief.
       const lines = [
@@ -288,12 +357,84 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
         patch["early_reminded_at"] = now.toISOString();
         out.reminded++;
       }
+    } else if (newReminders && finalReminderWanted({ ...a, executor: decision.executor }, now)) {
+      // The last three hours.
+      const sent = await send(
+        `ApplyNow: an assessment is due within three hours${provider ? ` (${provider.name})` : ""}`,
+        [`An assessment is due ${a.due_text ? `(${a.due_text})` : "within three hours"}: ${brief.what}.`, brief.time_limit ? `It takes ${brief.time_limit}.` : null, a.link ? `Open it here: ${a.link}` : "The link is in the invitation email.", "Nothing has been done for you. This is the last reminder."].filter(Boolean).join("\n\n"),
+      );
+      if (sent.ok) {
+        patch["final_reminded_at"] = now.toISOString();
+        out.reminded++;
+      }
+    } else if (newReminders) {
+      // No deadline stated: a note that it is still open, twice at most.
+      const which = nudgeWanted({ ...a, executor: decision.executor }, now);
+      if (which) {
+        const days = Math.round((now.getTime() - Date.parse(a.invited_at)) / 86_400_000);
+        const sent = await send(
+          `ApplyNow: an assessment is still open, invited ${days} days ago${provider ? ` (${provider.name})` : ""}`,
+          [`You were invited ${days} days ago to ${brief.what}${job?.company ? ` for ${job.company}` : ""}. The invitation gives no deadline; employers usually close these within a week or two.`, brief.time_limit ? `It takes ${brief.time_limit}.` : null, brief.why_yours ? `It is yours to take: ${brief.why_yours}.` : null, a.link ? `Open it here: ${a.link}` : "The link is in the invitation email.", which === 1 ? "One more note comes in three days if it is still open. If you have done it, mark it done in the panel." : "This is the last note about it. If you have done it, mark it done in the panel."].filter(Boolean).join("\n\n"),
+        );
+        if (sent.ok) {
+          Object.assign(patch, { nudges: which, nudged_at: now.toISOString() });
+          out.reminded++;
+        }
+      }
     }
 
-    const { error: notKept } = await supabase.from("assessments").update(patch).eq("id", a.id);
+    let { error: notKept } = await supabase.from("assessments").update(patch).eq("id", a.id);
+    // A kind the database does not know yet (before 20261130222000) is kept as unknown, the person's.
+    if (notKept && /assessments_test_kind_check/.test(String(notKept.message ?? ""))) {
+      ({ error: notKept } = await supabase.from("assessments").update({ ...patch, test_kind: "unknown" }).eq("id", a.id));
+    }
     // A refusal by the database (its checks on who may do it) leaves the
     // record as it was and the person as the one to do it.
     if (notKept) await supabase.from("assessments").update({ executor: "person", executor_reason: "refused_by_database", updated_at: now.toISOString() }).eq("id", a.id);
   }
   return out;
+}
+
+/**
+ * What the person says of one of their own assessments, from the panel:
+ * done (they completed it themselves), or not needed (set aside). Done puts
+ * the application that was waiting on it back in the queue, under the same
+ * guard as any other completion: never one pressed or held. Their own row
+ * only; nothing is sent anywhere.
+ */
+export async function markAssessment(supabase: any, id: string, what: "done" | "not_needed", now = new Date()): Promise<{ ok: boolean; said: string; resumed?: boolean }> {
+  const { data: a, error } = await supabase.from("assessments").select("id, job_id, status").eq("id", id).maybeSingle();
+  if (error || !a) return { ok: false, said: "Not one of your assessments." };
+  if (a.status === "completed") return { ok: false, said: "It is already marked done; nothing was changed." };
+  const at = now.toISOString();
+  if (what === "not_needed") {
+    let r = await supabase.from("assessments").update({ status: "expired", closed_reason: "not_needed", updated_at: at }).eq("id", id).in("status", ["invited", "reminded"]).select("id");
+    // Before the reason has a column (20261130222000) it is still set aside.
+    if (r.error) r = await supabase.from("assessments").update({ status: "expired", updated_at: at }).eq("id", id).in("status", ["invited", "reminded"]).select("id");
+    return r.error || !r.data?.length ? { ok: false, said: "It is not open any more; nothing was changed." } : { ok: true, said: "Set aside. You will not be reminded about it." };
+  }
+  let r = await supabase.from("assessments").update({ status: "completed", completed_at: at, completed_by: "person", updated_at: at }).eq("id", id).in("status", ["invited", "reminded", "expired"]).select("id");
+  // Before "person" is a way of being done (20261130222000) it is still done.
+  if (r.error) r = await supabase.from("assessments").update({ status: "completed", completed_at: at, updated_at: at }).eq("id", id).in("status", ["invited", "reminded", "expired"]).select("id");
+  if (r.error || !r.data?.length) return { ok: false, said: "That could not be saved." };
+  let resumed = false;
+  if (a.job_id) {
+    const { data: job } = await supabase.from("jobs").select("id, status, help_reason, submitted_at, send_hold").eq("id", a.job_id).maybeSingle();
+    if (resumable(job)) {
+      const { data: moved, error: notMoved } = await supabase
+        .from("jobs")
+        .update({ status: "queued", help_reason: null, attempts: 0 })
+        .eq("id", a.job_id)
+        .eq("status", "needs_help")
+        .eq("help_reason", "assessment")
+        .is("submitted_at", null)
+        .is("send_hold", null)
+        .select("id");
+      if (!notMoved && moved?.length) {
+        resumed = true;
+        await supabase.from("assessments").update({ resumed_at: at }).eq("id", id);
+      }
+    }
+  }
+  return { ok: true, said: resumed ? "Marked done. The application that was waiting on it is back in the queue." : "Marked done. You will not be reminded about it.", resumed };
 }

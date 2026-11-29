@@ -56,9 +56,18 @@ export function composeSummary(d: {
   assessments?: Array<{ what: string; due?: string | null; link?: string | null }>;
   /** How the last thirty days of ApplyNow's own applications have been answered; `byYou` is the person's own, apart. */
   month?: { sent: number; interviews: number; offers: number; rejected: number; byYou?: number };
+  /** What cannot wait and is still open (urgent_notices, once notices are live): who, what is asked, by when, the one thing to do. */
+  waiting?: Array<{ who: string; asked: string; action: string; due?: string | null; link?: string | null }>;
 }): { subject: string; body: string } {
   const lines: string[] = [];
   const say = (s = "") => lines.push(s);
+
+  // First, because it loses value by the hour: what an employer is waiting on the person for.
+  if (d.waiting?.length) {
+    say(`WAITING ON YOU NOW: ${d.waiting.length}`);
+    for (const w of d.waiting.slice(0, 10)) say(`  ${short(w.who, 40)} ${short(w.asked, 80)}${w.due ? ` - by ${short(w.due, 40)}` : ""}\n    ${short(w.action, 120)}${w.link ? `: ${w.link}` : ""}`);
+    say();
+  }
 
   if (d.coming?.length) {
     say(`COMING UP: ${d.coming.length} interview${d.coming.length === 1 ? "" : "s"} this week`);

@@ -235,6 +235,17 @@ jobs:
             psql -U postgres -d apn_dkinds -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_dkinds -v ON_ERROR_STOP=1 -qtA -f loadtest/discovery-kinds.test.sql
+      - name: Notices, scheduling preferences and booking requests are each person's own; the database refuses a third reminder, a second confirming press and a booking with a switch off
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-comms.sql"
+          psql -U postgres -q -c "drop database if exists apn_comms" -c "create database apn_comms"
+          psql -U postgres -d apn_comms -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_comms -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-comms.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_comms -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_comms -v ON_ERROR_STOP=1 -qtA -f loadtest/comms.test.sql
       - name: ZipRecruiter's read-only search client against a stand-in endpoint over HTTP (answered, refused at the door, limited, unreachable; never a tool that applies)
         run: node loadtest/zip-standin.mjs
       - name: Each person's knowledge summary is their own; one answer to a fact sends back only the postings its wordings held

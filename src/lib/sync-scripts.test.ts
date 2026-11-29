@@ -297,7 +297,7 @@ describe("the schema check (schemacheck.mjs)", () => {
       "emails(…): no foreign key joins the two tables",
     ]);
   });
-  it("this repository: jobs.full_description is a computed column in the migrations and in the types, and nothing is behind", () => {
+  it("this repository: jobs.full_description is a computed column in the migrations and in the types, and nothing is behind but what a migration not yet applied makes", () => {
     const root = new URL("../..", import.meta.url).pathname;
     const { made: all, typed } = schema.structureOf(root);
     expect(all.tables.get("jobs").has("full_description")).toBe(false);
@@ -309,10 +309,23 @@ describe("the schema check (schemacheck.mjs)", () => {
     expect(
       refs.some((r: { table: string; column: string }) => r.table === "jobs" && r.column === "full_description"),
     ).toBe(true);
+    // types.ts is written by Lovable from the live database, so it may only be
+    // behind in what a migration not applied there yet makes (one with no
+    // mirror in drizzle/migrations): never in anything already applied.
+    const mirrored = fs.readdirSync(`${root}/drizzle/migrations`);
+    const pending = fs
+      .readdirSync(`${root}/supabase/migrations`)
+      .filter((f: string) => f.endsWith(".sql"))
+      .filter((f: string) => !mirrored.some((m: string) => m.endsWith(`_${f}`) || m.endsWith(`_${f.replace(/^\d+_/, "")}`)))
+      .map((f: string) => fs.readFileSync(`${root}/supabase/migrations/${f}`, "utf8"));
+    const named = (word: string) => pending.some((sql: string) => new RegExp(`\\b${word}\\b`).test(sql));
     expect(
-      schema.check(refs, all, typed).behind.map(
-        (b: { table?: string; column?: string; fn?: string }) => b.fn ?? `${b.table}.${b.column}`,
-      ),
+      schema
+        .check(refs, all, typed)
+        .behind.filter((b: { table?: string; column?: string; fn?: string }) =>
+          b.fn ? !named(b.fn) : !(named(String(b.table)) && (!b.column || named(String(b.column)))),
+        )
+        .map((b: { table?: string; column?: string; fn?: string }) => b.fn ?? `${b.table}.${b.column}`),
     ).toEqual([]);
     // The page's own embeds resolve to real foreign keys.
     expect(

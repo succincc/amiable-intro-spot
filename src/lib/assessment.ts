@@ -26,6 +26,17 @@ export function assessmentDone(
     )
   )
     return false;
+  // "Your HireVue interview has been completed", "Assessment complete", "We received your completed assessment".
+  if (
+    /\byour [\w' -]{0,40}?(?:assessment|test|interview|questionnaire|survey|responses?|answers|submission|results?) (?:is|was|are|were|has been|have been) (?:now |successfully )?(?:complete|completed|submitted|received|recorded|finished)\b/i.test(
+      t,
+    ) ||
+    /^[^\n]{0,60}\b(?:assessment|test|interview|questionnaire|survey) (?:is )?complete(?:d)?\b/i.test(String(subject ?? "")) ||
+    /\b(?:(?:we have|we've|we) received your completed|your results (?:have been|were) (?:sent|shared|submitted|forwarded)|thank(?:s| you) for (?:recording|sending|sharing) your (?:video|answers|responses|interview)|completion (?:confirmation|receipt))\b/i.test(
+      t,
+    )
+  )
+    return true;
   return /\b(thank you for (?:completing|taking|finishing|submitting)|thanks for (?:completing|taking|finishing|submitting)|(?:we have|we've) received your (?:assessment|test|responses?|answers|submission|video|questionnaire)|your (?:assessment|test|responses?|submission|questionnaire|video interview) (?:is|was|has been) (?:complete|completed|submitted|received)|successfully (?:completed|submitted)|you (?:have|'ve) (?:completed|finished|submitted) (?:the|your|an?) )/i.test(
     t,
   );

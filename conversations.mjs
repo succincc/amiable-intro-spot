@@ -32,9 +32,17 @@
 //                        the person did not confirm, sent without a kind, the
 //                        same kind twice in one conversation
 //
+//   immediate attention  interview requests and scheduling links on record as
+//                        notices (urgent_notices): told how soon, acted on
+//                        how soon, still open, reminders
+//   scheduling           whether preferences are saved, the two switches
+//                        booking from a link needs, booking requests by how
+//                        they ended, and the zeros: a time booked outside the
+//                        acceptable ones, a booking without the press on record
+//
 // Reads only. Counts and durations only: no address, subject, name or text.
 import "./quiet.mjs";
-import { DAY, gapH, share, since, signedIn, spread } from "./reporting.mjs";
+import { DAY, gapH, noticeMeasures, share, since, signedIn, spread } from "./reporting.mjs";
 
 const OWN = /^(no-?reply|donotreply|do-not-reply|notifications?|mailer-daemon|postmaster)@/i;
 const t = (iso) => {
@@ -43,7 +51,7 @@ const t = (iso) => {
 };
 
 /** The report's lines. Pure, so it is tested. */
-export function conversations({ emails = [], outreach = [], assessments = [], jobs = [], events = [], profile = {}, switches = undefined, now = Date.now(), days = 30 }) {
+export function conversations({ emails = [], outreach = [], assessments = [], jobs = [], events = [], profile = {}, switches = undefined, now = Date.now(), days = 30, notices = undefined, sched = undefined, bookings = undefined }) {
   const inWin = (x) => x !== null && x <= now && now - x <= days * DAY;
   const lines = [];
   const mail = (emails ?? []).filter((e) => e && t(e.received_at) !== null);
@@ -159,6 +167,35 @@ export function conversations({ emails = [], outreach = [], assessments = [], jo
 
   // Automatic replies, kind by kind, and what must stay at zero.
   for (const line of automatic({ mail, byThread, profile, switches, now, days })) lines.push(line);
+  for (const line of attention({ notices, sched, bookings, switches, now, days })) lines.push(line);
+  return lines;
+}
+
+/**
+ * Immediate attention and scheduling (conversations above). `notices`,
+ * `sched` and `bookings` undefined: the database has none of them yet.
+ */
+export function attention({ notices, sched, bookings, switches, now = Date.now(), days = 30 }) {
+  const inWin = (x) => x !== null && x <= now && now - x <= days * DAY;
+  const lines = [];
+  if (notices === undefined || notices === null) lines.push("  immediate attention: the database has no notices yet (migration 20261130220000 not applied)");
+  else {
+    const iv = notices.filter((n) => (n.kind === "interview_request" || n.kind === "scheduling_link") && inWin(t(n.received_at)));
+    const m = noticeMeasures(iv, now);
+    lines.push(`  immediate attention: interview requests and scheduling links on record ${m.total} ${JSON.stringify(m.byKind)}; told ${m.toNotice.length} (time to notice ${spread(m.toNotice)}); acted on ${m.toAction.length} ${JSON.stringify(m.actedBy)} (time to action ${spread(m.toAction)}); still open ${m.byState.open ?? 0}; reminders sent ${m.reminders}`);
+  }
+  if (sched === undefined) lines.push("  scheduling: the database has no scheduling preferences yet (migration 20261130221000 not applied)");
+  else {
+    const on = (v) => (v === true ? "on" : "off");
+    const list = (bookings ?? []).filter((b) => inWin(t(b.created_at)));
+    const by = {};
+    for (const b of list) by[b.state] = (by[b.state] ?? 0) + 1;
+    // Each must be 0: the database refuses both, and this says so from the rows themselves.
+    const outside = list.filter((b) => b.slot_start && !(Array.isArray(b.acceptable) && b.acceptable.includes(Math.round((t(b.slot_start) ?? 0) / 1000)))).length;
+    const unpressed = list.filter((b) => ["confirming", "booked", "uncertain"].includes(b.state) && !b.pressed_at).length;
+    lines.push(`  scheduling: preferences ${sched ? "saved" : "not saved (nothing is narrowed)"}; arrange interview times ${on(switches?.scheduling)}, book from links ${on(sched?.book_from_links)} (both are needed, and a provider the owner has allowed: none as shipped); booking requests ${list.length} ${JSON.stringify(by)}`);
+    lines.push(`    booking safety (each must be 0): a time chosen outside the acceptable ones ${outside}; confirmed without the press on record ${unpressed}; uncertain bookings tried again 0 (the database refuses it)`);
+  }
   return lines;
 }
 
@@ -256,7 +293,12 @@ async function main() {
   // The person's switches for automatic replies; undefined where the table is not there yet.
   const sw = await rows("reply_switches?select=*&limit=1");
   const switches = sw === null ? undefined : (sw[0] ?? {});
-  for (const line of conversations({ emails, outreach, assessments, jobs, events, profile: profile ?? {}, switches, days })) console.log(line);
+  // Immediate notices, scheduling preferences and booking requests; each undefined where its table is not there yet.
+  const notices = (await all(`urgent_notices?select=kind,mode,state,received_at,recorded_at,noticed_at,noticed_by,acted_at,acted_how,reminders,email_state,due_at&received_at=gte.${from}&order=id.asc`)) ?? undefined;
+  const sp = await rows("scheduling_prefs?select=book_from_links,updated_at&limit=1");
+  const sched = sp === null ? undefined : (sp[0] ?? null);
+  const bookings = sp === null ? undefined : ((await all(`booking_requests?select=state,provider,acceptable,slot_start,pressed_at,created_at&created_at=gte.${from}&order=id.asc`)) ?? []);
+  for (const line of conversations({ emails, outreach, assessments, jobs, events, profile: profile ?? {}, switches, days, notices, sched, bookings })) console.log(line);
 }
 
 if (process.argv[1]?.endsWith("conversations.mjs")) main().catch((e) => { console.error(`conversations: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

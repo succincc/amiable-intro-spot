@@ -28,6 +28,7 @@ import {
   type JobRow,
   type JourneyFacts,
   type JourneyStep,
+  type NoticeRow,
   type OtherCounts,
   type Precondition,
   type Standing,
@@ -323,6 +324,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     applyYourself,
     profile,
     review,
+    notices,
   ] = await Promise.all([
     rows<JobRow>(
       db
@@ -367,7 +369,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     rows<EmailRow>(
       db
         .from("emails")
-        .select("id,subject,category,reply_state,received_at,job_id")
+        .select("id,message_id,subject,category,reply_state,received_at,job_id")
         .eq("direction", "in")
         .in("category", ["action_needed", "interview", "offer"])
         .gte("received_at", since)
@@ -409,6 +411,17 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
       const { review: r } = await loadReview(db);
       return { waiting: r.requiredToUnblock, postings: r.waitingPostings };
     })(),
+    // What cannot wait (urgent_notices), once notices are live: only rows the
+    // pass has marked live are shown, so a database that only records shows none.
+    rows<NoticeRow>(
+      db
+        .from("urgent_notices")
+        .select("id,message_id,kind,asked,action,link,due_text,due_at,received_at,job_id")
+        .eq("state", "open")
+        .eq("mode", "live")
+        .order("received_at", { ascending: false })
+        .limit(30),
+    ).catch(() => [] as NoticeRow[]),
   ]);
   const p = (profile.error ? null : profile.data) as {
     autopilot?: boolean;
@@ -427,7 +440,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
   const known = new Set(jobs.map((j) => j.id));
   const named = [
     ...new Set(
-      [...emails.map((e) => e.job_id), ...assessments.map((a) => a.job_id), ...heldFor].filter(
+      [...emails.map((e) => e.job_id), ...assessments.map((a) => a.job_id), ...heldFor, ...notices.map((n) => n.job_id)].filter(
         (id): id is string => !!id && !known.has(id),
       ),
     ),
@@ -440,7 +453,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     for (const j of more)
       jobs.push({ ...j, status: "named", applied_at: null, confirm_state: null });
   }
-  const feed = buildFeed({ jobs, emails, assessments, questions: review, since, limit });
+  const feed = buildFeed({ jobs, emails, assessments, questions: review, since, limit, notices });
   const byYou: OtherCounts = {
     sentByYou,
     confirmedByYou,

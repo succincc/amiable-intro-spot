@@ -23,6 +23,13 @@
 // (src/lib/replykind.ts, the same code the engine uses) or why it stays a
 // draft whatever is switched on.
 //
+// Then, of what cannot wait (an interview request, a link to pick a time, a
+// message with a deadline: src/lib/urgent.ts, the same code the engine uses):
+// how many, how soon each was told to the person (time to notice) and how
+// soon they acted (time to action), from urgent_notices; the older notices'
+// own times from the mail (emails.notified_at); and scheduling links by whose
+// page they are and what is done with them.
+//
 // Reads only. Counts only: employers as employer-xxxxx, never an address,
 // subject, name or a word of any message.
 //
@@ -30,7 +37,7 @@
 // (verify.yml sets it up for this step).
 import "./quiet.mjs";
 import { aliasFor } from "./quiet.mjs";
-import { DAY, since, signedIn } from "./reporting.mjs";
+import { DAY, gapH, noticeLines, since, signedIn, spread } from "./reporting.mjs";
 
 const ASKING = ["interview", "action_needed", "offer"];
 // The words of the reasons the panel's reading code gives (replykind.ts),
@@ -48,7 +55,7 @@ const inc = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
  * replykind.ts, classify.server.ts, replyguard.server.ts, moments.ts), so it
  * is tested.
  */
-export function actionable({ emails = [], jobs = [], assessments = [], profile = {}, now = Date.now(), days = 30, lib, alias = aliasFor }) {
+export function actionable({ emails = [], jobs = [], assessments = [], profile = {}, now = Date.now(), days = 30, lib, alias = aliasFor, notices = undefined, live = null }) {
   const { replyIntent, isReplyable, classifyEmail, emailKind, mayDraft, deadlineIn } = lib;
   const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
   const own = String(profile?.email ?? "").trim().toLowerCase();
@@ -117,6 +124,36 @@ export function actionable({ emails = [], jobs = [], assessments = [], profile =
   lines.push(`  still actionable by employer (most first): ${Object.entries(firms).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}`);
   lines.push(`  not actionable: ${JSON.stringify(not)}`);
   lines.push(`  assessments (done on the provider's site, not by reply), by their record: ${JSON.stringify(assess)}`);
+
+  // What cannot wait, by the engine's own reading (urgent.ts), and how soon it reached the person.
+  if (lib.urgentOf) {
+    const urgentKinds = {};
+    const links = {};
+    const done = {};
+    const noticeOf = new Map((notices ?? []).map((n) => [n.message_id, n]));
+    let unrecorded = 0;
+    for (const e of asks) {
+      const u = lib.urgentOf(e, zone, new Date(t(e.received_at) ?? now), own);
+      if (!u) continue;
+      inc(urgentKinds, u.kind);
+      if (u.kind === "scheduling_link") {
+        const p = lib.schedProviderOf ? lib.schedProviderOf(u.link) : null;
+        inc(links, p?.key ?? "not a known provider");
+        inc(done, !p ? "notice only" : lib.designedFor?.(p) ? "notice now; the booking flow is designed for it (off)" : `notice only: ${p.flow.replace(/_/g, " ")}`);
+      }
+      // Recorded within the hour, once the table is there: an older one with no record was missed.
+      if (Array.isArray(notices) && !noticeOf.has(e.message_id) && now - t(e.received_at) > 3_600_000) unrecorded++;
+    }
+    lines.push(`  what cannot wait, by the rules as they are now (${days} days): ${JSON.stringify(urgentKinds)}`);
+    lines.push(`    scheduling links by whose page ${JSON.stringify(links)}; what is done with them ${JSON.stringify(done)}`);
+    // The older notices (moments.server.ts) say when they told the person on the mail itself.
+    const told = asks.filter((e) => e.notified_at && e.moment && e.moment !== "rejection");
+    const toldBy = {};
+    for (const e of told) inc(toldBy, e.moment);
+    lines.push(`    the older notices (an interview time, a link to pick one, an assessment, an offer), told to the person: ${JSON.stringify(toldBy)}; from arriving to told ${spread(told.map((e) => gapH(e.received_at, e.notified_at)).filter((h) => h >= 0))}`);
+    for (const l of noticeLines(notices, live, days, now)) lines.push(l);
+    if (Array.isArray(notices)) lines.push(`    urgent by the rules, over an hour old, with no notice on record (must be 0 once the pass has run) ${unrecorded}`);
+  }
   return lines;
 }
 
@@ -127,6 +164,7 @@ async function main() {
   const from = since(days + 1);
   const cols = "message_id,thread_id,job_id,direction,category,confidence,from_addr,subject,body,received_at,reply_state,reply_error,replied_at";
   const emails = (await first(
+    `emails?select=${cols},kind,reply_by,reply_kind,notified_at,moment&received_at=gte.${from}&order=id.asc`,
     `emails?select=${cols},kind,reply_by,reply_kind&received_at=gte.${from}&order=id.asc`,
     `emails?select=${cols},kind&received_at=gte.${from}&order=id.asc`,
     `emails?select=${cols}&received_at=gte.${from}&order=id.asc`,
@@ -140,8 +178,13 @@ async function main() {
     ...(await import("./src/lib/classify.server.ts")),
     ...(await import("./src/lib/replyguard.server.ts")),
     ...(await import("./src/lib/moments.ts")),
+    ...(await import("./src/lib/schedlink.ts")),
+    ...(await import("./src/lib/urgent.ts")),
   };
-  for (const line of actionable({ emails, jobs, assessments, profile: profile ?? {}, days, lib })) console.log(line);
+  // The immediate notices; null where the table is not there yet. Whether they are live is the database's own word.
+  const notices = await all(`urgent_notices?select=message_id,kind,mode,state,received_at,recorded_at,noticed_at,noticed_by,acted_at,acted_how,reminders,email_state,due_at&received_at=gte.${from}&order=id.asc`);
+  const liveSaid = notices === null ? null : await rows("rpc/urgent_notices_live");
+  for (const line of actionable({ emails, jobs, assessments, profile: profile ?? {}, days, lib, notices, live: liveSaid === true ? true : liveSaid === false ? false : null })) console.log(line);
 }
 
 if (process.argv[1]?.endsWith("actionable.mjs")) main().catch((e) => { console.error(`actionable: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

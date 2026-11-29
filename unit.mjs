@@ -5078,5 +5078,85 @@ quiet.hideJob({ company: "ZQ" });
   check("workflows: no name that YAML would read as something else (a colon and a space, or a comment sign, outside quotes)", bad, []);
 }
 
+{
+  // Booking from scheduling links (booklink.mjs): off as shipped, and held to
+  // the times the person may be booked into and to their own name, email and
+  // phone. The flow itself runs against made-up pages in booktest.mjs.
+  const B = await import("./booklink.mjs");
+  const fs = await import("node:fs");
+  const at = (hhmm) => Date.parse(`2026-12-03T${hhmm}:00-05:00`);
+  const ok = [at("14:00"), at("14:30")].map((x) => x / 1000);
+  check("booklink: off unless the owner's variable is exactly 1, and no provider is allowed unless it is named", [
+    B.enabled({}), B.enabled({ BOOK_FROM_LINKS: "0" }), B.enabled({ BOOK_FROM_LINKS: "yes" }), B.enabled({ BOOK_FROM_LINKS: "1" }),
+    [...B.allowList({})], [...B.allowList({ BOOK_LINK_PROVIDERS: "ms_bookings, Calendly" })],
+  ], [false, false, false, true, [], ["ms_bookings", "calendly"]]);
+  check("booklink: a time is taken only where it is written as an exact instant and is one of the acceptable ones", [
+    B.instantOf("2026-12-03T14:00:00-05:00"), B.instantOf("Thursday at 2 pm"), B.instantOf("2026-12-03T14:00"),
+    B.chooseSlot([{ i: 0, at: at("09:00"), minutes: 30 }, { i: 1, at: at("14:30"), minutes: 30 }, { i: 2, at: at("14:00"), minutes: 30 }], ok, 60)?.i,
+    B.chooseSlot([{ i: 0, at: at("09:00"), minutes: 30 }], ok, 60),
+    B.chooseSlot([{ i: 0, at: at("14:00"), minutes: 90 }], ok, 60),
+    B.chooseSlot([{ i: 0, at: at("14:00"), minutes: 30 }], [], 60),
+  ], [at("14:00"), null, null, 2, null, null, null]);
+  const me = { full_name: "Jordan Whitcombe", email: "jordan.whitcombe@mail.test", phone: "(555) 010-0100" };
+  check("booklink: only a name, an email and a phone are typed; anything else that is required stops it for the person", [
+    B.fieldPlan([{ i: 0, label: "Your name *", required: true }, { i: 1, label: "Email", type: "email", required: true }, { i: 2, label: "Phone", type: "tel" }, { i: 3, label: "Notes" }], me).fill?.map((f) => f.kind),
+    B.fieldPlan([{ i: 0, label: "Email" }, { i: 1, label: "Date of birth", required: true }], me).why,
+    B.fieldPlan([{ i: 0, label: "Email" }, { i: 1, label: "Social Security Number", required: true }], me).why,
+    B.fieldPlan([{ i: 0, label: "Email" }, { i: 1, label: "I agree to the terms", box: true, required: true }], me).why,
+    B.fieldPlan([{ i: 0, label: "Email" }, { i: 1, label: "Password", type: "password" }], me).why,
+    B.fieldPlan([{ i: 0, label: "Email" }, { i: 1, label: "Verification code" }], me).why,
+    B.fieldPlan([{ i: 0, label: "Email", required: true }], { full_name: "Jordan Whitcombe" }).why,
+  ], [["name", "email", "phone"], "the page asks a question besides a name, an email and a phone", "the page asks a question besides a name, an email and a phone", "the page asks for a box to be ticked", "the page asks for a sign-in", "the page asks for a verification code", "the profile has no email to give"]);
+  const src = fs.readFileSync(new URL("./booklink.mjs", import.meta.url), "utf8");
+  check("booklink: the press is recorded before it is made, made once, and nothing else in it clicks a button; a human check, a sign-in or another site stops it", [
+    /const may = await db\.pressing\(\);\s*if \(!may\?\.ok\) return stop\([^\n]*\);\s*pressed = true;/.test(src),
+    (src.match(/data-apn-button="\$\{[^}]+\}"\]`\)\.first\(\)\.click\(/g) ?? []).length,
+    (src.match(/\.click\(/g) ?? []).length,
+    /if \(seen\.check\) return stop\("the page asks for a human check"\)/.test(src),
+    /return stop\("the page asks for a sign-in"\)/.test(src),
+    /return stop\("the page left for another site"\)/.test(src),
+    /callGemini|generateContent|groq|openrouter/i.test(src),
+  ], [true, 1, 2, true, true, true, false]);
+  const wf = fs.readFileSync(new URL("./.github/workflows/booklinks.yml", import.meta.url), "utf8");
+  check("booklink: its workflow starts only by hand, and only where the owner's variable is 1", [/^on:\s*\n\s+workflow_dispatch:\s*$/m.test(wf), /schedule:|repository_dispatch:|push:/.test(wf), /if: \$\{\{ vars\.BOOK_FROM_LINKS == '1' \}\}/.test(wf)], [true, false, true]);
+}
+{
+  // The immediate notices, measured (reporting.mjs): time to notice and time
+  // to action, what was only recorded kept apart, and the zero that guards
+  // against a third reminder.
+  const R = await import("./reporting.mjs");
+  const now = Date.UTC(2026, 11, 1, 15);
+  const iso = (h) => new Date(now - h * 3_600_000).toISOString();
+  const rows = [
+    { kind: "scheduling_link", mode: "live", state: "acted", received_at: iso(50), recorded_at: iso(49.6), noticed_at: iso(49.5), noticed_by: "email", acted_at: iso(45), acted_how: "booked", reminders: 1, email_state: "sent" },
+    { kind: "interview_request", mode: "live", state: "open", received_at: iso(30), recorded_at: iso(29.7), noticed_at: iso(29.5), noticed_by: "moment_email", reminders: 2, email_state: "sent", due_at: iso(1) },
+    { kind: "deadline", mode: "recorded", state: "open", received_at: iso(10), recorded_at: iso(9.5), noticed_at: null, reminders: 0, email_state: "none" },
+    { kind: "deadline", mode: "live", state: "open", received_at: iso(5), recorded_at: iso(4.9), noticed_at: iso(4.8), noticed_by: "feed", reminders: 3, email_state: "failed" },
+  ];
+  const m = R.noticeMeasures(rows, now);
+  check("notices: time to notice, time to action, what was only recorded, and the zeros", [
+    m.total, m.live, m.toNotice.map((h) => Math.round(h * 10) / 10), m.wouldNotice.map((h) => Math.round(h * 10) / 10), m.toAction, m.noticeToAction, m.actedBy, m.toldBy, m.reminders, m.thirdReminders, m.openPastDue, m.sendNotKnown, Math.round(m.oldestOpenH),
+  ], [4, 3, [0.5, 0.5, 0.2], [0.5], [5], [4.5], { booked: 1 }, { email: 1, moment_email: 1, feed: 1 }, 6, 1, 1, 1, 30]);
+  const lines = R.noticeLines(rows, false, 30, now);
+  check("notices: said in counts and durations, plainly when not live, and nothing of anyone's", [
+    lines[0], /more than two reminders for one message \(must be 0\) 1$/.test(lines[4]), R.noticeLines(null, null, 30), /@|https?:/.test(lines.join(" ")),
+    lines.map((l) => quiet.asPublic(l, false) === l).every(Boolean),
+  ], ["  immediate notices, 30 days: 4 on record (told or shown 3, recorded only 1); notices are not live: recorded and measured only, nothing sent", true, ["  immediate notices: the database has none yet (migration 20261130220000 not applied)"], false, true]);
+  // Every word those lines can print passes the public log's net whole.
+  const words = Object.values(R.NOTICE_WORDS).join(" ").split(" ");
+  check("notices: every kind, state, ending, provider and page the reporters print is a word the public log keeps", words.filter((w) => quiet.asPublic(`{"${w}":1}`, false) !== `{"${w}":1}`), []);
+  const C = await import("./conversations.mjs");
+  const slot = "2026-12-03T19:00:00Z";
+  const att = C.attention({ notices: rows, sched: { book_from_links: true }, bookings: [{ state: "booked", acceptable: [Date.parse(slot) / 1000], slot_start: slot, pressed_at: iso(3), created_at: iso(5) }, { state: "uncertain", acceptable: [1], slot_start: slot, pressed_at: null, created_at: iso(4) }], switches: { scheduling: true }, now, days: 30 });
+  check("conversations: interview requests told and acted on, and a booking outside the acceptable times or without its press counted as what must be 0", [
+    att[0].includes("on record 2") && att[0].includes("told 2") && att[0].includes('acted on 1 {"booked":1}'),
+    att[1].includes("arrange interview times on, book from links on") && att[1].includes('booking requests 2 {"booked":1,"uncertain":1}'),
+    att[2].includes("a time chosen outside the acceptable ones 1; confirmed without the press on record 1"),
+    C.attention({ now }),
+  ], [true, true, true, ["  immediate attention: the database has no notices yet (migration 20261130220000 not applied)", "  scheduling: the database has no scheduling preferences yet (migration 20261130221000 not applied)"]]);
+  const A = await import("./assessreport.mjs");
+  const al = A.assessReport({ assessments: Array.from({ length: 6 }, (_, i) => ({ status: "invited", kind: "skills_exam", invited_at: iso(100 + i), has_link: i >= 2 })), now, days: 60 });
+  check("assessreport: how many have a due date and a link at all is said, as the first thing deadline keeping needs", [al.find((l) => l.includes("deadline keeping")), al.at(-1).includes("migration 20261130222000 not applied")], ["  deadline keeping: a due date on record 0 of 6; a link on record 4 of 6; still open with neither a date nor a link 2", true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

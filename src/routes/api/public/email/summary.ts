@@ -117,10 +117,27 @@ export const Route = createFileRoute("/api/public/email/summary")({
             /* the summary goes out without them */
           }
 
+          // What cannot wait and is still open (urgent.server.ts), once notices
+          // are live: only rows the pass has told or shown are listed, so a
+          // database that only records lists none.
+          const waiting: Array<{ who: string; asked: string; action: string; due?: string | null; link?: string | null }> = [];
+          try {
+            const { data: open } = await supabaseAdmin.from("urgent_notices").select("kind, asked, action, link, due_text, job_id, received_at").eq("state", "open").eq("mode", "live").order("received_at", { ascending: true }).limit(12);
+            const ids = [...new Set((open ?? []).map((n: any) => n.job_id).filter(Boolean))];
+            const { data: named } = ids.length ? await supabaseAdmin.from("jobs").select("id, company").in("id", ids) : { data: [] };
+            for (const n of open ?? []) {
+              if (n.kind === "assessment") continue; // listed with the assessments above
+              waiting.push({ who: (named ?? []).find((j: any) => j.id === n.job_id)?.company ?? "An employer", asked: String(n.asked ?? ""), action: String(n.action ?? ""), due: n.due_text ?? null, link: n.link ?? null });
+            }
+          } catch {
+            /* the summary goes out without them */
+          }
+
           const { composeSummary } = await import("@/lib/summary");
           const made = composeSummary({
             coming,
             assessments,
+            waiting,
             ...(month ? { month } : {}),
             sent: sent.data ?? [],
             replies: replies.data ?? [],

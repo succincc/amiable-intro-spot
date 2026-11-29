@@ -111,12 +111,24 @@ export function offerable(
   slotsRaw: Slot[],
   busy: Busy[],
   holds: Hold[],
-  opts: { now: Date; zone: string; kind: Kind | null; want?: number; noticeHours?: number; minutes?: number },
+  opts: {
+    now: Date;
+    zone: string;
+    kind: Kind | null;
+    want?: number;
+    noticeHours?: number;
+    minutes?: number;
+    /** The gap kept around anything busy or held; a quarter of an hour where not given. */
+    padMinutes?: number;
+    /** The most interviews in one day, and how many each day already holds (schedprefs.ts); no limit where not given. */
+    maxPerDay?: number;
+    dayLoad?: Map<string, number>;
+  },
 ): Array<{ start: Date; end: Date; kind: Kind }> {
   const want = opts.want ?? 4;
   const length = (opts.minutes ?? 60) * 60_000;
   const earliest = opts.now.getTime() + (opts.noticeHours ?? 18) * 3_600_000;
-  const pad = 15 * 60_000;
+  const pad = (opts.padMinutes ?? 15) * 60_000;
   const taken: Array<[number, number]> = [
     ...busy.map((b) => [new Date(b.start).getTime() - pad, new Date(b.end).getTime() + pad] as [number, number]),
     ...holds.map((h) => [new Date(h.start).getTime() - pad, new Date(h.end).getTime() + pad] as [number, number]),
@@ -126,6 +138,8 @@ export function offerable(
   const perDay = new Map<string, number>();
   for (const slot of cleanSlots(slotsRaw)) {
     if (opts.kind && !slot.kinds.includes(opts.kind)) continue;
+    // A day that already holds the most interviews the person wants has no room.
+    if (opts.maxPerDay !== undefined && (opts.dayLoad?.get(slot.day) ?? 0) >= opts.maxPerDay) continue;
     const kind: Kind = opts.kind ?? slot.kinds[0]!;
     // On the hour and the half hour, as a person would say a time.
     for (let m = Math.ceil(slot.from / 30) * 30; m + (opts.minutes ?? 60) <= slot.to; m += 30) {

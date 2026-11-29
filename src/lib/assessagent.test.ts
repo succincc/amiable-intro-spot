@@ -180,6 +180,7 @@ function fakeDb(tables: Record<string, any[]>) {
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), q),
       gte: (c: string, v: string) => (filters.push((r) => String(r[c] ?? "") >= v), q),
+      lt: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) < v), q),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
       or: (expr: string) => {
         const hosts = [...expr.matchAll(/from_addr\.ilike\.\*([^*]+)\*/g)].map((m) => m[1]!);

@@ -30,7 +30,9 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
   const out = { told: 0, booked: 0, released: 0, looked: 0 };
   const { data: profile } = await supabase.from("profile").select("*").eq("id", 1).maybeSingle();
   if (!profile) return out;
-  const zone = String(profile.timezone ?? "").trim() || "America/New_York";
+  // The person's own zone where their scheduling preferences name one (schedprefs.server.ts); Eastern as before otherwise.
+  const { personZone } = await import("@/lib/schedprefs.server");
+  const zone = await personZone(supabase, profile);
   const own = String(profile.email ?? "").trim().toLowerCase();
   const speak = profile.notify_moments !== false;
 
@@ -240,7 +242,11 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
 async function recordAssessment(supabase: any, e: any, moment: any, now: Date) {
   try {
     const { dueAt, practiceFor, delegationPolicy } = await import("@/lib/assessment");
-    const due = dueAt(moment.due, new Date(e.received_at ?? now));
+    // The older reader's words first; then the ways invitations put it that it does not hear (deadline.ts).
+    const { deadlineOf } = await import("@/lib/deadline");
+    const said = moment.due ? null : deadlineOf(`${e.subject ?? ""}\n${e.body ?? ""}`, new Date(e.received_at ?? now));
+    if (said) moment.due = said.text;
+    const due = dueAt(moment.due, new Date(e.received_at ?? now)) ?? said?.at ?? null;
     const row: Record<string, unknown> = {
       job_id: e.job_id ?? null,
       message_id: e.message_id,

@@ -27,7 +27,7 @@ export type AssessmentRow = {
   job?: { title: string | null; company: string | null } | null;
   /** The assessment agent's (migration 20261130130000); absent before it is applied. */
   provider_key?: string | null;
-  test_kind?: "screening_questionnaire" | "skills_test" | "cognitive" | "personality" | "video_interview" | "coding" | "work_sample" | "written_questions" | "unknown";
+  test_kind?: "screening_questionnaire" | "skills_test" | "cognitive" | "personality" | "video_interview" | "coding" | "work_sample" | "written_questions" | "background_check" | "reference_check" | "unknown";
   /** person (the default), form_engine (a factual questionnaire filled from verified facts), agent (never without both permissions in writing). */
   executor?: "person" | "form_engine" | "agent";
   executor_reason?: string | null;
@@ -35,9 +35,16 @@ export type AssessmentRow = {
   permission_evidence?: Array<{ about: "ai" | "delegation"; stance: "permitted" | "prohibited"; where: "invitation" | "provider_page"; host: string | null; hash: string; quote: string; at: string }>;
   brief?: import("@/lib/assessagent").Brief | null;
   page_status?: "completed" | "expired" | "login" | "open" | "unreadable" | null;
-  completed_by?: "employer_email" | "provider_email" | "provider_page" | "form_engine" | null;
+  completed_by?: "employer_email" | "provider_email" | "provider_page" | "form_engine" | "person" | null;
   resumed_at?: string | null;
   source?: "email" | "portal";
+  /** Deadline keeping (migration 20261130222000); absent before it is applied. */
+  due_from?: "stated" | null;
+  closed_reason?: "past_due" | "page_expired" | "rejected" | "not_needed" | null;
+  early_reminded_at?: string | null;
+  reminded_at?: string | null;
+  final_reminded_at?: string | null;
+  nudges?: number;
 };
 
 /** Open ones first (soonest due first), then the rest, newest first. */
@@ -53,7 +60,9 @@ export const listAssessments = createServerFn({ method: "POST" })
         .order("invited_at", { ascending: false })
         .limit(100);
     const agent = "provider_key,test_kind,executor,executor_reason,permission_evidence,brief,page_status,completed_by,resumed_at,source";
-    let { data, error } = await read(`${cols},delegation,${agent}`);
+    let { data, error } = await read(`${cols},delegation,${agent},due_from,closed_reason,early_reminded_at,reminded_at,final_reminded_at,nudges`);
+    // Before the deadline columns' migration is applied, the rest still shows.
+    if (error) ({ data, error } = await read(`${cols},delegation,${agent}`));
     // Before the assessment agent's migration is applied, the rest still shows.
     if (error) ({ data, error } = await read(`${cols},delegation`));
     // Before the delegation column's migration is applied, the rest still shows.
@@ -69,4 +78,22 @@ export const listAssessments = createServerFn({ method: "POST" })
       return Date.parse(b.invited_at) - Date.parse(a.invited_at);
     });
     return { rows, ready: true };
+  });
+
+/**
+ * The person says of one of their own assessments that they did it ("done"),
+ * or that it is not needed ("not_needed"). Done stops its reminders and puts
+ * the application that was waiting on it back in the queue (never one whose
+ * Submit was pressed, or that is held). Own session only.
+ */
+export const setAssessmentDone = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string; what?: "done" | "not_needed" }) => ({
+    id: String(d?.id ?? "").slice(0, 64),
+    what: d?.what === "not_needed" ? ("not_needed" as const) : ("done" as const),
+  }))
+  .handler(async ({ context, data }): Promise<{ ok: boolean; said: string; resumed?: boolean }> => {
+    if (!/^[0-9a-f-]{36}$/i.test(data.id)) return { ok: false, said: "Not one of your assessments." };
+    const { markAssessment } = await import("@/lib/assessagent.server");
+    return markAssessment(context.supabase, data.id, data.what);
   });

@@ -101,7 +101,9 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       }
     : stored;
   if (!profile || !keys?.voice_key) return out;
-  const zone = String(profile.timezone ?? "").trim() || "America/New_York";
+  // The person's own zone where their scheduling preferences name one; Eastern as before otherwise.
+  const { personZone } = await import("@/lib/schedprefs.server");
+  const zone = await personZone(supabase, profile);
   const key = String(keys.voice_key);
 
   // 1. What came of the calls already made. Read whether or not calls are
@@ -212,7 +214,11 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       const { cleanSlots, cleanHolds, offerable, withOffers } = await import("@/lib/availability");
       const { data: fresh } = await supabase.from("profile").select("interview_holds").eq("id", 1).maybeSingle();
       const holds = cleanHolds(fresh?.interview_holds ?? profile.interview_holds, now).filter((h) => h.ref !== String(j.id) || h.state === "booked");
-      const times = offerable(cleanSlots(profile.availability_slots), busy, holds, { now, zone, kind: "in_person", want: 3 });
+      // The person's scheduling preferences, where they saved any (schedprefs.ts): they only narrow.
+      const { loadSchedPrefs } = await import("@/lib/schedprefs.server");
+      const { narrowSlots, offerOptions } = await import("@/lib/schedprefs");
+      const prefs = await loadSchedPrefs(supabase);
+      const times = offerable(narrowSlots(cleanSlots(profile.availability_slots), prefs), busy, holds, { now, zone, kind: "in_person", want: 3, ...offerOptions(prefs, holds, zone) });
       if (times.length) {
         const { error: notHeld } = await supabase.from("profile").update({ interview_holds: withOffers(holds, String(j.id), times, now) }).eq("id", 1);
         openTimes = notHeld ? null : times.map((t) => sayWhen(t.start, zone)).join("; ");

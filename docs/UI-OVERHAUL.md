@@ -434,6 +434,8 @@ to employers. Each block is the same component the setup uses.
 | When you can interview | `InterviewCalendar` + the one-line "in words" field | `profile.availability_slots` (jsonb, through the component's own save), `profile.interview_holds` (read only), `profile.availability` (text, saved on blur) |
 | How we write to employers | `CommunicationCard` | `getCommunication()` → `{ ready, autopilot, autoReply, kinds[], calendarReadable, availabilityStated, facts[] }`; `setCommunication({ kind, on })` → `{ ok, error? }`. Query key `["communication"]`. `ready: false`: "Automatic replies are not set up on this account yet." (13.5). loading: `Cursor`; error: `ErrorLine` + retry. A failed switch reverts and toasts `error` |
 | Email me | Three switches | `profile.daily_summary`, `profile.notify_moments`, `profile.follow_up` (each its own update; revert on error) |
+| Immediate notices | `NoticesCard` (new), directly under "Email me" | `getNotices()`, `setNoticePrefs({...})`, `setNoticeHandled({ id, how })` (`@/lib/notices.functions`). Query key `["notices"]`. Built exactly as `docs/LOVABLE-COMMS.md` prompt 1. `ready: false`: "Immediate notices are not set up on this account yet." |
+| Scheduling preferences | `SchedulingCard` (new), directly under "When you can interview"; its "book from scheduling links" sub-switch sits inside `CommunicationCard`'s "Arrange interview times" | `getScheduling()`, `setScheduling({...})` (`@/lib/scheduling.functions`). Query key `["scheduling"]`. Built exactly as `docs/LOVABLE-COMMS.md` prompts 3 and 4. `ready: false`: "Scheduling preferences are not set up on this account yet." |
 | Sign out | Button | `supabase.auth.signOut()` then `/` |
 
 Everything else that is on `/settings` today moves to `/advanced` (section
@@ -689,7 +691,9 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `addCompanyByUrl`, `verifyCandidates` | same | `{ url, name? }`; `{ limit?, retry?, retryBefore? }` | `{ ok, message }`; `{ ok, message, stats, … }` |
 | `aiKeyStatus`, `saveAiKey`, `clearAiKey`, `saveBackupKey`, `clearBackupKey` | `@/lib/aikey.functions` | none; `{ key }`; none; `{ key }`; none | section 3, step 4c |
 | `getCommunication`, `setCommunication` | `@/lib/communication.functions` | none; `{ kind, on }` | section 8 |
-| `listAssessments` | `@/lib/assessments.functions` | none | `{ rows: AssessmentRow[] }` |
+| `listAssessments`, `setAssessmentDone` | `@/lib/assessments.functions` | none; `{ id, what: "done" \| "not_needed" }` | `{ rows: AssessmentRow[] }`; `{ ok, said }` (`docs/LOVABLE-COMMS.md` prompt 5) |
+| `getNotices`, `setNoticePrefs`, `setNoticeHandled` | `@/lib/notices.functions` | none; any of `immediate`, `reminders` (0 to 2), `quiet_from`, `quiet_to`, `assessment_reminders`; `{ id, how: "done" \| "dismiss" }` | `{ ready, live, emails, prefs, says, open[] }`; `{ ok, error? }`; `{ ok, said }` (section 8) |
+| `getScheduling`, `setScheduling` | `@/lib/scheduling.functions` | none; any of `earliest_min`, `latest_min`, `days`, `min_notice_hours`, `buffer_min`, `max_per_day`, `timezone`, `book_from_links` | `{ ready, saved, prefs, zone, copy, bookFromLinks }`; `{ ok, error? }` (section 8) |
 | `listPastApplications`, `markPastApplicationReviewed` | `@/lib/pastaudit.functions` | none; `{ jobId, reviewed? }` | `{ ready, counts, items }`; `{ ok, message? }` |
 | `onboardingStatus` | `@/lib/onboarding.functions` | none | `{ ready, total, complete, blank, byRule, selfIdBlank, savedAnswers, confirmedAnswers, waitingOnAnswer }` |
 | `listSiteAccounts`, `saveSiteAccount`, `removeSiteAccount` | `@/lib/site-accounts.functions` | none; `{ host, email, password, note? }`; `{ host }` | `SiteAccount[]`; `{ ok, message? }` |
@@ -802,3 +806,14 @@ section 9, in that order, each collapsible and closed by default, with
 nothing removed. Apply defect fixes 13.2, 13.3, 13.4 and 13.6, and the
 wording of section 12. Then check every row of section 14: each control
 listed there must exist in its new place and call the backend named for it."
+
+**Prompt F (what cannot wait, scheduling preferences, assessments).** "Read
+`docs/LOVABLE-COMMS.md` and build its prompts 1 to 6 exactly, in the places
+`docs/UI-OVERHAUL.md` section 8 gives the two new settings cards: the
+immediate-notices card, the 'Needs you now' items at the top of Home (they
+arrive first from `getActivity`, marked `urgent`), the scheduling
+preferences card and its 'book from scheduling links' sub-switch, the
+'I've done it' / 'Not needed' buttons and deadline lines on assessments, and
+the one line of copy under 'Where calls are placed'. Where a function
+answers `ready: false`, say 'not set up on this account yet', never 'coming
+soon'. Change no file in `src/lib`."

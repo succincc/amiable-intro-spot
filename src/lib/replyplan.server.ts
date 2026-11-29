@@ -134,7 +134,11 @@ const no = (kind: ReplyKind | null, why: string, extra: Partial<Plan> = {}): Pla
 export async function planReply(supabase: any, input: PlanInput): Promise<Plan> {
   const now = input.now ?? new Date();
   const { email, job, profile } = input;
-  const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
+  // The person's scheduling preferences (schedprefs.ts), where they saved
+  // any: they only narrow what follows, and with none nothing changes.
+  const { loadSchedPrefs } = await import("@/lib/schedprefs.server");
+  const prefs = await loadSchedPrefs(supabase);
+  const zone = prefs?.timezone || String(profile?.timezone ?? "").trim() || "America/New_York";
   const intent = replyIntent(
     {
       category: email.category,
@@ -252,7 +256,9 @@ export async function planReply(supabase: any, input: PlanInput): Promise<Plan> 
     const marked = cleanSlots(profile?.availability_slots);
     const stated = marked.length ? null : statedWindow(profile?.availability);
     if (!marked.length && !stated) return no(kind, "no availability stated", { mode });
-    const windows = marked.length ? marked : windowSlots(stated!, zone, now, 21);
+    const { allows, narrowSlots, offerOptions } = await import("@/lib/schedprefs");
+    const windows = narrowSlots(marked.length ? marked : windowSlots(stated!, zone, now, 21), prefs);
+    if (!windows.length) return no(kind, "no availability inside the scheduling preferences", { mode });
     const { data: fresh, error } = await supabase
       .from("profile")
       .select("interview_holds")
@@ -266,25 +272,11 @@ export async function planReply(supabase: any, input: PlanInput): Promise<Plan> 
     const others = holds.filter((h) => !mine.has(h.ref));
     let chosen: Array<{ start: Date; end: Date; kind: any }> = [];
     if (intent.mode === "confirm") {
-      const pad = 15 * 60_000;
       const length = intent.minutes * 60_000;
-      const taken = [...busy, ...others].map(
-        (b) => [Date.parse(b.start) - pad, Date.parse(b.end) + pad] as const,
-      );
-      const fits = (at: Date) => {
-        const s = at.getTime();
-        const e = s + length;
-        if (s < now.getTime() + NOTICE_HOURS * 3_600_000) return false;
-        const w = wall(zone, at);
-        const inside = windows.some(
-          (slot) =>
-            slot.day === w.day &&
-            slot.from <= w.minutes &&
-            w.minutes + intent.minutes <= slot.to &&
-            (!intent.format || slot.kinds.includes(intent.format)),
-        );
-        return inside && !taken.some(([bs, be]) => s < be && e > bs);
-      };
+      // Inside the availability (and the preferences), after the notice,
+      // free, and on a day with room: schedprefs.ts allows().
+      const fits = (at: Date) =>
+        allows(at, intent.minutes, { windows, busy, others, prefs, now, zone, format: intent.format, noticeHours: NOTICE_HOURS }).ok;
       const pick = intent.proposed.find((p) => fits(p.at));
       if (!pick)
         return no(kind, "none of the proposed times is inside the availability and free", { mode });
@@ -310,6 +302,7 @@ export async function planReply(supabase: any, input: PlanInput): Promise<Plan> 
         want: 4,
         noticeHours: NOTICE_HOURS,
         minutes: intent.minutes,
+        ...offerOptions(prefs, others, zone),
       });
       if (chosen.length < 2)
         return no(kind, "fewer than two open times inside the availability", { mode });

@@ -94,7 +94,9 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // shared one only while autopilot is on.
     const secondKey = keyFor(profile, ownSecond, process.env["GROQ_API_KEY"] ?? "");
     const ownAddress = String(profile?.email ?? "").trim().toLowerCase();
-    const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
+    // The person's own zone where their scheduling preferences name one; Eastern as before otherwise.
+    const { personZone } = await import("@/lib/schedprefs.server");
+    const zone = await personZone(supabase, profile);
     const startedNow = new Date(startedAt);
 
     // What do we already have? Every sync re-reads the same few days, so
