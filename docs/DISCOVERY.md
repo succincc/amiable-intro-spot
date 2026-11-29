@@ -195,8 +195,10 @@ The quick reader (`quick.yml`), seven hourly runs 15:30 to 21:30 UTC:
 requests, 90% of those that could be conditional: Workday's lists take no
 validators), 0 asked to wait, 0 refused, 6 errors, 56 postings saved. Its
 counts were first recorded in `discovery_sweeps` by the 21:30 run; the six
-before it printed "not recorded" (the table was not yet there).
-`discospeed.mjs` therefore had no quick-reader rows at 21:27.
+before it printed "not recorded (the table is not there yet, or refused)".
+`discospeed.mjs` therefore had no quick-reader rows at 21:27, and its
+per-system figures there are the queue's own (posted to found), not the
+quick reader's samples.
 
 ### What that run showed wrong, and what was changed
 
@@ -205,13 +207,13 @@ the code against it.
 
 | Seen | Cause | Change |
 |---|---|---|
-| 0 listed from 40 sites, with nothing to say why | The reader stopped at the landing page and at maps named for jobs; it resolved links against the address asked, not the one answered from | The list one press further in (`listLink`, as `jobposting.mjs` does), redirects followed with the answering address as the base, a map of maps' newest two where none is named for jobs, the employer's own careers address named on its page; and each site's reading now ends in a counted reason (`sites`) |
+| 0 listed from 40 sites, with nothing to say why | Not known from the log. Likely, from reading the code beside `jobposting.mjs`, which does find postings among the same employers: the reader stopped at the landing page and at maps named for jobs, and resolved links against the address asked, not the one answered from | The list one press further in (`listLink`, as `jobposting.mjs` does), redirects followed with the answering address as the base, a map of maps' newest two where none is named for jobs, the employer's own careers address named on its page. Whether that finds postings in production is not yet known: each site's reading now ends in a counted reason (`sites`), so the next run says |
 | The second person asked the same 40 sites again | Each person's round was its own | One site's answers are kept for the run and given to the next person's round |
 | "errors 11" where the reader's own count of failed pages was 2 | The client counts every answer that is not a success as an error, a 404 for a map or a robots file included; the log could not say how many of the other 9 were only that | "Not there" (404, 410) is counted apart; failures are what is left |
 | "forbidden 14" could not be told apart | A robots rule and a robots file that could not be had were one count | `unreachable` is counted apart |
-| 1.5 to 1.8 MB from the database per person per run (3.3% and 4.1% of the free 5 GB a month each: over the whole allowance at 30 people) | All 1,975 employers and sixty days of the queue read every run | Only the rows a run reads are asked for; the queue is kept as hashes and only what is new is read |
+| 1.5 to 1.8 MB from the database per person per run (3.3% and 4.1% of the free 5 GB a month each, as the run itself reckoned: more than the whole allowance at 30 people reading as much) | All 1,975 employers and sixty days of the queue read every run | Only the rows a run reads are asked for; the queue is kept as hashes and only what is new is read |
 | "unemployer-090d8 hosts" in the log | An employer whose name is part of the word "unfamiliar" was struck out inside it | A one-word name is struck out only as a word (`quiet.mjs`) |
-| The quick reader's count for one system read "employer-7aefa" | An employer named exactly as a hiring system | Such a name is not struck out (`quiet.mjs`) |
+| The quick reader's count for one system read "employer-7aefa" | Most likely an employer on file named exactly as a hiring system (the only way `quiet.mjs` turns a system's name into an alias) | Such a name is not struck out (`quiet.mjs`) |
 | A redirect's target was fetched without its own robots file being asked | Redirects were followed by the client | Followed one step at a time through the gate |
 | The request budget (1,200) was declared and never applied | No check | Applied, with a share per host and one for bytes |
 
