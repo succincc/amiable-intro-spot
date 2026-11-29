@@ -1291,8 +1291,25 @@ quiet.hideJob({ company: "ZQ" });
   {
     const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
     check("screening: the applier never uses, and puts back, an assumed answer to a person-only question",
-      [/a\.generated === true && personOnly\(/.test(src), /confirmed=eq\.true&generated=eq\.true/.test(src) && /&generated=eq\.true`, \{ method: "PATCH"[^\n]*confirmed: false/.test(src)],
+      [/machineAssumed\(a\) && personOnly\(/.test(src), /confirmed=eq\.true&generated=eq\.true/.test(src) && /&generated=eq\.true`, \{ method: "PATCH"[^\n]*confirmed: false/.test(src)],
       [true, true]);
+    // What the person said is never put back to waiting, changed, or left
+    // unused here (answers.provenance, migration 20261129110000), and every
+    // answer the pass writes says it is a rule's or an assumption.
+    check("screening: an answer the person said is theirs, whatever an older page left it marked as",
+      [{ generated: true }, { generated: true, provenance: "assumed" }, { generated: true, provenance: "legacy" }, { generated: true, provenance: "person" }, { generated: false }, {}, null].map(sc.machineAssumed),
+      [true, true, true, false, false, false, false]);
+    const pass = src.slice(src.indexOf("async function refreshAnswers("), src.indexOf("function requeueForAnswers("));
+    check("screening: the answers pass leaves the person's answers alone and says who wrote each of its own",
+      [
+        /if \(row\.provenance === "person"\) continue;/.test(pass),
+        (pass.match(/\$\{notTheirs\}/g) ?? []).length,
+        /machineAssumed\(a\) && personOnly\(/.test(pass),
+        /provenance: assumed \? "assumed" : "rule"/.test(pass),
+        /\{ answer: want, \.\.\.\(known \? \{ provenance: "rule" \}/.test(pass),
+        (pass.match(/method: "PATCH"/g) ?? []).length,
+      ],
+      [true, 2, true, true, true, 3]);
   }
   check("screening: the engine tells another country and two questions in one as the panel and the database do (loadtest/question-keys.json)",
     list.screening.filter((e) => (sc.conditionsOf(e.key) !== null) !== e.compound || sc.OTHER_COUNTRY.test(e.key) !== e.otherCountry).map((e) => e.key), []);
@@ -1402,6 +1419,38 @@ quiet.hideJob({ company: "ZQ" });
     fieldFor("are you n or older"), fieldFor("are you currently in f-n status or j-n status to […] university in"), fieldFor("which shifts are you available to work?"), fieldFor("what is your cumulative gpa?"), fieldFor("are you a first-generation college student?"), fieldFor("describe a time you led a team"),
   ], ["settled by rule", "settled by rule", "settled by rule", "on file", "blank", "blank", "blank",
     "over_18 / date_of_birth", "citizenship", "availability", "education_level (GPA: a saved answer)", "self-ID (never guessed)", "a saved answer"]);
+}
+
+{
+  // The onboarding review's reporter: counts, kinds and the profile's field
+  // names, whole through the nets; never a question, an answer or an employer.
+  process.env.REVIEWCOUNT_IMPORT_ONLY = "1";
+  const { reviewLines } = await import("./reviewcount.mjs");
+  const item = (source, extra) => ({ source, key: `${source}:x`, question: "Have you ever worked for Brightwell Logistics?", onFile: "Jordan Whitcombe", kind: "yesno", sensitive: false, skippable: false, blocks: 0, frees: 0, uses: 0, employer: null, saveTo: "answer", profileField: null, ...extra });
+  const review = {
+    entries: [
+      item("fact", { profileField: "work_authorized", saveTo: "profile" }),
+      item("question", { blocks: 20, frees: 12 }),
+      item("question", { blocks: 9, frees: 2, sensitive: true, skippable: true, employer: "Brightwell Logistics" }),
+      item("question", { blocks: 4, frees: 4, saveTo: "profile", profileField: "date_of_birth", kind: "date" }),
+      item("answer", { uses: 7 }),
+    ],
+    waitingPostings: 49, answeredStillWaiting: 3, requiredToUnblock: 17,
+    counts: { facts: { verified: 4, derived: 2, unverified: 9, missing: 2 }, answers: { verified: 1, derived: 5, unverified: 40, employerSpecific: 6, modelKept: 12 } },
+    unverifiedFacts: { asserting: ["work_authorized", "needs_sponsorship", "over_18", "can_background_check", "veteran_status", "willing_to_relocate", "earliest_start", "country"], declining: ["disability_status", "gender", "race_ethnicity"] },
+    answersOnUnverifiedFacts: 8,
+  };
+  const lines = reviewLines(review);
+  check("reviewcount: the lines are counts and field names, whole through the nets, most freeing first", [
+    lines.filter((l) => quiet.asPublic(l, false) !== l),
+    lines.some((l) => /Brightwell|Jordan|worked for/i.test(l)),
+    lines[0], lines[1], lines[2], lines[3], lines.length,
+  ], [[], false,
+    "postings waiting on answers: 49; of those, every answer given and waiting for the applier: 3",
+    "distinct answers needed to free them all: 17",
+    "  question 1: frees 12 of the 20 posting(s) it holds up (yesno)",
+    "  question 2: frees 4 of the 4 posting(s) it holds up (date, a profile fact: date_of_birth)",
+    10]);
 }
 
 {

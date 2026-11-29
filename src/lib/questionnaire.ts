@@ -431,7 +431,7 @@ const PERSONAL_FIELDS = new Set([
 ]);
 
 /** Questions only the person can answer, which are never guessed and are theirs to leave unanswered. */
-const SENSITIVE =
+export const SENSITIVE =
   /citizen|sponsor|\bvisa\b|\b[fj] ?1\b|immigra|clearance|disabilit|veteran|military|criminal|felony|convict|arrest|misdemeanor|\bage\b|\bold\b|years of age|birth|race|ethnic|hispanic|latin|gender|\bsex\b|pronoun|orientation|transgender|first generation|religio|marital|pregnan/;
 
 const YES_NO = new Set([

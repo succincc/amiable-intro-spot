@@ -1,0 +1,591 @@
+// ============================================================================
+// review.ts: the one-time onboarding review. Everything one person's record
+// says on their behalf that they have not themselves said, once each, most
+// consequential first, and how far each thing on file can be trusted.
+//
+// What is on file is one of four kinds (its provenance class):
+//   verified    the person said it: a profile fact they set or confirmed,
+//               an answer they gave or confirmed (answers.provenance
+//               "person", migration 20261129110000).
+//   derived     worked out from what the person said: over 18 from their
+//               date of birth; work authorisation and no sponsorship from a
+//               United States citizenship; a rule's saved answer that agrees
+//               with a fact the person said.
+//   unverified  an assumption: a profile fact still at the column's default
+//               that nobody confirmed (work authorised "Yes", over 18 "Yes",
+//               not a protected veteran...), an answer the rules or the
+//               model assumed, or one saved before anything said who said
+//               it ("legacy").
+//   missing     nothing on file.
+// And an answer valid for one employer only (its question names the
+// employer, or "this employer") is counted apart: employer-specific. It is
+// never put together with another employer's.
+//
+// The review asks, in this order and never twice:
+//   1. the default facts nobody confirmed, those that claim something first
+//      (the applier sends them on every form that asks; nothing here
+//      changes that);
+//   2. the questions parked postings are waiting on (questionnaire.ts), the
+//      ones that free the most postings first;
+//   3. unverified answers on file, one item per question (several writings
+//      and rows of one question are one item), most used first.
+// A saved answer that comes from a profile fact is not asked apart: it is
+// settled with the fact. What the person said is never asked again.
+// Optional and sensitive items (self-identification, veteran, disability,
+// a criminal record, citizenship, age...) can be skipped and are never
+// guessed or offered pre-chosen. A social security number and a date of
+// birth are never asked as a form's answer here.
+//
+// Pure: nothing here reads or writes the database (review.server.ts does);
+// the reporter (reviewcount.mjs) reads the same thing for the public log.
+// ============================================================================
+
+import {
+  buildQuestionnaire,
+  cleanAnswer,
+  firmOf,
+  kindOf,
+  PROFILE_FIELDS,
+  profileFieldFor,
+  questionKey,
+  SENSITIVE,
+} from "./questionnaire.ts";
+import type { AnswerRow, Group, Kind, WaitingJob } from "./questionnaire.ts";
+import { ageFrom } from "./onboarding.ts";
+
+export type Provenance = "person" | "rule" | "assumed" | "legacy";
+export type ReviewClass = "verified" | "derived" | "unverified" | "missing";
+
+export type FactSpec = {
+  label: string;
+  kind: Kind;
+  options: string[];
+  /** The column's default (supabase/baseline/schema.json), or null where it has none. */
+  default: string | null;
+  /** Theirs to leave as it is: never asked as a must. */
+  sensitive: boolean;
+  /** The default claims something about the person (rather than declining to say). */
+  asserts: boolean;
+};
+
+const yes = ["Yes", "No"];
+/**
+ * The profile's facts the applier answers forms from, in the order they are
+ * asked: those whose default claims something first. The defaults are the
+ * columns' own (held to supabase/baseline/schema.json by review.test.ts);
+ * the choices are the Settings page's.
+ */
+export const FACTS: Record<string, FactSpec> = {
+  work_authorized: { ...spec("work_authorized"), default: "Yes", sensitive: false, asserts: true },
+  needs_sponsorship: {
+    ...spec("needs_sponsorship"),
+    default: "No",
+    sensitive: false,
+    asserts: true,
+  },
+  over_18: { ...spec("over_18"), default: "Yes", sensitive: false, asserts: true },
+  can_background_check: {
+    ...spec("can_background_check"),
+    default: "Yes",
+    sensitive: false,
+    asserts: true,
+  },
+  veteran_status: {
+    label: "Veteran status",
+    kind: "choice",
+    options: [
+      "I am not a protected veteran",
+      "I am a protected veteran",
+      "I do not wish to answer",
+    ],
+    default: "I am not a protected veteran",
+    sensitive: true,
+    asserts: true,
+  },
+  willing_to_relocate: {
+    ...spec("willing_to_relocate"),
+    default: "No",
+    sensitive: false,
+    asserts: true,
+  },
+  earliest_start: {
+    label: "When could you start a new job?",
+    kind: "text",
+    options: [],
+    default: "Immediately",
+    sensitive: false,
+    asserts: true,
+  },
+  country: {
+    label: "Country you live in",
+    kind: "text",
+    options: [],
+    default: "United States",
+    sensitive: false,
+    asserts: true,
+  },
+  disability_status: {
+    label: "Disability status",
+    kind: "choice",
+    options: [
+      "I do not want to answer",
+      "No, I do not have a disability and have not had one in the past",
+      "Yes, I have a disability, or have had one in the past",
+    ],
+    default: "I do not wish to answer",
+    sensitive: true,
+    asserts: false,
+  },
+  gender: {
+    label: "Gender",
+    kind: "choice",
+    options: ["Decline to self-identify", "Male", "Female", "Non-binary"],
+    default: "Decline to self-identify",
+    sensitive: true,
+    asserts: false,
+  },
+  race_ethnicity: {
+    label: "Race / ethnicity",
+    kind: "choice",
+    options: [
+      "Decline to self-identify",
+      "American Indian or Alaska Native",
+      "Asian",
+      "Black or African American",
+      "Hispanic or Latino",
+      "Native Hawaiian or Other Pacific Islander",
+      "White",
+      "Two or More Races",
+    ],
+    default: "Decline to self-identify",
+    sensitive: true,
+    asserts: false,
+  },
+};
+
+function spec(field: string): Pick<FactSpec, "label" | "kind" | "options"> {
+  const p = PROFILE_FIELDS[field];
+  return { label: p?.label ?? field, kind: p?.kind ?? "yesno", options: p?.options ?? yes };
+}
+
+/** Facts with no default: on file only where the person put them there. */
+export const OWN_FACTS = [
+  "citizenship",
+  "date_of_birth",
+  "salary_expectation",
+  "years_experience",
+  "education_level",
+  "hispanic_latino",
+] as const;
+
+/** The profile's facts a review may save, and nothing else. */
+export const REVIEW_WRITABLE = new Set(Object.keys(FACTS));
+
+export type Mark = {
+  item: string;
+  state: "confirmed" | "skipped" | string;
+  value: string | null;
+  at?: string | null;
+};
+
+export type ReviewAnswerRow = AnswerRow & {
+  generated?: boolean | null;
+  provenance?: string | null;
+  reusable?: boolean | null;
+  times_used?: number | null;
+};
+
+const blank = (v: unknown) => v === null || v === undefined || String(v).trim() === "";
+const flat = (v: unknown) =>
+  String(v ?? "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9+]+/g, " ")
+    .trim();
+const US = /^united states|^usa?$|^u\.s\.?/i;
+
+/** Never asked as a form's answer, never shown back: a social security number, a date of birth, a password. */
+export const NEVER_ASKED =
+  /social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|password|passcode/i;
+/** A question about who the person is (self-identification), as apply.mjs refreshAnswers tells it. */
+export const SELF_ID =
+  /disabilit|veteran|\brace\b|racial|ethnic|hispanic|latin[oax]|gender|\bsex\b|pronoun|orientation|lgbt|transgender|person of colou?r|identify as/i;
+const DECLINE =
+  /decline|not wish|prefer not|do not want|dont want|don't want|choose not|not to (say|answer|disclose)/i;
+
+/** Who said an answer: what the row says, or, where nothing says (before the migration), as the migration backfills it. */
+export function provenanceOf(a: ReviewAnswerRow): Provenance | null {
+  const p = String(a.provenance ?? "");
+  if (p === "person" || p === "rule" || p === "assumed" || p === "legacy") return p;
+  if (blank(a.answer)) return null;
+  if (a.generated === true) return "assumed";
+  if (a.confirmed === true && /^about you:/i.test(String(a.question ?? "").trim())) return "person";
+  return "legacy";
+}
+
+/** How far one profile fact can be trusted, and whether it contradicts another the person said. */
+export function factClass(
+  field: string,
+  p: Record<string, unknown> | null,
+  marks: Mark[],
+  now = new Date(),
+): { cls: ReviewClass; conflict: boolean } {
+  if (!p) return { cls: "missing", conflict: false };
+  const v = p[field];
+  if (blank(v)) return { cls: "missing", conflict: false };
+  const value = String(v).trim();
+  const spec = FACTS[field];
+  const mark = marks.find((m) => m.item === `fact:${field}` && m.state === "confirmed");
+  if (mark && String(mark.value ?? "").trim() === value)
+    return { cls: "verified", conflict: false };
+  // No default: only the person's own pages write it.
+  if (!spec || spec.default === null) return { cls: "verified", conflict: false };
+  // Not the default: somebody chose it, and only the person's pages write these columns.
+  if (value !== spec.default) return { cls: "verified", conflict: false };
+  if (field === "over_18") {
+    const age = ageFrom(p["date_of_birth"], now);
+    if (age !== null)
+      return age >= 18
+        ? { cls: "derived", conflict: false }
+        : { cls: "unverified", conflict: true };
+  }
+  if (
+    (field === "work_authorized" || field === "needs_sponsorship") &&
+    US.test(String(p["citizenship"] ?? "").trim())
+  )
+    return { cls: "derived", conflict: false };
+  return { cls: "unverified", conflict: false };
+}
+
+/** Whether a saved answer says what the fact says. */
+function agrees(answer: unknown, fact: unknown, kind: Kind): boolean {
+  const a = flat(answer);
+  const f = flat(fact);
+  if (!a || !f) return false;
+  if (kind === "yesno") {
+    const yn = (t: string) =>
+      /^(yes|y|true)\b/.test(t) ? "yes" : /^(no|n|false)\b/.test(t) ? "no" : t;
+    return yn(a) === yn(f);
+  }
+  return a === f || a.startsWith(`${f} `) || f.startsWith(`${a} `);
+}
+
+/** The employers a question names: "" for "this employer" said generally, the employer for one named, null for none. */
+export function employerIndex(companies: Iterable<string | null | undefined>) {
+  const byWord = new Map<string, string[]>();
+  for (const c of companies) {
+    const firm = firmOf(c);
+    if (firm.length < 3) continue;
+    const w = firm.split(" ")[0] ?? "";
+    const list = byWord.get(w) ?? [];
+    if (!list.some((x) => firmOf(x) === firm)) list.push(String(c));
+    byWord.set(w, list);
+  }
+  return (question: string, key = questionKey(question)): string | null => {
+    const words = new Set(key.split(" "));
+    for (const w of words) {
+      for (const company of byWord.get(w) ?? []) {
+        if (questionKey(question, company) !== key) return company;
+      }
+    }
+    return /\bthis employer\b/.test(key) ? "" : null;
+  };
+}
+
+export type ReviewItem = {
+  /** Stable while the item waits; passed back to save it. */
+  key: string;
+  source: "fact" | "question" | "answer";
+  reason: "default_fact" | "conflicting_fact" | "blocking" | "unverified_answer";
+  /** What is on file for it now: "unverified" (an assumption) or "missing". */
+  provenance: "unverified" | "missing";
+  question: string;
+  /** What the record says now (the person's own record, shown to them only); null where nothing is on file. */
+  onFile: string | null;
+  /** The rows on file say different things, or the fact contradicts another the person said. */
+  conflicting: boolean;
+  kind: Kind;
+  options: string[];
+  sensitive: boolean;
+  /** May be left as it is: never offered pre-chosen, never a must. */
+  skippable: boolean;
+  /** Parked postings it holds up, and of those the ones that go back once this alone is answered. */
+  blocks: number;
+  frees: number;
+  /** Saved answers that rest on it (a fact), or times it was used on a form (an answer). */
+  uses: number;
+  employer: string | null;
+  saveTo: "profile" | "answer";
+  profileField: string | null;
+  cut: boolean;
+  wordings: number;
+};
+
+/** An item with what saving it needs: the questionnaire's group, or the answer rows. */
+export type ReviewEntry = ReviewItem & { group: Group | null; rowIds: string[] };
+
+export type ReviewCounts = {
+  facts: Record<ReviewClass, number>;
+  answers: {
+    verified: number;
+    derived: number;
+    unverified: number;
+    employerSpecific: number;
+    modelKept: number;
+  };
+};
+
+export type Review = {
+  entries: ReviewEntry[];
+  /** Postings parked on a question for the person (the questionnaire's count). */
+  waitingPostings: number;
+  answeredStillWaiting: number;
+  /** Distinct answers needed for every parked posting to go. */
+  requiredToUnblock: number;
+  facts: Record<string, ReviewClass>;
+  counts: ReviewCounts;
+  /** Facts at their default that nobody confirmed and the applier sends: claiming something, and declining to say. */
+  unverifiedFacts: { asserting: string[]; declining: string[] };
+  /** Saved answers resting on those facts. */
+  answersOnUnverifiedFacts: number;
+};
+
+const TIER: Record<ReviewItem["source"], number> = { fact: 0, question: 1, answer: 2 };
+const FACT_ORDER = Object.keys(FACTS);
+
+/** The review for one person, from their own rows. */
+export function buildReview(input: {
+  profile: Record<string, unknown> | null;
+  answers: ReviewAnswerRow[];
+  jobs: WaitingJob[];
+  marks: Mark[];
+  /** Employers of the person's postings, to tell a question about one of them. */
+  employers?: Iterable<string | null | undefined>;
+  now?: Date;
+}): Review {
+  const { profile, answers, marks } = input;
+  const now = input.now ?? new Date();
+  const skipped = new Set(marks.filter((m) => m.state === "skipped").map((m) => m.item));
+  const q = buildQuestionnaire({ jobs: input.jobs, answers, profile });
+  const employerOf = employerIndex([
+    ...(input.employers ?? []),
+    ...input.jobs.map((j) => j.company),
+  ]);
+
+  // The facts.
+  const facts: Record<string, ReviewClass> = {};
+  const conflicts = new Set<string>();
+  for (const f of [...FACT_ORDER, ...OWN_FACTS]) {
+    const c = factClass(f, profile, marks, now);
+    facts[f] = c.cls;
+    if (c.conflict) conflicts.add(f);
+  }
+  const counts: ReviewCounts = {
+    facts: { verified: 0, derived: 0, unverified: 0, missing: 0 },
+    answers: { verified: 0, derived: 0, unverified: 0, employerSpecific: 0, modelKept: 0 },
+  };
+  for (const c of Object.values(facts)) counts.facts[c]++;
+
+  // The answers on file.
+  type Pending = {
+    rows: ReviewAnswerRow[];
+    employer: string | null;
+    question: string;
+    options: string[];
+  };
+  const pending = new Map<string, Pending>();
+  const restingOn = new Map<string, number>();
+  for (const a of answers) {
+    if (blank(a.answer)) continue;
+    if (a.confirmed !== true) {
+      if (a.generated === true) counts.answers.modelKept++;
+      continue;
+    }
+    const question = String(a.question || a.q_key || "");
+    const key = questionKey(question);
+    const prov = provenanceOf(a);
+    const employer = employerOf(question, key);
+    if (employer !== null) {
+      counts.answers.employerSpecific++;
+      if (prov === "person") continue;
+    } else if (prov === "person") {
+      counts.answers.verified++;
+      continue;
+    }
+    const field = employer === null ? profileFieldFor(key) : null;
+    const fact = field ? FACTS[field] : undefined;
+    const factKind: Kind = fact?.kind ?? PROFILE_FIELDS[field ?? ""]?.kind ?? "text";
+    if (field && profile && !blank(profile[field]) && agrees(a.answer, profile[field], factKind)) {
+      // Settled with the fact it comes from.
+      const cls = facts[field] ?? factClass(field, profile, marks, now).cls;
+      if (cls === "verified" || cls === "derived") {
+        if (employer === null) counts.answers.derived++;
+        continue;
+      }
+      if (employer === null) counts.answers.unverified++;
+      restingOn.set(field, (restingOn.get(field) ?? 0) + 1);
+      continue;
+    }
+    if (employer === null) counts.answers.unverified++;
+    if (NEVER_ASKED.test(question)) continue;
+    // Who the person is, declined in the form's own words: nothing claimed.
+    if (SELF_ID.test(question) && DECLINE.test(String(a.answer))) continue;
+    const options = Array.isArray(a.options)
+      ? (a.options as unknown[])
+          .map((o) => String(o ?? "").trim())
+          .filter(Boolean)
+          .slice(0, 40)
+      : [];
+    const id =
+      `a:${employer ? `${firmOf(employer)} | ` : ""}${key} | ${options.map(flat).sort().join(",")}`.slice(
+        0,
+        600,
+      );
+    const p = pending.get(id) ?? { rows: [], employer: employer || null, question, options };
+    p.rows.push(a);
+    if (question.length < p.question.length) p.question = question;
+    pending.set(id, p);
+  }
+
+  const entries: ReviewEntry[] = [];
+  // 1. Default facts nobody confirmed.
+  for (const f of FACT_ORDER) {
+    const s = FACTS[f];
+    if (!s || facts[f] !== "unverified" || skipped.has(`fact:${f}`)) continue;
+    entries.push({
+      key: `fact:${f}`,
+      source: "fact",
+      reason: conflicts.has(f) ? "conflicting_fact" : "default_fact",
+      provenance: "unverified",
+      question: s.label,
+      onFile: String(profile?.[f] ?? "").trim() || null,
+      conflicting: conflicts.has(f),
+      kind: s.kind,
+      options: s.options,
+      sensitive: s.sensitive,
+      skippable: s.sensitive,
+      blocks: 0,
+      frees: 0,
+      uses: restingOn.get(f) ?? 0,
+      employer: null,
+      saveTo: "profile",
+      profileField: f,
+      cut: false,
+      wordings: 1,
+      group: null,
+      rowIds: [],
+    });
+  }
+  // 2. What parked postings are waiting on. A question the record already
+  //    answers (onFile) is the program's to fix, not the person's.
+  for (const g of q.groups) {
+    if (g.onFile || skipped.has(`q:${g.key}`)) continue;
+    entries.push({
+      key: `q:${g.key}`,
+      source: "question",
+      reason: "blocking",
+      provenance: "missing",
+      question: g.question,
+      onFile: null,
+      conflicting: false,
+      kind: g.kind,
+      options: g.options,
+      sensitive: g.sensitive,
+      skippable: g.sensitive,
+      blocks: g.blocks,
+      frees: g.frees,
+      uses: 0,
+      employer: g.employer,
+      saveTo: g.saveTo,
+      profileField: g.profileField,
+      cut: g.cut,
+      wordings: g.wordings,
+      group: g,
+      rowIds: [],
+    });
+  }
+  // 3. Unverified answers on file.
+  for (const [id, p] of pending) {
+    if (skipped.has(id)) continue;
+    const said = new Map<string, number>();
+    for (const r of p.rows)
+      said.set(String(r.answer).trim(), (said.get(String(r.answer).trim()) ?? 0) + 1);
+    const onFile = [...said.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+    const top = p.rows[0];
+    let kind = kindOf(questionKey(p.question), p.options, top?.field_type ?? null);
+    let options = p.options;
+    if (kind === "yesno" && !(options.length >= 2)) options = ["Yes", "No"];
+    if (kind !== "choice" && kind !== "yesno") options = [];
+    if (kind === "choice" && options.length < 2) kind = "text";
+    const sensitive = SENSITIVE.test(questionKey(p.question)) || SELF_ID.test(p.question);
+    entries.push({
+      key: id,
+      source: "answer",
+      reason: "unverified_answer",
+      provenance: "unverified",
+      question: p.question,
+      onFile,
+      conflicting: said.size > 1,
+      kind,
+      options,
+      sensitive,
+      skippable: sensitive,
+      blocks: 0,
+      frees: 0,
+      uses: p.rows.reduce((t, r) => t + (Number(r.times_used) || 0), 0),
+      employer: p.employer,
+      saveTo: "answer",
+      profileField: null,
+      cut: false,
+      wordings: new Set(p.rows.map((r) => String(r.question ?? r.q_key))).size,
+      group: null,
+      rowIds: p.rows.map((r) => r.id),
+    });
+  }
+  entries.sort(
+    (a, b) =>
+      TIER[a.source] - TIER[b.source] ||
+      (a.source === "fact"
+        ? FACT_ORDER.indexOf(a.profileField ?? "") - FACT_ORDER.indexOf(b.profileField ?? "")
+        : 0) ||
+      b.frees - a.frees ||
+      b.blocks - a.blocks ||
+      b.uses - a.uses ||
+      a.question.localeCompare(b.question),
+  );
+
+  const unverified = FACT_ORDER.filter((f) => facts[f] === "unverified");
+  return {
+    entries,
+    waitingPostings: q.waitingPostings,
+    answeredStillWaiting: q.answeredStillWaiting,
+    requiredToUnblock: q.groups.filter((g) => !g.onFile).length,
+    facts,
+    counts,
+    unverifiedFacts: {
+      asserting: unverified.filter((f) => FACTS[f]?.asserts),
+      declining: unverified.filter((f) => !FACTS[f]?.asserts),
+    },
+    answersOnUnverifiedFacts: [...restingOn.values()].reduce((t, n) => t + n, 0),
+  };
+}
+
+/** An item as the panel shows it: what saving needs stays on the server. */
+export const publicItem = ({ group: _g, rowIds: _r, ...item }: ReviewEntry): ReviewItem => item;
+
+/**
+ * The value an item is saved with, or why it cannot be: what is on file,
+ * kept exactly as it is; else an answer of the item's kind (questionnaire.ts
+ * cleanAnswer).
+ */
+export function reviewValue(
+  item: Pick<ReviewItem, "kind" | "options" | "onFile">,
+  raw: unknown,
+): { ok: true; value: string; same: boolean } | { ok: false; message: string } {
+  const v = String(raw ?? "").trim();
+  if (item.onFile !== null && v === item.onFile)
+    return { ok: true, value: item.onFile, same: true };
+  const c = cleanAnswer(item.kind, item.options, v);
+  if (!c.ok) return c;
+  return { ok: true, value: c.value, same: item.onFile !== null && c.value === item.onFile };
+}

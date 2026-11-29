@@ -262,3 +262,14 @@ export function personOnly(question) {
   if (!q.trim()) return false;
   return PERSONAL_FACT.test(q) || OTHER_COUNTRY.test(questionKey(q)) || isCompound(q);
 }
+
+/**
+ * Whether a saved answer is one this program assumed and the person never
+ * said: marked generated, and not said by the person (answers.provenance,
+ * migration 20261129110000). An answer the person confirmed is theirs even
+ * where an older page left it marked generated; it is never put back to
+ * waiting nor left unused.
+ */
+export function machineAssumed(a) {
+  return a?.generated === true && a?.provenance !== "person";
+}
