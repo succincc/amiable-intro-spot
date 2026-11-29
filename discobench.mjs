@@ -3,7 +3,7 @@
 // how long a new posting waits to be found, set against the readers as they
 // were (every employer every four hours, nothing remembered between runs).
 //
-//   node discobench.mjs                 (BENCH_HOURS, default 72)
+//   node discobench.mjs                 (BENCH_HOURS, default 72; BENCH_SCALE, default 1)
 //
 // A local server plays every employer: Workday lists (newest first, most of
 // them; some only nearly so; one host that now and then asks to wait),
@@ -45,10 +45,10 @@ function rng(seed) {
  * about the proportions the fresh reader's counts show (a few employers
  * put up most of what is wanted).
  */
-export function world({ seed = 7, start, hours }) {
+export function world({ seed = 7, start, hours, scale = 1 }) {
   const rand = rng(seed);
   const employers = [];
-  const mix = [["workday", 60], ["greenhouse", 20], ["lever", 10], ["ashby", 10]];
+  const mix = [["workday", 60], ["greenhouse", 20], ["lever", 10], ["ashby", 10]].map(([a, n]) => [a, Math.max(1, Math.round(n * scale))]);
   for (const [ats, n] of mix) {
     for (let i = 0; i < n; i++) {
       const u = i / n;
@@ -276,7 +276,8 @@ export async function wholeRuns({ employers, port, clock, start }) {
 export async function main() {
   const hours = Number(process.env.BENCH_HOURS || 72);
   const start = Date.UTC(2026, 10, 30, 0);
-  const employers = world({ start, hours });
+  // BENCH_SCALE=7.5 is about the owner's list (some 450 Workday employers).
+  const employers = world({ start, hours, scale: Number(process.env.BENCH_SCALE || 1) });
   const clock = { now: start };
   const { server, seen } = serve(employers, clock);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
