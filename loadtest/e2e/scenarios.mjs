@@ -929,13 +929,14 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
   const killedRows = rows.filter((r) => pressedAtKill.includes(r.posting));
   const receivedAtKill = new Set(atKill.map((s) => s.posting));
   const leftNotPressed = rows.filter((r) => inHand.some((h) => h.posting === r.posting) && !receivedAtKill.has(r.posting));
+  const markedAtKill = (r) => inHand.some((h) => h.posting === r.posting && h.person === r.person && h.pressedAt > 0);
   return {
     counts: {
       guarded: GUARDED, pressedWhenKilled: pressedAtKill.length, inHandWhenKilled: inHand.length,
       pressedMarkedBeforeTheKill: inHand.filter((r) => pressedAtKill.includes(r.posting) && r.pressedAt > 0).length,
       sentAgainAtOnce: subs2.filter((s) => pressedAtKill.includes(s.posting)).length - pressedAtKill.length,
       pressedOnesFiledAs: tallyBy(killedRows), notPressedOnesFiledAs: tallyBy(leftNotPressed),
-      notPressedButMarked: leftNotPressed.filter((r) => r.pressedAt > 0).length, notPressedUnmarked: leftNotPressed.filter((r) => !(r.pressedAt > 0)).length,
+      notPressedButMarked: leftNotPressed.filter(markedAtKill).length, notPressedUnmarked: leftNotPressed.filter((r) => !markedAtKill(r)).length,
       // Of those marked and not received, why, from the trace and the
       // portal: killed between the mark and the click (no click sent);
       // the click sent and the request never begun; the request begun and
@@ -962,10 +963,12 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
       // sent and unconfirmed and never sent. One with no mark, where the
       // database keeps the mark, was never pressed: offered again, and sent
       // exactly once by a later round. Without the mark: interrupted.
-      notPressedHandled: leftNotPressed.every((r) => (r.pressedAt > 0 ? r.status === "needs_help" && r.help === "unconfirmed"
+      // Marked or not as the record stood when the runner was killed (a
+      // posting offered again and sent later carries its new press mark).
+      notPressedHandled: leftNotPressed.every((r) => (markedAtKill(r) ? r.status === "needs_help" && r.help === "unconfirmed"
         : GUARDED ? r.status === "applied" && received[r.posting] === 1
         : r.status === "needs_help" && r.help === "interrupted")),
-      markedOrUnguardedNeverSentLater: leftNotPressed.filter((r) => r.pressedAt > 0 || !GUARDED).every((r) => !(received[r.posting] > 0)),
+      markedOrUnguardedNeverSentLater: leftNotPressed.filter((r) => markedAtKill(r) || !GUARDED).every((r) => !(received[r.posting] > 0)),
       nothingReceivedTwice: Object.values(received).every((v) => v <= 1),
       // Told to stop, the runner writes no press down and makes none.
       nothingMarkedAfterTheStop: Object.values(markedAt).every((t) => t < killAt),
