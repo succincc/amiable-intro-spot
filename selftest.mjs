@@ -421,6 +421,54 @@ const ASKS_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Dock 
 let asksPressed = 0;
 let asksGot = 0;
 
+// An Oracle posting's own page, left as the form with its APPLY NOW
+// unpressed: four postings at two employers on 28 Nov ("oracle has no email
+// box", then "no submit button" at job/<id> with APPLY NOW offered twice).
+// Why it was not pressed the logs do not show; here the page is taken for
+// the form because of what an assistant's chat panel brings onto it — a
+// box to type in, a job-alert signup, and a file box for attachments,
+// hidden — one way that happens. The way in is pressed all the same, and
+// the application behind it (email first, as Oracle's is) is sent. The
+// portal's name is a local one: the browser here resolves it to this test.
+const ORC_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Yard Lead</title></head><body>
+<h1>Yard Lead</h1><h2>JOB DESCRIPTION</h2><p>Lead the yard: trailer moves, scheduling and safety walks.</p><h2>QUALIFICATIONS</h2><p>Two years leading a team.</p>
+<p><button type="button" class="apply">APPLY NOW</button> <button type="button">Copy Link</button></p>
+<div id="assistant" style="position:fixed;right:0;bottom:0;width:320px;background:#fff;border:1px solid #ccc">
+  <p>Get alerts for jobs like this</p><input type="text" placeholder="Keywords" aria-label="Keywords"> <input type="text" placeholder="Where" aria-label="Where">
+  <textarea id="chat-user-text-input" aria-label="Ask a question" rows="2"></textarea>
+  <input type="file" id="chat-attachment" style="display:none">
+</div>
+<p><button type="button" class="apply">APPLY NOW</button></p>
+<script>for (const b of document.querySelectorAll(".apply")) b.addEventListener("click", () => { location.href = location.pathname + "/apply/email"; });</script>
+</body></html>`;
+const ORC_EMAIL = `<!doctype html><html><head><meta charset="utf-8"><title>Job application form</title></head><body>
+<h2>Job application form</h2><p>Enter your email to start.</p>
+<p><label for="primary-email-0">Email Address</label><input id="primary-email-0" type="email"></p>
+<p><input type="checkbox" id="legal-0"><label for="legal-0">I have read and agree to the privacy terms</label></p>
+<p><button type="button" id="next">NEXT</button></p>
+<script>document.getElementById("next").addEventListener("click", () => {
+  if (!document.getElementById("primary-email-0").value || !document.getElementById("legal-0").checked) return;
+  location.href = location.pathname.replace(/email$/, "section/1");
+});</script>
+</body></html>`;
+const ORC_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Job application form</title></head><body>
+<h2>Contact Information</h2>
+<form id="f" novalidate>
+  <div><label for="lastName-12">Last Name *</label><input id="lastName-12" required></div>
+  <div><label for="firstName-13">First Name *</label><input id="firstName-13" required></div>
+  <div><label for="email-14">Email Address *</label><input id="email-14" type="email" required></div>
+  <div><label for="phone-15">Phone Number *</label><input id="phone-15" type="tel" required></div>
+  <div><label for="resume-16">Resume *</label><input id="resume-16" type="file"></div>
+  <p><button type="submit">SUBMIT</button></p>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/orc/got", { method: "POST", body: JSON.stringify({ host: location.hostname, first: document.getElementById("firstName-13").value, email: document.getElementById("email-14").value, resume: document.getElementById("resume-16").files[0]?.name ?? null }) }).catch(() => {});
+  setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>We have received your application.</p>"; }, 800);
+});</script>
+</body></html>`;
+let orcGot = null;
+
 // The remote board of 28 Nov, whose two postings stopped on "No submit
 // button found after filling 1 fields" with "Apply now" and "Apply for this
 // job" on the page unfollowed. Its own search boxes (three, so the page
@@ -477,6 +525,12 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/orc/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { orcGot = JSON.parse(body); } catch { orcGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/asks/pressed") { asksPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
@@ -539,6 +593,9 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
   if (url.pathname === "/asks/job") return send("text/html", ASKS_FORM);
+  if (/\/sites\/CX_1\/job\/5041$/.test(url.pathname)) return send("text/html", ORC_JOB);
+  if (/\/sites\/CX_1\/job\/5041\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL);
+  if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
@@ -564,6 +621,12 @@ const server = http.createServer((req, res) => {
 
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
+// Portals that this program knows by their address are served here under
+// names of their own, which the browser below resolves to this server and
+// nothing else: every other name it is asked for resolves to nothing, so
+// no page of this test can reach anywhere real.
+const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
+const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -706,6 +769,16 @@ const cases = [
     check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
   },
   {
+    name: "oracle: a posting's own page taken for the form, its APPLY NOW unpressed, is entered by APPLY NOW and its email-first application sent",
+    job: { id: "selftest-orc", url: `${ORACLE}/hcmUI/CandidateExperience/en/sites/CX_1/job/5041`, apply_url: `${ORACLE}/hcmUI/CandidateExperience/en/sites/CX_1/job/5041`, title: "Yard Lead", company: "Yard Co", ats: "oracle", location: "Princeton, NJ", description: "Requirements: scheduling and safety." },
+    check: () =>
+      !orcGot ? "the application never said what it was given"
+      : orcGot.host !== "selftest.oraclecloud.com" ? `it was sent from ${orcGot.host}`
+      : orcGot.first !== "Sam" || orcGot.email !== "sam.fixture@example.com" ? "the application's boxes were not filled from the profile"
+      : !/_Resume_/.test(orcGot.resume ?? "") ? `the resume box holds ${orcGot.resume ?? "nothing"}`
+      : null,
+  },
+  {
     name: "account: a sign-in page whose way to register is a line beneath it, a privacy statement to agree to, an account form drawn late, then the application",
     job: { id: "selftest-acct", url: `${base}/acct/job`, apply_url: `${base}/acct/job`, title: "Receiving Lead", company: "Account Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
     profile: { create_accounts: true },
@@ -783,7 +856,7 @@ const cases = [
   },
 ];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: [RESOLVE_HERE] });
 
 // ---------------------------------------------------------------------------
 // Endurance: the same three forms, all at once, round after round, with one

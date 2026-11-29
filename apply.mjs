@@ -5105,9 +5105,35 @@ async function oracleStart(page, profile, job) {
     console.log(`    oracle ${when}: ${JSON.stringify(shape).slice(0, 700)}`);
   };
 
-  let email = null;
-  for (const el of await page.$$('input[id^="primary-email"], input[type=email], input[name*="email" i]').catch(() => [])) {
-    if (await shown(el)) { email = el; break; }
+  const emailBox = async () => {
+    for (const el of await page.$$('input[id^="primary-email"], input[type=email], input[name*="email" i]').catch(() => [])) {
+      if (await shown(el)) return el;
+    }
+    return null;
+  };
+  let email = await emailBox();
+  // Still the posting's own page, its APPLY NOW unpressed. Four postings at
+  // two employers on 28 Nov: "oracle has no email box", and then "no
+  // submit button" on a page at job/<id> offering APPLY NOW twice, with
+  // nothing on it to fill. Whatever kept the way in from being pressed, it
+  // is pressed here, once, as a person would.
+  if (!email && /\/job\/\d+\/?$/i.test(new URL(page.url()).pathname)) {
+    let pressed = null;
+    for (const b of await page.$$("button, a, [role=button]").catch(() => [])) {
+      if (!(await shown(b))) continue;
+      const t = plainWords(((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " "));
+      if (!/^apply( now)?$/i.test(t)) continue;
+      await b.click({ timeout: 4000 }).catch(() => b.evaluate((n) => n.click()).catch(() => {}));
+      pressed = t;
+      break;
+    }
+    if (pressed) {
+      console.log(`    oracle: still on the posting's own page; pressed "${pressed.slice(0, 20)}"`);
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      await page.waitForSelector('input[id^="primary-email"], input[type=email]', { timeout: 15000 }).catch(() => {});
+      await dismissBanners(page).catch(() => {});
+      email = await emailBox();
+    }
   }
   if (!email) {
     await say("has no email box");
@@ -8887,7 +8913,40 @@ async function revealForm(page) {
 
   let found = await richestFrame(page);
   if (found.count >= 3) {
-    if (await applicationLike(found.frame)) return { frame: found.frame, page };
+    if (await applicationLike(found.frame)) {
+      // Taken for the form before anything was pressed, with an Apply
+      // control on show: what the page is made of, by shape, so the next
+      // look at such a stop is not blind (two Oracle postings on 28 Nov
+      // were left on their own page, APPLY NOW unpressed, for a reason the
+      // logs do not show). Tags, types, counts and short button words only.
+      const shape = await found.frame
+        .evaluate((src) => {
+          const re = new RegExp(src, "i");
+          const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+          const words = (e) => (e.innerText || e.getAttribute("aria-label") || e.value || "").replace(/\s+/g, " ").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+          const apply = Array.from(document.querySelectorAll("a, button, [role=button]")).filter((b) => vis(b) && re.test(words(b)));
+          if (!apply.length) return null;
+          const boxes = Array.from(document.querySelectorAll("input, textarea, select")).filter((e) => e.type !== "hidden");
+          const kinds = {};
+          for (const e of boxes.filter(vis)) {
+            const k = `${e.tagName.toLowerCase()}:${e.type || ""}${e.closest("[role=dialog], dialog") ? "@dialog" : ""}`;
+            kinds[k] = (kinds[k] ?? 0) + 1;
+          }
+          return {
+            path: location.pathname.split("/").filter(Boolean).slice(-3).map((x) => (/^(jobs?|apply|careers?|application|candidate|posting|job-details?|en|us|en-us|sites|requisitions|preview|search|email)$/i.test(x) ? x.toLowerCase() : /^\d+$/.test(x) ? "[id]" : "#")).join("/"),
+            shownBoxes: kinds,
+            files: boxes.filter((e) => e.type === "file").length,
+            filesShown: boxes.filter((e) => e.type === "file" && vis(e)).length,
+            passwords: boxes.filter((e) => e.type === "password" && vis(e)).length,
+            apply: apply.slice(0, 3).map((b) => `${b.tagName.toLowerCase()}:${words(b).slice(0, 30)}`),
+            dialogs: Array.from(document.querySelectorAll("[role=dialog], dialog")).filter(vis).length,
+            frames: document.querySelectorAll("iframe").length,
+          };
+        }, APPLY_RE.source)
+        .catch(() => null);
+      if (shape) console.log(`    taken for the application before anything was pressed, an Apply control on show: ${JSON.stringify(shape)}`);
+      return { frame: found.frame, page };
+    }
     // Boxes, but not an application's. DuPont's posting page has a search
     // bar, a language picker and a "send me job alerts" signup — more than
     // three boxes — and the applier sat down and filled in the signup. An
