@@ -184,9 +184,17 @@ const SHORT = {
   whse: "warehouse", maint: "maintenance", mfg: "manufacturing", dept: "department", dist: "distribution", ctr: "center", centre: "center", pharm: "pharmacy",
 };
 const ROMAN = { i: "1", ii: "2", iii: "3", iv: "4", v: "5" };
-// Words a listing adds that are no part of the role.
-const FILLER = new Set(["of", "the", "and", "a", "an", "for", "in", "at", "to", "with", "on", "now", "hiring", "immediate", "immediately", "urgent", "urgently", "needed", "wanted", "opening", "position", "opportunity", "job", "role", "new", "level", "lvl", "grade", "bonus", "sign", "signing"]);
+// Words a listing adds that are no part of the role. Kept short on purpose:
+// "hiring", "opening", "job", "sign" and "new" are each part of a real role
+// ("Hiring Manager", "Opening Manager", "Job Coach", "Sign Installer", "New
+// Business Analyst"), so those go only as the phrases below.
+const FILLER = new Set(["of", "the", "and", "a", "an", "for", "in", "at", "to", "with", "on", "urgent", "urgently", "needed", "wanted", "immediately", "opportunity"]);
+const DRESSING = /\b(now hiring|hiring now|we(?:'| a)?re hiring|hiring immediately|immediate(?:ly)? (?:start|hire|hiring|opening)s?|(?:sign[- ]?on|signing|retention|hiring) bonus(?:es)?(?: (?:available|offered|eligible))?|apply (?:now|today)|new (?:opening|position)s?|job (?:opening|opportunity)|great (?:pay|benefits)|weekly pay|paid (?:weekly|training))\b[:!]?/gi;
 const WORKPLACE = /^(remote|hybrid|on ?site|in ?office|in ?person|work from home|wfh|virtual|telework|anywhere|nationwide|usa?|united states)$/;
+
+// "Contract" set off on its own ("(Contract)", "- Contract"): the hours.
+// Inside a role ("Contract Administrator") it is the role's own word.
+const SET_OFF_CONTRACT = /(?:[([]|\s[-–—|]\s|,\s*)\s*(?:contract|contractor|contract[- ]to[- ]hire|c2h)\s*(?:[)\]]|$|\s[-–—|]\s|,)/i;
 
 /** What a title says of the hours, where it says: part, full, temp, seasonal, contract, intern (or null). */
 export function hoursOf(title) {
@@ -196,8 +204,15 @@ export function hoursOf(title) {
   if (/\bseasonal\b/.test(t)) return "seasonal";
   if (/\b(temp|temporary)\b/.test(t)) return "temp";
   if (/\b(intern|internship)\b/.test(t)) return "intern";
-  if (/\b(contract|contractor)\b/.test(t)) return "contract";
+  if (SET_OFF_CONTRACT.test(String(title ?? ""))) return "contract";
   return null;
+}
+
+/** The hours as a posting's own employment type says them (jobs.employment_type), where it says one thing (or null). */
+export function hoursOfType(types) {
+  const list = (Array.isArray(types) ? types : types ? [types] : []).map((x) => String(x).toLowerCase().replace(/[^a-z]+/g, "_"));
+  const kinds = new Set(list.map((x) => (/part/.test(x) ? "part" : /full/.test(x) ? "full" : /season/.test(x) ? "seasonal" : /temp/.test(x) ? "temp" : /intern/.test(x) ? "intern" : /contract/.test(x) ? "contract" : null)).filter(Boolean));
+  return kinds.size === 1 ? [...kinds][0] : null;
 }
 
 /** The shift a title names, where it names one (or null). */
@@ -209,7 +224,7 @@ export function shiftOf(title) {
   return { first: "1st", day: "1st", morning: "1st", second: "2nd", evening: "2nd", swing: "2nd", third: "3rd", night: "3rd", overnight: "3rd", graveyard: "3rd" }[w] ?? w;
 }
 
-const HOURS_WORDS = /\b(part[\s-]?time|full[\s-]?time|seasonal|temporary|temp|contract|contractor)\b/gi;
+const HOURS_WORDS = /\b(part[\s-]?time|full[\s-]?time|seasonal|temporary|temp|interns?|internship)\b/gi;
 const SHIFT_WORDS = /\b(1st|first|2nd|second|3rd|third|day|night|overnight|evening|weekend|morning|swing|graveyard)s?\s+shift\b|\b(overnight|nights|evenings|weekends|mornings)\b/gi;
 const PAY_WORDS = /\$\s?\d[\d.,]*\s*k?(\s*(-|to)\s*\$?\s?\d[\d.,]*\s*k?)?(\s*(\/|per|an|a)\s*(hr|hour|yr|year|wk|week|mo|month))?/gi;
 
@@ -225,11 +240,19 @@ export function roleWords(title, location = "") {
   let t = String(title ?? "");
   if (!t.trim()) return "";
   t = t.replace(/\(?\b(req(uisition)?|job|id|jr|r|ref|posting)\s*(id|no|number|#)?[-\s#:]*\d{3,}\)?/gi, " ").replace(/#\s*\d+/g, " ").replace(/\b\d{5,}\b/g, " ");
-  t = t.replace(PAY_WORDS, " ").replace(HOURS_WORDS, " ").replace(SHIFT_WORDS, " ");
-  const towns = placesOf(location).map((p) => p.town).filter(Boolean);
+  t = t.replace(PAY_WORDS, " ").replace(DRESSING, " ").replace(SET_OFF_CONTRACT, " - ").replace(HOURS_WORDS, " ").replace(SHIFT_WORDS, " ").replace(/\b(level|lvl|grade)\s+(\d+|[ivx]{1,3})\b/gi, " $2 ");
+  const here = placesOf(location);
+  const towns = here.map((p) => p.town).filter(Boolean);
+  const states = here.map((p) => p.state).filter(Boolean);
   // A piece set off by a dash, a bar, brackets or a comma that is only a
-  // place or a way of working is the listing's, not the role's.
-  const isState = (f) => Boolean(STATE_CODES[f] || CODES.has(f));
+  // place or a way of working is the listing's, not the role's. Two letters
+  // are a state only where they can be: the posting's own state, or after
+  // a town and a comma. "Nurse - OR" is an operating room wherever the
+  // posting is not in Oregon; "Technologist - CT" likewise.
+  const isStateName = (f) => Boolean(STATE_CODES[f]);
+  const isOwnCode = (f) => CODES.has(f) && states.includes(f);
+  const isState = (f) => isStateName(f) || isOwnCode(f);
+  const afterTown = (f) => isStateName(f) || (CODES.has(f) && (!states.length || states.includes(f)));
   const isPlace = (p) => {
     const f = flat(p);
     if (!f || WORKPLACE.test(f) || isState(f) || towns.includes(f)) return true;
@@ -237,9 +260,11 @@ export function roleWords(title, location = "") {
     // town and its state and no more, never a role with a place after it.
     const parts = String(p).split(",").map((x) => flat(x)).filter(Boolean);
     if (parts.length > 3 || (parts.length === 3 && !/^(us|usa|united states|united states of america)$/.test(parts[2]))) return false;
-    if (parts.length >= 2 && !isState(parts[1])) return false;
+    if (parts.length >= 2 && !afterTown(parts[1])) return false;
     const place = placesOf(p)[0];
-    return Boolean(place && place.state && place.town && f.split(" ").length <= 5);
+    if (!place || !place.state || !place.town || f.split(" ").length > 5) return false;
+    // "Hazlet NJ" in one piece: only where NJ can be the state.
+    return parts.length >= 2 || !states.length || states.includes(place.state);
   };
   const kept = [];
   for (const piece of t.split(/\s[-–—|@]\s|[()[\]]|\s[-–—]$|^[-–—]\s/).map((p) => p.trim()).filter(Boolean)) {
@@ -247,7 +272,7 @@ export function roleWords(title, location = "") {
     const subs = piece.split(/,\s*/).map((p) => p.trim()).filter(Boolean);
     for (let i = 0; i < subs.length; i++) {
       // "Hazlet, NJ" after a comma: the town before a state goes with it.
-      if (i > 0 && i + 1 < subs.length && isState(flat(subs[i + 1]))) { i++; continue; }
+      if (i > 0 && i + 1 < subs.length && afterTown(flat(subs[i + 1]))) { i++; continue; }
       if (i > 0 && isPlace(subs[i])) continue;
       kept.push(subs[i]);
     }
@@ -267,19 +292,39 @@ export function roleWords(title, location = "") {
   return [...words].sort().join(" ");
 }
 
-/** Whether two titles are one role by the wider reading: the same words, and neither the hours nor the shift at odds. */
-export function sameRoleNear(a, b, la = "", lb = "") {
+/**
+ * Whether two titles are one role by the wider reading: the same words, and
+ * neither the hours nor the shift at odds. Part-time or full-time said on
+ * one side only is a listing's dress and no disagreement; seasonal,
+ * temporary, an internship, a contract or a shift said on one side only is
+ * another posting (an employer writes those into its own title). `ta` and
+ * `tb` are the postings' own employment types, where they are on record.
+ */
+export function sameRoleNear(a, b, la = "", lb = "", ta = null, tb = null) {
   const wa = roleWords(a, la);
   const wb = roleWords(b, lb);
   if (!wa || wa !== wb) return false;
-  const ha = hoursOf(a), hb = hoursOf(b);
-  if (ha && hb && ha !== hb) return false;
-  const sa = shiftOf(a), sb = shiftOf(b);
-  if (sa && sb && sa !== sb) return false;
+  const ha = hoursOf(a) ?? hoursOfType(ta), hb = hoursOf(b) ?? hoursOfType(tb);
+  if (ha !== hb) {
+    if (ha && hb) return false;
+    if (!["part", "full"].includes(ha ?? hb)) return false;
+  }
+  if (shiftOf(a) !== shiftOf(b)) return false;
   return true;
 }
 
-const FIRM_EXTRA = /\b(usa|us|u s|u s a|america|north america|americas|international|intl|global|worldwide|stores?|careers?|jobs|hiring|official)\b/g;
+// Words listings add after an employer's name. Only at its end: before it
+// they are the name ("US Foods", "Global Payments", "International Paper").
+const FIRM_TAIL = /(?<!\b(?:of|the|and))\s+(usa|us|u s|u s a|north america|americas|international|intl|global|worldwide|stores?|careers?|jobs)$/;
+const firmTail = (k) => {
+  let out = k;
+  for (let i = 0; i < 3; i++) {
+    const cut = out.replace(FIRM_TAIL, "");
+    if (cut === out || cut.replace(/\s+/g, "").length < 3) break;
+    out = cut;
+  }
+  return out;
+};
 
 /**
  * An employer's name with the spaces out and the words listings add taken
@@ -292,7 +337,7 @@ export function employerForms(name) {
   const parts = raw.split(/\s+(?:d\/?b\/?a|dba|doing business as|t\/a|trading as)\s+/i).map((p) => p.replace(/,?\s+an?\s+[\w&.' -]{2,40}\s+company\s*$/i, "").replace(/,?\s+(a\s+)?(subsidiary|division|member|part)\s+of\s+.*$/i, ""));
   const out = new Set();
   for (const p of parts) {
-    const k = employerKey(p).replace(FIRM_EXTRA, " ").replace(/\s+/g, "");
+    const k = firmTail(employerKey(p)).replace(/\s+/g, "");
     if (k.length >= 2) out.add(k);
   }
   return [...out];
@@ -317,7 +362,9 @@ export function placesOf(location) {
   const raw = String(location ?? "").trim();
   if (!raw) return [];
   const out = [];
-  for (let piece of raw.split(/\s*(?:;|\n|\s\|\s|\s\/\s|\bor\b|\band\b|&|•)\s*/i)) {
+  // Several places: set apart by ";", a bar, a slash, "or", "and". (The words in
+  // small letters only: "OR" after a town is Oregon.)
+  for (let piece of raw.split(/\s*(?:;|\n|\s\|\s|\s\/\s|•)\s*|\s+(?:or|and)\s+|\s+&\s+/)) {
     let remote = false;
     piece = piece.replace(/\([^)]*\)/g, (m) => { if (/remote|work from home|virtual/i.test(m)) remote = true; return " "; });
     if (/\b(remote|work from home|virtual|telework|anywhere)\b/i.test(piece)) { remote = true; piece = piece.replace(/\b(fully |100% )?(remote|work from home|virtual|telework|anywhere)\b\s*(in|within|from|-|–|—|,|:)?\s*/gi, " "); }

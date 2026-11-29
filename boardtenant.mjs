@@ -53,6 +53,13 @@ export function tenantsFor(company, index) {
 
 const where = (...parts) => parts.map((p) => String(p ?? "").trim()).filter(Boolean).join(", ");
 
+/** A title as a list is searched for it: the role's own words, without what a board tacks on (brackets, pay, a place after a dash). */
+export function searchTitle(title) {
+  const t = String(title ?? "").replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/\$\s?\d[\d.,]*\s*k?(\s*(\/|per|an|a)\s*\w+)?/gi, " ").replace(/\b(now hiring|hiring now|apply (now|today))\b[:!]?/gi, " ");
+  const first = t.split(/\s[-–—|@]\s/).map((p) => p.trim()).find((p) => p.length >= 3) ?? t;
+  return first.replace(/[^\p{L}\p{N}&/ .,'-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 /**
  * One employer's openings as its own system lists them, for one wanted
  * title: { status, postings: [{ title, where, url }] }. One request. A
@@ -66,7 +73,7 @@ export async function listTenant(t, title, client) {
     const base = `https://${t.token}.${t.pod ?? "wd1"}.myworkdayjobs.com`;
     r = await client.get(`${base}/wday/cxs/${t.token}/${t.site}/jobs`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: String(title ?? "").replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) }),
+      body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: searchTitle(title) }),
     });
     if (r.status !== 200 || !r.json) return { status: r.status, refused: !!r.refused, postings: [] };
     return { status: 200, postings: (r.json.jobPostings ?? []).filter((p) => p?.externalPath).map((p) => ({ title: p.title, where: String(p.locationsText ?? ""), url: `${base}/en-US/${t.site}${p.externalPath}` })) };
@@ -87,7 +94,7 @@ export async function listTenant(t, title, client) {
     return { status: 200, postings: (r.json.jobs ?? []).map((j) => ({ title: j.title, where: String(j.location ?? ""), url: j.jobUrl })) };
   }
   if (t.ats === "smartrecruiters") {
-    r = await client.get(`https://api.smartrecruiters.com/v1/companies/${enc(t.token)}/postings?limit=50&q=${enc(String(title ?? "").slice(0, 80))}`);
+    r = await client.get(`https://api.smartrecruiters.com/v1/companies/${enc(t.token)}/postings?limit=50&q=${enc(searchTitle(title))}`);
     if (r.status !== 200 || !r.json) return { status: r.status, refused: !!r.refused, postings: [] };
     return { status: 200, postings: (r.json.content ?? []).filter((j) => j?.id).map((j) => ({ title: j.name, where: j.location?.remote && !j.location?.city ? "Remote" : where(j.location?.city, j.location?.region), url: `https://jobs.smartrecruiters.com/${enc(t.token)}/${enc(j.id)}` })) };
   }

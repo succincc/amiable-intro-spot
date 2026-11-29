@@ -224,6 +224,8 @@ jobs:
           done
           # Run from the repository's root: the test runs the migration again over rows as an older version left them.
           psql -U postgres -d apn_boardcreds -v ON_ERROR_STOP=1 -qtA -f loadtest/board-credentials.test.sql
+      - name: ZipRecruiter's read-only search client against a stand-in endpoint over HTTP (answered, refused at the door, limited, unreachable; never a tool that applies)
+        run: node loadtest/zip-standin.mjs
       - name: Each person's knowledge summary is their own; one answer to a fact sends back only the postings its wordings held
         run: |
           set -euo pipefail

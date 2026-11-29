@@ -67,7 +67,7 @@ export function boardCounts(jobs, routes = null, byId = new Map()) {
   const others = jobs.filter((j) => !boardOfPosting(j));
   const kept = new Map((routes ?? []).map((r) => [r.job_id, r]));
   const out = {};
-  for (const b of BOARDS) out[b] = { found: 0, direct: 0, directBy: {}, appliedDirect: 0, handoff: 0, handoffOpened: 0, appliedByPerson: 0, setAsideByPerson: 0, pending: 0, neither: 0, sentOnBoard: 0, sentUnknownRoute: 0, notSentYet: 0 };
+  for (const b of BOARDS) out[b] = { found: 0, direct: 0, directBy: {}, appliedDirect: 0, appliedDirectByPerson: 0, handoff: 0, handoffOpened: 0, appliedByPerson: 0, setAsideByPerson: 0, pending: 0, neither: 0, sentOnBoard: 0, sentUnknownRoute: 0, notSentYet: 0 };
   for (const j of board) {
     const c = out[boardOfPosting(j)];
     c.found++;
@@ -87,7 +87,9 @@ export function boardCounts(jobs, routes = null, byId = new Map()) {
       c.direct++;
       c.directBy[r.via] = (c.directBy[r.via] ?? 0) + 1;
       const target = r.job_id ? byId.get(r.job_id) ?? others.find((o) => o.id === r.job_id) : j;
-      if (target && SENT(target) && !sentByPerson(target) && !(!r.job_id && boardOf(opened))) c.appliedDirect++;
+      // Sent at the employer's own application: by this program, or by the
+      // person themselves there (a human check or a sign-in only they could pass).
+      if (target && SENT(target) && !(!r.job_id && boardOf(opened))) (sentByPerson(target) ? c.appliedDirectByPerson++ : c.appliedDirect++);
     } else if (r.route === "handoff") {
       c.handoff++;
       if (rec?.opened_at) c.handoffOpened++;
@@ -100,7 +102,8 @@ export function boardCounts(jobs, routes = null, byId = new Map()) {
     // automation removed on 30 Nov 2026 ever did that.
     if (SENT(j) && !byHand && boardOf(opened)) c.sentOnBoard++;
     else if (SENT(j) && !byHand && r.route !== "direct") c.sentUnknownRoute++;
-    if (!SENT(j)) c.notSentYet++;
+    // Still open: not sent, and not set aside (as the same role as the employer's own posting, or by the person).
+    if (!SENT(j) && ["new", "review", "queued", "applying", "needs_help"].includes(String(j.status ?? ""))) c.notSentYet++;
   }
   return out;
 }
@@ -145,7 +148,7 @@ async function main() {
   console.log(`job board postings, ${DAYS} days (by when found); routes ${routes === null ? "read from each posting's record (board_routes is not in this database yet, migration 20261130110000)" : `on record: ${routes.length}`}; the person's own "I applied" read from ${marks.length ? `${marks.length} column(s) of the posting and its note` : "the posting's note (no by-hand column in this database)"}`);
   for (const [b, c] of Object.entries(counts)) {
     if (!c.found) { console.log(`  ${b}: found 0`); continue; }
-    console.log(`  ${b}: found ${c.found}; employer's own application reached ${c.direct} ${JSON.stringify(c.directBy)}, applied that way ${c.appliedDirect}; handed to the person ${c.handoff} (opened by the person ${c.handoffOpened}, applied by the person ${c.appliedByPerson}, set aside by the person ${c.setAsideByPerson}); waiting for the employer's feed ${c.pending}; neither yet ${c.neither}; not sent yet ${c.notSentYet}`);
+    console.log(`  ${b}: found ${c.found}; employer's own application reached ${c.direct} ${JSON.stringify(c.directBy)}, applied that way ${c.appliedDirect} (and ${c.appliedDirectByPerson} by the person themselves, at the employer); handed to the person ${c.handoff} (opened by the person ${c.handoffOpened}, applied by the person ${c.appliedByPerson}, set aside by the person ${c.setAsideByPerson}); waiting for the employer's feed ${c.pending}; neither yet ${c.neither}; still open ${c.notSentYet}`);
   }
   // 1. Submission on a board's own page: unsupported, everywhere.
   const all = Object.values(counts);

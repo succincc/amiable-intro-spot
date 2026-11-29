@@ -3757,7 +3757,7 @@ quiet.hideJob({ company: "ZQ" });
     /async function dbOnce\(path, init = \{\}\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(boardSignInWrite\(path, init\.method, init\.body\)\) throw new Error\("refused: a job board's sign-in is never stored"\);\n\s*if \(\/\^site_accounts/.test(ap),
   ], ["linkedin", "indeed", null, null, null, null, true]);
   check("boards: the database removes board sign-ins with counts only, by fixed statements, and refuses them from then on", [
-    /delete from public\.site_accounts where public\.is_board_host\(host\);/.test(credSql), /raise notice 'job board sign-ins removed: % row\(s\)/.test(credSql),
+    /delete from public\.site_accounts where public\.is_board_host\(host\)\s+returning user_id, password, session_state/.test(credSql), /raise notice 'job board sign-ins removed: % row\(s\)/.test(credSql),
     /add constraint site_accounts_not_a_job_board\s+check \(not public\.is_board_host\(host\)\)/.test(credSql),
     /\bexecute\b|create temp|security definer/i.test(quiet.withoutComments(credSql.replace(/--[^\n]*/g, "")).replace(/grant execute|revoke all on function/gi, "")),
     /set search_path = ''/.test(credSql), /revoke all on function public\.is_board_host\(text\) from public, anon;/.test(credSql),
@@ -3860,6 +3860,17 @@ quiet.hideJob({ company: "ZQ" });
     r2.out, r2.searched, r2.wrote.length, r3.out, r3.searched,
     r1.out, r1.searched, r1.wrote, r1.tally.read,
   ], [null, 0, 0, null, 0, [{ name: "Example Goods", source: "ziprecruiter" }], 1, [{ board: "ziprecruiter", outcome: "answered", http_status: 200, calls: 3, postings: 2, employers: 1, ms: 900 }], 2]);
+  {
+    const fsn = await import("node:fs");
+    const os = await import("node:os");
+    const dir = fsn.mkdtempSync(`${os.tmpdir()}/zipnote-`);
+    fsn.writeFileSync(`${dir}/a`, "refused\n");
+    fsn.writeFileSync(`${dir}/b`, "something else");
+    check("zip: the note a refusal leaves for the rest of a run is read back as it was left, and nothing else is taken for one", [
+      await feeds.zipStoppedThisRun(`${dir}/a`), await feeds.zipStoppedThisRun(`${dir}/b`), await feeds.zipStoppedThisRun(`${dir}/none`), await feeds.zipStoppedThisRun(null),
+    ], ["refused", null, null, null]);
+    fsn.rmSync(dir, { recursive: true, force: true });
+  }
   check("zip: a refusal is recorded, left as a note for the rest of the run, and neither they nor the same person within a week ask again", [
     r4.out, r4.wrote.map((w) => [w.outcome, w.http_status, w.calls]), r4.noted, r4.tally.errors.length,
     r5.out, r5.searched, r5.wrote.map((w) => w.outcome), r6.out, r6.searched, r6.wrote.length,
@@ -3885,10 +3896,25 @@ quiet.hideJob({ company: "ZQ" });
     same("Store Manager", "Assistant Store Manager"), same("Manager", "Manager in Training"), same("Driver", "Delivery Driver"), same("Teller I", "Teller"), same("Warehouse Associate II", "Warehouse Associate III"),
     same("Registered Nurse - ICU", "Registered Nurse - ER"), same("Shift Lead (Part-Time)", "Shift Lead - Full Time"), same("Stocker - Overnight Shift", "Stocker (Day Shift)"), same("", "Cashier"), same("Cashier", ""),
   ], Array(10).fill(false));
+  check("same role, wider: a word that looks like dress but is the role stays; seasonal, temporary, an internship, a contract or a shift on one side only is another posting; the hours on record are held to", [
+    same("Hiring Manager", "Manager"), same("Opening Manager", "Manager"), same("Job Coach", "Coach"), same("Sign Installer", "Installer"), same("New Business Analyst", "Business Analyst"), same("Entry Level Sales", "Sales"),
+    same("Contract Administrator", "Administrator"), same("Administrator (Contract)", "Administrator"), same("Seasonal Sales Associate", "Sales Associate"), same("Software Engineer Intern", "Software Engineer"), same("Stocker - Overnight", "Stocker"),
+    SJ.sameRoleNear("Cashier (Part-Time)", "Cashier", "", "", null, ["full_time"]), SJ.sameRoleNear("Cashier", "Cashier", "", "", ["part_time"], ["full_time"]),
+    SJ.sameRoleNear("Cashier (Part-Time)", "Cashier", "", "", null, ["part_time"]), SJ.sameRoleNear("Cashier", "Cashier", "", "", null, ["full_time", "part_time"]), same("Engineer Level 2", "Engineer II"),
+    same("Now Hiring: Line Cook ($18/hr) - Sign-On Bonus", "Line Cook"),
+  ], [false, false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true]);
+  check("same role, wider: two letters are a state only where they can be (the posting's own state, or after a town and a comma): 'Nurse - OR' is an operating room outside Oregon", [
+    same("Registered Nurse - OR", "Registered Nurse", "Newark, NJ", "Newark, NJ"), same("Registered Nurse - OR", "Registered Nurse", "Portland, OR", "Portland, OR"),
+    same("Technologist - CT", "Technologist", "Exampleton, NJ", ""), same("Physician Assistant - PA", "Physician Assistant", "Exampleton, NJ", "Exampleton, NJ"),
+    same("Cashier - NJ", "Cashier", "Exampleton, NJ", ""), same("Cashier - NJ", "Cashier"), same("Cashier - New Jersey", "Cashier"), same("Sales Associate - Hazlet NJ", "Sales Associate"), same("Manager, IT", "IT Manager"),
+    SJ.samePlaceNear("Portland, OR", "Portland, Oregon"), SJ.samePlaceNear("Portland, OR", "Portland, ME"), SJ.samePlaceNear("Salem or Portland, OR", "Portland, OR"),
+  ], [false, true, false, false, true, false, true, true, true, true, false, true]);
   check("same employer, wider: the words listings add, a trading name; a longer name is another employer", [
     SJ.sameEmployerNear("Wal-Mart Stores, Inc.", "Walmart"), SJ.sameEmployerNear("Example Goods USA", "Example Goods (Retail)"), SJ.sameEmployerNear("Example Holdings LLC d/b/a Fixture Mart", "Fixture Mart"),
     SJ.sameEmployerNear("Sample Co, a Big Example company", "Sample Co"), SJ.sameEmployerNear("Acme", "Acme Bank"), SJ.sameEmployerNear("Example Foods", "Example Goods"), SJ.sameEmployerNear("", "Acme"),
-  ], [true, true, true, true, false, false, false]);
+    // A word listings add after a name is the name itself before it.
+    SJ.sameEmployerNear("US Foods", "Foods Co"), SJ.sameEmployerNear("Global Payments", "Payments Inc"), SJ.sameEmployerNear("International Paper", "Paper"), SJ.sameEmployerNear("Bank of America", "Bank of"), SJ.sameEmployerNear("Acme International", "Acme"),
+  ], [true, true, true, true, false, false, false, false, false, false, false, true]);
   check("same place, wider: a postcode, 'Greater … Area', a state's name, St. for Saint, one of several places, a side that names none; two towns or two states are two places", [
     SJ.samePlaceNear("Hazlet, NJ 07730", "Hazlet, New Jersey, United States"), SJ.samePlaceNear("Greater Hazlet Area", "US-NJ-Hazlet"), SJ.samePlaceNear("St. Louis, MO", "Saint Louis, Missouri"),
     SJ.samePlaceNear("Hazlet, NJ; Freehold, NJ", "Freehold, NJ"), SJ.samePlaceNear("Remote", "Hazlet, NJ"), SJ.samePlaceNear("", "Hazlet, NJ"), SJ.samePlaceNear("Hazlet, NJ (On-site)", "Hazlet NJ"),
@@ -3909,8 +3935,11 @@ quiet.hideJob({ company: "ZQ" });
     wide(`https://www.linkedin.com/redir?url=${enc(enc(enc("https://jobs.lever.co/sampleco/abc")))}`),
     wide(`https://www.indeed.com/x?link=${enc("https://cdn.example.test/a.png")}`), wide(`https://www.indeed.com/x?next=${enc("https://www.indeed.com/account/login")}`), wide(`https://www.glassdoor.com/x?url=${enc("javascript:alert(1)")}`),
     wide("https://jobs.lever.co/sampleco/abc?url=https%3A%2F%2Fcareers.example.test%2F1"),
+    // What only the wider reading finds must look like an application; what the reading before took, it still takes.
+    wide(`https://www.indeed.com/x?link=${enc("https://www.acmeexample.test/")}`), wide(`https://www.indeed.com/x?link=${enc("https://www.acmeexample.test/careers/clerk-12")}`), wide(`https://www.indeed.com/x?url=${enc("https://www.acmeexample.test/")}`),
   ], ["https://jobs.lever.co/sampleco/abc-123", null, "https://boards.greenhouse.io/sampleco/jobs/7000030", "https://careers.example.test/jobs/17", "https://sampleco.wd5.myworkdayjobs.com/en-US/Ext/job/X_R1000",
-      "https://boards.greenhouse.io/sampleco/jobs/77", "https://jobs.lever.co/sampleco/abc", null, null, null, null]);
+      "https://boards.greenhouse.io/sampleco/jobs/77", "https://jobs.lever.co/sampleco/abc", null, null, null, null,
+      null, "https://www.acmeexample.test/careers/clerk-12", "https://www.acmeexample.test/"]);
   check("boards: an address in a posting's own text is taken only where it is one posting on a list that is plausibly the employer's", [
     br.textAddress({ company: "Example Goods", description: "Apply at https://boards.greenhouse.io/examplegoods/jobs/7000040." }),
     br.textAddress({ company: "Example Goods", description: "See https://boards.greenhouse.io/someotherfirm/jobs/7000099" }),
@@ -3919,17 +3948,19 @@ quiet.hideJob({ company: "ZQ" });
     br.textAddress({ company: "Example Goods", description: "Apply on https://www.linkedin.com/jobs/view/1000000001/ or https://evil.example.test/jobs/12345" }),
     br.textAddress({ company: "Big Example Stores", description: "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345" }, [{ name: "Big Example Stores", ats: "workday", token: "bes" }]),
     br.textAddress({ company: "Big Example Stores", description: "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345" }, []),
-  ], ["https://boards.greenhouse.io/examplegoods/jobs/7000040", null, null, null, null, "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345", null]);
+    // A list whose name only begins like the employer's is another firm's.
+    br.textAddress({ company: "Delta Example Dental", description: "https://boards.greenhouse.io/deltaexample/jobs/7000001" }), br.textAddress({ company: "Delta Example", description: "https://boards.greenhouse.io/deltaexamplecareers/jobs/7000001" }),
+  ], ["https://boards.greenhouse.io/examplegoods/jobs/7000040", null, null, null, null, "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345", null, null, "https://boards.greenhouse.io/deltaexamplecareers/jobs/7000001"]);
 
   const fx = JSON.parse(fs.readFileSync(new URL("./loadtest/board-coverage.json", import.meta.url), "utf8"));
   const m = await bench.measure(fx);
-  check("boards, measured on fixtures: every case gets the route it should, today and by the wider reading; none is sent to an application that is not the employer's own", [m.cases, m.wrongBefore, m.wrong, m.falseDirect], [48, [], [], []]);
-  check("boards, measured on fixtures: reaching the employer's own application: 9 of 48 today, 22 by the wider reading with no list asked, 26 with each employer's own list asked", [
+  check("boards, measured on fixtures: every case gets the route it should, today and by the wider reading; none is sent to an application that is not the employer's own", [m.cases, m.wrongBefore, m.wrong, m.falseDirect], [50, [], [], []]);
+  check("boards, measured on fixtures: reaching the employer's own application: 9 of 50 today, 22 by the wider reading with no list asked, 26 with each employer's own list asked", [
     m.before.direct, m.before.byVia, m.wider.direct, m.widerAsked.direct, m.widerAsked.byVia, m.widerAsked.handoff, m.widerAsked.pending,
-  ], [9, { apply_url: 4, redirect_param: 3, employer_posting: 2 }, 22, 26, { apply_url: 4, redirect_param: 7, employer_posting: 2, employer_posting_near: 6, posting_text: 3, employer_tenant: 4 }, 20, 2]);
+  ], [9, { apply_url: 4, redirect_param: 3, employer_posting: 2 }, 22, 26, { apply_url: 4, redirect_param: 7, employer_posting: 2, employer_posting_near: 6, posting_text: 3, employer_tenant: 4 }, 22, 2]);
   check("boards, measured on fixtures: each employer's list is asked once however many postings want it, only where its system is on record, and only for what nothing held reaches", [
     m.lookups.requests, m.asked, m.lookups.found, m.lookups.bySystem, m.lookups.twoJobs, m.lookups.refused,
-  ], [10, 10, 4, { greenhouse: 1, lever: 1, workday: 1, ashby: 1 }, 2, 0]);
+  ], [11, 11, 4, { greenhouse: 1, lever: 1, workday: 1, ashby: 1 }, 2, 0]);
   const idx = bt.tenantIndex([...fx.companies, { name: "No System Co", ats: "icims", token: "x" }, { name: "Half Workday", ats: "workday", token: "hw", site: "" }]);
   const refusing = { n: 0, async get() { this.n++; return { status: 403, refused: true }; } };
   const asked = await bt.findAtTenants([{ id: "a", title: "Dispatcher", company: "Demo Freight" }, { id: "b", title: "Clerk", company: "Example Foods" }, { id: "c", title: "Clerk", company: "Nobody On File" }], idx, refusing, { budget: 30 });
@@ -3983,8 +4014,8 @@ quiet.hideJob({ company: "ZQ" });
   const c = rp.boardCounts(jobs, routes);
   check("boards: the report, per board: found, reaching the employer by each way, applied that way, handed off, opened by the person, applied by the person, set aside by the person; the retired automation's own sends apart", [
     [c.indeed.found, c.indeed.handoff, c.indeed.handoffOpened, c.indeed.appliedByPerson, c.indeed.setAsideByPerson, c.indeed.sentOnBoard, c.indeed.direct],
-    [c.glassdoor.found, c.glassdoor.direct, c.glassdoor.directBy, c.glassdoor.appliedDirect, c.glassdoor.sentOnBoard],
-  ], [[5, 4, 3, 2, 1, 1, 0], [2, 2, { employer_tenant: 1, employer_posting_near: 1 }, 1, 0]]);
+    [c.glassdoor.found, c.glassdoor.direct, c.glassdoor.directBy, c.glassdoor.appliedDirect, c.glassdoor.appliedDirectByPerson, c.glassdoor.sentOnBoard],
+  ], [[5, 4, 3, 2, 1, 1, 0], [2, 2, { employer_tenant: 1, employer_posting_near: 1 }, 1, 1, 0]]);
   check("boards: the person's own 'I applied' is read from whatever of the mark is there, and from nothing that is not it", [
     rp.sentByPerson({ last_error: "Applied by the person in their own browser." }), rp.sentByPerson({ sent_by: "person" }), rp.sentByPerson({ applied_by: "By hand" }), rp.sentByPerson({ by_hand: true }), rp.sentByPerson({ hand_applied_at: "2026-11-29T00:00:00Z" }),
     rp.sentByPerson({ sent_by: "engine" }), rp.sentByPerson({ by_hand: false }), rp.sentByPerson({ last_error: "The form refused the phone number." }), rp.sentByPerson({}), rp.sentByPerson(null),

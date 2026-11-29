@@ -82,14 +82,17 @@ declare
   n_sessions bigint;
   n_people bigint;
 begin
+  -- One statement: what is counted is exactly what was removed.
+  with gone as (
+    delete from public.site_accounts where public.is_board_host(host)
+    returning user_id, password, session_state
+  )
   select count(*),
          count(*) filter (where coalesce(password, '') <> ''),
          count(*) filter (where session_state is not null),
          count(distinct user_id)
     into n_rows, n_passwords, n_sessions, n_people
-    from public.site_accounts
-   where public.is_board_host(host);
-  delete from public.site_accounts where public.is_board_host(host);
+    from gone;
   raise notice 'job board sign-ins removed: % row(s), % with a password, % with a saved session, for % person(s)',
     n_rows, n_passwords, n_sessions, n_people;
 end $$;

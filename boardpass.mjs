@@ -164,7 +164,10 @@ async function main() {
   const open = (await openQ(",description:full_description").catch(() => openQ(",description")).catch(() => openQ("")))
     .filter((j) => boardOfPosting(j));
   const decided = new Map((await allRows(db, "board_routes?select=job_id,route&order=job_id.asc", 20000)).map((r) => [r.job_id, r.route]));
-  const others = (await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since)}&select=id,url,apply_url,title,company,location,ats,source,status,applied_at,found_at`, 40000))
+  // With each posting's own employment type where the database has it
+  // (migration 20261129020000): part-time is not matched to full-time.
+  const othersQ = (extra) => allRows(db, `jobs?found_at=gte.${encodeURIComponent(since)}&select=id,url,apply_url,title,company,location,ats,source,status,applied_at,found_at${extra}`, 40000);
+  const others = (await othersQ(",employment_type").catch(() => othersQ("")))
     .filter((j) => !boardOfPosting(j));
   const firms = await allRows(db, "companies?select=name,ats,token,pod,site", 20000);
   const waiting = await allRows(db, "company_candidates?select=name,status,ats,token,pod,site", 20000).catch(() => []);

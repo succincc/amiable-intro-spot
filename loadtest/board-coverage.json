@@ -58,6 +58,9 @@
    "title": "Warehouse Associate",
    "company": "Placeholder Logistics",
    "location": "Sampleville, NJ",
+   "employment_type": [
+    "full_time"
+   ],
    "url": "https://jobs.ashbyhq.com/placeholderlogistics/0a000000-0000-4000-8000-000000000006",
    "ats": "ashby",
    "status": "queued",
@@ -921,7 +924,7 @@
     "id": "c33",
     "url": "https://www.monster.com/job-openings/made-up-33--c0v33",
     "ats": "monster",
-    "title": "Stocker (Overnight)",
+    "title": "Stocker - Now Hiring",
     "company": "Fixture Mart"
    },
    "plain": "handoff",
@@ -1154,6 +1157,40 @@
     "ats": "glassdoor",
     "title": "Payroll Specialist",
     "company": "Fictional Payroll Co"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "a seasonal posting is not the employer's ordinary one",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c49",
+    "url": "https://www.indeed.com/viewjob?jk=cov0000000000049",
+    "ats": "indeed",
+    "title": "Seasonal Cashier",
+    "company": "Fixture Mart",
+    "location": "Sampleville, NJ"
+   },
+   "plain": "handoff",
+   "want": {
+    "route": "handoff"
+   }
+  },
+  {
+   "name": "part-time on the board, the employer's own posting on record as full-time",
+   "job": {
+    "status": "queued",
+    "found_at": "2026-11-26T08:00:00Z",
+    "id": "c50",
+    "url": "https://www.ziprecruiter.com/jobs/made-up-50/c0v00050",
+    "ats": "ziprecruiter",
+    "title": "Warehouse Associate (Part-Time)",
+    "company": "Placeholder Logistics",
+    "location": "Sampleville, NJ"
    },
    "plain": "handoff",
    "want": {

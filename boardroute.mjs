@@ -182,13 +182,17 @@ const CARRIERS_WIDE = [...CARRIERS, "redirect_uri", "redirecturi", "redirect_to"
   "applicationurl", "application_url", "companyurl", "company_url", "employerurl", "employer_url", "clickurl", "click_url", "targeturl", "target_url",
   "desturl", "dest_url", "rurl", "adurl", "landing", "landingpage", "landing_page", "externalurl", "external_url", "exturl", "ext_url", "out",
   "originalurl", "original_url", "continue", "next", "returnurl", "return_url", "returnto", "return_to"];
+// A page of jobs or of one job, by its address.
+const LIKE_AN_APPLICATION = /\/(jobs?|careers?|apply|application|positions?|openings?|vacanc|requisitions?|postings?|opportunit|recruit|hiring|employment|join)/i;
 // What a carried address must not be: a picture, a script, a style sheet.
 const NOT_A_PAGE = /\.(png|jpe?g|gif|svg|webp|ico|css|js|mjs|woff2?|ttf|mp4|pdf)$/i;
 
 /** A value as the web address it writes, however it was wrapped: percent-encoded (thrice at most) or base64; null where it is none. */
 function unwrapAddress(v, wide) {
   let val = String(v ?? "").trim();
-  for (let i = 0; i < (wide ? 3 : 2) && /^https?%(25)*3A/i.test(val); i++) {
+  // The reading before: encoded once or twice more. The wider one: thrice, however deep the "%" itself is encoded.
+  const encoded = wide ? /^https?%(25)*3A/i : /^https?%3A/i;
+  for (let i = 0; i < (wide ? 3 : 2) && encoded.test(val); i++) {
     try { val = decodeURIComponent(val); } catch { break; }
   }
   if (wide && !/^https?:/i.test(val) && /^[A-Za-z0-9+/_-]{16,}={0,2}$/.test(val)) {
@@ -224,15 +228,25 @@ export function carriedAddress(raw, opts = 0) {
     const frag = u.hash.slice(1);
     try { pairs.push(...new URLSearchParams(frag.includes("?") ? frag.slice(frag.indexOf("?") + 1) : frag)); } catch { /* not pairs */ }
   }
-  const take = (val) => {
+  const take = (val, plain) => {
     if (boardOf(val)) return carriedAddress(val, { depth: depth + 1, wide });
-    return wide ? throughTracker(val) : val;
+    if (!wide) return val;
+    const to = throughTracker(val);
+    // What only the wider reading finds must look like an application: on a
+    // hiring system, or a page of jobs. A link to an employer's front page
+    // (or anything else a parameter happens to carry) is not one.
+    return plain || systemOf(to) || LIKE_AN_APPLICATION.test(to) ? to : null;
   };
+  const query = u.searchParams.size ?? [...u.searchParams].length;
+  let n = 0;
   for (const [k, v] of pairs) {
+    const inQuery = n++ < query;
     if (!names.includes(k.toLowerCase())) continue;
     const val = unwrapAddress(v, wide);
     if (!val) continue;
-    const got = take(val);
+    // As the reading before took it: a name it knew, in the query, written plainly.
+    const plain = inQuery && CARRIERS.includes(k.toLowerCase()) && /^https?(:|%3A)/i.test(String(v).trim());
+    const got = take(val, plain);
     if (got) return got;
   }
   if (wide) {
@@ -240,7 +254,7 @@ export function carriedAddress(raw, opts = 0) {
     const m = (u.pathname + u.search).match(/\/(https?(?:%3A|:)(?:%2F|\/){1,2}.+)$/i);
     const val = m ? unwrapAddress(/^https?%/i.test(m[1]) ? m[1] : m[1].replace(/^(https?:)\/(?!\/)/i, "$1//"), true) : null;
     if (val) {
-      const got = take(val);
+      const got = take(val, false);
       if (got) return got;
     }
   }
@@ -305,7 +319,7 @@ const sameRole = (a, b) => {
 };
 /** The same role by the wider reading (samejob.mjs): employer, role and place each under another listing's dress. */
 export const sameRoleWide = (a, b) =>
-  sameEmployerNear(a.company, b.company) && sameRoleNear(a.title, b.title, a.location, b.location) && samePlaceNear(a.location, b.location);
+  sameEmployerNear(a.company, b.company) && sameRoleNear(a.title, b.title, a.location, b.location, a.employment_type, b.employment_type) && samePlaceNear(a.location, b.location);
 
 // One already applied to is the answer; then one on its way; then the newest.
 const rank = (o) => (o.applied_at ? 0 : ["applying", "queued"].includes(o.status) ? 1 : 2);
@@ -361,7 +375,8 @@ export function tenantIsEmployers(raw, company, tenants = []) {
   const t = compact(tenantOf(raw));
   if (t.length < 3) return false;
   const forms = employerForms(company);
-  if (forms.some((f) => f === t || (Math.min(f.length, t.length) >= 5 && (f.startsWith(t) || t.startsWith(f))))) return true;
+  // The employer's name, with at most what a system adds after it ("acmecareers", "acme2"): never a name that only begins the same.
+  if (forms.some((f) => f.length >= 3 && (f === t || (t.startsWith(f) && /^(careers?|jobs|inc|llc|corp|co|group|usa|us|hq|external|ext|\d{1,3})$/.test(t.slice(f.length)))))) return true;
   return (tenants ?? []).some((x) => compact(x.token) === t && systemOf(raw) === x.ats && sameEmployerNear(x.name, company));
 }
 

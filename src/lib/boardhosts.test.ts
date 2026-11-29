@@ -7,7 +7,9 @@ import { BOARD_DOMAINS, BOARD_SIGN_IN_REFUSED, hostOnly, isBoardHost } from "./b
 // @ts-expect-error — untyped root engine ESM module
 const route = await import("../../boardroute.mjs");
 
-const fixture = JSON.parse(readFileSync(new URL("../../loadtest/board-hosts.json", import.meta.url), "utf8")) as {
+const fixture = JSON.parse(
+  readFileSync(new URL("../../loadtest/board-hosts.json", import.meta.url), "utf8"),
+) as {
   board: string[];
   not_board: string[];
 };
@@ -23,7 +25,8 @@ describe("job board hosts: a board's sign-in is never stored", () => {
   });
 
   it("agrees with the engine on every host of the fixture", () => {
-    for (const h of [...fixture.board, ...fixture.not_board]) expect([h, isBoardHost(h)]).toEqual([h, route.boardOfHost(h) !== null]);
+    for (const h of [...fixture.board, ...fixture.not_board])
+      expect([h, isBoardHost(h)]).toEqual([h, route.boardOfHost(h) !== null]);
   });
 
   it("compares the host alone", () => {
@@ -34,18 +37,37 @@ describe("job board hosts: a board's sign-in is never stored", () => {
 
   it("the panel's own save refuses a board host before anything is sealed or written, and takes no session", () => {
     const src = readFileSync(new URL("./site-accounts.functions.ts", import.meta.url), "utf8");
-    const save = src.slice(src.indexOf("export const saveSiteAccount"), src.indexOf("export const removeSiteAccount"));
-    expect(save.indexOf("if (isBoardHost(host)) return { ok: false as const, message: BOARD_SIGN_IN_REFUSED }")).toBeGreaterThan(0);
+    const save = src.slice(
+      src.indexOf("export const saveSiteAccount"),
+      src.indexOf("export const removeSiteAccount"),
+    );
+    expect(
+      save.indexOf(
+        "if (isBoardHost(host)) return { ok: false as const, message: BOARD_SIGN_IN_REFUSED }",
+      ),
+    ).toBeGreaterThan(0);
     expect(save.indexOf("isBoardHost(host)")).toBeLessThan(save.indexOf("await seal("));
     expect(save.indexOf("isBoardHost(host)")).toBeLessThan(save.indexOf(".upsert("));
     expect(/session_state|data\.session/.test(src)).toBe(false);
     expect(BOARD_SIGN_IN_REFUSED).toMatch(/never stored/);
   });
 
+  it("the panel's server starts no search of a job board and says none was started", () => {
+    const src = readFileSync(new URL("./engine.functions.ts", import.meta.url), "utf8");
+    expect(
+      /discover-boards|dispatchBoardDiscovery|cloud discovery|connected job boards/.test(src),
+    ).toBe(false);
+  });
+
   it("a board sign-in left from before is never opened or listed", () => {
     const src = readFileSync(new URL("./site-accounts.functions.ts", import.meta.url), "utf8");
-    const list = src.slice(src.indexOf("export const listSiteAccounts"), src.indexOf("export const saveSiteAccount"));
+    const list = src.slice(
+      src.indexOf("export const listSiteAccounts"),
+      src.indexOf("export const saveSiteAccount"),
+    );
     expect(list.indexOf("if (isBoardHost(r.host)) continue;")).toBeGreaterThan(0);
-    expect(list.indexOf("if (isBoardHost(r.host)) continue;")).toBeLessThan(list.indexOf("openOrNull(r.password"));
+    expect(list.indexOf("if (isBoardHost(r.host)) continue;")).toBeLessThan(
+      list.indexOf("openOrNull(r.password"),
+    );
   });
 });

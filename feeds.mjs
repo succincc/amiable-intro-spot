@@ -437,10 +437,13 @@ async function fromJooble(titles, excludes, where, tally) {
 export function zipSearchOn(sources, env = process.env) {
   return env.ZIPRECRUITER === "on" && Array.isArray(sources) && sources.map((s) => String(s).toLowerCase()).includes("ziprecruiter");
 }
-// Left on the runner by the first person's refusal (or limit), for the others of the same run.
-const ZIP_NOTE = () => `${process.env.RUNNER_TEMP || process.env.TMPDIR || "/tmp"}/applynow-ziprecruiter-${process.env.GITHUB_RUN_ID || "local"}.stopped`;
+// Left on the runner by the first person's refusal (or limit), for the others
+// of the same run. Only on a runner (a run has a number): on somebody's own
+// machine a note would outlive the run it was about.
+const ZIP_NOTE = () => (process.env.GITHUB_RUN_ID ? `${process.env.RUNNER_TEMP || process.env.TMPDIR || "/tmp"}/applynow-ziprecruiter-${process.env.GITHUB_RUN_ID}.stopped` : null);
 /** What this run has already been told by the endpoint, if anything: "refused" or "limited". */
 export async function zipStoppedThisRun(file = ZIP_NOTE()) {
+  if (!file) return null;
   const fs = await import("node:fs");
   try { const t = fs.readFileSync(file, "utf8").trim(); return t === "refused" || t === "limited" ? t : null; } catch { return null; }
 }
@@ -506,7 +509,7 @@ async function fromZipRecruiter(titles, excludes, where, tally, sources) {
       },
       search: async (o) => (await import("./zipmcp.mjs")).runSearch(o),
       stoppedThisRun: () => zipStoppedThisRun(),
-      noteStopped: async (how) => fs.writeFileSync(ZIP_NOTE(), how),
+      noteStopped: async (how) => { if (ZIP_NOTE()) fs.writeFileSync(ZIP_NOTE(), how); },
     },
   });
 }

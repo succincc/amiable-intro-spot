@@ -142,11 +142,11 @@ out.reportApart = rep.stdout.split("\n").filter((l) => /^(submission on a job bo
 if (rep.status !== 0) fail.push(`the reporter exited ${rep.status}`);
 // Person 1's Indeed line: 9102 (handed off, opened, applied by the person), 9105 (handed off), 9107 (direct by its redirect, applied at the employer).
 const indeed1 = out.report.find((l) => /^indeed: found 3;/.test(l)) ?? "";
-if (!/employer's own application reached 1 \{"redirect_param":1\}, applied that way 1; handed to the person 2 \(opened by the person 1, applied by the person 1, /.test(indeed1)) fail.push(`person 1's Indeed line: ${indeed1}`);
+if (!/employer's own application reached 1 \{"redirect_param":1\}, applied that way 1 \(and 0 by the person themselves, at the employer\); handed to the person 2 \(opened by the person 1, applied by the person 1, /.test(indeed1)) fail.push(`person 1's Indeed line: ${indeed1}`);
 if (!out.report.some((l) => /^glassdoor: found 1; .*handed to the person 1 /.test(l))) fail.push("the report has no Glassdoor line with its hand-off");
 // Person 1's LinkedIn line: 9101 (direct by its redirect, applied at the employer), 9108 (the same role as the employer's own posting, which was applied to).
 const linkedin1 = out.report.find((l) => /^linkedin: found 2;/.test(l)) ?? "";
-if (!/employer's own application reached 2 \{[^}]*\}, applied that way 2;/.test(linkedin1) || !/"redirect_param":1/.test(linkedin1) || !/"employer_posting_near":1/.test(linkedin1)) fail.push(`person 1's LinkedIn line: ${linkedin1}`);
+if (!/employer's own application reached 2 \{[^}]*\}, applied that way 2 /.test(linkedin1) || !/"redirect_param":1/.test(linkedin1) || !/"employer_posting_near":1/.test(linkedin1)) fail.push(`person 1's LinkedIn line: ${linkedin1}`);
 if (out.reportApart.filter((l) => /^submission on a job board's own page: unsupported on every board/.test(l)).length !== 2) fail.push("the report does not say, for each person, that submission on a board is unsupported");
 if (out.reportApart.filter((l) => /^integration that works, ziprecruiter: its own read-only search/.test(l)).length !== 2) fail.push("the report does not set the one working integration apart");
 if (!out.reportApart.some((l) => /^job board sign-ins still stored: 0;/.test(l))) fail.push("the report does not count the board sign-ins stored");
