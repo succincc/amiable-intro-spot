@@ -3,14 +3,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   buildQuestionnaire,
-  cleanAnswer,
-  engineQKey,
-  savedWording,
   type AnswerRow,
   type Group,
   type Kind,
   type WaitingJob,
 } from "@/lib/questionnaire";
+import type { SaveResult } from "@/lib/review.server";
 
 // ============================================================================
 // questionnaire.functions.ts: the questions the signed-in person's parked
@@ -20,7 +18,8 @@ import {
 // Read and written with the person's own session (own_rows): nobody sees or
 // answers another's. An answer is saved where the applier reads it: one of
 // the profile's own facts, or a confirmed answer under each writing of the
-// question the forms used. The database then sends every posting of theirs
+// question the forms used, said as the person's own (answers.provenance,
+// migration 20261129110000; review.server.ts saveGroupAnswer). The database then sends every posting of theirs
 // that was waiting on it, and on nothing else, back to the queue (migration
 // 20261129050000); what came back is counted here from the posting rows.
 // ============================================================================
@@ -123,22 +122,7 @@ export const listQuestionnaire = createServerFn({ method: "POST" })
     };
   });
 
-// The profile's facts a questionnaire may save, and nothing else.
-const PROFILE_WRITABLE = new Set([
-  "citizenship",
-  "date_of_birth",
-  "over_18",
-  "needs_sponsorship",
-  "work_authorized",
-  "salary_expectation",
-  "years_experience",
-  "education_level",
-  "can_background_check",
-  "willing_to_relocate",
-]);
-
-export type SaveResult =
-  { ok: true; saved: number; reconsidered: number } | { ok: false; message: string };
+export type { SaveResult };
 
 /**
  * Save the person's answer to one outstanding question. The question is
@@ -157,63 +141,7 @@ export const saveQuestionnaireAnswer = createServerFn({ method: "POST" })
     const q = await load(supabase);
     const g = q.groups.find((x) => x.key === data.key);
     if (!g) return { ok: false, message: "That question is no longer waiting on an answer." };
-    const clean = cleanAnswer(g.kind, g.options, data.answer);
-    if (!clean.ok) return clean;
-    let saved = 0;
-    if (g.saveTo === "profile") {
-      const field = g.profileField ?? "";
-      if (!PROFILE_WRITABLE.has(field))
-        return { ok: false, message: "That field is not one a questionnaire saves." };
-      const value = field === "salary_expectation" ? Math.round(Number(clean.value)) : clean.value;
-      const { error } = await supabase
-        .from("profile")
-        .update({ [field]: value })
-        .eq("id", 1);
-      if (error) return { ok: false, message: error.message };
-      saved = 1;
-    } else {
-      for (const m of g.members) {
-        const wording = savedWording(m);
-        if (m.waitingIds.length && wording === m.question) {
-          // The question as the applier recorded it, now answered.
-          const { error } = await supabase
-            .from("answers")
-            .update({ answer: clean.value, confirmed: true, generated: false })
-            .in("id", m.waitingIds);
-          if (error) return { ok: false, message: error.message };
-        } else {
-          // A writing nothing recorded, or one said as its employer's own:
-          // a confirmed answer of its own.
-          const q_key = engineQKey(wording);
-          if (q_key.length < 3) continue;
-          const { error } = await supabase.from("answers").upsert(
-            {
-              q_key,
-              question: wording.slice(0, 300),
-              answer: clean.value,
-              confirmed: true,
-              generated: false,
-              field_type:
-                m.fieldType ??
-                (g.kind === "number" ? "number" : g.kind === "date" ? "date" : "text"),
-              options: m.options,
-            },
-            { onConflict: "user_id,q_key" },
-          );
-          if (error) return { ok: false, message: error.message };
-        }
-        saved++;
-      }
-    }
-    // What the database sent back to the queue on that save.
-    let reconsidered = 0;
-    for (let i = 0; i < g.jobIds.length; i += 100) {
-      const { count } = await supabase
-        .from("jobs")
-        .select("id", { count: "exact", head: true })
-        .in("id", g.jobIds.slice(i, i + 100))
-        .eq("status", "queued");
-      reconsidered += count ?? 0;
-    }
-    return { ok: true, saved, reconsidered };
+    // Saved as the person's own (answers.provenance, migration 20261129110000).
+    const { saveGroupAnswer } = await import("@/lib/review.server");
+    return saveGroupAnswer(supabase, g, data.answer);
   });

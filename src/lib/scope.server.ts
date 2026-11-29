@@ -15,7 +15,7 @@
 /** The tables whose rows belong to a person. */
 export const OWN_TABLES = new Set([
   "agent", "answers", "assessments", "call_keys", "companies", "company_candidates", "email_sync", "emails", "experience",
-  "archive_ledger", "archive_stubs", "google_tokens", "job_events", "jobs", "outreach", "posting_seen", "profile", "runs", "search_config", "site_accounts", "user_keys",
+  "archive_ledger", "archive_stubs", "google_tokens", "job_events", "jobs", "outreach", "posting_seen", "profile", "review_marks", "runs", "search_config", "site_accounts", "user_keys",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -61,3 +61,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node schedule.mjs
+      # The review's counts come from the panel's own TypeScript
+      # (src/lib/review.ts), which Node reads as it is from 22.18 on. Last,
+      # so every step above keeps the Node it was written for.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The one-time onboarding review, per person, in counts
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs reviewcount.mjs

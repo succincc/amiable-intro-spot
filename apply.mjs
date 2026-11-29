@@ -46,7 +46,7 @@ import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
-import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly } from "./screening.mjs";
+import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { useOwnKey } from "./ownkey.mjs";
@@ -13910,16 +13910,31 @@ async function saveGeneratedAnswer(question, answer, fieldType) {
 const NOT_A_QUESTION =
   /verification code|\bpin-code\b|^primaryquestionnaire--|^select one required [0-9a-f]{16,}|^(month|year)\b[^?]*datesection|^(company|role description|degree(\s*\/\s*certificate)?|middle name|county|overall result|phone device type)\b(?![^?]*\?)|^state\s+(state|select|province)\b|^if (yes|no|so|applicable),? |^other agency\b|^please (select as appropriate|of the below options)|^note to california residents/i;
 
+/**
+ * Whether the database says who said each answer (answers.provenance,
+ * migration 20261129110000). Asked once a run; until it does, answers are
+ * read and written as before.
+ */
+let PROVENANCE = null;
+const provenanceKnown = () => (PROVENANCE ??= db("answers?select=provenance&limit=1").then(() => true).catch(() => false));
+
 async function refreshAnswers(profile) {
   const flat = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  // Each write below says who it is (a rule's or an assumption), so the
+  // database never takes it for the person's; and what the person said is
+  // never changed or put back to waiting here.
+  const known = await provenanceKnown();
+  const notTheirs = known ? "&or=(provenance.is.null,provenance.neq.person)" : "";
   // Answers already saved that the profile now says otherwise: a link that
   // was changed, a citizenship that was set. The profile is where those
   // live, and a saved answer is looked at before the profile on a form, so
   // a stale one would go on being typed.
   let brought = 0;
   {
-    const kept = await db("answers?confirmed=eq.true&or=(question.ilike.*citizen*,question.ilike.*linkedin*,question.ilike.*github*,question.ilike.*portfolio*,question.ilike.*website*)&select=id,question,answer,options&limit=300").catch(() => null);
+    const kept = await db(`answers?confirmed=eq.true&or=(question.ilike.*citizen*,question.ilike.*linkedin*,question.ilike.*github*,question.ilike.*portfolio*,question.ilike.*website*)&select=id,question,answer,options${known ? ",provenance" : ""}&limit=300`).catch(() => null);
     for (const row of kept ?? []) {
+      // The person's own answer stays as they said it.
+      if (row.provenance === "person") continue;
       let want = fromProfile(row.question, profile);
       if (!want) continue;
       const options = Array.isArray(row.options) ? row.options.map(String).filter(Boolean) : [];
@@ -13929,7 +13944,7 @@ async function refreshAnswers(profile) {
         want = hit;
       }
       if (flat(row.answer) === flat(want)) continue;
-      await db(`answers?id=eq.${row.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want }) }).then(() => brought++).catch(() => {});
+      await db(`answers?id=eq.${row.id}${notTheirs}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want, ...(known ? { provenance: "rule" } : {}) }) }).then(() => brought++).catch(() => {});
     }
   }
   // Answers this pass once assumed for a question only the person can
@@ -13940,11 +13955,11 @@ async function refreshAnswers(profile) {
   // and the person is asked. Nothing is deleted; what the person saved
   // themselves (generated false) is never touched.
   {
-    const assumedRows = (await allRows(db, "answers?confirmed=eq.true&generated=eq.true&select=id,question,q_key&order=id.asc", 4000).catch(() => [])) ?? [];
-    const back = assumedRows.filter((a) => personOnly(a.question || a.q_key)).map((a) => a.id);
+    const assumedRows = (await allRows(db, `answers?confirmed=eq.true&generated=eq.true&select=id,question,q_key${known ? ",provenance" : ""}&order=id.asc`, 4000).catch(() => [])) ?? [];
+    const back = assumedRows.filter((a) => machineAssumed(a) && personOnly(a.question || a.q_key)).map((a) => a.id);
     let undone = 0;
     for (let i = 0; i < back.length; i += 50) {
-      const ok = await db(`answers?id=in.(${back.slice(i, i + 50).join(",")})&generated=eq.true`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ confirmed: false }) }).then(() => true).catch(() => false);
+      const ok = await db(`answers?id=in.(${back.slice(i, i + 50).join(",")})${notTheirs}&generated=eq.true`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ confirmed: false }) }).then(() => true).catch(() => false);
       if (!ok) break;
       undone += back.slice(i, i + 50).length;
     }
@@ -14073,7 +14088,7 @@ async function refreshAnswers(profile) {
       await db(`answers?id=eq.${row.id}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ answer: want, confirmed: true, ...(assumed ? { generated: true } : {}) }),
+        body: JSON.stringify({ answer: want, confirmed: true, ...(assumed ? { generated: true } : {}), ...(known ? { provenance: assumed ? "assumed" : "rule" } : {}) }),
       });
       answered++;
     } catch {
@@ -14655,8 +14670,10 @@ const main = async () => {
   // An answer the rules once assumed (generated) for a question only the
   // person can answer is never used, even where the answers pass above could
   // not put it back.
-  const everyAnswer = ((await allRows(db, "answers?confirmed=eq.true&select=q_key,question,answer,generated&order=q_key.asc", 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer"))) ?? [])
-    .filter((a) => !(a.generated === true && personOnly(a.question || a.q_key)));
+  // An answer the person said (answers.provenance) is theirs, whatever an
+  // older page left it marked as.
+  const everyAnswer = ((await allRows(db, `answers?confirmed=eq.true&select=q_key,question,answer,generated${(await provenanceKnown()) ? ",provenance" : ""}&order=q_key.asc`, 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer"))) ?? [])
+    .filter((a) => !(machineAssumed(a) && personOnly(a.question || a.q_key)));
   CONFIRMED_QUALS = confirmedQualifications(everyAnswer);
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed

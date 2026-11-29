@@ -137,6 +137,25 @@ jobs:
             psql -U postgres -d apn_q -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
           done
           psql -U postgres -d apn_q -v ON_ERROR_STOP=1 -qtA -f loadtest/questionnaire.test.sql
+      - name: The onboarding review's record says who said each answer from evidence only, never un-confirms the person's, and a confirmation sends back only postings then settled
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          for db in apn_review apn_review_q; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 < "20261129110000_onboarding_review.sql"'); do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+          done
+          # Rows saved the old way, then the migration, then the checks.
+          psql -U postgres -d apn_review -q -v ON_ERROR_STOP=1 -f loadtest/review.seed.sql
+          psql -U postgres -d apn_review -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129110000_onboarding_review.sql
+          psql -U postgres -d apn_review -v ON_ERROR_STOP=1 -qtA -f loadtest/review.test.sql
+          # And the questionnaire's own checks, unchanged, with the migration in place.
+          psql -U postgres -d apn_review_q -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129110000_onboarding_review.sql
+          psql -U postgres -d apn_review_q -v ON_ERROR_STOP=1 -qtA -f loadtest/questionnaire.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

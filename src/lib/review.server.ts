@@ -1,0 +1,356 @@
+// ============================================================================
+// review.server.ts: the onboarding review (review.ts) read from, and saved
+// to, one person's own rows, with their own session: row-level security
+// keeps every read and write to that person (own_rows). Shared by
+// review.functions.ts and questionnaire.functions.ts.
+//
+// Saving says who said it: answers.provenance "person" and, for a profile
+// fact, a review_marks row with the value confirmed (migration
+// 20261129110000). Until that migration is in place the questionnaire
+// still saves as it did, and the review's own saves say it is not ready.
+//
+// What goes back to the queue on a save is the database's to decide
+// (questionnaire_reconsider, migration 20261129050000): only postings whose
+// every outstanding question is then settled. It is counted here, never done.
+// ============================================================================
+
+import {
+  engineQKey,
+  savedWording,
+  cleanAnswer,
+  type AnswerRow,
+  type Group,
+  type WaitingJob,
+} from "@/lib/questionnaire";
+import {
+  buildReview,
+  REVIEW_WRITABLE,
+  reviewValue,
+  type Mark,
+  type Review,
+  type ReviewAnswerRow,
+  type ReviewEntry,
+} from "@/lib/review";
+
+// The person's own session, read by table name; the rows are typed where they are used.
+export type Db = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (t: string) => any;
+};
+type Err = { message: string; code?: string } | null;
+
+export async function pages<T>(
+  query: (from: number) => PromiseLike<{ data: unknown; error: Err }>,
+  most = 20_000,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < most; from += 1000) {
+    const { data, error } = await query(from);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+/** A column or table this database does not have yet (a migration not yet published). */
+export const notThereYet = (e: Err) =>
+  !!e &&
+  (/^(42703|42P01|PGRST204|PGRST205)$/.test(String(e.code ?? "")) ||
+    /does not exist|schema cache|could not find/i.test(e.message));
+
+export async function loadProfile(supabase: Db) {
+  const { data: p, error } = await supabase.from("profile").select("*").eq("id", 1).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (p ?? null) as Record<string, unknown> | null;
+}
+
+export async function loadParked(supabase: Db) {
+  return pages<WaitingJob>((from) =>
+    supabase
+      .from("jobs")
+      .select("id,company,last_error,status,help_reason,applied_at,confirm_state")
+      .eq("status", "needs_help")
+      .eq("help_reason", "incomplete")
+      .is("applied_at", null)
+      .order("id", { ascending: true })
+      .range(from, from + 999),
+  );
+}
+
+const ANSWER_COLUMNS =
+  "id,q_key,question,answer,confirmed,options,field_type,generated,reusable,times_used";
+
+/** The person's answers, with who said each where the database says it; and whether it does. */
+export async function loadAnswers(
+  supabase: Db,
+): Promise<{ rows: ReviewAnswerRow[]; provenance: boolean }> {
+  const read = (cols: string) =>
+    pages<ReviewAnswerRow>((from) =>
+      supabase
+        .from("answers")
+        .select(cols)
+        .order("id", { ascending: true })
+        .range(from, from + 999),
+    );
+  const probe = await supabase.from("answers").select("provenance").limit(1);
+  if (notThereYet(probe.error)) return { rows: await read(ANSWER_COLUMNS), provenance: false };
+  if (probe.error) throw new Error(probe.error.message);
+  return { rows: await read(`${ANSWER_COLUMNS},provenance`), provenance: true };
+}
+
+export async function loadMarks(supabase: Db): Promise<{ marks: Mark[]; ready: boolean }> {
+  const { data, error } = await supabase
+    .from("review_marks")
+    .select("item,state,value,at")
+    .limit(5000);
+  if (notThereYet(error)) return { marks: [], ready: false };
+  if (error) throw new Error(error.message);
+  return { marks: (data ?? []) as Mark[], ready: true };
+}
+
+/** The employers of postings the applier answered or will answer forms for. */
+async function loadEmployers(supabase: Db): Promise<string[]> {
+  const rows = await pages<{ company: string | null }>(
+    (from) =>
+      supabase
+        .from("jobs")
+        .select("company")
+        .in("status", ["queued", "applying", "applied", "interview", "offer", "rejected"])
+        .order("id", { ascending: true })
+        .range(from, from + 999),
+    10_000,
+  );
+  return [...new Set(rows.map((r) => r.company ?? "").filter(Boolean))];
+}
+
+export async function loadReview(supabase: Db): Promise<{ review: Review; ready: boolean }> {
+  const [profile, jobs, answers, marks, employers] = await Promise.all([
+    loadProfile(supabase),
+    loadParked(supabase),
+    loadAnswers(supabase),
+    loadMarks(supabase),
+    loadEmployers(supabase),
+  ]);
+  return {
+    review: buildReview({ profile, jobs, answers: answers.rows, marks: marks.marks, employers }),
+    ready: answers.provenance && marks.ready,
+  };
+}
+
+/** How many of the person's postings are parked on a missing answer now. */
+async function parkedCount(supabase: Db): Promise<number> {
+  const { count } = await supabase
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "needs_help")
+    .eq("help_reason", "incomplete");
+  return count ?? 0;
+}
+
+/**
+ * A write that says the person said it; where the database cannot hold
+ * that yet, the same write without it (what the questionnaire always did).
+ */
+async function asPerson(write: (said: { provenance?: "person" }) => PromiseLike<{ error: Err }>) {
+  const first = await write({ provenance: "person" });
+  if (!notThereYet(first.error)) return first;
+  return write({});
+}
+
+export type SaveResult =
+  { ok: true; saved: number; reconsidered: number } | { ok: false; message: string };
+
+/**
+ * Save the person's answer to one question parked postings are waiting on
+ * (questionnaire.ts): one of the profile's own facts, or a confirmed answer
+ * under each writing of the question the forms used, said as the person's.
+ */
+export async function saveGroupAnswer(supabase: Db, g: Group, answer: string): Promise<SaveResult> {
+  const clean = cleanAnswer(g.kind, g.options, answer);
+  if (!clean.ok) return clean;
+  let saved = 0;
+  if (g.saveTo === "profile") {
+    const field = g.profileField ?? "";
+    if (!PROFILE_WRITABLE.has(field))
+      return { ok: false, message: "That field is not one a questionnaire saves." };
+    const value = field === "salary_expectation" ? Math.round(Number(clean.value)) : clean.value;
+    const { error } = await supabase
+      .from("profile")
+      .update({ [field]: value })
+      .eq("id", 1);
+    if (error) return { ok: false, message: error.message };
+    saved = 1;
+  } else {
+    for (const m of g.members) {
+      const wording = savedWording(m);
+      if (m.waitingIds.length && wording === m.question) {
+        // The question as the applier recorded it, now answered.
+        const { error } = await asPerson((said) =>
+          supabase
+            .from("answers")
+            .update({ answer: clean.value, confirmed: true, generated: false, ...said })
+            .in("id", m.waitingIds),
+        );
+        if (error) return { ok: false, message: error.message };
+      } else {
+        // A writing nothing recorded, or one said as its employer's own:
+        // a confirmed answer of its own.
+        const q_key = engineQKey(wording);
+        if (q_key.length < 3) continue;
+        const { error } = await asPerson((said) =>
+          supabase.from("answers").upsert(
+            {
+              q_key,
+              question: wording.slice(0, 300),
+              answer: clean.value,
+              confirmed: true,
+              generated: false,
+              field_type:
+                m.fieldType ??
+                (g.kind === "number" ? "number" : g.kind === "date" ? "date" : "text"),
+              options: m.options,
+              ...said,
+            },
+            { onConflict: "user_id,q_key" },
+          ),
+        );
+        if (error) return { ok: false, message: error.message };
+      }
+      saved++;
+    }
+  }
+  // What the database sent back to the queue on that save.
+  let reconsidered = 0;
+  for (let i = 0; i < g.jobIds.length; i += 100) {
+    const { count } = await supabase
+      .from("jobs")
+      .select("id", { count: "exact", head: true })
+      .in("id", g.jobIds.slice(i, i + 100))
+      .eq("status", "queued");
+    reconsidered += count ?? 0;
+  }
+  return { ok: true, saved, reconsidered };
+}
+
+// The profile's facts a questionnaire may save, and nothing else.
+export const PROFILE_WRITABLE = new Set([
+  "citizenship",
+  "date_of_birth",
+  "over_18",
+  "needs_sponsorship",
+  "work_authorized",
+  "salary_expectation",
+  "years_experience",
+  "education_level",
+  "can_background_check",
+  "willing_to_relocate",
+]);
+
+/**
+ * Save one review item: confirm it as it stands, or with another value; or
+ * skip it, where it is the person's to leave. Looked up again from the
+ * person's own rows by its key: what is saved, and where, comes from those
+ * rows, never from the request beyond the key and the answer.
+ */
+export async function saveReviewItem(
+  supabase: Db,
+  data: { key: string; answer: string; skip: boolean },
+): Promise<SaveResult> {
+  const { review, ready } = await loadReview(supabase);
+  const item = review.entries.find((e) => e.key === data.key);
+  if (!item) return { ok: false, message: "That is no longer waiting for you." };
+  if (data.skip) {
+    if (!item.skippable)
+      return { ok: false, message: "This one is needed to apply for you; it cannot be skipped." };
+    if (!ready)
+      return {
+        ok: false,
+        message: "The review is not ready yet: try again after the next update.",
+      };
+    const { error } = await supabase
+      .from("review_marks")
+      .upsert(
+        { item: item.key, state: "skipped", value: null, at: new Date().toISOString() },
+        { onConflict: "user_id,item" },
+      );
+    return error ? { ok: false, message: error.message } : { ok: true, saved: 0, reconsidered: 0 };
+  }
+  if (item.source === "question" && item.group)
+    return saveGroupAnswer(supabase, item.group, data.answer);
+  if (!ready)
+    return { ok: false, message: "The review is not ready yet: try again after the next update." };
+  const v = reviewValue(item, data.answer);
+  if (!v.ok) return v;
+  const before = await parkedCount(supabase);
+  if (item.source === "fact") return saveFact(supabase, item, v.value, v.same, before);
+  return saveAnswerRows(supabase, item, v.value, before);
+}
+
+async function saveFact(
+  supabase: Db,
+  item: ReviewEntry,
+  value: string,
+  same: boolean,
+  before: number,
+): Promise<SaveResult> {
+  const field = item.profileField ?? "";
+  if (!REVIEW_WRITABLE.has(field))
+    return { ok: false, message: "That field is not one the review saves." };
+  if (!same) {
+    // A value changed is a profile fact saved: the database sends back what it settles.
+    const { error } = await supabase
+      .from("profile")
+      .update({ [field]: value })
+      .eq("id", 1);
+    if (error) return { ok: false, message: error.message };
+  }
+  const { error } = await supabase
+    .from("review_marks")
+    .upsert(
+      { item: `fact:${field}`, state: "confirmed", value, at: new Date().toISOString() },
+      { onConflict: "user_id,item" },
+    );
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, saved: 1, reconsidered: Math.max(0, before - (await parkedCount(supabase))) };
+}
+
+async function saveAnswerRows(
+  supabase: Db,
+  item: ReviewEntry,
+  value: string,
+  before: number,
+): Promise<SaveResult> {
+  if (!item.rowIds.length) return { ok: false, message: "Nothing on file to confirm." };
+  // Rows that already say it: said as the person's, the answer as it is.
+  // Rows that say otherwise: the person's answer, which the database reads
+  // as an answer saved (questionnaire_reconsider).
+  const { data: rows, error: readErr } = await supabase
+    .from("answers")
+    .select("id,answer")
+    .in("id", item.rowIds);
+  if (readErr) return { ok: false, message: readErr.message };
+  const list = (rows ?? []) as Array<Pick<AnswerRow, "id" | "answer">>;
+  const sameIds = list.filter((r) => String(r.answer ?? "").trim() === value).map((r) => r.id);
+  const otherIds = list.filter((r) => String(r.answer ?? "").trim() !== value).map((r) => r.id);
+  if (sameIds.length) {
+    const { error } = await supabase
+      .from("answers")
+      .update({ provenance: "person", confirmed: true, generated: false })
+      .in("id", sameIds);
+    if (error) return { ok: false, message: error.message };
+  }
+  if (otherIds.length) {
+    const { error } = await supabase
+      .from("answers")
+      .update({ answer: value, provenance: "person", confirmed: true, generated: false })
+      .in("id", otherIds);
+    if (error) return { ok: false, message: error.message };
+  }
+  return {
+    ok: true,
+    saved: sameIds.length + otherIds.length,
+    reconsidered: Math.max(0, before - (await parkedCount(supabase))),
+  };
+}
