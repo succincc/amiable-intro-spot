@@ -17,10 +17,20 @@ name: storage
 #           to the file) or archived (the row goes, its fingerprint and stub
 #           stay); the shared descriptions nothing whole refers to let go
 #
-# Also weekly (Sunday, 05:17 UTC): the report, and archival itself only when
-# the repository variable ARCHIVE_ADAPTIVE_APPLY is "1" (set it once a report
-# has been read). Every step checks itself against the database before it
-# removes anything; the level decides how soon (docs/STORAGE.md).
+# Also weekly (Sunday, 05:17 UTC): the report, and archival itself as the
+# policy says (approved by the owner, 29 Nov 2026), but only when the
+# safeguards job below has passed on this very commit: archive.mjs's own run
+# on a throwaway database with the production structure, proving the round
+# trip byte for byte, the checksum before any removal, nothing removed
+# without a verified copy, every interruption recovered, owner only, each
+# person apart (loadtest/safeguards.mjs). If it fails, the run only reports.
+#
+# Off switch: set the repository variable ARCHIVE_ADAPTIVE_APPLY to "0" and
+# the weekly run only reports (mode archive by hand still archives, after
+# the same safeguards). ARCHIVE_CODEC "gzip" keeps new files gzip (default
+# brotli once migration 20261129120000 is applied). Every step checks itself
+# against the database before it removes anything; the level decides how
+# soon (docs/STORAGE.md). usage.mjs prints what the free plan counts.
 
 on:
   schedule:
@@ -42,9 +52,54 @@ permissions:
   contents: read
 
 jobs:
-  storage:
+  safeguards:
+    # Only where archival could be done: the weekly run and mode archive.
+    if: github.event_name == 'schedule' || github.event.inputs.mode == 'archive'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: loadtest-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: loadtest-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Every safeguard archival rests on, on the production structure (made-up rows; nothing here reaches the real database)
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          # Twice: with every migration, and without 20261129120000 (brotli
+          # files), which production may not have applied yet; archive.mjs
+          # then writes gzip, and that path is proved too.
+          for v in all before_codec; do
+            db=apn_safeguards_$v
+            psql -q -c "drop database if exists $db" -c "create database $db"
+            psql -d $db -q -f loadtest/supabase-shim.sql
+            psql -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in $(ls supabase/migrations | awk -v v=$v '$0 >= "20261128060000" && (v == "all" || $0 < "20261129120000")'); do
+              psql -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+            node loadtest/safeguards.mjs $db ${db}_t
+          done
+
+  storage:
+    needs: safeguards
+    # The report runs whatever the safeguards said; archival only after they passed.
+    if: always()
+    runs-on: ubuntu-latest
+    # A long first catch-up is safe to cut off: every step resumes where it stopped.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,12 +121,21 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           MODE: ${{ github.event.inputs.mode || 'report' }}
         run: node storage.mjs
-      - name: Adaptive archival, reported; done when asked (or weekly, once the owner has said so)
+      - name: Adaptive archival, reported; done weekly and when asked, once the safeguards passed (off switch ARCHIVE_ADAPTIVE_APPLY=0)
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           MODE: adaptive
-          ARCHIVE_APPLY: ${{ (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY == '1')) && '1' || '0' }}
+          ARCHIVE_APPLY: ${{ (needs.safeguards.result == 'success' && (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY != '0'))) && '1' || '0' }}
+          ARCHIVE_CODEC: ${{ vars.ARCHIVE_CODEC || 'br' }}
         run: node archive.mjs
+      - name: What the free plan counts, measured (read only; counts and sizes)
+        if: always()
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node usage.mjs

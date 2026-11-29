@@ -90,6 +90,17 @@ export function sharedShare(people) {
  *              read into the catalogue first (live 29 Nov: 4,349 texts for
  *              about 8,650 postings found in 30 days)
  */
+/**
+ * The files' ratio by codec (archivebench.mjs, 29 Nov 2026): gzip as
+ * assumed above; brotli (quality 10, 16 MB window, archive.mjs's) was 1.23
+ * times gzip on real English with no repeats (package READMEs: 4.60 against
+ * 3.74), and 1.91 times on made-up months shaped like the real ones
+ * (tailored resumes near copies of each other, an employer's paragraphs on
+ * each of its postings, mail from a system's templates: 8.32 against 4.36).
+ * Conservative is the first; expected the second, discounted.
+ */
+export const CODEC_RATIO = { gzip: 3.5, br_conservative: 3.5 * 1.23, br_expected: 3.5 * 1.85 };
+
 export const ASSUME = { fixed: 60 * MB, bloat: 1.2, far: 0.45, scored: 0.15, kept_skip: 0.05, queue_days: 180, ratio: 3.5, resumes: 0.6 * MB, texted: 0.5 };
 
 /**
