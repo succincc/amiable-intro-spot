@@ -161,6 +161,18 @@ describe("the pass that gets what cannot wait in front of the person", () => {
     expect(by).toEqual({ m1: "acted/booked", m2: "superseded/rejected", m3: "expired/deadline_passed" });
   });
 
+  it("a message filed again as something that asks nothing closes its notice: nobody is told or reminded about a receipt", async () => {
+    const db = fakeDb(world([email("m1"), email("m2", { thread_id: "t-m2", from_addr: "casey@fabrikam-foods.test", job_id: null })]), { rules });
+    await runUrgent(db, T0, deps(true));
+    expect(sent).toHaveLength(2);
+    // The mailbox's own re-reading files m1 as a receipt; m2 is removed altogether.
+    db.tables["emails"]!.find((e) => e.message_id === "m1")!.category = "confirmation";
+    db.tables["emails"]!.splice(db.tables["emails"]!.findIndex((e) => e.message_id === "m2"), 1);
+    expect(await runUrgent(db, at(13), deps(true))).toMatchObject({ superseded: 2, reminded: 0, open: 0 });
+    expect(sent).toHaveLength(2);
+    expect(db.tables["urgent_notices"]!.map((n) => `${n.state}/${n.acted_how}`)).toEqual(["superseded/nothing_to_do", "superseded/nothing_to_do"]);
+  });
+
   it("honours the person's own switches: no email with notices off or immediate off (the feed still shows it), and no reminders when they ask for none", async () => {
     const off = fakeDb(world([email("m1")], { profile: [{ id: 1, email: "sam@example.test", timezone: "America/New_York", notify_moments: false }] }), { rules });
     expect(await runUrgent(off, T0, deps(true))).toMatchObject({ noticed: 1 });

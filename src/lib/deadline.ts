@@ -43,6 +43,9 @@ const TO_THE_READER = /\b(?:please|kindly|you (?:must|need|should|will need|have
 const REQUIRES_READER =
   /\b(?:please|kindly|you (?:must|need|should|will need|have to|are (?:required|asked|expected))|(?:need|require|ask for|expect|await) your|your (?:response|reply|answer|decision|availability) (?:is|by|no later))\b/i;
 
+/** The reader's own availability being asked about, which is not a deadline. */
+const THEIR_TIME = /\b(?:you|he|she|they)(?:'re| are| is| will be| would be)? (?:still |also )?(?:available|free)\b|\b(?:are|is|would|will) (?:you|he|she|they) (?:be )?(?:available|free)\b|\bavailable (?:to|for) (?:a |an |the )?(?:\d+[- ]?(?:minute|min|hour)s? )?(?:call|chat|interview|meeting|conversation|screen|talk|speak|meet)/i;
+
 const sentencesOf = (text: string) =>
   String(text ?? "")
     .replace(/\r/g, "")
@@ -92,9 +95,11 @@ export function deadlineOf(text: string | null | undefined, received: Date, zone
   for (const s of sentencesOf(all)) {
     if (THEIR_PROMISE.test(s) && !REQUIRES_READER.test(s)) continue;
 
-    // The older reader's shapes first, on this sentence alone.
+    // The older reader's shapes first, on this sentence alone. "Are you
+    // available for 2 hours on Tuesday?" is about the reader's time, not a
+    // time by which anything is wanted.
     const old = deadlineIn(s);
-    if (old) {
+    if (old && !(/^\d/.test(old) && THEIR_TIME.test(s))) {
       return { text: old, at: dueAt(old, received) };
     }
 
@@ -108,7 +113,7 @@ export function deadlineOf(text: string | null | undefined, received: Date, zone
 
     // "the link is active for 7 days", "expires after 72 hours".
     m = s.match(new RegExp(`\\b(?:valid|active|available|open|good|live) for (?:the next |only )?(${NUM}) (${UNIT})\\b|\\bexpires? (?:in|after|within) (${NUM}) (${UNIT})\\b`, "i"));
-    if (m) return { text: `${m[1] ?? m[3]} ${m[2] ?? m[4]}`.toLowerCase(), at: spanFrom(count((m[1] ?? m[3])!), (m[2] ?? m[4])!, received) };
+    if (m && !THEIR_TIME.test(s)) return { text: `${m[1] ?? m[3]} ${m[2] ?? m[4]}`.toLowerCase(), at: spanFrom(count((m[1] ?? m[3])!), (m[2] ?? m[4])!, received) };
 
     // "by 5 PM on Thursday", "by noon tomorrow", "by end of day Friday", "by Friday", "no later than COB Wednesday".
     m = s.match(

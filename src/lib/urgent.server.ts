@@ -187,8 +187,31 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
     }
   }
 
-  const open = [...noticeOf.values()].filter((n) => n.state === "open");
+  let open = [...noticeOf.values()].filter((n) => n.state === "open");
   if (!open.length) return out;
+
+  // A notice whose message is no longer mail that asks anything (filed again
+  // as a receipt by the reading above, or removed) is closed: nobody is told
+  // or reminded about it.
+  {
+    const absent = open.filter((n) => !mailOf.has(String(n.message_id)));
+    if (absent.length) {
+      const { data: there, error: unread } = await supabase.from("emails").select("message_id, category, direction").in("message_id", absent.map((n) => n.message_id)).limit(absent.length);
+      if (!unread) {
+        const asking = new Set((there ?? []).filter((e: any) => e.direction === "in" && ["interview", "offer", "action_needed"].includes(String(e.category))).map((e: any) => String(e.message_id)));
+        for (const n of absent) {
+          if (asking.has(String(n.message_id))) continue;
+          const { data: closed } = await supabase.from("urgent_notices").update({ state: "superseded", acted_how: "nothing_to_do", acted_at: now.toISOString() }).eq("id", n.id).eq("state", "open").select("id");
+          if (closed?.length) {
+            n.state = "superseded";
+            out.superseded++;
+          }
+        }
+        open = open.filter((n) => n.state === "open");
+        if (!open.length) return out;
+      }
+    }
+  }
 
   // 2. Each open one settled against the conversation as it now stands.
   const threads = [...new Set(open.map((n) => n.thread_id).filter(Boolean))];

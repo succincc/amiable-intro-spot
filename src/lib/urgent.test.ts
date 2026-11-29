@@ -191,6 +191,10 @@ describe("the day a message asks for something by", () => {
     expect(at("We will respond within 5 days.")).toBeNull();
     expect(at("Our team will review your application and contact you by December 10.")).toBeNull();
     expect(at("Thanks for applying. Our team will review it.")).toBeNull();
+    // The reader's own time being asked about is not a time anything is wanted by.
+    expect(at("Are you available for 2 hours on Tuesday for an on-site interview?")).toBeNull();
+    expect(at("Would you be available for 3 days of training next month?")).toBeNull();
+    expect(at("The offer is valid for 5 days.")).toEqual(["5 days", "2026-12-06T15:00:00.000Z"]);
   });
 });
 
