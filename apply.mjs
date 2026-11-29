@@ -13098,6 +13098,25 @@ async function applyToJobOnce(context, job, profile, answers) {
             "It may have gone through, so it is not sent again from here. Open it to check.",
         };
       }
+      // Refused, with questions on the form that nothing on file answers:
+      // the refusal is over those, and they are the person's to answer
+      // (they are on the Answers page already). Filed as an error, they
+      // were counted as this program's defect: an Oracle form refused over
+      // two questions about the employer's own history with the applicant,
+      // and a form refused over a county nothing on file gave (28 Nov).
+      const open = [...new Set([...unknown.map((u) => String(u?.question ?? "")), ...unanswered.map(String)].map((q) => q.replace(/\s+/g, " ").trim()).filter((q) => q.length >= 3))];
+      if (open.length && (!errors.length || errors.some((t) => /required|need to add|missing|please (enter|select|complete|answer)|must (be|have)|cannot be (blank|empty)/i.test(t)))) {
+        console.log(`    the form refused it, and ${open.length} question(s) on it have no answer on file; set out for the person's answers`);
+        return {
+          status: "needs_help",
+          help_reason: "incomplete",
+          filled,
+          note:
+            `Filled ${filled} fields and pressed Submit; the form refused it, and ${open.length} question(s) on it have no answer on file ` +
+            `(they are on the Answers page). Stopped on: ${open.slice(0, 3).map((q) => q.replace(/[;|[\]]/g, ",").slice(0, 90)).join("; ")}` +
+            `${errors.length ? ` | the form said: ${errors[0].slice(0, 90)}` : ""}`,
+        };
+      }
       return {
         status: "needs_help",
         help_reason: "error",

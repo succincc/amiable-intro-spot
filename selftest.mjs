@@ -380,6 +380,47 @@ const LEAVES_SEARCH = `<!doctype html><html><head><title>Careers</title></head><
 </body></html>`;
 let leavesPressed = 0;
 
+// A form that shows two questions about the employer's own history with
+// the applicant — nothing on file can answer them, and none may be guessed —
+// and refuses on Submit over them, in Oracle's words. Filed as an error, the
+// posting counted as this program's defect; it is the person's answer that
+// is missing, and it is set out as that, naming the questions.
+const ASKS_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Dock Lead</title></head><body>
+<h1>Dock Lead</h1>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></div>
+  <div class="q"><span id="q1">Have you ever taken any employment tests at any of Fixture Co's companies or subsidiaries?</span>
+    <div role="radiogroup" aria-labelledby="q1" id="g1"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+  <div class="q"><span id="q2">Have you ever been a contractor of Fixture Co's companies or subsidiaries?</span>
+    <div role="radiogroup" aria-labelledby="q2" id="g2"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+  <div id="issues"></div>
+  <p><button type="submit">Submit</button></p>
+</form>
+<script>
+  for (const r of document.querySelectorAll("[role=radio]")) r.addEventListener("click", () => {
+    for (const o of r.parentElement.children) o.setAttribute("aria-checked", String(o === r));
+  });
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/asks/pressed", { method: "POST", body: "{}" }).catch(() => {});
+    const open = Array.from(document.querySelectorAll("[role=radiogroup]")).filter((g) => !g.querySelector('[aria-checked="true"]'));
+    if (open.length) {
+      document.getElementById("issues").innerHTML = '<div role="alert">(1 out of ' + open.length + ' issues)</div><div role="alert">You need to add or update some info before submitting your job application.</div>';
+      for (const g of open) g.insertAdjacentHTML("afterend", '<div class="error">This info is required.</div>');
+      return;
+    }
+    fetch("/asks/got", { method: "POST", body: "{}" }).catch(() => {});
+    document.body.innerHTML = "<h2>Thank you for applying</h2>";
+  });
+</script>
+</body></html>`;
+let asksPressed = 0;
+let asksGot = 0;
+
 // The remote board of 28 Nov, whose two postings stopped on "No submit
 // button found after filling 1 fields" with "Apply now" and "Apply for this
 // job" on the page unfollowed. Its own search boxes (three, so the page
@@ -438,6 +479,8 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
+  if (url.pathname === "/asks/pressed") { asksPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/asks/got") { asksGot++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/leaves/pressed") { leavesPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/check/pressed") { checkPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/acct/create") {
@@ -495,6 +538,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
+  if (url.pathname === "/asks/job") return send("text/html", ASKS_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
@@ -537,6 +581,8 @@ delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
 const { applyToJob, sentPerhaps } = await import("./apply.mjs");
+process.env.STUCK_IMPORT_ONLY = "1";
+const { waitingClass } = await import("./stuck.mjs");
 
 const profile = {
   id: 1,
@@ -698,6 +744,19 @@ const cases = [
       : !sentPerhaps({ help_reason: "error", last_error: "Search for Jobs page is loaded" }) || sentPerhaps({ help_reason: "error", last_error: "Something went wrong. Please try again later." }) || sentPerhaps({ help_reason: "unconfirmed", last_error: "Search for Jobs page is loaded" })
         ? "a parked posting of that shape would be offered again"
       : null,
+  },
+  {
+    name: "fault: a form refused over questions about the employer's own history that nothing on file answers is set out for the person's answer, naming them, never as this program's defect",
+    job: { id: "selftest-asks", url: `${base}/asks/job`, apply_url: `${base}/asks/job`, title: "Dock Lead", company: "Fixture Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling." },
+    expect: (o) => {
+      const c = waitingClass({ help_reason: o.help_reason, last_error: o.note, ats: "oracle" });
+      return o.status === "applied" || asksGot ? "it was recorded as sent"
+        : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+        : !asksPressed ? "the form was never submitted, so its refusal was never met"
+        : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+        : c.group !== "missing candidate information" || !/employment tests/.test(c.detail) ? `stuck.mjs reads it as ${c.group}: ${c.detail}`
+        : null;
+    },
   },
   {
     name: "fault: a posting behind a human check a person must operate is set out with what was seen, and nothing is sent",
