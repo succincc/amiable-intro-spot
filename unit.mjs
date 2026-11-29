@@ -2745,5 +2745,20 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, false, true, false, true]);
 }
 
+{
+  // Each hiring system's funnel (platforms.mjs): set-aside and stop classes
+  // from a posting's own record, and the system an email came from by its
+  // sender's address only.
+  process.env.PLATFORMS_IMPORT_ONLY = "1";
+  const P = await import("./platforms.mjs");
+  check("platforms: set aside, stopped, and where a receipt came from", [
+    P.setAsideClass("12 mi away (limit 10)"), P.setAsideClass("employment type: contract"), P.setAsideClass("score below review threshold"),
+    P.setAsideClass("the posting is no longer open, by its own page"), P.setAsideClass(null),
+    P.stopClass({ help_reason: "unconfirmed" }), P.stopClass({ help_reason: "captcha" }), P.stopClass({ help_reason: "incomplete", last_error: "Filled 9 fields, but 2 required items are still empty" }),
+    P.stopClass({ help_reason: "error", last_error: "No submit button found after filling 4 fields." }),
+    P.vendorOf("no-reply@myworkday.com"), P.vendorOf("no-reply@us.greenhouse-mail.io"), P.vendorOf("talent@acme.test"),
+  ], ["distance or place", "employment type", "scored below the bar", "closed", null, "held: Submit may have been pressed", "security check (person)", "a person's answer", "defect or portal fault", "workday", "greenhouse", "the employer's own address or another"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

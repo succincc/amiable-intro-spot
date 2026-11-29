@@ -1,0 +1,167 @@
+// Every hiring system, from the employers watched to the employer's own
+// receipt: where each one's postings are lost, and why confirmations come
+// mostly from one of them.
+//
+//   node forusers.mjs platforms.mjs        (PLATFORM_DAYS, default 30)
+//
+// Per hiring system (the portal a posting's application lives on):
+// employers watched, postings found in the window, set aside for distance or
+// place, for employment type, as closed/old/duplicate, scored below the
+// person's bar, qualified, attempted, sent, confirmed by the employer, and
+// confirmation emails; what stopped the rest (a person's answer, a security
+// check, a sign-in, an assessment, a defect, held as maybe sent); median
+// posted -> found and found -> sent. Then the confirmation emails by the
+// address they came from, linked to a posting or not.
+//
+// Reads only. Counts and portal names only; never an employer, title,
+// address or subject.
+import { hideNames } from "./quiet.mjs";
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
+const DAYS = Number(process.env.PLATFORM_DAYS || 30);
+
+/** Why a posting was set aside before scoring, from its skip_reason. */
+export function setAsideClass(reason) {
+  const r = String(reason ?? "").toLowerCase();
+  if (!r) return null;
+  if (/employment type/.test(r)) return "employment type";
+  if (/mi away|radius|outside the united states|residents of other states|no place|unplaced|commut|not in .* state/.test(r)) return "distance or place";
+  if (/score below|below .*threshold|below the bar/.test(r)) return "scored below the bar";
+  if (/closed|no longer|gone/.test(r)) return "closed";
+  if (/posted more than|older than|no posting date/.test(r)) return "too old or undated";
+  if (/already app|same role|duplicate/.test(r)) return "already applied (same role)";
+  if (/title|excluded/.test(r)) return "title not wanted";
+  return "other";
+}
+
+/** What stopped a posting that was tried and not sent, from its record. */
+export function stopClass(j) {
+  const h = String(j.help_reason ?? "");
+  const e = String(j.last_error ?? "").toLowerCase();
+  if (h === "unconfirmed" || /nothing confirmed it|may already have been sent|never sent again/.test(e)) return "held: Submit may have been pressed";
+  if (h === "captcha" || /captcha|human check|prove it is a person|verify you are/.test(e)) return "security check (person)";
+  if (h === "email_verification" || /verification code|security code/.test(e)) return "emailed code";
+  if (h === "login" || /sign-in|signed-in|account/.test(e)) return "sign-in or account";
+  if (h === "assessment" || /assessment/.test(e)) return "employer's assessment";
+  if (h === "private_detail" || /required items? (is|are) still empty|stopped on|only you can/.test(e)) return "a person's answer";
+  if (/no submit button|refused to move past|gave up after|please try again later|interrupted|stopped before it finished/.test(e) || ["error", "no_form", "interrupted"].includes(h)) return "defect or portal fault";
+  if (/closed|no longer|gone/.test(e) || j.status === "skipped") return "closed or skipped";
+  return "other";
+}
+
+const VENDOR = [
+  ["workday", /myworkday|workday\.com|wd\d+\.myworkday/],
+  ["greenhouse", /greenhouse\.io|greenhouse-mail/],
+  ["lever", /lever\.co|hire\.lever/],
+  ["ashby", /ashbyhq/],
+  ["smartrecruiters", /smartrecruiters/],
+  ["icims", /icims/],
+  ["oracle", /oraclecloud|taleo\.net|oracle\.com/],
+  ["successfactors", /successfactors|sapsf/],
+  ["eightfold", /eightfold/],
+  ["ukg", /ultipro|ukg\.(com|net)/],
+  ["adp", /adp\.com|workforcenow/],
+  ["bamboohr", /bamboohr/],
+  ["jazzhr", /jazzhr|applytojob/],
+  ["workable", /workable/],
+  ["jobvite", /jobvite/],
+  ["dayforce", /dayforce|ceridian/],
+  ["paylocity", /paylocity/],
+  ["avature", /avature/],
+  ["brassring", /brassring|kenexa/],
+  ["cornerstone", /csod|cornerstone/],
+  ["recruitee", /recruitee/],
+  ["teamtailor", /teamtailor/],
+  ["pinpoint", /pinpointhq/],
+  ["linkedin", /linkedin/],
+  ["indeed", /indeed/],
+  ["ziprecruiter", /ziprecruiter/],
+];
+/** The hiring system an email came from, by its sender's address only. */
+export function vendorOf(from) {
+  const a = String(from ?? "").toLowerCase();
+  const hit = VENDOR.find(([, re]) => re.test(a));
+  return hit ? hit[0] : "the employer's own address or another";
+}
+
+const median = (xs) => {
+  const v = xs.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!v.length) return null;
+  return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+};
+const hrs = (h) => (h == null ? "-" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h.toFixed(1)} h` : `${(h / 24).toFixed(1)} d`);
+
+if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
+  const all = async (path, cap = 30000) => {
+    const out = [];
+    for (let from = 0; from < cap; from += 1000) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}${path.includes("?") ? "&" : "?"}offset=${from}&limit=1000`, { headers });
+      if (!res.ok) break;
+      const page = await res.json();
+      out.push(...page);
+      if (page.length < 1000) break;
+    }
+    return out;
+  };
+  const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
+  const [cfg] = await all("search_config?select=auto_apply_score", 1000);
+  const bar = cfg?.auto_apply_score ?? null;
+  const companies = await all("companies?select=name,ats,enabled&order=id.asc");
+  const candidates = await all("company_candidates?select=ats,status&order=id.asc");
+  const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,source,status,score,skip_reason,help_reason,last_error,attempts,applied_at,confirmed_at,posted_at,found_at&order=id.asc`);
+  const confirmations = await all(`emails?direction=eq.in&category=eq.confirmation&received_at=gte.${encodeURIComponent(since)}&select=from_addr,job_id&order=received_at.asc`, 10000);
+  const linkedIds = [...new Set(confirmations.map((e) => e.job_id).filter(Boolean))];
+  const linkedAts = new Map();
+  for (let i = 0; i < linkedIds.length; i += 80) {
+    for (const r of await all(`jobs?id=in.(${linkedIds.slice(i, i + 80).join(",")})&select=id,ats`, 1000)) linkedAts.set(r.id, r.ats ?? "none");
+  }
+  hideNames([...companies.map((c) => c.name), ...jobs.map((j) => j.company)].filter(Boolean));
+
+  const key = (a) => a || "none (own site or board)";
+  console.log(`platforms, ${DAYS} days (postings by when found); the person's bar ${bar ?? "not set"}`);
+  const watched = {};
+  for (const c of companies) if (c.enabled !== false) watched[key(c.ats)] = (watched[key(c.ats)] ?? 0) + 1;
+  const cand = {};
+  for (const c of candidates) { const k = `${key(c.ats)}/${c.status ?? "-"}`; cand[k] = (cand[k] ?? 0) + 1; }
+  const by = new Map();
+  for (const j of jobs) {
+    const k = key(j.ats);
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(j);
+  }
+  for (const k of Object.keys(watched)) if (!by.has(k)) by.set(k, []);
+  const confByAts = {};
+  for (const e of confirmations) if (e.job_id && linkedAts.has(e.job_id)) confByAts[key(linkedAts.get(e.job_id))] = (confByAts[key(linkedAts.get(e.job_id))] ?? 0) + 1;
+
+  const rows = [...by].sort((a, b) => b[1].filter((j) => j.applied_at).length - a[1].filter((j) => j.applied_at).length || b[1].length - a[1].length);
+  for (const [ats, list] of rows) {
+    const aside = {};
+    for (const j of list) { const c = setAsideClass(j.skip_reason); if (c) aside[c] = (aside[c] ?? 0) + 1; }
+    const below = list.filter((j) => setAsideClass(j.skip_reason) === "scored below the bar" || (bar != null && j.score != null && j.score < bar && !j.applied_at)).length;
+    const qualified = list.filter((j) => bar != null && j.score != null && j.score >= bar && !["distance or place", "employment type"].includes(setAsideClass(j.skip_reason))).length;
+    const tried = list.filter((j) => (j.attempts ?? 0) > 0 || j.applied_at);
+    const sent = list.filter((j) => j.applied_at);
+    const confirmed = list.filter((j) => j.confirmed_at);
+    const stops = {};
+    for (const j of tried.filter((x) => !x.applied_at)) { const c = stopClass(j); stops[c] = (stops[c] ?? 0) + 1; }
+    const pf = median(list.filter((j) => j.posted_at && j.found_at).map((j) => (Date.parse(j.found_at) - Date.parse(j.posted_at)) / 3_600_000).filter((h) => h >= 0));
+    const fs = median(sent.filter((j) => j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0));
+    const share = tried.length ? `${Math.round((100 * sent.length) / tried.length)}%` : "-";
+    console.log(`  ${ats}: employers watched ${watched[ats] ?? 0}; found ${list.length}; set aside ${JSON.stringify(aside)}; below the bar ${below}; qualified ${qualified}; tried ${tried.length}; sent ${sent.length} (${share} of tried, with no person); confirmed by the employer ${confirmed.length}; confirmation emails linked ${confByAts[ats] ?? 0}`);
+    if (Object.keys(stops).length) console.log(`      not sent, why: ${JSON.stringify(stops)}`);
+    console.log(`      posted -> found ${hrs(pf)}; found -> sent ${hrs(fs)}`);
+  }
+  console.log(`employers waiting to be resolved or not supported, by system and state: ${JSON.stringify(cand)}`);
+  const fromVendor = {};
+  for (const e of confirmations) { const v = `${vendorOf(e.from_addr)}${e.job_id ? "" : " (not linked)"}`; fromVendor[v] = (fromVendor[v] ?? 0) + 1; }
+  console.log(`confirmation emails, ${DAYS} days: ${confirmations.length}; by the address they came from: ${JSON.stringify(Object.fromEntries(Object.entries(fromVendor).sort((a, b) => b[1] - a[1])))}`);
+}
