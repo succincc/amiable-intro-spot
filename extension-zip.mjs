@@ -8,6 +8,7 @@
 //
 // The build is reproducible: files in name order, one fixed timestamp, no
 // extra attributes, so the same source always gives the same zip.
+import "./quiet.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
