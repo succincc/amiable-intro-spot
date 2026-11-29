@@ -800,6 +800,46 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Files that last longer (migration 20261129120000): brotli or gzip, told
+  // apart by their bytes, the same text and hash either way; the codec only
+  // once the database takes it; a stored file checked against its ledger
+  // row; the weekly run archives only after the safeguards; usage counts only.
+  process.env.ARCHIVE_IMPORT_ONLY = "1";
+  const ar = await import("./archive.mjs");
+  const lines = ar.shapeLines2("slim", "2026-03", 1, { jobs: [{ v: "1", id: "00000000-0000-4000-8000-000000000001", f: { description: "Posting text. ".repeat(500), tailored_resume: "Resume ✓ line. ".repeat(200) } }] }, "2026-11-29T00:00:00Z");
+  const gz = ar.pack(lines, "gzip");
+  const br = ar.pack(lines, "br");
+  const user = "00000000-0000-4000-8000-0000000000aa";
+  let badCodec = "";
+  try { ar.pack(lines, "zip"); } catch (e) { badCodec = e.message; }
+  let notFile = "";
+  try { ar.unpack(Buffer.from("not an archive at all")); } catch (e) { notFile = e.message; }
+  check("codec: gzip and brotli files read back to the same text and hash; brotli is smaller; anything else is refused", [
+    ar.unpack(gz.gz).sha256 === gz.sha256, ar.unpack(br.gz).sha256 === gz.sha256, br.sha256 === gz.sha256, br.bytes < gz.bytes, gz.gz[0] === 0x1f, badCodec, notFile,
+  ], [true, true, true, true, true, "not an archive codec", "not an archive file"]);
+  check("codec: the names, and brotli only once the database takes it (ARCHIVE_CODEC=gzip keeps gzip)", [
+    ar.objectPath(user, "slim", "2026-03", 2, "br"), ar.objectPath(user, "rows", "2026", 1),
+    ar.chooseCodec({ codecs: ["gzip", "br"] }, {}), ar.chooseCodec({}, {}), ar.chooseCodec({ codecs: ["gzip", "br"] }, { ARCHIVE_CODEC: "gzip" }), ar.chooseCodec({ codecs: ["gzip"] }, { ARCHIVE_CODEC: "br" }),
+  ], [`${user}/2026-03.slim.p2.jsonl.br`, `${user}/2026.jsonl.gz`, "br", "gzip", "gzip", "gzip"]);
+  const files = new Map([["a", br.gz], ["b", Buffer.concat([br.gz.subarray(0, br.gz.length - 1), Buffer.from([br.gz[br.gz.length - 1] ^ 1])])]]);
+  const st = { get: async (p) => { if (!files.has(p)) throw new Error("404"); return files.get(p); } };
+  check("codec: a stored file is checked against its ledger row (size and the hash of the text inside); an older row that does not say is not checked here", [
+    await ar.verifyStored(st, { path: "a", sha256: br.sha256, bytes: br.bytes }), (await ar.verifyStored(st, { path: "b", sha256: br.sha256, bytes: br.bytes })).length > 0,
+    await ar.verifyStored(st, { path: "a", sha256: br.sha256, bytes: br.bytes + 1 }), (await ar.verifyStored(st, { path: "c", sha256: br.sha256 }))[0].startsWith("not read back"), await ar.verifyStored(st, { path: "a" }),
+  ], [[], true, ["size"], true, null]);
+  const wf = (await import("node:fs")).readFileSync(new URL("./.github/workflows/storage.yml", import.meta.url), "utf8");
+  const applyLine = wf.split("\n").find((l) => /ARCHIVE_APPLY:/.test(l)) ?? "";
+  check("storage.yml: the weekly run archives by default, only after the safeguards passed, and ARCHIVE_ADAPTIVE_APPLY=0 turns it off", [
+    /needs\.safeguards\.result == 'success' &&/.test(applyLine), /vars\.ARCHIVE_ADAPTIVE_APPLY != '0'/.test(applyLine), /node loadtest\/safeguards\.mjs/.test(wf), /needs: safeguards/.test(wf),
+  ], [true, true, true, true]);
+  process.env.USAGE_IMPORT_ONLY = "1";
+  const { usageLines } = await import("./usage.mjs");
+  const ul = usageLines({ database_bytes: 100 * 1048576, buckets: [{ bucket: "archive", objects: 3, bytes: 3 * 1048576, largest: 2 * 1048576, folders: 2 }, { bucket: "someone-private", objects: 1, bytes: 1048576, largest: 1048576, folders: 1 }], same_file_twice: { copies: 1, bytes: 1048576 }, archive: [], people_with_archives: 2 });
+  check("usage: what the free plan counts, against its allowances; a bucket not the engine's is not named", [ul[0], ul[1], ul.some((l) => /someone-private/.test(l)), ul.some((l) => /another bucket: 1 objects/.test(l))],
+    ["database: 100.0 MB of 500.0 MB (20.0%)", "file store: 4.0 MB of 1024.0 MB (0.4%) in 4 objects", false, true]);
+}
+
+{
   const fu = await import("./forusers.mjs");
   const sc = await import("./scale.mjs");
   {

@@ -118,16 +118,53 @@ export function shapeLines(period, rowsByTable, madeAt = new Date().toISOString(
   return lines;
 }
 
-/** Lines to gzip; the hash is of the text inside, which a reader can check whatever compressed it. */
-export function pack(lines) {
+/**
+ * How a file is compressed (migration 20261129120000 adds brotli). gzip:
+ * every tool opens it, but it sees only the last 32 KB, so a month's
+ * near-identical tailored resumes and one employer's repeated paragraphs
+ * are each stored again. brotli with a 16 MB window sees the whole month;
+ * quality 10, not 11: 11 is a few percent smaller and three times slower
+ * (archivebench.mjs measures each). Either way the hash recorded is of the
+ * text inside.
+ */
+export const CODECS = {
+  gzip: { ext: "gz", type: "application/gzip", compress: (raw) => zlib.gzipSync(raw, { level: 9 }) },
+  br: {
+    ext: "br",
+    type: "application/octet-stream",
+    compress: (raw) => zlib.brotliCompressSync(raw, {
+      params: {
+        [zlib.constants.BROTLI_PARAM_QUALITY]: 10,
+        [zlib.constants.BROTLI_PARAM_LGWIN]: 24,
+        [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+        [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+      },
+    }),
+  },
+};
+
+/** Lines compressed; the hash is of the text inside, which a reader can check whatever compressed it. */
+export function pack(lines, codec = "gzip") {
+  if (!CODECS[codec]) throw new Error("not an archive codec");
   const raw = Buffer.from(`${lines.join("\n")}\n`, "utf8");
-  const gz = zlib.gzipSync(raw, { level: 9 });
-  return { gz, sha256: sha256Hex(raw), rawBytes: raw.length, bytes: gz.length };
+  const gz = CODECS[codec].compress(raw);
+  return { gz, codec, sha256: sha256Hex(raw), rawBytes: raw.length, bytes: gz.length };
+}
+
+/** A stored file's text: gzip by its first two bytes, otherwise brotli. Throws on anything else. */
+export function decompress(buf) {
+  const b = Buffer.from(buf);
+  if (b[0] === 0x1f && b[1] === 0x8b) return zlib.gunzipSync(b);
+  try {
+    return zlib.brotliDecompressSync(b);
+  } catch {
+    throw new Error("not an archive file");
+  }
 }
 
 /** A file back to its rows, with the hash of its text. Throws on anything that is not one of these files. */
 export function unpack(gz) {
-  const raw = zlib.gunzipSync(gz);
+  const raw = decompress(gz);
   const text = raw.toString("utf8");
   const lines = text.split("\n").filter((l) => l.length);
   const header = JSON.parse(lines[0] ?? "null");
@@ -247,12 +284,47 @@ export function digest2(entriesByTable) {
   return out;
 }
 
-/** As archive_object_path(): <user>/<period>[.slim][.p<part>].jsonl.gz. */
-export function objectPath(user, kind, period, part = 1) {
+/** As archive_object_path(): <user>/<period>[.slim][.p<part>].jsonl.gz (or .jsonl.br). */
+export function objectPath(user, kind, period, part = 1, codec = "gzip") {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(user))
-      || !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(String(period)) || !["rows", "slim"].includes(kind)
+      || !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(String(period)) || !["rows", "slim"].includes(kind) || !CODECS[codec]
       || !Number.isInteger(Number(part)) || Number(part) < 1 || Number(part) > 9999) throw new Error("not an archive path");
-  return `${user}/${period}${kind === "slim" ? ".slim" : ""}${Number(part) > 1 ? `.p${Number(part)}` : ""}.jsonl.gz`;
+  return `${user}/${period}${kind === "slim" ? ".slim" : ""}${Number(part) > 1 ? `.p${Number(part)}` : ""}.jsonl.${CODECS[codec].ext}`;
+}
+
+/**
+ * The codec a run writes: brotli once the database takes it (migration
+ * 20261129120000 says so in the policy), else gzip; ARCHIVE_CODEC=gzip
+ * keeps gzip.
+ */
+export function chooseCodec(policy, env = process.env) {
+  const takes = Array.isArray(policy?.codecs) ? policy.codecs : ["gzip"];
+  const want = String(env.ARCHIVE_CODEC || "br");
+  return takes.includes(want) && CODECS[want] ? want : "gzip";
+}
+
+/**
+ * A stored file read back and checked against its ledger row: the stored
+ * bytes are the size recorded and the text inside hashes to the SHA-256
+ * recorded. Null when the row does not say (a database before migration
+ * 20261129120000); otherwise the reasons it is not the file (none: it is).
+ */
+export async function verifyStored(storage, row) {
+  if (!row?.path || !row?.sha256) return null;
+  let buf;
+  try {
+    buf = Buffer.from(await storage.get(row.path));
+  } catch (e) {
+    return [`not read back (${String(e?.message ?? e).slice(0, 60)})`];
+  }
+  const why = [];
+  if (row.bytes != null && buf.length !== Number(row.bytes)) why.push("size");
+  try {
+    if (sha256Hex(decompress(buf)) !== row.sha256) why.push("hash");
+  } catch {
+    why.push("not an archive file");
+  }
+  return why;
 }
 
 /** A format 2 file's lines: a header, then one line an entry, {"t": table, ...entry}. */
@@ -309,19 +381,19 @@ export async function applyAll(rpc, user, kind, period, part, maxRows = 2000) {
  *
  * storage: { put(path, buffer), get(path) -> buffer }
  */
-export async function archivePart({ rpc, storage, user, kind, period, part, cut, pageSize = 500, maxRows = 2000, room = Infinity, act = true }) {
+export async function archivePart({ rpc, storage, user, kind, period, part, cut, pageSize = 500, maxRows = 2000, room = Infinity, act = true, codec = "gzip" }) {
   const tables = kind === "slim" ? SLIM_TABLES : TABLES;
   const entries = {};
   for (const t of tables) entries[t] = await readTable2(rpc, user, period, kind, cut, t, pageSize);
   const digest = digest2(entries);
   const counts = Object.fromEntries(TABLES.map((t) => [t, digest[t].rows]));
   if (!Object.values(counts).some(Boolean)) return { kind, period, state: "nothing" };
-  const written = pack(shapeLines2(kind, period, part, entries));
+  const written = pack(shapeLines2(kind, period, part, entries), codec);
   if (written.bytes > MAX_FILE_BYTES) return { kind, period, state: "too large", bytes: written.bytes };
   if (written.bytes > room) return { kind, period, state: "no room", bytes: written.bytes };
-  const path = objectPath(user, kind, period, part);
+  const path = objectPath(user, kind, period, part, codec);
   await storage.put(path, written.gz);
-  const gz = await storage.get(path);
+  const gz = Buffer.from(await storage.get(path));
   let back;
   try {
     back = { ...unpack(gz), bytes: gz.length };
@@ -329,14 +401,21 @@ export async function archivePart({ rpc, storage, user, kind, period, part, cut,
     return { kind, period, state: "not verified", why: [String(e?.message ?? e)] };
   }
   const why = sameFile2(written, back, digest);
+  if (!gz.equals(written.gz)) why.push("bytes");
   if (why.length) return { kind, period, state: "not verified", why };
   await rpc("archive_record2", {
     p_user: user, p_kind: kind, p_period: period, p_cut: cut, p_digest: digest,
     p_bytes: written.bytes, p_raw_bytes: written.rawBytes, p_sha256: written.sha256, p_path: path,
+    // Named only when not gzip, so a database before 20261129120000 is asked as before.
+    ...(codec === "gzip" ? {} : { p_codec: codec }),
   });
-  if (!act) return { kind, period, state: "recorded", bytes: written.bytes, rawBytes: written.rawBytes, rows: counts, path };
+  if (!act) return { kind, period, state: "recorded", bytes: written.bytes, rawBytes: written.rawBytes, rows: counts, path, codec };
+  // Read back once more, now that it is recorded and just before the first
+  // removal locks it as the only copy: still the very bytes written.
+  const again = Buffer.from(await storage.get(path));
+  if (!again.equals(written.gz)) return { kind, period, state: "not verified", why: ["changed after it was recorded"], path, codec };
   const done = await applyAll(rpc, user, kind, period, part, maxRows);
-  return { kind, period, state: done.state, bytes: written.bytes, rawBytes: written.rawBytes, rows: counts, done, path };
+  return { kind, period, state: done.state, bytes: written.bytes, rawBytes: written.rawBytes, rows: counts, done, path, codec };
 }
 
 /**
@@ -345,7 +424,8 @@ export async function archivePart({ rpc, storage, user, kind, period, part, cut,
  * file when the store has no room.
  */
 export function adaptiveSteps(personPlan, { mayWrite = true } = {}) {
-  const steps = (personPlan?.resume ?? []).filter((r) => Number(r.format) === FORMAT2).map((r) => ({ action: "resume", kind: r.kind, period: r.period, part: Number(r.part) }));
+  const steps = (personPlan?.resume ?? []).filter((r) => Number(r.format) === FORMAT2)
+    .map((r) => ({ action: "resume", kind: r.kind, period: r.period, part: Number(r.part), path: r.path, sha256: r.sha256, bytes: r.bytes }));
   if (!mayWrite) return steps;
   const order = { slim: 0, rows: 1 };
   const todo = [...(personPlan?.todo ?? [])]
@@ -357,6 +437,87 @@ export function adaptiveSteps(personPlan, { mayWrite = true } = {}) {
 
 /** The file name a retrieved file is written under. */
 export const retrievedName = (row) => `${row.period}${row.kind === "slim" ? ".slim" : ""}${Number(row.part) > 1 ? `.p${Number(row.part)}` : ""}.jsonl`;
+
+/**
+ * Every file of a person's ledger read back, each checked against its row
+ * (the stored size and the SHA-256 of the text inside), and written to
+ * `out` as the JSONL inside. Anything not the recorded file stops it.
+ */
+export async function retrieveAll({ ledger, storage, out, log = console.log }) {
+  fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+  const written = [];
+  for (const row of ledger) {
+    const buf = Buffer.from(await storage.get(row.path));
+    if (row.bytes != null && buf.length !== Number(row.bytes)) throw new Error("the file is not the size recorded");
+    const back = await retrieve({ get: async () => buf }, row);
+    const file = nodePath.join(out, retrievedName(row));
+    fs.writeFileSync(file, back.raw, { mode: 0o600 });
+    written.push(file);
+    log(`${retrievedName(row)}: checked against its recorded hash; ${TABLES.map((t) => `${t} ${back.tables[t].length}`).join(", ")}; written`);
+  }
+  log(`${ledger.length} archive files read back`);
+  return written;
+}
+
+const sumTodo = (todo, kind, key) => todo.filter((t) => t.kind === kind).reduce((a, t) => a + (key === "bytes" ? Number(t.bytes) || 0 : Object.values(t.rows ?? {}).reduce((x, n) => x + (Number(n) || 0), 0)), 0);
+
+/**
+ * One person's run, as the weekly workflow makes it: the plan; then, when
+ * applying, files left half done finished first (each stored file read back
+ * and checked against its ledger row before another row is removed against
+ * it), then each due month written, verified, recorded, verified again and
+ * acted on, oldest first. Anything not verified stops this person (failed).
+ * Counts and sizes only are logged.
+ */
+export async function runPerson({ rpc, storage, user, who = "person", policy, room = Infinity, apply = false, codec = "gzip", log = console.log, pageSize = 500, maxRows = 2000 }) {
+  let failed = 0;
+  const pl = await rpc("archive_plan", { p_user: user });
+  const todo = pl.todo ?? [];
+  log(`${who}: would slim ${sumTodo(todo, "slim", "rows")} rows in ${todo.filter((t) => t.kind === "slim").length} months (${mb(sumTodo(todo, "slim", "bytes"))} of text); archive ${sumTodo(todo, "rows", "rows")} rows in ${todo.filter((t) => t.kind === "rows").length} months (${mb(sumTodo(todo, "rows", "bytes"))}); ${(pl.resume ?? []).length} files half done; archived so far ${pl.archived?.files ?? 0} files (${mb(pl.archived?.bytes ?? 0)}), ${pl.stubs ?? 0} application stubs, ${pl.fingerprints ?? 0} fingerprints`);
+  if (!apply) return { failed, room };
+  for (const st of adaptiveSteps(pl, { mayWrite: Boolean((policy ?? pl.policy)?.may_write) && room > 0 })) {
+    if (st.action === "resume") {
+      const why = await verifyStored(storage, st);
+      if (why?.length) {
+        log(`${who}: ${st.kind} ${st.period} part ${st.part}, not verified (${why.join(", ")}): nothing more removed against it`);
+        failed++;
+        break;
+      }
+      const done = await applyAll(rpc, user, st.kind, st.period, st.part, maxRows);
+      log(`${who}: ${st.kind} ${st.period} part ${st.part}, finished${why ? " (stored file checked against its ledger row)" : ""}: ${done.state}; ${TABLES.map((x) => `${x} ${done[x]}`).join(", ")}; ${done.kept} changed since, kept`);
+      continue;
+    }
+    const done = await archivePart({ rpc, storage, user, kind: st.kind, period: st.period, part: st.part, cut: pl.policy.cut, room, codec, pageSize, maxRows });
+    if (done.bytes && (done.state === "removed" || done.state === "removing")) room -= done.bytes;
+    log(`${who}: ${st.kind} ${st.period} part ${st.part}, ${done.state}${done.why ? ` (${done.why.join(", ")})` : ""}${done.bytes ? `; file ${mb(done.bytes)} (${mb(done.rawBytes ?? 0)} of text, ${done.codec ?? codec})` : ""}${done.done ? `; ${TABLES.map((x) => `${x} ${done.done[x]}`).join(", ")}, ${done.done.fingerprints} fingerprints and ${done.done.stubs} stubs kept, ${done.done.texts} shared descriptions let go, ${done.done.kept} changed since and kept` : ""}`);
+    if (done.state === "nothing") continue;
+    if (done.state !== "removed") {
+      // Anything not verified, too large or out of room stops this person here.
+      failed++;
+      break;
+    }
+  }
+  return { failed, room };
+}
+
+/**
+ * Copies of nothing (migration 20261129120000): files stored with no ledger
+ * row a day or more, and records never acted on for a week. Reported;
+ * applied, removed through the store (which refuses any file rows were
+ * removed against). Counts only.
+ */
+export async function letGoOrphans({ rpc, storage, apply = false, log = console.log }) {
+  const r = await rpc("archive_orphans", { p_dry: !apply });
+  let removed = 0;
+  if (apply) {
+    for (const name of r.names ?? []) {
+      await storage.remove(name);
+      removed++;
+    }
+  }
+  log(`  copies of nothing in the store: ${r.files} files (${mb(r.bytes)}) with no ledger row, ${r.stale_records} records never acted on for a week${apply ? `; ${r.records_let_go} records and ${removed} files let go` : ""}`);
+  return { ...r, removed };
+}
 
 const SQLSTATES = { "57014": "past the time limit", "42883": "function not there", PGRST202: "function not there", "42501": "not permitted", P0001: "refused by the function" };
 
@@ -385,7 +546,7 @@ async function main() {
         code = "";
       }
       // The functions' own refusals are this program's words; anything else is told by its class only.
-      const own = /^(owner only|period not due|period not yet past|the archive file is not stored|the stored file is not the size written|the file does not hold exactly this year's rows|nothing to archive|already archived and removed|no archive recorded for this period|changed since it was archived: archive it again|not this person's archive path|cutoffs missing|cutoffs later than the policy allows|the file does not hold exactly these rows|not an archive period)$/.test(msg) ? `: ${msg}` : "";
+      const own = /^(owner only|period not due|period not yet past|the archive file is not stored|the stored file is not the size written|the file does not hold exactly this year's rows|nothing to archive|already archived and removed|no archive recorded for this period|changed since it was archived: archive it again|not this person's archive path|cutoffs missing|cutoffs later than the policy allows|the file does not hold exactly these rows|not an archive period|not an archive codec)$/.test(msg) ? `: ${msg}` : "";
       const state = /^[0-9A-Z]{5,8}$/.test(code) ? ` SQLSTATE ${code}${SQLSTATES[code] ? ` (${SQLSTATES[code]})` : ""}` : "";
       throw new Error(`${name}: ${res.status}${state}${own}`);
     }
@@ -394,8 +555,13 @@ async function main() {
   const objectUrl = (path) => `${SUPABASE_URL}/storage/v1/object/archive/${path.split("/").map(encodeURIComponent).join("/")}`;
   const storage = {
     async put(path, buf) {
-      const res = await fetch(objectUrl(path), { method: "POST", headers: { ...auth, "Content-Type": "application/gzip", "x-upsert": "true" }, body: buf });
+      const type = path.endsWith(".br") ? CODECS.br.type : CODECS.gzip.type;
+      const res = await fetch(objectUrl(path), { method: "POST", headers: { ...auth, "Content-Type": type, "x-upsert": "true" }, body: buf });
       if (!res.ok) throw new Error(`storing the file: ${res.status}`);
+    },
+    async remove(path) {
+      const res = await fetch(objectUrl(path), { method: "DELETE", headers: auth });
+      if (!res.ok && res.status !== 404) throw new Error(`removing the file: ${res.status}`);
     },
     async get(path) {
       const res = await fetch(objectUrl(path), { headers: auth });
@@ -412,15 +578,7 @@ async function main() {
     // Before migration 20261129100000 the ledger has no kind or part.
     if (res.status === 400) res = await fetch(`${SUPABASE_URL}/rest/v1/archive_ledger?select=period,path,sha256,bytes,state&order=period.asc`, { headers: { ...auth, ...ACT_AS } });
     if (!res.ok) throw new Error(`reading the ledger: ${res.status}`);
-    const ledger = await res.json();
-    fs.mkdirSync(out, { recursive: true, mode: 0o700 });
-    for (const row of ledger) {
-      const back = await retrieve(storage, row);
-      const file = nodePath.join(out, retrievedName(row));
-      fs.writeFileSync(file, back.raw, { mode: 0o600 });
-      console.log(`${retrievedName(row)}: checked against its recorded hash; ${TABLES.map((t) => `${t} ${back.tables[t].length}`).join(", ")}; written`);
-    }
-    console.log(`${ledger.length} archive files read back`);
+    await retrieveAll({ ledger: await res.json(), storage, out });
     return;
   }
 
@@ -435,8 +593,9 @@ async function main() {
     console.log(`adaptive archival: not available yet (${String(e?.message ?? e).slice(0, 80)})`);
     return;
   }
+  const codec = chooseCodec(policy);
   const days = (p) => `slim after ${p.slim_days} days, applications archived after ${p.evidence_days}, the rest after ${p.low_days}`;
-  console.log(`adaptive archival (${apply ? "doing it" : "report only, changes nothing"}):`);
+  console.log(`adaptive archival (${apply ? "doing it" : "report only, changes nothing"}; new files ${codec}):`);
   console.log(`  database ${mb(policy.db_bytes)} of a ${mb(policy.target_bytes)} target (free limit ${mb(policy.limit_bytes)}): level ${policy.level}, ${days(policy)}`);
   console.log(`  file store ${mb(policy.store_bytes)} of ${mb(policy.store_limit_bytes)}${policy.may_write ? "" : ": no room for another file (a tenth kept clear); nothing is archived until there is"}`);
 
@@ -462,35 +621,23 @@ async function main() {
   const { others } = await import("./forusers.mjs");
   const people = [me, ...(await others())].filter((u, i, a) => u && a.indexOf(u) === i);
   let room = STORE_BYTES * 0.9 - Number(policy.store_bytes || 0);
-  const sum = (todo, kind, key) => todo.filter((t) => t.kind === kind).reduce((a, t) => a + (key === "bytes" ? Number(t.bytes) || 0 : Object.values(t.rows ?? {}).reduce((x, n) => x + (Number(n) || 0), 0)), 0);
   for (let i = 0; i < people.length; i++) {
-    const user = people[i];
     const who = `person ${i + 1} of ${people.length}`;
     try {
-      const pl = await rpc("archive_plan", { p_user: user });
-      const todo = pl.todo ?? [];
-      console.log(`${who}: would slim ${sum(todo, "slim", "rows")} rows in ${todo.filter((t) => t.kind === "slim").length} months (${mb(sum(todo, "slim", "bytes"))} of text); archive ${sum(todo, "rows", "rows")} rows in ${todo.filter((t) => t.kind === "rows").length} months (${mb(sum(todo, "rows", "bytes"))}); ${(pl.resume ?? []).length} files half done; archived so far ${pl.archived?.files ?? 0} files (${mb(pl.archived?.bytes ?? 0)}), ${pl.stubs ?? 0} application stubs, ${pl.fingerprints ?? 0} fingerprints`);
-      if (!apply) continue;
-      for (const st of adaptiveSteps(pl, { mayWrite: Boolean(policy.may_write) && room > 0 })) {
-        if (st.action === "resume") {
-          const done = await applyAll(rpc, user, st.kind, st.period, st.part);
-          console.log(`${who}: ${st.kind} ${st.period} part ${st.part}, finished: ${done.state}; ${TABLES.map((x) => `${x} ${done[x]}`).join(", ")}; ${done.kept} changed since, kept`);
-          continue;
-        }
-        const done = await archivePart({ rpc, storage, user, kind: st.kind, period: st.period, part: st.part, cut: pl.policy.cut, room });
-        if (done.bytes && (done.state === "removed" || done.state === "removing")) room -= done.bytes;
-        console.log(`${who}: ${st.kind} ${st.period} part ${st.part}, ${done.state}${done.why ? ` (${done.why.join(", ")})` : ""}${done.bytes ? `; file ${mb(done.bytes)} (${mb(done.rawBytes ?? 0)} of text)` : ""}${done.done ? `; ${TABLES.map((x) => `${x} ${done.done[x]}`).join(", ")}, ${done.done.fingerprints} fingerprints and ${done.done.stubs} stubs kept, ${done.done.texts} shared descriptions let go, ${done.done.kept} changed since and kept` : ""}`);
-        if (done.state === "nothing") continue;
-        if (done.state !== "removed") {
-          // Anything not verified, too large or out of room stops this person here.
-          failed++;
-          break;
-        }
-      }
+      const r = await runPerson({ rpc, storage, user: people[i], who, policy, room, apply, codec });
+      room = r.room;
+      failed += r.failed;
     } catch (e) {
       failed++;
       console.log(`${who}: not done (${String(e?.message ?? e).slice(0, 160)})`);
     }
+  }
+  // After everybody: copies of nothing (before migration 20261129120000, not there yet).
+  try {
+    await letGoOrphans({ rpc, storage, apply });
+  } catch (e) {
+    if (!/function not there/.test(String(e?.message))) failed++;
+    console.log(`  copies of nothing: not done (${String(e?.message ?? e).slice(0, 100)})`);
   }
   if (failed) process.exitCode = 1;
 }
