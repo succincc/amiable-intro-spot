@@ -665,12 +665,32 @@ let codeRequests = 0;
 let plainGot = null;
 let boardGot = null;
 let checkPressed = 0;
+// The last word before every final Submit (apply.mjs beforeFinalSubmit, the
+// database's begin_submit): answered here "go", except for the posting whose
+// person switched autopilot off while its form was being filled. Each ask
+// is counted by posting.
+const STOP_FORM = LEAVES_FORM.replace("Inventory Lead", "Receiving Lead").replace("/leaves/pressed", "/stop/pressed").replace("/leaves/search", "/stop/done");
+let stopPressed = 0;
+const gateAsked = {};
 let acctCreated = null;
 let acctGot = null;
 let acctThirdParty = 0;
 let acctDeclined = 0;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
+  if (url.pathname === "/rest/v1/rpc/begin_submit") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      let job = "";
+      try { job = String(JSON.parse(body).p_job ?? ""); } catch { /* none */ }
+      gateAsked[job] = (gateAsked[job] ?? 0) + 1;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(job === "selftest-stop" ? "stopped" : "go"));
+    });
+    return;
+  }
+  if (url.pathname === "/stop/pressed") { stopPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/plain/got") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -802,6 +822,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
   if (url.pathname === "/asks/job") return send("text/html", ASKS_FORM);
+  if (url.pathname === "/stop/job") return send("text/html", STOP_FORM);
   if (url.pathname === "/job/Yard-Lead-Princeton-NJ/123456/") return send("text/html", SF_JOB);
   if (url.pathname === "/talentcommunity/apply/123456/") return send("text/html", SF_SIGNIN);
   if (url.pathname === "/sf/register") return send("text/html", sfRegister());
@@ -1211,6 +1232,26 @@ const cases = [
       : null,
   },
   {
+    name: "fault: the same posting met again in the same run, its Submit already pressed once, is never pressed a second time",
+    job: { id: "selftest-leaves", url: `${base}/leaves/job`, apply_url: `${base}/leaves/job`, title: "Inventory Lead", company: "Leaves Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : leavesPressed !== 1 ? `Submit was pressed ${leavesPressed} time(s) in all`
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}`
+      : null,
+  },
+  {
+    name: "stop: autopilot switched off while the form was being filled: Submit is not pressed, nothing is sent, and the posting goes back to the queue as it was",
+    job: { id: "selftest-stop", url: `${base}/stop/job`, apply_url: `${base}/stop/job`, title: "Receiving Lead", company: "Stop Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts." },
+    expect: (o) =>
+      stopPressed ? `Submit was pressed ${stopPressed} time(s) after the switch went off`
+      : gateAsked["selftest-stop"] !== 1 ? `the switch was asked ${gateAsked["selftest-stop"] ?? 0} time(s) at the Submit button`
+      : o.status !== "queued" || o.heldAtSubmit !== "stopped" ? `it ended as ${o.status}/${o.heldAtSubmit ?? o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
+      : !(gateAsked["selftest-leaves"] >= 1) ? "a form that was sent never asked at its Submit button"
+      : null,
+  },
+  {
     name: "fault: a form refused over questions about the employer's own history that nothing on file answers is set out for the person's answer, naming them, never as this program's defect",
     job: { id: "selftest-asks", url: `${base}/asks/job`, apply_url: `${base}/asks/job`, title: "Dock Lead", company: "Fixture Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling." },
     expect: (o) => {
@@ -1269,7 +1310,8 @@ if (Number(process.env.ENDURANCE_ROUNDS) > 0) {
     const cut = cutAfterMs ? setTimeout(() => context.close().catch(() => {}), cutAfterMs) : null;
     try {
       outcome = await Promise.race([
-        applyToJob(context, { ...c.job }, { ...profile, ...(c.profile ?? {}) }, []),
+        // A posting of its own each time: one already pressed is never pressed again.
+        applyToJob(context, { ...c.job, id: `${c.job.id}-${Date.now()}-${Math.random()}` }, { ...profile, ...(c.profile ?? {}) }, []),
         new Promise((_, no) => setTimeout(() => no(new Error("took longer than 4 minutes")), 240_000)),
       ]);
     } catch (e) {

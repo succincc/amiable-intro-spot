@@ -10,6 +10,23 @@
 //                       good for PORTAL_SESSION_USES applications (unlimited
 //                       when unset), after which its cookie is refused as
 //                       expired and the sign-in page is shown again
+//   /apply/<n>?hold     the ordinary form, its Submit button disabled for
+//                       PORTAL_HOLD_MS (default 8000) after the page opens:
+//                       an applier is held on the finished form, as on a
+//                       review screen, long enough to switch STOP or the cap
+//   /apply/<n>?slow     the ordinary form; a submission is recorded the moment
+//                       it arrives and its answer (the thank-you) is held back
+//                       PORTAL_SLOW_MS (default 60000): Submit pressed, the
+//                       employer has it, the confirmation not yet seen
+//                       (both may be given: ?hold&slow)
+//   /apply/<n>?flaky    the ordinary form; a submission is recorded, and the
+//                       answer is the form again with "Something went wrong.
+//                       Please try again later." above it (the employer has
+//                       it all the same)
+//   /apply/<n>?code     the ordinary form; a submission is recorded, and the
+//                       answer asks for a security code sent by email, which
+//                       never comes
+// Every opening of a form is kept too (/_opened: posting, kind, time).
 // Every submission is kept (posting, applicant's email, answers) so the test
 // can check who applied where, that nobody's details reached another's
 // application, and that nothing went twice.
@@ -25,6 +42,9 @@ let expiredSubmits = 0;
 const sessions = new Map();
 const REFUSE = new Set(String(process.env.PORTAL_REFUSE ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
 const USES = Number(process.env.PORTAL_SESSION_USES || 0);
+const HOLD_MS = Number(process.env.PORTAL_HOLD_MS || 8000);
+const SLOW_MS = Number(process.env.PORTAL_SLOW_MS || 60000);
+const opened = [];
 const sessionOf = (req) => {
   const sid = (String(req.headers.cookie ?? "").match(/(?:^|;\s*)portal_sid=([^;]+)/) ?? [])[1];
   if (!sid) return null;
@@ -53,8 +73,8 @@ ${extra}
   <p><label for="authorized">Are you legally authorized to work in the United States? *</label>
      <select id="authorized" name="authorized" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
   <p><input type="checkbox" id="consent" name="consent" required> <label for="consent">I agree to the privacy notice *</label></p>
-  <p><button type="submit">Submit application</button></p>
-</form></body></html>`;
+  <p><button type="submit"${/hold/.test(kind) ? " disabled" : ""}>Submit application</button></p>
+</form>${/hold/.test(kind) ? `<script>setTimeout(() => { document.querySelector("button[type=submit]").disabled = false; }, ${HOLD_MS});</script>` : ""}</body></html>`;
 
 http
   .createServer(async (req, res) => {
@@ -62,6 +82,7 @@ http
     const m = url.pathname.match(/^\/(apply|submit|signin)\/(\d+)$/);
     if (url.pathname === "/_stats") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(submissions));
     if (url.pathname === "/_refused") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(refused));
+    if (url.pathname === "/_opened") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(opened));
     if (url.pathname === "/_signins") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ signins, staleCookies, expiredSubmits }));
     if (!m) return res.writeHead(404).end("not found");
     const n = m[2];
@@ -98,7 +119,9 @@ http
     if (m[1] === "apply") {
       if (url.searchParams.has("broken")) return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Store Associate</h1><p>Applications are handled elsewhere.</p></body></html>`);
       const extra = url.searchParams.has("captcha") ? `<div class="g-recaptcha" data-sitekey="test"></div><iframe title="reCAPTCHA" src="about:blank" style="width:300px;height:80px"></iframe>` : "";
-      return res.writeHead(200, { "content-type": "text/html" }).end(form(n, extra));
+      const timed = ["hold", "slow", "flaky", "code"].some((k) => url.searchParams.has(k));
+      opened.push({ posting: n, kind: url.search, at: Date.now() });
+      return res.writeHead(200, { "content-type": "text/html" }).end(timed ? form(n, "", url.search) : form(n, extra));
     }
     const chunks = [];
     // A browser stopped mid-send (the interrupted-round test) is not an
@@ -117,7 +140,14 @@ http
     const raw = Buffer.concat(chunks).toString("latin1");
     const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
     submissions.push({ posting: n, email: field("email"), first: field("first_name"), authorized: field("authorized"), resume: /filename="[^"]+"/.test(raw), at: Date.now() });
-    res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Store Associate. Our team will review it and be in touch.</p></body></html>`);
+    const thanks = () => { if (!res.destroyed) res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Store Associate. Our team will review it and be in touch.</p></body></html>`); };
+    // The employer has it; the confirmation comes late (or, the browser
+    // gone, never).
+    if (url.searchParams.has("slow")) return void setTimeout(thanks, SLOW_MS);
+    // The employer has it, and says something else.
+    if (url.searchParams.has("flaky")) return res.writeHead(200, { "content-type": "text/html" }).end(form(n, `<p class="error" role="alert">Something went wrong. Please try again later.</p>`, url.search));
+    if (url.searchParams.has("code")) return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h2>Check your email</h2><p>We sent a security code to your email address. Enter the code to resubmit your application.</p><form><label for="security_code">Security code</label><input id="security_code" name="security_code" autocomplete="one-time-code"><button type="submit">Submit application</button></form></body></html>`);
+    thanks();
   })
   .on("clientError", (_e, socket) => socket.destroy())
   .listen(PORT, () => console.log(`portal on ${PORT}`));

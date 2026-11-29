@@ -97,6 +97,17 @@ jobs:
           done
           psql -U postgres -d apn_fast -v ON_ERROR_STOP=1 -qtA -f loadtest/fastlane.test.sql
           ./loadtest/fastlane.race.sh apn_race
+          # And the same claim as the submit guard (20261129090000) rewrites it.
+          for db in apn_fast apn_race; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in 20261128080000_compact_postings 20261128090000_job_events 20261128100000_compact_fast 20261129060000_fast_lane 20261129090000_submit_guard; do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
+            done
+          done
+          psql -U postgres -d apn_fast -v ON_ERROR_STOP=1 -qtA -f loadtest/fastlane.test.sql
+          ./loadtest/fastlane.race.sh apn_race
       - name: Archival keeps what it must, removes only what a recorded file holds, and the engine's hash is the database's; adaptive archival as the policy says, every file verified before a row changes
         run: |
           set -euo pipefail
