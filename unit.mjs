@@ -2528,5 +2528,21 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, true, true]);
 }
 
+{
+  // A criminal record is the person's to state: no rule answers it, the
+  // model is never asked, and an assumed one is not kept (screening.mjs).
+  const sc = await import("./screening.mjs");
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("criminal history: the person's own answer only, never a default No", [
+    sc.personOnly("Have you ever been convicted of a felony?"),
+    sc.personOnly("Have you been convicted of a misdemeanor in the last 7 years?"),
+    sc.personOnly("Do you have a criminal record?"),
+    sc.personOnly("Are you legally authorized to work in the United States?"),
+    /has\(label, "convicted", "felony", "criminal", "conviction", "misdemeanor", "misdemeanour"\)\) return null;/.test(src),
+    /has\(label, "convicted", "felony", "criminal", "conviction"\)\) return "No"/.test(src),
+    /if \(\/\\b\(convicted\|conviction\|felony\|felonies\|misdemean\|criminal\|pleaded\|plead guilty\)\/\.test\(l\)\) return null;/.test(src),
+  ], [true, true, true, false, true, false, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -907,7 +907,9 @@ function answerQuestion(label, p) {
   if (has(label, "did you graduate", "graduated", "degree completed", "complete your degree")) {
     return highestDegree(String(p.resume_text ?? "")) ? "Yes" : null;
   }
-  if (has(label, "convicted", "felony", "criminal", "conviction")) return "No";
+  // A criminal record is the person's to state, never assumed: no answer
+  // here, so the form asks them (the questionnaire) unless they said it.
+  if (has(label, "convicted", "felony", "criminal", "conviction", "misdemeanor", "misdemeanour")) return null;
   // Non-compete, asked the long way round. Booz Allen words it "have you
   // entered into any agreement in connection with your current employment".
   if (has(label, "non-compete", "noncompete", "restrictive covenant",
@@ -7041,7 +7043,8 @@ function defaultYesNo(label, p) {
   // Conflicts, restrictions and adverse history: No. Not sponsorship: that
   // is the person's own immigration status, answered from what they put on
   // file (answerQuestion) for the United States only, and never assumed.
-  if (/relationship|relative|related to|family member|financial interest|conflict of interest|non-?compete|restrictive covenant|subject to any|convicted|felony|misdemeanor|terminated|discharged|dismissed|disciplin|debarr|sanction|suspended|revoked|lawsuit|bankrupt|government official|represented by|recruiting agency|staffing agency|third.party recruiter/.test(l)) {
+  if (/\b(convicted|conviction|felony|felonies|misdemean|criminal|pleaded|plead guilty)/.test(l)) return null;
+  if (/relationship|relative|related to|family member|financial interest|conflict of interest|non-?compete|restrictive covenant|subject to any|terminated|discharged|dismissed|disciplin|debarr|sanction|suspended|revoked|lawsuit|bankrupt|government official|represented by|recruiting agency|staffing agency|third.party recruiter/.test(l)) {
     return "No";
   }
 
@@ -7509,7 +7512,7 @@ function bestOption(offered, want, label) {
 // "a U.S. person is a citizen, legal permanent resident…" off a resume and
 // chose "None of the above", and another gave an age band.
 const NEVER_INFER_ABOUT_THEM =
-  /disabilit|veteran|\brace\b|ethnic|hispanic|latino|gender|\bsex\b|pronoun|felony|convict|criminal|sponsorship|\bvisa\b|salary|compensation|relocat|commut|willing to|desired|expected pay|citizen|u\.?s\.? person|permanent resident|national origin|immigration|work authori[sz]|\bage\b|how old|date of birth|religio|marital|pregnan|orientation|transgender/i;
+  /disabilit|veteran|\brace\b|ethnic|hispanic|latino|gender|\bsex\b|pronoun|felony|convict|criminal|misdemean|sponsorship|\bvisa\b|salary|compensation|relocat|commut|willing to|desired|expected pay|citizen|u\.?s\.? person|permanent resident|national origin|immigration|work authori[sz]|\bage\b|how old|date of birth|religio|marital|pregnan|orientation|transgender/i;
 // Nor facts about the person that the resume cannot show and a model would
 // only guess at: a licence, a clearance, an age, the body, the hours, travel,
 // transportation, a background check or drug test (screening.mjs). Their
