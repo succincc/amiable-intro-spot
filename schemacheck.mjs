@@ -111,6 +111,8 @@ export function structure(from = null) {
     computed,
     /** Foreign keys: { table, columns, ref, name }. */
     fks: [...(from?.fks ?? [])].map((k) => ({ ...k, columns: [...k.columns] })),
+    /** Tables whose changes the database publishes to a page that listens (supabase_realtime). */
+    published: new Set(from?.published ?? []),
   };
 }
 
@@ -167,12 +169,13 @@ function replay(texts, start, from) {
   const untouched = new Set(st.tables.keys());
   let conflictAt = -1;
   let index = -1;
-  const { tables, views, functions, computed, fks } = st;
+  const { tables, views, functions, computed, fks, published } = st;
   // Functions by how many arguments they take, so dropping one overload leaves the others.
   const arity = new Map([...functions].map((f) => [f, new Set(["?"])]));
   const dropTable = (t) => {
     tables.delete(t);
     untouched.delete(t);
+    published.delete(t);
     computed.delete(t);
     for (let i = fks.length - 1; i >= 0; i--) if (fks[i].table === t || fks[i].ref === t) fks.splice(i, 1);
   };
@@ -188,8 +191,16 @@ function replay(texts, start, from) {
     for (const m of sql.matchAll(new RegExp(`drop\\s+(?:materialized\\s+)?view\\s+(?:if\\s+exists\\s+)?${NAME}`, "gi"))) events.push({ at: m.index, kind: "drop view", m });
     for (const m of sql.matchAll(new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+${NAME}\\s*\\(`, "gi"))) events.push({ at: m.index, kind: "create function", m });
     for (const m of sql.matchAll(new RegExp(`drop\\s+function\\s+(?:if\\s+exists\\s+)?${NAME}\\s*(\\()?`, "gi"))) events.push({ at: m.index, kind: "drop function", m });
+    for (const m of sql.matchAll(/alter\s+publication\s+supabase_realtime\s+(add|drop|set)\s+table\s+([^;]+);/gi)) events.push({ at: m.index, kind: "publish", m });
     events.sort((x, y) => x.at - y.at);
     for (const { kind, m, guarded } of events) {
+      if (kind === "publish") {
+        const named = topLevel(m[2]).map((t) => typeName(t.replace(/^only\s+/i, ""))).filter((t) => /^[a-z_][\w$]*$/.test(t));
+        if (/^set$/i.test(m[1])) published.clear();
+        // Only a table that is there can be published: one a skipped or dropped migration named is not.
+        for (const t of named) (/^drop$/i.test(m[1]) ? published.delete(t) : tables.has(t) && published.add(t));
+        continue;
+      }
       if (kind === "create table") {
         const t = ident(m[1]);
         // Already there: "if not exists" leaves it alone. Without it, on a
@@ -285,6 +296,7 @@ export function readBaseline(json) {
     }
   }
   for (const v of Object.keys(json?.views ?? {})) st.views.add(ident(v));
+  for (const t of json?.publication ?? []) st.published.add(ident(t));
   for (const [k, v] of Object.entries(json?.functions ?? {})) {
     const fn = ident(v?.name ?? String(k).replace(/\(.*$/, ""));
     st.functions.add(fn);
@@ -346,6 +358,7 @@ export function merge(...parts) {
       for (const c of set) st.computed.get(t).add(c);
     }
     for (const k of p.fks ?? []) if (!st.fks.some((x) => x.table === k.table && x.name === k.name)) st.fks.push({ ...k, columns: [...k.columns] });
+    for (const t of p.published ?? []) st.published.add(t);
   }
   return st;
 }
@@ -550,6 +563,7 @@ export function fromDatabase(db) {
     const [t, name, ref, cols] = l.split("|");
     st.fks.push({ table: typeName(t), name, ref: typeName(ref), columns: String(cols ?? "").split(",").filter(Boolean) });
   }
+  for (const t of q("select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public'")) st.published.add(t);
   return st;
 }
 

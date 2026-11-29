@@ -386,6 +386,28 @@ describe("the interface's wiring (uiwiring.mjs)", () => {
     ]);
     expect(r.unused).toEqual([{ file: "src/lib/x.functions.ts", fn: "unusedFn" }]);
   });
+  it("says where a page listens for live changes to a table the database does not publish", () => {
+    const st = schema.readMigrations([
+      `create table public.jobs (id uuid); create table public.answers (id uuid); create table public.runs (id uuid);
+       alter publication supabase_realtime add table public.jobs, public.runs;
+       alter publication supabase_realtime add table public.never_made;
+       alter publication supabase_realtime drop table public.runs;`,
+    ]);
+    expect([...st.published]).toEqual(["jobs"]);
+    const r = wiring.crossReference({
+      files: {
+        "src/hooks/use-x.ts": `export function useX() { useRealtimeInvalidate("jobs", [["jobs"]]); useRealtimeInvalidate("answers", [["answers"]]); }`,
+        "src/routes/_authenticated/p.tsx": `export const P = () => { supabase.channel("c").on("postgres_changes", { event: "*", schema: "public", table: "runs" }, f).subscribe(); return null; };`,
+      },
+      structure: { made: st, typed: { tables: new Map(), functions: new Set() } },
+    });
+    expect(r.deaf.map((d: { file: string; table: string }) => `${d.file} ${d.table}`)).toEqual([
+      "src/hooks/use-x.ts answers",
+      "src/routes/_authenticated/p.tsx runs",
+    ]);
+    // Said for a look; the page still works on its own timer, so it is not a dangling name.
+    expect(r.dangling).toEqual([]);
+  });
   it("the repository's interface has no dangling name today", () => {
     const root = new URL("../..", import.meta.url).pathname;
     const all: Record<string, string> = {};
@@ -494,5 +516,193 @@ describe("the extension-free audit (autonomy.mjs)", () => {
         `perform cron.unschedule(jobid) from cron.job where jobname = 't'; perform cron.schedule('t', '*/5 * * * *', '');`,
       ]),
     ).toEqual(["t"]);
+  });
+
+  const root = new URL("../..", import.meta.url).pathname;
+  const realRead = (rel: string) => {
+    try {
+      return fs.readFileSync(`${root}/${rel}`, "utf8");
+    } catch {
+      return null;
+    }
+  };
+  const realList = (rel: string) => {
+    try {
+      return fs.readdirSync(`${root}/${rel}`);
+    } catch {
+      return null;
+    }
+  };
+
+  it("the whole lifecycle is covered, stage by stage, and no step of ordinary autopilot is the extension's", () => {
+    const stages = [...new Set(autonomy.LIFECYCLE.map((l: { stage: string }) => l.stage))];
+    expect(stages).toEqual([
+      "onboarding",
+      "discovery",
+      "scoring and resumes",
+      "applications",
+      "authentication",
+      "communications",
+      "assessments",
+      "interview scheduling",
+      "the clock",
+    ]);
+    for (const l of autonomy.LIFECYCLE as Array<{
+      step: string;
+      by: Array<Record<string, string>>;
+      person: string | null;
+    }>) {
+      expect(l.by.length, l.step).toBeGreaterThan(0);
+      expect(JSON.stringify(l.by), l.step).not.toMatch(/extension\//);
+      // What is the person's is said with its reason, and never as something to install.
+      if (l.person !== null) {
+        expect(l.person.length, l.step).toBeGreaterThan(20);
+        expect(l.person, l.step).not.toMatch(/extension|install/i);
+      }
+    }
+    // The things only a person may do are the person's in the table.
+    const theirs = (re: RegExp) =>
+      (autonomy.LIFECYCLE as Array<{ step: string; person: string | null }>).filter((l) => re.test(l.step));
+    for (const re of [/human check/, /take the assessment/, /may already have gone/, /connect the mailbox/, /confirm what is said/])
+      expect(theirs(re).every((l) => l.person !== null) && theirs(re).length > 0, String(re)).toBe(true);
+    // The hand-off is apart, and each way of it is recorded as not ApplyNow's own.
+    expect(
+      (autonomy.HANDOFFS as Array<{ recorded: string }>).map((h) => h.recorded),
+    ).toEqual(["jobs.apply_mode by_hand", "jobs.apply_mode by_hand", "jobs.apply_mode assisted"]);
+  });
+
+  it("a lifecycle step off every timer, done by the extension, or naming what is not there is a problem", () => {
+    const saved = [...autonomy.LIFECYCLE];
+    try {
+      autonomy.LIFECYCLE.push(
+        { stage: "x", step: "by a workflow nobody starts", by: [{ workflow: "checks.yml" }], person: null },
+        { stage: "x", step: "by the extension", by: [{ file: "extension/background.js" }], person: null },
+        { stage: "x", step: "by nothing there", by: [{ fn: "src/lib/journey.functions.ts#noSuchFunction" }, { rpc: "no_such_function" }, { route: "src/routes/api/public/none.ts" }, { tick: "nope" }], person: null },
+        { stage: "x", step: "nobody needed, nothing unattended", by: [{ fn: "src/lib/journey.functions.ts#getJourney" }], person: null },
+      );
+      const p = autonomy.audit(realRead, realList).problems.join("\n");
+      expect(p).toMatch(/lifecycle: checks\.yml is started by no timer \(by a workflow nobody starts\)/);
+      expect(p).toMatch(/lifecycle: "by the extension" is done by the extension/);
+      expect(p).toMatch(/lifecycle: no server function src\/lib\/journey\.functions\.ts#noSuchFunction/);
+      expect(p).toMatch(/lifecycle: no database function no_such_function/);
+      expect(p).toMatch(/lifecycle: no file src\/routes\/api\/public\/none\.ts/);
+      expect(p).toMatch(/lifecycle: the clock route takes no "nope" turn/);
+      expect(p).toMatch(/lifecycle: "nobody needed, nothing unattended" needs nobody, yet nothing unattended does it/);
+    } finally {
+      autonomy.LIFECYCLE.length = 0;
+      autonomy.LIFECYCLE.push(...saved);
+    }
+    expect(autonomy.audit(realRead, realList).problems).toEqual([]);
+  });
+
+  it("anything on the server that would wait on the extension is a problem", () => {
+    expect(autonomy.independence(realRead, realList, autonomy.watchRounds(realRead(".github/workflows/watch.yml")))).toEqual([]);
+    const files: Record<string, string> = {
+      ".github/workflows/apply.yml": `on:\n  schedule:\n    - cron: "1 * * * *"\njobs:\n  a:\n    steps:\n      - run: node extension-test.mjs`,
+      ".github/workflows/checks.yml": `on: push\njobs:\n  a:\n    steps:\n      - run: node extension-test.mjs`,
+      "src/lib/journey.ts": `export const pre = (f) => [{ key: "agent", met: agentOnline(f.agent) }]; // extension in a comment is fine`,
+      "src/lib/journey.server.ts": `export const x = 1;`,
+      "src/lib/start.ts": `export const y = 1;`,
+      "src/lib/score.server.ts": `const a = await supabase.from("agent").select("last_seen");`,
+      "src/lib/moments.server.ts": `const b = await supabase.from("agent").select("last_seen"); const seen = agent.data?.last_seen;`,
+      "apply.mjs": `const heartbeat = () => db("agent", { version: "extension" });`,
+    };
+    const read = (rel: string) => files[rel] ?? null;
+    const list = (rel: string) =>
+      rel === ".github/workflows"
+        ? ["apply.yml", "checks.yml"]
+        : rel === "src/lib"
+          ? ["journey.ts", "journey.server.ts", "start.ts", "score.server.ts", "moments.server.ts"]
+          : [];
+    expect(autonomy.independence(read, list, new Set()).sort()).toEqual(
+      [
+        "apply.yml runs on a timer and reaches for the extension",
+        "src/lib/journey.ts: START or the journey depends on the extension or its heartbeat",
+        "src/lib/score.server.ts reads the heartbeat (agent): only the health check may",
+        "the health check no longer takes the last server round as proof of life beside the heartbeat",
+        "apply.mjs no longer writes its own heartbeat as cloud-agent",
+      ].sort(),
+    );
+  });
+
+  it("docs/EXTENSION-FREE.md carries the lifecycle and the hand-offs exactly as the code has them", () => {
+    const doc = realRead("docs/EXTENSION-FREE.md") ?? "";
+    const between = (name: string) =>
+      (doc.match(new RegExp(`<!-- ${name}:begin -->\\n([\\s\\S]*?)\\n<!-- ${name}:end -->`)) ?? [])[1];
+    expect(between("lifecycle")).toBe(autonomy.lifecycleMarkdown());
+    expect(between("handoff")).toBe(autonomy.handoffMarkdown());
+    const n = autonomy.LIFECYCLE.length;
+    const nobody = autonomy.LIFECYCLE.filter((l: { person: string | null }) => l.person === null).length;
+    const once = autonomy.LIFECYCLE.filter((l: { person: string | null; once?: boolean }) => l.person !== null && l.once).length;
+    expect(doc).toContain(`${n} steps in 9 stages: ${nobody} need nobody, ${once} are the person's once, ${n - nobody - once} are theirs`);
+  });
+
+  it("production's record is read in counts: what started each run, and who sent each application", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const h = (x: number) => new Date(now - x * 3_600_000).toISOString();
+    const run = (event: string, ago: number, conclusion = "success", login = "someone") => ({
+      event,
+      conclusion,
+      created_at: h(ago),
+      updated_at: h(ago - 0.1),
+      triggering_actor: { login },
+    });
+    expect(
+      autonomy.runsSummary(
+        [
+          run("schedule", 1),
+          run("repository_dispatch", 2),
+          run("workflow_dispatch", 3, "success", "github-actions[bot]"),
+          run("workflow_dispatch", 4, "failure", "someone"),
+          run("schedule", 30),
+        ],
+        now,
+      ),
+    ).toEqual({
+      runs: 4,
+      succeeded: 3,
+      failed: 1,
+      by: { "GitHub's timer": 1, "the clock route": 1, "the watch job": 1, "a press": 1 },
+      lastSuccessMin: 54,
+      unattended: 3,
+    });
+    expect(autonomy.runsSummary([], now)).toMatchObject({ runs: 0, lastSuccessMin: null, unattended: 0 });
+
+    const base = {
+      runs: [
+        { kind: "apply", started_at: h(5), ended_at: h(4.5) },
+        { kind: "apply", started_at: h(2), ended_at: h(1.8) },
+      ],
+      sync: { last_run_at: h(0.3) },
+      waiting: [{ help_reason: "captcha" }, { help_reason: "apply_yourself" }, { help_reason: "apply_yourself" }],
+      now,
+    };
+    const cloud = autonomy.personEvidence({
+      ...base,
+      agent: { last_seen: h(0.5), version: "cloud-agent" },
+      jobs: [
+        { applied_at: h(4.7) },
+        { applied_at: h(1.9) },
+        { applied_at: h(3), apply_mode: "by_hand" },
+        { applied_at: h(1.85), apply_mode: "found_applied" },
+        { applied_at: h(1.82), apply_mode: "assisted" },
+      ],
+    });
+    expect(cloud).toEqual([
+      "heartbeat: last written 30 min ago by the cloud applier",
+      "apply rounds on the server, 7 days: 2",
+      "applications on record, 7 days: 5; sent by ApplyNow with nobody at the keyboard 2, of which inside a server round 2; with the person at a human check (extension) 1; applied by the person themselves 1; found already with the employer 1",
+      "mailbox: last read on the server 18 min ago",
+      "waiting on the person (theirs to do, in any browser): human check 1, sign-in 0, apply yourself 2, assessment 0",
+      "ordinary autopilot without the extension, this person: every application ApplyNow sent alone went out inside a server round",
+    ]);
+    // One sent alone with no server round around it is said, not assumed away.
+    const mixed = autonomy.personEvidence({
+      ...base,
+      agent: { last_seen: h(0.5), version: "1.4.2" },
+      jobs: [{ applied_at: h(4.7) }, { applied_at: h(30) }],
+    });
+    expect(mixed[0]).toBe("heartbeat: last written 30 min ago by an extension");
+    expect(mixed[5]).toMatch(/1 application\(s\) sent alone outside any server round on record/);
   });
 });

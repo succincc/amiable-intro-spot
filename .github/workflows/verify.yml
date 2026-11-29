@@ -195,3 +195,20 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs boardreport.mjs
+      # Last, so nothing above moves. Ordinary autopilot with no device of
+      # the person's (docs/EXTENSION-FREE.md), from production's own record:
+      # how often each workflow of the lifecycle ran in the last day and what
+      # started it (GitHub's record of runs), then, per person, who wrote the
+      # last heartbeat, how many applications went out inside a server round,
+      # and who sent each (jobs.apply_mode). Reads only; counts only.
+      - name: Autopilot without the extension, from production's own record (runs by what started them; per person, who sent each application)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: |
+          node autonomy.mjs live || echo "GitHub's record of runs could not be read this time"
+          node forusers.mjs autonomy.mjs person
