@@ -14,9 +14,13 @@
 import "./quiet.mjs";
 
 const BASE = (process.argv[2] ?? "https://applynow.lol").replace(/\/$/, "");
+// One wording from each recent publish, oldest first: which of them the live
+// build carries says how far the published site has come.
 const MARKS = {
-  questionnaireCard: "Questions holding up applications",
-  questionnaireSensitive: "Only you can answer this. Leaving it blank is fine.",
+  "account recovery setting (28 Nov 19:59 UTC)": "Could not save account recovery permission.",
+  "employment types (28 Nov 23:21 UTC)": "Contract-to-hire",
+  "questionnaire card (29 Nov 05:46 UTC)": "Questions holding up applications",
+  "questionnaire card, sensitive note": "Only you can answer this. Leaving it blank is fine.",
 };
 const ZOD3 = [/ZodFirstPartyTypeKind/, /"ZodEffects"/, /ZodEffects/];
 const ZOD4 = [/\$ZodType/, /\b_zod\b/, /zod_globalConfig|__zod_globalRegistry/];
@@ -42,10 +46,10 @@ for (let i = 0; i < scripts.length && i < 400; i++) {
   const s = await get(scripts[i]);
   bodies.push(s.text);
   // One level of the scripts a script imports (the router's chunks).
-  if (i < 60) for (const m of s.text.matchAll(/["'`](\.{0,2}\/?(?:assets\/)?[\w./-]+\.js)["'`]/g)) add(m[1], scripts[i]);
+  for (const m of s.text.matchAll(/["'`](\.{0,2}\/?(?:assets\/)?[\w./-]+\.js)["'`]/g)) add(m[1], scripts[i]);
 }
 const all = bodies.join("\n");
-console.log(`panel: ${scripts.length} script(s), ${all.length} bytes`);
+console.log(`panel: ${scripts.length} script(s), ${all.length} bytes; main script ${scripts.some((u) => /\/index-[\w-]+\.js$/.test(u)) ? "reached" : "not reached"}`);
 for (const [k, v] of Object.entries(MARKS)) console.log(`panel: ${k} ${all.includes(v) ? "present" : "absent"}`);
 const z3 = ZOD3.filter((r) => r.test(all)).length;
 const z4 = ZOD4.filter((r) => r.test(all)).length;
