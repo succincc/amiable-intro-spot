@@ -349,6 +349,37 @@ const HANDED_FORM = `<!doctype html><html><head><title>Apply</title></head><body
 </body></html>`;
 let handedGot = null;
 
+// A form whose Submit takes the browser to the portal's job search, which
+// announces itself to a screen reader in an alert: "Search for Jobs page is
+// loaded". Two Workday postings ended like that on 28 Nov; the alert was
+// read as the form's refusal, filed as an error, offered again after the
+// next change, and each was submitted a second time. Whatever the new page
+// says, the application may have gone: it is sent and unconfirmed, never an
+// error to try again, and Submit is pressed once.
+const LEAVES_FORM = `<!doctype html><html><head><title>Inventory Lead</title></head><body>
+<h1>Inventory Lead</h1>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></div>
+  <p><button type="submit">Submit</button></p>
+</form>
+<script>
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    fetch("/leaves/pressed", { method: "POST", body: "{}" }).then(() => { location.href = "/leaves/search"; });
+  });
+</script>
+</body></html>`;
+const LEAVES_SEARCH = `<!doctype html><html><head><title>Careers</title></head><body>
+<div role="alert" aria-live="polite" style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden"></div>
+<h2>Search for Jobs</h2><p><input type="text" placeholder="Search for jobs or keywords" aria-label="Search for jobs or keywords"> <button type="button">Search for Jobs</button></p>
+<script>setTimeout(() => { document.querySelector("[role=alert]").textContent = "Search for Jobs page is loaded"; }, 400);</script>
+</body></html>`;
+let leavesPressed = 0;
+
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
@@ -377,6 +408,7 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
+  if (url.pathname === "/leaves/pressed") { leavesPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/check/pressed") { checkPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/acct/create") {
     let body = "";
@@ -431,6 +463,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
+  if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
+  if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
   if (url.pathname === "/acct/privacy") return send("text/html", ACCT_PRIVACY);
@@ -471,7 +505,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps } = await import("./apply.mjs");
 
 const profile = {
   id: 1,
@@ -607,6 +641,19 @@ const cases = [
       : o.status === "threw" ? `it threw instead of answering: ${o.note}`
       : o.status !== "needs_help" ? `it ended as ${o.status}`
       : !refusingPressed ? "the submit button was never pressed, so the refusal was never met"
+      : null,
+  },
+  {
+    name: "fault: a form whose Submit leaves for the job search, which announces 'page is loaded', is sent-unconfirmed and pressed once, never an error to retry",
+    job: { id: "selftest-leaves", url: `${base}/leaves/job`, apply_url: `${base}/leaves/job`, title: "Inventory Lead", company: "Leaves Co", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent, with nothing confirming it"
+      : o.status === "threw" ? `it threw instead of answering: ${o.note}`
+      : leavesPressed !== 1 ? `Submit was pressed ${leavesPressed} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
+      // And the two already parked that way are never put back in the queue.
+      : !sentPerhaps({ help_reason: "error", last_error: "Search for Jobs page is loaded" }) || sentPerhaps({ help_reason: "error", last_error: "Something went wrong. Please try again later." }) || sentPerhaps({ help_reason: "unconfirmed", last_error: "Search for Jobs page is loaded" })
+        ? "a parked posting of that shape would be offered again"
       : null,
   },
   {

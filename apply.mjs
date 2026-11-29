@@ -236,6 +236,16 @@ export function sameStopAgain(job, outcome) {
   const now = String(outcome?.note ?? "").trim();
   return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
+/**
+ * Whether a posting parked as an error was in fact submitted and then left
+ * by the page: the note is a screen reader's word that another page opened
+ * ("Search for Jobs page is loaded"), read after Submit as a refusal. Such
+ * a posting may be with the employer; it is never offered again.
+ */
+export function sentPerhaps(job) {
+  return String(job?.help_reason ?? "") === "error" && /\bpage (is |has )?(now )?(loaded|loading)\b/i.test(String(job?.last_error ?? ""));
+}
+const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
 const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
 
@@ -289,14 +299,31 @@ async function requeueStaleParked() {
     return;
   }
 
-  const stale = await db(
+  // Postings filed as an error after their Submit was pressed and the page
+  // left the form: refiled as sent and unconfirmed before anything is put
+  // back, so they are never submitted again (two were, on 28 Nov).
+  if (!DRY_RUN) {
+    const perhaps = ((await db(`jobs?status=eq.needs_help&help_reason=eq.error&last_error=ilike.*${encodeURIComponent("page is loaded")}*&select=id,help_reason,last_error&limit=200`).catch(() => null)) ?? []).filter(sentPerhaps);
+    let refiled = 0;
+    for (const r of perhaps) {
+      const ok = await db(`jobs?id=eq.${r.id}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ help_reason: "unconfirmed", last_error: `${String(r.last_error ?? "").slice(0, 200)} ${SENT_PERHAPS_MARK}`, updated_at: new Date().toISOString() }),
+      }).then(() => true).catch(() => false);
+      if (ok) refiled++;
+    }
+    if (refiled) { console.log(`refiled ${refiled} posting(s) parked as an error after their Submit was pressed and the page left the form: sent and unconfirmed, not offered again`); used("posting refiled as sent-unconfirmed: submitted, then the page left the form", refiled); }
+  }
+
+  const stale = ((await db(
     `jobs?status=eq.needs_help&help_reason=in.(${RETRYABLE_PARKED.join(",")})` +
       `&or=(last_error.is.null,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)` +
-      `&updated_at=lt.${encodeURIComponent(since)}&select=id&order=score.desc.nullslast&limit=200`,
+      `&updated_at=lt.${encodeURIComponent(since)}&select=id,help_reason,last_error&order=score.desc.nullslast&limit=200`,
   ).catch((e) => {
     console.log(`Looking for parked jobs failed: ${String(e?.message ?? e).slice(0, 120)}`);
     return null;
-  });
+  })) ?? []).filter((r) => !sentPerhaps(r));
   if (!stale?.length) return;
 
   let done = 0;
@@ -12658,7 +12685,12 @@ async function applyToJobOnce(context, job, profile, answers) {
     // Nor is a portal saying what it is doing with a form it has accepted:
     // "You're all set! Saving candidate info…" was read as a refusal, and an
     // application that had gone through was filed as one that had not.
-    const BENIGN = /successfully uploaded|upload(ed)? (complete|success)|\.(pdf|docx?)\b|^saving\b|^submitting\b|^loading\b|^please wait\b|^processing\b|^uploading\b|you.{0,2}re all set/i;
+    // Nor is a screen reader's word that another page has opened: Workday,
+    // its Submit pressed, went to its job search and announced "Search for
+    // Jobs page is loaded" in an alert. That was read as the form's refusal,
+    // filed as an error, and the same two postings were offered again after
+    // the next change and submitted a second time (28 Nov).
+    const BENIGN = /successfully uploaded|upload(ed)? (complete|success)|\.(pdf|docx?)\b|^saving\b|^submitting\b|^loading\b|^please wait\b|^processing\b|^uploading\b|you.{0,2}re all set|\bpage (is |has )?(now )?(loaded|loading)\b/i;
     const freshNotices = async () =>
       (await noticeTexts()).filter((t) => t && t.length < 200 && !saidBefore.has(t) && !BENIGN.test(t));
 
@@ -12999,6 +13031,37 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     if (errors.length || invalid > invalidBefore) {
+      // A complaint on a page the form has left is not the form refusing.
+      // Submit was pressed and the boxes are gone: whatever the new page
+      // says, the application may be with the employer, and an "error" is
+      // offered again after the next change to this program, which is how
+      // two Workday postings were submitted twice on 28 Nov. Filed as sent
+      // and unconfirmed, which is never sent again from here.
+      const boxesLeft = await form
+        .$$eval("input:not([type=hidden]), textarea, select", (els) => els.length)
+        .catch(() => -1);
+      if (boxesLeft < 3) {
+        const moved = (() => {
+          try {
+            const a = new URL(page.url());
+            const b = new URL(urlBefore);
+            return a.host !== b.host || a.pathname !== b.pathname;
+          } catch {
+            return page.url() !== urlBefore;
+          }
+        })();
+        console.log(`    submitted, and the page then left the form (${moved ? "to another address" : "in place"}; ${Math.max(0, boxesLeft)} box(es) left; ${errors.length} notice(s) on it); filed as unconfirmed, never as a refusal`);
+        return {
+          status: "needs_help",
+          help_reason: "unconfirmed",
+          filled,
+          note:
+            `Clicked submit after filling ${filled} fields; the page then left the form ` +
+            `${moved ? "for another address" : "in place"} with no confirmation` +
+            `${errors.length ? ` and said: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : ""}. ` +
+            "It may have gone through, so it is not sent again from here. Open it to check.",
+        };
+      }
       return {
         status: "needs_help",
         help_reason: "error",
