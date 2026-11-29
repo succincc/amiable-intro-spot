@@ -126,8 +126,13 @@ export type Database = {
         Row: {
           bytes: number
           created_at: string
+          cutoffs: Json | null
+          format: number
           id: number
           ids_digest: Json
+          kept: number
+          kind: string
+          part: number
           path: string
           period: string
           raw_bytes: number
@@ -140,8 +145,13 @@ export type Database = {
         Insert: {
           bytes: number
           created_at?: string
+          cutoffs?: Json | null
+          format?: number
           id?: never
           ids_digest: Json
+          kept?: number
+          kind?: string
+          part?: number
           path: string
           period: string
           raw_bytes: number
@@ -154,8 +164,13 @@ export type Database = {
         Update: {
           bytes?: number
           created_at?: string
+          cutoffs?: Json | null
+          format?: number
           id?: never
           ids_digest?: Json
+          kept?: number
+          kind?: string
+          part?: number
           path?: string
           period?: string
           raw_bytes?: number
@@ -172,20 +187,67 @@ export type Database = {
           ledger_id: number
           row_id: string
           tbl: string
+          ver: string | null
         }
         Insert: {
           ledger_id: number
           row_id: string
           tbl: string
+          ver?: string | null
         }
         Update: {
           ledger_id?: number
           row_id?: string
           tbl?: string
+          ver?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "archive_pending_ledger_id_fkey"
+            columns: ["ledger_id"]
+            isOneToOne: false
+            referencedRelation: "archive_ledger"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      archive_stubs: {
+        Row: {
+          applied_at: string | null
+          company: string
+          job_id: string
+          ledger_id: number
+          location: string | null
+          status: string
+          title: string | null
+          url_hash: number
+          user_id: string
+        }
+        Insert: {
+          applied_at?: string | null
+          company?: string
+          job_id: string
+          ledger_id: number
+          location?: string | null
+          status: string
+          title?: string | null
+          url_hash: number
+          user_id: string
+        }
+        Update: {
+          applied_at?: string | null
+          company?: string
+          job_id?: string
+          ledger_id?: number
+          location?: string | null
+          status?: string
+          title?: string | null
+          url_hash?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "archive_stubs_ledger_id_fkey"
             columns: ["ledger_id"]
             isOneToOne: false
             referencedRelation: "archive_ledger"
@@ -444,6 +506,7 @@ export type Database = {
       }
       emails: {
         Row: {
+          archive_ref: number | null
           body: string | null
           category: string | null
           classify_why: string | null
@@ -470,6 +533,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          archive_ref?: number | null
           body?: string | null
           category?: string | null
           classify_why?: string | null
@@ -496,6 +560,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          archive_ref?: number | null
           body?: string | null
           category?: string | null
           classify_why?: string | null
@@ -684,6 +749,7 @@ export type Database = {
           applied_at: string | null
           apply_mode: string | null
           apply_url: string | null
+          archive_ref: number | null
           ats: string | null
           ats_gaps: string[] | null
           ats_match: number | null
@@ -718,6 +784,7 @@ export type Database = {
           source: string | null
           status: string
           submit_confidence: string | null
+          submitted_at: string | null
           tailored_at: string | null
           tailored_resume: string | null
           title: string
@@ -729,6 +796,7 @@ export type Database = {
           applied_at?: string | null
           apply_mode?: string | null
           apply_url?: string | null
+          archive_ref?: number | null
           ats?: string | null
           ats_gaps?: string[] | null
           ats_match?: number | null
@@ -763,6 +831,7 @@ export type Database = {
           source?: string | null
           status?: string
           submit_confidence?: string | null
+          submitted_at?: string | null
           tailored_at?: string | null
           tailored_resume?: string | null
           title: string
@@ -774,6 +843,7 @@ export type Database = {
           applied_at?: string | null
           apply_mode?: string | null
           apply_url?: string | null
+          archive_ref?: number | null
           ats?: string | null
           ats_gaps?: string[] | null
           ats_match?: number | null
@@ -808,6 +878,7 @@ export type Database = {
           source?: string | null
           status?: string
           submit_confidence?: string | null
+          submitted_at?: string | null
           tailored_at?: string | null
           tailored_resume?: string | null
           title?: string
@@ -1458,8 +1529,23 @@ export type Database = {
       app_uid: { Args: never; Returns: string }
       app_uid_or_owner: { Args: never; Returns: string }
       applications_today: { Args: never; Returns: number }
+      archive_apply: {
+        Args: {
+          max_rows?: number
+          p_kind: string
+          p_part: number
+          p_period: string
+          p_user: string
+        }
+        Returns: Json
+      }
+      archive_cut_check: { Args: { p_cut: Json }; Returns: undefined }
       archive_digest: {
         Args: { p_period: string; p_user: string }
+        Returns: Json
+      }
+      archive_digest2: {
+        Args: { p_cut: Json; p_kind: string; p_period: string; p_user: string }
         Returns: Json
       }
       archive_mail: {
@@ -1470,13 +1556,50 @@ export type Database = {
         Args: { e: Database["public"]["Tables"]["emails"]["Row"] }
         Returns: boolean
       }
+      archive_next_part: {
+        Args: { p_kind: string; p_period: string; p_user: string }
+        Returns: number
+      }
+      archive_object_path: {
+        Args: {
+          p_kind: string
+          p_part: number
+          p_period: string
+          p_user: string
+        }
+        Returns: string
+      }
       archive_path_locked: { Args: { p_path: string }; Returns: boolean }
+      archive_period_bounds: {
+        Args: { p_period: string }
+        Returns: {
+          hi: string
+          lo: string
+        }[]
+      }
       archive_period_state: { Args: { p_period: string }; Returns: string }
+      archive_plan: { Args: { p_user: string }; Returns: Json }
+      archive_policy: { Args: never; Returns: Json }
+      archive_policy_for: { Args: { p_db_bytes: number }; Returns: Json }
       archive_record: {
         Args: {
           p_bytes: number
           p_digest: Json
           p_early?: boolean
+          p_path: string
+          p_period: string
+          p_raw_bytes: number
+          p_sha256: string
+          p_user: string
+        }
+        Returns: number
+      }
+      archive_record2: {
+        Args: {
+          p_bytes: number
+          p_cut: Json
+          p_digest: Json
+          p_kind: string
           p_path: string
           p_period: string
           p_raw_bytes: number
@@ -1500,12 +1623,41 @@ export type Database = {
         }
         Returns: Json
       }
+      archive_rows2: {
+        Args: {
+          p_after?: string
+          p_cut: Json
+          p_kind: string
+          p_limit?: number
+          p_period: string
+          p_table: string
+          p_user: string
+        }
+        Returns: Json
+      }
       archive_set: {
         Args: { p_period: string; p_user: string }
         Returns: {
           num: number
           tbl: string
           uid: string
+        }[]
+      }
+      archive_set2: {
+        Args: { p_cut: Json; p_kind: string; p_period: string; p_user: string }
+        Returns: {
+          at: string
+          num: number
+          tbl: string
+          uid: string
+          ver: string
+        }[]
+      }
+      archive_sizes: {
+        Args: never
+        Returns: {
+          db_bytes: number
+          store_bytes: number
         }[]
       }
       archive_slim: {
@@ -1515,6 +1667,10 @@ export type Database = {
       archive_slim_due: {
         Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }
         Returns: boolean
+      }
+      begin_submit: {
+        Args: { p_job: string; p_watched?: boolean }
+        Returns: string
       }
       catalogue_sync: { Args: { p_user?: string }; Returns: number }
       claim_next_job: {
@@ -1571,7 +1727,12 @@ export type Database = {
       is_active_member: { Args: never; Returns: boolean }
       is_app_owner: { Args: never; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
+      posting_texts_gc: {
+        Args: { p_dry?: boolean; p_max?: number }
+        Returns: Json
+      }
       question_age: { Args: { k: string }; Returns: number }
+      question_compound: { Args: { k: string }; Returns: boolean }
       question_firm: { Args: { company: string }; Returns: string }
       question_for_person: { Args: { item: string }; Returns: boolean }
       question_key: { Args: { company?: string; q: string }; Returns: string }
@@ -1579,7 +1740,9 @@ export type Database = {
         Args: { cut: boolean; k: string; stop_key: string }
         Returns: boolean
       }
+      question_other_country: { Args: { k: string }; Returns: boolean }
       question_profile_field: { Args: { k: string }; Returns: string }
+      question_profile_field_named: { Args: { k: string }; Returns: string }
       question_settled_on_file: {
         Args: { field: string; k: string; p: Json }
         Returns: boolean

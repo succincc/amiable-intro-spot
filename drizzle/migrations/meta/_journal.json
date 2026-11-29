@@ -456,6 +456,34 @@
       "when": 1795930944364,
       "tag": "0064_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795952481026,
+      "tag": "0065_archive_ledger_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795952505773,
+      "tag": "0066_answer_accuracy",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795952527818,
+      "tag": "0067_submit_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795952599563,
+      "tag": "0068_adaptive_archive",
+      "breakpoints": true
     }
   ]
 }
