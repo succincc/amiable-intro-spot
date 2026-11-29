@@ -8986,6 +8986,21 @@ async function revealForm(page) {
   // Apply, then the manual-or-autofill choice, then past a sign-in wall — and
   // two attempts could never get there however good the selectors were.
   const seenControls = [];
+  // Each press and what came of it, by shape: printed only where no form
+  // was reached. A careers site's postings ended four times on 28 Nov as
+  // "pressed Apply Now", a cookie banner answered after it, and then a page
+  // with nothing to fill and Apply Now still on it, with nothing to say
+  // whether the press had moved the page, opened a tab, or been lost.
+  const trail = [];
+  const whereNow = (from) => {
+    try {
+      const a = new URL(page.url());
+      const b = new URL(from);
+      return a.host !== b.host ? "another host" : a.pathname !== b.pathname ? "another path" : a.search !== b.search || a.hash !== b.hash ? "same path, new query" : "same address";
+    } catch {
+      return "?";
+    }
+  };
   for (let attempt = 0; attempt < 4; attempt++) {
     let clicked = false;
     // What the press was: where its link pointed, the address it was made
@@ -9078,7 +9093,17 @@ async function revealForm(page) {
     // from here is what made this take three attempts to find.
     if (onPage.length && seenControls.length === 0) seenControls.push(...onPage);
 
-    if (!clicked) break;
+    if (!clicked) {
+      if (attempt > 0) {
+        trail.push({
+          attempt,
+          nothingToPress: true,
+          shownControls: onPage.length,
+          loading: await page.evaluate(() => document.readyState).catch(() => "unreadable"),
+        });
+      }
+      break;
+    }
 
     // The click may navigate, open the form in place, or reveal an iframe.
     await page.waitForLoadState("domcontentloaded").catch(() => {});
@@ -9087,6 +9112,14 @@ async function revealForm(page) {
       .catch(() => {});
 
     found = await richestFrame(page);
+    trail.push({
+      attempt,
+      tab: Boolean(pressedTab),
+      landed: pressedTab ? "a new tab" : whereNow(pressedFrom),
+      link: pressedHref ? (pressedHref.split("#")[0] === pressedFrom.split("#")[0] ? "to this page" : "elsewhere") : "none",
+      boxes: found.count,
+      tabsOpen: page.context().pages().length,
+    });
     if (found.count >= 3) {
       // The press left the page exactly as it was — no new tab, the same
       // address — and its boxes are still not an application's: the press
@@ -9124,6 +9157,7 @@ async function revealForm(page) {
   if (found.count < 3 && seenControls.length) {
     console.log(`    no form; buttons on page: ${JSON.stringify(seenControls)}`);
   }
+  if (found.count < 3 && trail.length) console.log(`    no form after ${trail.filter((t) => !t.nothingToPress).length} press(es); what each did: ${JSON.stringify(trail)}`);
 
   return { frame: found.frame, page };
 }
