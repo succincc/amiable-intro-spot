@@ -122,7 +122,7 @@ jobs:
           psql -U postgres -q -c "drop database if exists apn_q" -c "create database apn_q"
           psql -U postgres -d apn_q -q -f loadtest/supabase-shim.sql
           psql -U postgres -d apn_q -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
-          for m in 20261128080000_compact_postings 20261128090000_job_events 20261128100000_compact_fast 20261128110000_profile_facts_at 20261128120000_compact_keep_referenced 20261129020000_employment_type 20261129050000_questionnaire_reconsider; do
+          for m in 20261128080000_compact_postings 20261128090000_job_events 20261128100000_compact_fast 20261128110000_profile_facts_at 20261128120000_compact_keep_referenced 20261129020000_employment_type 20261129050000_questionnaire_reconsider 20261129080000_answer_accuracy; do
             psql -U postgres -d apn_q -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
           done
           psql -U postgres -d apn_q -v ON_ERROR_STOP=1 -qtA -f loadtest/questionnaire.test.sql

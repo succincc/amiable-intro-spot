@@ -1,4 +1,5 @@
 // The questions whose answer has one home: the profile.
+import { aboutUS, isCompound } from "./screening.mjs";
 
 /**
  * What the profile itself says to a question, however the form words it: the
@@ -8,6 +9,8 @@
  */
 export function fromProfile(q, p) {
   const l = String(q ?? "").toLowerCase();
+  // Two questions in one is never answered from one fact (screening.mjs).
+  if (isCompound(q)) return null;
   const link = (v) => (/^https?:\/\/\S+\.\S+/i.test(String(v ?? "").trim()) ? String(v).trim() : null);
   if (/linked ?in/.test(l) && !/hear about|source|how did you/.test(l)) return link(p.linkedin_url);
   if (/git ?hub/.test(l)) return link(p.github_url);
@@ -18,7 +21,9 @@ export function fromProfile(q, p) {
     const us = /^united states/i.test(c);
     // A list of other countries, with "None of the above" at its end.
     if (/which, if any|any of the following|all that apply|any of these/.test(l)) return onlyUS ? "None of the above" : null;
-    if (/\b(u\.?s\.?a?\.?|united states|american)\s+citizen|citizen of the (u\.?s\.?a?\.?|united states)/.test(l)) return us ? "Yes" : "No";
+    // "...of the United States or Canada?" names a country the record says
+    // nothing about: the person's to answer.
+    if (/\b(u\.?s\.?a?\.?|united states|american)\s+citizen|citizen of the (u\.?s\.?a?\.?|united states)/.test(l)) return aboutUS(q, p) ? (us ? "Yes" : "No") : null;
     if (/(dual|multiple|more than one|another|other|second)\b[^?]{0,30}citizen/.test(l)) return onlyUS ? "No" : /and another/i.test(c) ? "Yes" : null;
     if (/(country|countries|nation) of citizenship|citizenship (country|status)|what is your citizenship|^citizenship\b|citizen of (which|what) country/.test(l)) return us ? "United States" : null;
   }

@@ -40,6 +40,14 @@ begin
       bad := bad + 1;
     end if;
   end loop;
+  for e in select * from jsonb_array_elements(c -> 'screening') loop
+    if public.question_compound(e ->> 'key') is distinct from (e ->> 'compound')::boolean
+       or public.question_other_country(e ->> 'key') is distinct from (e ->> 'otherCountry')::boolean then
+      raise warning 'screening: % -> compound %, another country % (want %, %)', e ->> 'key',
+        public.question_compound(e ->> 'key'), public.question_other_country(e ->> 'key'), e ->> 'compound', e ->> 'otherCountry';
+      bad := bad + 1;
+    end if;
+  end loop;
   for e in select * from jsonb_array_elements(c -> 'matches') loop
     if public.question_key_matches(e ->> 'stop', (e ->> 'cut')::boolean, e ->> 'key') is distinct from (e ->> 'same')::boolean then
       raise warning 'match: % / %', e ->> 'stop', e ->> 'key';
@@ -47,7 +55,7 @@ begin
     end if;
   end loop;
   if bad > 0 then raise exception 'FAIL: % example(s) read differently from the engine and the panel', bad; end if;
-  if jsonb_array_length(c -> 'keys') < 40 or jsonb_array_length(c -> 'stops') < 5 then raise exception 'FAIL: the list of examples is missing'; end if;
+  if jsonb_array_length(c -> 'keys') < 40 or jsonb_array_length(c -> 'stops') < 5 or coalesce(jsonb_array_length(c -> 'screening'), 0) < 20 then raise exception 'FAIL: the list of examples is missing'; end if;
 end $$;
 
 -- Two people: o (the owner) and m (an approved member).
@@ -75,7 +83,15 @@ insert into notes values
   ('citizen', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you a U.S. citizen?'),
   ('worked-here', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Have you ever worked for this company?'),
   ('high-volume', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: How many years of experience do you have working in a high-v'),
-  ('weekends', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Can you work weekends?');
+  ('weekends', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Can you work weekends?'),
+  -- A fact on file answers only the question it is about (migration 20261129080000).
+  ('us+hours', 'Filled 10 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you legally authorized to work in the United States?; Desired hours (per week)'),
+  ('canada+hours', 'Filled 10 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you legally authorized to work in Canada?; Desired hours (per week)'),
+  ('ukvisa+hours', 'Filled 10 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Will you require sponsorship for a UK visa?; Desired hours (per week)'),
+  ('lift18+hours', 'Filled 10 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you 18 or older and able to lift 50 lbs?; Desired hours (per week)'),
+  ('usweekends+hours', 'Filled 10 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you authorized to work in the US and available to work weekends?; Desired hours (per week)'),
+  ('canada', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you legally authorized to work in Canada?'),
+  ('us', 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you legally authorized to work in the United States?');
 
 insert into public.jobs (url, title, company, status, help_reason, last_error, applied_at, confirm_state, attempts, user_id)
 select v.url, 't', v.company, v.status, v.help_reason, (select note from notes where k = v.note), v.applied_at, v.confirm_state, 3, v.who::uuid
@@ -101,6 +117,13 @@ from (values
   ('o/worked-beta',    'Beta Foods',  'needs_help', 'incomplete',   'worked-here',   null, null, '00000000-0000-4000-8000-000000000001'),
   ('o/high-volume',    'Example Co',  'needs_help', 'incomplete',   'high-volume',   null, null, '00000000-0000-4000-8000-000000000001'),
   ('o/weekends',       'Example Co',  'needs_help', 'incomplete',   'weekends',      null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/us+hours',       'Example Co',  'needs_help', 'incomplete',   'us+hours',      null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/canada+hours',   'Example Co',  'needs_help', 'incomplete',   'canada+hours',  null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/ukvisa+hours',   'Example Co',  'needs_help', 'incomplete',   'ukvisa+hours',  null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/lift18+hours',   'Example Co',  'needs_help', 'incomplete',   'lift18+hours',  null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/usweekends+hours','Example Co', 'needs_help', 'incomplete',   'usweekends+hours', null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/canada',         'Example Co',  'needs_help', 'incomplete',   'canada',        null, null, '00000000-0000-4000-8000-000000000001'),
+  ('o/us',             'Example Co',  'needs_help', 'incomplete',   'us',            null, null, '00000000-0000-4000-8000-000000000001'),
   -- the member's: the same questions, never moved by the owner's answers
   ('m/hours',          'Example Co',  'needs_help', 'incomplete',   'hours',         null, null, '00000000-0000-4000-8000-000000000002'),
   ('m/citizen',        'Example Co',  'needs_help', 'incomplete',   'citizen',       null, null, '00000000-0000-4000-8000-000000000002'),
@@ -145,6 +168,50 @@ begin
     if not pg_temp.unchanged(u) then raise exception 'FAIL: % was touched (%)', u, pg_temp.state(u); end if;
   end loop;
   if not pg_temp.unchanged('m/hours') then raise exception 'FAIL: the member''s posting came back for the owner''s answer'; end if;
+  -- The profile says Yes to work in the United States, and 18 or over (its
+  -- defaults): that settles the United States question, and nothing about
+  -- Canada, a UK visa, or a question that also asks about lifting or weekends.
+  if pg_temp.state('o/us+hours') <> 'queued/-' then raise exception 'FAIL: a posting whose other question the US work authorisation on file settles did not come back'; end if;
+  foreach u in array array['o/canada+hours', 'o/ukvisa+hours', 'o/lift18+hours', 'o/usweekends+hours', 'o/canada', 'o/us'] loop
+    if not pg_temp.unchanged(u) then raise exception 'FAIL: % came back though a question on it is still the person''s (%)', u, pg_temp.state(u); end if;
+  end loop;
+end $$;
+
+-- 1b. The owner's work authorisation for the United States, saved in
+--     Settings: the United States question comes back, the Canada one stays.
+begin;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+set local role authenticated;
+update public.profile set work_authorized = 'No' where id = 1;
+update public.profile set work_authorized = 'Yes' where id = 1;
+commit;
+do $$
+declare u text;
+begin
+  if pg_temp.state('o/us') <> 'queued/-' then raise exception 'FAIL: the US work authorisation saved did not bring back the US question (%)', pg_temp.state('o/us'); end if;
+  foreach u in array array['o/canada', 'o/canada+hours', 'o/usweekends+hours', 'o/lift18+hours'] loop
+    if not pg_temp.unchanged(u) then raise exception 'FAIL: the US work authorisation saved brought back % (%)', u, pg_temp.state(u); end if;
+  end loop;
+end $$;
+
+-- 1c. The person answers the Canada question and the two-part one themselves:
+--     each posting whose every question is now settled comes back, and only those.
+begin;
+set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+set local role authenticated;
+insert into public.answers (q_key, question, answer, confirmed) values
+  ('are you legally authorized to work in canada', 'Are you legally authorized to work in Canada?', 'No', true),
+  ('are you 18 or older and able to lift 50 lbs', 'Are you 18 or older and able to lift 50 lbs?', 'Yes', true);
+commit;
+do $$
+declare u text;
+begin
+  foreach u in array array['o/canada', 'o/canada+hours', 'o/lift18+hours'] loop
+    if pg_temp.state(u) <> 'queued/-' then raise exception 'FAIL: % did not come back once its every question was answered (%)', u, pg_temp.state(u); end if;
+  end loop;
+  foreach u in array array['o/ukvisa+hours', 'o/usweekends+hours'] loop
+    if not pg_temp.unchanged(u) then raise exception 'FAIL: % came back for answers to other questions (%)', u, pg_temp.state(u); end if;
+  end loop;
 end $$;
 
 -- 2. The second question on that form, answered by a new confirmed row.

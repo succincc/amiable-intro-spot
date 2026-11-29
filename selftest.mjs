@@ -731,7 +731,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting } = await import("./apply.mjs");
 process.env.STUCK_IMPORT_ONLY = "1";
 const { waitingClass } = await import("./stuck.mjs");
 
@@ -756,6 +756,95 @@ const profile = {
     "Managed vendor relationships, scheduling and inventory. Handled upset customers and " +
     "complaint resolution daily. Built weekly sales reports.\n\nEDUCATION\nB.S. Business, Rutgers University, 2018",
 };
+
+// The answering rules themselves, as a live form climbs them (the profile,
+// then a field's value, then what is left: apply.mjs), before any page.
+// A fact on file answers only the question it is about: the profile's work
+// authorisation, sponsorship and citizenship are about the United States;
+// a question setting two conditions is weighed one condition at a time;
+// and nothing a person has not said about their body, their hours, travel,
+// a licence or a clearance is said for them (screening.mjs).
+{
+  const resume = profile.resume_text;
+  const us = { ...profile, citizenship: "United States only", can_background_check: "Yes", years_experience: 6, education_level: "Bachelor's" };
+  const blank = { resume_text: resume };
+  const say = (q, p = us, location = "Princeton, NJ") => {
+    const own = forPosting({ ...p }, { location });
+    return answerQuestion(q, own) ?? fieldValue(q, own) ?? lastResort(q, own, { location, company: "Employer Example" }) ?? null;
+  };
+  const rules = [
+    // Another country: never the United States answer.
+    ["Are you legally authorized to work in Canada?", us, null],
+    ["Are you legally authorized to work in the United Kingdom?", us, null],
+    ["Do you have the right to work in the UK?", us, null],
+    ["Will you require sponsorship for a UK visa?", us, null],
+    ["Will you require visa sponsorship to work in Canada?", us, null],
+    ["Are you eligible to work outside of the U.S.?", us, null],
+    ["Are you a citizen of the United States or Canada?", us, null],
+    // The United States, or no country on a US posting: as before.
+    ["Are you legally authorized to work in the United States?", us, "Yes"],
+    ["Are you legally authorized to work in the country in which this job is located?", us, "Yes"],
+    ["Will you now or in the future require sponsorship for employment visa status?", us, "No"],
+    ["Are you able to work in the U.S. without sponsorship?", us, "Yes"],
+    ["Are you a U.S. citizen?", us, "Yes"],
+    ["Are you currently in F-1 status or J-1 status to attend a university in the U.S.?", us, "No"],
+    // Two questions in one.
+    ["Are you 18 or older and able to lift 50 lbs?", us, null],
+    ["Are you at least 18 and do you have a valid driver's licence?", us, null],
+    ["Are you authorized to work in the US and available to work weekends?", us, null],
+    ["Are you legally authorized to work in the United States and will you require sponsorship?", us, null],
+    ["Are you 18 or older? Are you able to lift 50 pounds?", us, null],
+    ["Are you a U.S. citizen and able to obtain a security clearance?", us, null],
+    ["Are you 18 years of age or older and legally authorized to work in the United States?", us, "Yes"],
+    ["Are you at least 18 years old and able to pass a background check?", us, "Yes"],
+    ["Are you 18 or older and able to lift 50 lbs?", { ...us, over_18: "No" }, "No"],
+    ["Are you willing to undergo a background check and drug screen?", us, "Yes"],
+    // An age; years of service are not one.
+    ["Are you 18 years of age or older?", us, "Yes"],
+    ["Are you under 18?", us, "No"],
+    ["Have you been employed for at least 18 years of service?", us, null],
+    // Nothing on file says these.
+    ["Are you able to lift 50 pounds?", us, null],
+    ["Are you available to work nights?", us, null],
+    ["Can you work weekends?", us, null],
+    ["Are you willing to travel up to 50%?", us, null],
+    ["Do you have reliable transportation?", us, null],
+    ["Do you have a valid driver's license?", us, null],
+    ["Are you a licensed RN?", us, null],
+    ["Are you able to obtain a security clearance?", us, null],
+    ["Which shifts are you available to work?", us, null],
+    ["Are you willing to undergo a background check?", blank, null],
+    ["Do you have a high school diploma or GED?", { resume_text: "Sam Fixture\nEXPERIENCE\nClerk, Fixture Goods, 2020 - Present" }, null],
+    // Years of one kind of work are not the years on file; years in all are.
+    ["Do you have at least 5 years of nursing experience?", us, null],
+    ["Do you have at least 3 years of management experience?", us, null],
+    ["Do you have at least 5 years of experience?", us, "Yes"],
+    ["How many years of experience do you have?", us, "6"],
+    ["How many years of retail experience do you have?", us, null],
+    ["Do you have at least 10 years of retail experience?", us, "No"],
+    // A degree in a field is not any degree.
+    ["Do you have a Bachelor's degree in Nursing?", us, null],
+    ["Do you have a bachelor's degree?", us, "Yes"],
+    // What the record does hold, still answered.
+    ["Are you willing to undergo a background check?", us, "Yes"],
+    ["Is the pay rate of $18/hour acceptable to you?", us, "Yes"],
+    ["Are you willing to commute?", us, "Yes"],
+  ];
+  const quietLog = console.log;
+  console.log = () => {};
+  const wrong = rules.map(([q, p, want]) => [q, p === blank ? "nothing on file" : p.over_18 === "No" ? "under 18 on file" : "facts on file", want, say(q, p)]).filter(([, , want, got]) => String(want) !== String(got));
+  const abroad = say("Are you legally authorized to work in the country in which this job is located?", us, "Toronto, ON, Canada");
+  console.log = quietLog;
+  const home = say("Are you legally authorized to work in the country in which this job is located?", us, "Princeton, NJ");
+  if (abroad !== null) wrong.push(["work in the country of a posting in Canada", "facts on file", null, abroad]);
+  if (home !== "Yes") wrong.push(["work in the country of a posting in New Jersey", "facts on file", "Yes", home]);
+  for (const [q, about, want, got] of wrong) console.log(`FAIL  answering: "${q}" with ${about}: ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
+  if (wrong.length) {
+    console.error(`\nself-test: ${wrong.length} answering rule(s) wrong — not applying to anything real with this code.`);
+    process.exit(1);
+  }
+  console.log(`PASS  answering: ${rules.length + 2} questions answered only from what is on file`);
+}
 
 const cases = [
   {
