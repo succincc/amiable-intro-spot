@@ -42,6 +42,7 @@ import { tailorResume, rolesText, standardResume, arrangedResume, structureResum
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
 import { guardLogs, hideJob, secret, secretsIn, STATES } from "./quiet.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
+import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
@@ -116,8 +117,15 @@ const ORIGINS = {};
 
 const SHARD = shardOf(process.env.ATS_ONLY);
 if (SHARD) process.env.ATS_ONLY = SHARD.lane;
+/**
+ * A round of the fast lane alone (fastlane.mjs; apply.yml fresh_only):
+ * started by the hand-on after scoring, it claims only postings put up in
+ * the last 48 hours and scored at or above the person's bar, and does none
+ * of the once-a-round work — that is the timed round's, which still comes.
+ */
+const FRESH_ONLY = process.env.FRESH_ONLY === "true";
 /** The one runner in a round that does what is done once a round. */
-const LEADS_THE_ROUND = (!process.env.ATS_ONLY || process.env.ATS_ONLY === "workday") && (!SHARD || SHARD.i === 0);
+const LEADS_THE_ROUND = !FRESH_ONLY && (!process.env.ATS_ONLY || process.env.ATS_ONLY === "workday") && (!SHARD || SHARD.i === 0);
 // Decided once in main(): the autopilot setting can turn it off for a
 // scheduled run. applyToJob reads this binding, so there must not be a
 // second copy of the decision floating around.
@@ -13527,7 +13535,10 @@ const main = async () => {
   // daily_cap existed and nothing read it. MAX_JOBS is per RUN, so eight
   // scheduled runs of 25 is 200 a day whatever the cap says — a cap nobody
   // enforces is worse than none, because it reads like a safety net.
-  const [cfgRow] = (await db("search_config?id=eq.1&select=daily_cap,radius_miles")) ?? [];
+  const [cfgRow] = (await db("search_config?id=eq.1&select=daily_cap,radius_miles,auto_apply_score")) ?? [];
+  // The person's own bar, for the fast lane (fastlane.mjs): read, never changed.
+  const FAST_BAR = cfgRow?.auto_apply_score ?? null;
+  if (FRESH_ONLY) console.log("a fresh-only round: postings put up in the last 48 hours and scored at or above this person's bar.");
   // The commuting radius, enforced here as well as in discovery.
   //
   // An application went to Carvana for "Operations Manager - Buffalo (2nd
@@ -14140,6 +14151,16 @@ const main = async () => {
             console.log(`Daily cap reached: ${sentToday} of ${dailyCap}.`);
             break;
           }
+          // Near the cap, what other workers and lanes have in hand counts
+          // too: each may yet be sent, and at one short of the cap every
+          // worker claiming at once would each send. Asked only near it.
+          if (!DRY_RUN && dailyCap - sentToday <= 64) {
+            const held = await db("jobs?status=eq.applying&select=id&limit=200").catch(() => null);
+            if (Array.isArray(held) && sentToday + held.length >= dailyCap) {
+              console.log(`Daily cap reached with what is in hand: ${sentToday} sent and ${held.length} in hand, of ${dailyCap}.`);
+              break;
+            }
+          }
           const mine = ++taken;
 
           let job = null;
@@ -14159,7 +14180,13 @@ const main = async () => {
           // reported there were none. Claiming by id, conditional on the row
           // still being queued, lets a run test one portal without waiting
           // for every job above it to be applied to first.
-          if (want) {
+          // The fast lane first (fastlane.mjs): postings put up in the last
+          // 48 hours and scored at or above the person's bar, best first;
+          // one claim in four the backlog first; then the lane's query as it
+          // always was, which finds whatever the tiers before it did not.
+          for (const tier of want ? laneTiers({ sentToday, bar: FAST_BAR, freshOnly: FRESH_ONLY }) : []) {
+            if (job) break;
+            const win = laneWindow(tier, { workday: want === "workday", freshSince: FRESH_SINCE, fastFrom: fastSince(), bar: FAST_BAR });
             const rows =
               (await db(
                 // "none": the jobs with no portal named — an employer's own
@@ -14178,14 +14205,13 @@ const main = async () => {
                   (RADIUS > 0 ? `&and=(or(remote.is.true,distance_miles.lte.${RADIUS}))` : "") +
                   // Fresh postings only, and not a setting: posted inside the
                   // last fourteen days. A posting with no date cannot be shown
-                  // to be fresh and is left out with the rest.
-                  (want === "workday"
-                    ? `&or=(posted_at.gte.${FRESH_SINCE},posted_at.is.null)`
-                    : `&posted_at=gte.${encodeURIComponent(FRESH_SINCE)}`) +
+                  // to be fresh and is left out with the rest (laneWindow).
+                  win.filter +
                   // The newest first, and the better match among those of
                   // a day: an application in the first days of a posting is
-                  // read; one in its second week often is not.
-                  `&attempts=lt.3&order=posted_at.desc.nullslast,score.desc.nullslast&limit=${SHARD ? 40 * SHARD.n : 30}&select=*`,
+                  // read; one in its second week often is not. In the fast
+                  // lane, the best match first.
+                  `&attempts=lt.3&order=${win.order}&limit=${SHARD ? 40 * SHARD.n : 30}&select=*`,
               ).catch(() => null)) ?? [];
             for (const row of rows) {
               // One application per employer at a time.
@@ -14269,8 +14295,8 @@ const main = async () => {
               if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } break; }
               CLAIMING.delete(companyOf(row));
             }
-            if (!job) console.log(`No queued ${want} jobs left.`);
           }
+          if (want && !job) console.log(`No queued ${want} jobs left${FRESH_ONLY ? " in the fast lane" : ""}.`);
 
           // Hold the ones we pass over until a match is found, then give
           // them all back at once.
@@ -14281,6 +14307,9 @@ const main = async () => {
           // claims cycled over the same few Workday postings and reported
           // that no Greenhouse jobs existed, while 204 of them sat queued.
           const parked = [];
+          // A fresh-only round works by portal lane; the queue's own claim
+          // could hand out a backlog posting, so it is not asked.
+          if (FRESH_ONLY && !want) { console.log("a fresh-only round claims by portal lane; nothing claimed here."); break; }
           for (let look = 0; !job && look < (want ? 0 : 1); look++) {
             const claimed = await rpc("claim_next_job");
             const got = Array.isArray(claimed) ? claimed[0] : claimed;

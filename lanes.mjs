@@ -18,6 +18,7 @@
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
 import "./quiet.mjs";
 import fs from "node:fs";
+import { fastSince } from "./fastlane.mjs";
 
 export const ALL = ["workday@0of3", "workday@1of3", "workday@2of3", "greenhouse@0of2", "greenhouse@1of2", "oracle", "successfactors", "ashby", "lever", "linkedin", "indeed", "ziprecruiter", "other", "none"];
 const NAMED = ["workday", "greenhouse", "oracle", "successfactors", "ashby", "lever", "linkedin", "indeed", "ziprecruiter"];
@@ -63,7 +64,16 @@ async function main() {
         }
       }
     }
-    for (const filter of ["status=in.(queued,applying,review)", "status=eq.needs_help&help_reason=in.(dry_run,incomplete,email_verification,registered)"]) {
+    // A fresh-only round (fastlane.mjs) works the fast lane alone: only the
+    // lanes with a posting in it start. No bar to compare with, nothing in it.
+    let filters = ["status=in.(queued,applying,review)", "status=eq.needs_help&help_reason=in.(dry_run,incomplete,email_verification,registered)"];
+    if (process.env.FRESH_ONLY === "true") {
+      const cfg = await fetch(`${SUPABASE_URL}/rest/v1/search_config?select=auto_apply_score&limit=1`, { headers });
+      if (!cfg.ok) throw new Error(`search_config ${cfg.status}`);
+      const bar = Number((await cfg.json())[0]?.auto_apply_score);
+      filters = Number.isFinite(bar) && bar > 0 ? [`status=eq.queued&attempts=lt.3&posted_at=gte.${encodeURIComponent(fastSince())}&score=gte.${bar}`] : [];
+    }
+    for (const filter of filters) {
       for (let from = 0; from < 20000; from += 1000) {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?${filter}&select=ats&order=id.asc&offset=${from}&limit=1000`, { headers });
         if (!res.ok) throw new Error(`jobs ${res.status}`);

@@ -1,8 +1,10 @@
 
 name: apply
 # A timed round says so in its name, which is how the watch job tells a round
-# from a rehearsal of one portal started by hand.
-run-name: apply${{ (github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true') && ' (timed)' || '' }}
+# from a rehearsal of one portal started by hand. A round of the fast lane
+# alone (fresh_only) is named apart, so it never counts as the hourly round:
+# the backlog's round still comes on its own cadence.
+run-name: apply${{ github.event.inputs.fresh_only == 'true' && ' (fresh)' || ((github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true') && ' (timed)' || '') }}
 
 # Triggered three ways:
 #   1. From the panel (a button calls the GitHub API) — repository_dispatch
@@ -56,6 +58,15 @@ on:
         default: false
       as_scheduled:
         description: "Run exactly as the timer would (autopilot decides whether it submits)"
+        type: boolean
+        required: false
+        default: false
+      # Set by the hand-on after scoring (measure.yml, fastlane.mjs), with
+      # as_scheduled: a round of postings put up in the last 48 hours and
+      # scored at or above each person's bar, and nothing else. Same lanes,
+      # same autopilot switch, same daily cap, same concurrency group.
+      fresh_only:
+        description: "Only the fast lane: fresh postings at or above the bar (set by the hand-on; leave unchecked)"
         type: boolean
         required: false
         default: false
@@ -166,6 +177,7 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           LANES_FILE: ${{ runner.temp }}/lanes.txt
+          FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
         run: |
           ALL='["workday@0of3","workday@1of3","workday@2of3","greenhouse@0of2","greenhouse@1of2","oracle","successfactors","ashby","lever","linkedin","indeed","ziprecruiter","other","none"]'
           node forusers.mjs lanes.mjs || true
@@ -342,6 +354,9 @@ jobs:
           # Only a scheduled run defers to the stored autopilot setting. A
           # button press means a person is present and said what they wanted.
           RESPECT_AUTOPILOT: ${{ github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true' }}
+          # The fast lane alone (fastlane.mjs): a round the hand-on after
+          # scoring started for fresh qualified postings.
+          FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
         run: |
           set -o pipefail
           node forusers.mjs apply.mjs 2>&1 | tee "$RUNNER_TEMP/apply.txt"

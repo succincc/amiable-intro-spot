@@ -11,6 +11,7 @@ are replaced, not edited, when measured again.
 | Category | Measure | Target | Evidence that it is met |
 |---|---|---|---|
 | Discovery speed | median age of a posting when found (posted_at to found_at), 7 days | under 24 h | scorecard line over at least 200 dated postings, two weeks running |
+| Fast lane | qualified to sent, postings qualified within 48 h of being put up (event log, 7 days): median hours, and how many within an hour (fastlane.mjs) | median about 1 h | scorecard line over at least 20 such postings; baseline before it, discovery to submission for fresh postings: median 5 h, 14 of 38 within an hour |
 | Automation coverage | sent without the person / postings worked on, 7 days | at least 70% | scorecard line, with the stuck report showing the rest by cause |
 | Application success | confirmed by the employer / sent, 7 days | at least 60% | receipts matched in the mailbox (never inferred), scorecard line |
 | Resume quality | median match to the posting the engine measured before sending | at least 70 | scorecard line over at least 50 applications |

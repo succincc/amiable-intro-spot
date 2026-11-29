@@ -25,6 +25,7 @@ import { isBlocked } from "./blocked.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { tailorResume, rolesText, structureResume } from "./tailor.mjs";
 import { guardLogs, hideJob } from "./quiet.mjs";
+import { fastSince, freshFirst, uniqueById } from "./fastlane.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -288,16 +289,23 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
 
   // The person's employment-type choices (employment.mjs): none chosen, nothing filtered.
   const WANT = await (async () => {
-    const [c] = (await db("search_config?select=employment_types,employment_unknown&limit=1").catch(() => null)) ?? [];
-    return { types: c?.employment_types ?? null, unknown: c?.employment_unknown !== false };
+    const [c] = (await db("search_config?select=employment_types,employment_unknown,auto_apply_score&limit=1").catch(() => null)) ?? [];
+    return { types: c?.employment_types ?? null, unknown: c?.employment_unknown !== false, bar: c?.auto_apply_score ?? null };
   })();
-  // The jobs the applier will reach first: queued, best score first.
-  const jobs =
-    ((await db(
-      `jobs?status=eq.queued&tailored_resume=is.null&select=id,title,company,url,apply_url,description:full_description,ats,score&order=score.desc.nullslast&limit=${MAX * 3}`,
-    )) ?? []).filter((j) => !isBlocked(j)); // nothing is written for an employer the owner has blocked
+  // The jobs the applier will reach first: the fast lane (fastlane.mjs) —
+  // put up in the last 48 hours, scored at or above the person's bar — best
+  // first, so a fresh posting has its resume before its claim comes; then
+  // the rest of the queue, best score first.
+  const COLS = "select=id,title,company,url,apply_url,description:full_description,ats,score,posted_at";
+  const fast = WANT.bar == null ? [] : ((await db(
+    `jobs?status=eq.queued&tailored_resume=is.null&posted_at=gte.${encodeURIComponent(fastSince())}&score=gte.${Number(WANT.bar)}&${COLS}&order=score.desc.nullslast&limit=${MAX}`,
+  ).catch(() => null)) ?? []);
+  const jobs = freshFirst(uniqueById(fast, (await db(
+    `jobs?status=eq.queued&tailored_resume=is.null&${COLS}&order=score.desc.nullslast&limit=${MAX * 3}`,
+  )) ?? []), WANT.bar).filter((j) => !isBlocked(j)); // nothing is written for an employer the owner has blocked
+  const fastN = jobs.filter((j) => fast.some((f) => f.id === j.id)).length;
   for (const j of jobs) hideJob(j);
-  console.log(`${jobs.length} queued job(s) without a resume of their own; writing up to ${MAX}, ${GAP_MS / 1000}s apart${roles ? "; the list of roles in settings is in use" : ""}.`);
+  console.log(`${jobs.length} queued job(s) without a resume of their own (${fastN} in the fast lane, first); writing up to ${MAX}, ${GAP_MS / 1000}s apart${roles ? "; the list of roles in settings is in use" : ""}.`);
 
   const tally = { tried: 0, written: 0, postingsRead: 0, noPosting: 0, refused: 0, failed: 0 };
   let refusedInARow = 0;

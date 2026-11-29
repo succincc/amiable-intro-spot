@@ -778,6 +778,62 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The fast lane (fastlane.mjs, migration 20261129060000): fresh and
+  // qualified first, the backlog one claim in four, a fresh round only when
+  // nothing waits and not twice in thirty minutes.
+  const f = await import("./fastlane.mjs");
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  check("fast lane: posted within 48 h and at or above the person's bar; undated, older, under the bar or unscored is not", [
+    f.isFastLane({ posted_at: ago(1), score: 7 }, 7, now), f.isFastLane({ posted_at: ago(47.9), score: 9 }, 7, now),
+    f.isFastLane({ posted_at: ago(48.1), score: 9 }, 7, now), f.isFastLane({ posted_at: null, score: 9 }, 7, now),
+    f.isFastLane({ posted_at: ago(1), score: 6 }, 7, now), f.isFastLane({ posted_at: ago(1), score: null }, 7, now),
+    f.isFastLane({ posted_at: ago(1), score: 9 }, null, now), f.isFastLane({ posted_at: ago(1), score: 9 }, undefined, now),
+  ], [true, true, false, false, false, false, false, false]);
+  check("fast lane: the backlog's turn at sends 3, 7, 11; the lane's own query always last; a fresh-only round the fast lane alone", [
+    [0, 1, 2, 3, 4, 7, 11, 12].map(f.backlogTurn), f.laneTiers({ sentToday: 0, bar: 7 }), f.laneTiers({ sentToday: 3, bar: 7 }),
+    f.laneTiers({ sentToday: 3, bar: 7, freshOnly: true }), f.laneTiers({ sentToday: 0, bar: null }), f.laneTiers({ bar: null, freshOnly: true }),
+  ], [[false, false, false, true, false, true, true, false], ["fresh", "all"], ["backlog", "all"], ["fresh"], ["all"], []]);
+  const FS = "2026-10-30T12:00:00Z", FF = f.fastSince(now);
+  check("fast lane: each tier's window for the lane query; the lane's own query exactly as it was", [
+    FF, f.laneWindow("all", { workday: true, freshSince: FS, fastFrom: FF, bar: 7 }), f.laneWindow("all", { freshSince: FS, fastFrom: FF, bar: 7 }),
+    f.laneWindow("fresh", { workday: true, freshSince: FS, fastFrom: FF, bar: 7 }),
+    f.laneWindow("backlog", { workday: true, freshSince: FS, fastFrom: FF, bar: 7 }).filter, f.laneWindow("backlog", { freshSince: FS, fastFrom: FF, bar: 7 }).filter,
+  ], [
+    "2026-11-27T12:00:00Z",
+    { filter: "&or=(posted_at.gte.2026-10-30T12:00:00Z,posted_at.is.null)", order: "posted_at.desc.nullslast,score.desc.nullslast" },
+    { filter: "&posted_at=gte.2026-10-30T12%3A00%3A00Z", order: "posted_at.desc.nullslast,score.desc.nullslast" },
+    { filter: "&posted_at=gte.2026-11-27T12%3A00%3A00Z&score=gte.7", order: "score.desc.nullslast,posted_at.desc.nullslast" },
+    "&or=(posted_at.is.null,and(posted_at.gte.%222026-10-30T12:00:00Z%22,or(posted_at.lt.%222026-11-27T12:00:00Z%22,score.lt.7,score.is.null)))",
+    "&posted_at=gte.2026-10-30T12%3A00%3A00Z&or=(posted_at.lt.%222026-11-27T12:00:00Z%22,score.lt.7,score.is.null)",
+  ]);
+  check("fast lane: resumes written ahead for the fast lane first, best first; the rest in their order; each posting once", [
+    f.freshFirst([{ id: "a", score: 10, posted_at: ago(200) }, { id: "b", score: 7, posted_at: ago(2) }, { id: "c", score: 9, posted_at: ago(3) }, { id: "d", score: 8, posted_at: null }], 7, now).map((j) => j.id),
+    f.uniqueById([{ id: "c" }], [{ id: "a" }, { id: "c" }, null]).map((j) => j.id),
+  ], [["c", "b", "a", "d"], ["c", "a"]]);
+  const run = (status, display_title, minAgo) => ({ status, display_title, created_at: new Date(now - minAgo * 60_000).toISOString() });
+  check("fast lane: a fresh round when fresh postings wait and no round waits its turn, not twice in 30 min; otherwise the round as before", [
+    f.freshRound({ fresh: 2, runs: [run("completed", "apply (timed)", 50)], now }).start,
+    f.freshRound({ fresh: 2, runs: [run("in_progress", "apply (timed)", 20)], now }).start,
+    f.freshRound({ fresh: 2, runs: [run("queued", "apply (timed)", 5), run("in_progress", "apply (timed)", 20)], now }).start,
+    f.freshRound({ fresh: 2, runs: [run("pending", "apply (fresh)", 5)], now }).start,
+    f.freshRound({ fresh: 2, runs: [run("completed", "apply (fresh)", 12)], now }).start,
+    f.freshRound({ fresh: 2, runs: [run("completed", "apply (fresh)", 31)], now }).start,
+    f.freshRound({ fresh: 0, runs: [], now }).start,
+    f.freshRound({ fresh: 2, runs: null, now }).start,
+    f.freshRound({ fresh: 2, runs: [run("queued", "apply", 1)], now }).start,
+    [f.freshCount(["fresh 2", "fresh 0", "ok", "fresh 3"]), f.freshCount(["fresh 2", "unsure"]), f.freshCount([])],
+  ], ["fresh", "fresh", "none", "none", "full", "fresh", "full", "full", "fresh", [5, null, 0]]);
+  // The SQL claim and the lanes keep one rule: the window and the backlog's turn.
+  const sql = (await import("node:fs")).readFileSync(new URL("./supabase/migrations/20261129060000_fast_lane.sql", import.meta.url), "utf8");
+  check("fast lane: the claim in SQL and the lanes agree on the window and the backlog's turn, and the migration waits at most 5 s for a lock", [
+    sql.includes(`interval '${f.FAST_HOURS} hours'`), sql.includes(`(done % ${f.BACKLOG_EVERY}) = ${f.BACKLOG_EVERY - 1}`), /set lock_timeout = '5s'/.test(sql),
+    // Every condition the claim had is still there.
+    ["j.user_id = me", "j.status = 'queued'", "j.attempts < 3", "if done >= cap then", "for update skip locked", "attempts = j.attempts + 1"].every((c) => sql.includes(c)),
+  ], [true, true, true, true]);
+}
+
+{
   // One answer under its several spellings, for every list on every portal.
   const n = await import("./normalize.mjs");
   check("normalize: a country, a state, a degree and a yes are each known by their spellings, and nothing near is taken for them", [
@@ -1050,6 +1106,16 @@ quiet.hideJob({ company: "ZQ" });
     { job_id: "a", kind: "qualified", at: "2026-11-28T10:00:00Z" }, { job_id: "a", kind: "attempted", at: "2026-11-28T12:00:00Z" }, { job_id: "a", kind: "sent", at: "2026-11-28T12:30:00Z" },
     { job_id: "b", kind: "qualified", at: "2026-11-28T10:00:00Z" },
   ]), "stages (event log): queued to taken in hand 2.0 h over 1; taken in hand to sent 0.5 h over 1; queued to sent 2.5 h over 1");
+  check("scorecard: the fast lane, qualified within 48 h of being put up, qualified to sent; the backlog and what was set out apart", sc.fastLane([
+    { job_id: "a", kind: "qualified", at: "2026-11-28T10:00:00Z" }, { job_id: "a", kind: "sent", at: "2026-11-28T10:40:00Z" },
+    { job_id: "b", kind: "qualified", at: "2026-11-28T11:00:00Z" }, { job_id: "b", kind: "sent", at: "2026-11-28T14:00:00Z" },
+    { job_id: "c", kind: "qualified", at: "2026-11-28T11:00:00Z" }, { job_id: "c", kind: "sent", at: "2026-11-28T11:10:00Z" },
+    { job_id: "d", kind: "qualified", at: "2026-11-28T20:00:00Z" },
+    { job_id: "e", kind: "qualified", at: "2026-11-28T20:00:00Z" }, { job_id: "e", kind: "waiting", at: "2026-11-28T20:30:00Z" },
+  ], [
+    { id: "a", posted_at: "2026-11-28T06:00:00Z" }, { id: "b", posted_at: "2026-11-27T12:00:00Z" },
+    { id: "c", posted_at: "2026-11-20T00:00:00Z" }, { id: "d", posted_at: "2026-11-28T19:00:00Z" }, { id: "e", posted_at: "2026-11-28T19:00:00Z" },
+  ], now), "fast lane (event log, 7 days; qualified within 48 h of being put up): qualified to sent median 1.8 h over 2, within an hour 1; not yet sent or set out 1");
   check("scorecard: the event log says when it began, so a part week is not read as a week", [
     sc.logSpan([], now), sc.logSpan([{ at: "2026-11-28T20:58:00Z" }, { at: "2026-11-28T21:01:00Z" }], now), sc.logSpan([{ at: "2026-11-18T00:00:00Z" }], now),
   ], [

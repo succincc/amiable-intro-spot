@@ -104,8 +104,33 @@ jobs:
               sleep 3
             done
           done
+      # The fast lane (fastlane.mjs): where scoring has just queued fresh
+      # qualified postings (put up in the last 48 hours, at or above the
+      # person's bar), a round of those alone is started now rather than at
+      # the hourly turn. At most once in thirty minutes; never while another
+      # round waits its turn (it takes the fast lane first, and a second
+      # would only replace it); in the timed rounds' concurrency group, so
+      # it waits for a round running now and never overlaps one; and under
+      # each person's daily cap, which the applier reads before every claim.
+      # Otherwise, or if anything is unreadable, the round as it always was.
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f max_jobs=60 || echo "could not start applying"
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          FASTLANE_FILE: ${{ runner.temp }}/fastlane.txt
+        run: |
+          set -uo pipefail
+          node forusers.mjs fastlane.mjs || echo "the fast lane could not be counted; the round as before"
+          gh api "repos/${{ github.repository }}/actions/workflows/apply.yml/runs?per_page=30" \
+            --jq '[.workflow_runs[] | {status, display_title, created_at}]' > "$RUNNER_TEMP/applyruns.json" 2>/dev/null || echo "null" > "$RUNNER_TEMP/applyruns.json"
+          said=$(node fastlane.mjs decide < "$RUNNER_TEMP/applyruns.json" 2>/dev/null || echo "full: the fast lane could not decide; the round as before")
+          echo "hand-on: ${said}"
+          case "${said}" in
+            fresh:*) gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f fresh_only=true -f max_jobs=60 || echo "could not start applying" ;;
+            none:*) ;;
+            *) gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f max_jobs=60 || echo "could not start applying" ;;
+          esac
