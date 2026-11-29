@@ -11865,7 +11865,10 @@ async function applyToJobOnce(context, job, profile, answers) {
             return {
               step: text('[data-automation-id="progressBarActiveStep"]').map((t) => t.slice(0, 50))[0] ?? null,
               headings: text("h2, h3").slice(0, 5).map((t) => t.slice(0, 50)),
-              alerts: text('[role=alert], [data-automation-id="errorBanner"], [data-automation-id*="errorMessage" i]').slice(0, 4).map((t) => t.slice(0, 140)),
+              // A form's own error is said; anything else in an alert (a chat
+              // greeting naming the board, a banner) is only counted: the log
+              // is public, and the nets know an employer's name, not a board's.
+              alerts: text('[role=alert], [data-automation-id="errorBanner"], [data-automation-id*="errorMessage" i]').slice(0, 4).map((t) => (/\b(error|required|invalid|must|please (enter|select|provide|complete|answer)|is missing|cannot be|not valid)\b/i.test(t) ? t.slice(0, 140) : "[a notice]")),
               pickers: shown('button[aria-haspopup="listbox"]'),
               boxes: shown("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea"),
               ticks: shown("input[type=checkbox], [role=checkbox]"),
