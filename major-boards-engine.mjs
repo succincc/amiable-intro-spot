@@ -250,8 +250,58 @@ async function uploadFileIfPresent(scope, filePath, alreadyUploadedSelector = nu
   return true;
 }
 
-async function fillBoardQuestionGroups(scope, platform, resolveAnswer) {
+/**
+ * The page's unanswered list questions (a select, a row of radio buttons),
+ * read before any is answered: { label, fieldType, options } each. Handed
+ * to the caller's prefetch so that those a model must choose are put to it
+ * in one call for the page, not one call each (apply.mjs).
+ */
+export async function readBoardListQuestions(scope, platform) {
   const sel = BOARD_SELECTORS[platform];
+  const groups = await scope.locator(sel.questionGroups).all().catch(() => []);
+  const out = [];
+  for (const group of groups) {
+    const labelEl = group.locator(sel.questionLabel).first();
+    if ((await labelEl.count().catch(() => 0)) === 0) continue;
+    const label = ((await labelEl.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+    if (!label) continue;
+    const select = group.locator("select").first();
+    if ((await select.count().catch(() => 0)) > 0) {
+      const cur = await select.inputValue().catch(() => "");
+      if (cur && !/^select/i.test(cur)) continue;
+      const options = [];
+      for (const opt of await group.locator("select option").all().catch(() => [])) {
+        const txt = ((await opt.innerText().catch(() => "")) || "").trim();
+        const val = (await opt.getAttribute("value").catch(() => "")) ?? "";
+        if (txt && val && !/^select\b/i.test(txt)) options.push(txt);
+      }
+      if (options.length) out.push({ label, fieldType: "select", options });
+      continue;
+    }
+    const radios = group.locator('input[type="radio"]');
+    if ((await radios.count().catch(() => 0)) > 0) {
+      if ((await group.locator('input[type="radio"]:checked').count().catch(() => 0)) > 0) continue;
+      const options = [];
+      for (const r of await radios.all().catch(() => [])) {
+        const id = await r.getAttribute("id").catch(() => "");
+        let txt = "";
+        if (id) {
+          const lbl = group.locator(`label[for="${id}"]`).first();
+          if ((await lbl.count().catch(() => 0)) > 0) txt = ((await lbl.innerText().catch(() => "")) || "").trim();
+        }
+        if (!txt) txt = ((await r.getAttribute("value").catch(() => "")) || "").trim();
+        if (txt) options.push(txt);
+      }
+      if (options.length) out.push({ label, fieldType: "radio", options });
+    }
+  }
+  return out;
+}
+
+async function fillBoardQuestionGroups(scope, platform, resolveAnswer, prefetch = null) {
+  const sel = BOARD_SELECTORS[platform];
+  // The page's list questions first, together (readBoardListQuestions).
+  if (prefetch) await prefetch(await readBoardListQuestions(scope, platform).catch(() => [])).catch(() => {});
   const groups = await scope.locator(sel.questionGroups).all().catch(() => []);
   let filled = 0;
   const unknown = [];
@@ -419,6 +469,7 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
   const domain = BOARD_HOSTS[platform];
   const dryRun = Boolean(opts.dryRun);
   const resolveAnswer = opts.resolveAnswer || (async () => null);
+  const prefetch = typeof opts.prefetchAnswers === "function" ? opts.prefetchAnswers : null;
 
   const targetUrl = normalizeBoardUrl(platform, job.apply_url || job.url);
   if (targetUrl && page.url() !== targetUrl) {
@@ -510,7 +561,7 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
       }
     }
 
-    const { filled, unknown } = await fillBoardQuestionGroups(scope, platform, resolveAnswer);
+    const { filled, unknown } = await fillBoardQuestionGroups(scope, platform, resolveAnswer, prefetch);
     totalFilled += filled;
     allUnknown.push(...unknown);
 
@@ -590,7 +641,7 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
     const errs = await readErrors(page, platform);
     if (errs.length) {
       // Retry filling once on validation error
-      const retry = await fillBoardQuestionGroups(scope, platform, resolveAnswer);
+      const retry = await fillBoardQuestionGroups(scope, platform, resolveAnswer, prefetch);
       totalFilled += retry.filled;
       allUnknown.push(...retry.unknown);
       await nextBtn.click({ timeout: 5000 }).catch(() => {});

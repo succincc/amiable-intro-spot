@@ -28,7 +28,71 @@
 import { optionFromReply } from "./normalize.mjs";
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import "./quiet.mjs";
+import { AsyncLocalStorage } from "node:async_hooks";
 let MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+
+// ---------------------------------------------------------------------------
+// What was asked of the providers, counted: every HTTP request to a model,
+// apart from the questions it answered. A question put to the model is not
+// one request: a page's list questions go in one, a 429 is waited out and
+// asked again, a busy model is retried, another model is asked in its
+// place. The rounds kept only the questions; this is the rest (apply.mjs
+// folds it into each lane's record; modeluse.mjs reads it). Counts only:
+// no prompt, reply, key or model name is kept here.
+//
+// What each request was for: "answer" (a written answer), "pick" (choices
+// from lists), "facts" (the latest job read off the resume), "writing"
+// (resumes, letters, notes and titles through geminiForTitles).
+// ---------------------------------------------------------------------------
+const PURPOSE = new AsyncLocalStorage();
+const REQUESTS = { requests: 0, ok: 0, refused429: 0, busy: 0, failed: 0, second: 0, spentPauses: 0, lists: 0, byPurpose: {} };
+const LISTENERS = new Set();
+function note(event, provider) {
+  const purpose = PURPOSE.getStore() ?? "other";
+  if (event === "request") {
+    REQUESTS.requests++;
+    REQUESTS.byPurpose[purpose] = (REQUESTS.byPurpose[purpose] ?? 0) + 1;
+    if (provider !== "gemini") REQUESTS.second++;
+  } else if (event === "ok") REQUESTS.ok++;
+  else if (event === "429") REQUESTS.refused429++;
+  else if (event === "busy") REQUESTS.busy++;
+  else if (event === "failed") REQUESTS.failed++;
+  else if (event === "pause") REQUESTS.spentPauses++;
+  else if (event === "list") REQUESTS.lists++;
+  for (const f of LISTENERS) { try { f({ event, provider, purpose }); } catch { /* a listener never stops a request */ } }
+}
+/** The counts of this process so far (a copy). */
+export function modelRequests() {
+  return { ...REQUESTS, byPurpose: { ...REQUESTS.byPurpose } };
+}
+/** Called with { event, provider, purpose } on each request and each answer to one; returns the way to stop. */
+export function onModelRequest(f) {
+  LISTENERS.add(f);
+  return () => LISTENERS.delete(f);
+}
+/** For tests: as at the start of a run. */
+export function resetModelRequests() {
+  Object.assign(REQUESTS, { requests: 0, ok: 0, refused429: 0, busy: 0, failed: 0, second: 0, spentPauses: 0, lists: 0, byPurpose: {} });
+}
+const asFor = (purpose, f) => PURPOSE.run(purpose, f);
+
+/**
+ * A box that wants one fact (a link, a number, a name, a date, an address)
+ * and not prose: never written by the model. A paragraph once went into a
+ * LinkedIn box; the writer without a model already refused these
+ * (ats.mjs composeAnswer), and the model was still asked first. A link, a
+ * postcode or pay whatever the wording; a name, a date, a place, a phone,
+ * an email or a website only in a short label ("Name", "Start date",
+ * "Website"), so that "how would you address a customer's complaint" is
+ * still a question.
+ */
+const ONE_FACT_ALWAYS = /linkedin|github|\bur[li]\b|profile link|\bzip\b|\bpostal\b|\bsalary\b|compensation/;
+const ONE_FACT_SHORT = /portfolio|\bwebsite\b|\bphone\b|\be-?mail\b|\bdates?\b|\bname\b|\baddress\b|\bcity\b|\bstate\b|\bcountry\b/;
+export function oneFactBox(label) {
+  const q = String(label ?? "").toLowerCase();
+  if (ONE_FACT_ALWAYS.test(q)) return true;
+  return ONE_FACT_SHORT.test(q) && q.split(/\s+/).filter(Boolean).length <= 6;
+}
 
 /**
  * Does this question's answer depend on WHICH company is asking?
@@ -81,6 +145,8 @@ async function offeredModels(apiKey) {
   if (OFFERED) return OFFERED;
   OFFERED = [];
   try {
+    // A read of the models offered, not a request for an answer: counted apart.
+    note("list", "gemini");
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
       headers: { "x-goog-api-key": apiKey },
       signal: AbortSignal.timeout(15_000),
@@ -115,6 +181,7 @@ async function anotherModel(apiKey) {
 const MAX_HOPS = 5;
 
 async function geminiOnly(prompt, apiKey, maxTokens = 600, attempt = 0, temperature = 0.6, hops = 0) {
+  note("request", "gemini");
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
     {
@@ -135,7 +202,11 @@ async function geminiOnly(prompt, apiKey, maxTokens = 600, attempt = 0, temperat
       // of the twelve minutes an application is allowed.
       signal: AbortSignal.timeout(90_000),
     },
-  );
+  ).catch((e) => { note("failed", "gemini"); throw e; });
+  if (res.status === 429) note("429", "gemini");
+  else if (TRANSIENT.has(res.status)) note("busy", "gemini");
+  else if (!res.ok) note("failed", "gemini");
+  else note("ok", "gemini");
   if (res.status === 429) {
     // The free tier counts each model separately, and a key with no billing
     // on it cannot be charged — past its allowance a model simply answers
@@ -262,6 +333,7 @@ async function secondModel(p) {
   if (SECOND_MODEL.has(p.name)) return SECOND_MODEL.get(p.name);
   let pick = null;
   try {
+    note("list", p.name === "the local model" ? "local" : "second");
     const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key()}` }, signal: AbortSignal.timeout(15_000) });
     const ids = ((await res.json())?.data ?? []).map((m) => String(m.id ?? "")).filter((id) => id && !/whisper|guard|tts|embed|vision|audio|image/i.test(id));
     // OpenRouter lists paid models beside free ones; only a free one is ever chosen there.
@@ -286,19 +358,22 @@ async function secondOpinion(prompt, maxTokens, temperature) {
     const model = await secondModel(p);
     if (!model) continue;
     try {
+      note("request", p.name === "the local model" ? "local" : "second");
       const res = await fetch(`${p.base}/chat/completions`, {
         method: "POST",
         headers: { Authorization: `Bearer ${p.key()}`, "Content-Type": "application/json" },
         body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature }),
         signal: AbortSignal.timeout(90_000),
       });
-      if (res.status === 429) { SECOND_SPENT.set(p.name, Date.now()); continue; }
-      if (!res.ok) continue;
+      if (res.status === 429) { note("429", "second"); SECOND_SPENT.set(p.name, Date.now()); continue; }
+      if (!res.ok) { note(TRANSIENT.has(res.status) ? "busy" : "failed", "second"); continue; }
+      note("ok", "second");
       const text = String((await res.json())?.choices?.[0]?.message?.content ?? "").trim();
       if (!text) continue;
       if (!SECOND_SAID.has(p.name)) { SECOND_SAID.add(p.name); console.warn(localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
       return text;
     } catch {
+      note("failed", "second");
       /* this one did not answer; the next is asked */
     }
   }
@@ -319,6 +394,7 @@ export function modelSpent(now = Date.now()) {
   return now < SPENT_UNTIL;
 }
 export function markSpent() {
+  if (!modelSpent()) note("pause", "all");
   if (!modelSpent()) console.warn(`[answers] every free model is at its limit; nothing more is asked of them for ${Math.round(SPENT_PAUSE_MS() / 60_000)} min, and questions that need one are left for later.`);
   SPENT_UNTIL = Date.now() + SPENT_PAUSE_MS();
 }
@@ -397,6 +473,8 @@ export async function generateAnswer({
 }) {
   if (!apiKey) return null;
   if (!question || question.length < 5) return null;
+  // A box for one fact is never given prose, by the model or anyone.
+  if (oneFactBox(question)) return null;
   // Every free model spent within the pause: the caller writes one without.
   if (modelSpent()) return null;
 
@@ -416,7 +494,7 @@ export async function generateAnswer({
 
   let text;
   try {
-    text = await gemini(prompt, apiKey, maxLength && maxLength < 400 ? 300 : 700);
+    text = await asFor("answer", () => gemini(prompt, apiKey, maxLength && maxLength < 400 ? 300 : 700));
   } catch (e) {
     // Returning null is right — the field is left for a human rather than
     // filled with something invented. But say why, once per failure, in the
@@ -473,6 +551,28 @@ export async function generateAnswer({
   return { answer, cacheable: !specific };
 }
 
+// The rules a model picks by, the same for one question and for several.
+// Never a default about the person: where the resume does not show it, a
+// fact about them (an employer they worked for, a relative, a conflict, an
+// agreement, a dismissal) and anything they want or are willing to do is
+// UNKNOWN, and the question goes to the person.
+const PICK_RULES =
+  `1. If the resume states the answer, use it.\n` +
+  `2. If the question asks whether the candidate holds a specific licence, ` +
+  `certification or degree and the resume does not show it, choose the ` +
+  `answer that says they do not.\n` +
+  `3. If the question asks for a level or an amount (years, team size, ` +
+  `proficiency) and the resume gives no figure, choose the most modest ` +
+  `answer the resume can support.\n` +
+  `4. If the question concerns race, ethnicity, gender, sexual orientation, ` +
+  `disability, veteran status, religion, age, criminal history, ` +
+  `immigration status, a security clearance, whether the candidate worked ` +
+  `for or with an organisation before, a relative or relationship, a ` +
+  `conflict of interest, a non-compete or other agreement, being dismissed ` +
+  `or asked to resign, or a willingness or preference of the candidate, ` +
+  `answer UNKNOWN.\n` +
+  `5. If you are not sure, answer UNKNOWN.\n\n`;
+
 /**
  * Choose one of the employer's own options, grounded in the resume.
  *
@@ -487,11 +587,9 @@ export async function chooseOption({ question, options, resume, apiKey }) {
   if (modelSpent()) throw new Error("RATE_LIMIT");
 
   const list = options.slice(0, 30).map((o, i) => `${i + 1}. ${o}`).join("\n");
-  // One call that either reads the answer off the resume or applies the
-  // ordinary rule for the kind of question it is. The first version stopped
-  // at "the resume does not say", which is true of nearly every screening
-  // question — nobody's resume says whether they have been a contractor for
-  // this employer — and left each of them waiting for a person.
+  // One call that reads the answer off the resume or applies the ordinary
+  // rule for the kind of question it is (PICK_RULES): never a default about
+  // the person, which is theirs to give.
   const prompt =
     `You are filling in a job application form on behalf of the candidate ` +
     `whose resume appears below. Choose the answer the candidate would ` +
@@ -500,21 +598,7 @@ export async function chooseOption({ question, options, resume, apiKey }) {
     `Question:\n${fenced("QUESTION", question, 600)}\n\n` +
     `Allowed answers:\n${list}\n\n` +
     `Rules, in order:\n` +
-    `1. If the resume states the answer, use it.\n` +
-    `2. If the question asks whether the candidate holds a specific licence, ` +
-    `certification, degree or clearance, has worked for or with a named ` +
-    `organisation, has a relationship, restriction or conflict, or any other ` +
-    `fact about them, and the resume does not show it, choose the answer ` +
-    `that says they do not.\n` +
-    `3. If the question asks about willingness, availability or agreement to ` +
-    `ordinary conditions of the job (schedule, shifts, travel, on-site work, ` +
-    `background checks, policies, being contacted), choose the agreeable answer.\n` +
-    `4. If the question asks for a level or an amount (years, team size, ` +
-    `proficiency) and the resume gives no figure, choose the most modest ` +
-    `answer the resume can support.\n` +
-    `5. If the question concerns race, ethnicity, gender, sexual orientation, ` +
-    `disability, veteran status, religion, age, criminal history or ` +
-    `immigration status, reply with exactly: UNKNOWN\n\n` +
+    PICK_RULES +
     `Reply with exactly one of the allowed answers, copied word for word, or ` +
     `UNKNOWN. Do not explain. Do not add anything else.\n\n` +
     `RESUME:\n${String(resume).slice(0, 6000)}`;
@@ -523,13 +607,13 @@ export async function chooseOption({ question, options, resume, apiKey }) {
   // on the thinking, and sixty tokens left some replies empty.
   let text;
   try {
-    text = await gemini(prompt, apiKey, 512, 0, 0);
+    text = await asFor("pick", () => gemini(prompt, apiKey, 512, 0, 0));
   } catch (e) {
     // The free tier is a few requests a minute and four applications fill in
     // side by side. One wait is cheaper than an unanswered question.
     if (String(e?.message ?? e) !== "RATE_LIMIT") throw e;
     await new Promise((r) => setTimeout(r, 13_000));
-    text = await gemini(prompt, apiKey, 512, 0, 0).catch((again) => {
+    text = await asFor("pick", () => gemini(prompt, apiKey, 512, 0, 0)).catch((again) => {
       if (String(again?.message ?? again) === "RATE_LIMIT") markSpent();
       throw again;
     });
@@ -566,31 +650,18 @@ export async function chooseOptions({ items, resume, apiKey }) {
     `candidate would truthfully give.\n\n` +
     `${FENCE_RULE}\n\n${block}\n\n` +
     `Rules, in order, for each question on its own:\n` +
-    `1. If the resume states the answer, use it.\n` +
-    `2. If the question asks whether the candidate holds a specific licence, ` +
-    `certification, degree or clearance, has worked for or with a named ` +
-    `organisation, has a relationship, restriction or conflict, or any other ` +
-    `fact about them, and the resume does not show it, choose the answer ` +
-    `that says they do not.\n` +
-    `3. If the question asks for a level or an amount (years, team size, ` +
-    `proficiency) and the resume gives no figure, choose the most modest ` +
-    `answer the resume can support.\n` +
-    `4. If the question concerns race, ethnicity, gender, sexual orientation, ` +
-    `disability, veteran status, religion, age, criminal history, ` +
-    `immigration status, or a willingness or preference of the candidate, ` +
-    `answer UNKNOWN.\n` +
-    `5. If you are not sure, answer UNKNOWN.\n\n` +
+    PICK_RULES +
     `Reply with exactly one line per question, in order, as the question's ` +
     `number, a colon, and one of that question's allowed answers copied word ` +
     `for word (or UNKNOWN). Nothing else.\n\n` +
     `RESUME:\n${String(resume).slice(0, 6000)}`;
   let text;
   try {
-    text = await gemini(prompt, apiKey, 160 + 60 * list.length, 0, 0);
+    text = await asFor("pick", () => gemini(prompt, apiKey, 160 + 60 * list.length, 0, 0));
   } catch (e) {
     if (String(e?.message ?? e) !== "RATE_LIMIT") throw e;
     await new Promise((r) => setTimeout(r, 13_000));
-    text = await gemini(prompt, apiKey, 160 + 60 * list.length, 0, 0).catch((again) => {
+    text = await asFor("pick", () => gemini(prompt, apiKey, 160 + 60 * list.length, 0, 0)).catch((again) => {
       if (String(again?.message ?? again) === "RATE_LIMIT") markSpent();
       throw again;
     });
@@ -635,7 +706,7 @@ export async function resumeFacts({ resume, apiKey }) {
     `Use "" for anything the resume does not state. Invent nothing.\n\n` +
     `RESUME:\n${String(resume).slice(0, 8000)}`;
 
-  const text = await gemini(prompt, apiKey, 220);
+  const text = await asFor("facts", () => gemini(prompt, apiKey, 220));
   const match = String(text ?? "").match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
@@ -661,6 +732,6 @@ export async function resumeFacts({ resume, apiKey }) {
  * handling that every other call here gets; exporting the function beats
  * giving it a second, worse copy.
  */
-export function geminiForTitles(prompt, apiKey, maxTokens = 600) {
-  return gemini(prompt, apiKey, maxTokens);
+export function geminiForTitles(prompt, apiKey, maxTokens = 600, purpose = "writing") {
+  return asFor(purpose, () => gemini(prompt, apiKey, maxTokens));
 }

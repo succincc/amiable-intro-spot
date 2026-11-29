@@ -351,6 +351,7 @@ async function writeNote(job, profile, resume) {
         key,
         // Room to think and still finish: 700 came back as twenty words.
         2500,
+        "note",
       )) ?? "",
     ).trim();
   } catch (e) {

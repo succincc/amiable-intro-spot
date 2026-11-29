@@ -18,9 +18,14 @@
 // model one question at a time.
 import "./quiet.mjs";
 import fs from "node:fs";
-import { chooseByMeaning, topicOf, NEVER_MODEL } from "./options.mjs";
+import { chooseByMeaning, topicOf } from "./options.mjs";
 import { personOnly } from "./screening.mjs";
 import { questionKey } from "./normalize.mjs";
+
+// What the engine before never put to the model (as it stood before
+// options.mjs): kept fixed here, so that widening NEVER_MODEL does not
+// shrink the "before" the savings are counted against.
+const NEVER_BEFORE = new Set(["compound", "selfid", "workauth", "sponsorship", "citizenship", "clearance", "criminal", "age"]);
 
 /** The figures for a corpus. Pure, so unit.mjs holds it to them. */
 export function evaluate(corpus, batchSize = 8) {
@@ -48,8 +53,13 @@ export function evaluate(corpus, batchSize = 8) {
     // the model, one call a question, for the rest.
     const k = (t) => questionKey(t);
     const literal = c.want != null && c.options.some((o) => k(o) === k(c.want));
-    const neverAsked = personOnly(c.question) || NEVER_MODEL.has(topicOf(c.question));
-    if (!literal && !neverAsked) { out.before.model++; out.before.calls++; pagesBefore[c.page] = (pagesBefore[c.page] ?? 0) + 1; }
+    const neverAsked = personOnly(c.question) || NEVER_BEFORE.has(topicOf(c.question, c.posting?.company ?? ""));
+    if (!literal && !neverAsked) {
+      out.before.model++; out.before.calls++; pagesBefore[c.page] = (pagesBefore[c.page] ?? 0) + 1;
+      // Where a question the engine before put to the model goes now.
+      if (picked) out.before.nowSettled = (out.before.nowSettled ?? 0) + 1;
+      else if (got.route === "person") out.before.nowPerson = (out.before.nowPerson ?? 0) + 1;
+    }
     if (got.route === "model") pagesAfter[c.page] = (pagesAfter[c.page] ?? 0) + 1;
   }
   // Batched: the questions of one page left for the model, in calls of batchSize.
@@ -58,6 +68,11 @@ export function evaluate(corpus, batchSize = 8) {
   out.pages = Object.keys(pagesBefore).length;
   out.accuracy = out.cases ? out.right / out.cases : 0;
   out.coverage = out.cases ? (out.deterministic + out.saved) / out.cases : 0;
+  out.perCall = out.after.calls ? out.after.model / out.after.calls : 0;
+  // Of the lines chosen without the model, how many the corpus can check
+  // (all of them: each case says its line) and how many were the line.
+  out.checked = out.deterministic + out.saved;
+  out.checkedRight = out.checked - out.wrong;
   return out;
 }
 
@@ -67,8 +82,10 @@ export function report(r) {
   return [
     `cases: ${r.cases}; as expected ${r.right} (${pct(r.accuracy)}); wrong answers ${r.wrong}`,
     `settled without the model: ${r.deterministic + r.saved} (${pct(r.coverage)}): ${r.deterministic} from the record, ${r.saved} from a saved answer in this list's words; to the model ${r.model}; to the person ${r.person}`,
-    `model, the engine before: ${r.before.model} question(s), ${r.before.calls} call(s); now: ${r.after.model} question(s), ${r.after.calls} call(s) batched by page; saved ${r.before.model - r.after.model} question(s), ${r.before.calls - r.after.calls} call(s)`,
+    `model, the engine before: ${r.before.model} question(s), ${r.before.calls} call(s); now: ${r.after.model} question(s), ${r.after.calls} call(s) batched by page; saved ${r.before.model - r.after.model} question(s), ${r.before.calls - r.after.calls} call(s); of the questions the engine before put to the model, ${r.before.nowSettled ?? 0} are now settled from the record or a saved answer and ${r.before.nowPerson ?? 0} go to the person (a fact nobody may guess)`,
+    `answers chosen without the model checked against the case: ${r.checkedRight} of ${r.checked} the expected line; questions per model call, batched: ${r.perCall.toFixed(1)}`,
     `by portal: ${Object.entries(r.byStyle).map(([k, s]) => `${k} ${s.right}/${s.cases} as expected, ${s.settled} settled`).join("; ")}`,
+    "the corpus is written by the same hand as the rules, made-up and not drawn from live forms: its coverage is what these shapes allow, not a measure of live traffic",
   ];
 }
 

@@ -529,6 +529,7 @@ export async function tailorResume({ job, profile, roles = "", apiKey }) {
       // Generous: the newer models spend part of this thinking before they
       // write, and a page cut off mid-way cannot be used at all.
       8192,
+      "resume",
     );
   } catch (e) {
     return { text: null, why: `the model failed: ${String(e?.message ?? e).slice(0, 40)}` };
