@@ -357,10 +357,11 @@ async function roundTrip(e, before, catalogue) {
       if (texts[i] === before.get(key).text) res.same++;
       else {
         res.differ.push(key);
+        if (process.env.DEBUG === "2" && res.differ.length === 1) console.log(`  differs text\n    before   ${before.get(key).text}\n    restored ${texts[i]}`);
         if (process.env.DEBUG) {
           const x = JSON.parse(texts[i]);
           const y = JSON.parse(before.get(key).text);
-          for (const k of Object.keys(y)) if (JSON.stringify(x[k]) !== JSON.stringify(y[k])) { const a = JSON.stringify(y[k]) ?? ""; const b = JSON.stringify(x[k]) ?? ""; let d = 0; while (a[d] === b[d]) d++; console.log("  differs", key, k, a.length, b.length, d, a.slice(d - 10, d + 30), "->", b.slice(d - 10, d + 30)); }
+          for (const k of new Set([...Object.keys(y), ...Object.keys(x)])) if (JSON.stringify(x[k]) !== JSON.stringify(y[k])) { const a = JSON.stringify(y[k]) ?? ""; const b = JSON.stringify(x[k]) ?? ""; let d = 0; while (a[d] === b[d]) d++; console.log("  differs", key, k, a.length, b.length, d, a.slice(d - 10, d + 30), "->", b.slice(d - 10, d + 30)); }
         }
       }
     });

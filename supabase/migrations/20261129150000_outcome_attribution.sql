@@ -72,14 +72,16 @@ begin
       if k = 'sent' then
         select c.auto_apply_score into bar from public.search_config c where c.user_id = new.user_id;
         select p.tailor_resumes = false into own_only from public.profile p where p.user_id = new.user_id limit 1;
+        -- Hours as plain numbers (float8), not numeric: 4824.0 would come back
+        -- from an archive file as 4824, and the archive keeps rows byte for byte.
         d := jsonb_strip_nulls(jsonb_build_object(
           'score', new.score,
           'bar', bar,
           'ats', new.ats,
           'source', new.source,
           'apply_mode', new.apply_mode,
-          'posted_h', case when new.posted_at is not null then round(extract(epoch from (now() - new.posted_at)) / 3600.0, 1) end,
-          'found_h', case when new.found_at is not null then round(extract(epoch from (now() - new.found_at)) / 3600.0, 1) end,
+          'posted_h', case when new.posted_at is not null then round(extract(epoch from (now() - new.posted_at)) / 3600.0, 1)::float8 end,
+          'found_h', case when new.found_at is not null then round(extract(epoch from (now() - new.found_at)) / 3600.0, 1)::float8 end,
           'fast_lane', coalesce(new.posted_at >= now() - interval '48 hours' and new.score >= bar, false),
           'resume', case
             when coalesce(own_only, false) then 'own'
