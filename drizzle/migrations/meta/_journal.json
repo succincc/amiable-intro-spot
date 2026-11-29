@@ -589,6 +589,13 @@
       "when": 1795985813901,
       "tag": "0083_candidate_knowledge",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795987561482,
+      "tag": "0084_20261130160000_static_audit_and_hardening",
+      "breakpoints": true
     }
   ]
 }
