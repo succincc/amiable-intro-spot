@@ -30,6 +30,13 @@ const FAMILIES = [
   ["manager or director", /\bmanager|director|lead|head of|supervisor\b/], ["specialist", /\bspecialist\b/],
 ];
 
+/** The kind of work, by the plain word in the title: a generic family, never the title itself. */
+export function familyOf(title) {
+  const t = String(title ?? "").toLowerCase();
+  for (const [name, re] of FAMILIES) if (re.test(t)) return name;
+  return t ? "other" : "untitled";
+}
+
 const bucket = {
   system: (j) => j.ats ?? "own site",
   "posting age when sent": (j) => {
@@ -42,11 +49,7 @@ const bucket = {
   "match to requirements": (j) => (j.ats_match == null ? "not measured" : j.ats_match >= 80 ? "80%+" : j.ats_match >= 60 ? "60-79%" : "under 60%"),
   // The kind of work, by the plain word in the title. Generic words only,
   // so the list says nothing about who is looking.
-  "kind of job": (j) => {
-    const t = String(j.title ?? "").toLowerCase();
-    for (const [name, re] of FAMILIES) if (re.test(t)) return name;
-    return t ? "other" : "untitled";
-  },
+  "kind of job": (j) => familyOf(j.title),
   "where the posting was found": (j) => String(j.source ?? "not recorded").toLowerCase().slice(0, 24),
   // Per employer would name them; what matters is whether writing to one
   // employer many times does better or worse than writing once.
