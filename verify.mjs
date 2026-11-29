@@ -86,7 +86,9 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
     const [last] = await res.json();
     console.log(`event log: ${await count("job_events?select=id")} events, the latest ${last?.at ? `${Math.round((Date.now() - Date.parse(last.at)) / 60000)} min ago` : "none yet"}`);
     for (const h of [2, 24]) {
-      console.log(`  last ${h} h: applications sent ${await count(`jobs?applied_at=gte.${since(h)}`)}, "sent" events ${await count(`job_events?kind=eq.sent&at=gte.${since(h)}`)}; postings queued now ${await count(`jobs?status=eq.queued&updated_at=gte.${since(h)}`)}, "qualified" events ${await count(`job_events?kind=eq.qualified&at=gte.${since(h)}`)}`);
+      // On record as applied, whoever sent it (each has its "sent" event); of
+      // those, the ones ApplyNow did not send (jobs.apply_mode, reporting.mjs).
+      console.log(`  last ${h} h: applications on record ${await count(`jobs?applied_at=gte.${since(h)}`)} (of which applied by the person themselves ${await count(`jobs?applied_at=gte.${since(h)}&apply_mode=eq.by_hand`)}, found already with the employer ${await count(`jobs?applied_at=gte.${since(h)}&apply_mode=eq.found_applied`)}, with the person at a human check ${await count(`jobs?applied_at=gte.${since(h)}&apply_mode=eq.assisted`)}), "sent" events ${await count(`job_events?kind=eq.sent&at=gte.${since(h)}`)}; postings queued now ${await count(`jobs?status=eq.queued&updated_at=gte.${since(h)}`)}, "qualified" events ${await count(`job_events?kind=eq.qualified&at=gte.${since(h)}`)}`);
     }
   } else console.log(`event log: cannot be read (${res.status})`);
 }

@@ -1,6 +1,8 @@
 // What the read-only reporters share (latency.mjs, conversations.mjs,
-// effectiveness.mjs): signing in as verify.mjs does, reading every page of a
-// query, and saying a spread of numbers with how many there were.
+// effectiveness.mjs, scorecard.mjs, platforms.mjs, attempts.mjs,
+// outcomes.mjs): signing in as verify.mjs does, reading every page of a
+// query, saying a spread of numbers with how many there were, and telling an
+// application ApplyNow sent from one the person sent themselves.
 //
 // Reads only. Nothing here writes, and nothing it prints names anyone.
 
@@ -45,6 +47,62 @@ export function spread(xs) {
 export function share(a, b, enough = 1) {
   if (!b) return "none yet (0 of 0)";
   return b >= enough ? `${Math.round((100 * a) / b)}% (${a} of ${b})` : `${a} of ${b}`;
+}
+
+// ---------------------------------------------------------------------------
+// Who sent an application. jobs.apply_mode says it, and the database copies
+// it into the posting's "sent" event (job_events.detail, 20261129150000), so
+// a report can ask either. The panel reads the same words (src/lib/journey.ts).
+//
+//   by_hand        the person applied themselves and said so ("I applied" on
+//                  a human check, a sign-in or the Apply-yourself list), or a
+//                  job board's own receipt said they applied there
+//   found_applied  the employer's page said an application was already
+//                  there: nothing was sent in that round
+//   assisted       the optional extension's by-hand list: the person passed
+//                  the human check, the extension filled and pressed
+//   (empty)        the engine, with nobody at the keyboard
+//
+// A report that says "sent", "sent without the person" or "automation"
+// counts the last kind only; "sent by ApplyNow" may add the assisted ones,
+// and says so. The other two are never counted as sent by ApplyNow.
+// ---------------------------------------------------------------------------
+export const BY_HAND = "by_hand";
+export const FOUND_APPLIED = "found_applied"; // written by the applier (submitgate.mjs foundAlreadyApplied)
+export const ASSISTED = "assisted"; // written by the extension's by-hand list (extension/background.js)
+
+/** "applynow", "assisted", "person" or "found": from a posting's row, or its "sent" event's detail. */
+export function sentBy(job, detail) {
+  const m = String(detail?.apply_mode ?? job?.apply_mode ?? "");
+  return m === BY_HAND ? "person" : m === FOUND_APPLIED ? "found" : m === ASSISTED ? "assisted" : "applynow";
+}
+/** Sent by the engine with nobody at the keyboard. */
+export const autonomous = (job, detail) => sentBy(job, detail) === "applynow";
+/** Sent by ApplyNow's own software: the engine, or the extension's by-hand list with the person at the check. */
+export const ours = (job, detail) => { const b = sentBy(job, detail); return b === "applynow" || b === "assisted"; };
+
+/** How many of a list of sent applications each kind is, as one phrase; empty when all are the engine's. */
+export function whoSent(list, detailOf = () => null) {
+  const n = { applynow: 0, assisted: 0, person: 0, found: 0 };
+  for (const j of list ?? []) n[sentBy(j, detailOf(j))]++;
+  const parts = [
+    n.assisted ? `with the person at a human check (extension) ${n.assisted}` : "",
+    n.person ? `applied by the person themselves ${n.person}` : "",
+    n.found ? `found already with the employer ${n.found}` : "",
+  ].filter(Boolean);
+  return { ...n, line: `sent by ApplyNow with nobody at the keyboard ${n.applynow}${parts.length ? `; ${parts.join("; ")}` : ""}` };
+}
+
+/**
+ * The event log without the "sent" events that were not ApplyNow's (the
+ * person's own, or found already there), so a stage or a funnel computed
+ * from it is the engine's. `jobs` (rows with id and apply_mode) covers events
+ * written before the detail was kept.
+ */
+export function engineEvents(events, jobs = []) {
+  if (!Array.isArray(events)) return events;
+  const mode = new Map((jobs ?? []).filter((j) => j?.id).map((j) => [j.id, j]));
+  return events.filter((e) => e?.kind !== "sent" || ours(mode.get(e.job_id), e.detail));
 }
 
 /** Hours between two times given as ISO text or milliseconds, or NaN. */

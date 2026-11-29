@@ -19,6 +19,7 @@ import "./quiet.mjs";
 // attempts.mjs runs its own report unless told it is only being read from.
 process.env.ATTEMPTS_IMPORT_ONLY = "1";
 const { reasonShape } = await import("./attempts.mjs");
+const { autonomous, ours, sentBy } = await import("./reporting.mjs");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -72,6 +73,31 @@ export function stopClass(j) {
   if (/no submit button|refused to move past|gave up after|please try again later|interrupted|stopped before it finished/.test(e) || ["error", "no_form", "interrupted"].includes(h)) return "defect or portal fault";
   if (/closed|no longer|gone/.test(e) || j.status === "skipped") return "closed or skipped";
   return "other";
+}
+
+/**
+ * One hiring system's postings by who sent them (jobs.apply_mode,
+ * reporting.mjs): tried by the engine; sent by it with nobody at the
+ * keyboard; sent with the person at a human check (the extension's by-hand
+ * list); and, never counted as sent by ApplyNow, applied by the person
+ * themselves or found already with the employer.
+ */
+export function sendCounts(list) {
+  const went = (list ?? []).filter((j) => j.applied_at);
+  const sent = went.filter((j) => ours(j));
+  const alone = sent.filter((j) => autonomous(j));
+  const person = went.filter((j) => sentBy(j) === "person");
+  const found = went.filter((j) => sentBy(j) === "found");
+  // Tried by the engine: it took the posting in hand, or it sent it. One the
+  // person applied to without the engine ever opening it was not tried.
+  const tried = (list ?? []).filter((j) => (j.attempts ?? 0) > 0 || (j.applied_at && ours(j)));
+  return { tried, sent, alone, assisted: sent.length - alone.length, person, found };
+}
+
+/** The counts as the report says them. */
+export function sendLine(c) {
+  const share = c.tried.length ? `${Math.round((100 * c.alone.length) / c.tried.length)}%` : "-";
+  return `tried ${c.tried.length}; sent ${c.alone.length} (${share} of tried, with no person)${c.assisted ? `; sent with the person at a human check ${c.assisted}` : ""}${c.person.length ? `; applied by the person themselves ${c.person.length} (not sent by ApplyNow)` : ""}${c.found.length ? `; found already with the employer ${c.found.length} (not sent again)` : ""}`;
 }
 
 const VENDOR = [
@@ -140,7 +166,7 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
   const bar = cfg?.auto_apply_score ?? null;
   const companies = await all("companies?select=name,ats,enabled&order=id.asc");
   const candidates = await all("company_candidates?select=ats,status&order=id.asc");
-  const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,source,status,score,skip_reason,help_reason,last_error,attempts,applied_at,confirmed_at,posted_at,found_at&order=id.asc`);
+  const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,source,status,score,skip_reason,help_reason,last_error,attempts,applied_at,confirmed_at,posted_at,found_at,apply_mode&order=id.asc`);
   const confirmations = await all(`emails?direction=eq.in&category=eq.confirmation&received_at=gte.${encodeURIComponent(since)}&select=from_addr,job_id&order=received_at.asc`, 10000);
   const linkedIds = [...new Set(confirmations.map((e) => e.job_id).filter(Boolean))];
   const linkedAts = new Map();
@@ -167,21 +193,22 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
   const confByAts = {};
   for (const e of confirmations) if (e.job_id && linkedAts.has(e.job_id)) confByAts[key(linkedAts.get(e.job_id))] = (confByAts[key(linkedAts.get(e.job_id))] ?? 0) + 1;
 
-  const rows = [...by].sort((a, b) => b[1].filter((j) => j.applied_at).length - a[1].filter((j) => j.applied_at).length || b[1].length - a[1].length);
+  const rows = [...by].sort((a, b) => sendCounts(b[1]).sent.length - sendCounts(a[1]).sent.length || b[1].length - a[1].length);
   for (const [ats, list] of rows) {
     const aside = {};
     for (const j of list) { const c = setAsideClass(j.skip_reason); if (c) aside[c] = (aside[c] ?? 0) + 1; }
     const below = list.filter((j) => setAsideClass(j.skip_reason) === "scored below the bar" || (bar != null && j.score != null && j.score < bar && !j.applied_at)).length;
     const qualified = list.filter((j) => bar != null && j.score != null && j.score >= bar && !["distance or place", "place not read", "employment type"].includes(setAsideClass(j.skip_reason))).length;
-    const tried = list.filter((j) => (j.attempts ?? 0) > 0 || j.applied_at);
-    const sent = list.filter((j) => j.applied_at);
-    const confirmed = list.filter((j) => j.confirmed_at);
+    // Who sent each: "sent" is ApplyNow's; the person's own applications
+    // and those found already there are said apart (sendCounts).
+    const counts = sendCounts(list);
+    const { tried, sent } = counts;
+    const confirmed = sent.filter((j) => j.confirmed_at);
     const stops = {};
     for (const j of tried.filter((x) => !x.applied_at)) { const c = stopClass(j); stops[c] = (stops[c] ?? 0) + 1; }
     const pf = median(list.filter((j) => j.posted_at && j.found_at).map((j) => (Date.parse(j.found_at) - Date.parse(j.posted_at)) / 3_600_000).filter((h) => h >= 0));
     const fs = median(sent.filter((j) => j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0));
-    const share = tried.length ? `${Math.round((100 * sent.length) / tried.length)}%` : "-";
-    console.log(`  ${ats}: employers watched ${watched[ats] ?? 0}; found ${list.length}; set aside ${JSON.stringify(aside)}; below the bar ${below}; qualified ${qualified}; tried ${tried.length}; sent ${sent.length} (${share} of tried, with no person); confirmed by the employer ${confirmed.length}; confirmation emails linked ${confByAts[ats] ?? 0}`);
+    console.log(`  ${ats}: employers watched ${watched[ats] ?? 0}; found ${list.length}; set aside ${JSON.stringify(aside)}; below the bar ${below}; qualified ${qualified}; ${sendLine(counts)}; confirmed by the employer ${confirmed.length} of what ApplyNow sent; confirmation emails linked ${confByAts[ats] ?? 0}`);
     if (Object.keys(stops).length) console.log(`      not sent, why: ${JSON.stringify(stops)}`);
     // Qualified and never tried: where each stands, so a system whose
     // qualified postings are never opened says why.

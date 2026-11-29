@@ -420,7 +420,7 @@ export async function assessmentsMoveOn(
  */
 export async function healthCheck(supabase: any, now = new Date()): Promise<{ problems: number; emailed: boolean }> {
   const since = new Date(now.getTime() - 72 * HOUR).toISOString();
-  const [profile, token, sync, agent, run, sent, ready] = await Promise.all([
+  const [profile, token, sync, agent, run, sent, ready, byHand, found] = await Promise.all([
     supabase.from("profile").select("autopilot, health_state, health_notified_at").eq("id", 1).maybeSingle(),
     supabase.from("google_tokens").select("refresh_token, last_error").limit(1).maybeSingle(),
     supabase.from("email_sync").select("last_run_at, last_error").eq("id", 1).maybeSingle(),
@@ -428,6 +428,11 @@ export async function healthCheck(supabase: any, now = new Date()): Promise<{ pr
     supabase.from("runs").select("started_at").eq("kind", "apply").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since),
     supabase.from("jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
+    // Not the engine's sends (jobs.apply_mode, journey.ts): an application the
+    // person made themselves, or one found already with the employer, must
+    // not hide that the engine itself has sent nothing.
+    supabase.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since).eq("apply_mode", "by_hand"),
+    supabase.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since).eq("apply_mode", "found_applied"),
   ]);
   // Without the columns this is kept in, there is nothing to compare with.
   if (profile.error || !profile.data) return { problems: 0, emailed: false };
@@ -441,7 +446,7 @@ export async function healthCheck(supabase: any, now = new Date()): Promise<{ pr
     mailError: sync.data?.last_error ?? null,
     gmailConnected: Boolean(token.data?.refresh_token),
     gmailError: token.data?.last_error ?? null,
-    sent72h: sent.count ?? 0,
+    sent72h: Math.max(0, (sent.count ?? 0) - (byHand.count ?? 0) - (found.count ?? 0)),
     ready: ready.count ?? 0,
   });
 

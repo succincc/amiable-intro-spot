@@ -419,6 +419,9 @@ async function loop() {
     if (outcome.status === "applied") {
       patch.applied_at = new Date().toISOString();
       patch.confirm_state = "pending";
+      // The page said an application was already there: nothing was sent
+      // this time, and the record says so (jobs.apply_mode).
+      if (outcome.note === "already applied previously") patch.apply_mode = "found_applied";
     }
     if (outcome.help_reason) patch.help_reason = outcome.help_reason;
     if (outcome.skip_reason) patch.skip_reason = outcome.skip_reason;
@@ -721,7 +724,10 @@ async function handLoop() {
       }
       if (outcome.status === "applied") {
         done++;
-        await finishJob(job.id, { status: "applied", applied_at: new Date().toISOString(), confirm_state: "pending", help_reason: null, last_error: null });
+        // Sent with its owner at the keyboard (they passed the site's check,
+        // or answered what was ringed): on record as that, never as one sent
+        // with nobody there (jobs.apply_mode "assisted").
+        await finishJob(job.id, { status: "applied", apply_mode: "assisted", applied_at: new Date().toISOString(), confirm_state: "pending", help_reason: null, last_error: null });
         notify("Applied", `${job.title} at ${job.company ?? ""}`);
         if (handLastTab) await chrome.tabs.remove(handLastTab).catch(() => {});
         await sleep(3000);

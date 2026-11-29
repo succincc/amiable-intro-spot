@@ -43,7 +43,7 @@ async function main() {
   await signIn();
 
   // Every one, a thousand at a time (pages.mjs): the record is not right if it stops at the first thousand.
-  const sent = await allRows(db, "jobs?status=in.(applied,interview,offer,rejected)&select=id,status,ats,company,title,location,url,score,posted_at,applied_at,confirm_state,ats_match,tailored_resume,source");
+  const sent = await allRows(db, "jobs?status=in.(applied,interview,offer,rejected)&select=id,status,ats,company,title,location,url,score,posted_at,applied_at,confirm_state,ats_match,tailored_resume,source,apply_mode");
   for (const j of sent) { j.has_tailored = Boolean(j.tailored_resume); delete j.tailored_resume; }
   const tried = await allRows(db, "jobs?status=in.(needs_help,failed)&select=ats,status,help_reason,last_error").catch(() => []);
   // The finer kind is a newer column; without it the subject stands in.

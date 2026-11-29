@@ -68,7 +68,7 @@ import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-s
 import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
-import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps } from "./submitgate.mjs";
+import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -16346,6 +16346,11 @@ const main = async () => {
       if (outcome.status === "applied") {
         patch.applied_at = new Date().toISOString();
         patch.confirm_state = "pending";
+        // The employer's page said an application was already there: it is
+        // with them, and this round sent nothing. Kept as that on the record
+        // (jobs.apply_mode; reporting.mjs sentBy), so it is never counted as
+        // an application this engine sent.
+        if (!DRY_RUN && foundAlreadyApplied(outcome)) patch.apply_mode = FOUND_APPLIED;
       }
       // Refused by the form on its boxes, the form still standing: nothing
       // went, so the press comes off the record and the posting can be put

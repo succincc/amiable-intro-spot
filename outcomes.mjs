@@ -18,6 +18,12 @@
 const SENT = new Set(["applied", "interview", "offer", "rejected"]);
 const GOOD = new Set(["interview", "offer"]);
 
+// Who sent it (jobs.apply_mode; reporting.mjs says the same): "by_hand" is
+// an application the person made themselves, "found_applied" one an
+// employer's page said was already there. Neither was sent by ApplyNow, so
+// neither is in any group or rate here; they are counted apart.
+const NOT_OURS = new Set(["by_hand", "found_applied"]);
+
 /** The fewest applications in a group before a percentage is worth printing. */
 export const ENOUGH = 20;
 
@@ -62,7 +68,9 @@ const bucket = {
  * `rows` are jobs; only those that were sent are counted.
  */
 export function outcomes(rows) {
-  const sent = (rows ?? []).filter((j) => SENT.has(j.status));
+  const onRecord = (rows ?? []).filter((j) => SENT.has(j.status));
+  const sent = onRecord.filter((j) => !NOT_OURS.has(j.apply_mode));
+  const apart = onRecord.filter((j) => NOT_OURS.has(j.apply_mode));
   {
     const per = {};
     const key = (j) => String(j.company ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -81,14 +89,15 @@ export function outcomes(rows) {
     for (const j of sent) (groups[of(j)] ??= []).push(j);
     by[name] = Object.fromEntries(Object.entries(groups).sort((a, b) => b[1].length - a[1].length).map(([k, v]) => [k, tally(v)]));
   }
-  return { all: tally(sent), by };
+  return { all: tally(sent), by, byPerson: tally(apart.filter((j) => j.apply_mode === "by_hand")), foundApplied: apart.filter((j) => j.apply_mode === "found_applied").length };
 }
 
 /** The same, as lines to print. */
 export function outcomeLines(report) {
   const one = (t) => `${t.sent} sent, ${t.interviews} interview/offer, ${t.rejections} rejected, ${t.waiting} no word` + (t.rate == null ? "" : ` (${t.rate}% to interview)`);
-  const lines = [`applications and what came back: ${one(report.all)}`];
+  const lines = [`applications ApplyNow sent, and what came back: ${one(report.all)}`];
   if (report.all.sent < ENOUGH) lines.push(`  fewer than ${ENOUGH} sent: counts only, no rates`);
+  if (report.byPerson?.sent || report.foundApplied) lines.push(`  not counted here (not sent by ApplyNow): applied by the person themselves ${report.byPerson?.sent ?? 0} (${report.byPerson?.interviews ?? 0} interview/offer, ${report.byPerson?.rejections ?? 0} rejected); found already with the employer ${report.foundApplied ?? 0}`);
   for (const [name, groups] of Object.entries(report.by)) {
     lines.push(`  by ${name}:`);
     for (const [k, t] of Object.entries(groups)) lines.push(`    ${k}: ${one(t)}`);

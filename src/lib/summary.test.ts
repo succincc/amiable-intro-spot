@@ -52,6 +52,38 @@ describe("the daily summary", () => {
     expect(quiet.body).toContain("Nothing went out.");
   });
 
+  it("an application the person made themselves is said as theirs, never counted as sent", () => {
+    const mixed = composeSummary({
+      sent: [
+        { company: "Acme Parts", title: "Store Manager", ats: "workday" },
+        { company: "Board Co", title: "Cashier", ats: null, apply_mode: "by_hand" },
+        { company: "Shore Medical", title: "Office Lead", ats: "greenhouse", apply_mode: "by_hand" },
+        { company: "Old Portal", title: "Clerk", ats: "oracle", apply_mode: "found_applied" },
+      ],
+      replies: [],
+      stuck: [],
+      ready: 0,
+      review: 0,
+      followUps: 0,
+      month: { sent: 40, interviews: 2, offers: 0, rejected: 5, byYou: 3 },
+    });
+    expect(mixed.subject).toBe("ApplyNow: 1 sent, 0 to read, 0 stuck");
+    expect(mixed.body).toContain("SENT: 1  (workday 1)");
+    expect(mixed.body).toContain("APPLIED BY YOU: 2");
+    expect(mixed.body).toContain("ALREADY WITH THE EMPLOYER: 1");
+    // The person's own are listed under their own heading only.
+    const sentBlock = mixed.body.slice(mixed.body.indexOf("SENT: 1"), mixed.body.indexOf("APPLIED BY YOU"));
+    expect(sentBlock).toContain("Acme Parts");
+    expect(sentBlock).not.toMatch(/Board Co|Shore Medical|Old Portal/);
+    expect(mixed.body).toContain("LAST 30 DAYS: 40 sent.");
+    expect(mixed.body).toContain("(3 more applied by you, not counted here.)");
+    // Only the person's own, nothing sent by ApplyNow: the day still says nothing went out.
+    const own = composeSummary({ sent: [{ company: "Board Co", title: "Cashier", apply_mode: "by_hand" }], replies: [], stuck: [], ready: 0, review: 0, followUps: 0 });
+    expect(own.subject).toBe("ApplyNow: 0 sent, 0 to read, 0 stuck");
+    expect(own.body).toContain("Nothing went out.");
+    expect(own.body).toContain("APPLIED BY YOU: 1");
+  });
+
   it("keeps a long reason short", () => {
     expect(whyStuck("x".repeat(300)).length).toBeLessThanOrEqual(70);
     expect(whyStuck(null)).toBe("no reason recorded");

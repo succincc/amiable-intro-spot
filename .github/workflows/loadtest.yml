@@ -233,3 +233,21 @@ jobs:
         run: |
           if grep -q '"breaches":[1-9]\|"errors":[1-9]' "$RUNNER_TEMP/multiuser.txt"; then echo "a breach or an error"; exit 1; fi
           echo "no breach, no error"
+      # Last, so nothing above moves: who sent an application, in the day's cap.
+      - name: An application the person made themselves takes none of the engine's cap; the engine's own presses are held to it exactly; the claim, the press guard and the hold as they were
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          for db in apn_sentby apn_sentby_fast apn_sentby_pressed; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+          done
+          psql -U postgres -d apn_sentby -v ON_ERROR_STOP=1 -qtA -f loadtest/sentby.test.sql
+          # The fast lane's order and cap, and the press guard, unchanged with every migration in place.
+          psql -U postgres -d apn_sentby_fast -v ON_ERROR_STOP=1 -qtA -f loadtest/fastlane.test.sql
+          psql -U postgres -d apn_sentby_pressed -v ON_ERROR_STOP=1 -qtA -f loadtest/pressed.test.sql

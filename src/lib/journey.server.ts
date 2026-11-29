@@ -11,7 +11,10 @@
 
 import {
   buildFeed,
+  BY_HAND,
+  BY_HAND_REASONS,
   canStart,
+  FOUND_APPLIED,
   HANDOFF_REASONS,
   journeySteps,
   QUESTION_REASONS,
@@ -25,6 +28,7 @@ import {
   type JobRow,
   type JourneyFacts,
   type JourneyStep,
+  type OtherCounts,
   type Precondition,
   type Standing,
 } from "@/lib/journey";
@@ -220,14 +224,25 @@ export async function setRunning(
 export type ActivityResult = {
   since: string;
   running: boolean;
+  /**
+   * `sent` and `confirmed` are ApplyNow's own sends only. An application the
+   * person made themselves is in `byYou`, one an employer's page said was
+   * already there in `alreadyThere`; neither is ever added to `sent`.
+   */
   counts: FeedCounts;
+  /** Applied by the person themselves ("I applied", or a job board's own receipt), and of those confirmed by the employer. */
+  byYou: { sent: number; confirmed: number };
+  /** Found already with the employer when the posting was opened: not sent in that round. */
+  alreadyThere: number;
+  /** Job-board postings waiting on the "Apply yourself" list (optional for the person; not part of needsYou). */
+  applyYourself: number;
   /** Of the counts, how many things need the person now. */
   needsYou: number;
   items: FeedItem[];
 };
 
 const JOB_COLUMNS =
-  "id,title,company,status,help_reason,applied_at,confirm_state,confirmed_at,updated_at,url,apply_url";
+  "id,title,company,status,help_reason,apply_mode,applied_at,confirm_state,confirmed_at,updated_at,url,apply_url";
 
 async function rows<T>(
   q: PromiseLike<{ data: unknown; error: Err }>,
@@ -251,6 +266,25 @@ async function count(q: PromiseLike<{ count: number | null; error: Err }>): Prom
   return r.count ?? 0;
 }
 
+/** Applications on record since `since` whose apply_mode is `mode` (who sent them: journey.ts). */
+const sentIn = (db: JourneyDb, since: string, mode: string) =>
+  count(
+    db
+      .from("jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("apply_mode", mode)
+      .gte("applied_at", since),
+  );
+const confirmedIn = (db: JourneyDb, since: string, mode: string) =>
+  count(
+    db
+      .from("jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("apply_mode", mode)
+      .eq("confirm_state", "confirmed")
+      .gte("confirmed_at", since),
+  );
+
 /** The essential feed since `days` ago (1 to 90). */
 export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promise<ActivityResult> {
   const span = Math.min(90, Math.max(1, Math.round(days)));
@@ -264,6 +298,11 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     assessments,
     sentTotal,
     confirmedTotal,
+    sentByYou,
+    confirmedByYou,
+    sentFound,
+    confirmedFound,
+    applyYourself,
     profile,
     review,
   ] = await Promise.all([
@@ -333,6 +372,19 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
         .eq("confirm_state", "confirmed")
         .gte("confirmed_at", since),
     ),
+    // Of those, the ones ApplyNow did not send: the person's own, and the
+    // ones found already with the employer. Taken off the totals below.
+    sentIn(db, since, BY_HAND),
+    confirmedIn(db, since, BY_HAND),
+    sentIn(db, since, FOUND_APPLIED),
+    confirmedIn(db, since, FOUND_APPLIED),
+    count(
+      db
+        .from("jobs")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "needs_help")
+        .eq("help_reason", "apply_yourself"),
+    ),
     db.from("profile").select("autopilot,auto_reply").eq("id", 1).maybeSingle(),
     (async () => {
       const { loadReview } = await import("@/lib/review.server");
@@ -359,7 +411,16 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
       jobs.push({ ...j, status: "named", applied_at: null, confirm_state: null });
   }
   const feed = buildFeed({ jobs, emails, assessments, questions: review, since, limit });
-  const counts: FeedCounts = { ...feed.counts, sent: sentTotal, confirmed: confirmedTotal };
+  const byYou: OtherCounts = {
+    sentByYou,
+    confirmedByYou,
+    alreadyThere: sentFound,
+  };
+  const counts: FeedCounts = {
+    ...feed.counts,
+    sent: Math.max(0, sentTotal - byYou.sentByYou - sentFound),
+    confirmed: Math.max(0, confirmedTotal - byYou.confirmedByYou - confirmedFound),
+  };
   const p = (profile.error ? null : profile.data) as {
     autopilot?: boolean;
     auto_reply?: boolean;
@@ -368,6 +429,9 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     since,
     running: p?.autopilot === true,
     counts,
+    byYou: { sent: byYou.sentByYou, confirmed: byYou.confirmedByYou },
+    alreadyThere: byYou.alreadyThere,
+    applyYourself,
     needsYou:
       counts.question +
       counts.handoff +
@@ -388,10 +452,16 @@ export type HandledResult = {
 
 /**
  * The extension-free end of a hand-off: a posting that waited on a human
- * check or a sign-in only the person can pass, done by them in their own
+ * check or a sign-in only the person can pass, or a job board's posting on
+ * the "Apply yourself" list (BY_HAND_REASONS), done by them in their own
  * browser on any device, is recorded as they say. Only a posting of theirs
  * that is waiting for exactly that, never pressed and not held, is changed,
  * in one update whose conditions are the guard. Nothing is sent from here.
+ *
+ * "Applied" is recorded as the person's own (jobs.apply_mode = BY_HAND): it
+ * is on record as applied, held against ever being sent again
+ * (submitted_at), matched with the employer's receipt like any other, and
+ * never counted as one ApplyNow sent, in the feed or in any report.
  */
 export async function recordHandled(
   db: JourneyDb,
@@ -403,6 +473,7 @@ export async function recordHandled(
     outcome === "applied"
       ? {
           status: "applied",
+          apply_mode: BY_HAND,
           applied_at: now,
           submitted_at: now,
           confirm_state: "pending",
@@ -422,7 +493,7 @@ export async function recordHandled(
       .update(patch)
       .eq("id", jobId)
       .eq("status", "needs_help")
-      .in("help_reason", [...HANDOFF_REASONS])
+      .in("help_reason", [...BY_HAND_REASONS])
       .is("submitted_at", null);
     return (withHold ? q.is("send_hold", null) : q) as {
       select: (c: string) => PromiseLike<{ data: unknown; error: Err }>;
@@ -442,7 +513,7 @@ export async function recordHandled(
     ? {
         ok: true,
         state: "applied",
-        said: "Recorded as applied by you. The employer's receipt is matched from your mail as usual.",
+        said: "Recorded as applied by you (counted as yours, not as one ApplyNow sent). The employer's receipt is matched from your mail as usual.",
       }
     : { ok: true, state: "not_applying", said: "Set aside; it is not tried again." };
 }

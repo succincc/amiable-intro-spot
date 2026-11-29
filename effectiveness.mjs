@@ -21,7 +21,7 @@
 import { aliasFor } from "./quiet.mjs";
 import { ENOUGH, familyOf } from "./outcomes.mjs";
 import { FAST_HOURS } from "./fastlane.mjs";
-import { DAY, share, since, signedIn } from "./reporting.mjs";
+import { DAY, ours, sentBy, share, since, signedIn } from "./reporting.mjs";
 
 /** The fewest interviews behind a comparison before it may recommend anything. */
 export const MIN_INTERVIEWS = 10;
@@ -68,7 +68,13 @@ export function effectiveness({ jobs = [], events = [], emails = [], bar = null,
   const lines = [];
   const detail = new Map();
   for (const e of events ?? []) if (e.kind === "sent" && e.detail) detail.set(e.job_id, e.detail);
-  const sent = (jobs ?? []).filter((j) => SENT.has(j.status) && t(j.applied_at) !== null && now - t(j.applied_at) <= days * DAY);
+  const onRecord = (jobs ?? []).filter((j) => SENT.has(j.status) && t(j.applied_at) !== null && now - t(j.applied_at) <= days * DAY);
+  // What ApplyNow sent is what its scoring and resumes can be judged on. An
+  // application the person made themselves (apply_mode by_hand), or one
+  // found already with the employer, is counted apart below and is in no
+  // group or rate of this report (reporting.mjs sentBy).
+  const sent = onRecord.filter((j) => ours(j, detail.get(j.id)));
+  const apart = onRecord.filter((j) => !ours(j, detail.get(j.id)));
   const rows = sent.map((j) => ({ j, s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails) }));
   const perFirm = {};
   for (const { j } of rows) { const k = aliasFor(j.company); perFirm[k] = (perFirm[k] ?? 0) + 1; }
@@ -80,7 +86,12 @@ export function effectiveness({ jobs = [], events = [], emails = [], bar = null,
   };
   const all = tally(rows);
   const recorded = rows.filter((r) => r.s.recorded).length;
-  lines.push(`effectiveness, ${days} days: ${all.line}`);
+  lines.push(`effectiveness, ${days} days, applications ApplyNow sent: ${all.line}`);
+  if (apart.length) {
+    const mine = apart.filter((j) => sentBy(j, detail.get(j.id)) === "person");
+    const iv = (list) => list.filter((j) => outcomeOf(j, emails).interview).length;
+    lines.push(`  not counted here (not sent by ApplyNow): applied by the person themselves ${mine.length} (interview ${iv(mine)}); found already with the employer ${apart.length - mine.length} (interview ${iv(apart.filter((j) => !mine.includes(j)))})`);
+  }
   lines.push(`  what each was when it went, recorded at the send (event detail): ${share(recorded, rows.length)}; the rest read from the posting as it is now`);
   if (rows.length < ENOUGH) lines.push(`  fewer than ${ENOUGH} sent: counts only, no rates`);
   const dims = {
@@ -153,7 +164,7 @@ async function main() {
   const days = Math.max(7, Math.min(365, Number(process.env.EFFECTIVENESS_DAYS || 90) || 90));
   const { all, rows, first } = await signedIn();
   const from = since(days);
-  const jobs = (await all(`jobs?select=id,status,company,title,ats,source,score,posted_at,applied_at,confirmed_at,tailored_at&applied_at=gte.${from}&order=id.asc`)) ?? [];
+  const jobs = (await all(`jobs?select=id,status,company,title,ats,source,score,posted_at,applied_at,confirmed_at,tailored_at,apply_mode&applied_at=gte.${from}&order=id.asc`)) ?? [];
   // The detail column is newer (20261129150000); without it, the rows say what they can.
   const events = (await first(
     `job_events?select=job_id,kind,detail&kind=eq.sent&at=gte.${from}&order=id.asc`,

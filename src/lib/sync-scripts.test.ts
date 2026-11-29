@@ -213,16 +213,54 @@ describe("the interface's wiring (uiwiring.mjs)", () => {
       publicFiles: fs.readdirSync(`${root}/public`),
       structure: schema.structureOf(root),
     });
-    expect(r.dangling).toEqual([]);
-    // The journey's functions are listed as waiting for a page until Lovable builds it.
-    expect(r.unused.map((u: { fn: string }) => u.fn)).toEqual(
-      expect.arrayContaining([
-        "getJourney",
-        "setAutopilotRunning",
-        "getActivity",
-        "recordHandledMyself",
-      ]),
+    // The invariant: nothing the interface reaches for is missing.
+    expect(
+      r.dangling.map(
+        (d: { file: string; line: number; what: string; why: string }) =>
+          `${d.file}:${d.line} ${d.what}: ${d.why}`,
+      ),
+    ).toEqual([]);
+
+    // What no page calls yet is a list to read, not a failure: a function
+    // gaining a page takes it off the list, and that is the list being right.
+    // What is checked is that the list is true, both ways, against the
+    // files themselves (worked out here without uiwiring's own reading).
+    const ui = Object.entries(all).filter(
+      ([f]) =>
+        /^src\/(routes\/(?!api\/)|components\/|hooks\/)/.test(f) &&
+        !/\.test\./.test(f) &&
+        f !== "src/routeTree.gen.ts",
     );
+    const named = (fn: string, file: string) => {
+      const mod = file.replace(/^src\//, "@/").replace(/\.ts$/, "");
+      return ui.some(([, text]) =>
+        [...text.matchAll(/import\s+(?:type\s+)?([^;]*?)\s+from\s+["']([^"']+)["']/g)].some(
+          (m) => m[2] === mod && new RegExp(`\\b${fn}\\b`).test(m[1] ?? ""),
+        ),
+      );
+    };
+    const fns = Object.entries(all)
+      .filter(([f]) => /^src\/lib\/[^/]+\.functions\.ts$/.test(f))
+      .flatMap(([file, text]) =>
+        [...text.matchAll(/export\s+const\s+(\w+)\s*=\s*createServerFn\(/g)].map((m) => ({
+          file,
+          fn: String(m[1]),
+        })),
+      );
+    expect(fns.length).toBeGreaterThan(30);
+    const uncalled = fns.filter((x) => !named(x.fn, x.file)).map((x) => `${x.file}#${x.fn}`);
+    expect(r.unused.map((u: { file: string; fn: string }) => `${u.file}#${u.fn}`).sort()).toEqual(
+      uncalled.sort(),
+    );
+    // Said, for whoever reads the run: the backend capabilities with no page yet.
+    console.info(
+      `server functions no page calls yet (${uncalled.length} of ${fns.length}): ${uncalled.join(", ") || "none"}`,
+    );
+
+    // The default journey is the product's one way in: its four functions
+    // have a page (START and STOP, the steps, the feed, "I applied").
+    const journey = ["getJourney", "setAutopilotRunning", "getActivity", "recordHandledMyself"];
+    expect(journey.filter((fn) => !named(fn, "src/lib/journey.functions.ts"))).toEqual([]);
   });
 });
 

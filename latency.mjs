@@ -29,7 +29,7 @@
 // Reads only; counts and durations only. No employer, title or text.
 import "./quiet.mjs";
 import { FAST_HOURS } from "./fastlane.mjs";
-import { DAY, eventTimes, gapH, share, since, signedIn, spread } from "./reporting.mjs";
+import { DAY, eventTimes, gapH, ours, sentBy, share, since, signedIn, spread } from "./reporting.mjs";
 
 const HOUR = 3_600_000;
 
@@ -46,12 +46,19 @@ export function timeline(job, ev = {}, bar = null) {
   const found = t(job.found_at);
   const scored = t(job.scored_at);
   const qualified = ev.qualified?.[0] ?? (scored !== null && b !== null && Number(job.score) >= b ? scored : null);
-  const sent = t(job.applied_at) ?? ev.sent?.[0] ?? null;
+  // Sent by ApplyNow, or not at all for these stages: an application the
+  // person made themselves, or one found already with the employer, has no
+  // claim, press or send of the engine's to time (reporting.mjs sentBy).
+  const by = sentBy(job);
+  const sent = ours(job) ? t(job.applied_at) ?? ev.sent?.[0] ?? null : null;
   const claimed = qualified !== null ? (ev.attempted ?? []).find((x) => x >= qualified) ?? null : null;
   const lastClaim = sent !== null ? [...(ev.attempted ?? [])].reverse().find((x) => x <= sent) ?? null : null;
   const submitting = sent !== null ? [...(ev.submitting ?? [])].reverse().find((x) => x <= sent) ?? null : t(job.submitted_at);
   return {
     posted, found, scored, qualified, claimed, lastClaim, sent, submitting,
+    by,
+    /** When the person's own application, or one found already there, was put on record. */
+    recorded: ours(job) ? null : t(job.applied_at),
     tailored: t(job.tailored_at),
     confirmed: t(job.confirmed_at) ?? ev.confirmed?.[0] ?? null,
     fresh: posted !== null && found !== null && found >= posted - HOUR && found - posted <= FAST_HOURS * HOUR,
@@ -132,14 +139,16 @@ export function latency({ jobs, events, runs, bar, now = Date.now(), days = 14 }
     lines.push(`  resume of the sent applications: ${Object.entries(by).map(([k, v]) => `${k} ${v.n} (fresh ${v.fresh})`).join(", ") || "none sent"}`);
     for (const [k, v] of Object.entries(by)) if (v.took.length) lines.push(`    claimed -> sent when the resume was ${k}: ${spread(v.took)}`);
     const confirmed = sent.filter(({ x }) => x.confirmed !== null).length;
-    lines.push(`  confirmed by the employer: ${share(confirmed, sent.length)} of applications sent in ${days} days`);
+    lines.push(`  confirmed by the employer: ${share(confirmed, sent.length)} of applications ApplyNow sent in ${days} days`);
+    const apart = all.filter(({ x }) => inWin(x.recorded));
+    if (apart.length) lines.push(`  in no stage above (not sent by ApplyNow): applied by the person themselves ${apart.filter(({ x }) => x.by === "person").length}; found already with the employer ${apart.filter(({ x }) => x.by === "found").length}`);
   }
   // The fast lane over the whole window.
   {
     if (barOf(bar) === null) lines.push("  fast lane: not measured (no bar to compare with)");
     else {
       const lane = all.filter(({ x }) => x.fastLane && inWin(x.qualified));
-      const out = { "sent within 1 h": 0, "sent in 1-3 h": 0, "sent after 3 h": 0, "set out for the person": 0, "still queued, still fresh": 0, "still queued, no longer fresh": 0, "in hand now": 0, "closed otherwise": 0 };
+      const out = { "sent within 1 h": 0, "sent in 1-3 h": 0, "sent after 3 h": 0, "set out for the person": 0, "applied by the person themselves": 0, "still queued, still fresh": 0, "still queued, no longer fresh": 0, "in hand now": 0, "closed otherwise": 0 };
       const toSent = [];
       const postedToSent = [];
       for (const { j, x } of lane) {
@@ -148,7 +157,8 @@ export function latency({ jobs, events, runs, bar, now = Date.now(), days = 14 }
           toSent.push(h);
           if (x.posted !== null) postedToSent.push(gapH(x.posted, x.sent));
           out[h <= 1 ? "sent within 1 h" : h <= 3 ? "sent in 1-3 h" : "sent after 3 h"]++;
-        } else if (j.status === "needs_help") out["set out for the person"]++;
+        } else if (x.by === "person" && x.recorded !== null) out["applied by the person themselves"]++;
+        else if (j.status === "needs_help") out["set out for the person"]++;
         else if (j.status === "queued") out[now - x.posted <= FAST_HOURS * HOUR ? "still queued, still fresh" : "still queued, no longer fresh"]++;
         else if (j.status === "applying") out["in hand now"]++;
         else out["closed otherwise"]++;
@@ -165,7 +175,7 @@ async function main() {
   const days = Math.max(1, Math.min(60, Number(process.env.LATENCY_DAYS || 14) || 14));
   const { all, rows, first } = await signedIn();
   const from = since(days + 3);
-  const base = "id,status,score,posted_at,found_at,scored_at,tailored_at,applied_at,confirmed_at,attempts";
+  const base = "id,status,score,posted_at,found_at,scored_at,tailored_at,applied_at,confirmed_at,attempts,apply_mode";
   const window = `&or=(found_at.gte.${from},scored_at.gte.${from},applied_at.gte.${from},updated_at.gte.${from})&order=id.asc`;
   // submitted_at is newer (20261129090000); without it the rest still reads.
   const jobs = await first(`jobs?select=${base},submitted_at${window}`, `jobs?select=${base}${window}`);
