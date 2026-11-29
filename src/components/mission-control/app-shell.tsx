@@ -3,15 +3,16 @@ import { Link, useNavigate } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
 import { agentOnline, useAgent, useAnswersNeedingCount, useEmailStats } from "@/hooks/use-mission-control";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const PAGES = [
-  { to: "/dashboard", label: "dashboard" },
-  { to: "/jobs", label: "jobs" },
+  { to: "/dashboard", label: "Home" },
   { to: "/review", label: "review" },
-  { to: "/answers", label: "answers" },
   { to: "/inbox", label: "inbox" },
   { to: "/practice", label: "practice" },
   { to: "/settings", label: "settings" },
+  { to: "/advanced", label: "Advanced" },
 ] as const;
 
 export function AppShell({ children, isOwner = false }: { children: ReactNode; isOwner?: boolean }) {
@@ -68,7 +69,8 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-card md:hidden">
-        {NAV.map((n) => item(n, true))}
+        {PAGES.filter((n) => n.to !== "/advanced" && n.to !== "/settings").map((n) => item(n, true))}
+        <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" className="min-h-11 flex-1 text-xs">More</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem asChild><Link to="/settings">Settings</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/advanced">Advanced</Link></DropdownMenuItem>{isOwner ? <DropdownMenuItem asChild><Link to="/admin">Admin</Link></DropdownMenuItem> : null}</DropdownMenuContent></DropdownMenu>
       </nav>
     </div>
   );

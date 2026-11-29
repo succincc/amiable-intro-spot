@@ -43,8 +43,11 @@
 - [x] Run tests, verify the main screens, commit, and publish.
 
 # Requested NEXT and 2.0 rollout
-- [ ] Apply NEXT's six migrations in order, regenerate types, build its five UI changes, verify, and publish first.
-- [ ] Apply 2.0's four migrations in order and regenerate types.
-- [ ] Build only 2.0's five UI changes, preserving all moved controls.
-- [ ] Run schema/wiring checks, tests, signed-in desktop/mobile verification, save and publish.
-- [ ] Include the exact audit-function security finding in the final summary; owner approved publishing with it.
+- [x] Apply NEXT's six migrations in order, regenerate types, build its five UI changes, verify, and publish first.
+- [x] Apply 2.0's four migrations in order and regenerate types.
+- [x] Build only 2.0's five UI changes, preserving all moved controls.
+- [x] Run schema/wiring checks, tests, signed-in desktop/mobile verification; save and request publishing. Wiring: 0 dangling; tests: 628 passed, 11 skipped, 1 engineer-owned expectation failed; 477 engine checks passed.
+- [x] Include the exact audit-function security finding in the final summary; owner approved publishing with it.
+- [ ] Engineer follow-up: recordHandledMyself currently rejects apply_yourself jobs; permitted scope excludes changing the engine.
+- [ ] Engineer follow-up: sync-scripts.test.ts expects journey calls to remain unwired; permitted scope excludes editing this test.
+- [ ] Engineer follow-up: schemacheck reports jobs.full_description behind although the generated types include the computed full_description function, not a physical column.

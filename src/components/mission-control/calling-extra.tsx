@@ -19,6 +19,7 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
   const clear = useServerFn(clearCallingKeys);
   const q = useQuery({ queryKey: ["calling"], queryFn: () => status() });
   const [keys, setKeys] = useState({ voice_key: "", voice_id: "", phone_sid: "", phone_token: "", phone_number: "" });
+  const [jurisdiction, setJurisdiction] = useState<string | null>(null);
   const [on, setOn] = useState(initial["calls_enabled"] === true);
   const [min, setMin] = useState(Number(initial["calls_min_score"] ?? 7));
   const [targets, setTargets] = useState(initial["calls_targets_only"] === true);
@@ -63,10 +64,18 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
         {box("phone_token", "phone account token", q.data?.ok === true && q.data.phone)}
         {box("phone_number", "your number there", q.data?.ok === true && Boolean(q.data.number))}
       </div>
+      <label className="block space-y-1">Where calls are placed
+        <select aria-label="Where calls are placed" className={inputCls} value={jurisdiction ?? (q.data?.ok ? q.data.jurisdiction ?? "" : "")} onChange={(event) => setJurisdiction(event.target.value)}>
+          <option value="">Unset</option>{"US AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" ").map((code) => <option key={code}>{code}</option>)}
+        </select>
+      </label>
+      <p className="text-muted-foreground">Current jurisdiction: {q.data?.ok ? q.data.jurisdiction ?? "unset" : "unset"}</p>
+      <p className="text-muted-foreground">Every call says it is an automated assistant calling on your behalf and that it is recorded; where every party must agree, or when this is unset, the employer is invited to say no.</p>
+      <p className="text-muted-foreground">Phone calls cost money through your own accounts; free: rehearse calls in the browser, or use the call sheet to phone yourself.</p>
       <div className="flex flex-wrap gap-2">
         <Btn variant="primary" onClick={async () => {
           setErr(null); setMsg(null);
-          const r = await save({ data: keys });
+          const r = await save({ data: { ...keys, call_jurisdiction: jurisdiction ?? (q.data?.ok ? q.data.jurisdiction ?? "" : "") } });
           if (!r.ok) return setErr(r.message);
           setKeys({ voice_key: "", voice_id: "", phone_sid: "", phone_token: "", phone_number: "" });
           setMsg(r.saved ? "saved" : "nothing to save");

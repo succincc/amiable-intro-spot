@@ -116,6 +116,7 @@ function JobsPage() {
                   <EmploymentTypeTags types={j.employment_type} />
                   {j.score_reason ? <div><span className="text-muted-foreground">score:</span> {j.score_reason}</div> : null}
                   {j.skip_reason ? <div className="text-warning">skipped: {j.skip_reason}</div> : null}
+                  {j.help_reason === "apply_yourself" ? <div className="text-warning">Apply on the job board yourself</div> : null}
                   {j.last_error ? <div className="text-destructive">{j.last_error}</div> : null}
                   <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border p-2">{j.full_description ?? j.description}</pre>
                   {j.tailored_resume ? (

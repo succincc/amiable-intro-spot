@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { listReview, saveReview } from "@/lib/review.functions";
 import type { ReviewItem } from "@/lib/review";
+import { KnowledgeSummary } from "./knowledge-summary";
 
 export const reviewQueryOptions = queryOptions({
   queryKey: ["review"],
@@ -34,7 +35,6 @@ export function ReviewCard() {
   if (q.error) {
     return <Section title="Review what we send for you"><ErrorLine error={q.error} onRetry={() => void q.refetch()} /></Section>;
   }
-  if (!q.data.items.length && !feedback) return null;
 
   return (
     <Section title="Review what we send for you">
@@ -53,6 +53,7 @@ export function ReviewCard() {
           );
         })}
       </div>
+      <KnowledgeSummary />
     </Section>
   );
 }
@@ -81,12 +82,14 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
       onSaved(`${result.reconsidered} applications back in the queue`);
       await Promise.all([
         qc.refetchQueries({ queryKey: ["review"], type: "active" }),
+        qc.refetchQueries({ queryKey: ["knowledge"], type: "active" }),
         qc.refetchQueries({ queryKey: ["questionnaire"], type: "active" }),
       ]);
       void qc.invalidateQueries({ queryKey: ["jobs"] });
       void qc.invalidateQueries({ queryKey: ["stats"] });
       void qc.invalidateQueries({ queryKey: ["onboarding-status"] });
       void qc.invalidateQueries({ queryKey: ["settings"] });
+      void qc.invalidateQueries({ queryKey: ["journey"] });
     } catch (cause) {
       dispatch({ type: "failed" });
       setError(cause instanceof Error ? cause.message : "Could not save your answer. Please try again.");

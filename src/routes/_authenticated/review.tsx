@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { reconsiderPosting } from "@/lib/reconsider.functions";
+import type { ReconsiderResult } from "@/lib/reconsider";
+import { ReviewCard } from "@/components/mission-control/review-card";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { toast } from "sonner";
 
 import { Btn, Cursor, Empty, ErrorLine } from "@/components/mission-control/async-state";
 import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
@@ -21,7 +27,13 @@ export const Route = createFileRoute("/_authenticated/review")({
 });
 
 function Review() {
+  return <div className="space-y-6"><ReviewCard /><JobReview /></div>;
+}
+function JobReview() {
   const qc = useQueryClient();
+  const reconsider = useServerFn(reconsiderPosting);
+  const [warning, setWarning] = useState<ReconsiderResult | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   useRealtimeInvalidate("jobs", [["jobs"]]);
   const q = useJobsByStatus("review", 300);
   const [done, setDone] = useState<Set<string>>(new Set());
@@ -31,22 +43,30 @@ function Review() {
   const list = (q.data ?? []).filter((j) => !done.has(j.id));
   const job = list[0];
 
-  async function decide(next: "queued" | "skipped") {
+  async function decide(next: "queued" | "skipped", confirm = false) {
     if (!job) return;
     const id = job.id;
-    setDone((d) => new Set(d).add(id));
-    setExpanded(false);
     try {
-      await setJobStatus(id, next, next === "skipped" ? { skip_reason: "passed in review" } : { attempts: 0 });
+      if (next === "queued") {
+        const result = await reconsider({ data: confirm ? { jobId: id, confirm: true } : { jobId: id } });
+        if (result.state === "warning") { setWarning(result); setConfirmed(false); return; }
+        toast(result.message); setWarning(null);
+        if (result.state !== "requeued") return;
+      } else await setJobStatus(id, "skipped", { skip_reason: "passed in review" });
+      setDone((d) => new Set(d).add(id));
+      setExpanded(false);
       void qc.invalidateQueries({ queryKey: ["stats"] });
     } catch (e) {
       setDone((d) => { const n = new Set(d); n.delete(id); return n; });
       setErr((e as Error).message);
+    } finally {
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
     }
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (warning || ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === "ArrowRight") void decide("queued");
       if (e.key === "ArrowLeft") void decide("skipped");
     };
@@ -88,6 +108,7 @@ function Review() {
         <Btn className="min-h-14" onClick={() => decide("skipped")}>PASS</Btn>
         <Btn className="min-h-14" variant="primary" onClick={() => decide("queued")}>QUEUE IT</Btn>
       </div>
+      <Dialog open={warning !== null} onOpenChange={(open) => { if (!open) setWarning(null); }}><DialogContent><DialogTitle>This may already have been sent</DialogTitle><DialogDescription>{warning?.warning}</DialogDescription><label className="flex min-h-11 items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I understand this may send a second application</label><div className="flex gap-2"><Btn onClick={() => setWarning(null)}>Cancel</Btn><Btn disabled={!confirmed} onClick={() => void decide("queued", true)}>Offer it again</Btn></div></DialogContent></Dialog>
     </div>
   );
 }

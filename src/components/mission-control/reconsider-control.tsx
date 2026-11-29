@@ -27,7 +27,7 @@ export function ReconsiderControl({ jobId, label = "queue" }: { jobId: string; l
     }
   }
   return <>
-    <Btn disabled={busy} onClick={() => void offer()}>{label}</Btn>
+    <Btn className="h-auto min-h-11 max-w-full whitespace-normal break-words py-2 text-left" disabled={busy} onClick={() => void offer()}>{label}</Btn>
     <Dialog open={warning !== null} onOpenChange={(open) => { if (!open) setWarning(null); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogTitle>This may already have been sent</DialogTitle>

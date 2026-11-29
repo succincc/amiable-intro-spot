@@ -362,61 +362,103 @@ export type Database = {
       assessments: {
         Row: {
           ai_stance: string
+          brief: Json | null
           completed_at: string | null
+          completed_by: string | null
           delegation: string
           due_at: string | null
           due_text: string | null
+          early_reminded_at: string | null
+          executor: string
+          executor_reason: string | null
           id: string
           invited_at: string
           job_id: string | null
           kind: string
           link: string | null
           message_id: string
+          page_checked_at: string | null
+          page_status: string | null
+          permission_evidence: Json
           practice: Json
           provider: string | null
+          provider_key: string | null
+          queued_job_id: string | null
           ready: Json
           reminded_at: string | null
+          resumed_at: string | null
+          source: string
           status: string
+          submission: Json | null
+          test_kind: string
           updated_at: string
           user_id: string
         }
         Insert: {
           ai_stance?: string
+          brief?: Json | null
           completed_at?: string | null
+          completed_by?: string | null
           delegation?: string
           due_at?: string | null
           due_text?: string | null
+          early_reminded_at?: string | null
+          executor?: string
+          executor_reason?: string | null
           id?: string
           invited_at?: string
           job_id?: string | null
           kind?: string
           link?: string | null
           message_id: string
+          page_checked_at?: string | null
+          page_status?: string | null
+          permission_evidence?: Json
           practice?: Json
           provider?: string | null
+          provider_key?: string | null
+          queued_job_id?: string | null
           ready?: Json
           reminded_at?: string | null
+          resumed_at?: string | null
+          source?: string
           status?: string
+          submission?: Json | null
+          test_kind?: string
           updated_at?: string
           user_id?: string
         }
         Update: {
           ai_stance?: string
+          brief?: Json | null
           completed_at?: string | null
+          completed_by?: string | null
           delegation?: string
           due_at?: string | null
           due_text?: string | null
+          early_reminded_at?: string | null
+          executor?: string
+          executor_reason?: string | null
           id?: string
           invited_at?: string
           job_id?: string | null
           kind?: string
           link?: string | null
           message_id?: string
+          page_checked_at?: string | null
+          page_status?: string | null
+          permission_evidence?: Json
           practice?: Json
           provider?: string | null
+          provider_key?: string | null
+          queued_job_id?: string | null
           ready?: Json
           reminded_at?: string | null
+          resumed_at?: string | null
+          source?: string
           status?: string
+          submission?: Json | null
+          test_kind?: string
           updated_at?: string
           user_id?: string
         }
@@ -435,11 +477,98 @@ export type Database = {
             referencedRelation: "v_apply_queue"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "assessments_queued_job_id_fkey"
+            columns: ["queued_job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "assessments_queued_job_id_fkey"
+            columns: ["queued_job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      board_routes: {
+        Row: {
+          board: string
+          decided_at: string
+          dest_ats: string | null
+          direct_job_id: string | null
+          handoff: Json | null
+          job_id: string
+          opened_at: string | null
+          reason: string | null
+          route: string
+          user_id: string
+          via: string | null
+        }
+        Insert: {
+          board: string
+          decided_at?: string
+          dest_ats?: string | null
+          direct_job_id?: string | null
+          handoff?: Json | null
+          job_id: string
+          opened_at?: string | null
+          reason?: string | null
+          route: string
+          user_id?: string
+          via?: string | null
+        }
+        Update: {
+          board?: string
+          decided_at?: string
+          dest_ats?: string | null
+          direct_job_id?: string | null
+          handoff?: Json | null
+          job_id?: string
+          opened_at?: string | null
+          reason?: string | null
+          route?: string
+          user_id?: string
+          via?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "board_routes_direct_job_id_fkey"
+            columns: ["direct_job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "board_routes_direct_job_id_fkey"
+            columns: ["direct_job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "board_routes_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "board_routes_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
         ]
       }
       call_keys: {
         Row: {
           agent_id: string | null
+          agent_version: string | null
+          call_jurisdiction: string | null
           id: number
           phone_id: string | null
           phone_number: string | null
@@ -452,6 +581,8 @@ export type Database = {
         }
         Insert: {
           agent_id?: string | null
+          agent_version?: string | null
+          call_jurisdiction?: string | null
           id?: number
           phone_id?: string | null
           phone_number?: string | null
@@ -464,6 +595,8 @@ export type Database = {
         }
         Update: {
           agent_id?: string | null
+          agent_version?: string | null
+          call_jurisdiction?: string | null
           id?: number
           phone_id?: string | null
           phone_number?: string | null
@@ -473,6 +606,27 @@ export type Database = {
           user_id?: string
           voice_id?: string | null
           voice_key?: string | null
+        }
+        Relationships: []
+      }
+      candidate_knowledge: {
+        Row: {
+          built_at: string
+          summary: Json
+          user_id: string
+          version: number
+        }
+        Insert: {
+          built_at?: string
+          summary?: Json
+          user_id?: string
+          version?: number
+        }
+        Update: {
+          built_at?: string
+          summary?: Json
+          user_id?: string
+          version?: number
         }
         Relationships: []
       }
@@ -568,6 +722,117 @@ export type Database = {
           site?: string | null
           status?: string
           token?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      discovery_rounds: {
+        Row: {
+          by_source: Json
+          created_at: string
+          db_kb: number
+          errors: number
+          feeds: number
+          feeds_found: number
+          forbidden: number
+          id: number
+          kb: number
+          mode: string
+          ms: number
+          not_modified: number
+          qualified: number
+          requests: number
+          saved: number
+          sites: number
+          started_at: string
+          systems: Json
+          unfamiliar: Json
+          user_id: string
+        }
+        Insert: {
+          by_source?: Json
+          created_at?: string
+          db_kb?: number
+          errors?: number
+          feeds?: number
+          feeds_found?: number
+          forbidden?: number
+          id?: never
+          kb?: number
+          mode?: string
+          ms?: number
+          not_modified?: number
+          qualified?: number
+          requests?: number
+          saved?: number
+          sites?: number
+          started_at: string
+          systems?: Json
+          unfamiliar?: Json
+          user_id?: string
+        }
+        Update: {
+          by_source?: Json
+          created_at?: string
+          db_kb?: number
+          errors?: number
+          feeds?: number
+          feeds_found?: number
+          forbidden?: number
+          id?: never
+          kb?: number
+          mode?: string
+          ms?: number
+          not_modified?: number
+          qualified?: number
+          requests?: number
+          saved?: number
+          sites?: number
+          started_at?: string
+          systems?: Json
+          unfamiliar?: Json
+          user_id?: string
+        }
+        Relationships: []
+      }
+      discovery_sources: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          field_map: Json
+          id: string
+          kind: string
+          label: string | null
+          source_kind: string
+          split_title: boolean
+          updated_at: string
+          url: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          field_map?: Json
+          id?: string
+          kind?: string
+          label?: string | null
+          source_kind?: string
+          split_title?: boolean
+          updated_at?: string
+          url: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          field_map?: Json
+          id?: string
+          kind?: string
+          label?: string | null
+          source_kind?: string
+          split_title?: boolean
+          updated_at?: string
+          url?: string
           user_id?: string
         }
         Relationships: []

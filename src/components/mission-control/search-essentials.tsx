@@ -1,0 +1,150 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { addEligibleTitles } from "@/lib/setup.functions";
+import { supabase } from "@/integrations/supabase/client";
+import { parseDailyCap, percentToScore, scoreToPercent, useStats, type Profile, type SearchConfig } from "@/hooks/use-mission-control";
+import { EmploymentTypesField, normalizeEmploymentTypes } from "./employment-types";
+import { TownField } from "./town-field";
+import { Btn, inputCls } from "./async-state";
+import { Block, Field, SaveLine } from "./settings-primitives";
+function Tags({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const parts = draft.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length) onChange([...new Set([...value, ...parts])]);
+    setDraft("");
+  };
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap gap-1">
+        {value.map((t) => (
+          <button type="button" key={t} onClick={() => onChange(value.filter((x) => x !== t))} className="border border-border px-1.5 py-0.5 text-xs hover:border-destructive">
+            {t} <span className="text-muted-foreground">x</span>
+          </button>
+        ))}
+      </div>
+      <input className={inputCls} value={draft} placeholder={placeholder ?? "type and press enter"} onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} onBlur={add} />
+    </div>
+  );
+}
+
+const SOURCES = ["greenhouse", "lever", "ashby", "workday", "smartrecruiters", "remotive", "remoteok", "workable", "usajobs", "ziprecruiter"];
+
+export function SearchEssentials({ initial, profile, open = false, technical = false }: { initial: SearchConfig; profile: Profile; open?: boolean; technical?: boolean }) {
+  const eligible = useServerFn(addEligibleTitles);
+  const [eligibleNote, setEligible] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const [s, setS] = useState<SearchConfig>(initial);
+  const [homeCity, setHomeCity] = useState(profile.home_city ?? "");
+  const stats = useStats();
+  const radius = s.radius_miles ?? 40;
+  const set = <K extends keyof SearchConfig>(k: K, v: SearchConfig[K]) => setS((x) => ({ ...x, [k]: v }));
+  const titles = s.titles ?? [];
+  const locs = s.locations ?? [];
+  const homeState = profile.home_state ?? profile.state ?? "home state";
+  const autoPct = scoreToPercent(s.auto_apply_score, 6);
+  const reviewPct = scoreToPercent(s.review_score, 4);
+  return (
+    <Block title={technical ? "search rules" : "search"} open={open}>
+      <Field label="job titles to search" note="leave empty to let scoring judge everything — it costs more AI quota.">
+        <Tags value={titles} onChange={(v) => set("titles", v)} placeholder="e.g. customer success, account manager" />
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+          <Btn onClick={async () => {
+            setEligible("reading your resume…");
+            const r = await eligible().catch(() => ({ ok: false as const, message: "Could not read the resume just now." }));
+            if (!r.ok) return setEligible(r.message);
+            set("titles", r.titles);
+            setEligible(r.added ? `added ${r.added} roles your resume shows you could be hired for. remove any you do not want.` : "every role your resume shows is already on the list.");
+          }}>+ ADD ELIGIBLE ROLES</Btn>
+          <span className="text-muted-foreground">{eligibleNote ?? "reads your resume and adds every role you could be hired for"}</span>
+        </div>
+      </Field>
+      <Field label="home city"><TownField className={inputCls} value={homeCity} onType={setHomeCity} onChoose={(place) => setHomeCity([place.city, place.state].filter(Boolean).join(", "))} /></Field>
+      <Field label={`search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} note={`${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit`}>
+        <input type="range" min={0} max={100} className="w-full accent-primary" value={radius} onChange={(e) => set("radius_miles", Number(e.target.value))} />
+      </Field>
+      {technical ? <><div className="space-y-1">
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={s.same_state_only ?? false} onChange={(e) => set("same_state_only", e.target.checked)} />
+          same state only{homeState ? ` (${homeState})` : ""}
+        </label>
+        <p className="text-xs text-muted-foreground">a radius is a circle and crosses state lines. this keeps on-site jobs to your home state, whichever state your home city is in. remote jobs are not held to it.</p>
+      </div>
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={s.same_country_only ?? true} onChange={(e) => set("same_country_only", e.target.checked)} />
+          only jobs in my country
+        </label>
+        <p className="text-xs text-muted-foreground">on unless you turn it off. remote jobs are held to it too: a remote role advertised abroad usually cannot be worked from here. built for the united states.</p>
+      </div>
+      </> : null}
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.include_remote ?? true} onChange={(e) => set("include_remote", e.target.checked)} /> always include remote jobs</label>
+      {technical ? <>
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.include_unknown_location ?? true} onChange={(e) => set("include_unknown_location", e.target.checked)} /> keep jobs whose location can't be determined</label>
+        <p className="text-xs text-muted-foreground">many postings say 'Multiple Locations' or nothing at all. Turning this off discards them.</p>
+      </div>
+      <Field label="locations"><Tags value={locs} onChange={(v) => set("locations", v)} placeholder="city and state · Remote" /></Field>
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.remote_ok ?? true} onChange={(e) => set("remote_ok", e.target.checked)} /> remote ok</label>
+      </> : null}
+      <EmploymentTypesField
+        value={s.employment_types}
+        includeUnknown={s.employment_unknown ?? true}
+        onChange={(next) => set("employment_types", next)}
+        onIncludeUnknownChange={(next) => set("employment_unknown", next)}
+      />
+      {technical ? <><div className="grid gap-3 sm:grid-cols-2">
+        <Field label={`salary floor${Number(s.salary_floor) > 0 ? ` (about $${(Number(s.salary_floor) / 2080).toFixed(2)} an hour)` : ""}`}><input type="number" className={inputCls} value={s.salary_floor ?? 0} onChange={(e) => set("salary_floor", Number(e.target.value))} /></Field>
+        <Field label="daily cap"><input type="number" min={1} max={1000} className={inputCls} value={s.daily_cap ?? 50} onChange={(e) => set("daily_cap", Number(e.target.value))} /></Field>
+        <Field label={`apply automatically at this match or better: ${autoPct}% match`}>
+          <input type="range" min={10} max={100} step={10} className="w-full accent-primary" value={autoPct} onChange={(e) => set("auto_apply_score", percentToScore(Number(e.target.value)))} />
+        </Field>
+        <Field label={`show me for review at this match or better: ${reviewPct}% match`}>
+          <input type="range" min={10} max={100} step={10} className="w-full accent-primary" value={reviewPct} onChange={(e) => set("review_score", percentToScore(Number(e.target.value)))} />
+        </Field>
+      </div>
+      <Field label="exclude titles"><Tags value={s.exclude_titles ?? []} onChange={(v) => set("exclude_titles", v)} /></Field>
+      <Field label="exclude companies"><Tags value={s.exclude_companies ?? []} onChange={(v) => set("exclude_companies", v)} /></Field>
+      <Field label="no-go patterns"><Tags value={s.no_go_patterns ?? []} onChange={(v) => set("no_go_patterns", v)} /></Field>
+      </> : null}
+      <Field label="sources">
+        <div className="flex flex-wrap gap-3">
+          {SOURCES.map((src) => (
+            <label key={src} className="flex items-center gap-1">
+              <input type="checkbox" checked={(s.sources ?? []).includes(src)}
+                onChange={(e) => set("sources", e.target.checked ? [...(s.sources ?? []), src] : (s.sources ?? []).filter((x) => x !== src))} />
+              {src === "ziprecruiter" ? "ZipRecruiter search (read-only, no account): finds which employers are hiring; ApplyNow never applies on ZipRecruiter." : src}
+            </label>
+          ))}
+        </div>
+      </Field>
+      <p className="text-xs text-muted-foreground">ApplyNow never signs in to or applies on LinkedIn, Indeed, ZipRecruiter or Monster. Postings found there are applied to on the employer's own site when possible, otherwise listed for you to apply yourself.</p>
+      <SaveLine onSave={async () => {
+        if (!locs.length) throw new Error("add at least one location");
+        const cap = parseDailyCap(s.daily_cap);
+        if (cap == null) throw new Error("daily cap must be between 1 and 1000");
+        const { id: _id, updated_at: _u, ...rest } = s;
+        const { error } = await supabase.from("search_config").update({
+          ...rest,
+          daily_cap: cap,
+          employment_types: normalizeEmploymentTypes(s.employment_types),
+          employment_unknown: s.employment_unknown ?? true,
+        }).eq("id", 1);
+        if (error) throw error;
+        const hc = homeCity.trim() || null;
+        if (hc !== (profile.home_city ?? null)) {
+          // Clear the cached coordinates so the next discovery run geocodes the new home.
+          const { error: pe } = await supabase.from("profile").update({ home_city: hc, home_lat: null, home_lon: null }).eq("id", 1);
+          if (pe) throw pe;
+        }
+        void qc.invalidateQueries({ queryKey: ["autopilot"] });
+        void qc.invalidateQueries({ queryKey: ["settings"] });
+        void qc.invalidateQueries({ queryKey: ["start"] });
+        void qc.invalidateQueries({ queryKey: ["journey"] });
+      }} />
+    </Block>
+  );
+}
+

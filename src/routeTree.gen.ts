@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedAdvancedRouteImport } from './routes/_authenticated/advanced'
 import { Route as AuthenticatedAnswersRouteImport } from './routes/_authenticated/answers'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedInboxRouteImport } from './routes/_authenticated/inbox'
@@ -49,6 +50,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAdvancedRoute = AuthenticatedAdvancedRouteImport.update({
+  id: '/advanced',
+  path: '/advanced',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedAnswersRoute = AuthenticatedAnswersRouteImport.update({
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/privacy': typeof PrivacyRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/advanced': typeof AuthenticatedAdvancedRoute
   '/answers': typeof AuthenticatedAnswersRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/inbox': typeof AuthenticatedInboxRoute
@@ -171,6 +178,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/privacy': typeof PrivacyRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/advanced': typeof AuthenticatedAdvancedRoute
   '/answers': typeof AuthenticatedAnswersRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/inbox': typeof AuthenticatedInboxRoute
@@ -196,6 +204,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/privacy': typeof PrivacyRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
+  '/_authenticated/advanced': typeof AuthenticatedAdvancedRoute
   '/_authenticated/answers': typeof AuthenticatedAnswersRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/inbox': typeof AuthenticatedInboxRoute
@@ -221,6 +230,7 @@ export interface FileRouteTypes {
     | '/'
     | '/privacy'
     | '/admin'
+    | '/advanced'
     | '/answers'
     | '/dashboard'
     | '/inbox'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/'
     | '/privacy'
     | '/admin'
+    | '/advanced'
     | '/answers'
     | '/dashboard'
     | '/inbox'
@@ -268,6 +279,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/privacy'
     | '/_authenticated/admin'
+    | '/_authenticated/advanced'
     | '/_authenticated/answers'
     | '/_authenticated/dashboard'
     | '/_authenticated/inbox'
@@ -333,6 +345,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/advanced': {
+      id: '/_authenticated/advanced'
+      path: '/advanced'
+      fullPath: '/advanced'
+      preLoaderRoute: typeof AuthenticatedAdvancedRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/answers': {
@@ -466,6 +485,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
+  AuthenticatedAdvancedRoute: typeof AuthenticatedAdvancedRoute
   AuthenticatedAnswersRoute: typeof AuthenticatedAnswersRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedInboxRoute: typeof AuthenticatedInboxRoute
@@ -477,6 +497,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
+  AuthenticatedAdvancedRoute: AuthenticatedAdvancedRoute,
   AuthenticatedAnswersRoute: AuthenticatedAnswersRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedInboxRoute: AuthenticatedInboxRoute,

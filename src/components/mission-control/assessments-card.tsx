@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Cursor, Empty, ErrorLine, Section } from "@/components/mission-control/async-state";
 import { listAssessments, type AssessmentRow } from "@/lib/assessments.functions";
+import { AssessmentDetails } from "./assessment-details";
 
 const isOpen = (r: AssessmentRow) => r.status === "invited" || r.status === "reminded";
 
@@ -89,6 +90,7 @@ export function AssessmentsCard() {
                       ) : null}
                     </div>
 
+                    <AssessmentDetails row={r} />
                     {ready.length ? (
                       <div className="space-y-1 border-l-2 border-border pl-2">
                         <div className="text-muted-foreground">ready</div>
@@ -138,6 +140,7 @@ export function AssessmentsCard() {
                 const delegation = delegationLabel(r.delegation);
                 return (
                   <div key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <div className="w-full"><AssessmentDetails row={r} /></div>
                     <span className={r.status === "completed" ? "text-success" : "text-muted-foreground"}>{r.status}</span>
                     <span>{r.provider || "assessment"}</span>
                     <span className="text-muted-foreground">· {formatKind(r.kind)}</span>
