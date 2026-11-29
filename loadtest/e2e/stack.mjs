@@ -141,9 +141,41 @@ export function round(extraEnv = {}) {
   });
 }
 
-/** Every applier this checkout started, told to stop (another checkout's are left alone). */
-export function killAppliers(signal = "TERM") {
-  spawnSync("pkill", [`-${signal}`, "-f", `${ROOT}/quiet.mjs apply.mjs`]);
+/** Every process on the machine: pid -> parent, start time, memory, command line. */
+export function processTable() {
+  const out = new Map();
+  for (const d of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(d)) continue;
+    try {
+      const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8");
+      const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      const statm = fs.readFileSync(`/proc/${d}/statm`, "utf8").split(" ");
+      const cmd = fs.readFileSync(`/proc/${d}/cmdline`, "utf8").replace(/\0/g, " ");
+      out.set(Number(d), { ppid: Number(f[1]), start: f[19], rssMB: (Number(statm[1]) * 4096) / 1048576, cmd });
+    } catch { /* gone */ }
+  }
+  return out;
+}
+/** The processes under `pid`, however deep. */
+export function descendants(pid, table = processTable()) {
+  const kids = new Map();
+  for (const [p, v] of table) { if (!kids.has(v.ppid)) kids.set(v.ppid, []); kids.get(v.ppid).push(p); }
+  const out = [];
+  const todo = [pid];
+  while (todo.length) { const p = todo.pop(); for (const k of kids.get(p) ?? []) { out.push(k); todo.push(k); } }
+  return out;
+}
+
+/**
+ * A round stopped partway: the runner killed outright, and each person's
+ * applier under it told to stop, as `pkill -f apply.mjs` did. Only this
+ * round's own: another round on the same machine is left alone.
+ */
+export function stopRound(p) {
+  const table = processTable();
+  const appliers = descendants(p.pid, table).filter((x) => /apply\.mjs/.test(table.get(x)?.cmd ?? ""));
+  p.kill("SIGKILL");
+  for (const x of appliers) { try { process.kill(x, "SIGTERM"); } catch { /* gone */ } }
 }
 
 /** The employers' record against the database's, for N people. */

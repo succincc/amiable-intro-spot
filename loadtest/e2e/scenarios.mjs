@@ -33,7 +33,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, portalGet } from "./stack.mjs";
+import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
 const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained"];
@@ -177,6 +177,9 @@ function jobsByPerson() {
   return rows;
 }
 
+/** Postings by status and reason, counted: what stopped the ones that did not go. */
+const tallyBy = (list) => list.reduce((a, j) => ((a[`${j.status}${j.help ? `:${j.help}` : ""}`] = (a[`${j.status}${j.help ? `:${j.help}` : ""}`] ?? 0) + 1), a), {});
+
 /** A person's session through the stand-in sign-in, as the panel or engine has it. */
 async function tokenFor(i) {
   const r = await fetch(`${REST}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: emailOf(i), password: `synthetic-${i + 1}` }) });
@@ -188,28 +191,6 @@ async function restAs(i, p, init = {}) {
   return { status: res.status, rows: text ? JSON.parse(text) : null };
 }
 
-/** The process tree under `pid`: pid -> [ppid, start time]. */
-function processTable() {
-  const out = new Map();
-  for (const d of fs.readdirSync("/proc")) {
-    if (!/^\d+$/.test(d)) continue;
-    try {
-      const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8");
-      const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      const statm = fs.readFileSync(`/proc/${d}/statm`, "utf8").split(" ");
-      out.set(Number(d), { ppid: Number(f[1]), start: f[19], rssMB: (Number(statm[1]) * 4096) / 1048576 });
-    } catch { /* gone */ }
-  }
-  return out;
-}
-function descendants(pid, table) {
-  const kids = new Map();
-  for (const [p, v] of table) { if (!kids.has(v.ppid)) kids.set(v.ppid, []); kids.get(v.ppid).push(p); }
-  const out = [];
-  const stack_ = [pid];
-  while (stack_.length) { const p = stack_.pop(); for (const k of kids.get(p) ?? []) { out.push(k); stack_.push(k); } }
-  return out;
-}
 /** One round, its process tree watched: peak memory of everything it started, and what outlived it. */
 async function watchedRound(env) {
   const seen = new Map();
@@ -319,7 +300,7 @@ SCENARIOS["signin-refused"] = async (n) => {
     counts: {
       refusedPeople: refused.length, signinPostingsEach: SIGNIN, exits: [r1.code, r2.code], peopleRoundsInError: [roundErrors(r1), roundErrors(r2)],
       refusedPostings: theirs.length, refusedSetOutAsLogin: theirs.filter((j) => j.status === "needs_help" && j.help === "login").length, refusedSent: subs.filter((s) => isRefused(personOfPosting(s.posting)) && /signin/.test(jobs.find((j) => j.posting === s.posting)?.kind ?? "")).length,
-      othersSigninPostings: others.length, othersSigninApplied: others.filter((j) => j.status === "applied").length,
+      othersSigninPostings: others.length, othersSigninApplied: others.filter((j) => j.status === "applied").length, othersSigninNotApplied: tallyBy(others.filter((j) => j.status !== "applied")),
       ordinary: ordinary.length, ordinaryApplied: ordinary.filter((j) => j.status === "applied").length,
       signInAttemptsByRefusedPerson: { max: Math.max(...perRefused), total: perRefused.reduce((a, b) => a + b, 0) }, signInAttemptsInSecondRound: round2.reduce((a, b) => a + b, 0),
       signInsAccepted: signins.filter((s) => s.ok).length, failedAccounts, plainPasswords,

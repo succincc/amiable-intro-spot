@@ -20,7 +20,7 @@
 // E2E_*_PORT); the certification scenarios are scenarios.mjs.
 import { spawnSync } from "node:child_process";
 import os from "node:os";
-import { ROOT, SECRET, REST, psql, sleep, stack as stackOf, round, check as checkOf, stopAll, killAppliers, portalGet } from "./stack.mjs";
+import { ROOT, SECRET, REST, psql, sleep, stack as stackOf, round, check as checkOf, stopAll, stopRound, portalGet } from "./stack.mjs";
 
 const SIZES = (process.argv[2] || "2,5,10,20,30").split(",").map(Number);
 const PER = Number(process.argv[3] || 4);
@@ -87,8 +87,7 @@ if (process.env.E2E_ONLY_SIZES !== "1") {
     if (subs.length >= 1) break;
     await sleep(250);
   }
-  round.last.kill("SIGKILL");
-  killAppliers();
+  stopRound(round.last);
   await first;
   const mid = await check(n);
   const heldAtStop = Number(psql("select count(*) from jobs where status = 'applying'"));
