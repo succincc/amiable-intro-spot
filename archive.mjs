@@ -1,17 +1,24 @@
-// History past its use, out of the database (migration
-// 20261129070000_archive.sql; docs/STORAGE.md, "Beyond the first year").
+// History out of the database as it fills, nothing lost (migrations
+// 20261129070000_archive.sql and 20261129100000_adaptive_archive.sql;
+// docs/STORAGE.md, "Adaptive archival").
 //
-//   MODE=report    (the default) for each person, what each step would
-//                  touch; changes nothing
-//   MODE=archive   for each person: sent applications over a year old
-//                  slimmed to their record; alerts and unlinked "other"
-//                  mail over 90 days old removed; each year that is due
-//                  (three years past; one year with ARCHIVE_EARLY=1) written
-//                  to the person's own private folder as gzip JSONL, read
-//                  back and checked, recorded with its hash, and only then
-//                  removed from the database, its postings' fingerprints
-//                  kept so nothing is applied to twice
-//   MODE=retrieve  a person's archived years read back for them (their own
+//   MODE=report    (the default) the same as adaptive, a report: the
+//                  policy (how full the database is, and so how soon each
+//                  tier moves), and for each person what would move;
+//                  changes nothing
+//   MODE=adaptive  a report unless ARCHIVE_APPLY=1. Applied: the shared
+//                  descriptions no whole posting refers to let go; then for
+//                  each person, oldest first, each month the policy says is
+//                  due written to the person's own private folder as gzip
+//                  JSONL, read back and checked (size, SHA-256, every row's
+//                  key and version), recorded, and only then acted on:
+//                  slim (the row stays, its big text goes to the file) or
+//                  rows (the row goes, its fingerprint and, if sent, a stub
+//                  stay so nothing is applied to twice). Anything not
+//                  verified stops that person. No new file once the store
+//                  is nine tenths full.
+//   MODE=archive   adaptive, applied (the earlier mode's name)
+//   MODE=retrieve  a person's archive files read back for them (their own
 //                  sign-in, or the owner's with AP_ACT_AS naming them),
 //                  each checked against its recorded hash and written to
 //                  OUT (a directory on this computer). Never on a runner:
@@ -26,6 +33,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import nodePath from "node:path";
 import zlib from "node:zlib";
+import { policyFor } from "./growth.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -34,6 +42,8 @@ const MODE = String(process.env.MODE || "report");
 /** The tables a year is archived from, in the order they are written. */
 export const TABLES = ["jobs", "emails", "job_events", "assessments", "outreach", "runs"];
 export const FORMAT = 1;
+/** Adaptive archival's files: each row with its version (migration 20261129100000). */
+export const FORMAT2 = 2;
 /** One file's ceiling on the free plan (Supabase: 50 MB a file). */
 export const MAX_FILE_BYTES = Number(process.env.ARCHIVE_MAX_MB || 50) * 1024 * 1024;
 /** The free plan's file store, shared with resumes; kept a tenth clear. */
@@ -121,12 +131,13 @@ export function unpack(gz) {
   const text = raw.toString("utf8");
   const lines = text.split("\n").filter((l) => l.length);
   const header = JSON.parse(lines[0] ?? "null");
-  if (!header || header.archive !== "applynow history" || header.format !== FORMAT) throw new Error("not an archive file");
+  if (!header || header.archive !== "applynow history" || (header.format !== FORMAT && header.format !== FORMAT2)) throw new Error("not an archive file");
   const tables = Object.fromEntries(TABLES.map((t) => [t, []]));
   for (const l of lines.slice(1)) {
-    const { t, r } = JSON.parse(l);
+    const { t, ...rest } = JSON.parse(l);
     if (!tables[t]) throw new Error("an unknown table in the file");
-    tables[t].push(r);
+    // Format 1: the row. Format 2: the row's version with the row (rows) or with the text moved (slim).
+    tables[t].push(header.format === FORMAT ? rest.r : rest);
   }
   for (const t of TABLES) if (tables[t].length !== Number(header.rows?.[t] ?? 0)) throw new Error("the file is not whole");
   return { header, tables, raw, sha256: sha256Hex(raw), rawBytes: raw.length };
@@ -208,6 +219,145 @@ export async function retrieve(storage, ledgerRow) {
   return back;
 }
 
+// ---------------------------------------------------------------------------
+// Adaptive archival (migration 20261129100000; docs/STORAGE.md, "Adaptive
+// archival"): how full the database is sets how soon a record is slimmed
+// (its big text to a file, the row kept) or archived (the row to a file, a
+// fingerprint and a stub kept), by how much the record matters.
+// ---------------------------------------------------------------------------
+
+// The policy's levels and ages live in growth.mjs (no side effects), so the
+// projection and this program read the same ones.
+export { LEVELS, LIMIT_BYTES, policyFor, TARGET_BYTES } from "./growth.mjs";
+
+/** The tables a slim file holds text of. */
+export const SLIM_TABLES = ["jobs", "emails"];
+
+/** A file entry's key: the row's (rows) or the entry's own (slim). */
+export const entryKey = (e) => String(e?.r?.id ?? e?.id);
+
+/** As archive_digest2(): each table's count and the MD5 of "key:version" in key order, joined by commas. */
+export function digest2(entriesByTable) {
+  const out = {};
+  for (const t of TABLES) {
+    const byKey = new Map((entriesByTable[t] ?? []).map((e) => [entryKey(e).toLowerCase(), String(e.v)]));
+    const keys = sortKeys(t, [...byKey.keys()]);
+    out[t] = { rows: keys.length, md5: crypto.createHash("md5").update(keys.map((k) => `${k}:${byKey.get(k)}`).join(",")).digest("hex") };
+  }
+  return out;
+}
+
+/** As archive_object_path(): <user>/<period>[.slim][.p<part>].jsonl.gz. */
+export function objectPath(user, kind, period, part = 1) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(user))
+      || !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(String(period)) || !["rows", "slim"].includes(kind)
+      || !Number.isInteger(Number(part)) || Number(part) < 1 || Number(part) > 9999) throw new Error("not an archive path");
+  return `${user}/${period}${kind === "slim" ? ".slim" : ""}${Number(part) > 1 ? `.p${Number(part)}` : ""}.jsonl.gz`;
+}
+
+/** A format 2 file's lines: a header, then one line an entry, {"t": table, ...entry}. */
+export function shapeLines2(kind, period, part, entriesByTable, madeAt = new Date().toISOString()) {
+  const rows = Object.fromEntries(TABLES.map((t) => [t, (entriesByTable[t] ?? []).length]));
+  const lines = [JSON.stringify({ archive: "applynow history", format: FORMAT2, kind, period: String(period), part: Number(part), made_at: madeAt, rows })];
+  for (const t of TABLES) for (const e of entriesByTable[t] ?? []) lines.push(JSON.stringify({ t, ...e }));
+  return lines;
+}
+
+/** A written file and what was read back are the same file, holding exactly the rows read. */
+export function sameFile2(written, back, digest) {
+  const why = [];
+  if (back.bytes !== written.bytes) why.push("size");
+  if (back.sha256 !== written.sha256) why.push("hash");
+  if (back.header?.format !== FORMAT2) why.push("format");
+  if (JSON.stringify(digest2(back.tables)) !== JSON.stringify(digest)) why.push("rows");
+  return why;
+}
+
+/** Every entry of one table of a person's period for one tier, a page at a time. */
+export async function readTable2(rpc, user, period, kind, cut, table, pageSize = 500) {
+  const out = [];
+  let after = null;
+  for (let i = 0; i < 100000; i++) {
+    const page = await rpc("archive_rows2", { p_user: user, p_period: period, p_kind: kind, p_cut: cut, p_table: table, p_after: after, p_limit: pageSize });
+    if (!Array.isArray(page) || !page.length) break;
+    out.push(...page);
+    after = entryKey(page[page.length - 1]);
+    if (page.length < pageSize) break;
+  }
+  return out;
+}
+
+/** Act on a recorded file in batches until nothing is left. */
+export async function applyAll(rpc, user, kind, period, part, maxRows = 2000) {
+  const keys = [...TABLES, "fingerprints", "stubs", "texts", "kept"];
+  const total = Object.fromEntries(keys.map((t) => [t, 0]));
+  for (let i = 0; i < 1000; i++) {
+    const r = await rpc("archive_apply", { p_user: user, p_kind: kind, p_period: period, p_part: part, max_rows: maxRows });
+    for (const k of keys) total[k] += Number(r?.[k]) || 0;
+    if (r?.state === "removed") return { ...total, state: "removed" };
+  }
+  return { ...total, state: "removing" };
+}
+
+/**
+ * One file of a person's period, one tier: read, written, read back and
+ * compared, recorded, acted on. Nothing is recorded unless the file read
+ * back is the file written and holds exactly the rows read, each at the
+ * version read; nothing is acted on unless it was recorded (the database
+ * checks the file's size and every row's key and version again, and each
+ * batch the version once more).
+ *
+ * storage: { put(path, buffer), get(path) -> buffer }
+ */
+export async function archivePart({ rpc, storage, user, kind, period, part, cut, pageSize = 500, maxRows = 2000, room = Infinity, act = true }) {
+  const tables = kind === "slim" ? SLIM_TABLES : TABLES;
+  const entries = {};
+  for (const t of tables) entries[t] = await readTable2(rpc, user, period, kind, cut, t, pageSize);
+  const digest = digest2(entries);
+  const counts = Object.fromEntries(TABLES.map((t) => [t, digest[t].rows]));
+  if (!Object.values(counts).some(Boolean)) return { kind, period, state: "nothing" };
+  const written = pack(shapeLines2(kind, period, part, entries));
+  if (written.bytes > MAX_FILE_BYTES) return { kind, period, state: "too large", bytes: written.bytes };
+  if (written.bytes > room) return { kind, period, state: "no room", bytes: written.bytes };
+  const path = objectPath(user, kind, period, part);
+  await storage.put(path, written.gz);
+  const gz = await storage.get(path);
+  let back;
+  try {
+    back = { ...unpack(gz), bytes: gz.length };
+  } catch (e) {
+    return { kind, period, state: "not verified", why: [String(e?.message ?? e)] };
+  }
+  const why = sameFile2(written, back, digest);
+  if (why.length) return { kind, period, state: "not verified", why };
+  await rpc("archive_record2", {
+    p_user: user, p_kind: kind, p_period: period, p_cut: cut, p_digest: digest,
+    p_bytes: written.bytes, p_raw_bytes: written.rawBytes, p_sha256: written.sha256, p_path: path,
+  });
+  if (!act) return { kind, period, state: "recorded", bytes: written.bytes, rawBytes: written.rawBytes, rows: counts, path };
+  const done = await applyAll(rpc, user, kind, period, part, maxRows);
+  return { kind, period, state: done.state, bytes: written.bytes, rawBytes: written.rawBytes, rows: counts, done, path };
+}
+
+/**
+ * What a run does for one person, from archive_plan(): files left half
+ * done first, then slim files, then archives of rows, oldest first; no new
+ * file when the store has no room.
+ */
+export function adaptiveSteps(personPlan, { mayWrite = true } = {}) {
+  const steps = (personPlan?.resume ?? []).filter((r) => Number(r.format) === FORMAT2).map((r) => ({ action: "resume", kind: r.kind, period: r.period, part: Number(r.part) }));
+  if (!mayWrite) return steps;
+  const order = { slim: 0, rows: 1 };
+  const todo = [...(personPlan?.todo ?? [])]
+    .filter((t) => Object.values(t.rows ?? {}).some((n) => Number(n) > 0))
+    .sort((a, b) => order[a.kind] - order[b.kind] || String(a.period).localeCompare(String(b.period)));
+  for (const t of todo) steps.push({ action: "export", kind: t.kind, period: t.period, part: Number(t.part), rows: t.rows, bytes: Number(t.bytes) || 0 });
+  return steps;
+}
+
+/** The file name a retrieved file is written under. */
+export const retrievedName = (row) => `${row.period}${row.kind === "slim" ? ".slim" : ""}${Number(row.part) > 1 ? `.p${Number(row.part)}` : ""}.jsonl`;
+
 const SQLSTATES = { "57014": "past the time limit", "42883": "function not there", PGRST202: "function not there", "42501": "not permitted", P0001: "refused by the function" };
 
 async function main() {
@@ -235,7 +385,7 @@ async function main() {
         code = "";
       }
       // The functions' own refusals are this program's words; anything else is told by its class only.
-      const own = /^(owner only|period not due|period not yet past|the archive file is not stored|the stored file is not the size written|the file does not hold exactly this year's rows|nothing to archive|already archived and removed|no archive recorded for this period|changed since it was archived: archive it again|not this person's archive path)$/.test(msg) ? `: ${msg}` : "";
+      const own = /^(owner only|period not due|period not yet past|the archive file is not stored|the stored file is not the size written|the file does not hold exactly this year's rows|nothing to archive|already archived and removed|no archive recorded for this period|changed since it was archived: archive it again|not this person's archive path|cutoffs missing|cutoffs later than the policy allows|the file does not hold exactly these rows|not an archive period)$/.test(msg) ? `: ${msg}` : "";
       const state = /^[0-9A-Z]{5,8}$/.test(code) ? ` SQLSTATE ${code}${SQLSTATES[code] ? ` (${SQLSTATES[code]})` : ""}` : "";
       throw new Error(`${name}: ${res.status}${state}${own}`);
     }
@@ -258,71 +408,84 @@ async function main() {
     if (process.env.GITHUB_ACTIONS === "true") throw new Error("retrieve runs on the person's own computer, never on a runner");
     const out = process.env.OUT;
     if (!out) throw new Error("OUT: the directory to write the person's archive to");
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/archive_ledger?select=period,path,sha256,bytes,state&order=period.asc`, { headers: { ...auth, ...ACT_AS } });
+    let res = await fetch(`${SUPABASE_URL}/rest/v1/archive_ledger?select=period,kind,part,path,sha256,bytes,state&order=period.asc,kind.asc,part.asc`, { headers: { ...auth, ...ACT_AS } });
+    // Before migration 20261129100000 the ledger has no kind or part.
+    if (res.status === 400) res = await fetch(`${SUPABASE_URL}/rest/v1/archive_ledger?select=period,path,sha256,bytes,state&order=period.asc`, { headers: { ...auth, ...ACT_AS } });
     if (!res.ok) throw new Error(`reading the ledger: ${res.status}`);
     const ledger = await res.json();
     fs.mkdirSync(out, { recursive: true, mode: 0o700 });
     for (const row of ledger) {
       const back = await retrieve(storage, row);
-      const file = nodePath.join(out, `${row.period}.jsonl`);
+      const file = nodePath.join(out, retrievedName(row));
       fs.writeFileSync(file, back.raw, { mode: 0o600 });
-      console.log(`year ${row.period}: checked against its recorded hash; ${TABLES.map((t) => `${t} ${back.tables[t].length}`).join(", ")}; written`);
+      console.log(`${retrievedName(row)}: checked against its recorded hash; ${TABLES.map((t) => `${t} ${back.tables[t].length}`).join(", ")}; written`);
     }
-    console.log(`${ledger.length} archived years read back`);
+    console.log(`${ledger.length} archive files read back`);
     return;
   }
 
-  let report;
+  // Adaptive: a report unless ARCHIVE_APPLY=1 (MODE=archive is the same,
+  // applied). The policy decides what is due; this program only does what
+  // the database's own checks then allow.
+  const apply = MODE === "archive" || (MODE === "adaptive" && process.env.ARCHIVE_APPLY === "1");
+  let policy;
   try {
-    report = await rpc("archive_report", {});
+    policy = await rpc("archive_policy", {});
   } catch (e) {
-    console.log(`archival: not available yet (${String(e?.message ?? e).slice(0, 80)})`);
+    console.log(`adaptive archival: not available yet (${String(e?.message ?? e).slice(0, 80)})`);
     return;
   }
-  const early = process.env.ARCHIVE_EARLY === "1";
-  console.log(`archival (${MODE === "archive" ? "doing it" : "report only, changes nothing"}${early ? "; early years too" : ""}):`);
-  console.log(`  file store: ${mb(report.storage_bytes)} of ${mb(STORE_BYTES)}; archived ${report.archived?.files ?? 0} years of ${report.archived?.people ?? 0} people (${mb(report.archived?.bytes ?? 0)}), ${report.fingerprints ?? 0} postings remembered for good`);
+  const days = (p) => `slim after ${p.slim_days} days, applications archived after ${p.evidence_days}, the rest after ${p.low_days}`;
+  console.log(`adaptive archival (${apply ? "doing it" : "report only, changes nothing"}):`);
+  console.log(`  database ${mb(policy.db_bytes)} of a ${mb(policy.target_bytes)} target (free limit ${mb(policy.limit_bytes)}): level ${policy.level}, ${days(policy)}`);
+  console.log(`  file store ${mb(policy.store_bytes)} of ${mb(policy.store_limit_bytes)}${policy.may_write ? "" : ": no room for another file (a tenth kept clear); nothing is archived until there is"}`);
 
-  const years = (report.periods ?? []).map((p) => `${p.period} ${p.state} (${p.people} people)`);
-  console.log(`  everybody: would slim ${report.slim?.rows ?? 0} applications (${mb(report.slim?.bytes ?? 0)}), remove ${report.mail?.rows ?? 0} old alerts (${mb(report.mail?.bytes ?? 0)}); years a year past: ${years.length ? years.join(", ") : "none"}`);
+  let failed = 0;
+  try {
+    const gc = await rpc("posting_texts_gc", { p_max: 5000, p_dry: true });
+    console.log(`  shared descriptions no whole posting refers to: ${gc.candidates} (${mb(gc.bytes)})`);
+    if (apply && Number(gc.candidates) > 0) {
+      let removed = 0;
+      for (let k = 0; k < 200; k++) {
+        const r = await rpc("posting_texts_gc", { p_max: 5000, p_dry: false });
+        removed += Number(r.removed) || 0;
+        if (!Number(r.removed)) break;
+      }
+      console.log(`  shared descriptions let go: ${removed}`);
+    }
+  } catch (e) {
+    failed++;
+    console.log(`  shared descriptions: not done (${String(e?.message ?? e).slice(0, 120)})`);
+  }
+
   process.env.FORUSERS_IMPORT_ONLY = "1";
   const { others } = await import("./forusers.mjs");
   const people = [me, ...(await others())].filter((u, i, a) => u && a.indexOf(u) === i);
-  let room = STORE_BYTES * 0.9 - Number(report.storage_bytes || 0);
-  let failed = 0;
+  let room = STORE_BYTES * 0.9 - Number(policy.store_bytes || 0);
+  const sum = (todo, kind, key) => todo.filter((t) => t.kind === kind).reduce((a, t) => a + (key === "bytes" ? Number(t.bytes) || 0 : Object.values(t.rows ?? {}).reduce((x, n) => x + (Number(n) || 0), 0)), 0);
   for (let i = 0; i < people.length; i++) {
     const user = people[i];
     const who = `person ${i + 1} of ${people.length}`;
     try {
-      const r = await rpc("archive_report", { p_user: user });
-      const todo = plan(r.periods, { early });
-      const years = (r.periods ?? []).map((p) => `${p.period} ${p.state}${p.ledger ? ` (${p.ledger})` : ""}: ${TABLES.map((t) => `${t} ${p.rows?.[t] ?? 0}`).join(", ")}, ${mb(p.bytes)} in the database`);
-      console.log(`${who}: would slim ${r.slim?.rows ?? 0} applications over a year old (${mb(r.slim?.bytes ?? 0)}); remove ${r.mail?.rows ?? 0} old alerts (${mb(r.mail?.bytes ?? 0)}); ${years.length ? `years a year past: ${years.join("; ")}` : "no year a year past"}; ${todo.length ? `would archive ${todo.map((t) => t.period).join(", ")}` : "nothing to archive"}`);
-      if (MODE !== "archive") continue;
-
-      let slim = 0;
-      for (let k = 0; k < 200; k++) {
-        const n = Number(await rpc("archive_slim", { p_user: user, max_rows: 2000 })) || 0;
-        slim += n;
-        if (!n) break;
-      }
-      let mail = 0;
-      for (let k = 0; k < 200; k++) {
-        const n = Number(await rpc("archive_mail", { p_user: user, max_rows: 2000 })) || 0;
-        mail += n;
-        if (!n) break;
-      }
-      console.log(`${who}: slimmed ${slim}, removed ${mail} old alerts`);
-      for (const t of todo) {
-        if (t.action === "resume") {
-          const done = await removeAll(rpc, user, t.period);
-          console.log(`${who}: year ${t.period}, removal ${done.state}: ${TABLES.map((x) => `${x} ${done[x]}`).join(", ")}`);
+      const pl = await rpc("archive_plan", { p_user: user });
+      const todo = pl.todo ?? [];
+      console.log(`${who}: would slim ${sum(todo, "slim", "rows")} rows in ${todo.filter((t) => t.kind === "slim").length} months (${mb(sum(todo, "slim", "bytes"))} of text); archive ${sum(todo, "rows", "rows")} rows in ${todo.filter((t) => t.kind === "rows").length} months (${mb(sum(todo, "rows", "bytes"))}); ${(pl.resume ?? []).length} files half done; archived so far ${pl.archived?.files ?? 0} files (${mb(pl.archived?.bytes ?? 0)}), ${pl.stubs ?? 0} application stubs, ${pl.fingerprints ?? 0} fingerprints`);
+      if (!apply) continue;
+      for (const st of adaptiveSteps(pl, { mayWrite: Boolean(policy.may_write) && room > 0 })) {
+        if (st.action === "resume") {
+          const done = await applyAll(rpc, user, st.kind, st.period, st.part);
+          console.log(`${who}: ${st.kind} ${st.period} part ${st.part}, finished: ${done.state}; ${TABLES.map((x) => `${x} ${done[x]}`).join(", ")}; ${done.kept} changed since, kept`);
           continue;
         }
-        const done = await archivePeriod({ rpc, storage, user, period: t.period, early, room });
-        if (done.bytes && done.state === "removed") room -= done.bytes;
-        if (done.state !== "removed") failed++;
-        console.log(`${who}: year ${t.period}, ${done.state}${done.why ? ` (${done.why.join(", ")})` : ""}${done.bytes ? `; file ${mb(done.bytes)} (${mb(done.rawBytes ?? 0)} of text)` : ""}${done.removed ? `; removed ${TABLES.map((x) => `${x} ${done.removed[x]}`).join(", ")}, ${done.removed.fingerprints} fingerprints kept, ${done.removed.texts} shared descriptions let go` : ""}`);
+        const done = await archivePart({ rpc, storage, user, kind: st.kind, period: st.period, part: st.part, cut: pl.policy.cut, room });
+        if (done.bytes && (done.state === "removed" || done.state === "removing")) room -= done.bytes;
+        console.log(`${who}: ${st.kind} ${st.period} part ${st.part}, ${done.state}${done.why ? ` (${done.why.join(", ")})` : ""}${done.bytes ? `; file ${mb(done.bytes)} (${mb(done.rawBytes ?? 0)} of text)` : ""}${done.done ? `; ${TABLES.map((x) => `${x} ${done.done[x]}`).join(", ")}, ${done.done.fingerprints} fingerprints and ${done.done.stubs} stubs kept, ${done.done.texts} shared descriptions let go, ${done.done.kept} changed since and kept` : ""}`);
+        if (done.state === "nothing") continue;
+        if (done.state !== "removed") {
+          // Anything not verified, too large or out of room stops this person here.
+          failed++;
+          break;
+        }
       }
     } catch (e) {
       failed++;

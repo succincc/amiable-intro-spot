@@ -116,6 +116,12 @@ application's mail after a year is not.
 
 ## Built (29 Nov): beyond the first year, report first
 
+*Superseded in part by "Adaptive archival" below (migration
+20261129100000): `archive_slim` and `archive_mail`, which let go of text and
+mail with no file holding them, are nobody's to call any more; the slim tier
+moves both to a file first. The yearly archive still works and now also
+leaves stubs.*
+
 Migration 20261129070000 (structure only; nothing changes and no file is
 written on applying it). `archive.mjs`, run by `storage.yml` in every mode:
 report only unless the mode is `archive` (and `early` ticked for a year that
@@ -220,3 +226,256 @@ catalogue also keeps the text of every posting ever found (2.9 KB each):
 archival lets go of an archived posting's text when nobody else holds it,
 but lean storage (`compact_postings`) does not yet do the same for the
 postings it removes.
+
+## Adaptive archival (29 Nov, migration 20261129100000)
+
+### Why: the estimates, reconciled
+
+The owner reads two figures that disagree: storage.mjs said 28.8 GB for 30
+people after a year; this page said 590 to 890 MB. Neither was right.
+
+- **storage.mjs (28.8 GB)** took the week's finds as a rate for good and kept
+  every find for ever. This week's finds were mostly a one-off backfill: an
+  employer read for the first time brings its whole standing list once
+  (person 1: 433 found at employers already read, 2,250 at employers newly
+  read; person 2: 5,216 newly read). Ongoing discovery is about 62 a person a
+  day, not 600. And lean storage removes about 60% of finds (far, scored out)
+  within days. storage.mjs now splits finds the way the scorecard does and
+  projects from ongoing discovery only, with the measured sizes below
+  (`growth.mjs`, `weekRates`).
+- **590 to 890 MB** counted the first year of history at 14 applications a
+  person a day, but left out the shared description catalogue
+  (`posting_texts`, 18.9 MB for 4,349 texts live, about 4.3 KB each). It
+  holds the text of every application and every posting still waiting, and,
+  before this migration, of every posting ever found and removed: nothing
+  let go of it.
+- **Measured now** (below): without the policy, at the measured rates, 30
+  people pass 500 MB within the first months (about 3.1 GB at a year; 1.1 GB
+  at light rates). With it, the database stays at 356 MB (light) to 426 MB
+  (measured) for 30 people in the first year. What then decides how long it
+  lasts is the 1 GB file store.
+
+### The policy
+
+`archive_policy()` reads the database's size (`pg_database_size`, what the
+free plan counts) and the whole file store, and sets a level; the level sets
+how old a record must be, and quiet (no step, no mail, no call) for that
+long, before it moves:
+
+| level | database | slim after | applications archived | low importance archived | untried in the queue |
+|---|---|---|---|---|---|
+| calm | under 210 MB | 365 days | 1,095 days | 365 days | never |
+| warm | 210 to 297 MB | 180 | 365 | 180 | 180 |
+| high | 297 to 350 MB | 90 | 180 | 90 | 90 |
+| over | 350 to 425 MB | 30 | 90 | 30 | 45 |
+| critical | 425 MB and up | 7 | 30 | 14 | 21 |
+
+Tiers:
+
+- **hot**: the row whole in the database.
+- **slim**: the row stays; its big text goes to a file first. For a sent
+  application: the posting as sent, the catalogue's text of it where that
+  differs, the resume sent, the score's reasoning, the keyword gaps. For
+  mail: the body and the reply written. The row says which file
+  (`archive_ref`).
+- **archived**: the row, with its mail, events, assessments and outreach,
+  goes to a file. Left in the database for good: the posting's fingerprint
+  (`posting_seen`, why `archived`) and, for an application, a stub
+  (`archive_stubs`: address fingerprint, role, employer, place, status,
+  date, which file).
+
+Importance: applications (sent, interview, offer, rejected) and their mail,
+events, assessments and outreach are evidence. Postings never sent (set
+aside, failed), postings left untried in the queue (never attempted, no step
+but being queued, no mail, no sign-in), alerts and unlinked "other" mail,
+and runs are of low importance. A posting that leaves the queue untried is
+remembered for 45 days only (why `scored`, as one set aside), then may be
+found again.
+
+Never moved, whatever the level: anything in play (new, in review, queued
+and tried, applying, waiting for the person, the agent's current posting),
+a reply being written, mail an open assessment needs, an application with an
+open assessment; saved sign-ins, candidate answers, the profile and
+settings; the person's own uploaded resumes (`artifacts` bucket, never
+touched).
+
+Lean storage (`compact_postings`) keeps setting aside far and scored-out
+postings, each remembered, but no longer cuts an application's text to 600
+characters or lets go of old alert bodies: the slim tier moves both, file
+first.
+
+The shared catalogue is let go of only where nothing whole needs it:
+`posting_texts_gc` takes a text no posting still whole (`archive_ref` null)
+refers to, a day old or more, with the catalogue locked against new writes
+for the moment it takes (a posting being saved is seen, or waits). A
+slimmed or archived application's file holds the text it was sent against.
+
+### Verification: nothing leaves a row before it is preserved
+
+For each person and month (`<user>/<YYYY-MM>[.slim][.pN].jsonl.gz` in the
+private `archive` bucket), archive.mjs:
+
+1. reads the rows (`archive_rows2`), each with its version (`xmin`);
+2. writes gzip JSONL (a header, one line a row), reads the object back and
+   compares size, SHA-256 of the text, the format and every key with its
+   version (MD5 per table, computed the same way in JavaScript and SQL);
+3. `archive_record2` checks the cutoffs are within the policy now, the path
+   is the person's own for the part due, the stored object's size, and that
+   the file's keys and versions are exactly the rows in the database now;
+4. `archive_apply` checks the stored file and every key and version once
+   more, writes fingerprints and stubs, then acts in batches, each batch only
+   on rows still at the version the file holds: a row changed since stays
+   whole and is counted (`kept`), postings last, each only once its
+   fingerprint and stub are there.
+
+A file rows were removed against is the only copy and can no longer be
+replaced or removed by anybody. Anything not verified stops that person's
+run with a non-zero exit. No new file is written once the store is nine
+tenths full (then nothing moves, and the database grows: see the projection).
+
+Round trip, tested (`loadtest/adaptive-engine.mjs`): every archived posting,
+with its slim file's text put back, is byte for byte the row that was in the
+database (every column, `updated_at` included), every mail likewise, every
+file's text hashes to its ledger row's SHA-256, and a file that is not the
+recorded one is refused on reading back.
+
+### Never twice
+
+The engine tells the same vacancy apart two ways, and both survive
+archival:
+
+- by address: `jobs_skip_seen` drops a posting whose fingerprint is in
+  `posting_seen` (an archived one in any status but as an application
+  record; a 45-day one while new or queued);
+- as the same job under another address (role, employer and place,
+  `samejob.mjs`): apply.mjs reads `archive_stubs` with its applied rows when
+  it starts, and asks the stubs by employer at the last look before each
+  submit.
+
+### Allowances of the free plan (read 29 Nov 2026)
+
+supabase.com could not be fetched from the session that wrote this (its
+network allows no such host); these are from Supabase's own pages as a web
+search returned them, the same day. Check the live pages before relying on a
+figure.
+
+| what | free plan | source |
+|---|---|---|
+| database size | 500 MB a project. The docs disagree on what happens past it: one version puts the project in read-only mode past 500 MB, another at 95% of the 1 GB disk, with 500 MB a quota whose overrun can bring Fair Use restrictions (402 responses). Either way 500 MB is the line. | supabase.com/pricing; supabase.com/docs/guides/platform/database-size |
+| disk | 1 GB | supabase.com/docs/guides/platform/database-size |
+| file storage | 1 GB | supabase.com/pricing |
+| largest file | 50 MB | supabase.com/docs/guides/storage/uploads/file-limits |
+| egress | 5 GB uncached and 5 GB cached a month, no overage; restricted until the next cycle | supabase.com/docs/guides/platform/manage-your-usage/egress |
+| pausing | after 7 days of low activity; restorable from Studio for 90 days, after that only by downloading backups | supabase.com/docs/guides/platform/free-project-pausing; supabase.com/changelog/27497-paused-free-plan-projects-are-restorable-for-90-days |
+| projects | 2 active free projects | supabase.com/docs/guides/platform/billing-on-supabase |
+
+No separate retrieval limit was found: reading a file back counts as egress.
+Archival reads each file it writes once (a few MB a person a month), far
+inside 5 GB. GitHub Actions artifacts and caches expire and are not storage.
+
+### Sizes, measured (29 Nov)
+
+`loadtest/storage-measure.mjs` loads 1,500 rows of each kind into a fresh
+database with the production structure (the shim, the baseline, every
+migration from 20261128060000), with made-up text that compresses as the
+live postings do in the database (6,993 bytes stored as 2,979; live 2,873),
+rewrites the tables and measures them, then slims and archives them with
+archive.mjs's own steps and measures again. Bytes a row, indexes included:
+
+| kind | hot | slim | archived (left behind) | file text (before gzip) |
+|---|---|---|---|---|
+| application with its tailored resume, 0.93 mails and 1.9 events, and its catalogue text | 12,714 | 1,759 | 366 (stub and fingerprint) | 12,524 slim + 2,401 rows |
+| application without a tailored resume | 10,377 | 1,753 | 366 | 8,990 + 2,390 |
+| alert or unlinked mail | 1,851 | 623 | 16 | 1,332 + 816 |
+| posting set aside and kept, with its catalogue text | 4,233 | | 137 | 1,031 |
+| a 45-day memory | 109 | | | |
+
+Gzip on made-up text says nothing about real files (it gave 7 to 10 times);
+real English of different authors with near-identical tailored resumes gave
+3.3 to 3.9 (the installed packages' README files), so 3.5 is assumed. Every
+file's own ratio is in `archive_ledger` once written.
+
+### Projection (growth.mjs, assumptions stated there)
+
+Rates a person a day: **light** 3 applications, 10 alerts, 30 postings found
+by ongoing discovery (most people; person 2 sends about 1.3); **measured** 14,
+18, 62 (the average of the two people now: person 1 sends about 33);
+**heavy** 33, 25, 120 (everybody like person 1). The cap of 300 a day is
+not a rate anybody keeps up: at 300 a day one person alone fills the file
+store in a little over 2 years (the database holding at about 370 MB). Also assumed: 60 MB of the database does not grow
+with people (live: 93.5 MB at 2 people, about 30 MB of it theirs), live
+tables 1.2 times rewritten ones, 45% of finds set aside at once, 15% scored
+out, 5% kept set aside, a never-applied posting waiting up to 180 days,
+sharing as measured (three metros), gzip 3.5 times, 0.6 MB of uploaded
+resumes a person. The database's size is its high-water mark (Postgres
+reuses the space of rows removed but keeps it), so once the policy tightens
+it stays tight.
+
+Database MB with the policy / without it (lean storage only); file store MB
+with it; the level at the end:
+
+| people | years | light | measured | heavy | store: light / measured / heavy | level |
+|---|---|---|---|---|---|---|
+| 5 | 1 | 211 / 255 | 301 / 594 | 350 / 1,181 | 18 / 94 / 251 | warm / high / over |
+| 5 | 3 | 211 / 567 | 301 / 1,564 | 350 / 3,285 | 85 / 349 / 803 | warm / high / over |
+| 5 | 5 | 211 / 879 | 301 / 2,535 | 1,880 / 5,389 | 152 / 604 / 926 | warm / high / critical |
+| 10 | 1 | 276 / 461 | 351 / 1,148 | 381 / 2,339 | 36 / 235 / 502 | warm / over / over |
+| 10 | 3 | 289 / 1,102 | 351 / 3,123 | 2,949 / 6,613 | 170 / 744 / 927 | warm / over / critical |
+| 10 | 5 | 297 / 1,743 | 1,513 / 5,098 | 7,012 / 10,887 | 328 / 925 / 927 | high / critical / critical |
+| 20 | 1 | 308 / 815 | 368 / 2,153 | 910 / 4,468 | 120 / 470 / 936 | high / over / critical |
+| 20 | 3 | 308 / 2,031 | 2,505 / 5,968 | 9,126 / 12,754 | 418 / 930 / 936 | high / critical / critical |
+| 20 | 5 | 331 / 3,248 | 6,219 / 9,782 | 17,251 / 21,041 | 716 / 930 / 936 | high / critical / critical |
+| 30 | 1 | 356 / 1,136 | 426 / 3,099 | 3,148 / 6,490 | 220 / 760 / 926 | over / critical / critical |
+| 30 | 3 | 356 / 2,882 | 5,356 / 8,660 | 15,344 / 18,607 | 667 / 936 / 926 | over / critical / critical |
+| 30 | 5 | 1,050 / 4,628 | 10,927 / 14,220 | 27,532 / 30,724 | 924 / 936 / 926 | critical / critical / critical |
+
+What it says:
+
+- Without the policy the free database does not last a year past a handful
+  of people at any rate.
+- With it, the database holds under the 500 MB limit until the file store
+  fills; it holds under the 350 MB target at light rates up to 20 people for
+  5 years, and sits just over it (356 MB) at 30.
+- The file store is what runs out (a store at about 925 MB is the guard
+  stopping archival, after which the database grows past the limit): light
+  rates last about 4 years at 30 people and over 5 at 20; measured rates
+  about 1.25 years at 30 people, about 4 at 10, more than 5 at 5; heavy
+  rates under a year at 20 people, about 2 at 10.
+- An application is about 4.3 KB in the files (12.5 KB of text: the posting
+  as sent, 7 KB, is most of it) and 366 bytes left in the database for good.
+
+What would stretch the store, none built, each the owner's to decide:
+brotli with a long window in place of gzip (4.7 times against gzip's 3.85
+on the same real text: about 20% smaller files); leaving the posting's text
+out of the files of applications closed long ago with no answer; a second
+free store. Packing the stubs and fingerprints of years past into one row
+a person (about 16 bytes an application in place of 366) would keep the
+database flat at measured rates.
+
+### Running it
+
+- Lovable applies `20261129070000_archive.sql` (if not yet applied) and then
+  `20261129100000_adaptive_archive.sql`; neither changes a row or writes a
+  file.
+- `storage.yml` now runs weekly (Sunday 05:17 UTC): the report, which
+  changes nothing. Read it; then mode `archive` by hand, or set the
+  repository variable `ARCHIVE_ADAPTIVE_APPLY` to `1` for the weekly run to
+  archive as the policy says. At today's 93.5 MB the level is calm: the
+  first runs let go of the catalogue's orphaned texts and move nothing else
+  for a year.
+- Retrieval: `MODE=retrieve OUT=<dir> node archive.mjs` on the person's own
+  computer (their own sign-in, or the owner's with `AP_ACT_AS`), each file
+  checked against its ledger hash. In the panel a person reads only their
+  own `archive_ledger` rows, `archive_stubs` and folder of the `archive`
+  bucket; every step function is the owner's only.
+
+Tests: `loadtest/adaptive.test.sql` (levels at their edges; cutoffs later
+than the policy refused; a member refused every step and every table; each
+tier's rows by name, what stays and what goes; a row changed between the
+file and the removal kept; parts; the catalogue let go of only where nothing
+whole refers to it; each person's files and rows apart; never twice, by
+address and by stub; a yearly record refused by the adaptive steps),
+`loadtest/adaptive-engine.mjs` (above), `loadtest/archive.test.sql` and
+`loadtest/archive-engine.mjs` still passing on the new migration, and
+`unit.mjs` for the pure parts (the levels, the digest, the file, the steps'
+order, the projection's sense, the week's rates).

@@ -11,6 +11,7 @@
 // 20261128030000_storage_and_retention.sql. Counts and sizes only are
 // printed: no row of anybody's data.
 import "./quiet.mjs";
+import { MEASURED, simulate } from "./growth.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -23,6 +24,10 @@ const mb = (b) => `${(Number(b) / 1024 / 1024).toFixed(1)} MB`;
 const PER_PERSON = ["emails", "runs", "answers", "outreach", "site_accounts", "experience", "profile", "search_config", "email_sync", "google_tokens", "user_keys", "agent"];
 
 /**
+ * Superseded by growth.mjs (no longer printed): it took this week's finds,
+ * a one-off backfill included, as the rate for good, and kept every find
+ * for ever. Kept for its tests.
+ *
  * The database's size after `days` for `people` active people, from what
  * one person found a day this week. Postings grow by people and days; other
  * per-person tables scale with people as they are now; shared tables stay.
@@ -56,6 +61,37 @@ export function project(r, people, days, thinning) {
     else shared += Number(v.total) || 0;
   }
   return Math.round(jobs + perPerson * (people / peopleNow) + shared);
+}
+
+/**
+ * One person's week, from their postings: found a day by ongoing discovery
+ * (at an employer first seen 3 days or more before the find, as the
+ * scorecard splits it) and by backfill (an employer read for the first
+ * time brings its whole standing list once), and applications a day.
+ */
+export function weekRates(jobs, now = Date.now()) {
+  const DAY = 86_400_000;
+  const first = new Map();
+  for (const j of jobs) {
+    const k = String(j.company ?? "").trim().toLowerCase();
+    const t = Date.parse(j.found_at ?? "");
+    if (!k || !Number.isFinite(t)) continue;
+    if (!first.has(k) || t < first.get(k)) first.set(k, t);
+  }
+  let finds = 0;
+  let backfill = 0;
+  let apps = 0;
+  for (const j of jobs) {
+    const t = Date.parse(j.found_at ?? "");
+    if (Number.isFinite(t) && now - t <= 7 * DAY) {
+      const f = first.get(String(j.company ?? "").trim().toLowerCase());
+      if (f !== undefined && t - f >= 3 * DAY) finds++;
+      else backfill++;
+    }
+    const a = Date.parse(j.applied_at ?? "");
+    if (Number.isFinite(a) && now - a <= 7 * DAY) apps++;
+  }
+  return { finds: finds / 7, backfill: backfill / 7, apps: apps / 7 };
 }
 
 const SQLSTATES = { "57014": "past the time limit", "42883": "function not there", "42501": "not permitted", P0001: "refused by the function" };
@@ -99,7 +135,7 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
       console.log(`lean storage done: ${JSON.stringify(total)}`);
     }
     const c = await rpc("compact_postings", { step: "report" });
-    console.log(`lean storage would: set aside for good ${c.far} far or excluded-title postings and ${c.scored} scored out over 21 days ago (${mb(c.far_bytes)}), each remembered; cut ${c.applied} applications over 30 days old to 600 characters of posting (${mb(c.applied_bytes)}); let go ${c.mail} old alert bodies (${mb(c.mail_bytes)}); ${c.remembered} postings remembered, ${c.expired} memories past 45 days`);
+    console.log(`lean storage would: set aside for good ${c.far} far or excluded-title postings and ${c.scored} scored out over 21 days ago (${mb(c.far_bytes)}), each remembered; cut ${c.applied} applications' text and let go ${c.mail} alert bodies (none since migration 20261129100000: the slim tier moves both to a file first); ${c.remembered} postings remembered, ${c.expired} memories past 45 days`);
   } catch (e) {
     console.log(`lean storage: not done (${String(e?.message ?? e).slice(0, 80)})`);
   }
@@ -141,11 +177,6 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
   }
   const ret = r.retention ?? {};
   console.log(`retention would thin ${ret.thin?.rows ?? 0} postings (${mb(ret.thin?.bytes ?? 0)}) and delete ${ret.delete?.rows ?? 0} (${mb(ret.delete?.bytes ?? 0)})`);
-  console.log("projected size (as now / with retention), from this week's finds per person:");
-  for (const people of [2, 5, 10, 20, 30]) {
-    const cells = [30, 90, 365].map((d) => `${d} days ${mb(project(r, people, d, false))} / ${mb(project(r, people, d, true))}`);
-    console.log(`  ${String(people).padStart(2)} people: ${cells.join("; ")}`);
-  }
 
   // How much of the postings table is the same posting saved once per
   // person: the measure a shared store of descriptions would rest on.
@@ -157,10 +188,13 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
     const seen = new Map();
     let rows = 0;
     let skipped = 0;
+    const live = [];
+    const since7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
     for (const who of people) {
       const h = who ? { ...headers, "x-act-as": who } : headers;
+      const mine = [];
       for (let from = 0; from < 50000; from += 1000) {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?select=url,status&order=id.asc&offset=${from}&limit=1000`, { headers: h });
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?select=url,status,company,found_at,applied_at&order=id.asc&offset=${from}&limit=1000`, { headers: h });
         if (!res.ok) break;
         const page = await res.json();
         for (const j of page) {
@@ -168,9 +202,27 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
           seen.set(key, (seen.get(key) ?? 0) + 1);
           rows++;
           if (j.status === "skipped") skipped++;
+          mine.push(j);
         }
         if (page.length < 1000) break;
       }
+      // Alerts and unlinked "other" mail in 7 days, counted.
+      let alerts = 0;
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/emails?select=id&category=eq.other&job_id=is.null&received_at=gte.${encodeURIComponent(since7)}&limit=10000`, { headers: h });
+      if (res.ok) alerts = (await res.json()).length;
+      live.push({ ...weekRates(mine), alerts: alerts / 7 });
+    }
+    const mean = (k) => live.reduce((a, x) => a + x[k], 0) / Math.max(1, live.length);
+    const rates = { apps: mean("apps"), alerts: mean("alerts"), finds: mean("finds") };
+    console.log(`this week a person a day: ${rates.finds.toFixed(0)} postings found by ongoing discovery (employers already read 3 days before), ${mean("backfill").toFixed(0)} by backfill (employers read for the first time: once, not growth), ${rates.apps.toFixed(1)} applications, ${rates.alerts.toFixed(0)} alerts`);
+    console.log(`projected (growth.mjs: sizes measured on the production structure, ${MEASURED.measured_on}; this week's ongoing rates for everybody; database MB with the adaptive policy / lean storage only; file store MB with it):`);
+    for (const n of [5, 10, 20, 30]) {
+      const cells = [1, 3, 5].map((y) => {
+        const w = simulate({ people: n, years: y, rates, adaptive: true });
+        const wo = simulate({ people: n, years: y, rates, adaptive: false });
+        return `${y} y ${Math.round(w.db / 1048576)} / ${Math.round(wo.db / 1048576)} MB, store ${Math.round(w.store / 1048576)} MB${w.holds_limit && w.holds_store ? "" : " (over a free limit)"}`;
+      });
+      console.log(`  ${String(n).padStart(2)} people: ${cells.join("; ")}`);
     }
     const shared = [...seen.values()].filter((n) => n > 1).length;
     const avg = Number(j.avg_description_bytes) || 0;

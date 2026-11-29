@@ -97,11 +97,11 @@ jobs:
           done
           psql -U postgres -d apn_fast -v ON_ERROR_STOP=1 -qtA -f loadtest/fastlane.test.sql
           ./loadtest/fastlane.race.sh apn_race
-      - name: Archival keeps what it must, removes only what a recorded file holds, and the engine's hash is the database's
+      - name: Archival keeps what it must, removes only what a recorded file holds, and the engine's hash is the database's; adaptive archival as the policy says, every file verified before a row changes
         run: |
           set -euo pipefail
           node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
-          for db in apn_archive apn_archive_engine; do
+          for db in apn_archive apn_archive_engine apn_adaptive apn_adaptive_engine; do
             psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
             psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
             psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
@@ -111,6 +111,10 @@ jobs:
           done
           psql -U postgres -d apn_archive -v ON_ERROR_STOP=1 -qtA -f loadtest/archive.test.sql
           PGUSER=postgres node loadtest/archive-engine.mjs apn_archive_engine
+          psql -U postgres -d apn_adaptive -v ON_ERROR_STOP=1 -qtA -f loadtest/adaptive.test.sql
+          PGUSER=postgres node loadtest/adaptive-engine.mjs apn_adaptive_engine
+      - name: What a row of each kind weighs in each tier, measured on the production structure, and the projection on it
+        run: PGUSER=postgres node loadtest/storage-measure.mjs apn_measure 1500 --grid
       - name: An answer saved sends back only that person's postings waiting on it, on the production structure
         run: |
           set -euo pipefail
