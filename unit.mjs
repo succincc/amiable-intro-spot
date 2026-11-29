@@ -2760,5 +2760,65 @@ quiet.hideJob({ company: "ZQ" });
   ], ["distance or place", "employment type", "scored below the bar", "closed", null, "held: Submit may have been pressed", "security check (person)", "a person's answer", "defect or portal fault", "workday", "greenhouse", "the employer's own address or another"]);
 }
 
+{
+  // Placing a posting whose field does not say where it is (placing.mjs,
+  // geo.mjs): the posting's own system, a state written however it is
+  // written, and a town alone only by the employer's own postings. Made-up
+  // employers and postings; real towns, as the list of towns holds them.
+  const g = await import("./geo.mjs");
+  const pl = await import("./placing.mjs");
+  process.env.MEASURE_IMPORT_ONLY = "1";
+  const m = await import("./measure.mjs");
+  const names = (l) => g.readLocation(l).places.map((p) => p.name);
+  check("geo: states and towns however written — letters first, joined by a hyphen, dotted, in brackets, shared, after a building", [
+    names("US NJ Princeton"), names("NJ Princeton"), names("Princeton-NJ"), names("Princeton, N.J."), names("USA-New Jersey-Princeton"),
+    names("Somerset, NJ US"), names("Edison, NJ Warehouse"), names("Princeton (NJ)"), names("New Jersey (Princeton)"),
+    names("Princeton/Plainsboro, NJ"), names("Princeton & New Brunswick, NJ"), names("Springfield, IL and Columbus, OH"),
+    g.readLocation("Central New Jersey").states, g.readLocation("North Jersey").states, g.readLocation("Hamilton Township, NJ").towns,
+    names("Princeton"), names("Remote (NJ)"), g.readLocation("Texas (Hybrid)").states, names("Princeton OR Trenton"),
+  ], [["Princeton, NJ"], ["Princeton, NJ"], ["Princeton, NJ"], ["Princeton, NJ"], ["Princeton, NJ"],
+      ["Somerset, NJ"], ["Edison, NJ"], ["Princeton, NJ"], ["Princeton, NJ"],
+      ["Princeton, NJ", "Plainsboro, NJ"], ["Princeton, NJ", "New Brunswick, NJ"], ["Springfield, IL", "Columbus, OH"],
+      ["NJ"], ["NJ"], ["Hamilton Township, NJ"], [], [], ["TX"], []]);
+  const wd = { jobPostingInfo: { location: "Princeton, NJ", additionalLocations: ["Austin, TX", "3 Locations"], country: { descriptor: "United States of America" } } };
+  const ld = `<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Dock Lead","jobLocation":[{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"Edison","addressRegion":"NJ","addressCountry":"US"}}]}</script>`;
+  check("placing: a posting's own system names its places — Workday's posting, Greenhouse's offices, Lever's list, a page's structured data", [
+    pl.workdayDetailUrl("https://exampleco.wd5.myworkdayjobs.com/en-US/External/job/Princeton-NJ/Dock-Lead_R1"),
+    pl.workdayPlaces(wd).places, pl.betterLocation("2 Locations", pl.workdayPlaces(wd)),
+    pl.greenhouseDetailUrl("https://job-boards.greenhouse.io/exampleco/jobs/4012345"),
+    pl.greenhousePlaces({ location: { name: "Hybrid" }, offices: [{ name: "HQ", location: "Edison, NJ" }] }).places,
+    pl.leverPlaces({ categories: { location: "Multiple Locations", allLocations: ["Newark, NJ", "Boston, MA"] } }).places,
+    pl.jsonLdPlaces(ld).places,
+    pl.betterLocation("Princeton, NJ", { places: ["Princeton, NJ"] }), pl.betterLocation("2 Locations", { places: [] }),
+    pl.betterLocation("Multiple Locations", { places: ["Toronto"], country: "Canada" }),
+    pl.vague("2 Locations"), pl.vague("United States of America"), pl.vague("Princeton, NJ"),
+  ], ["https://exampleco.wd5.myworkdayjobs.com/wday/cxs/exampleco/External/job/Princeton-NJ/Dock-Lead_R1",
+      ["Princeton, NJ", "Austin, TX"], "Princeton, NJ; Austin, TX",
+      "https://boards-api.greenhouse.io/v1/boards/exampleco/jobs/4012345",
+      ["Edison, NJ"], ["Newark, NJ", "Boston, MA"], ["Edison, NJ"], null, null, "Toronto, Canada", true, true, false]);
+  const towns = pl.employerTowns([
+    { company: "Example Labs, Inc.", location: "Princeton, NJ" }, { company: "Example Labs", location: "US-NJ-Princeton-100 College Rd" },
+    { company: "Other Co", location: "Springfield, IL" }, { company: "Other Co", location: "Springfield, MO" },
+  ]);
+  check("placing: a town written alone takes its state only from the same employer's own postings, and only where they name one", [
+    pl.withEmployerState("Princeton", "Example Labs", towns), pl.withEmployerState("Princeton", "Another Firm", towns),
+    pl.withEmployerState("Springfield", "Other Co", towns), pl.withEmployerState("Princeton, NJ", "Example Labs", towns),
+    pl.withEmployerState("Princeton; Trenton", "Example Labs", towns),
+  ], ["Princeton, NJ", null, null, null, null]);
+  // The whole of it, as the runner does it: offline, with a made-up system and geocoder.
+  const home = { lat: 40.3573, lon: -74.6672 };
+  const fetchFn = async (url) => (/wday\/cxs/.test(url) ? JSON.stringify(wd) : null);
+  const locateFn = async (place) => (/^Hamilton Township, NJ$/.test(place) ? { lat: 40.2115, lon: -74.6796 } : null);
+  const one = async (job, opts = {}) => m.placeMore(job, g.readLocation(job.location), home, { towns, fetchFn, locateFn, ...opts });
+  const a = await one({ location: "2 Locations", url: "https://exampleco.wd5.myworkdayjobs.com/en-US/External/job/Princeton-NJ/Dock-Lead_R1" });
+  const b = await one({ location: "Hamilton Township, NJ" });
+  const c = await one({ location: "Princeton", company: "Example Labs" });
+  const d = await one({ location: "Princeton", company: "Example Labs" }, { sameState: true });
+  const e = await one({ location: "Narnia Heights", company: "Example Labs" });
+  check("placing: Workday's count of places read from the posting, a township by the geocoder with its state, a town by the employer's own postings (not under the same-state rule), nothing on a guess", [
+    a.location, a.best?.miles <= 5, a.state, b.best?.miles < 15, b.state, c.best?.miles <= 5, c.state, d.best, e.best,
+  ], ["Princeton, NJ; Austin, TX", true, "NJ", true, "NJ", true, "NJ", null, null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

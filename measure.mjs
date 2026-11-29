@@ -19,6 +19,7 @@
 import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { readLocation, nearest, placesKnown, residency } from "./geo.mjs";
+import { providerPlaces, betterLocation, employerTowns, withEmployerState, vague } from "./placing.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 
@@ -36,12 +37,18 @@ import fs from "node:fs";
  */
 export const MAP_READING = (() => {
   try {
-    return crypto.createHash("sha256").update(fs.readFileSync(new URL("./geo.mjs", import.meta.url))).update(fs.readFileSync(new URL("./data/us-cities.tsv", import.meta.url))).digest("hex").slice(0, 8);
+    return crypto.createHash("sha256").update(fs.readFileSync(new URL("./geo.mjs", import.meta.url))).update(fs.readFileSync(new URL("./placing.mjs", import.meta.url))).update(fs.readFileSync(new URL("./data/us-cities.tsv", import.meta.url))).digest("hex").slice(0, 8);
   } catch {
     return "unread";
   }
 })();
-const TRIED = `[map ${MAP_READING}]`;
+// And every three days, whatever the reading: a posting's own system can
+// publish its places later than its list did, the geocoder's budget may have
+// run out before reaching it, and the employer's other postings (which can
+// say which state a town written alone is in) grow. Three days, not hours:
+// the trying fetches each posting's text.
+export const TRY_EPOCH = Math.floor(Date.now() / (3 * 86_400_000)).toString(36);
+const TRIED = `[map ${MAP_READING}.${TRY_EPOCH}]`;
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -238,6 +245,88 @@ async function locate(place) {
 }
 
 // ---------------------------------------------------------------------------
+// Reading a posting's own system for its places (placing.mjs), a few hundred
+// a run at most, a quarter of a second apart. Public pages only; nothing is
+// signed in to and nothing is sent but the request for the posting.
+// ---------------------------------------------------------------------------
+const MAX_READS = Number(process.env.MAX_POSTING_READS ?? 300);
+let reads = 0;
+const readsLeft = () => reads < MAX_READS;
+async function fetchText(url, accept) {
+  if (!readsLeft()) return null;
+  reads++;
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(15_000),
+      headers: { Accept: accept, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    if (!res.ok) return null;
+    return (await res.text()).slice(0, 3_000_000);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Everything beyond the plain reading of the field, in order, each only
+ * where the one before placed nothing: the posting's own system's places
+ * (written back to the field, as the posting's own words); a town written
+ * with its state that the list of towns does not hold, asked of the
+ * geocoder exactly as written; and a town written alone, given the state
+ * the same employer's own postings put it in (never under the same-state
+ * rule, which is read from the field itself).
+ *
+ * Returns { best, location, how, deferred, state } — best null when nothing
+ * placed it; location the field to write when the system's own says more.
+ */
+export async function placeMore(job, read, home, { towns = null, sameState = false, locateFn = null, fetchFn = fetchText } = {}) {
+  const find = locateFn ?? locate;
+  let location = null;
+  let how = null;
+  let deferred = false;
+  let now = read;
+  const more = { title: job.title, description: job.description, remote: job.remote };
+  const tryProvider = vague(job.location) || !read.places.length;
+  if (tryProvider && (job.url || job.apply_url)) {
+    if (fetchFn === fetchText && !readsLeft()) deferred = true;
+    else {
+      const got = await providerPlaces(job, fetchFn).catch(() => null);
+      const better = betterLocation(job.location, got);
+      if (better) {
+        location = better;
+        now = readLocation(better, more);
+        how = `the posting's own system (${got.from})`;
+      }
+    }
+  }
+  const stateOfName = (n) => (String(n ?? "").match(/,\s*([A-Z]{2})$/) ?? [])[1] ?? null;
+  let best = nearest(now, home);
+  if (best) {
+    const p = now.places.reduce((a, b) => (milesBetween(home.lat, home.lon, b.lat, b.lon) < milesBetween(home.lat, home.lon, a.lat, a.lon) ? b : a));
+    return { best, location, how: how ?? "the field, read again", deferred, state: stateOfName(p.name), onlyAbroad: false };
+  }
+  if (now.onlyAbroad) return { best: null, location, how, deferred, onlyAbroad: true };
+  // A town with its state written, that the list does not hold.
+  for (const town of (now.towns ?? []).slice(0, 4)) {
+    const point = await find(town);
+    if (point === undefined) { deferred = true; continue; }
+    if (!point) continue;
+    const miles = Math.round(milesBetween(home.lat, home.lon, point.lat, point.lon));
+    if (!best || miles < best.miles) best = { miles, ...point, state: stateOfName(town) };
+  }
+  if (best) return { best: { miles: best.miles, lat: best.lat, lon: best.lon }, location, how: "a town with its state, by the geocoder", deferred, state: best.state };
+  // A town alone, at an employer whose own postings put it in one state.
+  if (!sameState && towns) {
+    const written = withEmployerState(location ?? job.location, job.company, towns);
+    const r = written ? readLocation(written) : null;
+    const here = r ? nearest(r, home) : null;
+    if (here) return { best: here, location, how: "the employer's own postings name the town's state", deferred, state: stateOfName(r.places[0]?.name) };
+  }
+  return { best: null, location, how, deferred, onlyAbroad: false };
+}
+
+// ---------------------------------------------------------------------------
 if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   if (!SUPABASE_URL || !ANON_KEY || !AP_EMAIL || !AP_PASSWORD) {
     console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD.");
@@ -246,7 +335,8 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password");
 
   const [profile] = (await db("profile?id=eq.1&select=home_lat,home_lon,city,state")) ?? [];
-  const [cfg] = (await db("search_config?id=eq.1&select=radius_miles,include_unknown_location,same_state_only")) ?? [];
+  const HOME_STATE = readLocation(String(profile?.state ?? "")).states[0] ?? (String(profile?.state ?? "").trim().toUpperCase() || null);
+  const [cfg] = (await db("search_config?id=eq.1&select=radius_miles,include_unknown_location,same_state_only,include_remote,same_country_only")) ?? [];
   const radius = Number(cfg?.radius_miles ?? 0);
 
   let home = profile?.home_lat != null && profile?.home_lon != null ? { lat: profile.home_lat, lon: profile.home_lon } : null;
@@ -271,7 +361,13 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     if (back?.length) console.log(`${back.length} posting(s) set aside as unplaceable after one plain look are put back for a fuller try.`);
   }
 
-  const jobs = await allRows(db, "jobs?status=in.(queued,review,new)&distance_miles=is.null&select=id,status,ats,location,remote,title", 5000);
+  const jobs = await allRows(db, "jobs?status=in.(queued,review,new)&distance_miles=is.null&select=id,status,ats,location,remote,title,url,apply_url,company", 5000);
+  // Which state each town an employer names is in, from the person's own
+  // postings already placed: for a town written alone (placing.mjs).
+  const TOWNS = employerTowns(await allRows(db, "jobs?distance_miles=not.is.null&select=company,location", 20000).catch(() => []));
+  const SAME_STATE = cfg?.same_state_only === true;
+  const placedMore = {};
+  const countMore = (how) => { placedMore[how] = (placedMore[how] ?? 0) + 1; };
   console.log(`${jobs.length} waiting job(s) have no measured distance; radius is ${radius} mi; ${APPLY ? "writing results" : "report only"}.`);
 
   // What a first look could not place. The fuller look below adds the mark
@@ -310,6 +406,29 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
             .then(() => written++).catch(() => {});
         }
         continue;
+      }
+    }
+
+    // The posting's own system, a town with its state the list does not
+    // hold, the employer's own postings (placeMore).
+    {
+      const read = readLocation(job.location, { title: job.title });
+      if (vague(job.location) || !read.places.length) {
+        const more = await placeMore(job, read, home, { towns: TOWNS, sameState: SAME_STATE });
+        if (more.location && APPLY) {
+          await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ location: more.location }) }).catch(() => {});
+          job.location = more.location;
+        } else if (more.location) job.location = more.location;
+        if (more.best && !(SAME_STATE && HOME_STATE && more.state && more.state !== HOME_STATE)) {
+          countMore(more.how);
+          for (const edge of BANDS) if (more.best.miles <= edge) bands[edge]++;
+          if (more.best.miles <= radius) { tally.within++; bucket.within++; } else { tally.beyond++; bucket.beyond++; }
+          if (APPLY) {
+            await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ lat: more.best.lat, lon: more.best.lon, distance_miles: more.best.miles }) })
+              .then(() => written++).catch(() => {});
+          }
+          continue;
+        }
       }
     }
 
@@ -395,7 +514,15 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const held = [];
     for (let from = 0; from < 10000; from += 500) {
-      const rows = (await db(`jobs?status=eq.skipped&or=(skip_reason.like.location%20could%20not%20be%20placed*,skip_reason.like.location%20not%20placed%20yet*)&skip_reason=not.like.*${encodeURIComponent(TRIED)}*&found_at=gte.${encodeURIComponent(since)}&select=id,location,title,description:full_description,remote&order=id.asc&offset=${from}&limit=500`).catch(() => null)) ?? [];
+      // With them, those set aside for a location that names no place
+      // ("2 Locations": the posting names each) or for no state written
+      // (the field written in a way the panel did not read): placed now,
+      // they are judged by exactly the same rules as any other posting.
+      // "No state given" only while the same-state rule is on, which then
+      // judges it; with the rule off, what it set aside comes back only when
+      // the owner asks (below).
+      const unread = `skip_reason.like.location%20could%20not%20be%20placed*,skip_reason.like.location%20not%20placed%20yet*,skip_reason.like.no%20usable%20location*${SAME_STATE ? ",skip_reason.like.no%20state%20given*" : ""}`;
+      const rows = (await db(`jobs?status=eq.skipped&or=(${unread})&skip_reason=not.like.*${encodeURIComponent(TRIED)}*&found_at=gte.${encodeURIComponent(since)}&select=id,location,title,description:full_description,remote,url,apply_url,company,skip_reason&order=id.asc&offset=${from}&limit=500`).catch(() => null)) ?? [];
       held.push(...rows);
       if (rows.length < 500) break;
     }
@@ -403,22 +530,57 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     const shapes = new Map();
     const stillUnplaced = [];
     for (const job of held) {
-      const read = readLocation(job.location, { title: job.title, description: job.description, remote: job.remote });
-      const here = nearest(read, home);
+      let read = readLocation(job.location, { title: job.title, description: job.description, remote: job.remote });
+      let here = nearest(read, home);
+      let newLocation = null;
+      let placedState = null;
+      let deferredHere = false;
+      // "Remote" with the remote flag never written, set aside by the panel
+      // as naming no place: a remote posting, judged by the remote rules.
+      if (!here && !read.places.length && (read.mode === "remote" || job.remote === true) && /^no usable location/.test(String(job.skip_reason ?? ""))) {
+        const off = cfg?.include_remote === false;
+        again.remote = (again.remote ?? 0) + 1;
+        if (APPLY) await db(`jobs?id=eq.${job.id}&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(off ? { skip_reason: "remote, and remote work is switched off" } : { status: "new", remote: true, score: null, score_reason: null, skip_reason: null }) }).catch(() => {});
+        continue;
+      }
+      if (!here && !read.onlyAbroad) {
+        const more = await placeMore(job, read, home, { towns: TOWNS, sameState: SAME_STATE });
+        deferredHere = more.deferred;
+        if (more.location) { newLocation = more.location; read = readLocation(more.location, { title: job.title, description: job.description, remote: job.remote }); }
+        if (more.onlyAbroad) read = { ...read, onlyAbroad: true };
+        if (more.best) { here = more.best; placedState = more.state; countMore(more.how); }
+      } else if (here) {
+        placedState = (String(read.places.find((p) => p.lat === here.lat && p.lon === here.lon)?.name ?? "").match(/,\s*([A-Z]{2})$/) ?? [])[1] ?? null;
+      }
+      // A posting the same-state rule set aside for having no state, placed
+      // now, is judged by that rule: in another state, it says so.
+      if (here && SAME_STATE && HOME_STATE && placedState && placedState !== HOME_STATE) {
+        again.otherState = (again.otherState ?? 0) + 1;
+        if (APPLY) await db(`jobs?id=eq.${job.id}&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ skip_reason: `outside ${HOME_STATE}: ${newLocation ?? job.location}`.slice(0, 300), ...(newLocation ? { location: newLocation } : {}), lat: here.lat, lon: here.lon, distance_miles: here.miles }) }).catch(() => {});
+        continue;
+      }
+      if (!here && deferredHere) {
+        // Not tried every way this run (the budget ran out): not marked, so the next run tries it.
+        again.deferred = (again.deferred ?? 0) + 1;
+        continue;
+      }
       if (!here && read.onlyAbroad && job.remote !== true) {
         // Every place it names is in another country: not unplaceable, and
         // not a matter of miles. Said as what it is.
         again.abroad = (again.abroad ?? 0) + 1;
-        if (APPLY) await db(`jobs?id=eq.${job.id}&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ skip_reason: "outside the United States" }) }).catch(() => {});
+        if (APPLY) await db(`jobs?id=eq.${job.id}&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ skip_reason: "outside the United States", ...(newLocation ? { location: newLocation } : {}) }) }).catch(() => {});
         continue;
       }
       if (!here) {
+        if (newLocation && APPLY) await db(`jobs?id=eq.${job.id}&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ location: newLocation }) }).catch(() => {});
         if (!String(job.location ?? "").trim()) again.noLocation++;
         else if (read.states.length) again.stateOnly++;
         else again.unread++;
         const shape = shapeOfPlace(job.location);
         shapes.set(shape, (shapes.get(shape) ?? 0) + 1);
-        stillUnplaced.push(job.id);
+        // Its own reason kept ("no usable location", "no state given"), with the mark of this try.
+        const base = String(job.skip_reason ?? UNPLACED).replace(/\s*\[map [^\]]*\]\s*$/, "").trim() || UNPLACED;
+        stillUnplaced.push({ id: job.id, base: /^location could not be placed/.test(base) ? UNPLACED : base });
         continue;
       }
       if (read.fromDescription) again.placedByText++; else again.placedByField++;
@@ -429,14 +591,17 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
           // Back to be rated, as a posting newly found would be.
           ? { status: "new", score: null, score_reason: null, skip_reason: null, lat: here.lat, lon: here.lon, distance_miles: here.miles }
           : { skip_reason: `${here.miles} mi away (limit ${radius})`, lat: here.lat, lon: here.lon, distance_miles: here.miles };
+        if (newLocation) patch.location = newLocation;
         await db(`jobs?id=eq.${job.id}&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) }).catch(() => {});
       }
     }
     // Marked with this reading of the map: not fetched or read again until
     // the list of towns or the reading of locations changes.
     if (APPLY) {
-      for (let i = 0; i < stillUnplaced.length; i += 50) {
-        await db(`jobs?id=in.(${stillUnplaced.slice(i, i + 50).join(",")})&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ skip_reason: `${UNPLACED} ${TRIED}` }) }).catch(() => {});
+      const byBase = new Map();
+      for (const u of stillUnplaced) byBase.set(u.base, [...(byBase.get(u.base) ?? []), u.id]);
+      for (const [base, ids] of byBase) for (let i = 0; i < ids.length; i += 50) {
+        await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.skipped`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ skip_reason: `${base} ${TRIED}`.slice(0, 300) }) }).catch(() => {});
       }
     }
     try {
@@ -444,6 +609,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
       console.log(`unplaced postings already tried with this reading of the map and left alone until it changes: ${waiting?.length ?? 0}${(waiting?.length ?? 0) >= 1000 ? " or more" : ""}; new to this reading and tried now: ${held.length}`);
     } catch { /* a count only */ }
     console.log(`set aside as unplaceable, tried again: ${JSON.stringify(again)}`);
+    console.log(`placed beyond the field's plain reading, by how: ${JSON.stringify(placedMore)}; postings' own systems read: ${reads}`);
     console.log(`  of ${again.held}: ${again.within} are within reach and go back to be rated; ${again.beyond} are placed and too far (now said so); ${again.abroad ?? 0} are in another country (now said so); ${again.held - again.within - again.beyond - (again.abroad ?? 0)} still cannot be placed and stay held`);
     const top = [...shapes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
     if (top.length) console.log(`  still unplaced, by shape (a = a word, 9 = a number, ST = a state): ${JSON.stringify(top.map(([sh, n]) => `${sh} x${n}`))}`);

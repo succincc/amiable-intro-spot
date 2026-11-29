@@ -30,6 +30,9 @@ export function setAsideClass(reason) {
   const r = String(reason ?? "").toLowerCase();
   if (!r) return null;
   if (/employment type/.test(r)) return "employment type";
+  // The place not read (yet): a different thing from a place read and far.
+  if (/not placed yet|could not be placed|no usable location|no state given/.test(r)) return "place not read";
+  if (/^outside [a-z ]{2,20}:/.test(r) && !/^outside the us\b/.test(r)) return "distance or place";
   if (/mi away|radius|outside the united states|residents of other states|no place|unplaced|commut|not in .* state/.test(r)) return "distance or place";
   if (/score below|below .*threshold|below the bar/.test(r)) return "scored below the bar";
   if (/closed|no longer|gone/.test(r)) return "closed";
@@ -152,7 +155,7 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     const aside = {};
     for (const j of list) { const c = setAsideClass(j.skip_reason); if (c) aside[c] = (aside[c] ?? 0) + 1; }
     const below = list.filter((j) => setAsideClass(j.skip_reason) === "scored below the bar" || (bar != null && j.score != null && j.score < bar && !j.applied_at)).length;
-    const qualified = list.filter((j) => bar != null && j.score != null && j.score >= bar && !["distance or place", "employment type"].includes(setAsideClass(j.skip_reason))).length;
+    const qualified = list.filter((j) => bar != null && j.score != null && j.score >= bar && !["distance or place", "place not read", "employment type"].includes(setAsideClass(j.skip_reason))).length;
     const tried = list.filter((j) => (j.attempts ?? 0) > 0 || j.applied_at);
     const sent = list.filter((j) => j.applied_at);
     const confirmed = list.filter((j) => j.confirmed_at);
