@@ -18,6 +18,13 @@ production. The table of every recruitment system by tier is
 | `association`, `board`, `feed` | Feeds a person adds from an association or a niche board | `discover.mjs` `readFeed` |
 | `health` | A hospital's own feed a person adds (a kind a person can name once migration `20261130190000` is published) | `discover.mjs` `readFeed` |
 
+Which employers: each run takes forty of the employers nothing could place
+(1,975 on 29 Nov), a different forty each time, half of them from those
+found near somebody; and, every run, the list of each site already found to
+be on a system that publishes one (one request each, "only if changed", up
+to sixty), so a new posting there is met within six hours and not when the
+employer's turn comes round again.
+
 A source a person adds whose address is a known system's (a JobDiva portal,
 a Breezy board) is read by that system's own reader. An entry of any list
 that names no place, or carries too little text to judge, is completed from
@@ -77,6 +84,9 @@ openings.
 8. A posting's page is fetched only where its list entry could be wanted
    (title, age, place), newest first, and the queue does not already hold
    it.
+9. An address met in somebody's feed or page is followed only to a public
+   site: never a number for an address, the machine itself, or a name that
+   means something only inside a network.
 
 Every request leaves through one function, which checks the address a
 second time against the robots file it was allowed by. That count
@@ -206,7 +216,7 @@ the code against it.
 
 ## Synthetic evidence (nothing here is production)
 
-- `node unit.mjs`: 492 checks pass (477 before this work), on two
+- `node unit.mjs`: 495 checks pass (477 before this work), on two
   synthetic webs under `loadtest/discover` served by a fake fetch.
 - `loadtest/discover/e2e.mjs`: 11 checks pass. The engine is started as
   the workflow starts it, against a database with the production structure

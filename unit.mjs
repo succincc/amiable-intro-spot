@@ -3675,6 +3675,10 @@ quiet.hideJob({ company: "ZQ" });
     "https://www.indeed.com/viewjob?jk=1", "https://www.glassdoor.com/Job/x", "https://www.google.com/search?q=store+manager+jobs", "https://www.bing.com/search?q=x",
     "https://careers.google.com/jobs/results/1", "https://jobs.example-county.test/feed.rss", "not an address",
   ].map((u) => T.neverRead(u)?.who ?? null), ["neogov", "neogov", "neogov", "linkedin", "indeed", "glassdoor", "search results", "search results", null, null, null]);
+  check("discover: an address in somebody's feed or page is followed only to a public site — never a number for an address, this machine, or a name that means something only inside a network", [
+    "https://www.example-college.test/jobs", "http://169.254.169.254/metadata/instance", "http://127.0.0.1:3000/x", "http://localhost/x", "https://[::1]/x", "https://intranet/jobs", "https://hr.corp/jobs",
+    "https://files.internal/x", "https://user:pw@www.example.test/x", "ftp://www.example.test/x", "https://0x7f.1/x", "file:///etc/passwd",
+  ].map((u) => D.publicAddress(u)), [true, false, false, false, false, false, false, false, false, false, false, false]);
 
   // What is additional: the same job by its address, its number at its employer, or role-employer-place.
   const held = AD.remember(AD.emptyHeld(), [
@@ -3889,6 +3893,13 @@ quiet.hideJob({ company: "ZQ" });
       const asked = log2.splice(0).map((a) => a.url.replace(/^https:\/\/[^/]+/, ""));
       return [r.postings.map((p) => `${p.company}: ${p.title}`).sort(), asked.filter((u) => /^\/postings\/\d/.test(u)).sort(), r.by.board.unreadable, r.by.employer_system?.sources ?? 0];
     };
+    const lists = D.knownLists(state, W.SITES2.filter((x) => x.key === "bakery"));
+    log.splice(0);
+    const only = await round({ sites: lists, feeds: [] });
+    const askedLists = log.splice(0);
+    check("discover: a site known to be on a system that publishes its list is asked for that list alone on every run, only if changed, whatever its turn among the employers", [
+      lists.map((x) => x.key).sort(), lists.every((x) => x.listOnly && /^https:/.test(x.url)), askedLists.length, askedLists.every((a) => a.inm), only.r.by.employer_site.sites, only.client.counts.notModified,
+    ], [["college", "gmbh", "hospital-jibe", "hospital-tbe", "staffing"], true, 6, true, { "its system's own list read": 5 }, 6]);
     check("discover: wanted entries over a round's share of pages are read on the next, the list asked again for them; an answer that is no feed is a list that could not be read; a system the resolver named is read by its own list though the employer's page is not there", [await go(), await go()], [
       [["Example Cafe: Cashier", "Example University: Cashier 6", "Example University: Cashier 7"], ["/postings/6", "/postings/7"], 1, 1],
       [["Example University: Cashier 5"], ["/postings/5"], 1, 1],

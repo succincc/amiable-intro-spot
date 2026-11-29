@@ -88,6 +88,8 @@ export const LIMITS = {
   perHost: Number(process.env.DISCOVER_PER_HOST || 30),
   kb: Number(process.env.DISCOVER_KB || 80_000),
   hops: 5,
+  // Sites known to be on a system that publishes its list, asked for that list every run.
+  systemSites: Number(process.env.DISCOVER_SYSTEM_SITES || 60),
   genericMaps: 2,
   otherOrigins: 1,
   mapBytes: 12 * 1024 * 1024,
@@ -146,6 +148,23 @@ export function sharedAnswers(file, key, { ttlMs = 45 * 60_000, now = () => Date
 
 // ---------------------------------------------------------------------------
 // The robots gate
+
+/**
+ * Whether an address is a public site's: a name with a dot in it, over
+ * http(s). Never a number for an address, this machine, or a name that
+ * only means something inside a network: a feed or a page is somebody
+ * else's words, and an address in it is never followed to the inside of
+ * the machine the run is on.
+ */
+export function publicAddress(raw) {
+  let u;
+  try { u = new URL(String(raw ?? "")); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return false;
+  const h = u.hostname.toLowerCase();
+  if (!h.includes(".") || h.endsWith(".")) return false;
+  if (/^\[|^[0-9.]+$|^0x/i.test(h)) return false;
+  return !/(^|\.)(localhost|local|internal|intranet|lan|home|corp|localdomain|home\.arpa)$/.test(h);
+}
 
 /**
  * A fetch that asks each site's robots file first and keeps to it, over the
@@ -225,7 +244,7 @@ export function robotsGate(client, state, { now = () => Date.now(), sleep = (ms)
     for (let hop = 0; hop <= (limits.hops ?? 5); hop++) {
       let u;
       try { u = new URL(at); } catch { return { status: 0, error: "address" }; }
-      if (!/^https?:$/.test(u.protocol)) return { status: 0, error: "address" };
+      if (!publicAddress(at)) return { status: 0, error: "address" };
       if (never(at)) { bump("terms"); return { status: 0, terms: true }; }
       // Over the run's share: not even a new site's robots file is asked for.
       if (!parsed.has(u.origin) && spent(u.host)) { bump("over_budget"); return { status: 0, budget: true }; }
@@ -451,6 +470,13 @@ export async function readSite(site, ctx) {
   let html = null;
   try { new URL(site.url); } catch { return end("not an address"); }
 
+  // 0. A site already known to be on a system that publishes its list is
+  // asked for that list alone, every run: one request, "only if changed".
+  if (site.listOnly && mine.sys?.where && READERS[mine.sys.name]) {
+    raws.push(...(await readSystem(mine.sys.name, mine.sys.where, site, ctx, mine)));
+    return end("its system's own list read", mine.page?.system ?? null, []);
+  }
+
   // 1. The careers page itself, "only if changed"; unchanged, what it said
   // last time stands. `base` is where it was answered from.
   const first = await get(site.url, { headers: pageHeaders, validators: mine.page?.val, tally });
@@ -489,6 +515,7 @@ export async function readSite(site, ctx) {
       : mine.sys.where;
     if (where) {
       mine.sys = { name: named, where };
+      mine.site = { name: site.name ?? null, url: site.url, domain: site.domain ?? null };
       raws.push(...(await readSystem(named, where, site, ctx, mine)));
       return end("its system's own list read", system, feeds);
     }
@@ -519,6 +546,7 @@ export async function readSite(site, ctx) {
           const where = READERS[sys2.best.name] ? locate(sys2.best.name, { pageUrl: at, urls: sys2.best.urls ?? [], html: page }) : null;
           if (where) {
             mine.sys = { name: sys2.best.name, where };
+            mine.site = { name: site.name ?? null, url: site.url, domain: site.domain ?? null };
             raws.push(...(await readSystem(sys2.best.name, where, site, ctx, mine)));
             return end("its system's own list read", system, feeds);
           }
@@ -811,6 +839,21 @@ export function siteOf(r) {
   };
 }
 
+/**
+ * The sites a run already knows to be on a system that publishes its list
+ * (from what earlier runs kept), as sites to ask for that list alone: at
+ * most `max`, none of those this run reads in full anyway.
+ */
+export function knownLists(state, reading = [], max = 60) {
+  const out = [];
+  for (const [key, m] of Object.entries(state?.s ?? {})) {
+    if (!m?.sys?.where || !m.site?.url || !READERS[m.sys.name] || reading.some((x) => x.key === key)) continue;
+    out.push({ key, name: m.site.name, url: m.site.url, domain: m.site.domain, listOnly: true });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /** Which rows of a list of `count` a run takes: `take` of them, a different part each turn, never past the end. */
 export function turnSlice(count, take, turn) {
   if (!(count > 0) || !(take > 0)) return { offset: 0, limit: 0 };
@@ -903,7 +946,11 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   const was = state.modes ?? (state.mode ? { "*": state.mode } : null);
   const all = decision.saves === null ? "save" : "report";
   const flipped = was && (Object.keys({ ...was, ...modes }).some((k) => k !== "*" && (was[k] ?? was["*"] ?? "report") !== (modes[k] ?? all)));
-  if (flipped) { state.s = {}; state.f = {}; state.y = {}; state.p = {}; }
+  if (flipped) {
+    // What each site and feed last showed is let go; which sites are on a system that publishes its list is kept.
+    for (const m of Object.values(state.s ?? {})) { m.maps = {}; m.seen = {}; m.lists = {}; delete m.page; }
+    state.f = {}; state.y = {}; state.p = {};
+  }
   state.modes = { ...modes, "*": all };
   delete state.mode;
 
@@ -927,7 +974,11 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   await part(near, Math.floor(LIMITS.sites / 2));
   await part(base, LIMITS.sites - rows.length);
   hideNames(rows.map((r) => r.name));
-  const sites = rows.slice(0, LIMITS.sites).map(siteOf).filter((s) => s.domain);
+  const turnSites = rows.slice(0, LIMITS.sites).map(siteOf).filter((s) => s.domain);
+  // And every run, the list of each site already known to be on a system that publishes one.
+  const lists = knownLists(state, turnSites, LIMITS.systemSites);
+  hideNames(lists.map((x) => x.name).filter(Boolean));
+  const sites = [...turnSites, ...lists];
   // Feeds the person has added (discovery_sources); none until the table is there.
   const sources = (await db("discovery_sources?enabled=eq.true&select=id,url,kind,source_kind,label,field_map,split_title&limit=200").catch(() => [])) ?? [];
   const feeds = sources.map((s) => ({ id: s.id, url: s.url, kind: s.kind, source_kind: s.source_kind, map: s.field_map ?? {}, splitTitle: !!s.split_title, company: s.label ?? null }));
@@ -954,7 +1005,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   // One site's answers, for everyone this run reads for: the job's own length, no longer.
   const share = sharedAnswers(SHARE_DIR ? `${SHARE_DIR}/discover-answers.bin` : "", STATE_KEY, { ttlMs: 90 * 60_000 });
   const gate = robotsGate(client, shared, { limits: LIMITS, share });
-  const found = await discoverRound({ sites, feeds, person, gate, state, now: started, heldIndex, boards, deadline: started + BUDGET_MS });
+  const found = await discoverRound({ sites, feeds, person, gate, state, now: started, heldIndex, boards, deadline: started + BUDGET_MS, limits: { ...LIMITS, sites: sites.length } });
   share.save();
 
   let saved = 0;
@@ -981,7 +1032,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   const cost = monthly(run, { runsPerDay: Number(process.env.DISCOVER_RUNS_A_DAY || 4) });
   const failed = Math.max(0, client.counts.errors - client.counts.missing);
   const summary = {
-    mode: decision.mode, sites: sites.length, feeds: feeds.length, requests: client.counts.requests, not_modified: client.counts.notModified,
+    mode: decision.mode, sites: turnSites.length, lists: lists.length, feeds: feeds.length, requests: client.counts.requests, not_modified: client.counts.notModified,
     conditional: client.counts.conditional, limited: client.counts.limited, refused: client.counts.refused, errors: failed, not_there: client.counts.missing,
     max_per_host: client.counts.maxPerHost, robots: gate.counts, kb: run.kb, db_kb: run.db_kb, qualified: found.postings.length, saved,
   };
