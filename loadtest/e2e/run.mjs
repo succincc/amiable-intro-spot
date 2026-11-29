@@ -65,6 +65,26 @@ for (const n of SIZES) {
   results.push({ ...out, sentTwice: 0, mailFailed: v.status !== 0 || !passed });
 }
 
+// What cannot wait (src/lib/comms.e2e.test.ts), after the mail pipeline and on
+// the same stack: each person's urgent mail recorded under them, told once,
+// reminded twice at most, and the database's own refusals. On a structure
+// without the communication migrations it checks that the pass does nothing.
+{
+  const n = Math.max(...SIZES);
+  const t0 = Date.now();
+  const v = spawnSync("npx", ["vitest", "run", "src/lib/comms.e2e.test.ts"], {
+    cwd: ROOT, encoding: "utf8",
+    env: { ...process.env, E2E_REST_URL: REST, E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), GEMINI_API_KEY: "", GROQ_API_KEY: "", NO_COLOR: "1", FORCE_COLOR: "0" },
+  });
+  const said = `${v.stdout}\n${v.stderr}`.replace(/\u001b\[[0-9;]*m/g, "");
+  const passed = Number((said.match(/Tests\s+(?:\d+ failed \| )?(\d+) passed/) ?? [])[1] ?? 0);
+  const failed = Number((said.match(/Tests\s+(\d+) failed/) ?? [])[1] ?? 0);
+  const out = { test: "what cannot wait", people: n, checksPassed: passed, checksFailed: failed, seconds: Math.round((Date.now() - t0) / 1000), exit: v.status };
+  if (v.status !== 0) out.tail = said.split("\n").filter((l) => /FAIL|Assertion|expected|Error/.test(l)).slice(0, 8).join(" | ").slice(0, 900);
+  console.log(JSON.stringify(out));
+  results.push({ ...out, sentTwice: 0, mailFailed: v.status !== 0 || !passed });
+}
+
 // Two rounds at once on the smallest size: the second must not send anything twice.
 if (process.env.E2E_ONLY_SIZES !== "1") {
   const n = Math.min(...SIZES);

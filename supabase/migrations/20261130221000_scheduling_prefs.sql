@@ -108,6 +108,8 @@ comment on table public.booking_requests is
 
 -- The rules above, held by the database whoever writes the row. Runs with
 -- the caller's own rights: the person's own switches are theirs to read.
+-- Every refusal carries the code BK001, so a caller can tell it from any
+-- other error.
 create or replace function public.booking_requests_guard()
 returns trigger
 language plpgsql
@@ -122,42 +124,42 @@ begin
 
   if tg_op = 'INSERT' then
     if not switched then
-      raise exception 'booking from links is switched off for this person' using errcode = 'P0001';
+      raise exception 'booking from links is switched off for this person' using errcode = 'BK001';
     end if;
     if new.state <> 'requested' or new.pressed_at is not null or new.slot_start is not null then
-      raise exception 'a booking request starts as requested, with no time chosen and nothing pressed' using errcode = 'P0001';
+      raise exception 'a booking request starts as requested, with no time chosen and nothing pressed' using errcode = 'BK001';
     end if;
     return new;
   end if;
 
   if new.user_id is distinct from old.user_id or new.message_id is distinct from old.message_id or new.link is distinct from old.link then
-    raise exception 'a booking request keeps its person, its message and its link' using errcode = 'P0001';
+    raise exception 'a booking request keeps its person, its message and its link' using errcode = 'BK001';
   end if;
   if old.state in ('booked', 'cancelled', 'expired', 'uncertain') and new.state is distinct from old.state then
-    raise exception 'a booking request that has ended stays as it ended' using errcode = 'P0001';
+    raise exception 'a booking request that has ended stays as it ended' using errcode = 'BK001';
   end if;
   if old.pressed_at is not null then
     if new.pressed_at is distinct from old.pressed_at then
-      raise exception 'the confirming press is recorded once' using errcode = 'P0001';
+      raise exception 'the confirming press is recorded once' using errcode = 'BK001';
     end if;
     if new.slot_start is distinct from old.slot_start then
-      raise exception 'the time of a booking whose confirmation was pressed does not change' using errcode = 'P0001';
+      raise exception 'the time of a booking whose confirmation was pressed does not change' using errcode = 'BK001';
     end if;
     if new.state in ('requested', 'holding', 'stopped') then
-      raise exception 'a booking whose confirmation was pressed is never tried again' using errcode = 'P0001';
+      raise exception 'a booking whose confirmation was pressed is never tried again' using errcode = 'BK001';
     end if;
   end if;
   -- Choosing a time, and pressing: only while both switches are still on,
   -- only one of the acceptable times, and only while those are fresh.
   if new.state in ('holding', 'confirming') and (new.state is distinct from old.state or new.slot_start is distinct from old.slot_start) then
     if not switched then
-      raise exception 'booking from links is switched off for this person' using errcode = 'P0001';
+      raise exception 'booking from links is switched off for this person' using errcode = 'BK001';
     end if;
     if new.valid_until is null or new.valid_until < now() then
-      raise exception 'the acceptable times are stale; they are worked out again first' using errcode = 'P0001';
+      raise exception 'the acceptable times are stale; they are worked out again first' using errcode = 'BK001';
     end if;
     if new.slot_start is null or not (new.acceptable @> to_jsonb(extract(epoch from new.slot_start)::bigint)) then
-      raise exception 'not one of the times this person may be booked into' using errcode = 'P0001';
+      raise exception 'not one of the times this person may be booked into' using errcode = 'BK001';
     end if;
   end if;
   new.updated_at := now();
