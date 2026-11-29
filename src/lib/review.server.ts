@@ -24,6 +24,7 @@ import {
 } from "@/lib/questionnaire";
 import {
   buildReview,
+  FACTS,
   REVIEW_WRITABLE,
   reviewValue,
   type Mark,
@@ -171,7 +172,14 @@ export async function saveGroupAnswer(supabase: Db, g: Group, answer: string): P
   const clean = cleanAnswer(g.kind, g.options, answer);
   if (!clean.ok) return clean;
   let saved = 0;
-  if (g.saveTo === "profile") {
+  if (g.saveTo === "statement") {
+    // One answer for every wording of it (review.ts STATEMENTS); the
+    // database sends back each posting it then settles (migration
+    // 20261129170000).
+    const r = await markConfirmed(supabase, `statement:${g.statement ?? ""}`, clean.value);
+    if (!r.ok) return r;
+    saved = 1;
+  } else if (g.saveTo === "profile") {
     const field = g.profileField ?? "";
     if (!PROFILE_WRITABLE.has(field))
       return { ok: false, message: "That field is not one a questionnaire saves." };
@@ -181,6 +189,13 @@ export async function saveGroupAnswer(supabase: Db, g: Group, answer: string): P
       .update({ [field]: value })
       .eq("id", 1);
     if (error) return { ok: false, message: error.message };
+    // A default fact said by the person: confirmed at the value they gave,
+    // which is also what sends back the postings it held (a value the same
+    // as the one on file changes no profile column).
+    if (FACTS[field]) {
+      const r = await markConfirmed(supabase, `fact:${field}`, String(value));
+      if (!r.ok && r.message !== NOT_READY) return r;
+    }
     saved = 1;
   } else {
     for (const m of g.members) {
@@ -234,8 +249,29 @@ export async function saveGroupAnswer(supabase: Db, g: Group, answer: string): P
   return { ok: true, saved, reconsidered };
 }
 
+const NOT_READY = "The review is not ready yet: try again after the next update.";
+
+/** A review mark saying the person confirmed an item, at a value. */
+async function markConfirmed(
+  supabase: Db,
+  item: string,
+  value: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { error } = await supabase
+    .from("review_marks")
+    .upsert(
+      { item, state: "confirmed", value, at: new Date().toISOString() },
+      { onConflict: "user_id,item" },
+    );
+  if (notThereYet(error)) return { ok: false, message: NOT_READY };
+  return error ? { ok: false, message: error.message } : { ok: true };
+}
+
 // The profile's facts a questionnaire may save, and nothing else.
 export const PROFILE_WRITABLE = new Set([
+  "veteran_status",
+  "earliest_start",
+  "country",
   "citizenship",
   "date_of_birth",
   "over_18",
@@ -285,6 +321,15 @@ export async function saveReviewItem(
   if (!v.ok) return v;
   const before = await parkedCount(supabase);
   if (item.source === "fact") return saveFact(supabase, item, v.value, v.same, before);
+  if (item.source === "statement") {
+    const r = await markConfirmed(supabase, item.key, v.value);
+    if (!r.ok) return r;
+    return {
+      ok: true,
+      saved: 1,
+      reconsidered: Math.max(0, before - (await parkedCount(supabase))),
+    };
+  }
   return saveAnswerRows(supabase, item, v.value, before);
 }
 

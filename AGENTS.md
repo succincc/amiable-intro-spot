@@ -38,6 +38,10 @@ The owner sets direction. Lovable hosts the app and owns the interface. The engi
 
 **Submit pressed:** `jobs.submitted_at` (migration 20261129090000) is when the final Submit was pressed, written just before the press. A posting with it set is never claimed or put back in the queue by the engine or the database; to send one again on purpose, the same update clears it.
 
+**Held sends:** `jobs.send_hold` (migration 20261129171000) is `uncertain` where whether the application reached the employer is not known (sent and unconfirmed, interrupted, or a note that says the page left the form after Submit). A held posting, or one whose `help_reason` is `unconfirmed` or `interrupted`, is never claimed, pressed or moved back to the queue by any update; a page offers a posting again only through `reconsiderPosting` (`src/lib/reconsider.functions.ts`), which warns first where it may already be with the employer and requires the person's explicit confirmation.
+
+**Default facts:** a profile fact still at its column's default and never confirmed by the person is not sent on forms (`factgate.mjs`, `docs/DEFAULTS.md`); the onboarding review (`src/lib/review.functions.ts`) asks it once and its confirmation sends back the postings that waited on it.
+
 **Publishing:** a migration is applied only when the owner's publish request names it.
 
 ## This repository is public

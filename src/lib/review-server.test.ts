@@ -5,7 +5,7 @@
 // be skipped. Made-up rows only.
 import { describe, expect, it } from "vitest";
 import * as Q from "./questionnaire";
-import { FACTS } from "./review";
+import { FACTS, forQuestionnaire } from "./review";
 import { saveReviewItem, type Db } from "./review.server";
 
 type Row = Record<string, unknown>;
@@ -226,5 +226,72 @@ describe("saving a review item", () => {
       await saveReviewItem(before.db, { key: "nothing", answer: "Yes", skip: false }),
     ).toMatchObject({ ok: false });
     expect(before.writes).toEqual([]);
+  });
+
+  it("saves a statement as one confirmed mark, and a held fact a parked posting waits on with its mark too", async () => {
+    const base = tables();
+    base["jobs"] = [
+      ...(base["jobs"] ?? []),
+      {
+        id: "j2",
+        company: "Acme Parts",
+        status: "needs_help",
+        help_reason: "incomplete",
+        applied_at: null,
+        last_error:
+          "Filled 9 fields. Stopped before clicking: Have you ever been terminated from a job?",
+      },
+      {
+        id: "j3",
+        company: "Beta Foods",
+        status: "needs_help",
+        help_reason: "incomplete",
+        applied_at: null,
+        last_error:
+          "Filled 9 fields. Stopped before clicking: Are you authorized to work in the United States?",
+      },
+    ];
+    const s = fake(base, { migrated: true });
+    expect(
+      await saveReviewItem(s.db, { key: "statement:terminated", answer: "No", skip: false }),
+    ).toMatchObject({ ok: true, saved: 1 });
+    expect(s.writes).toEqual([
+      {
+        table: "review_marks",
+        op: "upsert",
+        values: expect.objectContaining({
+          item: "statement:terminated",
+          state: "confirmed",
+          value: "No",
+        }),
+      },
+    ]);
+    expect(
+      await saveReviewItem(s.db, { key: "statement:terminated", answer: "maybe", skip: true }),
+    ).toMatchObject({ ok: false });
+    // The held fact asked through the questionnaire's group: the same value,
+    // so the mark is what settles it.
+    const { saveGroupAnswer, loadReview } = await import("./review.server");
+    const t = fake(base, { migrated: true });
+    const { review } = await loadReview(t.db);
+    expect(review.entries.find((e) => e.key === "fact:work_authorized")).toMatchObject({
+      blocks: 1,
+      frees: 1,
+    });
+    const qi = forQuestionnaire(base["profile"]?.[0] ?? null, []);
+    const q = Q.buildQuestionnaire({
+      jobs: base["jobs"] as Q.WaitingJob[],
+      answers: base["answers"] as Q.AnswerRow[],
+      profile: qi.profile,
+      held: qi.held,
+      statements: qi.statements,
+    });
+    const g = q.groups.find((x) => x.key === "profile:work_authorized");
+    expect(g?.saveTo).toBe("profile");
+    await saveGroupAnswer(t.db, g as Q.Group, "Yes");
+    expect(t.writes.map((w) => [w.table, w.op, (w.values as Row)["item"] ?? null])).toEqual([
+      ["profile", "update", null],
+      ["review_marks", "upsert", "fact:work_authorized"],
+    ]);
   });
 });

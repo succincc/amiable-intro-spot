@@ -21,6 +21,9 @@ fs.writeFileSync(path.join(ext, "manifest.json"), JSON.stringify(man));
 
 const WALL = process.env.WALL === "1";
 let patched = [];
+// When the press was written down (jobs.submitted_at) and when the form got it.
+let pressMarkedAt = null;
+let gotAt = null;
 let got = null;
 let wallCleared = !WALL;
 const POSTING = `<!doctype html><title>Store Manager</title><h1>Store Manager</h1><p>About the job.</p>
@@ -60,14 +63,20 @@ const server = http.createServer((req, res) => {
     if (u.pathname === "/job") return send("text/html", POSTING);
     if (u.pathname === "/cleared") { wallCleared = true; return send("text/plain", "ok"); }
     if (u.pathname === "/apply") return send("text/html", wallCleared ? FORM : WALLPAGE);
-    if (u.pathname === "/got") { got = JSON.parse(body); return send("application/json", "{}"); }
+    if (u.pathname === "/got") { got = JSON.parse(body); gotAt ??= Date.now(); return send("application/json", "{}"); }
     if (u.pathname.startsWith("/auth/v1/")) return send("application/json", JSON.stringify({ access_token: "t", refresh_token: "r", expires_in: 3600 }));
     if (u.pathname.startsWith("/storage/v1/object/")) return send("application/pdf", Buffer.from("%PDF-1.4 a resume, such as it is"));
     if (u.pathname === "/rest/v1/profile") return send("application/json", JSON.stringify([{ id: 1, full_name: "Sam Fixture", email: "sam.fixture@example.com", phone: "7325550100", resume_file_path: "u/1/resume.pdf", resume_file_name: "Sam_Fixture.pdf", resume_text: "x" }]));
     if (u.pathname === "/rest/v1/answers") return send("application/json", req.method === "GET" ? "[]" : "");
     if (u.pathname === "/rest/v1/v_stats") return send("application/json", "[{}]");
     if (u.pathname === "/rest/v1/jobs") {
-      if (req.method === "PATCH") { patched.push({ q: u.search, body: JSON.parse(body) }); return send("application/json", ""); }
+      if (req.method === "PATCH") {
+        const b = JSON.parse(body);
+        patched.push({ q: u.search, body: b });
+        // The press written down before it is made: the row it marked.
+        if (b.submitted_at) { pressMarkedAt ??= Date.now(); return send("application/json", JSON.stringify([{ id: "j1" }])); }
+        return send("application/json", "");
+      }
       const open = !patched.some((p) => p.body.status);
       return send("application/json", JSON.stringify(open ? [{ id: "j1", title: "Store Manager", company: "Fixture Co", url: base + "/job", apply_url: base + "/job", ats: "smartrecruiters" }] : []));
     }
@@ -108,7 +117,11 @@ while (Date.now() < deadline && !patched.some((p) => p.body.status)) {
 }
 console.log("form was given:", JSON.stringify(got));
 console.log("panel was told:", JSON.stringify(patched.map((p) => ({ status: p.body.status, help: p.body.help_reason, err: p.body.last_error }))));
-const ok = got && got[0] === "Sam" && got[1] === "Fixture" && got[2] === "sam.fixture@example.com" && /732/.test(got[3]) && /^Sam_Fixture\.pdf:\d+$/.test(got[4] ?? "") && patched.some((p) => p.body.status === "applied");
+// Pressed by the extension (not by its owner, as in EXTRA=1): the press was
+// on the record before the form had it.
+const pressedFirst = process.env.EXTRA === "1" || (pressMarkedAt !== null && gotAt !== null && pressMarkedAt <= gotAt);
+console.log("press written down before it was made:", pressedFirst);
+const ok = got && got[0] === "Sam" && got[1] === "Fixture" && got[2] === "sam.fixture@example.com" && /732/.test(got[3]) && /^Sam_Fixture\.pdf:\d+$/.test(got[4] ?? "") && patched.some((p) => p.body.status === "applied") && pressedFirst;
 console.log(ok ? "PASS" : "FAIL");
 await ctx.close();
 server.close();

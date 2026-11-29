@@ -547,6 +547,8 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
         // pressed: nothing was sent. The button is made ready first
         // (scrolled to, Playwright's checks on it made without a click), so
         // between the mark and the click there is the click alone.
+        // No gate to ask (a caller that passed none): never pressed.
+        if (!opts.beforeSubmit) return { status: "queued", heldAtSubmit: "unknown", note: `${platform}: not pressed: no Submit gate to ask`, filled: totalFilled };
         await finalBtn.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
         await finalBtn.click({ trial: true, timeout: 4000 }).catch(() => {});
         if (opts.beforeSubmit) {

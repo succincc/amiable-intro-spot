@@ -37,9 +37,11 @@ export type QuestionnaireItem = {
   kind: Kind;
   /** For "choice" (and "yesno"): the form's own answers, to be shown as they are. */
   options: string[];
-  /** Saved to the profile field named, or as a confirmed answer to the question. */
-  saveTo: "profile" | "answer";
+  /** Saved to the profile field named, as a confirmed answer to the question, or as the person's answer to a statement (one answer for every wording). */
+  saveTo: "profile" | "answer" | "statement";
   profileField: string | null;
+  /** The statement it is, for saveTo "statement" (review.ts): asked as its own question. */
+  statement: string | null;
   /** Another profile field that would settle it too ("date_of_birth" for an age question). */
   settledBy: string | null;
   /** The record already answers it, and a form stopped on it all the same. */
@@ -80,10 +82,19 @@ async function pages<T>(
   return out;
 }
 
-/** The person's own parked postings, answers and profile, and the questionnaire made from them. */
+/**
+ * The person's own parked postings, answers and profile, and the
+ * questionnaire made from them, as the applier reads the record: a default
+ * fact the person never confirmed is not on file (review.ts
+ * forQuestionnaire), so a posting waiting on one is asked as that fact.
+ */
 async function load(supabase: Db) {
   const { data: p, error } = await supabase.from("profile").select("*").eq("id", 1).maybeSingle();
   if (error) throw new Error(error.message);
+  const { loadMarks, loadAnswers } = await import("@/lib/review.server");
+  const { forQuestionnaire } = await import("@/lib/review");
+  const { marks } = await loadMarks(supabase);
+  const qi = forQuestionnaire((p ?? null) as Record<string, unknown> | null, marks);
   const jobs = await pages<WaitingJob>((from) =>
     supabase
       .from("jobs")
@@ -94,17 +105,13 @@ async function load(supabase: Db) {
       .order("id", { ascending: true })
       .range(from, from + 999),
   );
-  const answers = await pages<AnswerRow>((from) =>
-    supabase
-      .from("answers")
-      .select("id,q_key,question,answer,confirmed,options,field_type")
-      .order("id", { ascending: true })
-      .range(from, from + 999),
-  );
+  const answers: AnswerRow[] = (await loadAnswers(supabase)).rows;
   return buildQuestionnaire({
     jobs,
     answers,
-    profile: (p ?? null) as Record<string, unknown> | null,
+    profile: qi.profile,
+    statements: qi.statements,
+    held: qi.held,
   });
 }
 

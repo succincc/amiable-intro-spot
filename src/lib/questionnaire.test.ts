@@ -9,6 +9,8 @@ import * as Q from "./questionnaire";
 const engine = await import("../../normalize.mjs");
 // @ts-expect-error -- the engine's plain-JS copy
 const screening = await import("../../screening.mjs");
+// @ts-expect-error -- the engine's plain-JS copy
+const engineFacts = await import("../../factgate.mjs");
 
 type Corpus = {
   keys: Array<{ q: string; company: string; key: string }>;
@@ -17,6 +19,9 @@ type Corpus = {
   fields: Array<{ key: string; field: string | null }>;
   matches: Array<{ stop: string; cut: boolean; key: string; same: boolean }>;
   screening: Array<{ key: string; compound: boolean; otherCountry: boolean }>;
+  facts: Array<{ field: string; item: string }>;
+  statements: Array<{ q: string; company: string; statement: string | null }>;
+  topics: Array<{ key: string; person: boolean }>;
 };
 const corpus = JSON.parse(
   readFileSync(new URL("../../loadtest/question-keys.json", import.meta.url), "utf8"),
@@ -43,6 +48,30 @@ describe("one reading of a question, in the engine, the panel and the database",
   it("names the profile field a question comes from, and only where the applier answers it from that field", () => {
     for (const e of corpus.fields)
       expect([e.key, Q.profileFieldFor(e.key)]).toEqual([e.key, e.field]);
+  });
+  it("reads a held fact's own question, as the applier writes it on a parked posting, as that fact", () => {
+    for (const e of corpus.facts) {
+      expect([e.item, Q.profileFieldFor(Q.questionKey(e.item))]).toEqual([e.item, e.field]);
+      expect(Q.forPerson(e.item)).toBe(true);
+      expect(engineFacts.FACT_ITEM[e.field as keyof typeof engineFacts.FACT_ITEM]).toBe(e.item);
+    }
+    expect(corpus.facts.map((e) => e.field)).toEqual(Object.keys(engineFacts.FACT_ITEM));
+  });
+  it("tells the statement a question is a wording of, as the engine does", () => {
+    for (const e of corpus.statements) {
+      expect([e.q, Q.statementFor(Q.questionKey(e.q, e.company))]).toEqual([e.q, e.statement]);
+      expect([e.q, engineFacts.statementFor(e.q, e.company)]).toEqual([e.q, e.statement]);
+    }
+    expect(Object.keys(Q.STATEMENT_LABELS)).toEqual(Object.keys(engineFacts.STATEMENTS));
+    for (const [id, label] of Object.entries(Q.STATEMENT_LABELS))
+      expect(engineFacts.STATEMENTS[id as keyof typeof engineFacts.STATEMENTS].label).toBe(label);
+    expect(corpus.statements.filter((e) => e.statement).length).toBeGreaterThanOrEqual(15);
+  });
+  it("tells a question only the person answers", () => {
+    for (const e of corpus.topics) {
+      expect([e.key, Q.PERSON_TOPIC.test(e.key)]).toEqual([e.key, e.person]);
+      expect([e.key, engineFacts.PERSON_TOPIC.test(e.key)]).toEqual([e.key, e.person]);
+    }
   });
   it("tells a question about another country, and one that sets two conditions, as the engine does", () => {
     for (const e of corpus.screening) {
@@ -152,9 +181,56 @@ describe("the questionnaire", () => {
   it("never merges questions whose answers could differ", () => {
     expect(by("how many years of retail experience do you have")?.blocks).toBe(1);
     expect(by("how many years of management experience do you have")?.blocks).toBe(1);
-    const acme = q.groups.filter((g) => g.key.startsWith("have you ever worked for this employer"));
+    // Once the person has said their resume does not list every employer,
+    // "have you worked for this employer" is each employer's own question.
+    const apart = Q.buildQuestionnaire({
+      jobs,
+      answers,
+      profile,
+      statements: { resume_complete: "No" },
+    });
+    const acme = apart.groups.filter((g) =>
+      g.key.startsWith("have you ever worked for this employer"),
+    );
     expect(acme.map((g) => g.employer).sort()).toEqual(["Acme Parts", "Beta Foods"]);
     expect(acme.every((g) => g.blocks === 1)).toBe(true);
+  });
+
+  it("asks a statement once for every wording and employer it settles, until the person answers it", () => {
+    const st = by("statement:resume_complete");
+    expect(st).toMatchObject({
+      saveTo: "statement",
+      statement: "resume_complete",
+      blocks: 2,
+      kind: "yesno",
+      employer: null,
+    });
+    expect(st?.question).toBe(Q.STATEMENT_LABELS["resume_complete"]);
+    expect(q.groups.some((g) => g.key.startsWith("have you ever worked for this employer"))).toBe(
+      false,
+    );
+    // Said: every employer is on the resume, and neither is named on it.
+    const said = Q.buildQuestionnaire({
+      jobs,
+      answers,
+      profile: { ...profile, resume_text: "Clerk, Gamma Stores, 2020 - Present" },
+      statements: { resume_complete: "Yes" },
+    });
+    expect(said.groups.some((g) => /worked for this employer|resume_complete/.test(g.key))).toBe(
+      false,
+    );
+    // One the resume names is the person's to say.
+    const named = Q.buildQuestionnaire({
+      jobs,
+      answers,
+      profile: { ...profile, resume_text: "Clerk, Acme Parts, 2020 - Present" },
+      statements: { resume_complete: "Yes" },
+    });
+    expect(
+      named.groups
+        .filter((g) => g.key.startsWith("have you ever worked for this employer"))
+        .map((g) => g.employer),
+    ).toEqual(["Acme Parts"]);
   });
 
   it("puts one age question's writings together, and never another age", () => {
@@ -186,7 +262,8 @@ describe("the questionnaire", () => {
 
   it("leaves out what is answered, what is the program's own, and postings that may have gone", () => {
     expect(by("can you work weekends")).toBeUndefined();
-    expect(q.groups.some((g) => /resume/i.test(g.question))).toBe(false);
+    // The resume's upload box is the program's own, never a question.
+    expect(q.groups.some((g) => g.members.some((m) => /^resume$/i.test(m.question)))).toBe(false);
     expect(q.answeredStillWaiting).toBe(1);
     expect(q.waitingPostings).toBe(14);
   });

@@ -62,6 +62,7 @@ import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } fr
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-selectors.mjs";
 import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
+import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -155,6 +156,54 @@ const SUBMIT = {
   capHit: false,
   counts: { pressed: 0, stopped: 0, cap: 0, unknown: 0 },
 };
+
+/**
+ * The profile's defaults held for the person's confirmation this round
+ * (factgate.mjs; set up in main()): which, the statements they answered,
+ * the profile as it is (full) and as the applier answers from it (masked).
+ */
+const HOLD = { marksRead: false, held: [], statements: {}, full: null, masked: null };
+
+/**
+ * Whether a saved answer is one this round does not use: not said by the
+ * person (answers.provenance), to a question only they answer: a
+ * statement's wording, a person-only topic, or a question about a held
+ * fact. As the panel (src/lib/questionnaire.ts notTheirs) and the database
+ * (question_person_only, migration 20261129170000) read it.
+ */
+function notTheirsNow(a) {
+  const q = String(a?.question || a?.q_key || "");
+  if (!q) return false;
+  if (a?.provenance === "person" || (a?.provenance == null && /^about you:/i.test(q.trim()))) return false;
+  if (statementFor(q) || PERSON_TOPIC.test(questionKey(q))) return true;
+  const f = factOfQuestion(q);
+  return Boolean(f && HOLD.held.includes(f));
+}
+
+/**
+ * The held facts a stopped item waited on: those whose value on file the
+ * applier's rules would have answered it from (answerQuestion, fieldValue,
+ * lastResort), one fact at a time. Nothing is printed while they are asked.
+ */
+function heldFor(label, job) {
+  if (!HOLD.held.length || !HOLD.full || !HOLD.masked) return [];
+  const quiet = console.log;
+  console.log = () => {};
+  try {
+    const say = (pp) => {
+      const own = forPosting(pp, job);
+      const v = answerQuestion(label, own) ?? fieldValue(label, own) ?? lastResort(label, own, job) ?? null;
+      return v === undefined ? null : v;
+    };
+    const now = say(HOLD.masked);
+    if (String(now) === String(say(HOLD.full))) return [];
+    return HOLD.held.filter((f) => String(say({ ...HOLD.masked, [f]: HOLD.full[f] })) !== String(now));
+  } catch {
+    return [];
+  } finally {
+    console.log = quiet;
+  }
+}
 
 if (!SUPABASE_URL || !ANON_KEY || !AP_EMAIL || !AP_PASSWORD) {
   console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD secret.");
@@ -413,7 +462,9 @@ export function sameStopAgain(job, outcome) {
   if (!RETRYABLE_PARKED.includes(String(outcome?.help_reason ?? ""))) return false;
   const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").replace(NOT_PRESSED, "").trim();
   const now = String(outcome?.note ?? "").trim();
-  return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
+  // The note as it is kept: a stop on a held default fact named as the fact.
+  const kept = HOLD.held.length && outcome?.help_reason === "incomplete" ? noteWithFacts(now, (item) => heldFor(item, job)).trim() : now;
+  return Boolean(before) && (before === now || before === kept) && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
 // Whether a posting parked as an error was in fact submitted and then left
 // by the page (submitgate.mjs, where the reporters read it too).
@@ -725,8 +776,9 @@ function livesInListedState(label, p) {
 /**
  * The day the owner could start, from what the profile says: a date as a
  * date, "two weeks" as two weeks from today — the day of the application —
- * "immediately" as a few days on, and two weeks out where it says nothing
- * that can be read. Never a day that has passed.
+ * "immediately" as a few days on. Nothing where it says nothing that can be
+ * read (two weeks out was assumed until 29 Nov): a start date is the
+ * person's to give. Never a day that has passed.
  */
 function startDateFrom(text, now = new Date()) {
   const DAY = 86_400_000;
@@ -741,7 +793,7 @@ function startDateFrom(text, now = new Date()) {
   if (/\b(immediate(ly)?|asap|right away|now|any ?time)\b/.test(t)) return new Date(now.getTime() + 3 * DAY);
   const d = t ? new Date(text) : null;
   if (d && !Number.isNaN(d.getTime()) && d.getTime() > now.getTime()) return d;
-  return new Date(now.getTime() + 14 * DAY);
+  return null;
 }
 
 /** "Yes" or "No" to being eighteen, from a date of birth on file; null without one. */
@@ -848,7 +900,9 @@ function answerQuestion(label, p) {
   // the search itself is set up — this system only ever offers jobs inside
   // the radius the user chose, so not relocating is already their position.
   // Recorded as a question either way, so it can be changed in the panel.
-  if (has(label, "relocate", "relocation", "relocating", "relocated")) return p.willing_to_relocate ?? "No";
+  // From the fact on file only: a relocation preference nobody confirmed is
+  // held for the person (factgate.mjs), and nothing is assumed in its place.
+  if (has(label, "relocate", "relocation", "relocating", "relocated")) return p.willing_to_relocate ?? null;
   if (has(label, "veteran", "protected veteran", "veterans", "military service")) {
     return p.veteran_status;
   }
@@ -927,13 +981,29 @@ function answerQuestion(label, p) {
   // applies. This program answers "were you referred" and "do you have
   // relatives here" with no; the name that goes with a no is "N/A". Two
   // Workday applications stopped on the box with everything else filled.
-  if (/^\s*if (applicable|any|so|yes)\b[^.?]{0,90}\bname of the (person|employee|relative|individual|team member)\b/i.test(String(label))) {
+  // Only where the box is about a referral alone: whether a relative works
+  // there is the person's to say (no rule answers it), so a box that also
+  // asks for a relative's name is theirs too.
+  if (/^\s*if (applicable|any|so|yes)\b[^.?]{0,90}\bname of the (person|employee|individual|team member)\b/i.test(String(label)) &&
+      !/\b(relative|related|family|household)\b/i.test(String(label))) {
     return "N/A";
+  }
+  // The statements one answer of the person's settles for every wording
+  // (factgate.mjs): never terminated, bound by no restrictive agreement,
+  // never debarred, a resume listing every employer. Answered only from
+  // what the person said in the review; until then such a question waits
+  // for them.
+  {
+    const st = statementAnswer(label, p);
+    if (st) return st;
   }
   // Asked a dozen ways, each naming the employer: "have you ever worked for
   // Airbnb", "have you ever been employed full-time at Block or its
-  // subsidiaries", "have you ever provided any contract work for". All the
-  // same question, and the rule only knew three phrasings.
+  // subsidiaries", "have you ever provided any contract work for". Answered
+  // "No" for everybody until 29 Nov. Whether a person worked for an
+  // employer is theirs to say: from the statement above (the resume lists
+  // every employer, and does not name this one), or from them, once per
+  // employer (the questionnaire). Never assumed.
   if (has(label, "previously worked", "former employee", "worked here before",
                  "previously interviewed", "interviewed with", "previously applied",
                  "previously been employed", "ever worked for", "ever worked at",
@@ -945,7 +1015,7 @@ function answerQuestion(label, p) {
                  "do you currently work for", "currently work for",
                  "currently working for", "currently working at", "currently employed by",
                  "currently employed at", "currently employed with", "current employee of")) {
-    return "No";
+    return null;
   }
 
   // Policies and attestations: a box that must be acknowledged before an
@@ -973,9 +1043,11 @@ function answerQuestion(label, p) {
   if (has(label, "convicted", "felony", "criminal", "conviction", "misdemeanor", "misdemeanour")) return null;
   // Non-compete, asked the long way round. Booz Allen words it "have you
   // entered into any agreement in connection with your current employment".
+  // Answered "No" for everybody until 29 Nov; now from the person's own
+  // statement (above) or by them.
   if (has(label, "non-compete", "noncompete", "restrictive covenant",
                  "entered into any agreement", "non-solicitation")) {
-    return "No";
+    return null;
   }
 
   // Post-government employment restrictions, which a federal contractor asks
@@ -990,8 +1062,12 @@ function answerQuestion(label, p) {
                  "government employment", "federal employee", "public official",
                  "involved in procurement", "contract award", "government official",
                  "government employee", "procurement official", "contracting officer")) {
+    // No only where the person said their resume lists every employer and
+    // it shows no government work; a resume that may leave some out says
+    // nothing either way.
     const worked = /\b(federal|government|municipal|state agency|department of|u\.?s\.? (army|navy|air force)|contracting officer|GS-\d)/i;
-    return worked.test(String(p.resume_text ?? "")) ? null : "No";
+    if (worked.test(String(p.resume_text ?? ""))) return null;
+    return p.statements?.resume_complete === "Yes" ? "No" : null;
   }
 
   // Working arrangements. The search only ever offers jobs inside the radius
@@ -1003,27 +1079,23 @@ function answerQuestion(label, p) {
                  "travel requirement")) {
     return null;
   }
-  if (has(label, "on-site", "onsite", "in the office", "five days a week",
-                 "work from the office", "hybrid schedule")) {
+  // Where the work is: the search kept postings within the person's own
+  // radius. How many days a week, or a hybrid schedule, is the person's
+  // to say (a schedule: screening.mjs PERSONAL_FACT).
+  if (has(label, "on-site", "onsite", "in the office", "work from the office") &&
+      !has(label, "five days a week", "5 days a week", "hybrid schedule", "days per week", "days a week")) {
     return "Yes";
   }
 
-  // Screening questions a real Workday questionnaire asks, each with one
-  // truthful answer that does not need to be guessed at.
-  if (has(label, "relatives", "family members", "related to anyone", "immediate family")) {
-    return "No";
-  }
-  // "In the event an offer of employment is made, are there any factors BMS
-  // should consider when ..." — a question whose honest answer is no unless
-  // the candidate says otherwise, and they can say so in the panel.
-  if (has(label, "any factors", "anything else we should", "any other information")) {
-    return "No";
-  }
-  // "To the best of your knowledge, are you ... ?" is a disclosure question,
-  // and for someone with nothing to disclose the answer is no — which this
-  // employer offers as "Not to my knowledge".
-  if (has(label, "to the best of your knowledge", "best of my knowledge", "are you aware of")) {
-    return "No";
+  // Relatives or household members at the employer, a conflict of
+  // interest, "any factors we should consider", and "to the best of your
+  // knowledge, are you...": each answered "No" for everybody until 29 Nov.
+  // Each is a disclosure only the person can make, once per wording and
+  // employer (the questionnaire); nothing here answers it.
+  if (has(label, "relatives", "family members", "related to anyone", "immediate family",
+                 "any factors", "anything else we should", "any other information",
+                 "to the best of your knowledge", "best of my knowledge", "are you aware of")) {
+    return null;
   }
 
   // Consent, which comes in two kinds and deserves opposite answers.
@@ -1043,11 +1115,13 @@ function answerQuestion(label, p) {
   // truthful answer for nearly everyone is no — "debarment proceedings
   // pending" is the same question as "are you debarred", and missing the
   // noun form left it unanswered through four runs.
+  // Answered "No" for everybody until 29 Nov; now from the person's own
+  // statement (debarment, above) or by them, once per wording.
   if (has(label, "debarred", "debarment", "excluded", "exclusion list", "sanctions", "ofac",
                  "appeared on the", "disqualified", "pending inquiry", "licensing board",
                  "governmental entity", "investigated", "restricted by", "suspended",
                  "revoked", "barred from")) {
-    return "No";
+    return null;
   }
 
   // Asked by every pharma employer, and the resume is what knows.
@@ -1103,11 +1177,15 @@ function fieldValue(label, p) {
     // The option reads "United States of America (+1)", so "United States"
     // leaves two countries matching and nothing for Enter to accept. Spell it
     // the way the list spells it.
+    // The dialling code of the number on file: a number of ten digits, or
+    // one that starts +1, is a North American one.
     const c = String(p.country ?? "").toLowerCase();
-    if (!c || /^(us|usa|united states|united states of america)$/.test(c.trim())) {
+    const digits = String(p.phone ?? "").replace(/[^\d+]/g, "");
+    const nanp = /^(\+?1)?\d{10}$/.test(digits);
+    if (/^(us|usa|united states|united states of america)$/.test(c.trim()) || (!c && nanp)) {
       return "United States of America";
     }
-    return p.country;
+    return p.country || null;
   }
   if (has(label, "extension")) return "";
   // "Phone Device Type" on Workday: Mobile, Home, Work, Pager, Fax. The
@@ -1211,8 +1289,13 @@ function fieldValue(label, p) {
     return p.salary_expectation != null ? String(p.salary_expectation) : null;
   }
   // "How much notice would you need before starting the position?"
+  // From the start the person gave, in their own words where those are a
+  // length of time or "immediately" ("2 weeks" was assumed for everybody
+  // until 29 Nov); otherwise theirs to say.
   if (has(label, "notice period") || /\bhow (much|long)\b[^?]{0,30}\bnotice\b|\bnotice\b[^?]{0,40}\b(need|require|give|before starting)/i.test(label)) {
-    return "2 weeks";
+    const own = String(p.earliest_start ?? "").trim();
+    if (/^(immediate(ly)?|asap|right away|now)$/i.test(own)) return "None";
+    return /^(\d{1,2}|a|an|one|two|three|four|six|eight)\s*-?\s*(day|week|month)s?$/i.test(own) ? own : null;
   }
 
   // The signature block that closes a Workday application: a name typed as a
@@ -1239,9 +1322,10 @@ function fieldValue(label, p) {
       (has(label, "available", "earliest", "availability") &&
         /\b(start|date|when|begin|join|soon)\b/i.test(String(label))))
   ) {
-    // A blank start date blocks the whole application, and two weeks out is
-    // what the notice-period rule already answers in words.
-    return datePart(label, startDateFrom(p.earliest_start));
+    // From the start the person gave (a default nobody confirmed is held,
+    // factgate.mjs); nothing where there is none to read.
+    const when = startDateFrom(p.earliest_start);
+    return when ? datePart(label, when) : null;
   }
   // Zscaler asks "How did you learn about this job?" — same question, and
   // "hear" was the only verb this knew.
@@ -6917,18 +7001,24 @@ function defaultYesNo(label, p) {
     // No there turns away somebody who has it and did not write it down.
     if (words.length) return words.every((w) => new RegExp(`\\b${w.replace(/[+#]/g, "\\$&")}\\b`).test(resume)) ? "Yes" : null;
   }
+  // A resume that shows a business of the person's own running now says
+  // yes; one that does not says no only where the person said it lists
+  // every employer and is up to date (factgate.mjs resume_complete).
+  const complete = p?.statements?.resume_complete === "Yes";
   if (/second job|outside (business|employment|activit)|other employment|moonlight/.test(l)) {
-    return /\b(owner|founder|self-employed|freelance)\b[^\n]{0,80}\b(present|current)\b/.test(resume) ? "Yes" : "No";
+    return /\b(owner|founder|self-employed|freelance)\b[^\n]{0,80}\b(present|current)\b/.test(resume) ? "Yes" : complete ? "No" : null;
   }
 
-  // "Are you currently, or have you been, a contractor with Target?"
+  // "Are you currently, or have you been, a contractor with Target?" Work
+  // for the employer: from the resume, where the person said it lists
+  // every employer (statementAnswer, in answerQuestion); never assumed.
   if (/\b(contractor|contingent worker|consultant|temporary worker|temp worker|agency worker|vendor)\b[^?]{0,40}\b(with|for|at)\b/.test(l) && /\b(are you|have you|were you)\b/.test(l)) {
-    return "No";
+    return null;
   }
   // "As a Ryder employee, would you have your own business or work for
   // another company?" The resume shows whether one is being run now.
   if (/your own business|work for another (company|employer|organi[sz]ation)|another job|other (job|employer)s?\b|outside of [a-z0-9&' .-]{2,30} while/.test(l)) {
-    return /\b(owner|founder|co-founder|self-employed|freelance|proprietor)\b[^\n]{0,80}\b(present|current)\b/.test(resume) ? "Yes" : "No";
+    return /\b(owner|founder|co-founder|self-employed|freelance|proprietor)\b[^\n]{0,80}\b(present|current)\b/.test(resume) ? "Yes" : complete ? "No" : null;
   }
   // An opt-in to a messaging app the owner may not use is not consent
   // anyone gave: no, and the application goes on by email and phone.
@@ -7033,11 +7123,14 @@ function defaultYesNo(label, p) {
   }
   // Auditor independence: "employed with a public accounting firm that has
   // dealings with TD Bank", of the applicant or their family.
+  // It asks of the person's family too, which nothing on file says: a yes
+  // where the resume shows such a firm, otherwise the person's to answer.
   if (/public accounting firm|external auditor|audit firm/.test(l)) {
-    return /\b(deloitte|pwc|pricewaterhouse|ernst|kpmg|public accounting)\b/.test(resume) ? "Yes" : "No";
+    return /\b(deloitte|pwc|pricewaterhouse|ernst|kpmg|public accounting)\b/.test(resume) ? "Yes" : null;
   }
   // "Do you reside in the same household with someone employed at Lowe's?"
-  if (/same household|household member|live with (someone|anyone)/.test(l)) return "No";
+  // The person's to say (answered "No" for everybody until 29 Nov).
+  if (/same household|household member|live with (someone|anyone)/.test(l)) return null;
   // "…may be asked to submit to a screening test to detect the presence of…"
   // From the answer on file to "can you pass a background check", which
   // the panel asks of everyone; never assumed without one.
@@ -7046,11 +7139,15 @@ function defaultYesNo(label, p) {
   }
   // The tax-credit questionnaire some employers offer before an application.
   // Optional, about the employer's taxes, and it leads off the form.
-  if (/work opportunity tax credit|\bwotc\b/.test(l)) return "No";
+  // Declining to take the optional survey claims nothing; a question from
+  // inside it (benefits received, a period out of work) is the person's.
+  if (/work opportunity tax credit|\bwotc\b/.test(l)) {
+    return /\b(would you like|do you (want|wish)|willing|participate|complete|take|fill out|proceed|opt)\b/.test(l) ? "No" : null;
+  }
   // "Answer Yes if you have personally participated in any type of service
   // for Prudential…": prior work for the employer, by another name.
   if (/\b(participated in|performed|provided|rendered)\b[^?]{0,30}\bservices?\b[^?]{0,10}\b(for|to)\b/.test(l)) {
-    return "No";
+    return null;
   }
   // "Are you currently a Ryder employee?" The resume says who the employer is.
   {
@@ -7058,7 +7155,9 @@ function defaultYesNo(label, p) {
     if (m) {
       const name = m[1].trim().split(/\s+/)[0] ?? "";
       const current = new RegExp(`${name.replace(/[^a-z0-9]/g, ".")}[^\\n]{0,80}\\b(present|current)\\b`).test(resume);
-      return name.length > 2 && current ? "Yes" : "No";
+      // A job there running to now on the resume says yes; nothing else
+      // says no (statementAnswer, in answerQuestion, for a complete resume).
+      return name.length > 2 && current ? "Yes" : null;
     }
   }
   // The Open Payments question: is the applicant a practising clinician.
@@ -7067,45 +7166,67 @@ function defaultYesNo(label, p) {
     return /\b(physician|registered nurse|nurse practitioner|pharmacist|dentist|doctor of (medicine|osteopath\w*)|physician assistant)\b/.test(resume) ? "Yes" : null;
   }
   if (/medicare and medicaid|open payments|sunshine act|health ?care (professional|provider|practitioner)/.test(l)) {
-    return /\b(physician|registered nurse|nurse practitioner|pharmacist|dentist|doctor of (medicine|osteopath\w*)|physician assistant)\b/.test(resume) ? "Yes" : "No";
+    return /\b(physician|registered nurse|nurse practitioner|pharmacist|dentist|doctor of (medicine|osteopath\w*)|physician assistant)\b/.test(resume) ? "Yes" : complete ? "No" : null;
   }
   // "Do you have any agreement that would restrict you from working here?"
+  // The person's own statement (restrictive_agreement, in answerQuestion),
+  // or theirs to answer: answered "No" for everybody until 29 Nov.
   if (/\bany (agreements?|contracts?|obligations?|restrictions?) (that|which|with)\b|restrict(s|ed|ing)? (you|your)\b|prevent you from|prohibit you from/.test(l)) {
-    return "No";
+    return null;
   }
   // "Are you a career returner?" — someone back from a multi-year break.
-  if (/career returner|returnship|career break/.test(l)) return "No";
+  // The person's to say.
+  if (/career returner|returnship|career break/.test(l)) return null;
   // "Have you worked for PricewaterhouseCoopers?" The resume lists employers.
   {
     const m = l.match(/have you (?:ever |previously )?(?:worked|been employed) (?:for|at|by) ([a-z0-9&.' -]{3,40})/);
     if (m) {
       const name = m[1].replace(/\b(or|and|any|its|the|a|an|before|previously|in the past)\b.*$/, "").trim().split(/\s+/)[0] ?? "";
       // "Have you been employed for at least 18 years..." names no employer.
-      if (name.length > 2 && !/^(at|least|more|over|than|\d+)$/.test(name)) return resume.includes(name) ? "Yes" : "No";
+      // Named on the resume: yes. Not named: the person's to say (or "No"
+      // from their statement that the resume lists every employer, in
+      // answerQuestion).
+      if (name.length > 2 && !/^(at|least|more|over|than|\d+)$/.test(name)) return resume.includes(name) ? "Yes" : null;
     }
   }
 
   // "Have you led account managers, as a manager or a team lead?" What the
   // resume shows of leading anyone.
+  // A resume that does not show it says nothing: never a No on the
+  // person's behalf for something they may have done.
   if (/\bhave you (ever |previously )?(led|managed|supervised|mentored|coached|trained)\b/.test(l)) {
-    return /\b(supervis\w*|manag(ed|er|ing)\w*|team lead\w*|led (a|the) team|director|mentor\w*|coach\w*|train(ed|ing) (new|staff|team|employees))\b/.test(resume) ? "Yes" : "No";
+    return /\b(supervis\w*|manag(ed|er|ing)\w*|team lead\w*|led (a|the) team|director|mentor\w*|coach\w*|train(ed|ing) (new|staff|team|employees))\b/.test(resume) ? "Yes" : null;
   }
 
   // "Are you currently or previously an employee, intern or contractor of
   // ours?" The resume lists every employer; one that is not on it is a no.
   if (/\b(currently or previously|current or former|previously or currently|former or current|now or (ever|previously))\b[^?]{0,60}\b(employee|employed|intern|contractor|worker|worked|affiliat\w*)\b/.test(l)) {
-    return "No";
+    return null;
   }
-  // "Are you currently employed?" The resume says whether a job runs to now.
+  // "Are you currently employed?" The resume says whether a job runs to now;
+  // one that shows none says no only where the person said it is complete
+  // and up to date.
   if (/^are you (currently|presently) employed\b/.test(l)) {
-    return /\b(present|current)\b/.test(resume) ? "Yes" : "No";
+    return /\b(present|current)\b/.test(resume) ? "Yes" : complete ? "No" : null;
   }
 
   // Conflicts, restrictions and adverse history: No. Not sponsorship: that
   // is the person's own immigration status, answered from what they put on
   // file (answerQuestion) for the United States only, and never assumed.
   if (/\b(convicted|conviction|felony|felonies|misdemean|criminal|pleaded|plead guilty)/.test(l)) return null;
-  if (/relationship|relative|related to|family member|financial interest|conflict of interest|non-?compete|restrictive covenant|subject to any|terminated|discharged|dismissed|disciplin|debarr|sanction|suspended|revoked|lawsuit|bankrupt|government official|represented by|recruiting agency|staffing agency|third.party recruiter/.test(l)) {
+  // Until 29 Nov every one of these was answered "No" for everybody:
+  // relatives, a financial interest, a conflict of interest, a non-compete,
+  // being terminated or disciplined, a debarment, a lawsuit, a bankruptcy,
+  // a government official. Each is the person's to state: from their own
+  // statement where one covers it (terminated, restrictive_agreement,
+  // debarment: statementAnswer in answerQuestion), otherwise by them, once
+  // per wording (the questionnaire). Only being represented by an agency in
+  // this application is known here: this program applies directly, so
+  // nobody represents it.
+  if (/relationship|relative|related to|family member|financial interest|conflict of interest|non-?compete|restrictive covenant|subject to any|terminated|discharged|dismissed|disciplin|debarr|sanction|suspended|revoked|lawsuit|bankrupt|government official/.test(l)) {
+    return null;
+  }
+  if (/represented by|recruiting agency|staffing agency|third.party recruiter/.test(l)) {
     return "No";
   }
 
@@ -7247,14 +7368,17 @@ function lastResort(label, p, job) {
       r.match(/\b(?:team|staff|crew|group) of (\d{1,4})\b/i) ??
       r.match(/\b(?:led|managed|supervised|oversaw|directed)\s+(?:a\s+)?(?:team of\s+)?(\d{1,4})\+?\s+(?:employees|people|associates|team members|staff|direct reports|reps|technicians|workers)/i) ??
       r.match(/\b(\d{1,4})\+?\s+(?:direct reports|employees|team members|associates)\b/i);
-    return m ? String(Number(m[1])) : "1";
+    // Without a number on the resume it is the person's to say ("1" was
+    // answered for everybody until 29 Nov, a team nobody said they led).
+    return m ? String(Number(m[1])) : null;
   }
   // "What type of leadership experience do you have?"
   if (/\b(type|kind) of leadership experience\b/i.test(l)) {
     const r = String(job?.tailored_resume || p?.resume_text || "").toLowerCase();
     if (/\b(army|navy|air force|marine corps|marines|coast guard|national guard|military)\b/.test(r)) return "Military";
     if (/\b(retail|store|shop|merchandis\w*|restaurant|franchise)\b/.test(r)) return "Retail";
-    return "Other";
+    // Nothing on the resume to go by: the person's to say, not "Other".
+    return null;
   }
 
   // "Prologis uses HiredScore, an AI-enabled tool…" over "I agree" and "I opt
@@ -7269,7 +7393,9 @@ function lastResort(label, p, job) {
     const resume = String(job?.tailored_resume || p?.resume_text || "").toLowerCase();
     const known = ["Customer Service", "Microsoft Excel", "Sales", "Inventory Management", "Scheduling", "SQL",
                    "Vendor Management", "Microsoft Office", "Project Management", "Data Analysis", "Leadership", "Communication"];
-    return known.find((k) => resume.includes(k.toLowerCase())) ?? "Communication";
+    // A skill the resume names, or nothing: "Communication" was typed for
+    // everybody whose resume named none of these until 29 Nov.
+    return known.find((k) => resume.includes(k.toLowerCase())) ?? null;
   }
 
   // "What is your highest level of education?" as a search box. The resume
@@ -7578,7 +7704,12 @@ const NEVER_INFER_ABOUT_THEM =
 // only guess at: a licence, a clearance, an age, the body, the hours, travel,
 // transportation, a background check or drug test (screening.mjs). Their
 // own answer, or nothing.
-const NEVER_INFER = new RegExp(`${NEVER_INFER_ABOUT_THEM.source}|\\blicen[sc]e|\\bclearance\\b|\\b(lift|lifting|stand for|standing for)\\b|\\b(weekends?|nights?|overtime|holidays?|shifts?|evenings?)\\b|\\btravel\\b|\\btransportation\\b|\\bdrug (test|screen)|background check|\\b(1[4-9]|2[0-5]) ?(\\+|or older|years of age|years old)|\\bat least (1[4-9]|2[0-5])\\b`, "i");
+// Nor what only the person can disclose (factgate.mjs): a dismissal, a
+// non-compete, a debarment or sanction, earlier work for the employer,
+// relatives or household there, a conflict or financial interest. Answered
+// "No" by rules for everybody until 29 Nov; never by a model either.
+const NEVER_DISCLOSE = /\b(terminat\w*|fired|dismiss\w*|discharg\w*|asked to resign|forced to resign|non.?compete|non.?solicit\w*|restrictive covenant|debar\w*|sanction\w*|exclusion list|relatives?|family members?|household|conflicts? of interest|financial interest|former employee|current or former|previously (worked|employed|applied|interviewed)|ever (worked|been employed) (for|at|by|as)|(worked|employed) (for|at|by) (us|this|our)\b)/;
+const NEVER_INFER = new RegExp(`${NEVER_INFER_ABOUT_THEM.source}|${NEVER_DISCLOSE.source}|\\blicen[sc]e|\\bclearance\\b|\\b(lift|lifting|stand for|standing for)\\b|\\b(weekends?|nights?|overtime|holidays?|shifts?|evenings?)\\b|\\btravel\\b|\\btransportation\\b|\\bdrug (test|screen)|background check|\\b(1[4-9]|2[0-5]) ?(\\+|or older|years of age|years old)|\\bat least (1[4-9]|2[0-5])\\b`, "i");
 
 // What the resume says about education, read from its own words. No model
 // call, so it still works on a day when Gemini is returning 503 — which is
@@ -9990,10 +10121,22 @@ async function readPosting(page, job) {
   }).catch(() => {});
 }
 
-/** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS). */
+/** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS), and with its employer (factgate.mjs statementAnswer). */
 function forPosting(profile, job) {
   const elsewhere = postingCountry(job?.location);
-  return elsewhere ? { ...profile, posting_country: elsewhere } : profile;
+  const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null };
+  if (elsewhere) out.posting_country = elsewhere;
+  return out;
+}
+
+/**
+ * Workday's "have you previously worked for us" box, known by its id: "No"
+ * only where the person said their resume lists every employer and it does
+ * not name this one (factgate.mjs resume_complete); otherwise the person's.
+ * Answered "No" for everybody until 29 Nov.
+ */
+function previousWorker(profile) {
+  return statementAnswer("Have you ever worked for this employer?", profile);
 }
 
 async function applyToJobOnce(context, job, profile, answers) {
@@ -11013,7 +11156,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const want =
               answerQuestion(question, profile) ??
               (/previousworker|previouslyworked|formeremployee|rehire/i.test(String(groupId ?? ""))
-                ? "No"
+                ? previousWorker(profile)
                 : null) ??
               lookupSaved(question) ??
               lastResort(question, profile, job);
@@ -12454,7 +12597,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const ruled =
               answerQuestion(label, profile) ??
               (/previousworker|previouslyworked|formeremployee|rehire/i.test(String(gid ?? ""))
-                ? "No"
+                ? previousWorker(profile)
                 : null);
             const savedHere = ruled == null ? lookupSaved(label) : null;
             const want =
@@ -14987,10 +15130,29 @@ const main = async () => {
     console.log(`${sentToday} of ${dailyCap} sent today; up to ${remainingToday} more.`);
   }
 
-  const p = { ...profileRow };
+  // The profile's defaults the person never confirmed, held for them
+  // (factgate.mjs): the applier answers as though they were not on file, so
+  // only a form that asks one waits, parked on the fact itself, and the
+  // person's confirmation in the review sends it back. The statements they
+  // answered there settle every wording of theirs. The review's record
+  // (review_marks, migration 20261129110000) is read with the person's own
+  // session; a database without it holds nothing (nothing could be
+  // confirmed there), and says so.
+  {
+    const marks = await allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000).then((r) => r ?? [], () => null);
+    HOLD.marksRead = marks !== null;
+    HOLD.held = marks === null ? [] : heldFacts(profileRow, marks);
+    HOLD.statements = statementsFrom(marks ?? []);
+    if (!HOLD.marksRead) console.log("default facts: the review's record is not in this database yet, so nothing is held for confirmation");
+    else console.log(`default facts held for the person's confirmation: ${HOLD.held.length}${HOLD.held.length ? ` (${HOLD.held.join(", ")})` : ""}; statements answered: ${Object.keys(HOLD.statements).length} of 4`);
+    if (HOLD.held.length) used("default fact held for the person's confirmation", HOLD.held.length);
+  }
+  const p = { ...asVerified(profileRow, HOLD.held), statements: HOLD.statements };
   const names = (p.full_name || "").trim().split(/\s+/);
   p.first_name = names[0] || "";
   p.last_name = names.length > 1 ? names[names.length - 1] : "";
+  HOLD.full = { ...profileRow, first_name: p.first_name, last_name: p.last_name, statements: HOLD.statements };
+  HOLD.masked = p;
 
   // Once a round, in the lane that always runs.
   // The person's own key to the writing model, where they have saved one.
@@ -15048,7 +15210,8 @@ const main = async () => {
   // An answer the person said (answers.provenance) is theirs, whatever an
   // older page left it marked as.
   const everyAnswer = ((await allRows(db, `answers?confirmed=eq.true&select=q_key,question,answer,generated${(await provenanceKnown()) ? ",provenance" : ""}&order=q_key.asc`, 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer"))) ?? [])
-    .filter((a) => !(machineAssumed(a) && personOnly(a.question || a.q_key)));
+    .filter((a) => !(machineAssumed(a) && personOnly(a.question || a.q_key)))
+    .filter((a) => { const drop = notTheirsNow(a); if (drop) used("saved answer not used: not said by the person, to a question only they answer"); return !drop; });
   CONFIRMED_QUALS = confirmedQualifications(everyAnswer);
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
@@ -15071,7 +15234,7 @@ const main = async () => {
     if (n) used("list picks kept for an exact list, loaded", n);
   }
   if (usable.length > everyAnswer.length) used("answers the model wrote before, kept for reuse", usable.length - everyAnswer.length);
-  const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")));
+  const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")) && !notTheirsNow(a));
   if (CONFIRMED_QUALS.length) used("qualification the person confirmed beyond the resume", CONFIRMED_QUALS.length);
 
   // Adopt the row the panel opened when it dispatched this run.
@@ -15692,6 +15855,16 @@ const main = async () => {
       // to this program (submitgate.mjs mayOfferAgain).
       if (!DRY_RUN && !pressed && outcome.status === "needs_help" && outcome.help_reason === "error") {
         patch.last_error = `${String(patch.last_error ?? "").slice(0, 420)} ${NOT_PRESSED}`.trim();
+      }
+      // A form that waits on a default fact held for the person names the
+      // fact itself (factgate.mjs FACT_ITEM), which the review shows with
+      // the postings it holds up, and whose confirmation sends this back.
+      if (patch.last_error && outcome.status === "needs_help" && outcome.help_reason === "incomplete" && HOLD.held.length) {
+        const named = noteWithFacts(patch.last_error, (item) => heldFor(item, job));
+        if (named !== patch.last_error) {
+          patch.last_error = named.slice(0, 600);
+          used("posting parked on a default fact held for the person's confirmation");
+        }
       }
       await patchJob(job.id, patch);
       // How the resume sent matched the posting, and the posting's terms it

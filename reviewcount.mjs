@@ -31,12 +31,19 @@ export function reviewLines(r, top = 10) {
   out.push(`distinct answers needed to free them all: ${r.requiredToUnblock}`);
   const freeing = by("question").slice().sort((a, b) => b.frees - a.frees || b.blocks - a.blocks);
   freeing.slice(0, top).forEach((e, i) => out.push(`  question ${i + 1}: frees ${e.frees} of the ${e.blocks} posting(s) it holds up (${e.kind}${e.sensitive ? ", sensitive" : ""}${e.employer ? ", one employer" : ""}${e.saveTo === "profile" ? `, a profile fact: ${e.profileField}` : ""})`));
-  out.push(`review items: ${r.entries.length} (default facts never confirmed ${by("fact").length}, questions postings wait on ${by("question").length}, unverified answers on file ${by("answer").length}; may be skipped ${r.entries.filter((e) => e.skippable).length})`);
+  out.push(`review items: ${r.entries.length} (default facts never confirmed ${by("fact").length}, statements not yet answered ${by("statement").length}, questions postings wait on ${by("question").length}, unverified answers on file ${by("answer").length}; may be skipped ${r.entries.filter((e) => e.skippable).length})`);
   const f = r.counts.facts;
   out.push(`profile facts by who said them: verified ${f.verified}, derived ${f.derived}, unverified ${f.unverified}, missing ${f.missing}`);
   const a = r.counts.answers;
   out.push(`saved answers by who said them: verified ${a.verified}, derived ${a.derived}, unverified ${a.unverified}, employer-specific ${a.employerSpecific}; the model's kept unconfirmed ${a.modelKept}`);
-  out.push(`unverified default facts sent on forms, claiming something: ${r.unverifiedFacts.asserting.join(", ") || "none"}; declining to say: ${r.unverifiedFacts.declining.join(", ") || "none"}`);
+  // Held (factgate.mjs): not sent; a form that asks one waits on it, and
+  // the review shows the postings each holds up and frees.
+  const holds = (f) => {
+    const e = r.entries.find((x) => x.source === "fact" && x.profileField === f);
+    return e && e.blocks ? `${f} (holds ${e.blocks}, frees ${e.frees})` : f;
+  };
+  const st = by("statement").filter((e) => e.blocks).map((e) => `${e.statement} (holds ${e.blocks}, frees ${e.frees})`);
+  out.push(`unverified default facts, claiming something (held: not sent, a form that asks one waits): ${r.unverifiedFacts.asserting.map(holds).join(", ") || "none"}; declining to say (sent as they are): ${r.unverifiedFacts.declining.join(", ") || "none"}${st.length ? `; statements postings wait on: ${st.join(", ")}` : ""}`);
   out.push(`saved answers resting on those facts: ${r.answersOnUnverifiedFacts}`);
   return out;
 }

@@ -2745,5 +2745,147 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, false, true, false, true]);
 }
 
+{
+  // The profile's defaults nobody confirmed are held for the person, and a
+  // form that asks one waits on the fact itself; the statements one answer
+  // settles; questions only the person answers (factgate.mjs, migration
+  // 20261129170000, src/lib/review.ts).
+  const fg = await import("./factgate.mjs");
+  const fs = await import("node:fs");
+  const list = JSON.parse(fs.readFileSync(new URL("./loadtest/question-keys.json", import.meta.url), "utf8"));
+  const defaults = { ...fg.FACT_DEFAULTS, full_name: "Pat Example" };
+  check("factgate: every claiming default nobody confirmed is held; another value, a confirmation at this value, or what the person said that implies it is not", [
+    fg.heldFacts(defaults, []),
+    fg.heldFacts({ ...defaults, work_authorized: "No" }, []).includes("work_authorized"),
+    fg.heldFacts(defaults, [{ item: "fact:over_18", state: "confirmed", value: "Yes" }]).includes("over_18"),
+    fg.heldFacts(defaults, [{ item: "fact:over_18", state: "confirmed", value: "No" }]).includes("over_18"),
+    fg.heldFacts(defaults, [{ item: "fact:over_18", state: "skipped", value: null }]).includes("over_18"),
+    fg.heldFacts({ ...defaults, date_of_birth: "01/02/1990", citizenship: "United States only", state: "NJ" }, []),
+    fg.heldFacts({ ...defaults, date_of_birth: "01/02/2015" }, [], new Date("2026-11-29T12:00:00Z")).includes("over_18"),
+    fg.heldFacts({ ...defaults, state: "Ontario" }, []).includes("country"),
+  ], [Object.keys(fg.FACT_DEFAULTS), false, false, true, true, ["can_background_check", "veteran_status", "willing_to_relocate", "earliest_start"], true, true]);
+  const masked = fg.asVerified(defaults, fg.heldFacts(defaults, []));
+  check("factgate: a held fact is not on file as the applier answers from it; a held veteran status is declined, which claims nothing", [
+    masked.work_authorized, masked.over_18, masked.country, masked.veteran_status, masked.full_name, defaults.work_authorized,
+  ], [null, null, null, "I do not wish to answer", "Pat Example", "Yes"]);
+  check("factgate: the statements, as the panel and the database read them (loadtest/question-keys.json)",
+    list.statements.filter((e) => fg.statementFor(e.q, e.company) !== e.statement).map((e) => e.q), []);
+  check("factgate: person-only questions, as the panel and the database read them",
+    list.topics.filter((e) => fg.PERSON_TOPIC.test(e.key) !== e.person).map((e) => e.key), []);
+  check("factgate: each held fact's own question is listed, word for word",
+    list.facts.map((e) => fg.FACT_ITEM[e.field] === e.item), Object.keys(fg.FACT_ITEM).map(() => true));
+  const said = { terminated: "No", restrictive_agreement: "Yes", debarment: "No", resume_complete: "Yes" };
+  const withSaid = (company, resume = "Clerk, Beta Foods, 2019 - Present") => ({ statements: said, posting_company: company, resume_text: resume });
+  check("factgate: a statement's No answers every wording No; a Yes answers none; a complete resume answers an employer it does not name, and no other", [
+    fg.statementAnswer("Have you ever been terminated from a job?", withSaid("Acme Parts")),
+    fg.statementAnswer("Were you ever terminated for cause?", withSaid("Acme Parts")),
+    fg.statementAnswer("Are you bound by a non-compete agreement?", withSaid("Acme Parts")),
+    fg.statementAnswer("Have you ever been debarred by the FDA?", withSaid("Acme Parts")),
+    fg.statementAnswer("Have you ever worked for Acme Parts?", withSaid("Acme Parts")),
+    fg.statementAnswer("Have you ever worked for this company?", withSaid("Beta Foods")),
+    fg.statementAnswer("Have you ever been terminated from a job?", { statements: {} }),
+    fg.statementAnswer("Have you ever been terminated? If yes, please explain.", withSaid("Acme Parts")),
+    fg.statementAnswer("Do you have relatives working at Acme Parts?", withSaid("Acme Parts")),
+  ], ["No", "No", null, "No", "No", null, null, null, null]);
+  check("factgate: statements are read from the person's confirmed marks only", [
+    fg.statementsFrom([{ item: "statement:terminated", state: "confirmed", value: "No" }, { item: "statement:debarment", state: "skipped", value: null }, { item: "statement:made_up", state: "confirmed", value: "No" }, { item: "statement:resume_complete", state: "confirmed", value: "maybe" }]),
+  ], [{ terminated: "No" }]);
+  const note = "Filled 9 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: Are you legally authorized to work in the U.S.?; Desired hours (per week); Country*";
+  const facts = (item) => (/authorized/i.test(item) ? ["work_authorized"] : /^country/i.test(item) ? ["country"] : []);
+  check("factgate: a parked posting's note names the held fact it waits on as the fact, once, and keeps everything else", [
+    fg.noteWithFacts(note, facts),
+    fg.noteWithFacts(note, () => []),
+    fg.noteWithFacts(`${note} [the same again after a retry: not retried again]`, facts).endsWith("Country you live in [the same again after a retry: not retried again]"),
+    fg.noteWithFacts("Never reached an application form", facts),
+    fg.noteWithFacts("Filled 2 fields. Stopped before clicking: Veteran status*; Are you a protected veteran?", () => ["veteran_status"]),
+  ], [
+    "Filled 9 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: Are you authorized to work in the United States?; Desired hours (per week); Country you live in",
+    note, true, "Never reached an application form",
+    "Filled 2 fields. Stopped before clicking: Veteran status",
+  ]);
+  check("factgate: a saved answer to a held fact's question is known as one", [
+    "Are you legally authorized to work in the United States?", "Will you require sponsorship now or in the future?", "Are you 18 years of age or older?", "Are you a protected veteran?",
+    "Are you willing to relocate?", "Country", "When can you start?", "Are you legally authorized to work in Canada?", "Desired hours (per week)", "Veteran employment support agency",
+  ].map(fg.factOfQuestion), ["work_authorized", "needs_sponsorship", "over_18", "veteran_status", "willing_to_relocate", "country", "earliest_start", null, null, null]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("factgate: the applier answers from the profile with its held facts blank, leaves unused what the person did not say to a question only they answer, and names the held fact on the parked posting", [
+    /const p = \{ \.\.\.asVerified\(profileRow, HOLD\.held\), statements: HOLD\.statements \};/.test(src),
+    /\.filter\(\(a\) => \{ const drop = notTheirsNow\(a\);/.test(src),
+    /!\/\^about you \/i\.test\(String\(a\.q_key \?\? ""\)\) && !notTheirsNow\(a\)/.test(src),
+    /noteWithFacts\(patch\.last_error, \(item\) => heldFor\(item, job\)\)/.test(src),
+    /\? previousWorker\(profile\)/.test(src) && !/previousworker\|previouslyworked\|formeremployee\|rehire\/i\.test\(String\((groupId|gid) \?\? ""\)\)\)\s*\? "No"/.test(src),
+    /return p\.willing_to_relocate \?\? "No"/.test(src),
+    /\?\? "Communication"/.test(src),
+    /return m \? String\(Number\(m\[1\]\)\) : "1";/.test(src),
+  ], [true, true, true, true, true, false, false, false]);
+  // Nor is a model ever asked what only the person can disclose.
+  const disclose = new RegExp(src.match(/const NEVER_DISCLOSE = \/(.+)\/;/)?.[1] ?? "^$", "i");
+  check("factgate: a model is never asked about a dismissal, a non-compete, a debarment, earlier work for the employer, relatives or a conflict of interest", [
+    /const NEVER_INFER = new RegExp\(`\$\{NEVER_INFER_ABOUT_THEM\.source\}\|\$\{NEVER_DISCLOSE\.source\}\|/.test(src),
+    ["Have you ever been terminated?", "Are you bound by a non-compete?", "Have you ever been debarred?", "Have you ever worked for Acme Parts?", "Do you have relatives working here?", "Do you have a conflict of interest?", "Have you ever worked with Salesforce?", "Why do you want this job?"].map((q) => disclose.test(q)),
+  ], [true, [true, true, true, true, true, true, false, false]]);
+}
+
+{
+  // Every way a final Submit is pressed asks first and writes the press
+  // down first: the cloud applier (beforeFinalSubmit), the job boards (the
+  // gate they are given, and none pressed without one), and the Chrome
+  // extension's own loop and its by-hand list (begin_submit, handPress).
+  // And the extension sends no default fact nobody confirmed, nor any of
+  // the "No" answers once assumed for everybody.
+  const fs = await import("node:fs");
+  const fg = await import("./factgate.mjs");
+  const bg = fs.readFileSync(new URL("./extension/background.js", import.meta.url), "utf8");
+  const ct = fs.readFileSync(new URL("./extension/content.js", import.meta.url), "utf8");
+  const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
+  const loop = bg.slice(bg.indexOf("async function applyToJob("), bg.indexOf("function heldAtSubmit("));
+  const hand = bg.slice(bg.indexOf("async function assist("), bg.indexOf("let handLastTab"));
+  check("submit: the extension asks begin_submit (the switch, the cap, the press on the record) before every press of its own loop, and files a press with no confirmation as unconfirmed", [
+    loop.indexOf('rpc("begin_submit", { p_job: job.id, p_watched: true })') > 0 && loop.indexOf('rpc("begin_submit"') < loop.indexOf('{ type: "SUBMIT" }'),
+    /if \(verdict !== "go"\) return heldAtSubmit\(verdict\);/.test(loop),
+    /treat as applied/.test(loop),
+    /help_reason: "unconfirmed", filled: filledTotal/.test(loop),
+  ], [true, true, false, true]);
+  check("submit: the extension's by-hand list writes the press down, within today's cap, before it presses, and never picks a posting pressed before or held", [
+    hand.indexOf("await handPress(job.id)") > 0 && hand.indexOf("await handPress(job.id)") < hand.indexOf('{ type: "SUBMIT" }'),
+    /submitted_at=is\.null&send_hold=is\.null/.test(bg),
+    /if \(today\.length >= cap\) return "cap";/.test(bg),
+  ], [true, true, true]);
+  check("submit: a job board's final button is never pressed without a gate to ask",
+    /if \(!opts\.beforeSubmit\) return \{ status: "queued", heldAtSubmit: "unknown"[^\n]*\n\s*await finalBtn\.scrollIntoViewIfNeeded/.test(boards), true);
+  const held = new Function(`${bg.slice(bg.indexOf("const FACT_DEFAULTS = {"), bg.indexOf("async function finishJob("))}; return { heldFactsOf, asVerifiedProfile };`)();
+  const fixtures = [
+    { ...fg.FACT_DEFAULTS },
+    { ...fg.FACT_DEFAULTS, citizenship: "United States only", date_of_birth: "01/02/1990", state: "New Jersey" },
+    { ...fg.FACT_DEFAULTS, work_authorized: "No", state: "Ontario", date_of_birth: "01/02/2015" },
+  ];
+  const marks = [[], [{ item: "fact:veteran_status", state: "confirmed", value: "I am not a protected veteran" }], [{ item: "fact:country", state: "skipped", value: null }]];
+  check("factgate: the extension holds the same default facts as the applier",
+    fixtures.flatMap((p) => marks.map((m) => JSON.stringify(held.heldFactsOf(p, m, new Date("2026-11-29T12:00:00Z"))) === JSON.stringify(fg.heldFacts(p, m, new Date("2026-11-29T12:00:00Z"))))),
+    fixtures.flatMap(() => marks.map(() => true)));
+  check("factgate: the extension answers from the profile with the held facts blank, and assumes none of the old \"No\" answers", [
+    /outcome = await applyToJob\(job, answering, answers \|\| \[\]\);/.test(bg),
+    /outcome = await assist\(job, answering, answers, file, !!dryRun\);/.test(bg),
+    /"previously employed"\)\) return "No"/.test(ct),
+    /"conviction"\)\) return "No"/.test(ct),
+    /"restrictive covenant"\)\) return "No"/.test(ct),
+    /"notice period"\) \? "2 weeks"/.test(ct),
+    JSON.stringify(held.asVerifiedProfile({ work_authorized: "Yes", veteran_status: "I am not a protected veteran", full_name: "Pat" }, ["work_authorized", "veteran_status"])),
+  ], [true, true, false, false, false, false, JSON.stringify({ work_authorized: null, veteran_status: "I do not wish to answer", full_name: "Pat" })]);
+  process.env.PASTAUDIT_IMPORT_ONLY = "1";
+  const pa = await import("./pastaudit.mjs");
+  const lines = pa.auditLines({ marksThere: true, held: ["work_authorized"], statements: { terminated: "No" }, parkedOnFacts: 3, holds: 29, legacyHolds: 29, reconsidered: 0,
+    audit: { sent: 240, rows: 200, linked: 12, possible: 188, reviewed: 0, byBasis: { "default_fact:work_authorized": 188, "removed_rule:resume_complete": 9 } } });
+  check("pastaudit: the public log says counts, kinds and field names only", [
+    lines,
+    lines.some((l) => /@|Acme|question|answer:/i.test(l)),
+  ], [[
+    "default facts held for confirmation: 1 (work_authorized); postings parked on one: 3; statements answered: 1 of 4",
+    "sends held by the database as uncertain: 29 (with no press on record: 29); sent again on purpose by the person: 0",
+    "past applications audit: 200 of 240 sent or uncertain may have rested on something unconfirmed (linked 12, possible 188; looked at by the person 0)",
+    "  by kind: default_fact:work_authorized 188, removed_rule:resume_complete 9",
+  ], false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

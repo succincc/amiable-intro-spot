@@ -122,3 +122,13 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs reviewcount.mjs
+      # Last: the accuracy safeguards of 29 Nov. Held default facts, sends
+      # held by the database, and each person's private audit of past
+      # applications (rebuilt in the database, for them alone): counts only.
+      - name: Held default facts, held uncertain sends, and the private audit of past applications, in counts
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs pastaudit.mjs

@@ -138,6 +138,55 @@ async function heartbeat(patch = {}) {
   } catch { /* offline is a visible state, not an error to chase */ }
 }
 
+// ---------------------------------------------------------------------------
+// The profile's defaults nobody confirmed (the applier's factgate.mjs, the
+// panel's review.ts): a fact still at its column's default, never confirmed
+// in the review (review_marks), and implied by nothing the person said, is
+// not sent. A form that asks one waits for the person; a veteran status is
+// declined, which claims nothing. Copied from factgate.mjs (unit.mjs holds
+// the two to the same answers).
+// ---------------------------------------------------------------------------
+const FACT_DEFAULTS = {
+  work_authorized: "Yes",
+  needs_sponsorship: "No",
+  over_18: "Yes",
+  can_background_check: "Yes",
+  veteran_status: "I am not a protected veteran",
+  willing_to_relocate: "No",
+  earliest_start: "Immediately",
+  country: "United States",
+};
+const US_STATES = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(" ");
+const US_STATE_NAMES = ["alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia", "wisconsin", "wyoming", "district of columbia"];
+function ageFromDob(dob, now = new Date()) {
+  const m = String(dob ?? "").trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$|^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  const [y, mo, d] = m[3] ? [Number(m[3]), Number(m[1]), Number(m[2])] : [Number(m[4]), Number(m[5]), Number(m[6])];
+  if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const born = new Date(Date.UTC(y, mo - 1, d));
+  if (born.getUTCMonth() !== mo - 1 || born.getTime() > now.getTime()) return null;
+  let age = now.getUTCFullYear() - y;
+  if (now.getUTCMonth() + 1 < mo || (now.getUTCMonth() + 1 === mo && now.getUTCDate() < d)) age--;
+  return age;
+}
+function heldFactsOf(p, marks, now = new Date()) {
+  if (!p) return [];
+  return Object.keys(FACT_DEFAULTS).filter((f) => {
+    const v = String(p[f] ?? "").trim();
+    if (!v || v !== FACT_DEFAULTS[f]) return false;
+    if ((marks || []).some((m) => m && m.item === `fact:${f}` && m.state === "confirmed" && String(m.value ?? "").trim() === v)) return false;
+    if (f === "over_18") { const a = ageFromDob(p.date_of_birth, now); if (a !== null && a >= 18) return false; }
+    if ((f === "work_authorized" || f === "needs_sponsorship") && /^(united states|usa?$|u\.s\.?)/i.test(String(p.citizenship ?? "").trim())) return false;
+    if (f === "country") { const st = String(p.state ?? "").trim(); if (US_STATES.includes(st.toUpperCase()) || US_STATE_NAMES.includes(st.toLowerCase().replace(/\s+/g, " "))) return false; }
+    return true;
+  });
+}
+function asVerifiedProfile(p, held) {
+  const out = { ...(p || {}) };
+  for (const f of held) out[f] = f === "veteran_status" ? "I do not wish to answer" : null;
+  return out;
+}
+
 async function finishJob(id, patch) {
   await db(`jobs?id=eq.${id}`, {
     method: "PATCH",
@@ -257,22 +306,49 @@ async function applyToJob(job, profile, answers) {
                note: `Dry run: ${filledTotal} fields filled, not submitted.` };
     }
 
+    // The last word before the press, as the cloud applier asks it
+    // (apply.mjs beforeFinalSubmit): the press written down first
+    // (jobs.submitted_at), the autopilot switch and today's cap read again,
+    // all under the same per-person lock as every claim, by begin_submit
+    // (migration 20261129090000). Anything but "go" and the button is not
+    // pressed: nothing was sent. Stopped from the extension meanwhile: not
+    // pressed either.
+    if (!running) return { status: "queued", heldAtSubmit: "stopped", note: "Stopped from the extension before Submit was pressed: nothing was sent." };
+    let verdict = "unknown";
+    try {
+      verdict = String((await rpc("begin_submit", { p_job: job.id, p_watched: true })) ?? "unknown");
+    } catch {
+      verdict = "unknown";
+    }
+    if (verdict !== "go") return heldAtSubmit(verdict);
+
     await ask(tab.id, { type: "SUBMIT" });
     await sleep(4000);
     const check = await ask(tab.id, { type: "VERIFY" });
 
     if (check.success) return { status: "applied", filled: filledTotal };
     if (check.errors?.length) {
+      // Pressed: the record keeps the press (submitted_at), so it is never
+      // sent again from here; the person sees what the page said.
       return { status: "needs_help", help_reason: "error",
-               note: check.errors.join(" | ").slice(0, 300) };
+               note: `Submit was pressed and the page then said: ${check.errors.join(" | ")}`.slice(0, 300) };
     }
-    // Submitted but no confirmation text — treat as applied and let the
-    // employer's confirmation email settle it.
-    return { status: "applied", filled: filledTotal, note: "no confirmation text seen" };
+    // Pressed, and no confirmation on the page: it may be with the employer.
+    // Never filed as sent on a guess, and never sent again (the employer's
+    // own email settles it).
+    return { status: "needs_help", help_reason: "unconfirmed", filled: filledTotal, note: "Submit was pressed; no confirmation was seen on the page. Never sent again from here." };
   } finally {
     await chrome.tabs.remove(tab.id).catch(() => {});
     currentTabId = null;
   }
+}
+
+/** The outcome of a press that was not made (begin_submit's answer). */
+function heldAtSubmit(verdict) {
+  if (verdict === "pressed") return { status: "needs_help", help_reason: "unconfirmed", heldAtSubmit: verdict, note: "This posting's Submit was pressed before; not pressed again." };
+  if (verdict === "gone") return { status: null, heldAtSubmit: verdict };
+  const why = verdict === "stopped" ? "autopilot is off" : verdict === "cap" ? "today's daily cap is used" : "the press could not be written down first";
+  return { status: "queued", heldAtSubmit: verdict, note: `Submit was not pressed (${why}): nothing was sent.` };
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +368,12 @@ async function loop() {
       return;
     }
 
+    // The review's record, read with the person's own session; where the
+    // database has none yet, nothing can be confirmed and nothing is held.
+    const marks = await db("review_marks?select=item,state,value&limit=5000").catch(() => null);
+    const held = Array.isArray(marks) ? heldFactsOf(profile, marks) : [];
+    const answering = asVerifiedProfile(profile, held);
+
     const answers = await db("answers?confirmed=eq.true&select=q_key,answer,field_type");
 
     const claimed = await rpc("claim_next_job");
@@ -307,13 +389,19 @@ async function loop() {
 
     let outcome;
     try {
-      outcome = await applyToJob(job, profile, answers || []);
+      outcome = await applyToJob(job, answering, answers || []);
     } catch (e) {
       outcome = { status: "needs_help", help_reason: "error",
                   note: String(e?.message ?? e).slice(0, 300) };
     }
 
+    // Not in this caller's hands any more (begin_submit "gone"): left alone.
+    if (!outcome.status) {
+      if (running) setTimeout(loop, BETWEEN_JOBS_MS);
+      return;
+    }
     const patch = { status: outcome.status };
+    if (outcome.status === "queued") patch.help_reason = null;
     if (outcome.status === "applied") {
       patch.applied_at = new Date().toISOString();
       patch.confirm_state = "pending";
@@ -325,6 +413,14 @@ async function loop() {
 
     if (outcome.status === "applied") {
       notify("Applied", `${job.title} at ${job.company ?? ""}`);
+    }
+    // Held at the button by the switch or the cap: nothing more is taken in
+    // hand until the person starts the extension again.
+    if (outcome.heldAtSubmit === "stopped" || outcome.heldAtSubmit === "cap") {
+      running = false;
+      notify("ApplyNow", outcome.heldAtSubmit === "cap" ? "Today's daily cap is reached: the extension has stopped." : "Autopilot is off: the extension has stopped before pressing Submit.");
+      await heartbeat({ state: "idle" });
+      return;
     }
 
     if (running) setTimeout(loop, BETWEEN_JOBS_MS);
@@ -508,6 +604,17 @@ async function assist(job, profile, answers, file, dryRun) {
           await sleep(3000);
           continue;
         }
+        // The press written down first, and today's cap read again, as for
+        // every other press (handPress): otherwise the button is left for
+        // its owner, who is at the keyboard.
+        const gate = await handPress(job.id);
+        if (gate !== "go") {
+          await say(0, gate === "cap" ? "today's daily cap is used: not sent. Press submit yourself only if you mean to"
+            : gate === "pressed" ? "this one was sent before: not sent again" : "not sent: the press could not be written down. Press submit yourself if you mean to");
+          if (gate === "pressed") return { left: true, note: "sent before" };
+          await sleep(4000);
+          continue;
+        }
         await say(0, "sending…");
         await askFrame(tabId, frameId, { type: "SUBMIT" });
         sent = true;
@@ -535,6 +642,36 @@ async function assist(job, profile, answers, file, dryRun) {
 }
 let handLastTab = null;
 
+/**
+ * The by-hand list's press, made only once the record says it was made
+ * (jobs.submitted_at, migration 20261129090000), and only within today's
+ * cap (what was sent or pressed today). "go", "cap", "pressed" (this one's
+ * press is on the record already, or it is held), or "unknown".
+ */
+async function handPress(jobId) {
+  try {
+    const [cfg] = (await db("search_config?select=daily_cap&limit=1")) ?? [];
+    const cap = Number(cfg?.daily_cap ?? 50);
+    const day = new Date();
+    day.setUTCHours(0, 0, 0, 0);
+    const since = encodeURIComponent(day.toISOString());
+    const today = (await db(`jobs?or=(applied_at.gte.${since},submitted_at.gte.${since})&id=neq.${jobId}&select=id&limit=1000`)) ?? [];
+    if (today.length >= cap) return "cap";
+    const mark = (filter) => db(`jobs?id=eq.${jobId}&submitted_at=is.null${filter}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ submitted_at: new Date().toISOString() }),
+    });
+    // A posting held at the database level (send_hold, migration
+    // 20261129171000) is never pressed; a database without that column
+    // yet is asked without it.
+    const marked = await mark("&send_hold=is.null").catch(() => mark(""));
+    return Array.isArray(marked) && marked.length ? "go" : "pressed";
+  } catch {
+    return "unknown";
+  }
+}
+
 async function handLoop() {
   let leftOpen = 0;
   let done = 0;
@@ -543,17 +680,22 @@ async function handLoop() {
     if (!profile?.email || !profile?.full_name) { handNote = "Add your name and email in the panel first."; return; }
     const answers = (await db("answers?confirmed=eq.true&select=q_key,answer,field_type")) ?? [];
     const file = await resumeFile(profile);
+    // As the autonomous loop: a default fact nobody confirmed is not sent.
+    const marks = await db("review_marks?select=item,state,value&limit=5000").catch(() => null);
+    const answering = asVerifiedProfile(profile, Array.isArray(marks) ? heldFactsOf(profile, marks) : []);
     const { dryRun } = await chrome.storage.local.get("dryRun");
     const tried = new Set();
     while (handRunning) {
-      const list = (await db("jobs?status=eq.needs_help&or=(help_reason.eq.captcha,and(ats.in.(ukg,adp),help_reason.eq.login))&select=id,title,company,url,apply_url,ats&order=score.desc.nullslast,updated_at.desc&limit=60")) ?? [];
+      // Never one whose Submit was pressed before, or one held.
+      const pick = (filter) => db(`jobs?status=eq.needs_help&or=(help_reason.eq.captcha,and(ats.in.(ukg,adp),help_reason.eq.login))${filter}&select=id,title,company,url,apply_url,ats&order=score.desc.nullslast,updated_at.desc&limit=60`);
+      const list = (await pick("&submitted_at=is.null&send_hold=is.null").catch(() => pick("&submitted_at=is.null"))) ?? [];
       const job = list.find((j) => !tried.has(j.id));
       if (!job) { handNote = done ? `Done: ${done} sent.` : "Nothing on the by-hand list."; break; }
       tried.add(job.id);
       handNote = `${job.title} — ${job.company ?? ""}`;
       let outcome;
       try {
-        outcome = await assist(job, profile, answers, file, !!dryRun);
+        outcome = await assist(job, answering, answers, file, !!dryRun);
       } catch (e) {
         outcome = { left: true, note: String(e?.message ?? e).slice(0, 200) };
       }
