@@ -286,6 +286,41 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
         expect(sent).toEqual(["engine", "own", "same"]);
       }
     }
+    // The Gmail bridge's road: what it is handed is claimed first, so the
+    // panel's own sender cannot send it as well, and a claim the bridge
+    // never answers is not sent again by anyone.
+    const { pendingReplies } = await import("@/lib/email.server");
+    for (let i = 0; i < N; i++) {
+      await admin.from("emails").insert({
+        user_id: uid(i),
+        message_id: `p${i + 1}-bridge`,
+        thread_id: `p${i + 1}-bridge`,
+        direction: "in",
+        category: "interview",
+        from_addr: `talent${i + 1}@employer${i * 1000}.example.test`,
+        subject: "Interview",
+        body: "When are you free?",
+        received_at: at(1),
+        reply_state: "approved",
+        reply_draft: "Thank you. I am free on Tuesday.",
+      });
+      const handed = (await pendingReplies(forUser(admin, uid(i)))).replies.map(
+        (r: any) => r.message_id,
+      );
+      expect(handed).toEqual([`p${i + 1}-bridge`]);
+    }
+    replies.length = 0;
+    for (let i = 0; i < N; i++) await sendApprovedReplies(forUser(admin, uid(i)));
+    for (let i = 0; i < N; i++) {
+      expect((await pendingReplies(forUser(admin, uid(i)))).replies).toEqual([]);
+      const { data } = await admin
+        .from("emails")
+        .select("reply_state, reply_error")
+        .eq("message_id", `p${i + 1}-bridge`)
+        .single();
+      expect([data.reply_state, data.reply_error]).toEqual(["failed", "sending"]);
+    }
+    expect(replies).toEqual([]);
     // The switches as they were.
     for (const p of before ?? [])
       await admin
