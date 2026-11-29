@@ -21,6 +21,10 @@ const MARKS = {
   "employment types (28 Nov 23:21 UTC)": "Contract-to-hire",
   "questionnaire card (29 Nov 05:46 UTC)": "Questions holding up applications",
   "questionnaire card, sensitive note": "Only you can answer this. Leaving it blank is fine.",
+  "onboarding review card (29 Nov 14:37 UTC)": "Review what we send for you",
+  "review card, assumed facts group": "Assumed on your behalf: please confirm",
+  "inbox: reply held back, shown to the person": "Not sent automatically:",
+  "inbox: a send that may have gone, no one-click resend": "may already have been sent; check your Gmail Sent folder",
 };
 const ZOD3 = [/ZodFirstPartyTypeKind/, /"ZodEffects"/, /ZodEffects/];
 const ZOD4 = [/\$ZodType/, /\b_zod\b/, /zod_globalConfig|__zod_globalRegistry/];
@@ -54,3 +58,26 @@ for (const [k, v] of Object.entries(MARKS)) console.log(`panel: ${k} ${all.inclu
 const z3 = ZOD3.filter((r) => r.test(all)).length;
 const z4 = ZOD4.filter((r) => r.test(all)).length;
 console.log(`panel: zod 3 markers ${z3} of ${ZOD3.length}; zod 4 markers ${z4} of ${ZOD4.length}; ${z3 ? "zod 3 is in the published bundle" : z4 ? "zod 4 only" : "no zod in the published client bundle"}`);
+
+// The extension people download from the site: its version, read from the
+// zip's manifest (the zip is stored uncompressed or deflated; the manifest
+// is small, so the version is found in the inflated entry).
+{
+  const { inflateRawSync } = await import("node:zlib");
+  const res = await fetch(`${BASE}/applypilot-extension.zip`, { headers: { "User-Agent": "panelcheck" } });
+  if (!res.ok) console.log(`extension download: ${res.status}`);
+  else {
+    const buf = Buffer.from(await res.arrayBuffer());
+    let version = null;
+    for (let i = 0; i + 30 < buf.length && !version; i++) {
+      if (buf.readUInt32LE(i) !== 0x04034b50) continue;
+      const method = buf.readUInt16LE(i + 8), size = buf.readUInt32LE(i + 18), nameLen = buf.readUInt16LE(i + 26), extra = buf.readUInt16LE(i + 28);
+      const name = buf.subarray(i + 30, i + 30 + nameLen).toString();
+      if (name !== "manifest.json") continue;
+      const body = buf.subarray(i + 30 + nameLen + extra, i + 30 + nameLen + extra + size);
+      const text = (method === 8 ? inflateRawSync(body) : body).toString();
+      version = JSON.parse(text).version ?? null;
+    }
+    console.log(`extension download: ${buf.length} bytes, version ${version ?? "not found"}`);
+  }
+}
