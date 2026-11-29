@@ -41,9 +41,14 @@ export type TestKind =
   | "coding"
   | "work_sample"
   | "written_questions"
+  // Not tests at all, but sent the same way, and the person's own whatever
+  // is said: a background check wants their consent and identity details
+  // this program never types; a reference check wants their referees.
+  | "background_check"
+  | "reference_check"
   | "unknown";
 
-export const TEST_KINDS: TestKind[] = ["screening_questionnaire", "skills_test", "cognitive", "personality", "video_interview", "coding", "work_sample", "written_questions", "unknown"];
+export const TEST_KINDS: TestKind[] = ["screening_questionnaire", "skills_test", "cognitive", "personality", "video_interview", "coding", "work_sample", "written_questions", "background_check", "reference_check", "unknown"];
 
 export type Provider = {
   key: string;
@@ -101,6 +106,48 @@ export const PROVIDERS: Provider[] = [
   { key: "sova", name: "Sova", hosts: ["sovaassessment.com"], re: /\bsova\b|sovaassessment/i, kind: "cognitive", format: "reasoning items woven with situational and personality questions", typical: "usually 30 to 60 minutes", site: "sovaassessment.com" },
   { key: "thomas", name: "Thomas International", hosts: ["thomas.co", "thomasinternational.net"], re: /thomas international|thomas\.co\b/i, kind: "personality", format: "a behaviour questionnaire and sometimes a timed aptitude test", typical: "usually 8 to 20 minutes", site: "thomas.co" },
   { key: "berke", name: "Berke", hosts: ["berkeassessment.com"], re: /\bberke\b|berkeassessment/i, kind: "personality", format: "a personality questionnaire and a short problem-solving test", typical: "usually 30 to 40 minutes", site: "berkeassessment.com" },
+  // --- more of what invitations name -------------------------------------
+  { key: "hireflix", name: "Hireflix", hosts: ["hireflix.com"], re: /hireflix/i, kind: "video_interview", format: "a one-way video interview: questions on screen, answers on camera", typical: "as the employer sets it", site: "hireflix.com" },
+  { key: "myinterview", name: "myInterview", hosts: ["myinterview.com"], re: /myinterview/i, kind: "video_interview", format: "a one-way video interview, answers recorded on camera or phone", typical: "as the employer sets it", site: "myinterview.com" },
+  { key: "interviewstream", name: "interviewstream", hosts: ["interviewstream.com"], re: /interviewstream/i, kind: "video_interview", format: "a pre-recorded video interview", typical: "as the employer sets it", site: "interviewstream.com" },
+  { key: "talview", name: "Talview", hosts: ["talview.com"], re: /talview/i, kind: "video_interview", format: "a recorded video interview, sometimes with a proctored test", typical: "as the employer sets it", site: "talview.com" },
+  { key: "testdome", name: "TestDome", hosts: ["testdome.com"], re: /testdome/i, kind: "skills_test", format: "timed questions and small tasks on the job's skills", typical: "usually 20 to 60 minutes", site: "testdome.com" },
+  { key: "adaface", name: "Adaface", hosts: ["adaface.com"], re: /adaface/i, kind: "skills_test", format: "a chat-style test of aptitude and job skills", typical: "usually 30 to 45 minutes", site: "adaface.com" },
+  { key: "alooba", name: "Alooba", hosts: ["alooba.com"], re: /alooba/i, kind: "skills_test", format: "timed multiple-choice and practical questions", typical: "as the employer sets it", site: "alooba.com" },
+  { key: "toggl_hire", name: "Toggl Hire", hosts: ["hire.toggl.com", "toggl.com"], re: /toggl hire|hire\.toggl/i, kind: "skills_test", format: "a short timed skills quiz", typical: "usually 15 to 30 minutes", site: "toggl.com" },
+  { key: "testlify", name: "Testlify", hosts: ["testlify.com"], re: /testlify/i, kind: "skills_test", format: "timed skills questions chosen by the employer", typical: "as the employer sets it", site: "testlify.com" },
+  { key: "xobin", name: "Xobin", hosts: ["xobin.com"], re: /xobin/i, kind: "skills_test", format: "timed skills and aptitude questions, often proctored", typical: "as the employer sets it", site: "xobin.com" },
+  { key: "classmarker", name: "ClassMarker", hosts: ["classmarker.com"], re: /classmarker/i, kind: "skills_test", format: "an online quiz of the employer's own questions", typical: "as the employer sets it", site: "classmarker.com" },
+  { key: "prove_it", name: "Prove It (Kenexa / SHL)", hosts: ["proveit.com", "proveit2.com", "kenexa.com"], re: /proveit|prove it!? (?:test|assessment|skills)|kenexa/i, kind: "skills_test", format: "skills simulations: typing, data entry, office software", typical: "usually 15 to 45 minutes a test", site: "shl.com" },
+  { key: "typing_test", name: "a typing test", hosts: ["typingtest.com", "typing.com", "ratatype.com"], re: /typing ?test\.com|ratatype/i, kind: "skills_test", format: "a timed typing passage, scored on speed and accuracy", typical: "1 to 5 minutes", site: "typingtest.com" },
+  { key: "devskiller", name: "DevSkiller", hosts: ["devskiller.com"], re: /devskiller/i, kind: "coding", format: "programming tasks in a real project, in a browser editor", typical: "usually 60 to 120 minutes", site: "devskiller.com" },
+  { key: "hackerearth", name: "HackerEarth", hosts: ["hackerearth.com"], re: /hackerearth/i, kind: "coding", format: "timed programming and multiple-choice questions", typical: "usually 60 to 90 minutes", site: "hackerearth.com" },
+  { key: "codingame", name: "CodinGame", hosts: ["codingame.com"], re: /codingame/i, kind: "coding", format: "timed programming exercises in a browser editor", typical: "usually 45 to 90 minutes", site: "codingame.com" },
+  { key: "qualified", name: "Qualified", hosts: ["qualified.io"], re: /qualified\.io/i, kind: "coding", format: "programming tasks checked by tests", typical: "as the employer sets it", site: "qualified.io" },
+  { key: "woven", name: "Woven", hosts: ["woventeams.com"], re: /woventeams|\bwoven (?:assessment|teams)/i, kind: "work_sample", format: "engineering work scenarios answered in writing and code", typical: "usually 90 to 120 minutes", site: "woventeams.com" },
+  { key: "byteboard", name: "Byteboard", hosts: ["byteboard.dev"], re: /byteboard/i, kind: "work_sample", format: "a design document to comment on and a coding task from the same project", typical: "about 2 hours", site: "byteboard.dev" },
+  { key: "bryq", name: "Bryq", hosts: ["bryq.com"], re: /\bbryq\b/i, kind: "cognitive", format: "reasoning questions and a personality questionnaire", typical: "usually 20 to 30 minutes", site: "bryq.com" },
+  { key: "talentlens", name: "Pearson TalentLens (Watson-Glaser)", hosts: ["talentlens.com"], re: /talentlens|watson[- ]glaser|raven'?s/i, kind: "cognitive", format: "critical-thinking or reasoning questions", typical: "usually 30 to 40 minutes", site: "talentlens.com" },
+  { key: "korn_ferry", name: "Korn Ferry", hosts: ["kornferry.com", "kfassessment.com"], re: /korn ?ferry|talent ?q\b/i, kind: "cognitive", format: "adaptive reasoning tests and a work-style questionnaire", typical: "usually 30 to 60 minutes", site: "kornferry.com" },
+  { key: "prevue", name: "Prevue", hosts: ["prevuehr.com"], re: /prevue/i, kind: "cognitive", format: "abilities, interests and personality sections", typical: "usually 45 to 60 minutes", site: "prevuehr.com" },
+  { key: "assessfirst", name: "AssessFirst", hosts: ["assessfirst.com"], re: /assessfirst/i, kind: "personality", format: "questionnaires on personality, motivation and reasoning", typical: "usually 30 to 40 minutes", site: "assessfirst.com" },
+  { key: "mcquaig", name: "McQuaig", hosts: ["mcquaig.com"], re: /mcquaig/i, kind: "personality", format: "a word survey of how you work", typical: "usually 15 to 20 minutes", site: "mcquaig.com" },
+  { key: "omnia", name: "Omnia", hosts: ["omniagroup.com"], re: /\bomnia (?:assessment|profile|group)/i, kind: "personality", format: "a checklist of adjectives", typical: "usually 10 to 15 minutes", site: "omniagroup.com" },
+  { key: "birkman", name: "Birkman", hosts: ["birkman.com"], re: /birkman/i, kind: "personality", format: "a questionnaire about how you work and what you need", typical: "usually 30 to 45 minutes", site: "birkman.com" },
+  { key: "gallup", name: "CliftonStrengths (Gallup)", hosts: ["gallup.com"], re: /cliftonstrengths|strengthsfinder|gallup (?:assessment|strengths)/i, kind: "personality", format: "paired statements to choose between, each timed", typical: "usually 30 to 45 minutes", site: "gallup.com" },
+  { key: "disc", name: "DISC", hosts: ["discprofile.com", "tonyrobbins.com"], re: /\bdisc (?:assessment|profile|test)\b/i, kind: "personality", format: "statements to rank as most and least like you", typical: "usually 15 to 20 minutes", site: "discprofile.com" },
+  // --- not tests: consent and identity, or the person's own referees ------
+  { key: "checkr", name: "Checkr", hosts: ["checkr.com"], re: /checkr/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 10 minutes to authorize", site: "checkr.com" },
+  { key: "hireright", name: "HireRight", hosts: ["hireright.com"], re: /hireright/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 15 to 30 minutes to fill in", site: "hireright.com" },
+  { key: "sterling", name: "Sterling", hosts: ["sterlingcheck.com", "sterlingcheck.app"], re: /sterling ?check|sterling background/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 15 to 30 minutes to fill in", site: "sterlingcheck.com" },
+  { key: "first_advantage", name: "First Advantage", hosts: ["fadv.com"], re: /first advantage|\bfadv\b/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 15 to 30 minutes to fill in", site: "fadv.com" },
+  { key: "accurate", name: "Accurate Background", hosts: ["accurate.com", "accuratebackground.com"], re: /accurate background/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 15 minutes to fill in", site: "accurate.com" },
+  { key: "goodhire", name: "GoodHire", hosts: ["goodhire.com"], re: /goodhire/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 10 minutes to authorize", site: "goodhire.com" },
+  { key: "certn", name: "Certn", hosts: ["certn.co"], re: /\bcertn\b/i, kind: "background_check", format: "a background check you authorize yourself, with your own identity details", typical: "about 10 minutes to authorize", site: "certn.co" },
+  { key: "skillsurvey", name: "SkillSurvey", hosts: ["skillsurvey.com"], re: /skillsurvey/i, kind: "reference_check", format: "you enter your referees, who are then sent a short survey", typical: "about 10 minutes to enter them", site: "skillsurvey.com" },
+  { key: "checkster", name: "Checkster", hosts: ["checkster.com"], re: /checkster/i, kind: "reference_check", format: "you enter your referees, who are then sent a short survey", typical: "about 10 minutes to enter them", site: "checkster.com" },
+  { key: "crosschq", name: "Crosschq", hosts: ["crosschq.com"], re: /crosschq/i, kind: "reference_check", format: "you enter your referees, who are then sent a short survey", typical: "about 10 minutes to enter them", site: "crosschq.com" },
+  { key: "xref", name: "Xref", hosts: ["xref.com"], re: /\bxref\b/i, kind: "reference_check", format: "you enter your referees, who are then sent a short survey", typical: "about 10 minutes to enter them", site: "xref.com" },
 ];
 
 const hostOf = (link: string | null | undefined): string | null => {
@@ -145,6 +192,10 @@ export function providerOf(m: { link?: string | null; from?: string | null; text
  */
 export function testKindOf(text: string | null | undefined, provider: Provider | null, legacy?: AssessmentType | null): TestKind {
   const t = String(text ?? "").toLowerCase().replace(/\s+/g, " ");
+  // Consent and identity, or referees: only where the message is asking for
+  // it now, not where a footer mentions that an offer depends on one.
+  if (provider?.kind === "background_check" || /(?:complete|authori[sz]e|consent to|submit|begin|start|initiate|finish)[^.]{0,60}background (?:check|screening|investigation)|background (?:check|screening|investigation) (?:authori[sz]ation|consent|disclosure|form|invitation|request|portal|is (?:ready|required|pending))/.test(t)) return "background_check";
+  if (provider?.kind === "reference_check" || /(?:provide|submit|enter|add|send)[^.]{0,30}\b(?:your |the names of (?:your )?)?(?:\w+ )?(?:professional )?references\b|reference (?:check|survey|request|form)s? (?:is|are|has|have|for|invitation|required)|complete (?:your |the )?reference check/.test(t)) return "reference_check";
   if (/one[- ]way (?:video )?interview|recorded (?:video )?(?:interview|responses?|answers?)|video interview|on[- ]demand (?:video )?interview|record (?:your|a) (?:video|answers|responses)|asynchronous interview/.test(t)) return "video_interview";
   if (/coding (?:challenge|test|assessment|exercise|exam)|programming (?:test|challenge|assessment|exercise)|technical (?:assessment|screen|challenge)|code (?:challenge|test)|algorithm/.test(t)) return "coding";
   if (/take-?home|work sample|case study|written exercise|job simulation|sample task|assignment|practical (?:task|exercise)|portfolio (?:task|exercise)/.test(t)) return "work_sample";
@@ -250,6 +301,8 @@ export type Decision = { executor: Executor; reason: string };
 
 /** Kinds that measure the person themselves: never anyone else's, whatever is permitted. */
 const ONLY_THEIRS: TestKind[] = ["video_interview", "personality"];
+/** Not tests, and theirs for another reason: consent and identity details never typed for them; the names of their own referees. */
+const THEIRS_BY_NATURE: Partial<Record<TestKind, string>> = { background_check: "consent_and_identity", reference_check: "their_referees" };
 
 /**
  * Who completes it, and why. The person by default. The form engine for a
@@ -267,6 +320,7 @@ export function executorFor(a: { test_kind: TestKind; link: string | null; ai: S
     if (!a.link) return { executor: "person", reason: "no_link" };
     return { executor: "form_engine", reason: "factual_form" };
   }
+  if (THEIRS_BY_NATURE[a.test_kind]) return { executor: "person", reason: THEIRS_BY_NATURE[a.test_kind]! };
   if (ONLY_THEIRS.includes(a.test_kind)) return { executor: "person", reason: "measures_the_person" };
   if (a.delegation === "prohibited") return { executor: "person", reason: "delegation_prohibited" };
   if (a.ai === "prohibited") return { executor: "person", reason: "ai_prohibited" };
@@ -302,6 +356,8 @@ const KIND_WORDS: Record<TestKind, string> = {
   coding: "a coding assessment",
   work_sample: "a work sample (a task like the job's own)",
   written_questions: "written questions",
+  background_check: "a background check to authorize",
+  reference_check: "a reference check (your referees to enter)",
   unknown: "an assessment",
 };
 
@@ -313,6 +369,8 @@ const REASON_WORDS: Record<string, string> = {
   ai_not_stated: "the employer does not say AI help is allowed",
   both_permitted_agent_not_live: "the employer allows help, but this program does not take tests",
   no_link: "it came without a link that can be opened for you",
+  consent_and_identity: "it asks for your own consent and identity details, which are never entered for you",
+  their_referees: "it asks for your referees, who are yours to name",
   form_stopped: "the form asked something nothing on file answers",
 };
 
@@ -368,7 +426,9 @@ export function briefFor(a: {
     else if (a.test_kind === "personality") steps.push("There are no right answers; answer as you are at work, consistently.");
     else if (a.test_kind === "skills_test") steps.push("The posting's requirements are the syllabus: read it once more first.");
     else if (a.test_kind === "work_sample") steps.push("Do it as the job would have it done; keep to the time they suggest.");
-    steps.push("Start only when you have the full time free; most cannot be paused.");
+    else if (a.test_kind === "background_check") steps.push("Have your addresses for the last seven years and your identity document to hand.", "Read what you are consenting to before you sign; it is yours to give.");
+    else if (a.test_kind === "reference_check") steps.push("Ask your referees first, and have their current email addresses and phone numbers.");
+    if (a.test_kind !== "background_check" && a.test_kind !== "reference_check") steps.push("Start only when you have the full time free; most cannot be paused.");
   }
   return {
     what: a.provider ? `${KIND_WORDS[a.test_kind]} on ${a.provider.name}` : KIND_WORDS[a.test_kind],
@@ -417,6 +477,37 @@ export function earlyReminderWanted(a: { status: string; executor?: string | nul
   const left = Date.parse(a.due_at) - now.getTime();
   const age = now.getTime() - Date.parse(a.invited_at ?? "");
   return left > 24 * 3_600_000 && left <= 72 * 3_600_000 && age > 24 * 3_600_000;
+}
+
+/**
+ * The reminder in the last three hours: only for one the person does, still
+ * open, due within three hours and not past, invited more than three hours
+ * ago, and not within two hours of the last day's reminder.
+ */
+export function finalReminderWanted(a: { status: string; executor?: string | null; due_at: string | null; invited_at?: string | null; reminded_at?: string | null; final_reminded_at?: string | null }, now: Date): boolean {
+  if ((a.status !== "invited" && a.status !== "reminded") || a.final_reminded_at || !a.due_at) return false;
+  if ((a.executor ?? "person") !== "person") return false;
+  const left = Date.parse(a.due_at) - now.getTime();
+  const age = now.getTime() - Date.parse(a.invited_at ?? "");
+  const sinceLast = a.reminded_at ? now.getTime() - Date.parse(a.reminded_at) : Infinity;
+  return left > 0 && left <= 3 * 3_600_000 && age > 3 * 3_600_000 && sinceLast > 2 * 3_600_000;
+}
+
+/**
+ * Where the invitation states no deadline, a note that it is still open:
+ * the first two days after the invitation, the second five days after, and
+ * no more. Only for one the person does, open, invited within fourteen days.
+ * Returns which note is due (1 or 2), or 0.
+ */
+export function nudgeWanted(a: { status: string; executor?: string | null; due_at: string | null; invited_at?: string | null; nudges?: number | null; nudged_at?: string | null }, now: Date): 0 | 1 | 2 {
+  if (a.status !== "invited" || a.due_at) return 0;
+  if ((a.executor ?? "person") !== "person") return 0;
+  const age = now.getTime() - Date.parse(a.invited_at ?? "");
+  if (!Number.isFinite(age) || age > 14 * 86_400_000) return 0;
+  const sent = Math.max(0, Math.round(Number(a.nudges) || 0));
+  if (sent === 0 && age >= 48 * 3_600_000) return 1;
+  if (sent === 1 && age >= 120 * 3_600_000 && now.getTime() - Date.parse(a.nudged_at ?? "") >= 48 * 3_600_000) return 2;
+  return 0;
 }
 
 /**

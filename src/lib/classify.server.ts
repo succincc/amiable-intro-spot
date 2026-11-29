@@ -20,6 +20,8 @@
 // tested FIRST, and every later rule assumes rejection has been ruled out.
 // ============================================================================
 
+import { withoutLinks } from "./maillinks.ts";
+
 export type Category =
   "rejection" | "interview" | "offer" | "action_needed" | "confirmation" | "other";
 
@@ -257,7 +259,8 @@ export function classifyEmail(subject?: string | null, body?: string | null): Cl
   // bodies (which end in legal boilerplate and unsubscribe links), so weight
   // the subject by scanning it first with the same rules.
   const subj = (subject || "").slice(0, 500);
-  const text = `${subj}\n${(body || "").slice(0, 6000)}`;
+  // The message's own words: the addresses kept beneath them (maillinks.ts) say nothing of what it is.
+  const text = `${subj}\n${withoutLinks(body).slice(0, 6000)}`;
   const literal = literalText(text);
   const literalSubj = literalText(subj);
   const against = (rule: { literalOnly?: boolean }, full: string, lit: string) =>
@@ -333,7 +336,7 @@ const K_TIME =
 
 export function emailKind(category: string | null | undefined, subject?: string | null, body?: string | null): Kind {
   const s = String(subject ?? "").slice(0, 500);
-  const t = `${s}\n${String(body ?? "").slice(0, 6000)}`;
+  const t = `${s}\n${withoutLinks(body).slice(0, 6000)}`;
   switch (category) {
     case "offer": return "offer";
     case "rejection": return "rejection";
@@ -437,7 +440,8 @@ export function matchJob(
         ),
     );
 
-  const haystack = `${email.subject || ""}\n${(email.body || "").slice(0, 4000)}`.toLowerCase();
+  // Its own words only: an address kept beneath them names sites in passing, and is no evidence of whose mail this is.
+  const haystack = `${email.subject || ""}\n${withoutLinks(email.body).slice(0, 4000)}`.toLowerCase();
 
   let best: { id: string; score: number } | null = null;
 

@@ -262,6 +262,16 @@ export type FeedItem = {
   action: string | null;
   /** Where the person does it: the posting's own page, or a panel page. */
   link: string | null;
+  /**
+   * One of the few things that cannot wait (urgent.ts): an interview
+   * request, a link to pick an interview time, a message with a deadline.
+   * These come first in the feed. Absent on everything else.
+   */
+  urgent?: true;
+  /** For an urgent item: when it is wanted by, as the employer worded it and as a moment; and its notice, for "done". */
+  dueText?: string | null;
+  due?: string | null;
+  noticeId?: string;
 };
 
 export type FeedCounts = Record<FeedKind, number>;
@@ -280,8 +290,23 @@ export type JobRow = {
   url: string | null;
   apply_url: string | null;
 };
+/** An open notice of something that cannot wait (urgent_notices), as the feed reads it. */
+export type NoticeRow = {
+  id: string;
+  message_id: string | null;
+  kind: string | null;
+  asked: string | null;
+  action: string | null;
+  link: string | null;
+  due_text: string | null;
+  due_at: string | null;
+  received_at: string | null;
+  job_id: string | null;
+};
 export type EmailRow = {
   id: string;
+  /** Present where the feed was read with it: joins a message to its notice. */
+  message_id?: string | null;
   subject: string | null;
   category: string | null;
   reply_state: string | null;
@@ -330,8 +355,30 @@ export function buildFeed(input: {
   questions: { waiting: number; postings: number };
   since: string;
   limit?: number;
+  /** Open notices of what cannot wait; each replaces its message's ordinary item and comes first. */
+  notices?: NoticeRow[];
 }): { counts: FeedCounts; items: FeedItem[] } {
   const items: FeedItem[] = [];
+  const noticeOf = new Map((input.notices ?? []).filter((n) => n.message_id).map((n) => [String(n.message_id), n]));
+  const shown = new Set<string>();
+  const urgentItem = (n: NoticeRow, employer: string | null): FeedItem => {
+    shown.add(n.id);
+    const who = clip(employer, 60) || "An employer";
+    return {
+      kind: n.kind === "offer" ? "offer" : n.kind === "deadline" ? "message" : n.kind === "assessment" ? "assessment" : "interview",
+      needsYou: true,
+      at: n.received_at,
+      title: clip(`${who} ${n.asked ?? "needs an answer"}`, 160),
+      employer,
+      jobId: n.job_id,
+      action: clip(`${n.action ?? "Read it and answer"}${n.due_text ? ` (by ${clip(n.due_text, 40)})` : ""}`, 200),
+      link: httpOnly(n.link) ?? "/inbox",
+      urgent: true,
+      dueText: n.due_text,
+      due: n.due_at,
+      noticeId: n.id,
+    };
+  };
   const byId = new Map(input.jobs.map((j) => [j.id, j]));
   const seenJob = new Set<string>();
   const after = (at: string | null) => Boolean(at) && String(at) >= input.since;
@@ -466,6 +513,12 @@ export function buildFeed(input: {
   for (const e of input.emails) {
     const cat = String(e.category ?? "");
     const job = e.job_id ? byId.get(e.job_id) : undefined;
+    // What cannot wait is shown as that, whatever else the message is.
+    const notice = e.message_id ? noticeOf.get(String(e.message_id)) : undefined;
+    if (notice && notice.kind !== "assessment") {
+      items.push(urgentItem(notice, job?.company ?? null));
+      continue;
+    }
     // An interview or offer already shown from its posting is not shown twice.
     if (
       (cat === "interview" || cat === "offer") &&
@@ -491,6 +544,12 @@ export function buildFeed(input: {
             : "Read it and answer",
       link: "/inbox",
     });
+  }
+
+  // A notice whose message the feed did not read (older than its window) is still shown.
+  for (const n of input.notices ?? []) {
+    if (shown.has(n.id) || n.kind === "assessment") continue;
+    items.push(urgentItem(n, (n.job_id ? byId.get(n.job_id)?.company : null) ?? null));
   }
 
   for (const a of input.assessments) {
@@ -522,6 +581,9 @@ export function buildFeed(input: {
   for (const i of items) counts[i.kind] += i.kind === "question" ? input.questions.waiting : 1;
   items.sort(
     (a, b) =>
+      // What cannot wait first, the soonest wanted first among those.
+      Number(b.urgent === true) - Number(a.urgent === true) ||
+      (a.urgent && b.urgent ? String(a.due ?? "9").localeCompare(String(b.due ?? "9")) : 0) ||
       Number(b.needsYou) - Number(a.needsYou) ||
       String(b.at ?? "9").localeCompare(String(a.at ?? "9")),
   );

@@ -212,7 +212,13 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       const { cleanSlots, cleanHolds, offerable, withOffers } = await import("@/lib/availability");
       const { data: fresh } = await supabase.from("profile").select("interview_holds").eq("id", 1).maybeSingle();
       const holds = cleanHolds(fresh?.interview_holds ?? profile.interview_holds, now).filter((h) => h.ref !== String(j.id) || h.state === "booked");
-      const times = offerable(cleanSlots(profile.availability_slots), busy, holds, { now, zone, kind: "in_person", want: 3 });
+      // The person's scheduling preferences, where they saved any (schedprefs.ts): they only narrow.
+      const { loadSchedPrefs } = await import("@/lib/schedprefs.server");
+      const { narrowSlots, offerOptions } = await import("@/lib/schedprefs");
+      const prefs = await loadSchedPrefs(supabase);
+      // Read in the zone the preferences name, where they name one, as everywhere times are offered.
+      const at = prefs?.timezone || zone;
+      const times = offerable(narrowSlots(cleanSlots(profile.availability_slots), prefs), busy, holds, { now, zone: at, kind: "in_person", want: 3, ...offerOptions(prefs, holds, at) });
       if (times.length) {
         const { error: notHeld } = await supabase.from("profile").update({ interview_holds: withOffers(holds, String(j.id), times, now) }).eq("id", 1);
         openTimes = notHeld ? null : times.map((t) => sayWhen(t.start, zone)).join("; ");

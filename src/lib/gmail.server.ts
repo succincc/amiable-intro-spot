@@ -9,6 +9,7 @@
 // ============================================================================
 
 import { getAccessToken } from "@/lib/google.server";
+import { withLinks, withoutLinks } from "@/lib/maillinks";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -48,9 +49,15 @@ function decodeBody(data?: string): string {
  * Prefers text/plain and falls back to stripping the HTML, because a good
  * number of ATS send HTML only — and the classifier reads words, so an
  * unstripped body of markup would match nothing.
+ *
+ * Either way, the addresses behind the HTML's links and buttons are kept
+ * beneath the text (maillinks.ts): "Complete your questionnaire" is a
+ * button, and its address is the only way to say where to go.
  */
-function extractText(payload: any): string {
+export function extractText(payload: any, max = 20000): string {
   if (!payload) return "";
+  // Room is kept for the links: a long message is cut in its words, not in its addresses.
+  const room = Math.max(1000, max - 2500);
   const walk = (part: any, want: string): string => {
     if (!part) return "";
     if (part.mimeType === want && part.body?.data) return decodeBody(part.body.data);
@@ -62,25 +69,29 @@ function extractText(payload: any): string {
   };
 
   const plain = walk(payload, "text/plain");
-  if (plain.trim()) return plain;
-
   const html = walk(payload, "text/html");
+  if (plain.trim()) return withLinks(plain.slice(0, room), html).slice(0, max);
+
   if (html.trim()) {
-    return html
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&#39;|&apos;/g, "'")
-      .replace(/&quot;/g, '"')
-      .replace(/[ \t]{2,}/g, " ")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
+    return withLinks(
+      html
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+        .slice(0, room),
+      html,
+    ).slice(0, max);
   }
   return decodeBody(payload.body?.data);
 }
@@ -172,7 +183,8 @@ export async function fetchMessages(
  * when the surrounding words say it is a code.
  */
 export function extractCode(text: string): string | null {
-  const body = String(text ?? "");
+  // A code is in the message's words, never in the addresses kept beneath them.
+  const body = withoutLinks(text);
 
   const patterns: RegExp[] = [
     // The real Greenhouse message reads "Copy and paste this code into the

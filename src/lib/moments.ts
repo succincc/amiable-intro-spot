@@ -15,6 +15,8 @@
 // ============================================================================
 
 import { cleanHolds, type Hold, type Kind } from "./availability.ts";
+import { withoutLinks } from "./maillinks.ts";
+import { schedulingLink } from "./schedlink.ts";
 
 export type Moment =
   | { kind: "interview_time"; when: Date; link: string | null; where: string | null }
@@ -86,26 +88,12 @@ export function statedTime(text: string | null | undefined, zone: string, now: D
 }
 
 const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
-const BOOKING_HOSTS =
-  /(^|\.)(calendly\.com|cal\.com|savvycal\.com|youcanbook\.me|goodtime\.io|modernloop\.io|chilipiper\.com|hubspot\.com|zcal\.co|tidycal\.com|acuityscheduling\.com|oncehub\.com|scheduleonce\.com|paradox\.ai|calendar\.app\.google|bookings\.cloud\.microsoft)$/i;
-
-/** A link that opens somebody's booking page, if the text holds one. */
+/**
+ * A link that opens somebody's booking page, if the text holds one. Whose
+ * page it is, and what kind, is schedlink.ts (schedulingLink).
+ */
 export function bookingLink(text: string | null | undefined): string | null {
-  for (const raw of String(text ?? "").match(URL_RE) ?? []) {
-    const url = raw.replace(/[.,;]+$/, "");
-    try {
-      const u = new URL(url);
-      if (BOOKING_HOSTS.test(u.hostname)) {
-        if (/hubspot\.com$/i.test(u.hostname) && !/meetings/i.test(u.hostname + u.pathname)) continue;
-        return url;
-      }
-      if (/outlook\.office(365)?\.com$/i.test(u.hostname) && /\/book(ings)?(with)?\//i.test(u.pathname)) return url;
-      if (/\b(schedul|book|interview-?slot|self-?schedule)/i.test(u.pathname) && /(greenhouse\.io|lever\.co|ashbyhq\.com|myworkday(jobs)?\.com|icims\.com|smartrecruiters\.com|hirevue\.com)$/i.test(u.hostname)) return url;
-    } catch {
-      /* not an address */
-    }
-  }
-  return null;
+  return schedulingLink(text)?.url ?? null;
 }
 
 /** A link to a call — Zoom, Teams, Meet — if the text holds one. */
@@ -131,6 +119,42 @@ function firstLink(text: string, want: RegExp): string | null {
     if (want.test(url)) return url;
   }
   return null;
+}
+
+/** Hosts where an assessment or an employer's own form is done. */
+const ASSESS_HOSTS =
+  /(?:^|\.)(?:hirevue\.(?:com|app)|modernhire\.com|shl\.com|shlonline\.com|criteriacorp\.com|ondemandassessment\.com|testgorilla\.com|wonderlic\.com|codility\.com|hackerrank\.com|codesignal\.com|coderpad\.io|coderbyte\.com|harver\.com|pymetrics\.(?:ai|com)|plum\.io|predictiveindex\.com|hoganassessments\.com|sparkhire\.com|willo\.video|vidcruiter\.com|vervoe\.com|glider\.ai|imocha\.io|mettl\.com|eskill\.com|talogy\.com|savilleassessment\.com|sovaassessment\.com|thomas\.co|berkeassessment\.com|traitify\.com|testdome\.com|hireflix\.com|myinterview\.com|docs\.google\.com|forms\.gle|forms\.office\.com|forms\.microsoft\.com|typeform\.com|jotform\.com|surveymonkey\.com|qualtrics\.com|smartsheet\.com|airtable\.com|formstack\.com|wufoo\.com|cognitoforms\.com|tally\.so|paperform\.co|zohoforms\.com|hsforms\.com)$/i;
+const NOT_A_PLACE_TO_GO = /unsubscribe|opt-?out|preferences|privacy|terms(?:-of|\b)|\.(?:png|jpe?g|gif|svg|css)(?:[?#]|$)|facebook\.com|twitter\.com|instagram\.com|youtube\.com|linkedin\.com\/(?:company|school)/i;
+
+/**
+ * Where an assessment or a questionnaire is done, if the message says. By
+ * the address's own words first (as before); then a known assessment or
+ * form host; then a link whose own words say it is the one ("Start the
+ * questionnaire: ..." as kept beneath an HTML message, maillinks.ts); then,
+ * where the message holds exactly one link a person could act on, that one.
+ */
+export function assessmentLink(text: string | null | undefined): string | null {
+  const t = String(text ?? "");
+  const byWords = firstLink(t, /assess|test|survey|hirevue|challenge|interview|questionnaire|candidate/i);
+  if (byWords) return byWords;
+  const urls: Array<{ url: string; label: string }> = [];
+  for (const m of t.matchAll(/(?:^|\n)([^\n]{0,80}?):? ?(https?:\/\/[^\s<>"')\]]+)|(https?:\/\/[^\s<>"')\]]+)/gi)) {
+    const url = String(m[2] ?? m[3] ?? "").replace(/[.,;]+$/, "");
+    if (!url || NOT_A_PLACE_TO_GO.test(url) || urls.some((u) => u.url === url)) continue;
+    urls.push({ url, label: String(m[1] ?? "") });
+  }
+  const host = (u: string) => {
+    try {
+      return new URL(u).hostname;
+    } catch {
+      return "";
+    }
+  };
+  const known = urls.find((u) => ASSESS_HOSTS.test(host(u.url)));
+  if (known) return known.url;
+  const said = urls.find((u) => /assess|questionnaire|survey|screening|\b(?:start|begin|complete|continue|take|launch|open)\b|get started|click here|next step/i.test(u.label));
+  if (said) return said.url;
+  return urls.length === 1 ? urls[0]!.url : null;
 }
 
 /** "by December 3", "within 5 days", "expires in 72 hours" — as the email words it. */
@@ -214,8 +238,10 @@ export function assessmentType(text: string | null | undefined, body?: string | 
   if (/hirevue|spark ?hire|willo\b|vidcruiter|one[- ]way (?:video )?interview|recorded (?:video )?(?:interview|responses?|answers?)|video interview|on[- ]demand interview|record your (?:answers|responses)/.test(t)) return "recorded_interview";
   if (/coding (?:challenge|test|assessment)|skills? (?:test|exam)|typing test|excel test|hackerrank|codility|codesignal|testgorilla|eskill|aptitude|cognitive|ccat\b|wonderlic|reasoning (?:test|assessment)|timed (?:test|assessment)|proctored/.test(t)) return "skills_exam";
   if (/personality|behaviou?ral (?:assessment|profile|survey)|predictive index|hogan|caliper|\bdisc (?:assessment|profile)|culture index|pymetrics|plum\.io|work ?style|strengths? (?:assessment|finder)/.test(t)) return "personality";
-  if (writtenQuestions(body ?? text).length && /\b(reply|respond|answer|send (?:us )?your (?:answers|responses))\b/.test(t)) return "written_questions";
+  if (writtenQuestions(withoutLinks(body ?? text)).length && /\b(reply|respond|answer|send (?:us )?your (?:answers|responses))\b/.test(t)) return "written_questions";
   if (/questionnaire|pre-?screen|screening questions?|supplemental questions?|additional (?:information|questions|details)|a few (?:more |quick |additional )?questions|eligibility|availability form|complete (?:the|this|your|a) (?:form|survey|application)|background (?:check )?(?:form|authorization)|finish (?:your|the) application/.test(t)) return "screening_questionnaire";
+  // A provider of personality questionnaires says "assessment" too, and is not a test of skill.
+  if (/assessment/.test(t) && /personality|games-based|predictive index/i.test(assessmentKind(text)?.name ?? "")) return "personality";
   if (/skills? assessment|online assessment|assessment/.test(t)) return "skills_exam";
   return "unknown";
 }
@@ -272,7 +298,7 @@ export function momentOf(
     return null;
   }
   if (m.category === "action_needed" && /\b(assessment|skills? test|questionnaire|coding (?:challenge|test)|online test|video interview|hirevue|one-way interview|complete (?:the|your|a) (?:assessment|test|survey))\b/i.test(text)) {
-    return { kind: "assessment", link: firstLink(text, /assess|test|survey|hirevue|challenge|interview|questionnaire|candidate/i), due: deadlineIn(text), type: assessmentType(text, m.body), ai: aiPolicy(text), provider: assessmentKind(text), questions: writtenQuestions(m.body) };
+    return { kind: "assessment", link: assessmentLink(text), due: deadlineIn(text), type: assessmentType(text, m.body), ai: aiPolicy(text), provider: assessmentKind(text), questions: writtenQuestions(withoutLinks(m.body)) };
   }
   return null;
 }

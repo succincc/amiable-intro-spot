@@ -151,6 +151,8 @@ export function ownWords(body: string | null | undefined): string {
       )
     )
       break;
+    // The addresses kept beneath a message (maillinks.ts) are not its words.
+    if (/^\[links in this message\]$/i.test(l)) break;
     if (/^>/.test(l)) continue;
     out.push(line);
   }
@@ -685,7 +687,8 @@ export function replyIntent(m: Message, zone: string, now: Date): Intent {
 
   // 3. Interviews.
   if (category === "interview") {
-    if (bookingLink(text)) return none("a link to pick a time: the person picks");
+    // In its words, or behind one of its buttons.
+    if (bookingLink(text) || bookingLink(m.body)) return none("a link to pick a time: the person picks");
     const format = kindOf(text);
     const minutes = minutesOf(text);
     const read = proposedTimes(words, zone, now);

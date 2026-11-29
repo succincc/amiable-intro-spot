@@ -240,7 +240,11 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
 async function recordAssessment(supabase: any, e: any, moment: any, now: Date) {
   try {
     const { dueAt, practiceFor, delegationPolicy } = await import("@/lib/assessment");
-    const due = dueAt(moment.due, new Date(e.received_at ?? now));
+    // The older reader's words first; then the ways invitations put it that it does not hear (deadline.ts).
+    const { deadlineOf } = await import("@/lib/deadline");
+    const said = moment.due ? null : deadlineOf(`${e.subject ?? ""}\n${e.body ?? ""}`, new Date(e.received_at ?? now));
+    if (said) moment.due = said.text;
+    const due = dueAt(moment.due, new Date(e.received_at ?? now)) ?? said?.at ?? null;
     const row: Record<string, unknown> = {
       job_id: e.job_id ?? null,
       message_id: e.message_id,

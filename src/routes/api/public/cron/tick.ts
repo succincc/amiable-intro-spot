@@ -232,6 +232,19 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
       } catch {
         /* telling the owner never stops the mail; it is tried again next hour */
       }
+      // The few messages that cannot wait (urgent.server.ts): an interview
+      // request, a link to pick a time, a deadline. Each recorded once and
+      // settled against the conversation; told at once and reminded (twice at
+      // most) only once the database's own switch says notices are live.
+      // Until then it only records, for the reporter to measure. Counts only.
+      try {
+        await step("reading: what cannot wait");
+        const { runUrgent } = await import("@/lib/urgent.server");
+        const urgent = await runUrgent(supabase);
+        if (urgent.recorded || urgent.noticed || urgent.reminded || urgent.acted) (counts as Record<string, number>)["urgent"] = urgent.recorded + urgent.noticed + urgent.reminded + urgent.acted;
+      } catch {
+        /* never a reason to stop the mail; tried again at the next reading */
+      }
       // Each open assessment moved on: completed, reminded once, or expired.
       try {
         await step("reading: moving assessments on");

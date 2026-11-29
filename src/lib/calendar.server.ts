@@ -221,12 +221,16 @@ export async function timesFromWindows(
   const { cleanSlots, cleanHolds, kindOf, offerable, withOffers } = await import("@/lib/availability");
   const slots = cleanSlots(profile.availability_slots);
   if (!slots.length) return null;
-  const zone = String(profile.timezone ?? "").trim() || "America/New_York";
+  // The person's scheduling preferences, where they saved any (schedprefs.ts): they only narrow.
+  const { loadSchedPrefs } = await import("@/lib/schedprefs.server");
+  const { narrowSlots, offerOptions } = await import("@/lib/schedprefs");
+  const prefs = await loadSchedPrefs(supabase);
+  const zone = prefs?.timezone || String(profile.timezone ?? "").trim() || "America/New_York";
   // Read fresh: another reply in this same pass may have just held some.
   const { data: fresh } = await supabase.from("profile").select("interview_holds").limit(1).maybeSingle();
   const holds = cleanHolds(fresh?.interview_holds ?? profile.interview_holds, now).filter((h) => h.ref !== ask.ref || h.state === "booked");
   const busy = (await busyBetween(supabase, now, new Date(now.getTime() + 45 * 24 * 60 * 60_000))) ?? [];
-  const offers = offerable(slots, busy, holds, { now, zone, kind: kindOf(ask.text) });
+  const offers = offerable(narrowSlots(slots, prefs), busy, holds, { now, zone, kind: kindOf(ask.text), ...offerOptions(prefs, holds, zone) });
   if (!offers.length) return null;
   const { error } = await supabase.from("profile").update({ interview_holds: withOffers(holds, ask.ref, offers, now) }).eq("id", 1);
   // Not held is not offered: a time that could be given out twice is worse
