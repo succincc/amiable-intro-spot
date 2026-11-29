@@ -3384,5 +3384,106 @@ quiet.hideJob({ company: "ZQ" });
   ], false]);
 }
 
+{
+  // Placing a posting whose field does not say where it is (placing.mjs,
+  // geo.mjs): the posting's own system, a state written however it is
+  // written, and a town alone only by the employer's own postings. Made-up
+  // employers and postings; real towns, as the list of towns holds them.
+  const g = await import("./geo.mjs");
+  const pl = await import("./placing.mjs");
+  process.env.MEASURE_IMPORT_ONLY = "1";
+  const m = await import("./measure.mjs");
+  const names = (l) => g.readLocation(l).places.map((p) => p.name);
+  check("geo: states and towns however written — letters first, joined by a hyphen, dotted, in brackets, shared, after a building", [
+    names("US NJ Princeton"), names("NJ Princeton"), names("Princeton-NJ"), names("Princeton, N.J."), names("USA-New Jersey-Princeton"),
+    names("Somerset, NJ US"), names("Edison, NJ Warehouse"), names("Princeton (NJ)"), names("New Jersey (Princeton)"),
+    names("Princeton/Plainsboro, NJ"), names("Princeton & New Brunswick, NJ"), names("Springfield, IL and Columbus, OH"),
+    g.readLocation("Central New Jersey").states, g.readLocation("North Jersey").states, g.readLocation("Hamilton Township, NJ").towns,
+    names("Princeton"), names("Remote (NJ)"), g.readLocation("Texas (Hybrid)").states, names("Princeton OR Trenton"),
+  ], [["Princeton, NJ"], ["Princeton, NJ"], ["Princeton, NJ"], ["Princeton, NJ"], ["Princeton, NJ"],
+      ["Somerset, NJ"], ["Edison, NJ"], ["Princeton, NJ"], ["Princeton, NJ"],
+      ["Princeton, NJ", "Plainsboro, NJ"], ["Princeton, NJ", "New Brunswick, NJ"], ["Springfield, IL", "Columbus, OH"],
+      ["NJ"], ["NJ"], ["Hamilton Township, NJ"], [], [], ["TX"], []]);
+  const wd = { jobPostingInfo: { location: "Princeton, NJ", additionalLocations: ["Austin, TX", "3 Locations"], country: { descriptor: "United States of America" } } };
+  const ld = `<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Dock Lead","jobLocation":[{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"Edison","addressRegion":"NJ","addressCountry":"US"}}]}</script>`;
+  check("placing: a posting's own system names its places — Workday's posting, Greenhouse's offices, Lever's list, a page's structured data", [
+    pl.workdayDetailUrl("https://exampleco.wd5.myworkdayjobs.com/en-US/External/job/Princeton-NJ/Dock-Lead_R1"),
+    pl.workdayPlaces(wd).places, pl.betterLocation("2 Locations", pl.workdayPlaces(wd)),
+    pl.greenhouseDetailUrl("https://job-boards.greenhouse.io/exampleco/jobs/4012345"),
+    pl.greenhousePlaces({ location: { name: "Hybrid" }, offices: [{ name: "HQ", location: "Edison, NJ" }] }).places,
+    pl.leverPlaces({ categories: { location: "Multiple Locations", allLocations: ["Newark, NJ", "Boston, MA"] } }).places,
+    pl.jsonLdPlaces(ld).places,
+    pl.betterLocation("Princeton, NJ", { places: ["Princeton, NJ"] }), pl.betterLocation("2 Locations", { places: [] }),
+    pl.betterLocation("Multiple Locations", { places: ["Toronto"], country: "Canada" }),
+    pl.vague("2 Locations"), pl.vague("United States of America"), pl.vague("Princeton, NJ"),
+  ], ["https://exampleco.wd5.myworkdayjobs.com/wday/cxs/exampleco/External/job/Princeton-NJ/Dock-Lead_R1",
+      ["Princeton, NJ", "Austin, TX"], "Princeton, NJ; Austin, TX",
+      "https://boards-api.greenhouse.io/v1/boards/exampleco/jobs/4012345",
+      ["Edison, NJ"], ["Newark, NJ", "Boston, MA"], ["Edison, NJ"], null, null, "Toronto, Canada", true, true, false]);
+  const towns = pl.employerTowns([
+    { company: "Example Labs, Inc.", location: "Princeton, NJ" }, { company: "Example Labs", location: "US-NJ-Princeton-100 College Rd" },
+    { company: "Other Co", location: "Springfield, IL" }, { company: "Other Co", location: "Springfield, MO" },
+  ]);
+  check("placing: a town written alone takes its state only from the same employer's own postings, and only where they name one", [
+    pl.withEmployerState("Princeton", "Example Labs", towns), pl.withEmployerState("Princeton", "Another Firm", towns),
+    pl.withEmployerState("Springfield", "Other Co", towns), pl.withEmployerState("Princeton, NJ", "Example Labs", towns),
+    pl.withEmployerState("Princeton; Trenton", "Example Labs", towns),
+  ], ["Princeton, NJ", null, null, null, null]);
+  // The whole of it, as the runner does it: offline, with a made-up system and geocoder.
+  const home = { lat: 40.3573, lon: -74.6672 };
+  const fetchFn = async (url) => (/wday\/cxs/.test(url) ? JSON.stringify(wd) : null);
+  const locateFn = async (place) => (/^Hamilton Township, NJ$/.test(place) ? { lat: 40.2115, lon: -74.6796 } : null);
+  const one = async (job, opts = {}) => m.placeMore(job, g.readLocation(job.location), home, { towns, fetchFn, locateFn, ...opts });
+  const a = await one({ location: "2 Locations", url: "https://exampleco.wd5.myworkdayjobs.com/en-US/External/job/Princeton-NJ/Dock-Lead_R1" });
+  const b = await one({ location: "Hamilton Township, NJ" });
+  const c = await one({ location: "Princeton", company: "Example Labs" });
+  const d = await one({ location: "Princeton", company: "Example Labs" }, { sameState: true });
+  const e = await one({ location: "Narnia Heights", company: "Example Labs" });
+  check("placing: Workday's count of places read from the posting, a township by the geocoder with its state, a town by the employer's own postings (not under the same-state rule), nothing on a guess", [
+    a.location, a.best?.miles <= 5, a.state, b.best?.miles < 15, b.state, c.best?.miles <= 5, c.state, d.best, e.best,
+  ], ["Princeton, NJ; Austin, TX", true, "NJ", true, "NJ", true, "NJ", null, null]);
+}
+
+{
+  // What a form is made of (formkit.mjs): drawn controls are fields, a
+  // refusal's items are read once each, the ones nothing on file answers are
+  // told apart, a question read twice is read once, and a confirmation
+  // address is one only when the address moved to it.
+  const f = await import("./formkit.mjs");
+  const refused = ["errors", "Errors Found", "Error-Will you now or in the future requ", "will you now or in the future require sponsorship for employment visa status? will you now", "errorMessage"];
+  check("formkit: a refusal's items, those with no answer on file, and the kind of each", [
+    f.refusalNames(refused), f.refusalNames(["Errors Found Error-Are you 18 Error-Do you hold a licence"]),
+    f.unanswered(f.refusalNames(refused), [{ question: "will you now or in the future require sponsorship for employment visa status?" }]),
+    f.unanswered(["Do you hold a licence"], [{ question: "What is your desired pay?" }]),
+    f.stopItems("Filled 18 fields, but 7 required items are still empty — submitting would be rejected. Stopped before clicking: name in-name; month; day; year; Please check one of the boxes below:* [yes, i have a disability, or]"),
+    f.stopItems("Filled 13 fields, then the portal refused to move past this screen over: Error-Are you 18; Error-Will you require sponsorship; Error-If yes, explain"),
+    f.itemKind("How Did You Hear About Us?"), f.itemKind("password"), f.itemKind("Resume/CV"), f.itemKind("Phone Device Type"),
+    /aria-haspopup="listbox"/.test(f.FIELD_SELECTOR) && /role=radio/.test(f.FIELD_SELECTOR) && /spinbutton/.test(f.FIELD_SELECTOR),
+  ], [["Will you now or in the future requ"], ["Are you 18", "Do you hold a licence"], ["Will you now or in the future requ"], [],
+      ["name", "date", "date", "date", "self-identification"], ["age", "sponsorship", "a question"],
+      "how they heard", "password", "resume", "phone", true]);
+  check("formkit: a question read twice off a list button is read once; a confirmation address only where the address moved to one", [
+    f.questionOf("will you now or in the future require sponsorship for employment visa status? will you now or in the future require sponsorship for employment visa status? select one required in-q-7"),
+    f.questionOf("are you at least 18 years of age?"), f.questionOf("how did you hear about us? search in-source"),
+    f.confirmationAddress("https://job-boards.greenhouse.io/ex/jobs/1", "https://job-boards.greenhouse.io/ex/jobs/1/confirmation"),
+    f.confirmationAddress("https://ex.test/careers/job?gh_jid=1", "https://ex.test/careers/thank-you?gh_jid=1"),
+    f.confirmationAddress("https://ex.test/careers/job?gh_jid=1", "https://ex.test/careers/job?gh_jid=1&submitted=true"),
+    f.confirmationAddress("https://ex.test/careers/job", "https://ex.test/careers/job"),
+    f.confirmationAddress("https://ex.test/careers/job", "https://ex.test/careers/search"),
+    f.confirmationAddress("https://ex.test/job/thanks", "https://ex.test/job/thanks"),
+  ], ["will you now or in the future require sponsorship for employment visa status?", "are you at least 18 years of age?", "how did you hear about us?", true, true, true, false, false, false]);
+  process.env.PLATFORMS_IMPORT_ONLY = "1";
+  const P = await import("./platforms.mjs");
+  check("platforms: where a qualified posting never tried stands, and a place not read is not 'other'", [
+    P.untriedClass({ status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 2 opened posting(s), the latest 3 day(s) ago). Open the posting and apply by hand." }),
+    P.untriedClass({ status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters: held while one posting is opened to see whether its human check still stands. Nothing has been sent." }),
+    P.untriedClass({ status: "queued" }), P.untriedClass({ status: "skipped", skip_reason: "no usable location" }),
+    P.setAsideClass("location not placed yet: kept, and tried again when the map is read better [map 0a1b2c3d.k2]"), P.setAsideClass("no state given: Exampleton"),
+    P.setAsideClass("outside NJ: Austin, TX"), P.setAsideClass("outside the US: Toronto"),
+    P.stopClass({ help_reason: "incomplete", last_error: "Filled 13 fields, then the portal refused to move past this screen over 1 question(s) with no answer on file (they are on the Answers page). Stopped on: Do you hold a licence" }),
+  ], ["set out unopened: a system-wide human check met this week (on the by-hand list)", "held while one posting is opened to see whether the check stands", "in the queue", "skipped: place not read",
+      "place not read", "place not read", "distance or place", "distance or place", "a person's answer"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

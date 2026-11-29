@@ -45,8 +45,21 @@ const CODES = new Set(Object.values(STATE_CODE));
 const stateOf = (t) => {
   const s = String(t ?? "").trim();
   if (/^[A-Za-z]{2}$/.test(s) && CODES.has(s.toUpperCase())) return s.toUpperCase();
-  return STATE_CODE[s.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ")] ?? null;
+  // "N.J.", "N. J.": the letters with their stops.
+  const dotted = s.replace(/[.\s]/g, "");
+  if (/^[A-Za-z]{2}$/.test(dotted) && /\./.test(s) && CODES.has(dotted.toUpperCase())) return dotted.toUpperCase();
+  return STATE_CODE[s.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ")] ?? REGION_STATE[s.toLowerCase().replace(/\./g, "").replace(/\s+/g, " ")] ?? null;
 };
+
+// A part of a state named as a region: a state, and no more than that (no
+// position is taken from it). "Central New Jersey" says New Jersey.
+const REGION_STATE = {};
+for (const [name, code] of Object.entries(STATE_CODE)) {
+  for (const w of ["north", "south", "east", "west", "central", "northern", "southern", "eastern", "western", "upstate", "downstate", "northeast", "northwest", "southeast", "southwest", "northeastern", "northwestern", "southeastern", "southwestern"]) {
+    REGION_STATE[`${w} ${name}`] = code;
+  }
+}
+Object.assign(REGION_STATE, { "north jersey": "NJ", "south jersey": "NJ", "central jersey": "NJ", "jersey shore": "NJ", "socal": "CA", "norcal": "CA", "southern cal": "CA", "long island": "NY", "western ny": "NY", "upstate ny": "NY", "lehigh valley": "PA", "hudson valley": "NY", "the hudson valley": "NY", "inland empire": "CA", "central valley": "CA", "the panhandle": "FL", "cape cod": "MA", "the berkshires": "MA" });
 
 /** A town's name as the list keys it: "St. Louis" and "Saint Louis" are one. */
 const key = (t) =>
@@ -167,6 +180,17 @@ const WORDS_AROUND =
 function onePlace(piece) {
   let s = String(piece ?? "").replace(/\(.*?\)/g, " ").replace(/\b\d{5}(-\d{4})?\b/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return null;
+  // A country written after everything else, with no comma before it:
+  // "Somerset, NJ US", "Princeton NJ USA".
+  s = s.replace(/[\s,]+(?:us|usa|u\.s\.a?\.?|united states(?: of america)?)$/i, "").trim();
+  // "USA-New Jersey-Princeton", "United States-NJ-Princeton": a country,
+  // then hyphens with no room around them.
+  if (/^(?:usa?|united states(?: of america)?)-\S/i.test(s)) s = s.replace(/-/g, ", ");
+  // "Princeton-NJ": a town and its state's letters joined by a hyphen.
+  { const m = s.match(/^([A-Za-z][A-Za-z .'’]+?)-([A-Z]{2})$/); if (m && CODES.has(m[2])) s = `${m[1]}, ${m[2]}`; }
+  // "US NJ Princeton", "NJ Princeton": the state's letters first, with only
+  // a space after them, and the town after that.
+  { const m = s.match(/^(?:(?:US|USA)\s+)?([A-Z]{2})\s+([A-Za-z].*)$/); if (m && CODES.has(m[1]) && !/,/.test(m[2])) s = `${m[2]}, ${m[1]}`; }
   // Its parts, whichever way round: "Florham Park, NJ", "NJ - Florham Park - 100 Park Ave", "US-NJ-Princeton".
   // "US-NJ-Florham Park-100 Park Ave": hyphens with no room around them, in a string that opens with a country or a state.
   if (/^(?:usa?-)?[A-Z]{2}-\S/.test(s)) s = s.replace(/-/g, ", ");
@@ -181,6 +205,13 @@ function onePlace(piece) {
   for (let i = bits.length - 1; i >= 0; i--) { const st = stateOf(bits[i]); if (st) { state = st; stateAt = i; break; } }
   // A two-letter code anywhere outranks a name: "NJ - Florham Park".
   for (let i = 0; i < bits.length; i++) if (/^[A-Za-z]{2}$/.test(bits[i]) && stateOf(bits[i])) { state = stateOf(bits[i]); stateAt = i; break; }
+  // "Edison, NJ Warehouse": the state's letters, then the name of a building.
+  if (!state) {
+    for (let i = 1; i < bits.length; i++) {
+      const m = bits[i].match(/^([A-Z]{2})\s+([A-Za-z].*)$/);
+      if (m && CODES.has(m[1])) { state = m[1]; stateAt = i; break; }
+    }
+  }
   const names = [];
   for (let i = 0; i < bits.length; i++) {
     const b = bits[i];
@@ -214,8 +245,33 @@ function onePlace(piece) {
     }
   }
   if (state && names.length && /\b(county|parish)\b/i.test(names.join(" "))) { const c = countyAt(names[0], state); if (c) return { ...c, name: `${names[0]}, ${state}` }; }
-  if (state) return { stateOnly: state };
+  // A town with its state that the list does not hold (it lists postal
+  // towns, not every township): the state is a fact, and the town with it is
+  // a place a geocoder can be asked for exactly — never a guess, as the
+  // state is written.
+  if (state) {
+    const towns = [...new Set(tries.map((n) => n.replace(WORDS_AROUND, " ").replace(/\s*#?\d+\s*$/, "").replace(/\s+/g, " ").trim()).filter((n) => n.length >= 3 && /[a-z]/i.test(n) && !stateOf(n)))].slice(0, 2);
+    return { stateOnly: state, towns: towns.map((t) => `${t}, ${state}`) };
+  }
+  // "Central New Jersey", "North Jersey": a state named as a region.
+  for (const n of names) {
+    const st = stateOf(n) ?? stateOf(n.replace(/\b(area|region|metro(politan)?( area)?)\b/gi, " ").replace(/\s+/g, " ").trim());
+    if (st) return { stateOnly: st };
+  }
   return null;
+}
+
+/**
+ * "Princeton/Plainsboro, NJ", "Princeton or Lawrenceville, NJ", "Princeton &
+ * New Brunswick, NJ": two towns sharing the state written after the second.
+ * Written out as each town with that state. Only where neither town has a
+ * comma of its own, so "Springfield, IL and Columbus, OH" is left as it is.
+ */
+function shareState(text) {
+  return String(text).replace(/(^|[;|])\s*([A-Za-z][A-Za-z .'’-]{1,40}?)\s*(?:\/|\bor\b|&|\band\b)\s*([A-Za-z][A-Za-z .'’-]{1,40}?),\s*([A-Z]{2}|[A-Za-z][A-Za-z ]{3,24}?)\s*(?=$|[;|(])/g, (whole, lead, a, b, st) => {
+    const code = stateOf(st);
+    return code && !stateOf(a) && !stateOf(b) ? `${lead}${a.trim()}, ${code}; ${b.trim()}, ${code}` : whole;
+  });
 }
 
 const REMOTE = /\b(remote|work from home|wfh|telecommut\w*|virtual|home[- ]based|distributed|anywhere)\b/i;
@@ -262,16 +318,23 @@ export function readLocation(location, more = {}) {
 
   const places = [];
   const states = new Set();
+  const towns = [];
   const unread = [];
   const abroad = [];
   const take = (text) => {
     // What is in brackets is about the place, not another place: "(must reside in TX or FL)".
-    for (const piece of String(text).replace(/\([^)]*\)/g, " ").split(/\s*(?:;|\||\n|\/(?=\s)|\s\/\s|\bor\b|\s&\s|\band\b(?=\s+[A-Z])|•|·)\s*/i)) {
+    // Except a bracket that is a state and nothing else, after a town: "Princeton (NJ)".
+    const bracketed = String(text).replace(/^([^()]*[A-Za-z][^()]*?)\s*\(\s*([A-Za-z .]{2,24})\s*\)\s*$/, (whole, town, st) =>
+      stateOf(st) && !/,/.test(town) && !REMOTE.test(town) && !stateOf(town) ? `${town}, ${stateOf(st)}`
+      // "New Jersey (Princeton)": the state outside, the town inside.
+      : stateOf(town) && !stateOf(st) && !REMOTE.test(st) && !HYBRID.test(st) && !ONSITE.test(st) && /^[A-Za-z][A-Za-z .'’-]+$/.test(st) ? `${st.trim()}, ${stateOf(town)}`
+      : whole);
+    for (const piece of shareState(bracketed).replace(/\([^)]*\)/g, " ").split(/\s*(?:;|\||\n|\/(?=\s)|\s\/\s|\bor\b|\s&\s|\band\b(?=\s+[A-Z])|•|·)\s*/i)) {
       const p = piece.trim();
       if (!p || /^(remote.*|anywhere|various|multiple( locations)?|\d+\s+locations?|united states( of america)?|usa?|north america|worldwide|global|virtual|field|nationwide|hybrid|on-?site)$/i.test(p)) continue;
       const got = onePlace(p);
       if (got?.lat != null) { if (!places.some((x) => x.name === got.name)) places.push(got); }
-      else if (got?.stateOnly) states.add(got.stateOnly);
+      else if (got?.stateOnly) { states.add(got.stateOnly); for (const t of got.towns ?? []) if (!towns.includes(t)) towns.push(t); }
       else if (ABROAD.test(p) || ABROAD_CITY.test(p)) abroad.push(p);
       else unread.push(p);
     }
@@ -298,7 +361,7 @@ export function readLocation(location, more = {}) {
   }
 
   const reside = mode === "remote" || mode === "hybrid" || more.remote === true ? residency(raw, String(more.description ?? "").slice(0, 8000)) : [];
-  return { places, states: [...states], mode, reside, unread, fromDescription, abroad: abroad.length, onlyAbroad: abroad.length > 0 && !places.length && !states.size && !unread.length };
+  return { places, states: [...states], towns, mode, reside, unread, fromDescription, abroad: abroad.length, onlyAbroad: abroad.length > 0 && !places.length && !states.size && !unread.length };
 }
 
 export function milesBetween(aLat, aLon, bLat, bLon) {

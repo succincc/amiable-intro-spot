@@ -105,6 +105,23 @@ const OTHER = [
   [/(^|\.)csod\.com$/, "cornerstone"],
   [/(^|\.)hirebridge\.com$/, "hirebridge"],
   [/(^|\.)applytojob\.com$/, "jazzhr"],
+  // Named so the count of employers on each says which is worth building
+  // next; none of these is applied to yet.
+  [/(^|\.)breezy\.hr$/, "breezy"],
+  [/^ats\.rippling\.com$/, "rippling"],
+  [/(^|\.)paycomonline\.net$/, "paycom"],
+  [/(^|\.)(recruitingbypaycor\.com|paycor\.com)$/, "paycor"],
+  [/(^|\.)isolvedhire\.com$/, "isolved"],
+  [/(^|\.)applicantpro\.com$/, "applicantpro"],
+  [/(^|\.)hireology\.com$/, "hireology"],
+  [/(^|\.)clearcompany\.com$/, "clearcompany"],
+  [/(^|\.)zohorecruit\.(com|eu|in)$/, "zoho recruit"],
+  [/(^|\.)jobs\.personio\.(com|de)$/, "personio"],
+  [/(^|\.)harri\.com$/, "harri"],
+  [/(^|\.)fountain\.com$/, "fountain"],
+  [/(^|\.)paradox\.ai$/, "paradox"],
+  [/(^|\.)governmentjobs\.com$/, "neogov"],
+  [/(^|\.)myworkday\.com$/, "workday (sign-in only)"],
 ];
 
 /** One address, as a feed we can pull, a system we can only name, or nothing. */
@@ -178,6 +195,12 @@ export function atsFrom(raw) {
   if (host === "apply.workable.com") {
     return seg[0] && !/^(api|j)$/i.test(seg[0]) ? { ats: "workable", token: seg[0] } : null;
   }
+  // An account's own address on Workable, which sends a visitor on to
+  // apply.workable.com/{account}: the account is the first label.
+  m = host.match(/^([a-z0-9-]+)\.workable\.com$/);
+  if (m && !/^(www|apply|jobs|api|help|resources|careers|blog|app)$/.test(m[1])) return { ats: "workable", token: m[1] };
+  // Greenhouse's board drawn into an employer's page: its script names the board.
+  if (host.endsWith("greenhouse.io") === false && u.searchParams.get("gh_jid") && u.searchParams.get("for")) return { ats: "greenhouse", token: u.searchParams.get("for") };
 
   for (const [re, name] of OTHER) {
     if (!re.test(host)) continue;

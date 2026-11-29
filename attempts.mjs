@@ -9,6 +9,7 @@
 // addresses taken out, the employer's name hidden), never a name, title,
 // address or answer.
 import { hideNames } from "./quiet.mjs";
+import { stopItems } from "./formkit.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -66,5 +67,42 @@ if (process.env.ATTEMPTS_IMPORT_ONLY !== "1") {
       why[s] = (why[s] ?? 0) + 1;
     }
     for (const [s, n] of Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`    ${n} x ${s}`);
+    // What the stops name, item by item, by kind only (formkit.mjs): which
+    // items a form was left with, which a screen was refused over, and
+    // what a page offered to press, without a word of any of them.
+    const kinds = { "still empty": {}, "refused over": {}, "no answer on file": {}, "page offered": {} };
+    for (const r of list.filter((x) => !x.applied_at && x.last_error)) {
+      const e = String(r.last_error);
+      const which = /no answer on file/.test(e) ? "no answer on file" : /still empty/.test(e) ? "still empty" : /refused to move past/.test(e) ? "refused over" : /the page offered/i.test(e) ? "page offered" : null;
+      if (!which) continue;
+      for (const k of which === "page offered" ? [] : stopItems(e)) kinds[which][k] = (kinds[which][k] ?? 0) + 1;
+      if (which === "page offered") {
+        const m = e.match(/the page offered:\s*(.*?);\s*(\d+) box/i);
+        const shape = m ? `${m[1].split("|").length} button(s), ${m[2]} box(es)` : "unread";
+        kinds[which][shape] = (kinds[which][shape] ?? 0) + 1;
+      }
+    }
+    // Held as "nothing confirmed it": what the page showed at that moment,
+    // from the note's own fixed phrases, so a portal whose confirmations
+    // are not being read can be told from one whose submissions were refused.
+    {
+      const held = {};
+      for (const r of list.filter((x) => !x.applied_at && /nothing confirmed it/.test(String(x.last_error ?? "")))) {
+        const e = String(r.last_error);
+        const k = [
+          /form is gone/.test(e) ? "form gone" : /still on screen/.test(e) ? "form still there" : "form ?",
+          /page navigated/.test(e) ? "navigated" : /did not navigate/.test(e) ? "stayed" : "?",
+          /check passes/.test(e) ? "its check passes" : /check fails/.test(e) ? "its check fails" : "check ?",
+          /says something is required/.test(e) ? "says required" : "",
+          /shows an error/.test(e) ? "an error" : "",
+          /asks for a code/.test(e) ? "asks for a code" : "",
+        ].filter(Boolean).join(", ");
+        held[k] = (held[k] ?? 0) + 1;
+      }
+      if (Object.keys(held).length) console.log(`    held, nothing confirmed it, as the page stood: ${JSON.stringify(held)}`);
+    }
+    for (const [which, by] of Object.entries(kinds)) {
+      if (Object.keys(by).length) console.log(`    items ${which}, by kind: ${JSON.stringify(Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 12)))}`);
+    }
   }
 }

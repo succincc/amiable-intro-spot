@@ -4,6 +4,7 @@
 
 import { employmentOf } from "@/lib/employment";
 import { cleanLocation, coarsePlace, greenhousePlace, milesBetween } from "@/lib/careers";
+import { countOnly, placesOf, statesWritten } from "@/lib/placestate.server";
 import { cachedGeocode, geocode } from "@/lib/geo.server";
 import { suggestTitles } from "@/lib/titles.server";
 import { fetchWorkday } from "@/lib/workday.server";
@@ -124,13 +125,18 @@ async function greenhouse(token: string, name: string): Promise<Job[]> {
 }
 
 async function lever(token: string, name: string): Promise<Job[]> {
-  const data = await getJSON(`https://api.lever.co/v0/postings/${token}?mode=json`);
+  // An account kept in Lever's European region answers only on its own
+  // host; the global one says it does not exist.
+  const data = await getJSON(`https://api.lever.co/v0/postings/${token}?mode=json`).catch(async (e) => {
+    if (!/HTTP 404/.test(String(e?.message ?? e))) throw e;
+    return await getJSON(`https://api.eu.lever.co/v0/postings/${token}?mode=json`);
+  });
   return (data ?? []).map((j: any) => ({
     url: j.hostedUrl,
     apply_url: j.applyUrl ?? j.hostedUrl,
     title: j.text,
     company: name,
-    location: j.categories?.location,
+    location: placesOf(j.categories?.location, j.categories?.allLocations),
     remote: REMOTE_RE.test(j.categories?.location ?? "") || REMOTE_RE.test(j.workplaceType ?? ""),
     salary_text: j.salaryRange
       ? `${j.salaryRange.min}-${j.salaryRange.max} ${j.salaryRange.currency ?? ""}`
@@ -157,7 +163,7 @@ async function ashby(token: string, name: string): Promise<Job[]> {
     apply_url: j.applyUrl ?? j.jobUrl,
     title: j.title,
     company: name,
-    location: j.location,
+    location: placesOf(j.location, j.secondaryLocations),
     remote: !!j.isRemote || REMOTE_RE.test(j.location ?? ""),
     salary_text: j.compensation?.compensationTierSummary,
     // Tidied when first read, as a Greenhouse description is.
@@ -967,7 +973,12 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
           // the state is already read off the string, so this needs no
           // geocoder call at all.
           if (homeState && cfg.same_state_only === true) {
-            if (coarse.basis === "non-us" || (coarse.state && coarse.state !== homeState)) {
+            // Every state the location writes, however it writes it; a
+            // posting open in several places is in the person's state when
+            // one of them is.
+            const written = statesWritten(row.location);
+            const st = written.includes(homeState) ? homeState : (coarse.state ?? written[0]);
+            if ((coarse.basis === "non-us" && !st) || (st && st !== homeState)) {
               row.skip_reason = `outside ${homeState}: ${row.location}`;
               stats.filtered++;
               // Not the state's letters: this tally is printed in a public log.
@@ -975,7 +986,9 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
               continue;
             }
             // A posting with no state at all cannot be shown to be in it.
-            if (!coarse.state && cfg.include_unknown_location === false) {
+            // "2 Locations" names its places on the posting itself, which
+            // the runner reads (measure.mjs, placing.mjs): left for that.
+            if (!st && !countOnly(row.location) && cfg.include_unknown_location === false) {
               stats.filtered++;
               bump("no state given");
               continue;
@@ -1080,24 +1093,29 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
         // rather than one of each per job.
         const byPlace = new Map<string, string[]>();
         const unmeasurable: string[] = [];
+        const remoteWords: string[] = [];
         const tooFarOffline: Array<{ id: string; why: string }> = [];
 
         for (const job of stale ?? []) {
           const coarse = coarsePlace(job.location, home.lat, home.lon);
 
           if (homeState && cfg.same_state_only === true) {
+            const written = statesWritten(job.location);
+            const st = written.includes(homeState) ? homeState : (coarse.state ?? written[0]);
             // A job in Germany has no state at all, so a check that requires
             // one to be set lets every foreign posting through. That is why
             // German listings survived "only jobs in NJ".
-            if (coarse.basis === "non-us" && cfg.same_country_only !== false) {
+            if (coarse.basis === "non-us" && !st && cfg.same_country_only !== false) {
               tooFarOffline.push({ id: job.id, why: `outside the US: ${job.location}` });
               continue;
             }
-            if (coarse.state && coarse.state !== homeState) {
+            if (st && st !== homeState) {
               tooFarOffline.push({ id: job.id, why: `outside ${homeState}: ${job.location}` });
               continue;
             }
-            if (!coarse.state && cfg.include_unknown_location === false) {
+            // "2 Locations": its places are on the posting, read by the runner.
+            if (!st && countOnly(job.location)) continue;
+            if (!st && cfg.include_unknown_location === false) {
               tooFarOffline.push({ id: job.id, why: `no state given: ${job.location}` });
               continue;
             }
@@ -1115,6 +1133,18 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
           }
           const place = cleanLocation(job.location);
           if (!place) {
+            // "Remote", "Work from home": a remote posting whose flag was
+            // never written, which discovery keeps as remote. Not a place
+            // missing; said as remote, so the remote rules (and the country
+            // check below, next run) are the ones that judge it.
+            if (REMOTE_RE.test(job.location ?? "")) {
+              remoteWords.push(job.id);
+              continue;
+            }
+            // "2 Locations", "Multiple Locations": the places are on the
+            // posting itself, which the runner reads (measure.mjs reads the
+            // posting's own system); not set aside here as unusable.
+            if (countOnly(job.location)) continue;
             // Includes rows that were given a bogus distance earlier, when
             // "In-Office" and "N/A" were still being sent to the geocoder.
             unmeasurable.push(job.id);
@@ -1149,6 +1179,22 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
           farByReason.set(item.why, ids);
         }
         for (const [why, ids] of farByReason) await park(ids, why);
+
+        // Remote by its own words: kept as discovery keeps it, under the
+        // person's remote switch, exactly as a posting flagged remote is.
+        if (remoteWords.length) {
+          if (cfg.include_remote === false) {
+            await park(remoteWords, "remote, and remote work is switched off");
+          } else {
+            for (let i = 0; i < remoteWords.length; i += 200) {
+              await supabase
+                .from("jobs")
+                .update({ remote: true })
+                .in("id", remoteWords.slice(i, i + 200))
+                .in("status", LIVE);
+            }
+          }
+        }
 
         if (unmeasurable.length) {
           // Clear any distance these were wrongly given before parking them.
