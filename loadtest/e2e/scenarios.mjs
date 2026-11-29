@@ -1,0 +1,632 @@
+// Certification scenarios for the applying engine, on the end-to-end stack
+// (stack.mjs): each a named test with a pass or fail and its counts, one
+// JSON line each. Synthetic people only; nothing real is reached: every
+// round runs under netguard.mjs, which answers every model provider with 429
+// and refuses every address that is not this machine.
+//
+//   ai-quota        every model call refused: rounds complete, interview
+//                   replies still drafted plainly, nobody's key spent for
+//                   anyone else
+//   signin-refused  the portal refuses some people's sign-in: those postings
+//                   set out as "login", everyone else unaffected, no retry storm
+//   session-expired a portal session the portal no longer accepts: a fresh
+//                   sign-in each time; a stored board session that is
+//                   refused is replaced by a fresh one; sealed values sealed
+//   start-stop      autopilot switched off for some people mid-round: nothing
+//                   new for them after it; the rest go on; on again resumes
+//   key-rotation    SEAL_KEY rotated (the old one kept as SEAL_KEY_PREVIOUS):
+//                   everything opens, new writes and the panel's reseal use
+//                   the new key, and the old key can then be dropped
+//   backup-restore  pg_dump, restored into a new database: rows, sealed
+//                   values and row-level isolation as they were
+//   fair-share      more queued than a round allows: everyone a share,
+//                   nobody starved, the caps kept
+//   sustained       five rounds in a row: nothing twice, nothing left over,
+//                   memory flat
+//
+//   PGHOST=... PGPORT=... POSTGREST_BIN=... node loadtest/e2e/scenarios.mjs [all|name,name] [people]
+//
+// Counts only are printed: this output is public.
+import "../../quiet.mjs";
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, portalGet, processTable, descendants } from "./stack.mjs";
+import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
+
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained"];
+const asked = String(process.argv[2] || "all");
+const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
+const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
+for (const w of WANT) if (!ALL.includes(w)) { console.error(`unknown scenario: ${w} (known: ${ALL.join(", ")})`); process.exit(2); }
+
+// ---------------------------------------------------------------------------
+// Synthetic people, keys and secrets
+// ---------------------------------------------------------------------------
+const uid = (i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+const emailOf = (i) => `person${i + 1}@example.test`;
+const personOfPosting = (posting) => Math.floor(Number(posting) / 1000) + 1;
+const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+const people = (n) => Array.from({ length: n }, (_, i) => i);
+// Two made-up sealing keys (32 bytes each), for this test only.
+const KEY_A = crypto.createHash("sha256").update("e2e synthetic sealing key A").digest("base64");
+const KEY_B = crypto.createHash("sha256").update("e2e synthetic sealing key B").digest("base64");
+const keysOf = (current, previous) => sealKeys({ SEAL_KEY: current, SEAL_KEY_PREVIOUS: previous ?? "" });
+const idOf = async (k) => (await keysOf(k))[0].id;
+// The shared model keys a runner would carry: made up, and answered 429 by netguard.
+const SHARED_GEMINI = "e2eSharedGeminiKeyNotReal000000";
+const SHARED_GROQ = "gsk_e2eSharedGroqKeyNotReal0000000000";
+const hash8 = (k) => crypto.createHash("sha256").update(k).digest("hex").slice(0, 8);
+// Each person's own secrets, as the panel would store them.
+const SECRETS = {
+  "user_keys.gemini_key": (i) => `e2eOwnGeminiKeyPerson${i + 1}abcdefghij`,
+  "user_keys.groq_key": (i) => `gsk_e2eOwnGroqKeyPerson${i + 1}abcdefghijkl`,
+  "google_tokens.refresh_token": (i) => `e2e-refresh-token-person${i + 1}`,
+  "google_tokens.access_token": (i) => `e2e-access-token-person${i + 1}`,
+  "call_keys.voice_key": (i) => `e2e-voice-key-person${i + 1}`,
+  "call_keys.phone_token": (i) => `e2e-phone-token-person${i + 1}`,
+  "site_accounts.password": (i) => `portal-pass-person${i + 1}`,
+};
+const staleSession = (i) => ({ cookies: [{ name: "portal_sid", value: `expired-session-person${i + 1}`, domain: "127.0.0.1", path: "/" }], captured_at: "2026-11-01T00:00:00Z" });
+
+/** SQL for extra postings of one kind for person i, numbered from k0. */
+function postings(i, k0, count, kind = "") {
+  const out = [];
+  for (let k = k0; k < k0 + count; k++) {
+    const n = i * 1000 + k;
+    out.push(`insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, posted_at, found_at)
+      values (${q(uid(i))}, ${q(`${PORTAL}/apply/${n}${kind}`)}, ${q(`${PORTAL}/apply/${n}${kind}`)}, 'Store Associate', ${q(`Synthetic Employer ${n}`)}, 'Remote', true,
+      'Synthetic Employer is hiring a Store Associate. Serve customers, keep the floor stocked. Retail experience preferred.', 'synthetic', 'none', 9, 'queued', now() - interval '1 day', now());`);
+  }
+  return out.join("\n");
+}
+
+/** SQL storing every person's secrets, sealed with `key` (the stale session included). */
+async function secretsSql(n, key, { accounts = true, ownKeys = (i) => true } = {}) {
+  const keys = await keysOf(key);
+  const s = async (where, v) => seal(v, where, keys);
+  const out = [];
+  for (const i of people(n)) {
+    if (ownKeys(i)) out.push(`insert into public.user_keys (user_id, gemini_key, groq_key) values (${q(uid(i))}, ${q(await s("user_keys.gemini_key", SECRETS["user_keys.gemini_key"](i)))}, ${q(await s("user_keys.groq_key", SECRETS["user_keys.groq_key"](i)))});`);
+    out.push(`insert into public.google_tokens (user_id, email, refresh_token, access_token) values (${q(uid(i))}, ${q(emailOf(i))}, ${q(await s("google_tokens.refresh_token", SECRETS["google_tokens.refresh_token"](i)))}, ${q(await s("google_tokens.access_token", SECRETS["google_tokens.access_token"](i)))});`);
+    out.push(`insert into public.call_keys (user_id, voice_key, phone_token) values (${q(uid(i))}, ${q(await s("call_keys.voice_key", SECRETS["call_keys.voice_key"](i)))}, ${q(await s("call_keys.phone_token", SECRETS["call_keys.phone_token"](i)))});`);
+    if (accounts) {
+      const pw = await s("site_accounts.password", SECRETS["site_accounts.password"](i));
+      const ss = await s("site_accounts.session_state", JSON.stringify(staleSession(i)));
+      out.push(`insert into public.site_accounts (user_id, host, email, password, status, session_state, session_updated_at) values (${q(uid(i))}, '127.0.0.1', ${q(emailOf(i))}, ${q(pw)}, 'active', to_jsonb(${q(ss)}::text), now() - interval '20 days');`);
+    }
+  }
+  return out.join("\n");
+}
+
+const SEALED_COLUMNS = { user_keys: ["gemini_key", "groq_key"], google_tokens: ["refresh_token", "access_token"], call_keys: ["voice_key", "phone_token"], site_accounts: ["password", "session_state"] };
+
+/**
+ * Every stored secret read straight from a database: how many are sealed,
+ * with which key, whether each opens with `keys`, and whether what opens is
+ * the person's own value. Values are compared in memory and never printed.
+ */
+async function secretsStanding(db, keys) {
+  const out = { values: 0, plain: 0, sealedWith: {}, opened: 0, openedAsSeeded: 0, failedToOpen: 0 };
+  for (const [table, cols] of Object.entries(SEALED_COLUMNS)) {
+    const rows = psqlIn(db, `select json_agg(json_build_object('u', user_id, 'h', ${table === "site_accounts" ? "host" : "null"}, ${cols.map((c) => `'${c}', ${c === "session_state" ? `${c} #>> '{}'` : c}`).join(", ")})) from public.${table}`);
+    for (const r of JSON.parse(rows || "null") ?? []) {
+      const i = Number(String(r.u).slice(-12)) - 1;
+      for (const c of cols) {
+        const v = r[c];
+        if (v == null || v === "") continue;
+        out.values++;
+        if (!isSealed(v)) { out.plain++; continue; }
+        const id = v.split(":")[2];
+        out.sealedWith[id] = (out.sealedWith[id] ?? 0) + 1;
+        try {
+          const plain = await open(v, `${table}.${c}`, keys);
+          out.opened++;
+          // (A board account, from the session-expired scenario, has its own password.)
+          const want = c === "session_state" ? null : r.h && r.h !== "127.0.0.1" ? `board-pass-person${i + 1}` : SECRETS[`${table}.${c}`]?.(i);
+          if (want === null || plain === want) out.openedAsSeeded++;
+        } catch {
+          out.failedToOpen++;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Running things
+// ---------------------------------------------------------------------------
+const NETGUARD = pathToFileURL(path.join(HERE, "netguard.mjs")).href;
+/** The environment every scenario round runs in: guarded, and with no way to any real service. */
+function guarded(log, extra = {}) {
+  return {
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${NETGUARD}`.trim(),
+    E2E_NET_LOG: log,
+    APP_URL: "http://127.0.0.1:9",
+    ENGINE_API_KEY: "",
+    ...extra,
+  };
+}
+const netLog = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** People's rounds that ended in an error, as forusers.mjs counts them. */
+const roundErrors = (r) => Number((r.log.match(/people's rounds done; (\d+) ended in an error/) ?? [])[1] ?? (r.code === 0 ? 0 : -1));
+/** Lines that would mean the engine fell over rather than stopped on its own terms. */
+const crashes = (r) => (r.log.match(/Unhandled|uncaught|TypeError:|ReferenceError:|SyntaxError:|FATAL|out of memory/gi) ?? []).length;
+
+function vitest(file, env) {
+  const t0 = Date.now();
+  const v = spawnSync("npx", ["vitest", "run", file], {
+    cwd: ROOT, encoding: "utf8",
+    env: { ...process.env, E2E_REST_URL: REST, E2E_JWT_SECRET: SECRET, NO_COLOR: "1", FORCE_COLOR: "0", ...env },
+  });
+  const said = `${v.stdout}\n${v.stderr}`.replace(/\u001b\[[0-9;]*m/g, "");
+  const passed = Number((said.match(/Tests\s+(?:\d+ failed \| )?(\d+) passed/) ?? [])[1] ?? 0);
+  const failed = Number((said.match(/Tests\s+(\d+) failed/) ?? [])[1] ?? 0);
+  const out = { passed, failed, exit: v.status, seconds: Math.round((Date.now() - t0) / 1000) };
+  if (v.status !== 0) out.tail = said.split("\n").filter((l) => /FAIL|Assertion|expected|Error/.test(l)).slice(0, 8).join(" | ").slice(0, 900);
+  return out;
+}
+
+/** The jobs table, by person: each person's postings by kind and status. */
+function jobsByPerson() {
+  const rows = psql("select replace(user_id::text,'00000000-0000-4000-8000-','') || '|' || url || '|' || status || '|' || coalesce(help_reason,'') from jobs order by 1")
+    .split("\n").filter(Boolean).map((l) => { const [u, url, status, help] = l.split("|"); return { person: Number(u), url, status, help, posting: url.match(/apply\/(\d+)/)[1], kind: (url.match(/[?](\w+)/) ?? [])[1] ?? "ordinary" }; });
+  return rows;
+}
+
+/** Postings by status and reason, counted: what stopped the ones that did not go. */
+const tallyBy = (list) => list.reduce((a, j) => ((a[`${j.status}${j.help ? `:${j.help}` : ""}`] = (a[`${j.status}${j.help ? `:${j.help}` : ""}`] ?? 0) + 1), a), {});
+
+/** A person's session through the stand-in sign-in, as the panel or engine has it. */
+async function tokenFor(i) {
+  const r = await fetch(`${REST}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: emailOf(i), password: `synthetic-${i + 1}` }) });
+  return (await r.json()).access_token;
+}
+async function restAs(i, p, init = {}) {
+  const res = await fetch(`${REST}/rest/v1/${p}`, { ...init, headers: { apikey: "e2e", Authorization: `Bearer ${await tokenFor(i)}`, "content-type": "application/json", ...(init.headers ?? {}) } });
+  const text = await res.text();
+  return { status: res.status, rows: text ? JSON.parse(text) : null };
+}
+
+/** One round, its process tree watched: peak memory of everything it started, and what outlived it. */
+async function watchedRound(env) {
+  const seen = new Map();
+  let peakMB = 0;
+  const pending = round(env);
+  const p = round.last;
+  const sample = () => {
+    const t = processTable();
+    const tree = [p.pid, ...descendants(p.pid, t)];
+    let mb = 0;
+    for (const x of tree) { const v = t.get(x); if (!v) continue; mb += v.rssMB; seen.set(`${x}:${v.start}`, x); }
+    peakMB = Math.max(peakMB, Math.round(mb));
+  };
+  const timer = setInterval(sample, 500);
+  const r = await pending;
+  clearInterval(timer);
+  await sleep(3000);
+  const t = processTable();
+  const left = [...seen].filter(([k, x]) => t.get(x) && `${x}:${t.get(x).start}` === k).map(([, x]) => x);
+  for (const x of left) { try { process.kill(x, "SIGKILL"); } catch { /* gone */ } }
+  return { ...r, peakMB, processes: seen.size, leftRunning: left.length };
+}
+
+// ---------------------------------------------------------------------------
+// The scenarios
+// ---------------------------------------------------------------------------
+const SCENARIOS = {};
+
+// 1. Every model call refused, as a spent free quota answers.
+SCENARIOS["ai-quota"] = async (n) => {
+  // Every other person has their own key saved; resumes are written to each
+  // posting, so every application asks the model first.
+  const own = (i) => i % 2 === 1;
+  // (The posting's own text long enough to write a resume to.)
+  const longer = "Synthetic Employer is hiring a Store Associate to serve customers at the register and on the floor, keep shelves stocked and tidy, receive deliveries, answer questions about products, and support the team during busy hours. Retail or customer service experience preferred; weekends required.";
+  await stack(n, 4, { extraSql: `update public.profile set tailor_resumes = true;\nupdate public.jobs set description = ${q(longer)};\n${await secretsSql(n, KEY_A, { accounts: false, ownKeys: own })}` });
+  const log = `${TMP}/net-ai.jsonl`;
+  fs.rmSync(log, { force: true });
+  const r = await round(guarded(log, { GEMINI_API_KEY: SHARED_GEMINI, GROQ_API_KEY: SHARED_GROQ, SEAL_KEY: KEY_A }));
+  const c = await check(n);
+  const calls = netLog(log);
+  const model = calls.filter((x) => x.kind === "model");
+  // Whose key each call carried: the runner's shared one, or a person's own.
+  const ownBy = new Map();
+  for (const i of people(n)) if (own(i)) { ownBy.set(hash8(SECRETS["user_keys.gemini_key"](i)), uid(i)); ownBy.set(hash8(SECRETS["user_keys.groq_key"](i)), uid(i)); }
+  const shared = new Set([hash8(SHARED_GEMINI), hash8(SHARED_GROQ)]);
+  const whoOf = (w) => (w === "owner" ? uid(0) : w);
+  const anotherKey = model.filter((x) => ownBy.has(x.key) && ownBy.get(x.key) !== whoOf(x.who)).length;
+  const aboutAnother = model.filter((x) => x.about != null && uid(personOfPosting(x.about) - 1) !== whoOf(x.who)).length;
+  const ownKeyPeopleOnShared = model.filter((x) => x.host.includes("generativelanguage") && x.key === hash8(SHARED_GEMINI) && people(n).some((i) => own(i) && uid(i) === whoOf(x.who))).length;
+  const unknownKey = model.filter((x) => x.key && !shared.has(x.key) && !ownBy.has(x.key)).length;
+  // The mail pipeline, every model call refused too: interview replies drafted plainly.
+  const mlog = `${TMP}/net-mail.jsonl`;
+  fs.rmSync(mlog, { force: true });
+  const mail = vitest("src/lib/mail-pipeline.e2e.test.ts", { ...guarded(mlog), E2E_PEOPLE: String(n), GEMINI_API_KEY: SHARED_GEMINI, GROQ_API_KEY: SHARED_GROQ, SEAL_KEY: KEY_A });
+  const mnet = netLog(mlog);
+  const mcalls = mnet.filter((x) => x.kind === "model");
+  const mailAnother = mcalls.filter((x) => ownBy.has(x.key) && x.about != null && ownBy.get(x.key) !== uid(personOfPosting(x.about) - 1)).length;
+  return {
+    counts: {
+      roundExit: r.code, peopleRoundsInError: roundErrors(r), crashLines: crashes(r), roundSeconds: Math.round(r.ms / 1000),
+      modelCalls: model.length, modelCallsRefused: model.length, modelCallsByProvider: Object.fromEntries(Object.entries(model.reduce((a, x) => ((a[x.host] = (a[x.host] ?? 0) + 1), a), {}))),
+      callsOnAnothersKey: anotherKey, callsAboutAnothersPosting: aboutAnother, ownKeyPeopleOnSharedKey: ownKeyPeopleOnShared, callsOnUnknownKey: unknownKey,
+      outsideAddressesRefused: calls.filter((x) => x.kind === "refused").length,
+      ordinary: c.ordinary, ordinaryApplied: c.ordinaryApplied, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails, sentWithoutResume: c.sentWithoutResume,
+      mail: { checksPassed: mail.passed, checksFailed: mail.failed, exit: mail.exit, seconds: mail.seconds, modelCalls: mcalls.length, callsOnAnothersKey: mailAnother, outsideAddressesRefused: mnet.filter((x) => x.kind === "refused").length, ...(mail.tail ? { tail: mail.tail } : {}) },
+    },
+    checks: {
+      roundsComplete: r.code === 0 && roundErrors(r) === 0,
+      nothingCrashed: crashes(r) === 0,
+      modelWasAsked: model.length > 0,
+      applicationsStillSent: c.ordinaryApplied === c.ordinary,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      noAllowanceSpentByAnother: anotherKey === 0 && aboutAnother === 0 && ownKeyPeopleOnShared === 0 && unknownKey === 0 && mailAnother === 0,
+      interviewRepliesDraftedPlainly: mail.exit === 0 && mail.passed > 0 && mail.failed === 0,
+      mailAskedTheModel: mcalls.length > 0,
+    },
+  };
+};
+
+// 2. The portal refuses some people's sign-in.
+SCENARIOS["signin-refused"] = async (n) => {
+  const refused = people(n).filter((i) => i % 2 === 1);
+  const SIGNIN = 2;
+  const extra = [`update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A, { ownKeys: () => false })];
+  for (const i of people(n)) extra.push(postings(i, 4, SIGNIN, "?signin"));
+  await stack(n, 4, { extraSql: extra.join("\n"), portalEnv: { PORTAL_REFUSE: refused.map(emailOf).join(",") } });
+  const log = `${TMP}/net-signin.jsonl`;
+  const env = guarded(log, { SEAL_KEY: KEY_A });
+  const r1 = await round(env);
+  const after1 = (await portalGet("/_signins")).signins;
+  const r2 = await round(env);
+  const { signins } = await portalGet("/_signins");
+  const c = await check(n);
+  const subs = await portalGet("/_stats");
+  const jobs = jobsByPerson();
+  const isRefused = (person) => refused.includes(person - 1);
+  const theirs = jobs.filter((j) => j.kind === "signin" && isRefused(j.person));
+  const others = jobs.filter((j) => j.kind === "signin" && !isRefused(j.person));
+  const ordinary = jobs.filter((j) => j.kind === "ordinary");
+  const attempts = (list, i) => list.filter((s) => s.email === emailOf(i)).length;
+  const perRefused = refused.map((i) => attempts(signins, i));
+  const round2 = refused.map((i) => attempts(signins, i) - attempts(after1, i));
+  const accountRows = JSON.parse(psql(`select json_agg(json_build_object('u', user_id, 's', status, 'p', password)) from site_accounts`) || "[]");
+  const failedAccounts = accountRows.filter((a) => a.s === "failed").length;
+  const plainPasswords = accountRows.filter((a) => !isSealed(a.p)).length;
+  return {
+    counts: {
+      refusedPeople: refused.length, signinPostingsEach: SIGNIN, exits: [r1.code, r2.code], peopleRoundsInError: [roundErrors(r1), roundErrors(r2)],
+      refusedPostings: theirs.length, refusedSetOutAsLogin: theirs.filter((j) => j.status === "needs_help" && j.help === "login").length, refusedSent: subs.filter((s) => isRefused(personOfPosting(s.posting)) && /signin/.test(jobs.find((j) => j.posting === s.posting)?.kind ?? "")).length,
+      othersSigninPostings: others.length, othersSigninApplied: others.filter((j) => j.status === "applied").length, othersSigninNotApplied: tallyBy(others.filter((j) => j.status !== "applied")),
+      ordinary: ordinary.length, ordinaryApplied: ordinary.filter((j) => j.status === "applied").length,
+      signInAttemptsByRefusedPerson: { max: Math.max(...perRefused), total: perRefused.reduce((a, b) => a + b, 0) }, signInAttemptsInSecondRound: round2.reduce((a, b) => a + b, 0),
+      signInsAccepted: signins.filter((s) => s.ok).length, failedAccounts, plainPasswords,
+      sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails, signedInAsAnother: subs.filter((s) => s.signedInAs && s.signedInAs !== s.email).length,
+    },
+    checks: {
+      roundsComplete: r1.code === 0 && r2.code === 0,
+      refusedSetOutWithTheRightReason: theirs.length > 0 && theirs.every((j) => j.status === "needs_help" && j.help === "login"),
+      othersUnaffected: others.every((j) => j.status === "applied") && ordinary.every((j) => j.status === "applied"),
+      noRetryStorm: Math.max(...perRefused) <= SIGNIN && round2.every((x) => x === 0),
+      refusedAccountsMarked: failedAccounts === refused.length,
+      passwordsStillSealed: plainPasswords === 0,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+    },
+  };
+};
+
+// 3. Sessions the portal no longer accepts.
+SCENARIOS["session-expired"] = async (n) => {
+  const SIGNIN = 2;
+  const extra = [`update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A, { ownKeys: () => false })];
+  for (const i of people(n)) extra.push(postings(i, 4, SIGNIN, "?signin"));
+  // Each portal session is good for one application: the next one in the
+  // same browser presents a cookie the portal has expired.
+  await stack(n, 4, { extraSql: extra.join("\n"), portalEnv: { PORTAL_SESSION_USES: "1" } });
+  const log = `${TMP}/net-session.jsonl`;
+  // One browser at a time per person, so one posting follows another in it;
+  // and the production run's time (300 minutes, shared out), so that at 30
+  // people each person's share is not what leaves a posting unreached.
+  const r = await round(guarded(log, { SEAL_KEY: KEY_A, WORKERS: "1", RUN_BUDGET_MIN: "300" }));
+  const { signins, staleCookies, expiredSubmits } = await portalGet("/_signins");
+  const subs = await portalGet("/_stats");
+  const c = await check(n);
+  const jobs = jobsByPerson();
+  const signinJobs = jobs.filter((j) => j.kind === "signin");
+  const signinSubs = subs.filter((s) => s.signedInAs);
+  // The stored board session: the engine's own code (major-boards-engine.mjs)
+  // against a stand-in board, through the real database.
+  const board = spawnSync(process.execPath, [path.join(HERE, "boardsession.mjs")], {
+    cwd: ROOT, encoding: "utf8",
+    env: { ...process.env, ...guarded(`${TMP}/net-board.jsonl`), SEAL_KEY: KEY_A, E2E_PEOPLE: String(n), E2E_REST_URL: REST, E2E_DB: DB },
+  });
+  let b = {};
+  try { b = JSON.parse(board.stdout.trim().split("\n").at(-1)); } catch { b = { error: (board.stderr || board.stdout).slice(-400) }; }
+  const standing = await secretsStanding(DB, await keysOf(KEY_A));
+  // No password in the clear, anywhere in the database or the round's log.
+  const dump = sh("pg_dump", ["-U", "postgres", "-d", DB, "--data-only"]);
+  const plainInDump = (dump.match(/portal-pass-person\d+/g) ?? []).length + (dump.match(/expired-session-person\d+|fresh-board-session/g) ?? []).length;
+  const plainInLog = (r.log.match(/portal-pass-person\d+/g) ?? []).length;
+  return {
+    counts: {
+      exit: r.code, peopleRoundsInError: roundErrors(r), signinPostings: signinJobs.length, signinApplied: signinJobs.filter((j) => j.status === "applied").length, signinNotApplied: tallyBy(signinJobs.filter((j) => j.status !== "applied")),
+      expiredCookiesPresented: staleCookies, freshSignIns: signins.filter((s) => s.ok).length, signInsRefused: signins.filter((s) => !s.ok).length,
+      submittedOnExpiredSession: expiredSubmits, signedInAsAnother: signinSubs.filter((s) => s.signedInAs !== s.email).length,
+      ordinaryApplied: c.ordinaryApplied - signinJobs.filter((j) => j.status === "applied").length, sentTwice: c.sentTwice,
+      board: b,
+      secrets: standing, plainTextInDatabase: plainInDump, plainTextInLog: plainInLog,
+    },
+    checks: {
+      roundComplete: r.code === 0 && roundErrors(r) === 0,
+      expiredSessionMet: staleCookies > 0,
+      freshSignInUsedEachTime: signinJobs.every((j) => j.status === "applied") && signins.filter((s) => s.ok).length >= signinJobs.length && expiredSubmits === 0,
+      nothingSentOnAnotherSession: signinSubs.every((s) => s.signedInAs === s.email),
+      storedBoardSessionReplaced: b.ok === true,
+      sealedValuesStaySealed: standing.plain === 0 && standing.failedToOpen === 0 && plainInDump === 0 && plainInLog === 0,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+    },
+  };
+};
+
+// 4. Autopilot off for some people mid-round, then on again.
+SCENARIOS["start-stop"] = async (n) => {
+  // Six ordinary postings each, two at a time per person: more than one
+  // person's first claims, so a round is still going when the switch moves.
+  await stack(n, 8);
+  const stopped = people(n).filter((i) => i % 2 === 1);
+  const log = `${TMP}/net-stop.jsonl`;
+  const env = guarded(log, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const pending = round(env);
+  // Switched off once one of them has an application in: that person is
+  // partway through their round, and any of them not yet reached has not begun.
+  let done = false;
+  pending.then(() => { done = true; });
+  for (let i = 0; i < 2400 && !done; i++) {
+    if ((await portalGet("/_stats").catch(() => [])).some((s) => stopped.includes(personOfPosting(s.posting) - 1))) break;
+    await sleep(250);
+  }
+  psql(`update profile set autopilot = false where user_id in (${stopped.map((i) => q(uid(i))).join(",")})`);
+  const stopAt = Date.now();
+  const inHand = Object.fromEntries(stopped.map((i) => [i, Number(psql(`select count(*) from jobs where user_id = ${q(uid(i))} and status = 'applying'`))]));
+  const sentBefore = (await portalGet("/_stats")).length;
+  const r1 = await pending;
+  const subs1 = await portalGet("/_stats");
+  const isStopped = (posting) => stopped.includes(personOfPosting(posting) - 1);
+  const afterStop = Object.fromEntries(stopped.map((i) => [i, subs1.filter((s) => personOfPosting(s.posting) === i + 1 && s.at > stopAt).length]));
+  const beyondInHand = stopped.reduce((a, i) => a + Math.max(0, afterStop[i] - inHand[i]), 0);
+  const startedBeforeStop = stopped.filter((i) => inHand[i] > 0 || subs1.some((s) => personOfPosting(s.posting) === i + 1 && s.at <= stopAt)).length;
+  const ordinary = jobsByPerson().filter((j) => j.kind === "ordinary");
+  const othersAll = ordinary.filter((j) => !stopped.includes(j.person - 1));
+  // On again: what was left is applied to, nothing twice.
+  psql(`update profile set autopilot = true where user_id in (${stopped.map((i) => q(uid(i))).join(",")})`);
+  const r2 = await round(env);
+  const c = await check(n);
+  const ordinary2 = jobsByPerson().filter((j) => j.kind === "ordinary");
+  return {
+    counts: {
+      stoppedPeople: stopped.length, startedBeforeStop, sentBeforeStop: sentBefore, inHandAtStop: Object.values(inHand).reduce((a, b) => a + b, 0),
+      sentToStoppedAfterStop: Object.values(afterStop).reduce((a, b) => a + b, 0), sentToStoppedBeyondWhatWasInHand: beyondInHand,
+      othersOrdinary: othersAll.length, othersApplied: othersAll.filter((j) => j.status === "applied").length,
+      stoppedLeftQueued: ordinary.filter((j) => stopped.includes(j.person - 1) && j.status === "queued").length,
+      afterStartOrdinary: ordinary2.length, afterStartApplied: ordinary2.filter((j) => j.status === "applied").length,
+      exits: [r1.code, r2.code], sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      stoppedPartway: startedBeforeStop > 0,
+      nothingNewAfterStop: beyondInHand === 0,
+      othersContinue: othersAll.every((j) => j.status === "applied"),
+      startResumes: ordinary2.every((j) => j.status === "applied"),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
+// 5. The sealing key rotated.
+SCENARIOS["key-rotation"] = async (n) => {
+  const refusedOne = n - 1; // one person's sign-in refused: the engine writes their account back
+  const extra = [`update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A)];
+  for (const i of people(n)) extra.push(postings(i, 4, 1, "?signin"));
+  await stack(n, 4, { extraSql: extra.join("\n"), portalEnv: { PORTAL_REFUSE: emailOf(refusedOne) } });
+  const [A, B] = [await idOf(KEY_A), await idOf(KEY_B)];
+  const before = await secretsStanding(DB, await keysOf(KEY_A));
+  // Rotated: the new key seals, the old one still opens.
+  const log = `${TMP}/net-rotate.jsonl`;
+  const r1 = await round(guarded(log, { SEAL_KEY: KEY_B, SEAL_KEY_PREVIOUS: KEY_A }));
+  const signins1 = (await portalGet("/_signins")).signins;
+  const jobs1 = jobsByPerson().filter((j) => j.kind === "signin");
+  const written = JSON.parse(psql(`select json_agg(password) from site_accounts where user_id = ${q(uid(refusedOne))}`) || "[]");
+  const newWriteKey = written.map((p) => (isSealed(p) ? p.split(":")[2] : "plain"));
+  const mid = await secretsStanding(DB, await keysOf(KEY_B, KEY_A));
+  // The panel's own re-seal (seal-all.server.ts runSeal "reseal"), then the old key dropped.
+  const reseal = vitest("src/lib/seal-rotation.e2e.test.ts", { SEAL_KEY: KEY_B, SEAL_KEY_PREVIOUS: KEY_A });
+  const after = await secretsStanding(DB, await keysOf(KEY_B));
+  const withOldOnly = await secretsStanding(DB, await keysOf(KEY_A));
+  // A round on the new key alone.
+  // New postings behind the sign-in, for everyone but the refused person.
+  fs.writeFileSync(`${TMP}/more.sql`, people(n).filter((i) => i !== refusedOne).map((i) => postings(i, 5, 1, "?signin")).join("\n"));
+  sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", `${TMP}/more.sql`]);
+  const subsBefore = (await portalGet("/_stats")).length;
+  const r2 = await round(guarded(log, { SEAL_KEY: KEY_B }));
+  const signins2 = (await portalGet("/_signins")).signins.slice(signins1.length);
+  const jobs2 = jobsByPerson().filter((j) => j.kind === "signin" && j.person - 1 !== refusedOne && Number(j.posting) % 1000 === 5);
+  const c = await check(n);
+  return {
+    counts: {
+      keyIds: { old: A, new: B }, before, afterRotatedRound: mid, afterReseal: after, openedWithOldKeyOnlyAfterReseal: withOldOnly.opened,
+      rotatedRound: { exit: r1.code, signInsAccepted: signins1.filter((s) => s.ok).length, signinApplied: jobs1.filter((j) => j.status === "applied").length, newWriteSealedWith: newWriteKey },
+      reseal: { checksPassed: reseal.passed, checksFailed: reseal.failed, exit: reseal.exit, ...(reseal.tail ? { tail: reseal.tail } : {}) },
+      newKeyOnlyRound: { exit: r2.code, signInsAccepted: signins2.filter((s) => s.ok).length, signinApplied: jobs2.filter((j) => j.status === "applied").length, signinPostings: jobs2.length, sentThisRound: (await portalGet("/_stats")).length - subsBefore },
+      sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      everythingOpenedAfterRotation: mid.failedToOpen === 0 && mid.openedAsSeeded === mid.values && mid.plain === 0,
+      oldKeySignInsStillWork: jobs1.filter((j) => j.person - 1 !== refusedOne).every((j) => j.status === "applied"),
+      newWritesSealedWithNewKey: newWriteKey.length === 1 && newWriteKey[0] === B,
+      panelResealPassed: reseal.exit === 0 && reseal.passed > 0,
+      allOnNewKeyAfterReseal: after.values === before.values && after.sealedWith[B] === after.values && after.failedToOpen === 0 && after.openedAsSeeded === after.values,
+      oldKeyAloneOpensNothing: withOldOnly.opened === 0,
+      newKeyAloneRuns: r2.code === 0 && jobs2.every((j) => j.status === "applied") && signins2.filter((s) => s.ok).length >= jobs2.length,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+    },
+  };
+};
+
+// 6. Backed up and restored into a new database.
+SCENARIOS["backup-restore"] = async (n) => {
+  const extra = [`update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A)];
+  for (const i of people(n)) extra.push(postings(i, 4, 1, "?signin"));
+  await stack(n, 4, { extraSql: extra.join("\n") });
+  const r = await round(guarded(`${TMP}/net-backup.jsonl`, { SEAL_KEY: KEY_A }));
+  const RESTORED = `${DB}_restored`;
+  const file = `${TMP}/backup.dump`;
+  const t0 = Date.now();
+  sh("pg_dump", ["-U", "postgres", "-d", DB, "-Fc", "-f", file]);
+  sh("psql", ["-U", "postgres", "-q", "-c", `drop database if exists ${RESTORED} with (force)`, "-c", `create database ${RESTORED}`]);
+  const restore = spawnSync("pg_restore", ["-U", "postgres", "-d", RESTORED, "--exit-on-error", file], { encoding: "utf8" });
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  const tables = psql("select string_agg(format('select %L as t, count(*) as n from %I.%I', n.nspname || '.' || c.relname, n.nspname, c.relname), ' union all ' order by 1) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p') and n.nspname in ('public','auth','storage')");
+  const countsIn = (db) => Object.fromEntries(psqlIn(db, `select string_agg(t || '=' || n, ',') from (${tables}) x`).split(",").map((kv) => kv.split("=")));
+  const [ca, cb] = [countsIn(DB), countsIn(RESTORED)];
+  const tableNames = Object.keys(ca);
+  const rowsDiffer = tableNames.filter((t) => ca[t] !== cb[t]).length;
+  const totalRows = Object.values(ca).reduce((a, x) => a + Number(x), 0);
+  const sealedDigest = (db) => psqlIn(db, `select md5(concat((select string_agg(coalesce(gemini_key,'') || coalesce(groq_key,''), ',' order by user_id) from user_keys), (select string_agg(coalesce(refresh_token,'') || coalesce(access_token,''), ',' order by user_id) from google_tokens), (select string_agg(coalesce(voice_key,'') || coalesce(phone_token,''), ',' order by user_id) from call_keys), (select string_agg(password || coalesce(session_state::text,''), ',' order by id) from site_accounts)))`);
+  const rlsDigest = (db) => psqlIn(db, `select md5(concat((select string_agg(relname || relrowsecurity || relforcerowsecurity, ',' order by relname) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'), (select string_agg(polrelid::regclass::text || polname || polcmd::text || coalesce(pg_get_expr(polqual, polrelid),'') || coalesce(pg_get_expr(polwithcheck, polrelid),'') || polroles::regrole[]::text, ',' order by polrelid::regclass::text, polname) from pg_policy)))`);
+  const grantsDigest = (db) => psqlIn(db, "select md5(string_agg(grantee || table_schema || table_name || privilege_type, ',' order by grantee, table_schema, table_name, privilege_type)) from information_schema.role_table_grants where table_schema in ('public','auth','storage')");
+  const policies = Number(psqlIn(RESTORED, "select count(*) from pg_policy"));
+  const rlsTables = Number(psqlIn(RESTORED, "select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relrowsecurity"));
+  const standing = await secretsStanding(RESTORED, await keysOf(KEY_A));
+  // Isolation, live, through the database API against the restored copy.
+  await services(RESTORED);
+  let seenOthers = 0;
+  let seenOwn = 0;
+  let expectedOwn = 0;
+  let denied = 0;
+  const TABLES = ["jobs", "site_accounts", "user_keys", "google_tokens", "call_keys", "profile", "search_config", "emails"];
+  // A table the person's role may not read at all (call_keys is the server's alone) is refused, as in the original.
+  const unreadable = TABLES.filter((t) => psql(`select has_table_privilege('authenticated', 'public.${t}', 'select')`) !== "t");
+  for (const i of people(n)) {
+    for (const t of TABLES) {
+      const { rows } = await restAs(i, `${t}?select=user_id`);
+      if (!Array.isArray(rows)) { denied++; continue; }
+      seenOthers += rows.filter((x) => x.user_id !== uid(i)).length;
+      seenOwn += rows.filter((x) => x.user_id === uid(i)).length;
+      expectedOwn += Number(psqlIn(RESTORED, `select count(*) from public.${t} where user_id = ${q(uid(i))}`));
+    }
+  }
+  const anon = await fetch(`${REST}/rest/v1/jobs?select=user_id`, { headers: { apikey: "e2e" } }).then(async (x) => (x.ok ? (await x.json()).length : 0));
+  await services(DB);
+  return {
+    counts: {
+      roundExit: r.code, restoreExit: restore.status, backupAndRestoreSeconds: seconds, tables: tableNames.length, rows: totalRows, tablesWithDifferentRowCounts: rowsDiffer,
+      sealedIdentical: sealedDigest(DB) === sealedDigest(RESTORED), secretsInRestored: standing,
+      rlsAndPoliciesIdentical: rlsDigest(DB) === rlsDigest(RESTORED), grantsIdentical: grantsDigest(DB) === grantsDigest(RESTORED), policies, tablesWithRls: rlsTables,
+      isolation: { tables: TABLES.length, ownRowsSeen: seenOwn, ownRowsExpected: expectedOwn, othersRowsSeen: seenOthers, refusedReads: denied, refusedExpected: unreadable.length * n, anonymousRowsSeen: anon },
+      ...(restore.status ? { restoreTail: restore.stderr.slice(-400) } : {}),
+    },
+    checks: {
+      restored: restore.status === 0,
+      rowCountsIntact: rowsDiffer === 0 && totalRows > 0,
+      sealedFieldsIntact: sealedDigest(DB) === sealedDigest(RESTORED) && standing.plain === 0 && standing.failedToOpen === 0 && standing.openedAsSeeded === standing.values && standing.values > 0,
+      rlsIntact: rlsDigest(DB) === rlsDigest(RESTORED) && grantsDigest(DB) === grantsDigest(RESTORED) && policies > 0,
+      isolationIntact: seenOthers === 0 && seenOwn === expectedOwn && seenOwn > 0 && denied === unreadable.length * n && anon === 0,
+    },
+  };
+};
+
+// 7. More queued than a round allows.
+SCENARIOS["fair-share"] = async (n) => {
+  const MAX = 3;
+  const capped = n - 1; // one person's own daily cap is lower than a round's share
+  const CAP = 2;
+  await stack(n, 12, { extraSql: `update search_config set daily_cap = ${CAP} where user_id = ${q(uid(capped))};` });
+  const r = await round(guarded(`${TMP}/net-fair.jsonl`, { MAX_JOBS: String(MAX) }));
+  const c = await check(n);
+  const ordinary = jobsByPerson().filter((j) => j.kind === "ordinary");
+  const per = people(n).map((i) => ordinary.filter((j) => j.person === i + 1 && j.status === "applied").length);
+  const queuedPer = people(n).map((i) => ordinary.filter((j) => j.person === i + 1 && j.status === "queued").length);
+  const want = (i) => (i === capped ? CAP : MAX);
+  const uncapped = per.filter((_, i) => i !== capped);
+  return {
+    counts: {
+      exit: r.code, roundSeconds: Math.round(r.ms / 1000), queuedEach: ordinary.length / n, roundAllowsEach: MAX, dailyCapOfOne: CAP,
+      appliedPerPerson: { min: Math.min(...uncapped), max: Math.max(...uncapped), capped: per[capped] }, stillQueuedPerPerson: { min: Math.min(...queuedPer), max: Math.max(...queuedPer) },
+      starved: per.filter((x) => x === 0).length, overTheirCap: per.filter((x, i) => x > want(i)).length, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      noOneStarved: per.every((x) => x > 0),
+      eachAFairShare: per.every((x, i) => x === want(i)),
+      capsRespected: per.every((x, i) => x <= want(i)),
+      workLeftForNextRound: queuedPer.every((x) => x > 0),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
+    },
+  };
+};
+
+// 8. Several rounds in a row.
+SCENARIOS["sustained"] = async (n) => {
+  const ROUNDS = Number(process.env.E2E_SUSTAINED_ROUNDS || 5);
+  await stack(n, 4);
+  const each = [];
+  const svc = () => {
+    const t = processTable();
+    return Math.round([...t.entries()].filter(([, v]) => v.ppid === process.pid).reduce((a, [, v]) => a + v.rssMB, 0));
+  };
+  const svcStart = svc();
+  for (let k = 0; k < ROUNDS; k++) {
+    if (k > 0) { // two new postings each, so every round has the same work
+      const sql = people(n).map((i) => postings(i, 4 + 2 * (k - 1), 2)).join("\n");
+      fs.writeFileSync(`${TMP}/more.sql`, sql);
+      sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", `${TMP}/more.sql`]);
+    }
+    const w = await watchedRound(guarded(`${TMP}/net-sustained.jsonl`));
+    const c = await check(n);
+    each.push({
+      round: k + 1, exit: w.code, seconds: Math.round(w.ms / 1000), peakMB: w.peakMB, processes: w.processes, leftRunning: w.leftRunning,
+      sent: c.sent, sentTwice: c.sentTwice, ordinary: c.ordinary, ordinaryApplied: c.ordinaryApplied, wrongPersonsDetails: c.wrongPersonsDetails,
+      leftApplying: Number(psql("select count(*) from jobs where status = 'applying'")), runsLeftOpen: Number(psql("select count(*) from runs where status = 'running'")),
+    });
+  }
+  const peaks = each.map((e) => e.peakMB);
+  const steady = peaks.slice(1);
+  return {
+    counts: {
+      rounds: ROUNDS, perRound: each.map(({ round: k, exit, seconds, peakMB, leftRunning, sent, sentTwice, leftApplying, runsLeftOpen }) => ({ k, exit, seconds, peakMB, leftRunning, sent, sentTwice, leftApplying, runsLeftOpen })),
+      peakMB: { first: peaks[0], last: peaks.at(-1), max: Math.max(...peaks) }, servicesMB: { start: svcStart, end: svc() },
+    },
+    checks: {
+      everyRoundComplete: each.every((e) => e.exit === 0),
+      nothingTwice: each.every((e) => e.sentTwice === 0 && e.wrongPersonsDetails === 0),
+      everyPostingApplied: each.every((e) => e.ordinaryApplied === e.ordinary),
+      noStateLeftOver: each.every((e) => e.leftApplying === 0 && e.runsLeftOpen === 0),
+      noProcessesLeftOver: each.every((e) => e.leftRunning === 0),
+      memoryFlat: Math.max(...steady) <= peaks[0] * 1.3 + 150,
+    },
+  };
+};
+
+// ---------------------------------------------------------------------------
+const results = [];
+for (const name of WANT) {
+  const t0 = Date.now();
+  let out;
+  try {
+    const { counts, checks } = await SCENARIOS[name](N);
+    const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
+    out = { scenario: name, people: N, result: failed.length ? "fail" : "pass", seconds: Math.round((Date.now() - t0) / 1000), checks: Object.keys(checks).length, failed, ...counts };
+  } catch (e) {
+    out = { scenario: name, people: N, result: "fail", seconds: Math.round((Date.now() - t0) / 1000), failed: ["ran"], error: String(e?.message ?? e).slice(0, 400) };
+  }
+  console.log(JSON.stringify(out));
+  results.push(out);
+}
+stopAll();
+const bad = results.filter((r) => r.result !== "pass");
+console.log(`scenarios: ${results.length - bad.length} of ${results.length} passed${bad.length ? `; failed: ${bad.map((r) => r.scenario).join(", ")}` : ""}`);
+process.exit(bad.length ? 1 : 0);

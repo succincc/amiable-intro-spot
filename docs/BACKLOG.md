@@ -744,6 +744,36 @@ autopilot off) more side by side changes nothing today. Raising it to 6
 when a fourth person is active is the owner's call; forusers now never
 starts more than free memory holds (600 MB a person) whatever is asked.
 
+**Certification scenarios** (loadtest/e2e/scenarios.mjs; e2e.yml input
+`scenarios`, `none` by default, `all` or names; `scenario_people`). Eight
+named tests on the same stack, each a pass or fail with its counts, one
+JSON line each. Every round runs under netguard.mjs: model providers
+answer 429, any other address off the machine is refused. Measured
+locally (PostgreSQL 16, PostgREST 12.2.3, 3 side by side; peak memory is
+the round's own process tree, shared pages counted in each process):
+
+| scenario | 5 people | 30 people |
+|---|---|---|
+| ai-quota: every model call 429 | pass: 30 calls refused, 10/10 sent, mail 5/5 checks (35 refused calls), 0 on another's key | pass: 180 refused, 60/60 sent, mail 5/5 (186 refused), 0 on another's key |
+| signin-refused: 2 of 5 refused | pass: 4/4 set out as login, 6/6 others' sign-in postings and 10/10 ordinary sent, 1 attempt per refused person, 0 in round 2 | pass (15 of 30 refused): 30/30 login, 30/30 and 60/60 sent, max 1 attempt, 0 in round 2 |
+| session-expired: a portal session good for one application; a stored board session expired | pass: 5 expired cookies met, 10/10 sent on 10 fresh sign-ins, 0 on an expired one; board: 5/5 refused, replaced in the database sealed with the current key, reused without signing in; 40 secrets sealed, 0 in the clear in a dump or the log | pass: 30 expired cookies, 60/60 on 60 fresh sign-ins; board 30/30; 240 sealed, 0 in the clear (50 min) |
+| start-stop: autopilot off for every other person | pass: 2 stopped, 1 of them partway; 0 sent after STOP (4 before the fix), 10 left queued, 30/30 after START | pass: 15 stopped, 1 partway; 0 sent after STOP, 88 left queued, 90/90 others sent, 180/180 after START (36 min) |
+| key-rotation | pass: 40 secrets; 4/4 sign-ins on the old key; the engine's write sealed with the new; panel reseal 40/40 to the new key; old key alone opens 0; new key alone 4/4 | pass: 240 secrets; 29/29; reseal 240/240; old key alone 0; new key alone 29/29 |
+| backup-restore | pass: 24 tables, 71 rows, 0 differ; 40 sealed values identical and open; RLS, 24 policies, grants identical; through the API 50/50 own rows, 0 others', call_keys refused as before, 0 anonymous | pass: 421 rows, 0 differ; 240 sealed; 300/300 own rows, 0 others' |
+| fair-share: 10 queued, 3 a round, one capped at 2 | pass: 3 each and 2, none starved (4 each before the fix) | pass: 3 for each of 29 and 2, none starved |
+| sustained: 5 rounds | pass: 10 sent a round, 50 in all, 0 twice, 0 left applying or open, 0 processes left, peak 2.9 GB then 2.2-2.6 GB | pass: 60 a round, 300 in all, 0 twice or left over, rounds 550-561 s, peak 3.1 GB then 2.3-2.5 GB (47 min) |
+
+What they found, fixed in apply.mjs: autopilot was read once per round, so
+switched off partway it let four more applications out (now read before
+every claim); and the round's limit was checked before an await and counted
+after it, so four workers sent 4 on MAX_JOBS=3 and 4 on a daily cap of 2
+(now checked again in the same breath as the count).
+
+Not covered: stored sessions for ordinary employer portals (the engine
+keeps none: it signs in afresh each round; only the boards restore one,
+and that is what the board half of session-expired runs); real portals'
+and real providers' own behaviour.
+
 **Shared fresh reader, first live run** (18:10 UTC, started by hand after
 the 15:37 and 17:37 schedules did not fire; counting only): 1 person (the
 other's autopilot is off), 442 employers in 807 s within 18 min, 891

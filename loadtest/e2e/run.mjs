@@ -15,130 +15,18 @@
 // round stopped partway and run again (nothing sent twice, nothing lost).
 //
 //   PGHOST=... PGPORT=... POSTGREST_BIN=... node loadtest/e2e/run.mjs [sizes] [per]
-import { spawn, spawnSync } from "node:child_process";
-import fs from "node:fs";
+//
+// The stack itself is stack.mjs (its addresses movable with E2E_DB and
+// E2E_*_PORT); the certification scenarios are scenarios.mjs.
+import { spawnSync } from "node:child_process";
 import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT, SECRET, REST, psql, sleep, stack as stackOf, round, check as checkOf, stopAll, stopRound, portalGet } from "./stack.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, "../..");
 const SIZES = (process.argv[2] || "2,5,10,20,30").split(",").map(Number);
 const PER = Number(process.argv[3] || 4);
-const SECRET = "e2e-only-secret-not-a-real-one-0123456789abcdef";
-const TMP = fs.mkdtempSync("/tmp/e2e-");
-const sh = (cmd, args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", env: process.env, ...opts });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${(r.stderr || r.stdout).slice(0, 400)}`);
-  return r.stdout;
-};
-const psql = (sql) => sh("psql", ["-U", "postgres", "-d", "apn_e2e", "-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql]).trim();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const procs = [];
-const start = (cmd, args, env) => {
-  const p = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  p.stdout.on("data", () => {});
-  const err = fs.createWriteStream(`${TMP}/${path.basename(args.at(-1) ?? cmd)}.err`, { flags: "a" });
-  p.stderr.pipe(err);
-  procs.push(p);
-  return p;
-};
-const stopAll = () => { for (const p of procs.splice(0)) p.kill("SIGKILL"); };
-process.on("exit", stopAll);
-
-/** A fresh database with the production structure, N people seeded, the services started. */
-async function stack(n) {
-  stopAll();
-  sh("node", [path.join(ROOT, "rebuild.mjs"), "sql", path.join(ROOT, "supabase/baseline/schema.json"), `${TMP}/rebuild.sql`]);
-  sh("psql", ["-U", "postgres", "-q", "-c", "drop database if exists apn_e2e with (force)", "-c", "create database apn_e2e"]);
-  sh("psql", ["-U", "postgres", "-d", "apn_e2e", "-q", "-f", path.join(ROOT, "loadtest/supabase-shim.sql")]);
-  sh("psql", ["-U", "postgres", "-d", "apn_e2e", "-q", "-v", "ON_ERROR_STOP=1", "-f", `${TMP}/rebuild.sql`]);
-  fs.writeFileSync(`${TMP}/seed.sql`, sh("node", [path.join(HERE, "seed.mjs"), String(n), String(PER), `${TMP}/users.json`]));
-  sh("psql", ["-U", "postgres", "-d", "apn_e2e", "-q", "-v", "ON_ERROR_STOP=1", "-f", `${TMP}/seed.sql`]);
-  const host = process.env.PGHOST?.startsWith("/") ? `?host=${process.env.PGHOST}&port=${process.env.PGPORT || 5432}` : `@${process.env.PGHOST || "localhost"}:${process.env.PGPORT || 5432}`;
-  const uri = host.startsWith("?") ? `postgres://authenticator:loadtest-only@/apn_e2e${host}` : `postgres://authenticator:loadtest-only${host}/apn_e2e`;
-  fs.writeFileSync(`${TMP}/pgrst.conf`, `db-uri = "${uri}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${SECRET}"\nserver-port = 3000\ndb-pool = 60\n`);
-  start(process.env.POSTGREST_BIN || "postgrest", [`${TMP}/pgrst.conf`]);
-  start("node", [path.join(HERE, "gateway.mjs")], { JWT_SECRET: SECRET, GATEWAY_USERS: `${TMP}/users.json` });
-  start("node", [path.join(HERE, "portal.mjs")]);
-  for (let i = 0; i < 50; i++) {
-    const ok = await fetch("http://127.0.0.1:54321/rest/v1/").then((r) => r.status < 500).catch(() => false);
-    const portal = await fetch("http://127.0.0.1:4010/_stats").then((r) => r.ok).catch(() => false);
-    if (ok && portal) return;
-    await sleep(200);
-  }
-  throw new Error("the stack did not come up");
-}
-
-/** One round for everyone, as the workflow runs it. */
-function round(extraEnv = {}) {
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    const p = spawn(process.execPath, [path.join(ROOT, "forusers.mjs"), "apply.mjs"], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        SUPABASE_URL: "http://127.0.0.1:54321",
-        SUPABASE_ANON_KEY: "e2e",
-        APPLYPILOT_EMAIL: "person1@example.test",
-        APPLYPILOT_PASSWORD: "synthetic-1",
-        FORUSERS_PARALLEL: process.env.E2E_PARALLEL || "3",
-        FORUSERS_PARALLEL_MAX: "16",
-        MAX_JOBS: "20",
-        RUN_BUDGET_MIN: "30",
-        GEMINI_API_KEY: "",
-        GROQ_API_KEY: "",
-        OPENROUTER_API_KEY: "",
-        SEAL_KEY: "",
-        ...extraEnv,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let log = "";
-    p.stdout.on("data", (d) => (log += d));
-    p.stderr.on("data", (d) => (log += d));
-    p.on("close", (code) => resolve({ code, ms: Date.now() - t0, log, proc: p }));
-    resolve.proc = p;
-    round.last = p;
-  });
-}
-
-/** The employers' record against the database's, for N people. */
-async function check(n) {
-  const subs = await (await fetch("http://127.0.0.1:4010/_stats")).json();
-  const refused = await (await fetch("http://127.0.0.1:4010/_refused")).json();
-  const owner = (posting) => Math.floor(Number(posting) / 1000) + 1;
-  const rows = psql("select replace(user_id::text,'00000000-0000-4000-8000-','') || '|' || url || '|' || status || '|' || coalesce(help_reason,'') from jobs order by 1")
-    .split("\n").filter(Boolean).map((l) => { const [u, url, status, help] = l.split("|"); return { person: Number(u), url, status, help, posting: url.match(/apply\/(\d+)/)[1] }; });
-  const sentTwice = subs.length - new Set(subs.map((s) => s.posting)).size;
-  const wrongPerson = subs.filter((s) => s.email !== `person${owner(s.posting)}@example.test`).length;
-  const noResume = subs.filter((s) => !s.resume).length;
-  const ordinary = rows.filter((r) => !/[?](captcha|broken)/.test(r.url));
-  const ordinaryApplied = ordinary.filter((r) => r.status === "applied").length;
-  const ordinarySent = new Set(subs.map((s) => s.posting));
-  const recordedNotSent = ordinary.filter((r) => r.status === "applied" && !ordinarySent.has(r.posting)).length;
-  const sentNotRecorded = ordinary.filter((r) => r.status !== "applied" && ordinarySent.has(r.posting)).length;
-  const checks = rows.filter((r) => /captcha/.test(r.url));
-  const broken = rows.filter((r) => /broken/.test(r.url));
-  const perPerson = {};
-  for (const r of ordinary) if (r.status === "applied") perPerson[r.person] = (perPerson[r.person] ?? 0) + 1;
-  const counts = Object.values(perPerson);
-  return {
-    people: n,
-    postings: rows.length,
-    ordinary: ordinary.length,
-    ordinaryApplied,
-    peopleWithAllTheirs: counts.filter((c) => c === ordinary.length / n).length,
-    sent: subs.length,
-    sentTwice,
-    wrongPersonsDetails: wrongPerson,
-    sentWithoutResume: noResume,
-    recordedAppliedButNotReceived: recordedNotSent,
-    receivedButNotRecorded: sentNotRecorded,
-    humanChecks: { refusedByEmployer: refused.length, setOut: checks.filter((r) => r.status === "needs_help").length, recordedSent: checks.filter((r) => r.status === "applied").length },
-    broken: { setOut: broken.filter((r) => r.status === "needs_help").length, recordedSent: broken.filter((r) => r.status === "applied").length },
-  };
-}
+const stack = (n) => stackOf(n, PER);
+// The per-person tally is the scenarios' (scenarios.mjs); not printed here.
+const check = async (n) => { const { perPerson: _, ...c } = await checkOf(n); return c; };
 
 const results = [];
 for (const n of SIZES) {
@@ -164,7 +52,7 @@ for (const n of SIZES) {
   const t0 = Date.now();
   const v = spawnSync("npx", ["vitest", "run", "src/lib/mail-pipeline.e2e.test.ts"], {
     cwd: ROOT, encoding: "utf8",
-    env: { ...process.env, E2E_REST_URL: "http://127.0.0.1:54321", E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), GEMINI_API_KEY: "", GROQ_API_KEY: "", NO_COLOR: "1", FORCE_COLOR: "0" },
+    env: { ...process.env, E2E_REST_URL: REST, E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), GEMINI_API_KEY: "", GROQ_API_KEY: "", NO_COLOR: "1", FORCE_COLOR: "0" },
   });
   // Colour codes stripped: on a runner the summary line carries them.
   const said = `${v.stdout}\n${v.stderr}`.replace(/\u001b\[[0-9;]*m/g, "");
@@ -195,12 +83,11 @@ if (process.env.E2E_ONLY_SIZES !== "1") {
   const first = round();
   // Stopped once the first application has reached an employer.
   for (let i = 0; i < 600; i++) {
-    const subs = await (await fetch("http://127.0.0.1:4010/_stats")).json().catch(() => []);
+    const subs = await portalGet("/_stats").catch(() => []);
     if (subs.length >= 1) break;
     await sleep(250);
   }
-  round.last.kill("SIGKILL");
-  spawnSync("pkill", ["-f", "apply.mjs"]);
+  stopRound(round.last);
   await first;
   const mid = await check(n);
   const heldAtStop = Number(psql("select count(*) from jobs where status = 'applying'"));

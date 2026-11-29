@@ -3,6 +3,13 @@
 //   /apply/<n>          an ordinary application form, confirmed on submit
 //   /apply/<n>?captcha  the same form behind a visible human check
 //   /apply/<n>?broken   a page with no way to submit
+//   /apply/<n>?signin   the form behind the employer's own sign-in: an
+//                       account's password is "portal-pass-<name>" for
+//                       <name>@example.test; PORTAL_REFUSE lists addresses
+//                       whose sign-in is refused all the same; a session is
+//                       good for PORTAL_SESSION_USES applications (unlimited
+//                       when unset), after which its cookie is refused as
+//                       expired and the sign-in page is shown again
 // Every submission is kept (posting, applicant's email, answers) so the test
 // can check who applied where, that nobody's details reached another's
 // application, and that nothing went twice.
@@ -11,11 +18,33 @@ import http from "node:http";
 const PORT = Number(process.env.PORTAL_PORT || 4010);
 const submissions = [];
 const refused = [];
+// Sign-ins, by address and outcome; cookies refused as expired; sessions in force.
+const signins = [];
+let staleCookies = 0;
+let expiredSubmits = 0;
+const sessions = new Map();
+const REFUSE = new Set(String(process.env.PORTAL_REFUSE ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+const USES = Number(process.env.PORTAL_SESSION_USES || 0);
+const sessionOf = (req) => {
+  const sid = (String(req.headers.cookie ?? "").match(/(?:^|;\s*)portal_sid=([^;]+)/) ?? [])[1];
+  if (!sid) return null;
+  const s = sessions.get(sid);
+  if (!s) { staleCookies++; return null; }
+  return { sid, ...s };
+};
+const signinPage = (n, error = "") => `<!doctype html><html><head><title>Sign in</title></head><body>
+<h1>Sign in to apply</h1><p>Synthetic Employer ${n} asks applicants to sign in to their candidate account.</p>
+${error ? `<p class="error" role="alert">${error}</p>` : ""}
+<form id="signin" method="post" action="/signin/${n}?signin">
+  <p><label for="email">Email address</label><input id="email" name="email" type="email"></p>
+  <p><label for="password">Password</label><input id="password" name="password" type="password"></p>
+  <p><button type="submit">Sign In</button></p>
+</form></body></html>`;
 
-const form = (n, extra = "") => `<!doctype html><html><head><title>Store Associate ${n}</title></head><body>
+const form = (n, extra = "", kind = extra ? "?captcha" : "") => `<!doctype html><html><head><title>Store Associate ${n}</title></head><body>
 <h1>Store Associate</h1><p>Synthetic Employer ${n} is hiring a Store Associate in Remote. Retail experience preferred.</p>
 ${extra}
-<form id="application-form" method="post" action="/submit/${n}${extra ? "?captcha" : ""}" enctype="multipart/form-data">
+<form id="application-form" method="post" action="/submit/${n}${kind}" enctype="multipart/form-data">
   <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
   <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
   <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
@@ -30,11 +59,42 @@ ${extra}
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
-    const m = url.pathname.match(/^\/(apply|submit)\/(\d+)$/);
+    const m = url.pathname.match(/^\/(apply|submit|signin)\/(\d+)$/);
     if (url.pathname === "/_stats") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(submissions));
     if (url.pathname === "/_refused") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(refused));
+    if (url.pathname === "/_signins") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ signins, staleCookies, expiredSubmits }));
     if (!m) return res.writeHead(404).end("not found");
     const n = m[2];
+    if (url.searchParams.has("signin")) {
+      const html = { "content-type": "text/html" };
+      if (m[1] === "signin") {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const f = new URLSearchParams(Buffer.concat(chunks).toString());
+        const email = String(f.get("email") ?? "").toLowerCase();
+        const ok = /^[a-z0-9]+@example\.test$/.test(email) && f.get("password") === `portal-pass-${email.split("@")[0]}` && !REFUSE.has(email);
+        signins.push({ email, ok, at: Date.now() });
+        if (!ok) return res.writeHead(200, html).end(signinPage(n, "Invalid email or password. Please try again."));
+        const sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessions.set(sid, { email, uses: 0 });
+        return res.writeHead(302, { location: `/apply/${n}?signin`, "set-cookie": `portal_sid=${sid}; Path=/; HttpOnly; SameSite=Lax` }).end();
+      }
+      const s = sessionOf(req);
+      if (m[1] === "apply") return res.writeHead(200, html).end(s ? form(n, "", "?signin") : signinPage(n));
+      const chunks = [];
+      try {
+        for await (const c of req) chunks.push(c);
+      } catch {
+        return;
+      }
+      if (!s) { expiredSubmits++; return res.writeHead(200, html).end(signinPage(n, "Your session has expired. Please sign in again.")); }
+      if (USES && ++sessions.get(s.sid).uses >= USES) sessions.delete(s.sid);
+      const raw = Buffer.concat(chunks).toString("latin1");
+      const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
+      submissions.push({ posting: n, email: field("email"), first: field("first_name"), authorized: field("authorized"), resume: /filename="[^"]+"/.test(raw), signedInAs: s.email, at: Date.now() });
+      return res.writeHead(200, html).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Store Associate. Our team will review it and be in touch.</p></body></html>`);
+    }
+    if (m[1] === "signin") return res.writeHead(404).end("not found");
     if (m[1] === "apply") {
       if (url.searchParams.has("broken")) return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Store Associate</h1><p>Applications are handled elsewhere.</p></body></html>`);
       const extra = url.searchParams.has("captcha") ? `<div class="g-recaptcha" data-sitekey="test"></div><iframe title="reCAPTCHA" src="about:blank" style="width:300px;height:80px"></iframe>` : "";

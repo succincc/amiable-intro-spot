@@ -13720,6 +13720,8 @@ const main = async () => {
     process.exit(1);
   }
 
+  // Whether the switch below is read again before each claim (see worker()).
+  let AUTOPILOT_WATCHED = false;
   // --- is unattended applying switched on? ---------------------------------
   // A scheduled run sets RESPECT_AUTOPILOT and carries no dry_run of its own.
   // It submits only if the panel says so. Four real applications once went
@@ -13749,6 +13751,7 @@ const main = async () => {
     }
     if (profileRow.autopilot === true) {
       DRY_RUN = false;
+      AUTOPILOT_WATCHED = true;
       console.log("Autopilot is on.");
     }
   }
@@ -14318,6 +14321,7 @@ const main = async () => {
     // workers signing in to the same portal do not fight over one session.
     let taken = 0;
     let done = 0;
+    let switchedOff = false;
 
     // Stop before the runner does.
     //
@@ -14383,6 +14387,27 @@ const main = async () => {
               break;
             }
           }
+          // The switch, read again before every claim. It was read once, at
+          // the start: switched off on the dashboard partway through a
+          // person's round, it stopped nothing until the next round, and the
+          // end-to-end certification (loadtest/e2e/scenarios.mjs start-stop)
+          // saw four more applications go out after it. What is in hand
+          // finishes; nothing more is taken. A read that fails changes nothing.
+          if (AUTOPILOT_WATCHED) {
+            const [now] = (await db("profile?id=eq.1&select=autopilot").catch(() => null)) ?? [];
+            if (now && now.autopilot !== true) {
+              if (!switchedOff) {
+                switchedOff = true;
+                console.log("Autopilot was switched off during this round: finishing what is in hand, taking nothing more.");
+              }
+              break;
+            }
+          }
+          // Asked again after the waits above, and taken in the same breath:
+          // the workers all passed the first look while each waited on the
+          // database, so four went out on a cap of two (scenarios.mjs
+          // fair-share).
+          if (taken >= limit) break;
           const mine = ++taken;
 
           let job = null;
