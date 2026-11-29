@@ -47,7 +47,9 @@ permissions:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The sizes take about half an hour; "all" scenarios about 45 minutes at
+    # 5 people and about three and a half hours at 30 (measured locally).
+    timeout-minutes: 330
     services:
       postgres:
         image: postgres:16

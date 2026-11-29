@@ -246,7 +246,8 @@ SCENARIOS["ai-quota"] = async (n) => {
   const mlog = `${TMP}/net-mail.jsonl`;
   fs.rmSync(mlog, { force: true });
   const mail = vitest("src/lib/mail-pipeline.e2e.test.ts", { ...guarded(mlog), E2E_PEOPLE: String(n), GEMINI_API_KEY: SHARED_GEMINI, GROQ_API_KEY: SHARED_GROQ, SEAL_KEY: KEY_A });
-  const mcalls = netLog(mlog).filter((x) => x.kind === "model");
+  const mnet = netLog(mlog);
+  const mcalls = mnet.filter((x) => x.kind === "model");
   const mailAnother = mcalls.filter((x) => ownBy.has(x.key) && x.about != null && ownBy.get(x.key) !== uid(personOfPosting(x.about) - 1)).length;
   return {
     counts: {
@@ -255,7 +256,7 @@ SCENARIOS["ai-quota"] = async (n) => {
       callsOnAnothersKey: anotherKey, callsAboutAnothersPosting: aboutAnother, ownKeyPeopleOnSharedKey: ownKeyPeopleOnShared, callsOnUnknownKey: unknownKey,
       outsideAddressesRefused: calls.filter((x) => x.kind === "refused").length,
       ordinary: c.ordinary, ordinaryApplied: c.ordinaryApplied, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails, sentWithoutResume: c.sentWithoutResume,
-      mail: { checksPassed: mail.passed, checksFailed: mail.failed, exit: mail.exit, seconds: mail.seconds, modelCalls: mcalls.length, callsOnAnothersKey: mailAnother, ...(mail.tail ? { tail: mail.tail } : {}) },
+      mail: { checksPassed: mail.passed, checksFailed: mail.failed, exit: mail.exit, seconds: mail.seconds, modelCalls: mcalls.length, callsOnAnothersKey: mailAnother, outsideAddressesRefused: mnet.filter((x) => x.kind === "refused").length, ...(mail.tail ? { tail: mail.tail } : {}) },
     },
     checks: {
       roundsComplete: r.code === 0 && roundErrors(r) === 0,
@@ -320,15 +321,17 @@ SCENARIOS["signin-refused"] = async (n) => {
 
 // 3. Sessions the portal no longer accepts.
 SCENARIOS["session-expired"] = async (n) => {
-  const SIGNIN = 3;
+  const SIGNIN = 2;
   const extra = [`update public.profile set create_accounts = true;`, await secretsSql(n, KEY_A, { ownKeys: () => false })];
   for (const i of people(n)) extra.push(postings(i, 4, SIGNIN, "?signin"));
   // Each portal session is good for one application: the next one in the
   // same browser presents a cookie the portal has expired.
   await stack(n, 4, { extraSql: extra.join("\n"), portalEnv: { PORTAL_SESSION_USES: "1" } });
   const log = `${TMP}/net-session.jsonl`;
-  // One browser at a time per person, so one posting follows another in it.
-  const r = await round(guarded(log, { SEAL_KEY: KEY_A, WORKERS: "1" }));
+  // One browser at a time per person, so one posting follows another in it;
+  // and the production run's time (300 minutes, shared out), so that at 30
+  // people each person's share is not what leaves a posting unreached.
+  const r = await round(guarded(log, { SEAL_KEY: KEY_A, WORKERS: "1", RUN_BUDGET_MIN: "300" }));
   const { signins, staleCookies, expiredSubmits } = await portalGet("/_signins");
   const subs = await portalGet("/_stats");
   const c = await check(n);
@@ -350,7 +353,7 @@ SCENARIOS["session-expired"] = async (n) => {
   const plainInLog = (r.log.match(/portal-pass-person\d+/g) ?? []).length;
   return {
     counts: {
-      exit: r.code, peopleRoundsInError: roundErrors(r), signinPostings: signinJobs.length, signinApplied: signinJobs.filter((j) => j.status === "applied").length,
+      exit: r.code, peopleRoundsInError: roundErrors(r), signinPostings: signinJobs.length, signinApplied: signinJobs.filter((j) => j.status === "applied").length, signinNotApplied: tallyBy(signinJobs.filter((j) => j.status !== "applied")),
       expiredCookiesPresented: staleCookies, freshSignIns: signins.filter((s) => s.ok).length, signInsRefused: signins.filter((s) => !s.ok).length,
       submittedOnExpiredSession: expiredSubmits, signedInAsAnother: signinSubs.filter((s) => s.signedInAs !== s.email).length,
       ordinaryApplied: c.ordinaryApplied - signinJobs.filter((j) => j.status === "applied").length, sentTwice: c.sentTwice,
@@ -376,7 +379,7 @@ SCENARIOS["start-stop"] = async (n) => {
   await stack(n, 8);
   const stopped = people(n).filter((i) => i % 2 === 1);
   const log = `${TMP}/net-stop.jsonl`;
-  const env = guarded(log, { WORKERS: "2", E2E_PARALLEL: "2", FORUSERS_PARALLEL: "2" });
+  const env = guarded(log, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
   const pending = round(env);
   // Switched off once one of them has an application in: that person is
   // partway through their round, and any of them not yet reached has not begun.
