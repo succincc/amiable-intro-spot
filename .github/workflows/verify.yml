@@ -48,6 +48,8 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs freshness.mjs
+      - name: The published panel, as anyone fetches it (build markers, zod)
+        run: node panelcheck.mjs https://applynow.lol
       - name: Whether the scheduler kept time, from GitHub's own record
         env:
           GH_TOKEN: ${{ github.token }}
