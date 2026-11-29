@@ -2745,5 +2745,178 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, false, true, false, true]);
 }
 
+{
+  // Model requests apart from questions, per lane and per posting's own
+  // hiring system (lanecount.mjs, answers.mjs), and the reporter's figures
+  // from them (modeluse.mjs): shards of one portal are two entries, a lane
+  // of several systems is split by each posting's own.
+  const lc = await import("./lanecount.mjs");
+  const t = lc.perAtsTally();
+  t.add("greenhouse", "model request", 2);
+  t.add("greenhouse", "resume tidied");
+  t.add(undefined, "model request");
+  t.add("icims", "model request for pick");
+  t.outcome("greenhouse", true);
+  t.outcome("greenhouse", false);
+  check("lanecount: a key per shard and per person kind; counters kept per system only for questions and requests", [
+    lc.laneKey("greenhouse@0of2", "") === lc.laneKey("greenhouse@1of2", ""),
+    lc.laneKey("greenhouse@1of2", ""), lc.laneKey("", "someone"), lc.laneKey("other", ""),
+    t.snapshot(),
+    lc.requestParts({ event: "request", provider: "gemini", purpose: "pick" }),
+    lc.requestParts({ event: "request", provider: "second", purpose: "answer" }),
+    lc.requestParts({ event: "429", provider: "gemini" }), lc.requestParts({ event: "pause" }),
+  ], [
+    false, "owner:greenhouse@1of2", "other:all", "owner:other",
+    { greenhouse: { tried: 2, sent: 1, parts: { "model request": 2 } }, icims: { tried: 0, sent: 0, parts: { "model request for pick": 1 } } },
+    ["model request", "model request for pick"],
+    ["model request", "model request for answer", "model request to another free provider"],
+    ["model request refused: free limit reached (429)"], ["every free model at its limit: a pause"],
+  ]);
+
+  process.env.MODELUSE_IMPORT_ONLY = "1";
+  const mu = await import("./modeluse.mjs");
+  const lines = mu.perProvider([
+    { lane: "owner:greenhouse@0of2", tried: 2, sent: 2, parts: { "model request": 4, "model asked for an answer": 2 }, byAts: { greenhouse: { tried: 2, sent: 2, parts: { "model request": 3, "model asked for an answer": 2, "question settled by the record, no model": 5, "answer from the meaning of the list's lines, shown by the form as chosen": 3 } } } },
+    { lane: "owner:greenhouse@1of2", tried: 1, sent: 1, parts: {}, byAts: { greenhouse: { tried: 1, sent: 1, parts: {} } } },
+    { lane: "owner:other", tried: 3, sent: 1, parts: { "model request": 3, "model asked to pick from a list": 4, "model call for list picks": 1, "model request refused: free limit reached (429)": 1, "every free model at its limit: a pause": 1, "posting waiting on the free model allowance": 1 }, byAts: { icims: { tried: 2, sent: 1, parts: { "model request": 3, "model asked to pick from a list": 4, "model call for list picks": 1, "model request refused: free limit reached (429)": 1, "every free model at its limit: a pause": 1, "posting waiting on the free model allowance": 1 } }, smartrecruiters: { tried: 1, sent: 0, parts: {} } } },
+  ]);
+  const of = (name) => lines.find((l) => l.startsWith(`${name}:`)) ?? "";
+  check("modeluse: both shards of a portal counted; a lane of several systems counted by each posting's own; requests apart from questions; what was asked outside any posting kept apart", [
+    of("greenhouse").startsWith("greenhouse: 2 round(s), 3 tried, 3 sent"),
+    of("greenhouse").includes("model requests (HTTP, retries and stand-ins included) 1.0 an attempt, 1.0 an application sent (3), model questions per request 0.7"),
+    of("greenhouse").includes("answered without the model 5 (the record 5, saved 0), of those read back from the form as the line chosen for its meaning 3"),
+    of("icims").includes("1 request(s) refused at the free limit (429)") && of("icims").includes("1 pause(s) with every free model spent, 1 posting(s) parked for the allowance"),
+    of("icims").includes("model questions per request 1.3"),
+    of("smartrecruiters").startsWith("smartrecruiters: 1 round(s), 1 tried, 0 sent"),
+    of("other"),
+    lines[lines.length - 1].startsWith("outside any posting") && lines[lines.length - 1].includes("model requests 1"),
+  ], [true, true, true, true, true, true, "", true]);
+
+  // answers.mjs counts every request and what it was for, and a 429
+  // waited out and asked again is two requests for one call.
+  const an = await import("./answers.mjs");
+  an.resetSpent();
+  an.resetModelRequests();
+  const realFetch = globalThis.fetch;
+  const events = [];
+  const stop = an.onModelRequest((e) => events.push(`${e.event}:${e.purpose}`));
+  let generate = 0;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (/\/models\?pageSize/.test(u)) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+    if (/:generateContent/.test(u)) {
+      generate++;
+      if (generate === 1) return new Response("{}", { status: 429 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "1: Bachelor's Degree\n2: UNKNOWN" }] } }] }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, Math.min(ms, 5), ...a);
+  let picks = null;
+  try {
+    picks = await an.chooseOptions({ items: [{ question: "Highest level?", options: ["High School", "Bachelor's Degree"] }, { question: "Shift?", options: ["Days", "Nights"] }], resume: "B.S.", apiKey: "k" });
+  } finally {
+    globalThis.setTimeout = realTimeout;
+  }
+  const afterPick = an.modelRequests();
+  const box = await an.generateAnswer({ question: "LinkedIn Profile", job: {}, resume: "r", apiKey: "k" });
+  globalThis.fetch = realFetch;
+  stop();
+  const after = an.modelRequests();
+  an.resetSpent();
+  check("answers: every request to a provider counted apart from the questions; a 429 waited out is two requests for one call; a box for one fact never asked", [
+    picks, afterPick.requests, afterPick.refused429, afterPick.ok, afterPick.byPurpose, events.filter((e) => !e.startsWith("list:")).slice(0, 4), afterPick.lists <= 1, box, after.requests,
+  ], [["Bachelor's Degree", null], 2, 1, 1, { pick: 2 }, ["request:pick", "429:pick", "request:pick", "ok:pick"], true, null, 2]);
+  check("answers: a box for one fact is never given prose; a question that only mentions a name or an address still is", [
+    an.oneFactBox("LinkedIn Profile"), an.oneFactBox("Website"), an.oneFactBox("Desired salary"), an.oneFactBox("Preferred first name"),
+    an.oneFactBox("How would you address a customer's complaint about a late delivery?"), an.oneFactBox("Why do you want this role?"),
+    an.oneFactBox("Tell us about a time you had to name a new product and explain your choice"),
+  ], [true, true, true, true, false, false, false]);
+  const asrc = (await import("node:fs")).readFileSync(new URL("./answers.mjs", import.meta.url), "utf8");
+  check("answers: the model is never told to default a fact about the person: an employer they worked for, a relative, a conflict, an agreement, a dismissal, a willingness are UNKNOWN", [
+    /has worked for or with a named/.test(asrc), /choose the agreeable answer/.test(asrc),
+    /whether the candidate worked ` \+\s*`for or with an organisation before, a relative or relationship, a ` \+\s*`conflict of interest, a non-compete or other agreement, being dismissed ` \+\s*`or asked to resign, or a willingness or preference of the candidate, ` \+\s*`answer UNKNOWN/.test(asrc),
+    (asrc.match(/PICK_RULES \+/g) ?? []).length,
+  ], [false, false, true, 2]);
+}
+
+{
+  // What the record settles without the model, and what it never does
+  // (options.mjs): a level of education against a level asked, the resume's
+  // own names for a tool, an acknowledgement in the list's words; a former
+  // employer, a dismissal, a relative, a non-compete only from the person.
+  const op = await import("./options.mjs");
+  const us = { work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only", over_18: "Yes", years_experience: "6", education_level: "Bachelor's degree", resume_text: "Analyst. SQL, Excel and Salesforce. I excel at teamwork. JavaScript." };
+  const pick = (question, options = ["Yes", "No"], extra = {}) => { const g = op.chooseByMeaning({ question, options, profile: us, ...extra }); return g.pick ?? g.route; };
+  check("options: a level of education asked, from the level on file; never for a subject, a kind of degree, or a level above that need not include it", [
+    pick("Do you have a Bachelor's degree?"), pick("Do you have a Master's degree?"), pick("Do you have a high school diploma or GED?"),
+    pick("Do you have a GED?"), pick("Do you have an associate's degree?"), pick("Do you have an associate's degree or higher?"),
+    pick("Do you have a Bachelor's degree in Nursing?"), pick("Do you have a BS?"), pick("Do you have a college degree?"),
+    pick("Do you have a Master's degree or equivalent experience?"),
+    op.chooseByMeaning({ question: "Do you have a Bachelor's degree?", options: ["Yes", "No"], profile: {} }).route,
+  ], ["Yes", "No", "Yes", "person", "person", "Yes", "person", "model", "person", "person", "person"]);
+  check("options: Yes for a tool the resume names as the question writes it; never No for one it does not; never a plain word", [
+    pick("Do you have experience with Salesforce?"), pick("Do you have experience with SAP?"), pick("Do you have experience with Java?"),
+    pick("Do you have experience with SQL or Python?"), pick("Do you have experience with SQL and Python?"),
+    pick("Do you have experience in sales?"), pick("Do you have experience with excel?"), pick("Do you have 2+ years of experience with SQL?"),
+    pick("Do you have experience with Excel?", ["Yes - advanced", "Yes - basic", "No"]),
+  ], ["Yes", "model", "model", "Yes", "model", "model", "model", "model", "model"]);
+  check("options: work for this employer before, a dismissal, a relative, a conflict, an agreement: the person's own answer or the person, never the model", [
+    pick("Have you ever worked for Contoso or any of its subsidiaries?", ["Yes", "No"], { posting: { company: "Contoso" } }),
+    pick("Have you worked here before?"), pick("Have you ever been terminated?"), pick("Do you have relatives employed by this company?"),
+    pick("Are you subject to a non-compete agreement?"), pick("Are you a current or former government official?"),
+    pick("Have you worked here before?", ["Yes", "No"], { want: "No", wantFrom: "confirmed" }),
+    pick("Have you worked here before?", ["Yes", "No"], { want: "No", wantFrom: "generated" }),
+    pick("Do you have experience related to food safety?"), pick("Have you ever worked in the United States?"),
+    ["prior", "termination", "conflict", "restrictive"].every((t) => op.NEVER_MODEL.has(t)),
+  ], ["person", "person", "person", "person", "person", "person", "No", "person", "model", "model", true]);
+  check("options: an acknowledgement in the list's own words, never one that adds a claim, never consent to be marketed to", [
+    pick("Please confirm you have read the candidate privacy notice", ["I have read and agree to the privacy notice", "I do not agree"], { want: "Yes", wantFrom: "rules" }),
+    pick("Do you acknowledge the at-will statement?", ["I acknowledge and I am available to start immediately", "I do not acknowledge"], { want: "Yes", wantFrom: "rules" }),
+    op.topicOf("I agree to receive text messages about future opportunities"),
+  ], ["I have read and agree to the privacy notice", "model", "other"]);
+  const rows = [
+    { q_key: "gender", question: "Gender", answer: "Female", generated: false, provenance: "person" },
+    { q_key: "race", question: "Race", answer: "Asian", generated: false, provenance: "rule" },
+    { q_key: "are you legally authorized to work in the united states", answer: "Yes", provenance: "person" },
+    { q_key: "veteran status", answer: "I am not a veteran", generated: true },
+    { q_key: "are you hispanic or latino", answer: "No", provenance: "person" },
+    { q_key: "hispanic latino", answer: "Yes", provenance: "person" },
+    { q_key: "have you ever worked for this company", answer: "No", provenance: "person" },
+    { q_key: "have you ever worked for contoso", answer: "Yes", provenance: "person" },
+  ];
+  const mem = op.memoryIndex(rows, "Fabrikam");
+  check("options: the person's own answer across wordings only for one meaning, never the model's, never two that differ, never about an employer", [
+    mem.find("What is your gender?"), mem.find("Please select your gender identity"), mem.find("Are you authorized to work in the U.S.?"), mem.find("What is your race?"),
+    mem.find("Veteran Status"), mem.find("Are you Hispanic/Latino?"), mem.find("Have you ever worked for this company?"),
+    mem.find("Are you authorized to work in Canada?"), mem.find("Are you authorized to work in the US without sponsorship?"),
+    op.meaningKey("Protected Veteran Status") === op.meaningKey("Veteran Status"),
+    op.aboutEmployer("Have you ever worked for Fabrikam?", "Fabrikam"), op.aboutEmployer("Have you ever worked for Contoso?", "Fabrikam"), op.aboutEmployer("Gender", "Fabrikam"),
+    op.savedForEmployer(rows, "Contoso").map((r) => r.q_key), op.savedForEmployer(rows, "Fabrikam").map((r) => r.q_key),
+  ], ["Female", "Female", "Yes", null, null, null, null, null, null, false, true, false, false, ["have you ever worked for contoso"], []]);
+  const fs = await import("node:fs");
+  const ev = await import("./optioneval.mjs");
+  const corpus = JSON.parse(fs.readFileSync(new URL("./loadtest/option-corpus.json", import.meta.url), "utf8"));
+  const r = ev.evaluate(corpus);
+  check("optioneval: the harder corpus, every chosen line checked against its case, none wrong; the engine before counted against a fixed set", [
+    r.cases >= 133, r.wrong, r.checked === r.checkedRight, r.checked > 60, (r.before.nowSettled ?? 0) > 0, (r.before.nowPerson ?? 0) > 0,
+  ], [true, 0, true, true, true, true]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
+  check("applier: the lane's entry per shard and per posting's system; requests counted; a page's selects and a board page's lists put to the model together; one-fact boxes and other employers' answers kept out", [
+    /const key = laneKey\(LANE_NAME, process\.env\.AP_ACT_AS\)/.test(src),
+    /const LANE_NAME = process\.env\.ATS_ONLY \|\| "all";\nif \(SHARD\) process\.env\.ATS_ONLY = SHARD\.lane;/.test(src),
+    /TAG\.run\(mine, \(\) => JOB_ATS\.run\(String\(job\.ats \?\? "none"\)/.test(src),
+    /onModelRequest\(\(e\) => \{ for \(const what of requestParts\(e\)\) used\(what\); \}\)/.test(src),
+    /byAts: BY_ATS\.snapshot\(\)/.test(src),
+    /const chosen = await answerManyFromResume\(pageLists\.map/.test(src),
+    /prefetchAnswers,\n/.test(src) && /if \(prefetch\) await prefetch\(await readBoardListQuestions\(scope, platform\)/.test(boards),
+    /const written = process\.env\.GEMINI_API_KEY && !oneFact/.test(src),
+    /if \(aboutEmployer\(l, job\?\.company \?\? ""\)\) \{/.test(src),
+    /const meant = memory\.find\(l\);/.test(src),
+  ], [true, true, true, true, true, true, true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -27,6 +27,16 @@
  * question, the same list, the same person and, where the question is about
  * the employer, the same employer (pickKey).
  *
+ * Also from the record: a level of education asked as a yes or a no
+ * ("Do you have a bachelor's degree?") against the level on file; Yes to
+ * experience with a tool where the person's own resume names it as the
+ * question writes it (never No for one it does not name); an
+ * acknowledgement in the list's own words. Work for this employer before,
+ * a dismissal, a relative or a conflict, a non-compete: only the person's
+ * own answer or the rules, never the model. And the person's own answer
+ * across wordings only for the few questions that mean one thing however
+ * worded (meaningKey); never one about the employer asking.
+ *
  * Where nothing is certain the question goes on: to the model where a model
  * may choose, to the person where only the person can say (personOnly, and
  * self-identification, citizenship, sponsorship, clearance, disability,
@@ -37,7 +47,8 @@
  */
 import { createHash } from "node:crypto";
 import { questionKey, optionMeaning, readings } from "./normalize.mjs";
-import { OTHER_COUNTRY, WORK_AUTH, SPONSOR, GENERAL_YEARS, aboutUS, sponsorshipAnswer, compoundAnswer, conditionsOf, personOnly, postingCountry } from "./screening.mjs";
+import { OTHER_COUNTRY, WORK_AUTH, SPONSOR, GENERAL_YEARS, aboutUS, sponsorshipAnswer, compoundAnswer, conditionsOf, personOnly, postingCountry, machineAssumed } from "./screening.mjs";
+import { ageThreshold } from "./eligibility.mjs";
 
 const key = (t) => questionKey(t);
 const words = (t) => key(t).split(" ").filter(Boolean);
@@ -62,6 +73,14 @@ const CRIMINAL = /\b(convicted|conviction|felony|misdemeanou?r|criminal|arrested
 // What a person wants, which nothing they did shows: never read off a resume (apply.mjs NEVER_INFER).
 const PREFERENCE = /\b(salary|compensation|pay rate|hourly rate|expected pay|desired pay|relocat\w*|commut\w*|willing to|willingness to|desired)\b/;
 const AGE = /\b(age|ages|how old|date of birth|birth ?date|dob)\b/;
+// Facts about the person's history with employers, which nothing on file
+// shows and no rule may assume: work for this employer before, a dismissal,
+// a relative or a conflict, an agreement with an employer. On a key, where
+// the employer's own name is already "this employer" (questionKey).
+const PRIOR = /\b(former|previous|current|past) (employee|worker|contractor|intern)s?\b|\b(previously|ever|formerly|currently|presently|now|before)\b[^?]{0,40}\b(worked|employed|work|employee|contractor|intern|interned|been engaged)\b[^?]{0,40}(\bthis employer\b|\b(for|with|by|at) us\b|\bhere\b|\bour (company|organization|firm|business|stores?|locations?|team)\b|\bsubsidiar\w*|\baffiliat\w*)|\bworked (here|for us|for this employer|at this employer)\b|\brehire\b|\b(this employer|for us) before\b/;
+const TERMINATION = /\b(terminated|fired|dismissed|discharged|let go|asked to resign|forced to resign|resign(ed)? in lieu|involuntar\w* (separat|terminat)\w*|separated for cause)\b/;
+const CONFLICT = /\b(relatives?|family members?|immediate family|close personal relationship|conflicts? of interest|financial interest|government official|public official|politically exposed)\b|\b(are you|is anyone|anyone|someone) related to\b|\brelated to (anyone|someone|an employee|any employee|a current|any current|a member)\b|\brelationship with (any|an|a current|anyone)\b/;
+const RESTRICTIVE = /\b(non ?compete|noncompete|non ?solicitation|nonsolicitation|restrictive covenant|non ?disclosure agreement|bound by (any|an) agreements?|subject to (any|an) agreements?|entered into any agreements?|agreements? that (would |could |might )?(restrict|prevent|limit|prohibit))\b/;
 const IN_PROGRESS = /\b(in progress|pursuing|currently enrolled|enrolled|expected|some|incomplete|not completed|partial|candidate|working towards?|studying)\b/;
 
 /** The level of education a line or an answer names, or null. On a key. */
@@ -239,9 +258,13 @@ export function sourceOption(options, posting = {}) {
   return null;
 }
 
-/** Which kind of question this is, for the rules below. On the question as written. */
-export function topicOf(question) {
-  const k = key(question);
+/**
+ * Which kind of question this is, for the rules below. On the question as
+ * written; `company`, where known, is the employer asking, whose name in
+ * the question then reads as "this employer".
+ */
+export function topicOf(question, company = "") {
+  const k = questionKey(question, company);
   if (!k) return "none";
   if (conditionsOf(k)) return "compound";
   if (SELF_ID.test(k) && !/\bveteran[^?]{0,40}\b(agency|organization|representative|program)\b/.test(k)) return "selfid";
@@ -250,14 +273,97 @@ export function topicOf(question) {
   if (CITIZEN.test(k)) return "citizenship";
   if (CLEARANCE.test(k)) return "clearance";
   if (CRIMINAL.test(k)) return "criminal";
+  if (TERMINATION.test(k)) return "termination";
+  if (RESTRICTIVE.test(k)) return "restrictive";
+  if (CONFLICT.test(k)) return "conflict";
+  if (PRIOR.test(k) || /\bhave you (ever |previously )?(worked|been employed)( full time| part time)? (for|at|by) [A-Z]/.test(String(question ?? ""))) return "prior";
   if (AGE.test(k)) return "age";
   if (SOURCE_QUESTION.test(k) && !/\b(name|who|which employee)\b/.test(k)) return "source";
   if (GENERAL_YEARS.test(k) && !/\brelevant\b/.test(k)) return "years";
   if (/\b(highest|level of) (level of )?(education|degree|schooling)\b|\beducation(al)? level\b|\bhighest degree\b/.test(k) && !/\b(pursu\w*|enrolled|expected|in progress|currently)\b/.test(k)) return "degree";
+  if (degreeAsked(k)) return "hasdegree";
+  if (experienceTerms(k)) return "experience";
+  if (ACK.test(k) && !MARKETING.test(k)) return "ack";
   return "other";
 }
 /** Topics only the record or the person ever settles: never the model, never a guess. */
-export const NEVER_MODEL = new Set(["compound", "selfid", "workauth", "sponsorship", "citizenship", "clearance", "criminal", "age"]);
+export const NEVER_MODEL = new Set(["compound", "selfid", "workauth", "sponsorship", "citizenship", "clearance", "criminal", "age", "prior", "termination", "conflict", "restrictive"]);
+
+/**
+ * "Do you have a bachelor's degree?", "Have you completed a high school
+ * diploma or GED?", "Do you hold a master's degree or higher?": the level
+ * asked, and whether the question takes experience in place of it. Null
+ * for a degree in a subject ("... in nursing", "a related field"), one in
+ * progress, or anything else. On a key.
+ */
+export function degreeAsked(k) {
+  const m = String(k ?? "").match(/^(?:do you (?:have|hold|possess|currently have|currently hold)|have you (?:completed|earned|obtained|received|attained|graduated with)|did you (?:complete|earn|obtain|receive))(?: a| an| your)? (.{2,80})$/);
+  if (!m) return null;
+  const rest = m[1].replace(/\bfrom (an |a )?(accredited |recognized )?(college|university|institution|school)\b/, " ");
+  // A level by its plain name only: "a college degree" is an associate's
+  // as much as a bachelor's, and "a BS", "an MBA" or "a Bachelor of
+  // Science" is one kind of degree, not a level.
+  if (!/\b(bachelor s|bachelors?|associate s|associates?|master s|masters?|doctorate|doctoral|phd|ph d|high school|ged|secondary school)\b/.test(rest)) return null;
+  const asked = degreeLevel(rest.replace(/\bor (higher|above|greater|more|equivalent|ged)\b.*$/, ""));
+  if (!asked || !LEVELS.includes(asked)) return null;
+  // Only the level and the words that go round it: nothing else asked.
+  const left = rest
+    .replace(/\b(high school|secondary school|ged|bachelor s|bachelors?|associate s|associates?|master s|masters?|doctorate|doctoral|phd|ph d|diploma|degree|equivalent|or|higher|above|greater|more|from|an|a|the|accredited|institution|recognized|at least|minimum)\b/g, " ")
+    .replace(/\b(work )?experience\b|\bcombination of education and experience\b/g, " XP ")
+    .trim();
+  if (left.replace(/\bXP\b/g, "").trim()) return null;
+  return { level: asked, orHigher: /\bor (higher|above|greater|more)\b|\bat least\b|\bminimum\b/.test(rest), orExperience: /\bXP\b/.test(left) };
+}
+
+/**
+ * "Do you have experience with Salesforce?", "Do you have any prior
+ * experience in retail or hospitality?": the things asked about, and
+ * whether any one of them is enough ("or") or all are ("and"). Null for
+ * anything with a number, a time, a level, or "this", "similar", "such".
+ * On a key.
+ */
+export function experienceTerms(k) {
+  const m = String(k ?? "").match(/^(?:do you have|have you had|do you possess)(?: any)?(?: prior| previous| professional| hands on| direct| practical| working| demonstrated)? experience (?:with|using|in|working with|working in) (.{2,60})$/);
+  if (!m) return null;
+  const rest = m[1].replace(/^(a|an|the) /, "");
+  if (/\d|\b(this|that|these|those|similar|such|related|relevant|comparable|equivalent|following|above|below|our|your|role|position|job|years?|months?|level|environment|setting|capacity|field|industry|area)\b/.test(rest)) return null;
+  const any = / or /.test(rest);
+  const terms = rest.split(/ or | and |, /).map((t) => t.replace(/^(a|an|the) /, "").trim()).filter(Boolean);
+  if (!terms.length || terms.length > 4 || terms.some((t) => t.length < 2 || t.split(" ").length > 4)) return null;
+  if (/ and /.test(rest) && any) return null;
+  return { terms, any };
+}
+
+/**
+ * A thing the question names as a name (a product, a tool, a language:
+ * "Salesforce", "SQL", "C++"), as the question writes it; null for a
+ * plain word ("sales", "retail"), which a resume can use without the
+ * experience being asked about ("weekly sales reports").
+ */
+function namedAs(question, term) {
+  const words = String(term).split(" ").filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return null;
+  const m = String(question ?? "").match(new RegExp(`(?<![A-Za-z0-9])${words.join("[^A-Za-z0-9+#]+")}[+#]*(?![A-Za-z0-9])`, "i"));
+  if (!m || !/[A-Z0-9+#]/.test(m[0])) return null;
+  return m[0];
+}
+
+/** Whether the resume names a thing exactly as the question writes it, as a word or words of its own. */
+function resumeNames(resume, raw) {
+  const words = String(raw).split(/[^A-Za-z0-9+#]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return false;
+  return new RegExp(`(?<![A-Za-z0-9])${words.join("[^A-Za-z0-9+#]+")}(?![A-Za-z0-9+#])`).test(String(resume ?? ""));
+}
+
+
+// A notice, a policy or an attestation acknowledged before an application
+// can go at all (the rules answer it: apply.mjs answerQuestion). Here only
+// which line of a list says the same agreement: "I acknowledge", "I have
+// read and agree", "I understand and accept". Never consent to being
+// marketed to, texted or kept in a talent community. On a key.
+const ACK = /\b(acknowledge|acknowledgement|acknowledgment|attest|attestation|certify|i agree|agree to|have read|read and understood|read and understand|privacy (policy|notice|statement)|terms (of use|and conditions)|candidate privacy|data (processing|protection)|accurate and complete|true and complete|true and correct)\b/;
+const MARKETING = /\b(text messages?|sms|marketing|newsletters?|talent (community|network|pool)|job alerts?|promotional|future (opportunities|openings|roles)|contact me about|keep (my|your) (information|resume|details))\b/;
+const ACK_WORDS = ["read", "reviewed", "understood", "understand", "agree", "agreed", "acknowledge", "acknowledged", "accept", "accepted", "consent", "certify", "confirm", "attest", "the", "above", "statement", "terms", "conditions", "policy", "notice", "information", "provided", "accurate", "true", "complete", "correct"];
 
 /**
  * The answer to a sponsorship question from the record, with "now" kept
@@ -297,7 +403,7 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
   const p = { ...profile };
   if (!p.posting_country && posting?.location) { const c = postingCountry(posting.location); if (c) p.posting_country = c; }
   const k = key(q);
-  const topic = topicOf(q);
+  const topic = topicOf(q, posting?.company ?? "");
   const det = (pick, rule) => (pick ? { pick, route: "deterministic", rule } : null);
   const person = (rule) => ({ pick: null, route: "person", rule });
   const usWords = aboutUS(q, p) ? ["us", "united", "states", "america", "american", "country", "where", "position", "job", "located", "role"] : [];
@@ -358,8 +464,8 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
     return person("citizenship asked in a way the record does not settle");
   }
 
-  if (topic === "selfid" || topic === "clearance" || topic === "criminal" || topic === "age") {
-    // Only what the person said, in this list's own words.
+  if (["selfid", "clearance", "criminal", "age", "prior", "termination", "conflict", "restrictive"].includes(topic)) {
+    // Only what the person said, or the rules settle, in this list's own words.
     if (want !== null && want !== undefined && (wantFrom === "rules" || wantFrom === "confirmed")) {
       const hit = fitAnswer(want, lines, q);
       if (hit) return { pick: hit, route: wantFrom === "confirmed" ? "saved" : "deterministic", rule: "the person's own answer, in this list's words" };
@@ -389,6 +495,45 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
     return det(hit, "the configured default for how a posting was found") ?? person("no line in this list says how the posting was found");
   }
 
+  // "Do you have a bachelor's degree?": the level on file against the level
+  // asked. Yes where the level on file (or read off the resume) reaches it;
+  // No only where the level on file is below it and the question takes no
+  // experience in its place. Nothing on file: the person's.
+  const inHand = want !== null && want !== undefined && String(want).trim() !== "";
+  if (topic === "hasdegree" && !inHand) {
+    const asked = degreeAsked(k);
+    const onFile = degreeLevel(p.education_level);
+    const have = onFile ?? facts.degree ?? null;
+    if (have && LEVELS.includes(have)) {
+      // The level itself, or one that cannot be had without it: a degree
+      // above high school, a doctorate or master's above a bachelor's.
+      // "An associate's degree?" of a bachelor's is not always so.
+      const h = LEVELS.indexOf(have), a = LEVELS.indexOf(asked.level);
+      // High school only as "a diploma or GED", "or equivalent", "or
+      // higher": a diploma is not a GED, and either may be the one held.
+      const hsEither = /\b(or ged|ged or|or equivalent|or higher|or above)\b/.test(k);
+      const holds = asked.level === "highschool" ? hsEither && h >= a : h === a || (h > a && (asked.orHigher || asked.level === "bachelor"));
+      if (holds) return det(fitAnswer("Yes", lines, q), "the level of education on file reaches the one asked") ?? person("a level of education against a list that does not say it plainly");
+      if (h > a) return person("a level of education above the one asked, which need not include it");
+      if (onFile && !asked.orExperience && !IN_PROGRESS.test(key(p.education_level))) return det(fitAnswer("No", lines, q), "the level of education on file is below the one asked") ?? person("a level of education against a list that does not say it plainly");
+    }
+    return person("a level of education the record does not settle");
+  }
+
+  // "Do you have experience with Salesforce?": Yes where the person's own
+  // resume names it; never No for a resume that does not (they may have it
+  // and not have written it): the model reads the resume for that.
+  if (topic === "experience" && !inHand && !personOnly(q)) {
+    const asked = experienceTerms(k);
+    const resume = String(p.resume_text ?? "");
+    const raw = asked.terms.map((t) => namedAs(q, t));
+    const named = raw.filter((r) => r && resumeNames(resume, r));
+    if (resume.trim() && raw.every(Boolean) && (asked.any ? named.length > 0 : named.length === asked.terms.length)) {
+      const hit = fitAnswer("Yes", lines, q);
+      if (hit) return det(hit, "the resume names what is asked about");
+    }
+  }
+
   // An answer already in hand, where one line means it; never forced into one that does not.
   if (want !== null && want !== undefined && String(want).trim() !== "") {
     if (wantFrom === "generated") {
@@ -397,7 +542,9 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
       const same = lines.filter((o) => key(o) === kw);
       if (same.length && !personOnly(q)) return { pick: same[0], route: "saved", rule: "an earlier pick, the same line in this list" };
     } else {
-      const hit = fitAnswer(want, lines, q, usWords);
+      // An acknowledgement's line may say what is agreed to ("I have read
+      // and agree to the privacy notice"): those words are the question's own.
+      const hit = fitAnswer(want, lines, q, topic === "ack" ? [...usWords, ...ACK_WORDS] : usWords);
       if (hit) return { pick: hit, route: wantFrom === "confirmed" ? "saved" : "deterministic", rule: "the answer on file, in this list's words" };
     }
   }
@@ -405,4 +552,99 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
   if (personOnly(q)) return person("a fact only the person has");
   if (PREFERENCE.test(k)) return person("a preference only the person has");
   return { pick: null, route: "model", rule: "nothing on file settles it" };
+}
+
+// ---------------------------------------------------------------------------
+// The person's own answers, across the wordings of one question.
+//
+// A saved answer is found by the question's words (normalize.mjs
+// answerIndex): "Gender" and "What is your gender?" are two questions to
+// it, and the person was asked both. A few questions have one meaning
+// however a form words them, and the same answer whatever the employer,
+// the role or the list: those are matched by meaning here, and only those.
+// Never a question about the employer asking, a preference, a fact that
+// changes with the posting's country, two questions in one, or anything
+// the model or the rules wrote: only what the person said. Two of the
+// person's answers that differ for one meaning answer nothing. The list
+// still decides: the answer is used only where one of its lines means it
+// (chooseByMeaning, "confirmed").
+// ---------------------------------------------------------------------------
+
+const SELF_ID_FILLER = /\b(please|select|indicate|choose|identify|what is|whats|your|voluntary|self|identification|optional|one|status|the|following|which|best|describes|you|are|do|of|from|list|below)\b/g;
+
+/** One meaning of a question that every wording of it shares, or null. */
+export function meaningKey(question, company = "") {
+  const k = questionKey(question, company);
+  if (!k || k.length < 3) return null;
+  const topic = topicOf(question, company);
+  if (topic === "compound" || OTHER_COUNTRY.test(k) || /\bthis employer\b/.test(k)) return null;
+  if (topic === "workauth" && !SPONSOR.test(k) && /\bus\b/.test(k) && !/\b(not|without|unless)\b/.test(k)) return "workauth:us";
+  if (topic === "sponsorship" && /\bus\b/.test(k) && /\b(now or in the future|now or at any time in the future|currently or in the future|now or will you in the future)\b/.test(k) && !/\b(not|without|unless)\b/.test(k)) return "sponsorship:us:now-or-later";
+  if (topic === "age") {
+    const a = ageThreshold(String(question ?? ""));
+    if (a && !a.under && (a.n === 18 || a.n === 21) && k.split(" ").length <= 12) return `age:${a.n}+`;
+    return null;
+  }
+  if (topic === "selfid") {
+    const rest = k.replace(SELF_ID_FILLER, " ").replace(/\s+/g, " ").trim();
+    if (/^(gender|gender identity)$/.test(rest)) return "selfid:gender";
+    if (/^(race|ethnicity|race ethnicity|ethnicity race|racial ethnic|race and ethnicity|ethnic background)$/.test(rest)) return "selfid:race";
+    if (/^(hispanic or latino|hispanic latino|hispanic latino a|hispanic or latino a|latino hispanic)$/.test(rest)) return "selfid:hispanic";
+    if (/^(protected veteran|protected veteran classification|veteran protected)$/.test(rest)) return "selfid:protected-veteran";
+    if (/^(veteran|military veteran)$/.test(rest)) return "selfid:veteran";
+    if (/^(disability|disability self|have a disability|disabled)$/.test(rest)) return "selfid:disability";
+    return null;
+  }
+  if (/^(are you )?(willing|able and willing|willing and able) to (undergo|submit to|consent to|complete)( a| an| any)?( pre employment)? background (check|screen|screening|investigation)s?$/.test(k)) return "background:consent";
+  return null;
+}
+
+/**
+ * The person's own answers by meaning (meaningKey): find(question) is the
+ * one answer they gave to that meaning in any wording, or null. Rows the
+ * person said (provenance "person") only.
+ */
+export function memoryIndex(rows, company = "") {
+  const by = new Map();
+  const clash = new Set();
+  for (const r of rows ?? []) {
+    // Only what the person said (answers.provenance "person"): not a rule's
+    // answer from the profile, not an assumption, not the model's.
+    if (!r || r.provenance !== "person" || machineAssumed(r)) continue;
+    const a = r.answer;
+    if (a === null || a === undefined || String(a).trim() === "") continue;
+    const m = meaningKey(r.question || r.q_key, company);
+    if (!m) continue;
+    if (by.has(m) && key(by.get(m)) !== key(a)) clash.add(m);
+    else by.set(m, a);
+  }
+  for (const m of clash) by.delete(m);
+  return {
+    find(question) {
+      const m = meaningKey(question, company);
+      return m && by.has(m) ? by.get(m) : null;
+    },
+  };
+}
+
+/**
+ * Whether a question is about the employer asking (worked here before, a
+ * relative here, "this company"): its answer is that employer's alone.
+ */
+export function aboutEmployer(question, company = "") {
+  return /\bthis employer\b|\b(for|with|by|at) us\b|\b(work|worked|working|employed|employees?) here\b|\bour (company|organization|organisation|firm|business|stores?|locations?|team|subsidiar\w*|affiliat\w*)\b/.test(questionKey(question, company));
+}
+
+/**
+ * The saved answers that may answer a question about this employer: those
+ * given where the question named it. "Have you ever worked for this
+ * company?" answered for one employer is not an answer for the next.
+ */
+export function savedForEmployer(rows, company = "") {
+  const firm = String(company ?? "").trim();
+  if (firm.length < 3) return [];
+  return (rows ?? []).filter((r) => {
+    const raw = String(r?.question || r?.q_key || "");
+    return questionKey(raw, firm).includes("this employer") && !questionKey(raw, "").includes("this employer");
+  });
 }

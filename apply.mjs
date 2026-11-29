@@ -36,8 +36,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { chromium } from "playwright";
 
-import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific } from "./answers.mjs";
-import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater } from "./options.mjs";
+import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox } from "./answers.mjs";
+import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
+import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -121,6 +122,9 @@ export function originOf(outcome) {
 const ORIGINS = {};
 
 const SHARD = shardOf(process.env.ATS_ONLY);
+// The lane as the workflow named it, shard and all, for the round's record
+// (lanecount.mjs laneKey): two shards of one portal are two entries.
+const LANE_NAME = process.env.ATS_ONLY || "all";
 if (SHARD) process.env.ATS_ONLY = SHARD.lane;
 /**
  * A round of the fast lane alone (fastlane.mjs; apply.yml fresh_only):
@@ -7678,7 +7682,19 @@ const ATS_REPORT = new Map();
 // How often each newer part of the engine was reached in this run, for one
 // line at its end: a part that never runs in an ordinary run is not a part.
 const USED = {};
-const used = (what, n = 1) => { USED[what] = (USED[what] ?? 0) + n; };
+// The hiring system of the posting being worked, where one is (set around
+// each job): the question and model counters are kept per system as well,
+// since a lane is not one portal (lanecount.mjs).
+const JOB_ATS = new AsyncLocalStorage();
+const BY_ATS = perAtsTally();
+const used = (what, n = 1) => {
+  USED[what] = (USED[what] ?? 0) + n;
+  BY_ATS.add(JOB_ATS.getStore(), what, n);
+};
+// Every request put to a free model, apart from the questions it answered:
+// a 429 waited out and asked again, a busy model retried, another asked in
+// its place (answers.mjs). Counts only.
+onModelRequest((e) => { for (const what of requestParts(e)) used(what); });
 // Where the answer to each question of a form came from, in counts (the
 // lane records add them up; modeluse.mjs reads them). List and yes/no
 // questions; the person's are every question left for them.
@@ -8405,7 +8421,7 @@ async function answerManyFromResume(items, profile, job) {
   items.forEach(({ question, options }, i) => {
     const q = String(question ?? "");
     if (!q || NEVER_INFER.test(q) || !resume || !options?.length) return;
-    if (NEVER_MODEL.has(topicOf(q))) return;
+    if (NEVER_MODEL.has(topicOf(q, job?.company ?? ""))) return;
     if (/education|degree|highest level|qualification/i.test(q)) {
       const hit = degreeOption(options, resume);
       if (hit) {
@@ -8496,10 +8512,6 @@ async function answerManyFromResume(items, profile, job) {
     }
   }
   return out;
-}
-
-async function answerFromResume(question, options, profile, job) {
-  return (await answerManyFromResume([{ question, options }], profile, job))[0];
 }
 
 /**
@@ -8793,6 +8805,9 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   );
   const now = ((await btn.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
   console.log(`    picker "${label.slice(0, 30)}" -> "${texts[idx].slice(0, 30)}" (shows "${now.slice(0, 24)}")`);
+  // Checked where it can be: the line chosen for what it means is the line
+  // the form now shows.
+  if (how?.byMeaning && norm(now).startsWith(norm(texts[idx]).slice(0, 40))) used("answer from the meaning of the list's lines, shown by the form as chosen");
   return !/^select one$/i.test(now);
 }
 
@@ -10036,9 +10051,24 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (answerMap.has(l)) return machineExact.has(l);
     return machineByMeaning.near(l) !== null;
   };
+  // The person's own answers by meaning, for the few questions that mean
+  // one thing however worded (options.mjs meaningKey); and, for a question
+  // about this employer, only the answers given where the question named it.
+  const memory = memoryIndex(answers || [], job?.company ?? "");
+  const firmRows = savedForEmployer(answers || [], job?.company ?? "");
+  const firmMap = new Map(firmRows.map((a) => [a.q_key, a.answer]));
+  const firmByMeaning = answerIndex(firmRows, job?.company ?? "");
   const lookupSaved = (label) => {
     const l = String(label ?? "").trim();
     if (!l) return null;
+    // "Have you ever worked for this company?" answered once is that
+    // employer's answer, not the next one's.
+    if (aboutEmployer(l, job?.company ?? "")) {
+      const own = firmMap.has(l) ? firmMap.get(l) : firmByMeaning.near(l);
+      if (own !== null && own !== undefined) { used("answer kept from before, used again"); return own; }
+      if (answerMap.has(l) || answersByMeaning.near(l) !== null) used("saved answer about another employer, not used for this one");
+      return null;
+    }
     if (answerMap.has(l)) { used("answer kept from before, used again"); return answerMap.get(l); }
     // The same question in another writing: capitals, punctuation, a star,
     // the employer's name, "authorised". The same words otherwise, or no match.
@@ -10060,6 +10090,11 @@ async function applyToJobOnce(context, job, profile, answers) {
     {
       const near = answersByMeaning.near(l);
       if (near !== null) { used("answer kept from before, used for the same question with a form's filler round it"); return near; }
+    }
+    // The person's own answer to the same meaning in other words.
+    {
+      const meant = memory.find(l);
+      if (meant !== null) { used("the person's own answer, used for the same question in other words"); return meant; }
     }
     return null;
   };
@@ -10171,29 +10206,72 @@ async function applyToJobOnce(context, job, profile, answers) {
       } catch {
         coverLetterPath = null;
       }
-      const resolveAnswer = async (label, fieldType, options) => {
+      const listKey = (label, list) => `${label}\u0001${[...list].sort().join("\u0001")}`;
+      // What the record settles for one of the board's list questions, and
+      // whether it is left for the resume and the model: one reading, used
+      // by the page's batch (prefetchAnswers) and by each question after it.
+      const readOnce = new Map();
+      const listReading = (label, list) => {
+        const k = listKey(label, list);
+        if (!readOnce.has(k)) readOnce.set(k, listReadingNow(label, list));
+        return readOnce.get(k);
+      };
+      const listReadingNow = (label, list) => {
         const ruled = answerQuestion(label, profile);
         const savedHere = ruled == null ? lookupSaved(label) : null;
         const direct = ruled ?? savedHere ?? fieldValue(label, profile);
+        // The line of the board's own list that the record settles; a
+        // saved answer only where a line means it (options.mjs).
+        const from = ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : direct != null ? "rules" : null;
+        const read = chooseByMeaning({ question: label, options: list, profile, posting: job, want: direct, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") } });
+        const typed = !read.pick && read.route !== "person" && direct != null && from !== "generated" && String(direct).trim() !== "" ? String(direct).trim() : null;
+        return { read, typed, forModel: !read.pick && read.route !== "person" && typed === null };
+      };
+      // The page's list questions left for the resume and the model, put to
+      // it together before the page is answered (major-boards-engine.mjs
+      // readBoardListQuestions): one call for the page, not one each.
+      const fetched = new Map();
+      const prefetchAnswers = async (items) => {
+        const ask = [];
+        for (const it of items ?? []) {
+          const list = Array.isArray(it?.options) ? it.options.map(String).filter(Boolean) : [];
+          const k = listKey(String(it?.label ?? ""), list);
+          if (!list.length || fetched.has(k) || ask.some((a) => a.k === k)) continue;
+          if (listReading(String(it.label), list).forModel) ask.push({ k, question: String(it.label), options: list });
+        }
+        if (ask.length < 2) return;
+        const chosen = await answerManyFromResume(ask.map((a) => ({ question: a.question, options: a.options })), profile, job).catch(() => ask.map(() => null));
+        ask.forEach((a, i) => fetched.set(a.k, { pick: chosen[i] ?? null, source: chosen.sources?.[i] ?? null }));
+      };
+      const resolveAnswer = async (label, fieldType, options) => {
         const list = Array.isArray(options) ? options.map(String).filter(Boolean) : [];
         if (list.length) {
-          // The line of the board's own list that the record settles; a
-          // saved answer only where a line means it (options.mjs).
-          const from = ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : direct != null ? "rules" : null;
-          const read = chooseByMeaning({ question: label, options: list, profile, posting: job, want: direct, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") } });
+          const { read, typed } = listReading(label, list);
           if (read.pick) { used(read.route === "saved" ? Q_SAVED : Q_RULES); return read.pick; }
           if (read.route === "person") return null;
-          if (direct != null && from !== "generated" && String(direct).trim() !== "") return String(direct).trim();
-          // The list's own line, from the resume and the model (one call).
-          const picked = await answerFromResume(label, list, profile, job).catch(() => null);
-          if (picked) { used(Q_MODEL); return String(picked).trim(); }
+          if (typed !== null) return typed;
+          // The list's own line, from the resume and the model: put to it
+          // with the rest of the page where it was (prefetchAnswers).
+          const k = listKey(label, list);
+          if (fetched.has(k)) {
+            const got = fetched.get(k);
+            fetched.delete(k);
+            if (got.pick) { used(got.source === "model" ? Q_MODEL : got.source === "kept" ? Q_SAVED : Q_RULES); return String(got.pick).trim(); }
+            return null;
+          }
+          const picked = await answerManyFromResume([{ question: label, options: list }], profile, job).catch(() => null);
+          if (picked?.[0]) { used(picked.sources?.[0] === "model" ? Q_MODEL : picked.sources?.[0] === "kept" ? Q_SAVED : Q_RULES); return String(picked[0]).trim(); }
           return null;
         }
+        const ruled = answerQuestion(label, profile);
+        const savedHere = ruled == null ? lookupSaved(label) : null;
+        const direct = ruled ?? savedHere ?? fieldValue(label, profile);
         if (direct !== null && direct !== undefined && String(direct).trim() !== "") return String(direct).trim();
         // An open question in a box for prose: written from the resume and
         // the posting (the model where it can, the writer without one where
         // it cannot). A one-line or number box is never given prose.
         if (fieldType !== "textarea" || personOnly(label) || NEVER_INFER.test(String(label ?? ""))) return null;
+        if (oneFactBox(label)) { used("box for one fact, never written by the model"); return null; }
         if (process.env.GEMINI_API_KEY && !modelSpent()) {
           askedNoting(label);
           const gen = await (used("model asked for an answer"), generateAnswer)({ question: label, job, resume: job.tailored_resume || profile?.resume_text, profile, apiKey: process.env.GEMINI_API_KEY }).catch(() => null);
@@ -10210,6 +10288,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         resumePath,
         coverLetterPath,
         resolveAnswer,
+        prefetchAnswers,
         waitForCode: (host, co) => waitForVerificationCode(host, co, 6, 10_000),
         onSessionUpdated: async (fresh) => {
           await db("site_accounts?on_conflict=user_id,host", {
@@ -10541,6 +10620,10 @@ async function applyToJobOnce(context, job, profile, answers) {
       }
 
       const controls = await form.$$("input, select, textarea");
+      // The page's own lists (a <select>) that nothing on file settles and
+      // a model may choose: put to it together after the walk, one call for
+      // the page (answerManyFromResume), as the button-lists are below.
+      const pageLists = [];
 
       for (const el of controls) {
         try {
@@ -11109,7 +11192,12 @@ async function applyToJobOnce(context, job, profile, answers) {
               want = null;
             }
             if (!want) {
-              unknown.push({ question: label.slice(0, 200), type: "select", ...(lines.length ? { options: lines.filter((t) => !/^[-–—\s]*(please )?(select|choose)\b/i.test(t)) } : {}) });
+              const offered = lines.filter((t) => !/^[-–—\s]*(please )?(select|choose)\b/i.test(t));
+              if (read?.route === "model" && process.env.GEMINI_API_KEY && offered.length >= 2 && offered.length <= 40 && !NEVER_INFER.test(label)) {
+                pageLists.push({ el, label, offered });
+                continue;
+              }
+              unknown.push({ question: label.slice(0, 200), type: "select", ...(lines.length ? { options: offered } : {}) });
               continue;
             }
             let ok = await el
@@ -12223,8 +12311,19 @@ async function applyToJobOnce(context, job, profile, answers) {
                 continue;
               }
             }
-            if (process.env.GEMINI_API_KEY) askedNoting(label);
-            const written = process.env.GEMINI_API_KEY
+            // A box for one fact (a link, a name, a date) is never written by
+            // the model: it would only write prose into it (answers.mjs).
+            const oneFact = oneFactBox(label);
+            if (oneFact) used("box for one fact, never written by the model");
+            // "If yes, please explain", not required: it follows a question
+            // whose answer it explains, and an explanation nobody gave is
+            // not written for them. Left empty, and the model not asked.
+            if (/^\s*(if (yes|so|applicable|you answered yes|you selected yes)|if any)\b/i.test(label) && (await el.getAttribute("required").catch(() => null)) === null && (await el.getAttribute("aria-required").catch(() => null)) !== "true") {
+              used("follow-up box left empty, not written by the model");
+              continue;
+            }
+            if (process.env.GEMINI_API_KEY && !oneFact) askedNoting(label);
+            const written = process.env.GEMINI_API_KEY && !oneFact
               ? await (used("model asked for an answer"), generateAnswer)({
                   question: label,
                   job,
@@ -12302,6 +12401,22 @@ async function applyToJobOnce(context, job, profile, answers) {
             unknown.push({ question: label.slice(0, 200), type: "text" });
           }
         } catch { /* one bad field must not end the application */ }
+      }
+      if (pageLists.length) {
+        const chosen = await answerManyFromResume(pageLists.map((d) => ({ question: d.label, options: d.offered })), profile, job).catch(() => pageLists.map(() => null));
+        for (let i = 0; i < pageLists.length; i++) {
+          const d = pageLists[i];
+          try {
+            const ok = chosen[i] ? await d.el.selectOption({ label: String(chosen[i]) }).then(() => true).catch(() => false) : false;
+            if (ok) {
+              filled++;
+              used(chosen.sources?.[i] === "model" ? Q_MODEL : chosen.sources?.[i] === "kept" ? Q_SAVED : Q_RULES);
+              console.log(`    select "${d.label.slice(0, 28)}" -> "${String(chosen[i]).slice(0, 28)}"`);
+            } else unknown.push({ question: d.label.slice(0, 200), type: "select", options: d.offered });
+          } catch {
+            unknown.push({ question: d.label.slice(0, 200), type: "select", options: d.offered });
+          }
+        }
       }
 
       // Answering reveals more questions.
@@ -15537,7 +15652,7 @@ const main = async () => {
           BUSY_COMPANIES.add(companyOf(job));
           if (claimedCo) { CLAIMING.delete(claimedCo); claimedCo = null; }
           try {
-            await TAG.run(mine, async () => {
+            await TAG.run(mine, () => JOB_ATS.run(String(job.ats ?? "none"), async () => {
               // Known to the log's net before a word about it is printed.
               hideJob(job);
               console.log(`[${mine}] ${job.title} @ ${job.company ?? "?"}`);
@@ -15551,7 +15666,7 @@ const main = async () => {
                 const kept = (await ctx.cookies().catch(() => [])).filter((c) => /oraclecloud\.com$/i.test(String(c.domain ?? "")));
                 if (kept.length) SESSIONS.set(companyOf(job), kept);
               }
-            });
+            }));
           } finally {
             BUSY_COMPANIES.delete(companyOf(job));
           }
@@ -15746,6 +15861,8 @@ const main = async () => {
         SENT_TO.set(k, (SENT_TO.get(k) ?? 0) + 1);
       }
       tally[outcome.status] = (tally[outcome.status] ?? 0) + 1;
+      // Per posting's own system, as the lane's tried and sent are counted.
+      if (outcome.status === "applied" || outcome.status === "needs_help") BY_ATS.outcome(job.ats ?? "none", outcome.status === "applied");
       console.log(`    -> ${outcome.status}${outcome.note ? ": " + outcome.note : ""}`);
       if (outcome.status !== "applied") {
         const origin = originOf(outcome);
@@ -15855,19 +15972,20 @@ const main = async () => {
     // the log; this is what the daily audit adds up, so that "this part
     // exists" and "this part ran" are two different statements.
     try {
-      const lane = `${process.env.ATS_ONLY || "all"}`.replace(/[^a-z0-9@_-]/gi, "").slice(0, 24) || "all";
-      const who = process.env.AP_ACT_AS ? "other" : "owner";
       const mine = {
         sent: tally.applied, tried: tally.applied + (tally.needs_help ?? 0) + (tally.errors ?? 0), rehearsal: DRY_RUN,
         secs: Math.round((Date.now() - COST.started) / 1000), parts: { ...USED },
         local_model: Boolean(process.env.LOCAL_AI_URL), stops: { ...ORIGINS },
+        // Per posting's own hiring system (lanecount.mjs): tried, sent, and
+        // the question and model-request counters. Counts only.
+        byAts: BY_ATS.snapshot(),
       };
       // The lanes of a round share one record and finish within seconds of
       // each other, and each writes the record whole: a lane that read it
       // before another's write and wrote after it erased that lane's entry.
       // So: write, wait past the time another lane's read and write take,
       // read back, and write again while this lane's entry is missing.
-      const key = `${who}:${lane}`;
+      const key = laneKey(LANE_NAME, process.env.AP_ACT_AS);
       let kept = false;
       for (let i = 0; i < 5 && !kept; i++) {
         const [cur] = (await db(`runs?id=eq.${run.id}&select=detail`).catch(() => [])) ?? [];

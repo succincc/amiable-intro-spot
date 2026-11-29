@@ -127,6 +127,7 @@ export async function writeCoverLetter({ job, profile, resume, apiKey }) {
           .replace("{RESUME}", String(resume).slice(0, 4500)),
         apiKey,
         900,
+        "letter",
       );
       const letter = String(raw ?? "").replace(/^(here'?s?|here is|sure[,!]?|certainly[,!]?)[^\n]*\n+/i, "").replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim();
       if (standsBehind(letter, { resume, job, profile })) return { text: letter, by: "model" };
