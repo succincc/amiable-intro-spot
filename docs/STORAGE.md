@@ -457,10 +457,10 @@ database flat at measured rates.
 - Lovable applies `20261129070000_archive.sql` (if not yet applied) and then
   `20261129100000_adaptive_archive.sql`; neither changes a row or writes a
   file.
-- `storage.yml` now runs weekly (Sunday 05:17 UTC): the report, which
-  changes nothing. Read it; then mode `archive` by hand, or set the
-  repository variable `ARCHIVE_ADAPTIVE_APPLY` to `1` for the weekly run to
-  archive as the policy says. At today's 93.5 MB the level is calm: the
+- `storage.yml` runs weekly (Sunday 05:17 UTC). *Since 29 Nov (below,
+  "Archival on by default") the weekly run archives as the policy says once
+  the safeguards job has passed; `ARCHIVE_ADAPTIVE_APPLY=0` turns it off.*
+  Before that it only reported unless the variable was `1`. At today's 93.5 MB the level is calm: the
   first runs let go of the catalogue's orphaned texts and move nothing else
   for a year.
 - Retrieval: `MODE=retrieve OUT=<dir> node archive.mjs` on the person's own
@@ -479,3 +479,283 @@ address and by stub; a yearly record refused by the adaptive steps),
 `loadtest/archive-engine.mjs` still passing on the new migration, and
 `unit.mjs` for the pure parts (the levels, the digest, the file, the steps'
 order, the projection's sense, the week's rates).
+
+## Archival on by default, and a file store that lasts longer (29 Nov, migration 20261129120000)
+
+The owner approved archival once every preservation and retrieval
+safeguard was verified. They are verified by `loadtest/safeguards.mjs`,
+which runs archive.mjs's own weekly loop (`runPerson`, `letGoOrphans`,
+`retrieveAll`, the same functions `main` calls) against the real database
+functions on the production structure, with a store whose rows in
+`storage.objects` are written as the owner signed in, so the store's own
+rules apply: one object a name, the owner's insert and update policies, and
+the lock on a file rows were removed against. Made-up rows for two people:
+applications with and without tailored resumes, receipts, an interview,
+alerts, outreach, an open assessment, a run, postings set aside or queued,
+and text with tabs, quotes, backslashes and non-ASCII characters. What it
+proves, each with its own check:
+
+| safeguard | how it is proved |
+|---|---|
+| round trip, byte for byte | All 167 rows of every archived table of both people are either still whole in the database or put back from the files each person reads with their own sign-in and their own ledger rows. Each restored row, loaded back through the table's own types (`jsonb_populate_recordset`), has exactly the `to_jsonb` text it had before: 167 of 167, every column (`updated_at`, floats, arrays, `jsonb` included). Every file read back is the bytes written; its text hashes to the ledger's SHA-256. Every application's catalogue text is kept (30 of 30). |
+| checksum before any removal | Every call of every run is traced. No `archive_apply` is sent for a file unless the file was read back after `archive_record2`, and was the very bytes written. A file left half done is read back and matched to its ledger row (size, and SHA-256 of the text inside) before another row goes. A file that reads back wrong is never recorded. A file swapped after recording (same size, other bytes) stops that person with nothing acted on, and the next run writes it again and finishes. A half-done file that no longer matches stops further removal. |
+| never without a verified copy | The database refuses to act on a file never recorded, no longer stored, or stored at another size, and refuses to record a file not stored. After every refusal nothing was removed or slimmed. |
+| idempotent on interruption | The run is stopped before and after each of its calls: plan, page of rows, store, read back, record, act. All 86 points by default, every point with `--full`; the run dies either before the call reaches the server or after the server did the work. Then the next week's run is made. Each one ends exactly as an uninterrupted run does: every remaining row, fingerprint, stub, catalogue text, ledger row and file. Nothing is left half done, and no copy of nothing is left. A third run changes nothing. Rows still round-trip byte for byte. |
+| owner only | A person is refused every step (`owner only`), cannot store a file in the archive bucket even in their own folder, and their run changes nothing. |
+| each person apart | Each file holds only its person's rows, in their own folder. Each person sees only their own files, ledger rows and stubs. B's posting at an address A archived keeps its row and its shared description. |
+| copies of nothing | A file stored with no ledger row (a run stopped between storing and recording) and a record never acted on for a week are let go. A file rows were removed against cannot be removed, not even by the owner. |
+
+Fixed on the way (archive.mjs):
+
+- The file is read back once more after it is recorded and just before the
+  first removal locks it. The database checks only the stored size; this
+  checks the bytes.
+- The first read-back compares the bytes too, not only size, hash and keys.
+- Finishing a file left half done now first reads the stored file and checks
+  it against its ledger row (`archive_plan` gives path, hash, size and codec
+  since 20261129120000).
+
+`storage.yml`:
+
+- A `safeguards` job builds the production structure on a throwaway Postgres
+  on the runner and runs `loadtest/safeguards.mjs` on the commit being run,
+  twice: with every migration (34 checks), and without 20261129120000 (28
+  checks). The second is the path production takes until that migration is
+  applied: gzip files, and a file left half done is finished on the
+  database's size check and the store's lock alone, because the plan does
+  not yet give its hash.
+- The weekly run archives (`ARCHIVE_APPLY=1`) only if that job passed.
+  Otherwise it only reports, and the workflow shows the failure.
+- Off switch: the repository variable `ARCHIVE_ADAPTIVE_APPLY=0`. Mode
+  `archive` by hand still archives, after the same safeguards.
+  `ARCHIVE_CODEC=gzip` keeps new files gzip.
+- The job's limit is now 120 minutes. A run cut off anywhere is safe (above).
+
+At today's size (calm), the first runs let go of orphaned catalogue texts
+and nothing else for a year.
+
+### Where files are written, and what was stored twice
+
+- `artifacts` bucket: the person's own uploaded resume, written by the panel
+  (`settings.tsx`) at `u/<id>/resume/<time>-<name>`. Every upload is a new
+  object and none is ever removed, so uploading the same file again stores
+  it again. apply.mjs reads the current one. Older ones may be the resume an
+  earlier application went with, so they are kept. Content keys (below)
+  stop the copies.
+- `archive` bucket: archive.mjs's files, one compressed NDJSON per person,
+  month, tier and part. A run stopped between storing and recording, or rows
+  that changed in between, left a file no ledger row names. Before this,
+  nothing ever let it go.
+- Nowhere else. Screenshots and receipts are not files: submission evidence
+  lives in rows (`jobs`, `job_events`, `emails`), which the files hold whole
+  when they move. GitHub keeps no candidate data: no workflow uploads an
+  artifact or a release. Caches hold only Playwright's browser. Retrieval
+  refuses to run on a runner. This repository is public, and no archive may
+  ever be put in it, in an artifact, a release or a cache.
+- In the files, an application carries the posting as sent and the
+  catalogue's text only where the two differ. A slimmed then archived row
+  does not carry its text again. No other technical copy was found.
+
+### Compression, measured (archivebench.mjs)
+
+`node archivebench.mjs` is reproducible. It uses a seeded generator, no
+database and no network. Its words come two at a time from this
+repository's own prose. It builds months shaped like the real ones:
+
+- postings with their employer's paragraphs and one of a few
+  equal-opportunity statements, 6 KB;
+- a base resume a person, and tailored ones with the summary rewritten,
+  bullets reordered and a few rewritten;
+- receipts and rejections from each system's templates, interviews, alerts
+  with ten postings;
+- the score's reasoning and the gaps.
+
+Each month is shaped by archive.mjs's own `shapeLines2`. For a control it
+also compresses real English of many authors: the installed packages'
+README files. A person-month at the measured rate (14 applications, 18
+alerts a day), three people, node 22:
+
+| set | raw | gzip -9 (before) | brotli q9, 16 MB | **brotli q10, 16 MB (now)** | brotli q11, 16 MB | zstd 19, long window |
+|---|---|---|---|---|---|---|
+| slim files (the big text) | 15.0 MB | 3.43 MB (4.36x) | 1.92 MB (7.79x) | **1.80 MB (8.32x), 9.8 s** | 1.74 MB (8.60x), 27.8 s | 1.78 MB (8.42x) |
+| the same, ordered by employer | 15.0 MB | 2.89 MB (5.18x) | 1.92 MB | 1.79 MB (8.36x) | 1.73 MB | 1.77 MB |
+| rows files | 5.0 MB | 574 KB (8.98x) | 416 KB | **388 KB (13.29x)** | 363 KB | 387 KB |
+| real English, control | 1.4 MB | 392 KB (3.74x) | 340 KB (4.31x) | **319 KB (4.60x)** | 311 KB (4.71x) | 326 KB (4.51x) |
+| an uploaded resume PDF | 46 KB | 1.00x | 1.00x | 1.00x | 1.00x | 1.00x |
+
+- New files are brotli at quality 10 with a 16 MB window, once the migration
+  is applied (`.jsonl.br`; the ledger's `codec`). On the made-up months they
+  are 1.9 times smaller than gzip; on real English with no repeats, 1.23
+  times. What gzip misses is the month's repeats beyond its 32 KB window:
+  near-identical tailored resumes, an employer's paragraphs, a system's
+  templates. Quality 11 is 3% smaller and three times slower (28 s a
+  person-month on this machine). Quality 10 keeps 30 people's months well
+  inside the job's limit.
+- zstd is close but is not in Node 20 (the runners), and needs Node 22.15 or
+  later to read back. Brotli is in every Node since 11. Ordering by employer
+  helps gzip only.
+- Uploaded PDFs are already compressed (1.00x by every codec). Only keying
+  them by content saves anything (below).
+- Retrieval reads both codecs, telling them apart by their bytes. A
+  `.jsonl.br` downloaded from the panel opens with `brotli -d` or with
+  archive.mjs's retrieval.
+- Projection: brotli conservative is 1.23 times gzip's 3.5 (4.3). Brotli
+  expected is 1.85 times (6.5), a little under the made-up months' 1.9.
+  growth.mjs `CODEC_RATIO`; every real file's ratio is in the ledger
+  (`raw_bytes / bytes`), and `usage.mjs` prints it.
+
+### Content-addressed and shared copies, evaluated
+
+- **Uploaded resumes, per person (to do, the panel's):** keyed by their
+  SHA-256 in the person's own folder (`u/<id>/resume/<sha256>.<ext>`), so the
+  same file uploaded twice is stored once. Never across people. The Lovable
+  prompt is in the hand-back. `storage_usage()` counts the copies stored
+  today (same size and checksum in one person's folder).
+- **One object per description (rejected):** each object is a row in
+  `storage.objects`, a few hundred bytes of the 500 MB database. At 150,000
+  applications a year that is tens of MB of database a year, to save file
+  bytes.
+- **Shared description packs (measured, not built; the owner's call):** keep
+  each public posting's text once for everybody, in a monthly pack, with
+  each person's file pointing at it by SHA-256. Nine people of three trades,
+  in brotli: 18% smaller in one metro (77% of kept postings shared), 12% in
+  three metros (32%). Two costs:
+  - the pack can be readable only by the owner, because which postings it
+    holds says what other people applied to;
+  - a person's own retrieval would then lack those descriptions; only the
+    owner's (`AP_ACT_AS`) would have them.
+  Resumes, mail, answers and notes are never shared: they are private.
+
+### Free allowances, verified (29 Nov 2026)
+
+supabase.com did not resolve from this session, because its network allows
+no such host. The figures below are what Supabase's own pages said through a
+web search on 29 Nov 2026. `usage.mjs` (`ALLOWANCES`) carries the same
+figures, sources and date.
+
+| what | free plan | source |
+|---|---|---|
+| database size | 500 MB a project (2025 changelog: per active project). One page puts the project in read-only mode past 500 MB. Another (database-size) says read-only comes at 95% of the disk, with 500 MB a billing quota. Either way 500 MB is the line. | https://supabase.com/docs/guides/platform/billing-on-supabase, https://supabase.com/docs/guides/database/database-size, https://supabase.com/changelog/33121-relaxing-database-size-limit-on-free-plan-0-5-gb-database-size-per-project |
+| disk | 1 GB | https://supabase.com/docs/guides/database/database-size |
+| file storage | 1 GB | https://supabase.com/pricing |
+| largest file | 50 MB (global limit on Free; a bucket may set less) | https://supabase.com/docs/guides/storage/uploads/file-limits |
+| egress | 5 GB, plus 5 GB cached, a month. What happens past it was not stated in what was read. | https://supabase.com/pricing |
+| pausing | after 7 days of low database activity; restorable from the dashboard (90 days) | https://supabase.com/docs/guides/platform/free-project-pausing |
+| projects | 2 active free projects | https://supabase.com/docs/guides/platform/billing-on-supabase |
+
+Measured on production (`usage.mjs`, a step of `storage.yml`, read only):
+
+- the database's size;
+- each bucket's objects, bytes, largest object and folders;
+- uploads stored twice in one person's folder;
+- the archive by state, kind and codec, with its ratio;
+- people with archives, stubs and fingerprints.
+
+These are counts and sizes only. A bucket that is not the engine's is
+printed as "another bucket". Before migration 20261129120000 it prints the
+database's size and the whole store. It has not run on production yet: this
+sandbox cannot reach it.
+
+### Projection, before and after (growth.mjs, CODEC_RATIO)
+
+The database is the same with either codec until the store fills. Database
+MB with gzip / brotli (conservative to expected), then file store MB with
+gzip / brotli conservative / brotli expected. Rates as defined above.
+
+Light (3 applications, 10 alerts a person a day):
+
+| people | 1 year: db, store | 3 years | 5 years |
+|---|---|---|---|
+| 5 | 212; 18 / 15 / 11 | 212; 85 / 70 / 47 | 212; 153 / 125 / 84 |
+| 10 | 278; 36 / 30 / 22 | 290; 171 / 140 / 95 | 297; 332 / 271 / 182 |
+| 20 | 309; 121 / 100 / 71 | 309; 420 / 344 / 233 | 332; 720 / 588 / 395 |
+| 30 | 357; 221 / 183 / 128 | 357; 670 / 548 / 371 | 1,069 / 357; 925 / 914 / 614 |
+
+Measured (14 applications, 18 alerts):
+
+| people | 1 year: db, store | 3 years | 5 years |
+|---|---|---|---|
+| 5 | 303; 95 / 78 / 53 | 303; 352 / 286 / 191 | 303; 608 / 495 / 330 |
+| 10 | 350; 237 / 194 / 131 | 350; 750 / 611 / 408 | 1,557 / 804–350; 923 / 924 / 686 |
+| 20 | 370; 474 / 387 / 262 | 2,556 / 1,820–426; 928 / 925 / 836 | 6,295 / 5,560–3,549; store full |
+| 30 | 425; 765 / 626 / 422 | 5,443 / 4,707–2,711; store full | 11,052 / 10,317–8,321; store full |
+
+Heavy (33 applications, 25 alerts): the store is full within 0.6 / 0.8 / 1.1
+years at 30 people, 0.9 / 1.1 / 1.6 at 20, 1.8 / 2.2 / 3.1 at 10, and 3.4 /
+4.2 / 6.3 at 5.
+
+When the file store reaches its guard (nine tenths, gzip / brotli
+conservative / brotli expected):
+
+| people | light | measured |
+|---|---|---|
+| 5 | over 20 years | 7.5 / 9.2 / 13.4 years |
+| 10 | 12.9 / 15.8 / over 20 | 3.7 / 4.5 / 6.8 |
+| 20 | 6.4 / 7.6 / 11.4 | 1.9 / 2.3 / 3.3 |
+| 30 | 4.2 / 5.1 / 7.6 | 1.3 / 1.5 / 2.3 |
+
+### What happens at each limit
+
+1. **Database at 210 / 297 / 350 / 425 MB.** The policy tightens: warm,
+   high, over, critical. Records move sooner, each one file first. The
+   database's size is its high-water mark, so a tightened level stays
+   tight.
+2. **File store at 90% (about 920 MB).** No new file is written
+   (`may_write` false). Nothing more moves out of the database, which then
+   grows with history. Files already written stay; they cannot be removed,
+   since each is the only copy of what left. `usage.mjs` and archive.mjs's
+   report say so weekly. This is the binding limit at 20 or more people at
+   measured rates. The decision belongs before it (below).
+3. **Database at 500 MB.** Read-only, or Fair Use restrictions (402
+   responses), by the pages above. The engine can no longer save postings,
+   applications or mail. Under the policy this is reached only after the
+   store is full.
+4. **A file over 50 MB.** It is not written (`too large`); that person
+   stops, and nothing moves. A person-month at the heavy rate is about
+   4 MB in brotli, 20 MB raw before compression.
+5. **Egress at 5 GB a month.** Archival reads each new file back twice
+   (about 4 MB a person-month, brotli), which is small.
+6. **Pausing after 7 idle days.** The engine's own runs are database
+   activity; archival does not depend on them.
+
+### A multi-year architecture for 30 people, nothing paid
+
+- **Now (built):** adaptive archival on by default behind the safeguards;
+  brotli files; copies of nothing let go; the store measured weekly. At light
+  rates this holds 30 people for 5 to 7.6 years, and 20 people for 7.6 to
+  11. At measured rates it holds 30 people for 1.5 to 2.3 years, and 10
+  people for 4.5 to 6.8.
+- **Next, each the owner's decision, in order of yield:**
+  1. **The person's own storage.** Each person's archive goes to a free
+     store that is theirs, for instance a folder in their own Google Drive
+     through the sign-in the app already uses for Gmail, with the drive.file
+     scope. That is 15 GB a person, private by construction, and it grows
+     with the number of people. A file is released from the 1 GB store only
+     after the copy is read back from there and matched to its ledger hash.
+     That needs a new ledger state ("offloaded") and a change to the rule
+     that an archived file is never removed. It is not built: it changes
+     where evidence is kept.
+  2. **A second free Supabase project** used only as a store. Two active
+     free projects are allowed, so this doubles the file store with nothing
+     paid, at the cost of a second set of keys.
+  3. **Shared description packs.** 12 to 18% of the store; costs above.
+  4. **Leaving out the posting's text** from the files of applications
+     closed long ago with no answer. The posting is about half of an
+     application's text. This lets go of evidence of what was applied to,
+     so it is the owner's to decide.
+- **Never:** private archives in this public repository, in workflow
+  artifacts, in releases or in caches. Retrieval runs only on the person's
+  own computer.
+
+Run order: Lovable applies `20261129120000_archive_codec.sql`. It changes
+no row and writes no file. Until then archive.mjs writes gzip, as the
+database before it accepts. The weekly run then archives by default behind
+the safeguards.
+
+Tests:
+
+- `loadtest/safeguards.mjs`: everything above, run by `storage.yml` before
+  each archiving run and by `loadtest.yml`.
+- `unit.mjs`: codecs, names, the codec choice, the stored-file check, the
+  workflow's gate and off switch, and usage lines.
+- The adaptive and yearly archive tests still pass on the new migration.
