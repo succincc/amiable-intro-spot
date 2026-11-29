@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Example County job openings</title>
+<item><title>Store Manager</title><link>https://www.alpha-hardware.test/careers/jobs/10421-store-manager-boulder?utm_source=countyfeed</link>
+<company>Alpha Hardware</company><location>Boulder, CO</location><pubDate>Thu, 26 Nov 2026 12:00:00 +0000</pubDate>
+<description><![CDATA[<p>Run a busy hardware store.</p>]]></description></item>
+<item><title>Library Assistant</title><link>https://jobs.example-county.test/postings/7781</link>
+<company>Example County</company><location>Denver, CO</location><pubDate>Fri, 27 Nov 2026 12:00:00 +0000</pubDate><jobtype>Full-time</jobtype>
+<description><![CDATA[<p>Help readers find what they are looking for, shelve and repair books, run the children's story hour twice a week and keep the public computers working. Salary: $41,000 - $48,500 annually.</p><h3>Minimum Qualifications</h3><p>High school diploma or equivalent.</p><p>One year of customer service.</p><h3>Benefits</h3><p>Pension.</p>]]></description></item>
+<item><title>Store Manager</title><link>https://jobs.example-county.test/postings/7001</link><company>Example County</company><location>Austin, TX</location><pubDate>Fri, 27 Nov 2026 12:00:00 +0000</pubDate><description>Far away.</description></item>
+<item><title>Parks Store Manager</title><link>https://jobs.example-county.test/postings/6001</link><company>Example County</company><location>Denver, CO</location><pubDate>Mon, 05 Oct 2026 12:00:00 +0000</pubDate><description>Old posting.</description></item>
+</channel></rss>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<source><publisher>Example staffing feed</publisher>
+<job><title><![CDATA[Assistant Store Manager]]></title><date><![CDATA[2 days ago]]></date><referencenumber>ASM-88</referencenumber>
+<url><![CDATA[https://careers.beta-grocers.test/job/ASM-88]]></url><company><![CDATA[Beta Grocers]]></company><city>Lakewood</city><state>CO</state><country>US</country>
+<description><![CDATA[Open and close the store, lead the front end team, count the tills and set the schedule each week with the store manager. Help customers, receive deliveries and keep the shelves full and faced. Cover for the store manager on their days off.]]></description><jobtype>full-time, contract to hire</jobtype><salary>$24 - $27 an hour</salary></job>
+</source>

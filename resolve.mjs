@@ -22,6 +22,7 @@
 // Free: a GitHub runner, a browser, and public pages. Nothing is logged in to.
 
 import { originOf } from "./origin.mjs";
+import { identify, systemOfUrl, unfamiliarIn } from "./atsid.mjs";
 import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
@@ -208,8 +209,15 @@ export function atsFrom(raw) {
     const site = name === "oracle" ? (u.pathname.match(/\/sites\/([A-Za-z0-9_-]+)/) ?? [])[1] : null;
     return { other: name, host: site ? `${host}/sites/${site}` : host };
   }
+  // The wider catalogue (atsid.mjs): PeopleSoft by its path on the
+  // employer's own host, Phenom, Radancy, PageUp, PeopleAdmin, the
+  // staffing firms' systems and the rest. Named, so they are counted.
+  const e = systemOfUrl(u.href);
+  if (e && !FEED_NAMES.has(e.name)) return { other: e.name, host: e.host ? host : `${host}${(u.pathname.match(/^\/(psc|psp)\/[^/]+/) ?? [""])[0]}` };
   return null;
 }
+// Systems atsFrom reads as feeds above: never named as "other" by the catalogue.
+const FEED_NAMES = new Set(["workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable"]);
 
 // ---------------------------------------------------------------------------
 // Checking a find against the system's own public feed
@@ -282,7 +290,7 @@ async function addressesOn(page) {
         // Addresses written into inline data rather than into an attribute.
         const html = document.documentElement.innerHTML.slice(0, 1_500_000);
         const re =
-          /https?:\\?\/\\?\/[a-z0-9._-]*(?:myworkdayjobs\.com|myworkdaysite\.com|greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|icims\.com|taleo\.net|oraclecloud\.com|successfactors\.com|eightfold\.ai|brassring\.com|jobvite\.com|ultipro\.com|dayforcehcm\.com|avature\.net)[^"'\s<>)]*/gi;
+          /https?:\\?\/\\?\/[a-z0-9._-]*(?:myworkdayjobs\.com|myworkdaysite\.com|greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|icims\.com|taleo\.net|oraclecloud\.com|successfactors\.com|eightfold\.ai|brassring\.com|kenexa\.com|jobvite\.com|ultipro\.com|dayforcehcm\.com|avature\.net|phenompeople\.com|pageuppeople\.com|peopleadmin\.com|interfolio\.com|governmentjobs\.com|schooljobs\.com|applitrack\.com|paycomonline\.net|csod\.com|talentbrew\.com|jibeapply\.com|healthcaresource\.com|bullhornstaffing\.com)[^"'\s<>)]*/gi;
         for (const hit of html.match(re) ?? []) urls.push(hit.replace(/\\\//g, "/").replace(/&amp;/g, "&"));
         return urls.slice(0, 4000);
       })
@@ -587,7 +595,7 @@ async function look(browser, name, careersUrl) {
 
   const visited = [];
   let blocked = null;
-  const result = { feeds: [], others: new Map(), hosts: new Map(), ways: new Map(), pages: 0, final: careersUrl, blocked: null };
+  const result = { feeds: [], others: new Map(), hosts: new Map(), ways: new Map(), unfamiliar: [], pages: 0, final: careersUrl, blocked: null };
 
   const settle = async (page) => {
     await page.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => {});
@@ -603,6 +611,13 @@ async function look(browser, name, careersUrl) {
     for (const [k, n] of seen.others) result.others.set(k, Math.max(result.others.get(k) ?? 0, n));
     for (const [k, h] of seen.hosts) if (!result.hosts.has(k)) result.hosts.set(k, h);
     for (const [k, w] of seen.ways ?? []) if (!result.ways.has(k)) result.ways.set(k, w);
+    // What the page's own markup says (atsid.mjs): a system drawn by script
+    // leaves its marks there and nowhere in an address. And, where nothing
+    // known is found, where the page sends applicants off the site.
+    const html = await page.content().catch(() => "");
+    const id = identify({ url: page.url(), html: html.slice(0, 1_500_000) });
+    for (const sys of id.systems) if (!FEED_NAMES.has(sys.name) && !result.others.has(sys.name)) result.others.set(sys.name, 1);
+    for (const u of [...id.unfamiliar, ...unfamiliarIn(urls, page.url())]) if (!result.unfamiliar.includes(u.host)) result.unfamiliar.push(u.host);
     return result.feeds.length > 0;
   };
 
@@ -1016,7 +1031,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         status: "failed", resolved_url: seen.final,
         note: seen.blocked
           ? `browser: the careers site refused the visit (${seen.blocked})`
-          : `browser: no application system recognised after ${seen.pages} page(s)`,
+          : `browser: no application system recognised after ${seen.pages} page(s)${seen.unfamiliar?.length ? `; unfamiliar: ${seen.unfamiliar.slice(0, 2).join(", ")}` : ""}`,
       });
     }
   }

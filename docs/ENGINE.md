@@ -20,6 +20,7 @@ application, and nothing here costs anything to run.
 | Memory of what worked | Saved answers (`answers` table). An answer the model chose from a list is now kept there too, so the same question on the next form is answered without asking again, and is on the Answers page to correct |
 | No model where none is needed | The profile, saved answers and the resume's own words are tried first, always; the model is the last resort |
 | A model on the machine itself | Optional. See below |
+| Postings beyond the systems read | `discover.mjs`: employers' own sites by their maps and JobPosting data, and each person's feeds (government, association, board); `robots.mjs`, `jobfeed.mjs`, `postingnorm.mjs`, `prefilter.mjs`, `samejob.mjs` (one row per job across sources), `atsid.mjs` (which system a page runs on). Report-only until `DISCOVER_SAVE` is set. See below |
 
 ## A local model (optional)
 
@@ -34,6 +35,32 @@ on the machine — for Ollama, `http://127.0.0.1:11434/v1` — and
 
 GitHub's own runners have no such server, so these are read from repository
 variables and are empty there. They matter on a self-hosted runner.
+
+## Discovery beyond the known systems
+
+`discover.yml` (every six hours, from `watch.yml`) runs `discover.mjs` for
+each person. For each employer the resolver could not place, and each feed
+in the person's `discovery_sources`: the site's robots file first (RFC
+9309; a forbidden path is never fetched, Crawl-delay kept to, no file
+allows all, no answer allows nothing); its maps and feeds asked "only if
+changed"; each listed posting judged on its title, age and place before its
+page is fetched (`prefilter.mjs`); at most two requests at once to a host, a
+second apart, Retry-After kept to (`cadence.mjs`'s polite client). No model
+is asked anything. A run's counts go to `discovery_rounds`;
+`discoreport.mjs` (the last step of `verify.yml`) adds them up per kind of
+source, with the unplaced employers by system.
+
+Search engines are not asked. Of the official search APIs, Google's Custom
+Search JSON API is closed to new customers and ends on 1 January 2027 (its
+own overview page), and Brave's API now bills every request against a
+monthly credit with a card on file: neither is a free, lasting source.
+Common Crawl's public index is used already (`crawl.mjs`).
+
+What a run costs, measured on the synthetic sites (`loadtest/discover`):
+35 requests on a first run and 11 on the next, about 9 KB of pages and 3 KB
+from the database. In production the database's part is mostly the list of
+employers and the queue's recent addresses read for de-duplication; each
+run prints its own month's estimate against Supabase's 5 GB free egress.
 
 ## What is not done, on purpose
 

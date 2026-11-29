@@ -1,0 +1,10 @@
+# Alpha Hardware (synthetic)
+User-agent: *
+Disallow: /careers/internal/
+Disallow: /search
+Crawl-delay: 1
+
+User-agent: BadBot
+Disallow: /
+
+Sitemap: https://www.alpha-hardware.test/sitemap_index.xml
