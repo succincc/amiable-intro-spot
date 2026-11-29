@@ -1136,6 +1136,21 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // An answer filled in sends back only the postings it settles: the
+  // database does it (questionnaire_reconsider, migration 20261129050000).
+  // The applier used to PATCH every incomplete posting, up to 200, back to
+  // the queue whenever any answer arrived; those still missing something
+  // only stopped again. Nothing in apply.mjs does that now.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("function requeueForAnswers("), src.indexOf("\n}\n", src.indexOf("function requeueForAnswers(")));
+  check("requeue: the answers pass sends nothing back itself", [body.length > 0, /\bdb\(|PATCH|fetch\(|status:\s*"queued"/.test(body), /\bawait requeueForAnswers\(/.test(src)], [true, false, false]);
+  // Every PATCH in apply.mjs that names incomplete postings: none sets them queued.
+  const wholesale = [...src.matchAll(/db\(\s*[`"']jobs\?[^`"']*help_reason=(eq\.incomplete|in\.\([^)]*incomplete)[^`"']*[`"']\s*,\s*\{[^}]*method:\s*"PATCH"/g)].map((m) => m[0].slice(0, 80));
+  check("requeue: no PATCH sends incomplete postings back to the queue by their help_reason", wholesale, []);
+}
+
+{
   // The onboarding report: what the record settles by rule counts as
   // answered, a blank is a blank, and a stopped-on question finds its field.
   process.env.ONBOARDING_IMPORT_ONLY = "1";
