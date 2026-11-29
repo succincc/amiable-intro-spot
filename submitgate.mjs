@@ -114,12 +114,23 @@ export function settleAfterPress(outcome, pressed) {
 
 /**
  * What a row a stopped run left "being applied to" is set to: pressed (the
- * mark written before the press) is sent and unconfirmed; not pressed is
- * interrupted, as before. Both are set out for the person and never sent
- * again from here.
+ * mark written before the press) is sent and unconfirmed, set out for the
+ * person and never sent again from here. Not pressed: where the database
+ * keeps the mark (markKept: jobs.submitted_at, migration 20261129090000,
+ * written before every press, and taken off again only when it is certain
+ * no click followed), no mark means no Submit was pressed, so the posting
+ * goes back to the queue, its attempt counted (three at most, as any).
+ * Without the mark, whether it was pressed is not known: interrupted, set
+ * out for the person, as before.
  */
-export function leftInHand(row) {
+export function leftInHand(row, { markKept = false } = {}) {
   const pressed = Boolean(row?.submitted_at) || row?.help_reason === PRESSING;
+  if (!pressed && markKept) {
+    return {
+      status: "queued", help_reason: null,
+      last_error: "The run working on this stopped before its Submit was pressed (no press is on record), so it was offered again.",
+    };
+  }
   return pressed
     ? {
         status: "needs_help", help_reason: "unconfirmed",

@@ -15094,7 +15094,9 @@ const main = async () => {
   // is put in front of the person, said as what it is.
   // Those whose Submit was pressed (the mark written before every press,
   // submitgate.mjs) are set out as sent and unconfirmed: they may be with
-  // the employer. The rest as interrupted, as before. Neither is sent again.
+  // the employer, and are never sent again. Where the database keeps that
+  // mark, the rest were never pressed and go back to the queue (their
+  // attempt counted); without it, they are interrupted, as before.
   try {
     const stale = new Date(Date.now() - 90 * 60_000).toISOString();
     const leftAt = `jobs?status=eq.applying&updated_at=lt.${encodeURIComponent(stale)}`;
@@ -15103,12 +15105,15 @@ const main = async () => {
       db(`${leftAt}&${filter}`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ ...leftInHand(row), updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ ...leftInHand(row, { markKept: Boolean(SUBMIT.column) }), updated_at: new Date().toISOString() }),
       });
     const pressedLeft = (await setOut(pressedOnes, { help_reason: PRESSING })) ?? [];
     if (pressedLeft.length) { console.log(`left in hand by a run that stopped after its Submit was pressed, now set out as sent and unconfirmed: ${pressedLeft.length}`); used("posting left in hand by a stopped run after its Submit was pressed, set out as unconfirmed", pressedLeft.length); }
     const left = (await setOut(SUBMIT.column ? `submitted_at=is.null&or=(help_reason.is.null,help_reason.neq.${PRESSING})` : `or=(help_reason.is.null,help_reason.neq.${PRESSING})`, {})) ?? [];
-    if (left?.length) { console.log(`left in hand by a run that stopped, now set out for a look by hand: ${left.length}`); used("posting left in hand by a stopped run, set out", left.length); }
+    if (left?.length) {
+      if (SUBMIT.column) { console.log(`left in hand by a run that stopped before any Submit was pressed (none on record), offered again: ${left.length}`); used("posting left in hand by a stopped run before any press, offered again", left.length); }
+      else { console.log(`left in hand by a run that stopped, now set out for a look by hand: ${left.length}`); used("posting left in hand by a stopped run, set out", left.length); }
+    }
   } catch { /* the queue is as it was */ }
   // SmartRecruiters put a human check in front of every application opened
   // from here on 27 Nov: four employers out of four, an empty page and the

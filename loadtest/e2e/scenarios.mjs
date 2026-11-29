@@ -916,7 +916,8 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
   // At once: what the stopped run had in hand is left alone.
   const r2 = await round(env);
   const subs2 = await portalGet("/_stats");
-  // Ninety-one minutes on: set out for the person.
+  // Ninety-one minutes on: pressed ones set out for the person; never
+  // pressed ones (no mark, where the database keeps it) offered again.
   age("status = 'applying'", "now() - interval '91 minutes'");
   const r3 = await round(env);
   // And after a change to the applying code: nothing of theirs offered again.
@@ -958,9 +959,14 @@ SCENARIOS["killed-mid-submit"] = async (n) => {
       // Not received by the portal when the runner died. One whose press
       // was already written down (the mark comes just before the press) may
       // have been pressed as far as the engine can know, so it is held as
-      // sent and unconfirmed; one with no mark is set out as interrupted.
-      notPressedSetOutAsInterrupted: leftNotPressed.every((r) => r.status === "needs_help" && (r.pressedAt > 0 ? r.help === "unconfirmed" : r.help === "interrupted")),
-      inHandNeverSentLater: leftNotPressed.every((r) => !(received[r.posting] > 0)),
+      // sent and unconfirmed and never sent. One with no mark, where the
+      // database keeps the mark, was never pressed: offered again, and sent
+      // exactly once by a later round. Without the mark: interrupted.
+      notPressedHandled: leftNotPressed.every((r) => (r.pressedAt > 0 ? r.status === "needs_help" && r.help === "unconfirmed"
+        : GUARDED ? r.status === "applied" && received[r.posting] === 1
+        : r.status === "needs_help" && r.help === "interrupted")),
+      markedOrUnguardedNeverSentLater: leftNotPressed.filter((r) => r.pressedAt > 0 || !GUARDED).every((r) => !(received[r.posting] > 0)),
+      nothingReceivedTwice: Object.values(received).every((v) => v <= 1),
       // Told to stop, the runner writes no press down and makes none.
       nothingMarkedAfterTheStop: Object.values(markedAt).every((t) => t < killAt),
       nothingLeftInHand: rows.every((r) => r.status !== "applying"),

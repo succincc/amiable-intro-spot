@@ -1249,9 +1249,11 @@ quiet.hideJob({ company: "ZQ" });
     g.fallbackVerdict({ watched: true, autopilot: true, cap: 300, pressedToday: 299, marked: false }),
     g.fallbackVerdict({ watched: false, cap: NaN, pressedToday: 1, marked: true }),
   ], ["stopped", "unknown", "cap", "go", "gone", "unknown"]);
-  check("submit: what a stopped run left in hand: pressed (the mark or the column) is sent-unconfirmed, not pressed is interrupted; neither is offered again", [
+  check("submit: what a stopped run left in hand: pressed (the mark or the column) is sent-unconfirmed and never offered again; not pressed is offered again only where the database keeps the mark, else interrupted", [
     g.leftInHand({ help_reason: "submitting" }).help_reason, g.leftInHand({ submitted_at: "2026-11-29T10:00:00Z" }).help_reason, g.leftInHand({}).help_reason,
-  ], ["unconfirmed", "unconfirmed", "interrupted"]);
+    g.leftInHand({ help_reason: "submitting" }, { markKept: true }).help_reason, g.leftInHand({ submitted_at: "2026-11-29T10:00:00Z" }, { markKept: true }).status,
+    g.leftInHand({}, { markKept: true }).status, g.leftInHand({}, { markKept: true }).help_reason,
+  ], ["unconfirmed", "unconfirmed", "interrupted", "unconfirmed", "needs_help", "queued", null]);
   check("submit: a 'next' button that sends the application is never pressed as a step", [
     ["Submit", "Submit Application", " submit  my application ", "Finish", "Apply", "Next", "Save and Continue", "Review", "Continue"].map(g.finalWords),
   ], [[true, true, true, true, true, false, false, false, false]]);
