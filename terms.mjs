@@ -8,9 +8,10 @@
  * Each entry says what the terms say and when they were read, so the list
  * can be checked and changed by someone who has read them since:
  *
- *   - the four major job boards: no sign-in, no page opened, no search read
- *     (docs/BOARDS.md has the sources; boardroute.mjs decides what may be
- *     done with a posting already learned of);
+ *   - the four major job boards, and Glassdoor: no sign-in, no page opened,
+ *     no search read (docs/BOARDS.md has the sources; boardroute.mjs decides
+ *     what may be done with a posting already learned of); two aggregators
+ *     whose terms were not read here are left unread as well;
  *   - search engines' result pages: never scraped;
  *   - NEOGOV's sites (governmentjobs.com, schooljobs.com): its terms of use
  *     forbid any "page-scrape", "robot", "spider" or other automatic device
@@ -31,9 +32,11 @@ import { boardOf } from "./boardroute.mjs";
 /** [who, test of the host, test of the path or null, the reason in a few words] */
 export const NEVER_READ = [
   ["neogov", /(^|\.)(governmentjobs\.com|schooljobs\.com|neogov\.com|neogov\.net)$/i, null, "its terms forbid programs"],
-  ["glassdoor", /(^|\.)glassdoor\.(com|ca|co\.uk|de|fr|ie|nl|com\.au|co\.in)$/i, null, "its terms forbid programs"],
-  ["careerbuilder", /(^|\.)careerbuilder\.(com|ca|co\.uk)$/i, null, "its terms forbid programs"],
-  ["simplyhired", /(^|\.)simplyhired\.(com|ca|co\.uk)$/i, null, "its terms forbid programs"],
+  ["glassdoor", /(^|\.)glassdoor\.(com|ca|co\.uk|de|fr|ie|nl|com\.au|co\.in)$/i, null, "a job board that forbids programs"],
+  // Left unread without their terms having been read here: an aggregator's
+  // postings are other sites' postings, and the safe side of not knowing is not to read.
+  ["careerbuilder", /(^|\.)careerbuilder\.(com|ca|co\.uk)$/i, null, "an aggregator's site, not read"],
+  ["simplyhired", /(^|\.)simplyhired\.(com|ca|co\.uk)$/i, null, "an aggregator's site, not read"],
   ["search results", /(^|\.)(google\.[a-z.]{2,6}|bing\.com|duckduckgo\.com|search\.yahoo\.com|yandex\.(com|ru)|baidu\.com)$/i, /^\/(search|url|webhp|images|html)?(\/|\?|$)/i, "a search engine's results are never scraped"],
 ];
 

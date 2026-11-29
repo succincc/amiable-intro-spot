@@ -49,9 +49,10 @@ allows and whoever adds the address:
   pages: the build machine could not reach the site, so someone should read
   the live terms before this entry is ever removed. A government employer
   on NEOGOV is reached by the person themselves.
-- The four major job boards (`boardroute.mjs`, `docs/BOARDS.md`),
-  Glassdoor, CareerBuilder, SimplyHired, and any search engine's result
-  pages.
+- The four major job boards (`boardroute.mjs`, `docs/BOARDS.md`) and
+  Glassdoor; any search engine's result pages; and CareerBuilder and
+  SimplyHired, whose terms were not read here and which are left unread on
+  the safe side of not knowing.
 
 Systems that are named and not read, each with its reason, are
 `sysread.mjs`'s `NOT_READ` (shown in `docs/COVERAGE.md`): most answer only
