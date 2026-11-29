@@ -383,6 +383,28 @@ export async function sendReply(
 }
 
 /**
+ * Whether the person has written in this conversation from their own Gmail
+ * since `after` (a message in the thread carrying Gmail's SENT label, dated
+ * at or after it). The inbox reading never stores sent mail, so a reply the
+ * person wrote in Gmail itself is seen only here. Only labels and dates are
+ * asked for (format=minimal), never a word of any message. Null when the
+ * conversation cannot be read: the caller decides what that means.
+ */
+export async function answeredInGmail(supabase: any, threadId: string | null | undefined, after: string | null | undefined): Promise<boolean | null> {
+  const since = Date.parse(String(after ?? ""));
+  if (!threadId || !Number.isFinite(since)) return null;
+  const token = await getAccessToken(supabase);
+  if (!token) return null;
+  try {
+    const t = await gmail(token, `/threads/${encodeURIComponent(threadId)}?format=minimal`);
+    const msgs: any[] = Array.isArray(t?.messages) ? t.messages : [];
+    return msgs.some((m) => Array.isArray(m?.labelIds) && m.labelIds.includes("SENT") && Number(m.internalDate) >= since);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The Message-ID header of a stored message, which a reply has to quote for
  * the recipient's mail program to file it under the same conversation.
  * Null when it cannot be read; the reply is then sent on the thread alone.

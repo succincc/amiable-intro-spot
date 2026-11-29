@@ -119,6 +119,7 @@ export function maySend(
   thread: ThreadRow[],
   profile: { autopilot?: unknown; auto_reply?: unknown } | null | undefined,
   origin: string | null | undefined,
+  kinds?: { kind: string | null | undefined; switches: Record<string, boolean> | null | undefined; facts?: unknown },
 ): Verdict {
   if (!String(row.reply_draft ?? "").trim()) return { ok: false, why: "nothing written to send" };
   if (origin === "auto" && !(profile?.autopilot === true && profile?.auto_reply === true))
@@ -126,6 +127,17 @@ export function maySend(
       ok: false,
       why: "approved automatically, and autopilot or auto-reply is now off: left for the person",
     };
+  // Once replies have kinds (20261129160000), an automatic one goes only as
+  // one of them, with the person's switch for it still on, and resting on no
+  // fact the person has not confirmed.
+  if (origin === "auto" && kinds) {
+    if (!kinds.kind)
+      return { ok: false, why: "approved automatically without a kind of reply the person switched on: left for the person" };
+    if (kinds.switches?.[kinds.kind] !== true)
+      return { ok: false, why: "approved automatically, and its kind of reply is now switched off: left for the person" };
+    if (Array.isArray(kinds.facts) && kinds.facts.some((f: any) => f?.cls !== "verified"))
+      return { ok: false, why: "rests on a fact the person has not confirmed: left for the person" };
+  }
   return conversationVerdict(row, thread);
 }
 

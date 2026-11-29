@@ -30,6 +30,8 @@ import {
 const HAS_KIND = { no: false };
 // Whether it has reply_by (20261129150000), learned once.
 const HAS_REPLY_BY = { no: false };
+// Whether it has reply_kind and reply_plan (20261129160000), learned once.
+const HAS_REPLY_KIND = { no: false };
 import { momentOf } from "@/lib/moments";
 
 export type InboundMessage = {
@@ -91,7 +93,6 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // The second free model (Groq), by the same rule: one's own, or the
     // shared one only while autopilot is on.
     const secondKey = keyFor(profile, ownSecond, process.env["GROQ_API_KEY"] ?? "");
-    const autoReply = profile?.auto_reply === true;
     const ownAddress = String(profile?.email ?? "").trim().toLowerCase();
     const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
     const startedNow = new Date(startedAt);
@@ -129,6 +130,9 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         category: ReturnType<typeof classifyEmail>["category"];
         job: any;
         policy: string;
+        kind?: string;
+        confidence?: string;
+        onlyAuto?: boolean;
       } | null;
     }> = [];
     // Messages stored without a reply that should have one.
@@ -137,6 +141,10 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       category: ReturnType<typeof classifyEmail>["category"];
       job: any;
       policy: string;
+      kind?: string;
+      confidence?: string;
+      /** Answered only by an automatic reply (replyplan.server.ts), never drafted otherwise. */
+      onlyAuto?: boolean;
     }> = [];
 
     for (const m of messages) {
@@ -216,6 +224,8 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       // applications that had been acknowledged sat marked unconfirmed.
       // Filing is quick and is what the run is waiting for; writing replies
       // is slow and nobody is waiting for it.
+      const settledMoment =
+        verdict.category === "interview" ? momentOf({ category: "interview", subject: m.subject, body: m.body }, zone, startedNow) : null;
       const wantsDraft =
         // An interview request is answered with or without a model, and an
         // action request or an offer gets a plain draft without one
@@ -231,7 +241,12 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         // A link to pick a time is answered by picking one, and a time
         // already settled is not answered by offering others. Both go to
         // the owner instead (moments.server.ts).
-        !(verdict.category === "interview" && momentOf({ category: "interview", subject: m.subject, body: m.body }, zone, startedNow));
+        !settledMoment;
+      // A time the employer settled is not drafted, but its missing details
+      // (format, who) may be asked automatically where the person switched
+      // that on (replykind.ts interview_details).
+      const onlyAuto =
+        !wantsDraft && settledMoment?.kind === "interview_time" && !reply_draft && reply_state === "none" && !seen?.reply_error && isReplyable(m.from_addr);
 
       const row: Record<string, unknown> = {
           message_id: m.message_id,
@@ -256,7 +271,10 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       pending.push({
         row,
         kind: emailKind(verdict.category, m.subject, m.body),
-        draft: wantsDraft ? { m, category: verdict.category, job, policy } : null,
+        draft:
+          wantsDraft || onlyAuto
+            ? { m, category: verdict.category, job, policy, kind: emailKind(verdict.category, m.subject, m.body), confidence: verdict.confidence, ...(onlyAuto ? { onlyAuto: true } : {}) }
+            : null,
       });
     }
 
@@ -314,7 +332,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // Specific free times to offer, where the calendar can be read. Asked
     // once, and only when there is an interview request to answer.
     let offered: string | null = null;
-    if (toDraft.some((d) => d.category === "interview")) {
+    if (toDraft.some((d) => d.category === "interview" && !d.onlyAuto)) {
       try {
         const { timesToOffer } = await import("@/lib/calendar.server");
         offered = await timesToOffer(supabase, profile ?? {});
@@ -328,6 +346,11 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // out of time, the rest wait for the next reading, not marked as failed.
     const draftDeadline = startedAt + 35_000;
     const guard = await import("@/lib/replyguard.server");
+    // The person's switches for automatic replies (replyplan.server.ts), read
+    // once, and only where there is something to answer.
+    const planner = toDraft.length && !HAS_REPLY_KIND.no ? await import("@/lib/replyplan.server") : null;
+    const switches = planner ? await planner.loadSwitches(supabase) : { ready: false, switches: null };
+    if (planner && !switches.ready) HAS_REPLY_KIND.no = true;
     for (const d of toDraft) {
       if (draftsLeft <= 0 || Date.now() > draftDeadline - 3_000) break;
       // One reply to one word (replyguard.server.ts): not to a message the
@@ -343,9 +366,60 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
           continue;
         }
       }
+      // One of the few kinds the person lets go without reading it first,
+      // with its switch on: written from fixed sentences and approved here.
+      // Otherwise the plan says which kind it was and why it waits, and the
+      // reply is a draft for the person as before.
+      let plan: import("@/lib/replyplan.server").Plan | null = null;
+      if (planner && switches.ready) {
+        plan = await planner
+          .planReply(supabase, {
+            email: { ...d.m, category: d.category, kind: d.kind ?? null, confidence: d.confidence ?? null },
+            job: d.job,
+            profile,
+            switches: switches.switches,
+            now: new Date(),
+          })
+          .catch(() => null);
+        if (plan?.auto && plan.draft && HAS_REPLY_BY.no === false) {
+          const { error } = await supabase
+            .from("emails")
+            .update({ reply_draft: plan.draft, reply_state: "approved", reply_by: "auto", reply_kind: plan.kind, reply_plan: planner.storedPlan(plan), reply_error: null })
+            .eq("message_id", d.m.message_id)
+            .is("reply_draft", null);
+          if (!error) {
+            stats.drafted++;
+            (stats as any).automatic = ((stats as any).automatic ?? 0) + 1;
+            continue;
+          }
+          plan = { ...plan, auto: false, why: "the automatic reply could not be recorded" };
+        }
+      }
+      if (d.onlyAuto) continue;
       draftsLeft--;
       let deferred = false;
-      const draft = await draftReply({
+      // An interview request the person answers themselves still gets times
+      // that are right: inside their stated availability, free on their
+      // calendar, held for this employer (replyplan.server.ts), where those
+      // can be worked out; otherwise the reply below, as before.
+      let timed: string | null = null;
+      if (planner && plan?.kind === "scheduling" && !plan.auto) {
+        const p = await planner
+          .planReply(supabase, {
+            email: { ...d.m, category: d.category, kind: d.kind ?? null, confidence: d.confidence ?? null },
+            job: d.job,
+            profile,
+            switches: switches.switches,
+            now: new Date(),
+            forDraft: true,
+          })
+          .catch(() => null);
+        if (p?.draft) {
+          timed = p.draft;
+          plan = { ...plan, ...(p.mode ? { mode: p.mode } : {}), ...(p.times ? { times: p.times } : {}), ...(p.ref ? { ref: p.ref } : {}) };
+        }
+      }
+      const draft = timed ?? await draftReply({
         deadline: draftDeadline,
         email: d.m,
         category: d.category,
@@ -389,19 +463,18 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         await supabase.from("emails").update({ reply_error: "no draft was written" }).eq("message_id", d.m.message_id).is("reply_draft", null);
         continue;
       }
-      // "auto" only takes effect once auto-reply is switched on, and only
-      // while autopilot is on: with it off, nothing goes in the person's
-      // name unless they send it. Otherwise even an interview invitation
-      // waits to be read, which is the right default for something that
-      // mails a stranger in your name. An approval made here says so
-      // (reply_by "auto"), so the sender can hold it if either is switched
-      // off before it goes.
-      const auto = d.policy === "auto" && autoReply && guard.mayAutoApprove(profile);
-      const state = auto ? "approved" : "draft";
+      // A reply written here, by a model or plainly, is a draft for the
+      // person, whatever their switches: it waits to be read. Only the fixed
+      // replies of a kind the person switched on are approved without them
+      // (above; replyplan.server.ts). An interview reply used to be approved
+      // here under auto-reply alone; no longer.
+      const auto = false;
+      const state = "draft";
+      const kinded = planner && switches.ready && plan?.kind ? { reply_kind: plan.kind, reply_plan: planner.storedPlan(plan, draft) } : {};
       const put = (withOrigin: boolean) =>
         supabase
           .from("emails")
-          .update({ reply_draft: draft, reply_state: state, ...(withOrigin ? { reply_by: auto ? "auto" : null } : {}) })
+          .update({ reply_draft: draft, reply_state: state, ...(withOrigin ? { reply_by: auto ? "auto" : null } : {}), ...kinded })
           .eq("message_id", d.m.message_id);
       // Whether this write named the column is this write's own: another
       // person's reading, side by side, may learn it is missing meanwhile.
@@ -422,6 +495,18 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     if (dropped.length) {
       await supabase.from("emails").delete().in("message_id", dropped);
       stats.removed = dropped.length;
+    }
+  }
+
+  // Drafts written while their kind was switched off, untouched since, made
+  // automatic once the person switches it on (replyplan.server.ts).
+  if (!HAS_REPLY_KIND.no && Date.now() - startedAt < 40_000) {
+    try {
+      const { upgradeDrafts } = await import("@/lib/replyplan.server");
+      const up = await upgradeDrafts(supabase, { most: 4 });
+      if (up.upgraded) (stats as any).automatic = ((stats as any).automatic ?? 0) + up.upgraded;
+    } catch {
+      /* never a reason to stop the reading */
     }
   }
 
@@ -453,11 +538,11 @@ export async function pendingReplies(supabase: any) {
   // a claim it never answers stays "sending" and is never sent again blind.
   // Consumer Gmail allows 100 recipients a day. Staying well under keeps a
   // runaway loop from burning the quota the whole system depends on.
-  const { rows, origin, profile } = await approvedReplies(supabase, 20);
+  const { rows, origin, profile, kinded, switches } = await approvedReplies(supabase, 20);
   const replies: Array<{ id: string; message_id: string; reply_draft: string }> = [];
   for (const row of rows) {
     if (!row.message_id) continue;
-    if (await heldOrClaimed(supabase, row, profile, origin)) replies.push({ id: row.id, message_id: row.message_id, reply_draft: row.reply_draft });
+    if (await heldOrClaimed(supabase, row, profile, origin, kinded ? { switches } : null)) replies.push({ id: row.id, message_id: row.message_id, reply_draft: row.reply_draft });
   }
   return { replies };
 }
@@ -476,18 +561,33 @@ async function approvedReplies(supabase: any, limit: number) {
   // Whether the column was asked for is this reading's own: another person's
   // reading, side by side, may learn it is missing meanwhile.
   let origin = !HAS_REPLY_BY.no;
-  const first = await ask(origin ? `${cols}, reply_by` : cols);
+  let kinded = origin && !HAS_REPLY_KIND.no;
+  const first = await ask(kinded ? `${cols}, reply_by, reply_kind, reply_plan` : origin ? `${cols}, reply_by` : cols);
   let rows = first.data;
+  if (first.error && kinded && /reply_kind|reply_plan/i.test(String(first.error.message ?? ""))) {
+    HAS_REPLY_KIND.no = true;
+    kinded = false;
+    const again = await ask(`${cols}, reply_by`);
+    rows = again.data;
+    first.error = again.error;
+  }
   if (first.error && origin && /reply_by/i.test(String(first.error.message ?? ""))) {
     HAS_REPLY_BY.no = true;
     origin = false;
+    kinded = false;
     ({ data: rows } = await ask(cols));
   }
   // Whose switches the engine's own approvals are held to (replyguard.server.ts).
   const { data: profile } = rows?.length
     ? await supabase.from("profile").select("autopilot, auto_reply").limit(1).maybeSingle()
     : { data: null };
-  return { rows: (rows ?? []) as any[], origin, profile };
+  // And, once replies have kinds, the person's switch for each kind.
+  let switches: Record<string, boolean> | null = null;
+  if (kinded && rows?.some((r: any) => r.reply_by === "auto")) {
+    const { loadSwitches } = await import("@/lib/replyplan.server");
+    switches = (await loadSwitches(supabase)).switches;
+  }
+  return { rows: (rows ?? []) as any[], origin, profile, kinded, switches };
 }
 
 /**
@@ -497,14 +597,35 @@ async function approvedReplies(supabase: any, limit: number) {
  * "approved" in the one statement that checks it is still there, so two
  * callers cannot both win it). True only when claimed.
  */
-async function heldOrClaimed(supabase: any, row: any, profile: any, origin: boolean): Promise<boolean> {
+async function heldOrClaimed(
+  supabase: any,
+  row: any,
+  profile: any,
+  origin: boolean,
+  kinds: { switches: Record<string, boolean> | null } | null = null,
+): Promise<boolean> {
   if (!isReplyable(row.from_addr) || !String(row.reply_draft ?? "").trim()) return false;
   const { maySend, threadRows } = await import("@/lib/replyguard.server");
   const thread = await threadRows(supabase, row.thread_id);
-  const verdict =
+  const by = origin ? (row.reply_by ?? null) : undefined;
+  let verdict: { ok: true } | { ok: false; why: string } =
     thread === null
       ? { ok: false as const, why: "the conversation could not be read, so it was not sent" }
-      : maySend(row, thread, profile, origin ? (row.reply_by ?? null) : undefined);
+      : maySend(row, thread, profile, by, kinds ? { kind: row.reply_kind ?? null, switches: kinds.switches, facts: row.reply_plan?.facts } : undefined);
+  // The inbox reading stores no sent mail, so a reply the person wrote in
+  // Gmail itself is asked of Gmail: labels and dates only. One that has gone
+  // holds every reply; one that cannot be told holds the engine's own.
+  if (verdict.ok && row.thread_id) {
+    let answered: boolean | null = null;
+    try {
+      const { answeredInGmail } = await import("@/lib/gmail.server");
+      answered = typeof answeredInGmail === "function" ? await answeredInGmail(supabase, row.thread_id, row.received_at) : null;
+    } catch {
+      answered = null;
+    }
+    if (answered === true) verdict = { ok: false, why: "answered from Gmail since it arrived" };
+    else if (answered === null && by === "auto") verdict = { ok: false, why: "whether it was answered from Gmail could not be told, so it was not sent automatically" };
+  }
   if (!verdict.ok) {
     // Back to a draft for the person, with why; never sent from here.
     await supabase
@@ -547,13 +668,13 @@ async function heldOrClaimed(supabase: any, row: any, profile: any, origin: bool
 export async function sendApprovedReplies(supabase: any): Promise<{ sent: number; failed: number; held: number }> {
   const out = { sent: 0, failed: 0, held: 0 };
   // Well under Gmail's daily ceiling, and a runaway cannot spend it.
-  const { rows: waiting, origin, profile } = await approvedReplies(supabase, 10);
+  const { rows: waiting, origin, profile, kinded, switches } = await approvedReplies(supabase, 10);
   if (!waiting.length) return out;
 
   const { sendReply, messageIdHeader } = await import("@/lib/gmail.server");
   for (const row of waiting) {
     // One at a time: each is judged after the one before it has gone.
-    if (!(await heldOrClaimed(supabase, row, profile, origin))) {
+    if (!(await heldOrClaimed(supabase, row, profile, origin, kinded ? { switches } : null))) {
       if (isReplyable(row.from_addr) && String(row.reply_draft ?? "").trim()) out.held++;
       continue;
     }
@@ -589,6 +710,20 @@ export async function recordReplyResult(
       reply_error: sent ? null : String(result.error ?? "unknown error").slice(0, 500),
     })
     .eq("id", result.id);
+
+  // A reply that confirmed an interview time, once gone: the time booked for
+  // that employer, its other held times let go (replyplan.server.ts).
+  if (sent && !HAS_REPLY_KIND.no) {
+    try {
+      const { data: row } = await supabase.from("emails").select("message_id, reply_kind, reply_plan").eq("id", result.id).maybeSingle();
+      if (row?.reply_kind === "scheduling" && row?.reply_plan?.mode === "confirm") {
+        const { bookConfirmed } = await import("@/lib/replyplan.server");
+        await bookConfirmed(supabase, row);
+      }
+    } catch {
+      /* the booking is a convenience; the reply has gone either way */
+    }
+  }
 
   return { ok: true as const };
 }

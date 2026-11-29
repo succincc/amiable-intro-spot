@@ -162,6 +162,21 @@ describe("one reply to one word", () => {
     expect(mayAutoApprove({ autopilot: false, auto_reply: true })).toBe(false);
     expect(mayAutoApprove({ autopilot: true })).toBe(false);
   });
+
+  it("once replies have kinds, sends the engine's own only as a kind switched on, resting on no fact unconfirmed", () => {
+    const row = { message_id: "a", from_addr: "r@e.test", received_at: at(1), reply_draft: "Thank you" };
+    const sw = { scheduling: true, acknowledge: false };
+    expect(maySend(row, [], on, "auto", { kind: "scheduling", switches: sw }).ok).toBe(true);
+    expect(maySend(row, [], on, "auto", { kind: "acknowledge", switches: sw }).ok).toBe(false);
+    expect(maySend(row, [], on, "auto", { kind: null, switches: sw }).ok).toBe(false);
+    expect(maySend(row, [], on, "auto", { kind: "scheduling", switches: null }).ok).toBe(false);
+    expect(maySend(row, [], on, "auto", { kind: "scheduling", switches: sw, facts: [{ field: "over_18", cls: "unverified" }] }).ok).toBe(false);
+    expect(maySend(row, [], on, "auto", { kind: "scheduling", switches: sw, facts: [{ field: "over_18", cls: "verified" }] }).ok).toBe(true);
+    // The person's own approval is theirs, whatever the switches.
+    expect(maySend(row, [], on, null, { kind: null, switches: {} }).ok).toBe(true);
+    // Still one reply to one word.
+    expect(maySend(row, [{ message_id: "b", direction: "out", received_at: at(2), reply_state: "none" }], on, "auto", { kind: "scheduling", switches: sw }).ok).toBe(false);
+  });
 });
 
 describe("an assessment's completion, dated by the employer's word", () => {

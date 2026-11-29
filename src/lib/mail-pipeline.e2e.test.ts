@@ -40,6 +40,8 @@ vi.mock("@/lib/gmail.server", () => ({
     return { ok: true };
   },
   messageIdHeader: async () => null,
+  // Nothing written from Gmail itself in these conversations.
+  answeredInGmail: async () => false,
 }));
 const replies: Array<{ who: string; threadId: string }> = [];
 
@@ -219,8 +221,12 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
     // Who cleared a reply is a newer column (20261129150000). On a database
     // without it, the conversation rules are checked and the origin is not.
     const origin = !(await admin.from("emails").select("reply_by").limit(1)).error;
+    // And, once replies have kinds (20261129160000), the engine's own goes
+    // only as a kind the person switched on: "engine" is one switched on for
+    // everyone but person 1; "unswitched" is a kind nobody switched on.
+    const kinds = origin && !(await admin.from("emails").select("reply_kind").limit(1)).error;
     for (let i = 0; i < N; i++) {
-      const row = (k: string, thread: string, h: number, by: string | null) => ({
+      const row = (k: string, thread: string, h: number, by: string | null, kind: string | null = null) => ({
         user_id: uid(i),
         message_id: `p${i + 1}-send-${k}`,
         thread_id: `p${i + 1}-send-${thread}`,
@@ -233,15 +239,19 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
         reply_state: "approved",
         reply_draft: "Thank you. I am free on Tuesday.",
         ...(origin ? { reply_by: by } : {}),
+        ...(kinds ? { reply_kind: kind } : {}),
       });
       await admin
         .from("emails")
         .insert([
-          row("old", "same", 3, "auto"),
-          row("new", "same", 2, "auto"),
+          row("old", "same", 3, "auto", "scheduling"),
+          row("new", "same", 2, "auto", "scheduling"),
           row("mine", "own", 2, null),
-          row("engine", "engine", 2, "auto"),
+          row("engine", "engine", 2, "auto", "scheduling"),
+          ...(kinds ? [row("unswitched", "unswitched", 2, "auto", "follow_up")] : []),
         ]);
+      if (kinds && i > 0)
+        await admin.from("reply_switches").upsert({ user_id: uid(i), scheduling: true }, { onConflict: "user_id" });
     }
     // Person 1's autopilot is off: the engine's approvals are theirs to send, not ours.
     const { data: before } = await admin.from("profile").select("user_id, autopilot, auto_reply");
@@ -276,6 +286,7 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
         .sort();
       expect(by["old"]).toBe("draft");
       expect(by["mine"]).toBe("sent");
+      if (kinds) expect(by["unswitched"]).toBe("draft");
       if (i === 0 && origin) {
         expect(by["new"]).toBe("draft");
         expect(by["engine"]).toBe("draft");

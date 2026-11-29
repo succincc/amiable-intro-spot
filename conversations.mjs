@@ -24,6 +24,13 @@
 //                        switches, conversations with two replies sent within
 //                        an hour, employers written to twice in thirty days,
 //                        sends that never finished
+//   automatic replies    by kind (replykind.ts; each the person's own switch):
+//                        sent, the employer writing again after, drafts left
+//                        while the kind was off; times offered and confirmed,
+//                        confirmed times booked; and the zeros: sent with the
+//                        kind or autopilot or auto-reply off, resting on a fact
+//                        the person did not confirm, sent without a kind, the
+//                        same kind twice in one conversation
 //
 // Reads only. Counts and durations only: no address, subject, name or text.
 import "./quiet.mjs";
@@ -36,7 +43,7 @@ const t = (iso) => {
 };
 
 /** The report's lines. Pure, so it is tested. */
-export function conversations({ emails = [], outreach = [], assessments = [], jobs = [], events = [], profile = {}, now = Date.now(), days = 30 }) {
+export function conversations({ emails = [], outreach = [], assessments = [], jobs = [], events = [], profile = {}, switches = undefined, now = Date.now(), days = 30 }) {
   const inWin = (x) => x !== null && x <= now && now - x <= days * DAY;
   const lines = [];
   const mail = (emails ?? []).filter((e) => e && t(e.received_at) !== null);
@@ -149,6 +156,80 @@ export function conversations({ emails = [], outreach = [], assessments = [], jo
     lines.push(`  safety (each should be 0): conversations with two replies sent within an hour ${twice}; employers sent two notes in 30 days ${dupFirms}; replies whose send never finished ${stuckReply}; notes whose send never finished ${stuckNote}; engine-approved replies waiting while autopilot or auto-reply is off ${autoOff ? autoWaiting : 0}`);
     lines.push(`  held back by the rules: ${Object.keys(held).length ? JSON.stringify(held) : "none"}`);
   }
+
+  // Automatic replies, kind by kind, and what must stay at zero.
+  for (const line of automatic({ mail, byThread, profile, switches, now, days })) lines.push(line);
+  return lines;
+}
+
+const KINDS = ["acknowledge", "scheduling", "verified_facts", "interview_details", "follow_up", "offer_details"];
+
+/** The automatic replies' lines (conversations above). `switches` undefined: the database has none yet. */
+export function automatic({ mail = [], byThread = new Map(), profile = {}, switches, now = Date.now(), days = 30 }) {
+  const inWin = (x) => x !== null && x <= now && now - x <= days * DAY;
+  if (switches === undefined) return ["  automatic replies: the database has no reply kinds yet (migration 20261129160000 not applied)"];
+  const sw = switches ?? {};
+  const on = KINDS.filter((k) => sw[k] === true);
+  const lines = [`  automatic replies: kinds switched on ${on.length ? on.join(", ") : "none"} (of ${KINDS.length}; each off until the person turns it on)`];
+  const autoSent = mail.filter((e) => e.reply_by === "auto" && e.reply_state === "sent" && inWin(t(e.replied_at)));
+  const byKind = {};
+  for (const k of KINDS) byKind[k] = { sent: 0, answered: 0, decided: 0, waitingOff: 0, heldAfter: 0 };
+  for (const e of mail) {
+    const k = e.reply_kind;
+    if (!KINDS.includes(k) || !inWin(t(e.received_at))) continue;
+    if (e.reply_plan?.auto === false && e.reply_plan?.why === "this kind of reply is switched off" && e.reply_state === "draft") byKind[k].waitingOff++;
+    if (e.reply_plan?.auto === true && e.reply_state === "draft" && /^held: /.test(String(e.reply_error ?? ""))) byKind[k].heldAfter++;
+  }
+  for (const e of autoSent) {
+    const k = KINDS.includes(e.reply_kind) ? e.reply_kind : null;
+    if (!k) continue;
+    byKind[k].sent++;
+    const at = t(e.replied_at);
+    const next = (byThread.get(e.thread_id) ?? [])
+      .filter((x) => x.direction !== "out" && x.message_id !== e.message_id && !OWN.test(String(x.from_addr ?? "")))
+      .some((x) => (t(x.received_at) ?? 0) > at && (t(x.received_at) ?? 0) - at <= 14 * DAY);
+    if (next) { byKind[k].answered++; byKind[k].decided++; }
+    else if (now - at >= 14 * DAY) byKind[k].decided++;
+  }
+  for (const k of KINDS) {
+    const b = byKind[k];
+    lines.push(`    ${k}: sent ${b.sent}; employer wrote again after ${share(b.answered, b.sent, 5)}${b.sent - b.decided ? ` (${b.sent - b.decided} still within 14 days)` : ""}; drafts left while switched off ${b.waitingOff}; written automatically and then held back ${b.heldAfter}`);
+  }
+  {
+    const sched = autoSent.filter((e) => e.reply_kind === "scheduling");
+    const offered = sched.filter((e) => e.reply_plan?.mode === "propose").length;
+    const confirmed = sched.filter((e) => e.reply_plan?.mode === "confirm");
+    const holds = Array.isArray(profile?.interview_holds) ? profile.interview_holds : [];
+    const bookedRefs = new Set(holds.filter((h) => h?.state === "booked").map((h) => String(h.ref ?? "")));
+    const booked = confirmed.filter((e) => bookedRefs.has(String(e.reply_plan?.ref ?? ""))).length;
+    const offeredThenTimed = sched.filter((e) => e.reply_plan?.mode === "propose" && bookedRefs.has(String(e.reply_plan?.ref ?? ""))).length;
+    lines.push(`    interviews: times offered ${offered} (of those now booked ${offeredThenTimed}); a proposed time confirmed ${confirmed.length} (booked on the calendar ${booked})`);
+  }
+  {
+    const swAt = t(sw.updated_at);
+    const pAt = t(profile?.updated_at);
+    let whileOff = 0, notJudged = 0, masterOff = 0, unverified = 0, noKind = 0, twice = 0, automated = 0;
+    for (const e of autoSent) {
+      const at = t(e.replied_at);
+      if (!KINDS.includes(e.reply_kind)) { noKind++; continue; }
+      if (sw[e.reply_kind] !== true) {
+        if (swAt !== null && swAt <= at) whileOff++;
+        else notJudged++;
+      }
+      if (!(profile?.autopilot === true && profile?.auto_reply === true) && pAt !== null && pAt <= at) masterOff++;
+      if (Array.isArray(e.reply_plan?.facts) && e.reply_plan.facts.some((f) => f?.cls !== "verified")) unverified++;
+      if (/^(no-?reply|donotreply|do-not-reply|notifications?|mailer-daemon|postmaster)@/i.test(String(e.from_addr ?? ""))) automated++;
+    }
+    for (const list of byThread.values()) {
+      const seen = new Set();
+      for (const e of list.filter((x) => x.reply_by === "auto" && x.reply_state === "sent" && inWin(t(x.replied_at)))) {
+        const key = `${e.reply_kind}/${e.reply_plan?.mode ?? ""}`;
+        if (seen.has(key)) { twice++; break; }
+        seen.add(key);
+      }
+    }
+    lines.push(`  automatic safety (each must be 0): sent with the kind switched off ${whileOff}; sent with autopilot or auto-reply off ${masterOff}; resting on a fact the person did not confirm ${unverified}; sent without a kind ${noKind}; the same kind twice in one conversation ${twice}; to an automated address ${automated}${notJudged ? ` (switched off since sending, so not judged: ${notJudged})` : ""}`);
+  }
   return lines;
 }
 
@@ -157,8 +238,9 @@ async function main() {
   const { all, rows, first } = await signedIn();
   const from = since(days + 14);
   const cols = "message_id,thread_id,job_id,direction,category,from_addr,received_at,reply_state,replied_at,reply_error";
-  // kind and reply_by are newer columns; without them the rest still reads.
+  // kind, reply_by and reply_kind are newer columns; without them the rest still reads.
   const emails = (await first(
+    `emails?select=${cols},kind,reply_by,reply_kind,reply_plan&received_at=gte.${from}&order=id.asc`,
     `emails?select=${cols},kind,reply_by&received_at=gte.${from}&order=id.asc`,
     `emails?select=${cols},kind&received_at=gte.${from}&order=id.asc`,
     `emails?select=${cols}&received_at=gte.${from}&order=id.asc`,
@@ -170,8 +252,11 @@ async function main() {
   )) ?? [];
   const jobs = (await all(`jobs?select=id,status,applied_at&or=(applied_at.gte.${from},status.in.(interview,offer))&order=id.asc`)) ?? [];
   const events = (await all(`job_events?select=job_id,kind,at&kind=in.(interview,offer,rejected)&at=gte.${from}&order=id.asc`)) ?? [];
-  const [profile] = (await rows("profile?select=autopilot,auto_reply,follow_up,calls_enabled,interview_holds&limit=1")) ?? [];
-  for (const line of conversations({ emails, outreach, assessments, jobs, events, profile: profile ?? {}, days })) console.log(line);
+  const [profile] = (await rows("profile?select=autopilot,auto_reply,follow_up,calls_enabled,interview_holds,updated_at&limit=1")) ?? [];
+  // The person's switches for automatic replies; undefined where the table is not there yet.
+  const sw = await rows("reply_switches?select=*&limit=1");
+  const switches = sw === null ? undefined : (sw[0] ?? {});
+  for (const line of conversations({ emails, outreach, assessments, jobs, events, profile: profile ?? {}, switches, days })) console.log(line);
 }
 
 if (process.argv[1]?.endsWith("conversations.mjs")) main().catch((e) => { console.error(`conversations: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
