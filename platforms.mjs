@@ -62,6 +62,7 @@ export function untriedClass(j) {
 export function stopClass(j) {
   const h = String(j.help_reason ?? "");
   const e = String(j.last_error ?? "").toLowerCase();
+  if (h === "apply_yourself") return "job board: the person applies on it themselves";
   if (h === "unconfirmed" || /nothing confirmed it|may already have been sent|never sent again/.test(e)) return "held: Submit may have been pressed";
   if (h === "captcha" || /captcha|human check|prove it is a person|verify you are/.test(e)) return "security check (person)";
   if (h === "email_verification" || /verification code|security code/.test(e)) return "emailed code";

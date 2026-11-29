@@ -100,6 +100,9 @@ jobs:
           E2E_PARALLEL: ${{ github.event.inputs.parallel }}
           E2E_ONLY_SIZES: ${{ github.event.inputs.only_sizes == 'true' && '1' || '' }}
         run: node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
+      - name: Job board postings, routed and applied with no board page opened (docs/BOARDS.md)
+        if: ${{ !cancelled() }}
+        run: node loadtest/e2e/boards.mjs | tee "$RUNNER_TEMP/boards.txt"
       - name: Certification scenarios
         if: ${{ !cancelled() && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
         env:

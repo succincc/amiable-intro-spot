@@ -1,0 +1,99 @@
+{
+  "about": "Made-up job board postings and the route each must be given (boardroute.mjs routeFor), and one hand-off record (handoffRecord). Synthetic: no real employer, person or address. Read by unit.mjs.",
+  "now": "2026-11-30T12:00:00Z",
+  "others": [
+    { "id": "e1", "title": "Assistant Store Manager", "company": "Acme Example Inc.", "location": "Exampleton, NJ", "url": "https://acmeexample.wd5.myworkdayjobs.com/en-US/External/job/Exampleton-NJ/Assistant-Store-Manager_R100", "ats": "workday", "status": "queued", "found_at": "2026-11-29T10:00:00Z" },
+    { "id": "e2", "title": "Shift Lead", "company": "Example Foods", "location": "Otherville, NJ", "url": "https://boards.greenhouse.io/examplefoods/jobs/7", "ats": "greenhouse", "status": "applied", "applied_at": "2026-11-28T10:00:00Z", "found_at": "2026-11-27T10:00:00Z" },
+    { "id": "e3", "title": "Shift Lead", "company": "Example Foods", "location": "Exampleton, NJ", "url": "https://www.linkedin.com/jobs/view/1000000099/", "ats": "linkedin", "status": "queued", "found_at": "2026-11-27T10:00:00Z" }
+  ],
+  "known": ["sample works"],
+  "cases": [
+    {
+      "name": "an Indeed posting whose apply address is the employer's Workday: the direct route, under Workday's lane",
+      "job": { "id": "b1", "url": "https://www.indeed.com/viewjob?jk=aaaa000000000001", "apply_url": "https://acmeexample.wd5.myworkdayjobs.com/en-US/External/job/R200", "ats": "indeed", "title": "Stock Associate", "company": "Acme Example", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "direct", "via": "apply_url", "ats": "workday" }
+    },
+    {
+      "name": "a LinkedIn 'apply on company site' redirect already held, carrying the employer's Greenhouse address: decoded, never opened",
+      "job": { "id": "b2", "url": "https://www.linkedin.com/jobs/view/externalApply/1000000002?url=https%3A%2F%2Fboards.greenhouse.io%2Fsampleco%2Fjobs%2F42%3Fgh_src%3Dlinkedin&urlHash=Ab", "apply_url": null, "ats": "linkedin", "title": "Office Coordinator", "company": "Sample Co", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "direct", "via": "redirect_param", "ats": "greenhouse" }
+    },
+    {
+      "name": "a redirect carried twice over (a board's redirect inside another's): the employer's address inside both",
+      "job": { "id": "b3", "url": "https://www.ziprecruiter.com/job-redirect?target=https%3A%2F%2Fwww.indeed.com%2Fapplystart%3Furl%3Dhttps%253A%252F%252Fjobs.lever.co%252Fsampleco%252Fabc-123", "ats": "ziprecruiter", "title": "Courier", "company": "Sample Co", "status": "new", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "direct", "via": "redirect_param", "ats": "lever" }
+    },
+    {
+      "name": "an employer's own careers page as the apply address: direct, for the general form-filler (no system named)",
+      "job": { "id": "b4", "url": "https://www.monster.com/job-openings/clerk-exampleton-nj--0001", "apply_url": "https://careers.example.test/jobs/clerk-17", "ats": null, "source": "monster", "title": "Clerk", "company": "Example Test", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "direct", "via": "apply_url", "ats": null }
+    },
+    {
+      "name": "a LinkedIn posting whose role the employer's own Workday feed already gave us: the same role, applied to there",
+      "job": { "id": "b5", "url": "https://www.linkedin.com/jobs/view/1000000005/", "ats": "linkedin", "title": "Assistant Store Manager - R100", "company": "Acme Example", "location": "Exampleton, New Jersey, United States", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "direct", "via": "employer_posting", "job_id": "e1" }
+    },
+    {
+      "name": "the same employer and role in another town is another job: not matched, and nothing else is on record: the hand-off",
+      "job": { "id": "b6", "url": "https://www.indeed.com/viewjob?jk=aaaa000000000006", "ats": "indeed", "title": "Shift Lead", "company": "Example Foods", "location": "Farplace, NY", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "handoff" }
+    },
+    {
+      "name": "a board posting is never matched to another board's posting of the same role",
+      "job": { "id": "b7", "url": "https://www.indeed.com/viewjob?jk=aaaa000000000007", "ats": "indeed", "title": "Shift Lead", "company": "Example Foods", "location": "Exampleton, NJ", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "handoff" }
+    },
+    {
+      "name": "an employer the person already watches, the posting a few hours old: its own feed is read first",
+      "job": { "id": "b8", "url": "https://www.ziprecruiter.com/jobs/sample-works/0a1b2c3d", "ats": "ziprecruiter", "title": "Driver", "company": "Sample Works LLC", "status": "new", "found_at": "2026-11-30T06:00:00Z" },
+      "want": { "route": "pending" }
+    },
+    {
+      "name": "the same, three days on: waiting is over, the hand-off",
+      "job": { "id": "b9", "url": "https://www.ziprecruiter.com/jobs/sample-works/0a1b2c3e", "ats": "ziprecruiter", "title": "Driver", "company": "Sample Works LLC", "status": "queued", "found_at": "2026-11-27T06:00:00Z" },
+      "want": { "route": "handoff" }
+    },
+    {
+      "name": "a redirect whose carried address is the board again, and nothing else: no employer address, the hand-off",
+      "job": { "id": "b10", "url": "https://www.linkedin.com/jobs/view/externalApply/1000000010?url=https%3A%2F%2Fwww.linkedin.com%2Fjobs%2Fview%2F1000000010", "ats": "linkedin", "title": "Teller", "company": "Example Bank", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "handoff" }
+    },
+    {
+      "name": "a carried address that is not a web address is not taken",
+      "job": { "id": "b11", "url": "https://uk.indeed.com/rc/clk?jk=aaaa000000000011&url=javascript%3Aalert(1)", "ats": "indeed", "title": "Porter", "company": "Example Hotel", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "handoff" }
+    },
+    {
+      "name": "an employer posting that is not on a board is not this program's to route",
+      "job": { "id": "b12", "url": "https://jobs.lever.co/sampleco/abc-999", "ats": "lever", "title": "Courier", "company": "Sample Co", "status": "queued", "found_at": "2026-11-30T08:00:00Z" },
+      "want": { "route": "not_board" }
+    }
+  ],
+  "handoff": {
+    "job": { "id": "b6", "url": "https://www.indeed.com/viewjob?jk=aaaa000000000006", "ats": "indeed", "title": "Shift Lead", "company": "Example Foods", "status": "queued", "tailored_resume": "Made-up resume text for this posting." },
+    "profile": {
+      "full_name": "Pat Example", "email": "pat@example.test", "phone": "555-0100", "city": "Exampleton", "state": "NJ",
+      "linkedin_url": "https://www.linkedin.com/in/pat-example", "portfolio_url": "not a link",
+      "work_authorized": "Yes", "needs_sponsorship": "No", "over_18": "Yes", "earliest_start": "Immediately", "willing_to_relocate": "Yes",
+      "citizenship": "", "date_of_birth": null, "resume_text": "Made-up resume text."
+    },
+    "marks": [{ "item": "fact:work_authorized", "state": "confirmed", "value": "Yes" }],
+    "answers": [
+      { "question": "How many years of retail experience do you have?", "answer": "4", "confirmed": true, "generated": false, "provenance": "person" },
+      { "question": "Do you have a valid driver's license?", "answer": "Yes", "confirmed": true, "generated": false, "provenance": "rule" },
+      { "question": "Why do you want this job?", "answer": "A model wrote this.", "confirmed": true, "generated": true, "provenance": "assumed" },
+      { "question": "What is your gender?", "answer": "Made-up", "confirmed": true, "generated": false, "provenance": "person" },
+      { "question": "Have you ever been terminated from a job?", "answer": "No", "confirmed": true, "generated": false, "provenance": "person" },
+      { "question": "Do you have relatives working for this company?", "answer": "No", "confirmed": true, "generated": false, "provenance": "person" },
+      { "question": "Are you willing to work weekends?", "answer": "Yes", "confirmed": false, "generated": false, "provenance": "person" },
+      { "question": "What shifts can you work?", "answer": "Evenings and weekends", "confirmed": true, "generated": false, "provenance": "person" }
+    ],
+    "want": {
+      "board": "indeed",
+      "resume": "tailored",
+      "open_url": "https://www.indeed.com/viewjob?jk=aaaa000000000006",
+      "ready": ["Full name", "Email", "Phone", "City", "State", "LinkedIn profile", "Are you authorized to work in the United States?", "Are you willing to relocate?", "How many years of retail experience do you have?", "What shifts can you work?"],
+      "to_answer": ["Will you need visa sponsorship to work?", "Are you 18 or older?", "When could you start a new job?"]
+    }
+  }
+}

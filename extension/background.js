@@ -220,13 +220,27 @@ async function recordUnknowns(unknowns) {
 // ---------------------------------------------------------------------------
 // apply to one job
 // ---------------------------------------------------------------------------
+// Job boards — LinkedIn, Indeed, ZipRecruiter, Monster — are never filled
+// or pressed from here, and no board session is read: none of them permits
+// a program to apply for a person (docs/BOARDS.md, boardroute.mjs). A board
+// posting goes to the person's "apply yourself" list instead.
+const BOARD_HOST = /(^|\.)(linkedin\.com|indeed\.(com|ca|co\.uk|com\.au|de|fr|ie)|ziprecruiter\.(com|ca|co\.uk)|monster\.(com|ca|co\.uk|ie|de|fr))$/i;
+function onBoard(u) {
+  try { return BOARD_HOST.test(new URL(String(u)).hostname); } catch { return false; }
+}
+const BOARD_NOTE = "A job board takes this application only on its own site, and ApplyNow does not apply on job boards for you. Open the posting and apply yourself: your resume and verified answers are ready on the posting.";
+
 async function applyToJob(job, profile, answers) {
   const target = job.apply_url || job.url;
+  if (onBoard(target)) return { status: "needs_help", help_reason: "apply_yourself", note: BOARD_NOTE };
   const tab = await chrome.tabs.create({ url: target, active: false });
   currentTabId = tab.id;
 
   try {
     await waitForLoad(tab.id);
+    // An employer's link that went on to a job board: nothing there is read.
+    const landed = await chrome.tabs.get(tab.id).catch(() => null);
+    if (landed && onBoard(landed.url)) return { status: "needs_help", help_reason: "apply_yourself", note: BOARD_NOTE };
 
     // 1. Look before touching anything
     const look = await ask(tab.id, { type: "INSPECT" });
@@ -513,6 +527,12 @@ async function askFrame(tabId, frameId, message) {
  *   { left: true, note }   — the tab is left open for its owner.
  */
 async function assist(job, profile, answers, file, dryRun) {
+  // A job board's page is opened for the person and left to them: nothing
+  // on it is filled or pressed (onBoard).
+  if (onBoard(job.apply_url || job.url)) {
+    await chrome.tabs.create({ url: job.apply_url || job.url, active: true });
+    return { left: true, note: "a job board's page: opened for you, nothing filled" };
+  }
   const tab = await chrome.tabs.create({ url: job.apply_url || job.url, active: true });
   let tabId = tab.id;
   // A portal that opens its application in a tab of its own: follow it.
@@ -787,35 +807,11 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
     })();
     return true;
   }
+  // Retired (docs/BOARDS.md): board cookies are no longer read or stored.
+  // ApplyNow never signs in to LinkedIn, Indeed or ZipRecruiter for anyone.
   if (msg.type === "SYNC_SESSIONS") {
-    (async () => {
-      try {
-        const [p] = (await db("profile?id=eq.1&select=email")) ?? [];
-        const synced = [];
-        for (const host of ["linkedin.com", "indeed.com", "ziprecruiter.com"]) {
-          const cookies = await chrome.cookies.getAll({ domain: host }).catch(() => []);
-          if (!cookies.length) continue;
-          await db("site_accounts?on_conflict=user_id,host", {
-            method: "POST",
-            headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-            body: JSON.stringify({
-              host,
-              email: p?.email || "",
-              password: "",
-              status: "active",
-              note: `synced ${cookies.length} cookies from Chrome`,
-              session_state: { cookies, captured_at: new Date().toISOString() },
-              session_updated_at: new Date().toISOString(),
-            }),
-          });
-          synced.push(`${host} (${cookies.length})`);
-        }
-        reply({ ok: true, synced });
-      } catch (e) {
-        reply({ ok: false, error: String(e.message) });
-      }
-    })();
-    return true;
+    reply({ ok: false, error: "Board sessions are no longer used: ApplyNow never signs in to LinkedIn, Indeed or ZipRecruiter for you, because their terms forbid it." });
+    return false;
   }
   return false;
 });

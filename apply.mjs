@@ -64,6 +64,7 @@ import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } fr
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-selectors.mjs";
 import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
+import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps } from "./submitgate.mjs";
 
@@ -476,7 +477,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -10290,9 +10291,58 @@ function previousWorker(profile) {
   return statementAnswer("Have you ever worked for this employer?", profile);
 }
 
+// A board's own application form (Easy Apply, Indeed Apply, 1-Click Apply)
+// is never used: see boardGate.
+const BOARD_FORMS = false;
+
+/**
+ * What the applier does with a posting found on a job board, before any
+ * page is opened: { job } to open the employer's own application instead,
+ * { handoff: true } for the person's list, or {} for a posting not on a board.
+ */
+export function boardGate(job) {
+  const board = boardOfPosting(job);
+  if (!board) return {};
+  const at = String(job.apply_url || job.url || "");
+  if (at && !boardOf(at)) return { job: { ...job, ats: systemOf(at) ?? (BOARDS.includes(String(job.ats ?? "")) ? null : job.ats) } };
+  const carried = carriedAddress(job.apply_url) ?? carriedAddress(job.url);
+  if (carried) return { job: { ...job, apply_url: carried, ats: systemOf(carried) } };
+  return { handoff: true };
+}
+
+/** The posting to the person's "apply yourself" list, with its record (board_routes). */
+async function handOff(job, profile, answers, landedOn = null) {
+  const board = boardOfPosting(job) ?? landedOn;
+  if (!DRY_RUN) {
+    const record = handoffRecord({ ...job, board }, profile, answers);
+    await db("board_routes?on_conflict=user_id,job_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ job_id: job.id, board, route: "handoff", reason: landedOn ? "the employer's link went on to the job board" : "no employer address on record; the job board's page is not opened", handoff: record, decided_at: new Date().toISOString() }),
+    }).catch(() => {});
+  }
+  used("job board posting handed to the person, not opened");
+  return { status: "needs_help", help_reason: "apply_yourself", note: handoffNote({ ...job, board }) };
+}
+
 async function applyToJobOnce(context, job, profile, answers) {
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
+  // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is
+  // never opened here: no board permits a program to apply for a person,
+  // and each forbids automated access (boardroute.mjs, docs/BOARDS.md).
+  // The employer's own application where its address is on record; the
+  // person's "apply yourself" list, with everything ready, where it is not.
+  {
+    const gate = boardGate(job);
+    if (gate.handoff) return await handOff(job, profile, answers);
+    if (gate.job) {
+      // The employer's address, put first on the record too, so what was
+      // opened is what the record says (boardpass.mjs does the same).
+      if (!DRY_RUN && (gate.job.apply_url !== job.apply_url || gate.job.ats !== job.ats)) await patchJob(job.id, { apply_url: gate.job.apply_url, ats: gate.job.ats }).catch(() => {});
+      job = gate.job;
+    }
+  }
   // A posting outside the United States: "Are you legally authorized to
   // work in the country where this job is located?" is then not answered
   // from the profile's United States facts (screening.mjs aboutUS). This
@@ -10385,6 +10435,9 @@ async function applyToJobOnce(context, job, profile, answers) {
     await page.goto(job.apply_url || job.url, {
       waitUntil: "domcontentloaded", timeout: 45000,
     });
+    // An employer's link that went on to a job board: nothing on the board
+    // is read, filled or pressed.
+    if (boardOf(page.url())) return await handOff(job, profile, answers, boardOf(page.url()));
 
     // --- blockers, before touching anything ---
     const body = (await page.innerText("body").catch(() => "")).toLowerCase();
@@ -10461,7 +10514,10 @@ async function applyToJobOnce(context, job, profile, answers) {
       (["linkedin", "indeed", "ziprecruiter"].includes(String(job.ats || "").toLowerCase())
         ? String(job.ats).toLowerCase()
         : null);
-    if (boardPlatform && !FOLLOW_UP) {
+    // Never true: a board's own form is not used (boardGate above, and
+    // docs/BOARDS.md). What follows is kept, unused, until the owner removes
+    // it with major-boards-engine.mjs.
+    if (BOARD_FORMS && boardPlatform && !FOLLOW_UP) {
       const boardHost = BOARD_HOSTS[boardPlatform];
       const acctRows = (await db(`site_accounts?host=ilike.*${encodeURIComponent(boardHost)}*&select=*`).catch(() => [])) ?? [];
       const boardAccount = acctRows.find((r) => r.status !== "failed") ?? acctRows[0] ?? null;

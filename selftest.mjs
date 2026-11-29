@@ -553,9 +553,11 @@ let sfGot = null;
 // wait for one had ended. Expected: the employer's form, reached and sent.
 // A job board's own application (Indeed's, served here under a name of its
 // own): one step, whose button that sends it says only "Apply", with a
-// hidden "Submit" of another layout after it. Indeed's way on lists
-// "Apply" among its words, so the step's sending button was pressed as a
-// way on, with no gate asked and nothing on the record of the press.
+// hidden "Submit" of another layout after it. It was once pressed through
+// the Submit gate; since 30 Nov 2026 a board's own page is never opened,
+// filled or pressed (boardroute.mjs, docs/BOARDS.md), so the expected
+// ending is the person's "apply yourself" list, with the page never asked
+// for and its Apply never pressed.
 const INDEED_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Stock Lead - Indeed</title></head><body>
 <h1>Stock Lead</h1><p>Indeed Co is hiring a Stock Lead in Princeton, NJ. Requirements: inventory counts and receiving.</p>
 <button id="indeedApplyButton" onclick="location.href='/indeed/apply'">Apply now</button></body></html>`;
@@ -566,6 +568,7 @@ const INDEED_STEP = `<!doctype html><html><head><meta charset="utf-8"><title>App
 <button type="button" style="display:none" id="old-submit">Submit</button>
 </body></html>`;
 let indeedPressed = 0;
+let indeedOpened = 0;
 const BOARD2_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Remote Media Coordinator</title></head><body style="margin:0">
 <div style="padding:8px"><input type="text" placeholder="🔍 Search" name="q"> <input type="text" placeholder="🌏 Location" name="where"> <select name="sort"><option>Latest jobs</option><option>Highest paid</option></select></div>
 <h1>Remote Media Coordinator</h1>
@@ -715,6 +718,8 @@ let acctThirdParty = 0;
 let acctDeclined = 0;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
+  // Any request at all on the job board's host is a page of the board asked for.
+  if (/^selftest\.indeed\.com\b/i.test(String(req.headers.host ?? ""))) indeedOpened++;
   if (url.pathname === "/rest/v1/rpc/begin_submit") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -1433,13 +1438,29 @@ const cases = [
       : null,
   },
   {
-    name: "board form: a job board's step whose sending button says only Apply is pressed through the Submit gate, once, never as a way on",
+    name: "board form: a job board's own application is never opened, filled or pressed; the posting goes to the person's apply-yourself list",
     job: { id: "selftest-indeed", url: `${INDEED}/viewjob?from=selftest`, apply_url: `${INDEED}/viewjob?from=selftest`, title: "Stock Lead", company: "Indeed Co", ats: "indeed", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
     expect: (o) =>
       o.status === "threw" ? `it threw instead of answering: ${o.note}`
-      : indeedPressed !== 1 ? `its Apply was pressed ${indeedPressed} time(s)`
-      : gateAsked["selftest-indeed"] !== 1 ? `the Submit gate was asked ${gateAsked["selftest-indeed"] ?? 0} time(s) before the press that sent it`
-      : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
+      : indeedPressed !== 0 ? `its Apply was pressed ${indeedPressed} time(s)`
+      : indeedOpened !== 0 ? `the board's page was asked for ${indeedOpened} time(s)`
+      : (gateAsked["selftest-indeed"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-indeed"]} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "apply_yourself" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 80)}`
+      : null,
+  },
+  {
+    // The direct route (boardroute.mjs): an Indeed posting whose "apply on
+    // company site" redirect is already on record carries the employer's
+    // own form in it. The applier goes straight to that form, under the
+    // employer's own system, and sends it there; the board's page is never
+    // asked for.
+    name: "board route: a job board posting whose redirect carries the employer's own form goes straight to it and is sent there; the board is never asked",
+    before: () => { boardGot = null; indeedOpened = 0; },
+    job: { id: "selftest-indeed-direct", url: `${INDEED}/rc/clk?jk=selftest2&url=${encodeURIComponent(`${base}/board/job`)}`, apply_url: `${INDEED}/rc/clk?jk=selftest2&url=${encodeURIComponent(`${base}/board/job`)}`, title: "Account Coordinator", company: "Board Co", ats: "indeed", location: "Princeton, NJ", description: "Requirements: vendor management and scheduling." },
+    check: () =>
+      indeedOpened !== 0 ? `the board's page was asked for ${indeedOpened} time(s)`
+      : !boardGot ? "the employer's form never said what it was given"
+      : boardGot.name !== "Sam Fixture" ? `the name box holds "${boardGot.name}"`
       : null,
   },
 ];
