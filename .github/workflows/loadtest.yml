@@ -172,6 +172,30 @@ jobs:
           done
           psql -U postgres -d apn_pressed -v ON_ERROR_STOP=1 -qtA -f loadtest/pressed.test.sql
           psql -U postgres -d apn_q2 -v ON_ERROR_STOP=1 -qtA -f loadtest/questionnaire.test.sql
+      - name: A default fact nobody confirmed holds only the postings that ask it; uncertain sends held by the database; each person's private audit of past applications
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          for db in apn_factgate apn_hold apn_audit apn_pressed3; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 < "20261129171000"'); do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+          done
+          # The uncertain rows as they stood before the hold, then the hold.
+          psql -U postgres -d apn_hold -q -v ON_ERROR_STOP=1 -f loadtest/sendhold.seed.sql
+          for db in apn_factgate apn_hold apn_audit apn_pressed3; do
+            for m in 20261129171000_send_hold 20261129172000_past_application_audit; do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m.sql"
+            done
+          done
+          psql -U postgres -d apn_factgate -v ON_ERROR_STOP=1 -qtA -f loadtest/factgate.test.sql
+          psql -U postgres -d apn_hold -v ON_ERROR_STOP=1 -qtA -f loadtest/sendhold.test.sql
+          psql -U postgres -d apn_audit -v ON_ERROR_STOP=1 -qtA -f loadtest/pastaudit.test.sql
+          # The press guard's own checks, unchanged, with all three in place.
+          psql -U postgres -d apn_pressed3 -v ON_ERROR_STOP=1 -qtA -f loadtest/pressed.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

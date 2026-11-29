@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplyNow Agent",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Applies to the jobs queued in your ApplyNow panel, in your own browser.",
   "permissions": ["storage", "tabs", "scripting", "alarms", "notifications", "cookies"],
   "host_permissions": [

@@ -22,13 +22,19 @@
 // never put together with another employer's.
 //
 // The review asks, in this order and never twice:
-//   1. the default facts nobody confirmed, those that claim something first
-//      (the applier sends them on every form that asks; nothing here
-//      changes that);
+//   1. the default facts nobody confirmed, those that claim something first.
+//      Those that claim something are held (factgate.mjs): the applier
+//      answers as though they were not on file, so a form that asks one
+//      waits on it, and each fact shows the postings it holds up and frees;
+//      confirming it sends those back (migration 20261129170000);
+//   1b. the statements one answer settles for every wording (STATEMENT_LABELS:
+//      never terminated, no restrictive agreement, never debarred, a resume
+//      that lists every employer), with the postings waiting on them;
 //   2. the questions parked postings are waiting on (questionnaire.ts), the
 //      ones that free the most postings first;
 //   3. unverified answers on file, one item per question (several writings
-//      and rows of one question are one item), most used first.
+//      and rows of one question are one item), most used first; a wording
+//      of a statement is asked as the statement instead.
 // A saved answer that comes from a profile fact is not asked apart: it is
 // settled with the fact. What the person said is never asked again.
 // Optional and sensitive items (self-identification, veteran, disability,
@@ -49,6 +55,8 @@ import {
   profileFieldFor,
   questionKey,
   SENSITIVE,
+  STATEMENT_LABELS,
+  statementFor,
 } from "./questionnaire.ts";
 import type { AnswerRow, Group, Kind, WaitingJob } from "./questionnaire.ts";
 import { ageFrom } from "./onboarding.ts";
@@ -203,6 +211,71 @@ const flat = (v: unknown) =>
     .replace(/[^a-z0-9+]+/g, " ")
     .trim();
 const US = /^united states|^usa?$|^u\.s\.?/i;
+const US_STATE_CODES = new Set(
+  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(
+    " ",
+  ),
+);
+const US_STATE_NAMES = new Set([
+  "alabama",
+  "alaska",
+  "arizona",
+  "arkansas",
+  "california",
+  "colorado",
+  "connecticut",
+  "delaware",
+  "florida",
+  "georgia",
+  "hawaii",
+  "idaho",
+  "illinois",
+  "indiana",
+  "iowa",
+  "kansas",
+  "kentucky",
+  "louisiana",
+  "maine",
+  "maryland",
+  "massachusetts",
+  "michigan",
+  "minnesota",
+  "mississippi",
+  "missouri",
+  "montana",
+  "nebraska",
+  "nevada",
+  "new hampshire",
+  "new jersey",
+  "new mexico",
+  "new york",
+  "north carolina",
+  "north dakota",
+  "ohio",
+  "oklahoma",
+  "oregon",
+  "pennsylvania",
+  "rhode island",
+  "south carolina",
+  "south dakota",
+  "tennessee",
+  "texas",
+  "utah",
+  "vermont",
+  "virginia",
+  "washington",
+  "west virginia",
+  "wisconsin",
+  "wyoming",
+  "district of columbia",
+]);
+/** Whether a state on file is one of the United States (or the District). As factgate.mjs usState. */
+export function usState(v: unknown): boolean {
+  const t = String(v ?? "").trim();
+  return (
+    US_STATE_CODES.has(t.toUpperCase()) || US_STATE_NAMES.has(t.toLowerCase().replace(/\s+/g, " "))
+  );
+}
 
 /** Never asked as a form's answer, never shown back: a social security number, a date of birth, a password. */
 export const NEVER_ASKED =
@@ -254,7 +327,53 @@ export function factClass(
     US.test(String(p["citizenship"] ?? "").trim())
   )
     return { cls: "derived", conflict: false };
+  // Home in a state of the United States: the country is the United States.
+  if (field === "country" && usState(p["state"])) return { cls: "derived", conflict: false };
   return { cls: "unverified", conflict: false };
+}
+
+/**
+ * The default facts held for the person's confirmation: those whose default
+ * claims something, at it, never confirmed, implied by nothing they said.
+ * The applier answers as though they were not on file (factgate.mjs), so a
+ * form that asks one waits for the person.
+ */
+export function heldFacts(
+  p: Record<string, unknown> | null,
+  marks: Mark[],
+  now = new Date(),
+): string[] {
+  return FACT_ORDER.filter(
+    (f) => FACTS[f]?.asserts && factClass(f, p, marks, now).cls === "unverified",
+  );
+}
+
+/** The person's answers to the statements, from their marks: { id: "Yes" | "No" }. */
+export function statementsFrom(marks: Mark[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of marks) {
+    if (m.state !== "confirmed" || !m.item.startsWith("statement:")) continue;
+    const id = m.item.slice("statement:".length);
+    const v = String(m.value ?? "").trim();
+    if (STATEMENT_LABELS[id] && /^(yes|no)$/i.test(v)) out[id] = /^y/i.test(v) ? "Yes" : "No";
+  }
+  return out;
+}
+
+/**
+ * What the questionnaire reads one person's record as: the held facts
+ * blank (so a posting parked on one waits on it, and is counted on it), and
+ * the statements they answered.
+ */
+export function forQuestionnaire(
+  p: Record<string, unknown> | null,
+  marks: Mark[],
+  now = new Date(),
+): { profile: Record<string, unknown> | null; held: string[]; statements: Record<string, string> } {
+  const held = heldFacts(p, marks, now);
+  const profile = p ? { ...p } : null;
+  if (profile) for (const f of held) profile[f] = null;
+  return { profile, held, statements: statementsFrom(marks) };
 }
 
 /** Whether a saved answer says what the fact says. */
@@ -295,8 +414,8 @@ export function employerIndex(companies: Iterable<string | null | undefined>) {
 export type ReviewItem = {
   /** Stable while the item waits; passed back to save it. */
   key: string;
-  source: "fact" | "question" | "answer";
-  reason: "default_fact" | "conflicting_fact" | "blocking" | "unverified_answer";
+  source: "fact" | "statement" | "question" | "answer";
+  reason: "default_fact" | "conflicting_fact" | "statement" | "blocking" | "unverified_answer";
   /** What is on file for it now: "unverified" (an assumption) or "missing". */
   provenance: "unverified" | "missing";
   question: string;
@@ -315,8 +434,10 @@ export type ReviewItem = {
   /** Saved answers that rest on it (a fact), or times it was used on a form (an answer). */
   uses: number;
   employer: string | null;
-  saveTo: "profile" | "answer";
+  saveTo: "profile" | "answer" | "statement";
   profileField: string | null;
+  /** The statement it is (STATEMENT_LABELS), for source "statement". */
+  statement: string | null;
   cut: boolean;
   wordings: number;
 };
@@ -350,8 +471,14 @@ export type Review = {
   answersOnUnverifiedFacts: number;
 };
 
-const TIER: Record<ReviewItem["source"], number> = { fact: 0, question: 1, answer: 2 };
+const TIER: Record<ReviewItem["source"], number> = {
+  fact: 0,
+  statement: 1,
+  question: 2,
+  answer: 3,
+};
 const FACT_ORDER = Object.keys(FACTS);
+const STATEMENT_ORDER = Object.keys(STATEMENT_LABELS);
 
 /** The review for one person, from their own rows. */
 export function buildReview(input: {
@@ -366,7 +493,17 @@ export function buildReview(input: {
   const { profile, answers, marks } = input;
   const now = input.now ?? new Date();
   const skipped = new Set(marks.filter((m) => m.state === "skipped").map((m) => m.item));
-  const q = buildQuestionnaire({ jobs: input.jobs, answers, profile });
+  // The questionnaire as the applier and the database read the record: the
+  // held default facts blank, the statements the person answered.
+  const qi = forQuestionnaire(profile, marks, now);
+  const q = buildQuestionnaire({
+    jobs: input.jobs,
+    answers,
+    profile: qi.profile,
+    statements: qi.statements,
+    held: qi.held,
+  });
+  const groupOf = new Map(q.groups.map((g) => [g.key, g]));
   const employerOf = employerIndex([
     ...(input.employers ?? []),
     ...input.jobs.map((j) => j.company),
@@ -412,6 +549,11 @@ export function buildReview(input: {
       counts.answers.verified++;
       continue;
     }
+    // One wording of a statement, said by nobody: asked once, as the statement.
+    if (statementFor(employer ? questionKey(question, employer) : key)) {
+      if (employer === null) counts.answers.unverified++;
+      continue;
+    }
     const field = employer === null ? profileFieldFor(key) : null;
     const fact = field ? FACTS[field] : undefined;
     const factKind: Kind = fact?.kind ?? PROFILE_FIELDS[field ?? ""]?.kind ?? "text";
@@ -452,6 +594,8 @@ export function buildReview(input: {
   for (const f of FACT_ORDER) {
     const s = FACTS[f];
     if (!s || facts[f] !== "unverified" || skipped.has(`fact:${f}`)) continue;
+    // The postings parked on it, where the applier held it (factgate.mjs).
+    const g = groupOf.get(`profile:${f}`);
     entries.push({
       key: `fact:${f}`,
       source: "fact",
@@ -464,14 +608,44 @@ export function buildReview(input: {
       options: s.options,
       sensitive: s.sensitive,
       skippable: s.sensitive,
-      blocks: 0,
-      frees: 0,
+      blocks: g?.blocks ?? 0,
+      frees: g?.frees ?? 0,
       uses: restingOn.get(f) ?? 0,
       employer: null,
       saveTo: "profile",
       profileField: f,
+      statement: null,
       cut: false,
-      wordings: 1,
+      wordings: g?.wordings ?? 1,
+      group: null,
+      rowIds: [],
+    });
+  }
+  // 1b. The statements, once each, until the person answers them.
+  for (const [id, label] of Object.entries(STATEMENT_LABELS)) {
+    if (qi.statements[id] || skipped.has(`statement:${id}`)) continue;
+    const g = groupOf.get(`statement:${id}`);
+    entries.push({
+      key: `statement:${id}`,
+      source: "statement",
+      reason: "statement",
+      provenance: "missing",
+      question: label,
+      onFile: null,
+      conflicting: false,
+      kind: "yesno",
+      options: ["No", "Yes"],
+      sensitive: false,
+      skippable: false,
+      blocks: g?.blocks ?? 0,
+      frees: g?.frees ?? 0,
+      uses: 0,
+      employer: null,
+      saveTo: "statement",
+      profileField: null,
+      statement: id,
+      cut: false,
+      wordings: g?.wordings ?? 0,
       group: null,
       rowIds: [],
     });
@@ -480,6 +654,12 @@ export function buildReview(input: {
   //    answers (onFile) is the program's to fix, not the person's.
   for (const g of q.groups) {
     if (g.onFile || skipped.has(`q:${g.key}`)) continue;
+    // Asked above, as the fact or the statement it is.
+    if (
+      g.statement ||
+      (g.profileField && qi.held.includes(g.profileField) && g.saveTo === "profile")
+    )
+      continue;
     entries.push({
       key: `q:${g.key}`,
       source: "question",
@@ -498,6 +678,7 @@ export function buildReview(input: {
       employer: g.employer,
       saveTo: g.saveTo,
       profileField: g.profileField,
+      statement: g.statement,
       cut: g.cut,
       wordings: g.wordings,
       group: g,
@@ -536,6 +717,7 @@ export function buildReview(input: {
       employer: p.employer,
       saveTo: "answer",
       profileField: null,
+      statement: null,
       cut: false,
       wordings: new Set(p.rows.map((r) => String(r.question ?? r.q_key))).size,
       group: null,
@@ -547,6 +729,9 @@ export function buildReview(input: {
       TIER[a.source] - TIER[b.source] ||
       (a.source === "fact"
         ? FACT_ORDER.indexOf(a.profileField ?? "") - FACT_ORDER.indexOf(b.profileField ?? "")
+        : 0) ||
+      (a.source === "statement"
+        ? STATEMENT_ORDER.indexOf(a.statement ?? "") - STATEMENT_ORDER.indexOf(b.statement ?? "")
         : 0) ||
       b.frees - a.frees ||
       b.blocks - a.blocks ||

@@ -1,5 +1,5 @@
 {
- "about": "One list of examples for how a question is read under its several writings. normalize.mjs questionKey (unit.mjs), src/lib/questionnaire.ts (questionnaire.test.ts) and the database copy, migration 20261129050000 (loadtest/questionnaire.test.sql), are each held to it. Made-up wordings and employers only; and which questions name another country or set two conditions (screening: screening.mjs, the panel, and the database's question_other_country and question_compound, migration 20261129080000).",
+ "about": "One list of examples for how a question is read under its several writings. normalize.mjs questionKey (unit.mjs), src/lib/questionnaire.ts (questionnaire.test.ts) and the database copy, migration 20261129050000 (loadtest/questionnaire.test.sql), are each held to it. Made-up wordings and employers only; and which questions name another country or set two conditions (screening: screening.mjs, the panel, and the database's question_other_country and question_compound, migration 20261129080000). And the default facts the applier holds for the person's confirmation, named on a parked posting as their own question (\"facts\": factgate.mjs FACT_ITEM, as fields), the statements one answer of the person's settles for every wording (\"statements\": factgate.mjs, src/lib/questionnaire.ts, the database's question_statement, migration 20261129170000), and the questions only the person answers (\"topics\": PERSON_TOPIC, question_person_topic).",
  "keys": [
   {
    "q": "Are you legally authorized to work in the United States?*",
@@ -845,6 +845,34 @@
   {
    "key": "which if any of the following countries are you a citizen of cuba iran and syria",
    "field": "citizenship"
+  },
+  {
+   "key": "will you need visa sponsorship to work",
+   "field": "needs_sponsorship"
+  },
+  {
+   "key": "are you 18 or older",
+   "field": "over_18"
+  },
+  {
+   "key": "can you pass a background check",
+   "field": "can_background_check"
+  },
+  {
+   "key": "are you a protected veteran",
+   "field": null
+  },
+  {
+   "key": "what is your veteran status",
+   "field": null
+  },
+  {
+   "key": "country",
+   "field": null
+  },
+  {
+   "key": "when can you start",
+   "field": null
   }
  ],
  "matches": [
@@ -1036,6 +1064,225 @@
    "key": "are you willing to undergo a background check and be able to lift 50 pounds",
    "compound": true,
    "otherCountry": false
+  }
+ ],
+ "facts": [
+  {
+   "field": "work_authorized",
+   "item": "Are you authorized to work in the United States?"
+  },
+  {
+   "field": "needs_sponsorship",
+   "item": "Will you need visa sponsorship to work?"
+  },
+  {
+   "field": "over_18",
+   "item": "Are you 18 or older?"
+  },
+  {
+   "field": "can_background_check",
+   "item": "Can you pass a background check?"
+  },
+  {
+   "field": "veteran_status",
+   "item": "Veteran status"
+  },
+  {
+   "field": "willing_to_relocate",
+   "item": "Are you willing to relocate?"
+  },
+  {
+   "field": "earliest_start",
+   "item": "When could you start a new job?"
+  },
+  {
+   "field": "country",
+   "item": "Country you live in"
+  }
+ ],
+ "statements": [
+  {
+   "q": "Have you ever been terminated from a job?",
+   "company": "",
+   "statement": "terminated"
+  },
+  {
+   "q": "Have you ever been fired or asked to resign from any position?",
+   "company": "",
+   "statement": "terminated"
+  },
+  {
+   "q": "Have you ever been discharged or dismissed from employment?",
+   "company": "",
+   "statement": "terminated"
+  },
+  {
+   "q": "Were you ever terminated for cause?",
+   "company": "",
+   "statement": "terminated"
+  },
+  {
+   "q": "Have you been involuntarily terminated in the last 7 years?",
+   "company": "",
+   "statement": "terminated"
+  },
+  {
+   "q": "Have you ever been terminated? If yes, please explain.",
+   "company": "",
+   "statement": null
+  },
+  {
+   "q": "Have you ever been dishonorably discharged from the military?",
+   "company": "",
+   "statement": null
+  },
+  {
+   "q": "Have you ever been convicted of a crime?",
+   "company": "",
+   "statement": null
+  },
+  {
+   "q": "Are you bound by a non-compete agreement?",
+   "company": "",
+   "statement": "restrictive_agreement"
+  },
+  {
+   "q": "Are you subject to any non-solicitation or non-compete agreement?",
+   "company": "",
+   "statement": "restrictive_agreement"
+  },
+  {
+   "q": "Do you have any agreements that would restrict you from working here?",
+   "company": "",
+   "statement": "restrictive_agreement"
+  },
+  {
+   "q": "Have you entered into any agreement in connection with your current employment?",
+   "company": "",
+   "statement": "restrictive_agreement"
+  },
+  {
+   "q": "Is there a restrictive covenant that would prevent you from joining?",
+   "company": "",
+   "statement": "restrictive_agreement"
+  },
+  {
+   "q": "Please describe any non-compete agreement you are bound by.",
+   "company": "",
+   "statement": null
+  },
+  {
+   "q": "Have you ever been debarred by the FDA?",
+   "company": "",
+   "statement": "debarment"
+  },
+  {
+   "q": "Are you currently excluded from participation in any federal health care program?",
+   "company": "",
+   "statement": "debarment"
+  },
+  {
+   "q": "Have you ever been sanctioned by a licensing board?",
+   "company": "",
+   "statement": "debarment"
+  },
+  {
+   "q": "Are you the subject of a pending investigation by a governmental entity?",
+   "company": "",
+   "statement": "debarment"
+  },
+  {
+   "q": "Has your driver's license ever been suspended?",
+   "company": "",
+   "statement": null
+  },
+  {
+   "q": "Have you ever been suspended from school?",
+   "company": "",
+   "statement": null
+  },
+  {
+   "q": "Have you ever worked for Acme Parts?",
+   "company": "Acme Parts",
+   "statement": "resume_complete"
+  },
+  {
+   "q": "Have you previously been employed by Acme Parts, Inc.?",
+   "company": "Acme Parts",
+   "statement": "resume_complete"
+  },
+  {
+   "q": "Are you currently employed by this company?",
+   "company": "Acme Parts",
+   "statement": "resume_complete"
+  },
+  {
+   "q": "Have you ever worked as a contractor for Acme Parts?",
+   "company": "Acme Parts",
+   "statement": "resume_complete"
+  },
+  {
+   "q": "Have you ever worked for Acme Parts or any of its subsidiaries?",
+   "company": "Acme Parts",
+   "statement": null
+  },
+  {
+   "q": "Have you ever worked for Beta Foods?",
+   "company": "Acme Parts",
+   "statement": null
+  },
+  {
+   "q": "Have you ever worked for this company? If so, when?",
+   "company": "Acme Parts",
+   "statement": null
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts?",
+   "company": "Acme Parts",
+   "statement": null
+  },
+  {
+   "q": "Are you willing to relocate?",
+   "company": "",
+   "statement": null
+  }
+ ],
+ "topics": [
+  {
+   "key": "do you have relatives working at this employer",
+   "person": true
+  },
+  {
+   "key": "are you related to anyone currently employed by this employer",
+   "person": true
+  },
+  {
+   "key": "does any member of your household work for this employer",
+   "person": true
+  },
+  {
+   "key": "do you have a conflict of interest",
+   "person": true
+  },
+  {
+   "key": "do you or your family have a financial interest in this employer",
+   "person": true
+  },
+  {
+   "key": "have you previously applied to this employer before",
+   "person": true
+  },
+  {
+   "key": "have you previously interviewed with this employer",
+   "person": true
+  },
+  {
+   "key": "can you work weekends",
+   "person": false
+  },
+  {
+   "key": "are you willing to relocate",
+   "person": false
   }
  ]
 }

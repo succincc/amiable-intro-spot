@@ -161,10 +161,13 @@
     if (has(label, "disability", "disabled", "impairment")) return p.disability_status;
     if (has(label, "gender", "sex", "pronouns")) return p.gender;
     if (has(label, "race", "ethnicity", "hispanic", "latino")) return p.race_ethnicity;
+    // Earlier work for the employer, a criminal record, a non-compete: the
+    // person's own to state, never a "No" assumed for them (each was, until
+    // 29 Nov). Left unanswered here, so the form waits for the person.
     if (has(label, "previously worked", "former employee", "worked here before",
-                   "previously employed")) return "No";
-    if (has(label, "convicted", "felony", "criminal", "conviction")) return "No";
-    if (has(label, "non-compete", "noncompete", "restrictive covenant")) return "No";
+                   "previously employed", "convicted", "felony", "criminal", "conviction",
+                   "non-compete", "noncompete", "restrictive covenant", "non-solicitation",
+                   "terminated", "relatives", "conflict of interest", "debarred")) return null;
     return null;
   }
 
@@ -214,9 +217,14 @@
       return p.salary_expectation != null ? String(p.salary_expectation) : null;
     }
 
+    // From the start the person gave (a default they never confirmed is not
+    // on file here: background.js); a notice period only where that is a
+    // length of time in their own words ("2 weeks" was assumed until 29 Nov).
     if (has(label, "start date", "available", "when can you start", "earliest",
                    "availability", "notice period")) {
-      return has(label, "notice period") ? "2 weeks" : p.earliest_start;
+      const own = String(p.earliest_start ?? "").trim();
+      if (has(label, "notice period")) return /^(\d{1,2}|a|an|one|two|three|four|six|eight)\s*-?\s*(day|week|month)s?$/i.test(own) ? own : null;
+      return own || null;
     }
     if (has(label, "how did you hear", "referral source", "source", "referred by")) {
       return "Company website";

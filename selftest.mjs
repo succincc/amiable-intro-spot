@@ -936,8 +936,9 @@ const profile = {
   const resume = profile.resume_text;
   const us = { ...profile, citizenship: "United States only", can_background_check: "Yes", years_experience: 6, education_level: "Bachelor's" };
   const blank = { resume_text: resume };
+  const said = { ...us, statements: { terminated: "No", restrictive_agreement: "No", debarment: "No", resume_complete: "Yes" } };
   const say = (q, p = us, location = "Princeton, NJ") => {
-    const own = forPosting({ ...p }, { location });
+    const own = forPosting({ ...p }, { location, company: "Employer Example" });
     return answerQuestion(q, own) ?? fieldValue(q, own) ?? lastResort(q, own, { location, company: "Employer Example" }) ?? null;
   };
   const rules = [
@@ -993,6 +994,27 @@ const profile = {
     // A degree in a field is not any degree.
     ["Do you have a Bachelor's degree in Nursing?", us, null],
     ["Do you have a bachelor's degree?", us, "Yes"],
+    // Nothing the person said, and answered "No" for everybody until 29 Nov:
+    // earlier work for the employer, a dismissal, relatives there, a
+    // restrictive agreement, a debarment, a notice period, a team size.
+    ["Have you ever worked for Employer Example?", us, null],
+    ["Have you previously been employed by this company?", us, null],
+    ["Have you ever been terminated from a job?", us, null],
+    ["Do you have any relatives working for this company?", us, null],
+    ["Are you bound by a non-compete or non-solicitation agreement?", us, null],
+    ["Do you have any agreements that would restrict you from working here?", us, null],
+    ["Have you ever been debarred by the FDA?", us, null],
+    ["Do you have a conflict of interest with this company?", us, null],
+    ["How much notice do you need to give your current employer?", us, null],
+    ["Which best represents the size of the teams you have led?", us, null],
+    ["Are you willing to relocate?", { ...us, willing_to_relocate: null }, null],
+    // What the person said once, in the review, answers every wording.
+    ["Have you ever worked for Employer Example?", said, "No"],
+    ["Have you ever worked for this company?", said, "No"],
+    ["Have you ever been fired or asked to resign from any position?", said, "No"],
+    ["Are you bound by a non-compete or non-solicitation agreement?", said, "No"],
+    ["Have you ever been debarred by the FDA?", said, "No"],
+    ["Do you have any relatives working for this company?", said, null],
     // What the record does hold, still answered.
     ["Are you willing to undergo a background check?", us, "Yes"],
     ["Is the pay rate of $18/hour acceptable to you?", us, "Yes"],
@@ -1000,7 +1022,7 @@ const profile = {
   ];
   const quietLog = console.log;
   console.log = () => {};
-  const wrong = rules.map(([q, p, want]) => [q, p === blank ? "nothing on file" : p.over_18 === "No" ? "under 18 on file" : "facts on file", want, say(q, p)]).filter(([, , want, got]) => String(want) !== String(got));
+  const wrong = rules.map(([q, p, want]) => [q, p === blank ? "nothing on file" : p.over_18 === "No" ? "under 18 on file" : p === said ? "the statements said" : "facts on file", want, say(q, p)]).filter(([, , want, got]) => String(want) !== String(got));
   const abroad = say("Are you legally authorized to work in the country in which this job is located?", us, "Toronto, ON, Canada");
   console.log = quietLog;
   const home = say("Are you legally authorized to work in the country in which this job is located?", us, "Princeton, NJ");

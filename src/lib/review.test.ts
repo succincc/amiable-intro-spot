@@ -128,7 +128,8 @@ describe("the review", () => {
     job("Example Co", "What is your cumulative GPA?"),
     job("Example Co", "Which shift do you prefer?"),
     job("Example Co", "Are you a protected veteran?"),
-    // On file already (work authorisation): the program's to fix, never asked.
+    // Answered from the default "Yes", which nobody confirmed: the applier
+    // holds it (factgate.mjs), so the posting waits on the fact.
     job("Example Co", "Are you legally authorized to work in the United States?"),
   ];
   const answers = [
@@ -143,9 +144,12 @@ describe("the review", () => {
     row("Do you have reliable transportation?", "Yes", { generated: true, times_used: 5 }),
     // The person's own: never asked again.
     row("Do you have a forklift certification?", "No", { provenance: "person", times_used: 30 }),
-    // One employer's own, each apart.
+    // Said by nobody, and wordings of a statement (resume_complete): asked once, as the statement.
     row("Have you ever worked for Acme Parts?", "No"),
     row("Have you ever worked for Beta Foods?", "No"),
+    // One employer's own, each apart.
+    row("Do you have relatives working at Acme Parts?", "No"),
+    row("Do you have relatives working at Beta Foods?", "No"),
     // Declined in the form's words, and never asked at all.
     row("What is your gender?", "I decline to self-identify"),
     row("Last four digits of your social security number", "1234"),
@@ -183,7 +187,11 @@ describe("the review", () => {
       uses: 1,
       skippable: false,
       provenance: "unverified",
+      // The one posting that waits on it, and goes once it is confirmed.
+      blocks: 1,
+      frees: 1,
     });
+    expect(by("fact:needs_sponsorship")).toMatchObject({ blocks: 0, frees: 0 });
     expect(by("fact:veteran_status")).toMatchObject({
       sensitive: true,
       skippable: true,
@@ -211,7 +219,19 @@ describe("the review", () => {
     expect(r.waitingPostings).toBe(
       Q.buildQuestionnaire({ jobs, answers, profile: defaults() }).waitingPostings,
     );
-    expect(r.requiredToUnblock).toBe(4);
+    // The four questions, and the held fact.
+    expect(r.requiredToUnblock).toBe(5);
+  });
+
+  it("then the statements, once each, after the facts and before the questions", () => {
+    const st = r.entries.filter((e) => e.source === "statement");
+    expect(st.map((e) => e.statement)).toEqual(Object.keys(Q.STATEMENT_LABELS));
+    expect(st.every((e) => e.kind === "yesno" && !e.skippable && e.onFile === null)).toBe(true);
+    const first = keys.indexOf(st[0]?.key ?? "");
+    expect(first).toBe(r.entries.filter((e) => e.source === "fact").length);
+    expect(keys.indexOf(st[st.length - 1]?.key ?? "")).toBeLessThan(
+      keys.findIndex((k) => k.startsWith("q:")),
+    );
   });
 
   it("then unverified answers on file, one item per question, most used first; the person's never", () => {
@@ -219,8 +239,8 @@ describe("the review", () => {
     expect(as.map((e) => e.question)).toEqual([
       "Can you work weekends?",
       "Do you have reliable transportation?",
-      "Have you ever worked for Acme Parts?",
-      "Have you ever worked for Beta Foods?",
+      "Do you have relatives working at Acme Parts?",
+      "Do you have relatives working at Beta Foods?",
     ]);
     expect(as[0]).toMatchObject({
       uses: 6,
@@ -242,7 +262,7 @@ describe("the review", () => {
       verified: 1,
       derived: 0,
       unverified: 6,
-      employerSpecific: 2,
+      employerSpecific: 4,
       modelKept: 1,
     });
     expect(r.counts.facts).toMatchObject({ unverified: 11, missing: R.OWN_FACTS.length });
@@ -264,6 +284,8 @@ describe("the review", () => {
     const mine = answers.map((a) =>
       a.confirmed && !/acme|beta/i.test(String(a.question)) ? { ...a, provenance: "person" } : a,
     );
+    for (const id of Object.keys(Q.STATEMENT_LABELS))
+      marks.push({ item: `statement:${id}`, state: "confirmed", value: "No" });
     const again = R.buildReview({
       profile: p,
       jobs,
@@ -273,6 +295,7 @@ describe("the review", () => {
       now: NOW,
     });
     expect(again.entries.filter((e) => e.source === "fact")).toEqual([]);
+    expect(again.entries.filter((e) => e.source === "statement")).toEqual([]);
     expect(again.facts).toMatchObject({
       work_authorized: "derived",
       needs_sponsorship: "derived",

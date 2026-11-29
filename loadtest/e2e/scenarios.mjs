@@ -43,6 +43,13 @@
 //                   written down: no press written or made after the
 //                   signal, the mark taken off again, sent once next round
 //
+// The profile's defaults (factgate.mjs, migration 20261129170000):
+//   held-fact       some people's work authorisation is the column's
+//                   default, never confirmed: their forms (which ask it)
+//                   wait on the fact and nothing of theirs is sent; everyone
+//                   else is applied for; their confirmation in the review
+//                   sends the postings back, and each is sent once
+//
 //   PGHOST=... PGPORT=... POSTGREST_BIN=... node loadtest/e2e/scenarios.mjs [all|name,name] [people]
 //
 // Counts only are printed: this output is public.
@@ -55,7 +62,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
@@ -646,12 +653,62 @@ SCENARIOS["sustained"] = async (n) => {
   };
 };
 
+// 14. A default fact nobody confirmed: only the forms that ask it wait.
+SCENARIOS["held-fact"] = async (n) => {
+  const held = people(n).filter((i) => i % 2 === 1);
+  const isHeld = (posting) => held.includes(personOfPosting(posting) - 1);
+  // Their work authorisation at the column's default, no citizenship to
+  // imply it, written before the review's record exists (so it is not
+  // taken for the person's own change).
+  const unconfirmed = `update public.profile set work_authorized = 'Yes', citizenship = null where user_id in (${ids(held)});`;
+  await stack(n, 2, { extraSql: [unconfirmed, GUARD_SQL].join("\n") });
+  const env = guarded(`${TMP}/net-heldfact.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r1 = await round(env);
+  const subs1 = await portalGet("/_stats");
+  const rows1 = psql(`select replace(user_id::text,'00000000-0000-4000-8000-','') || '|' || status || '|' || coalesce(help_reason,'') || '|' || (coalesce(last_error,'') like '%Are you authorized to work in the United States?%')::text from jobs order by 1`)
+    .split("\n").filter(Boolean).map((l) => { const [u, status, help, named] = l.split("|"); return { person: Number(u), status, help, named: named === "true" }; });
+  const mine = rows1.filter((r) => held.includes(r.person - 1));
+  const others = rows1.filter((r) => !held.includes(r.person - 1));
+  const marksBefore = Number(psql("select count(*) from review_marks"));
+  // Each held person confirms the fact in the review, with their own session.
+  for (const i of held) psql(`begin; set local request.jwt.claim.sub = ${q(uid(i))}; set local role authenticated; insert into public.review_marks (item, state, value) values ('fact:work_authorized', 'confirmed', 'Yes'); commit;`);
+  const backInQueue = Number(psql(`select count(*) from jobs where user_id in (${ids(held)}) and status = 'queued' and help_reason is null`));
+  const r2 = await round(env);
+  const c = await check(n);
+  const received = receivedOf(await portalGet("/_stats"));
+  const rows2 = jobsByPerson();
+  return {
+    counts: {
+      heldPeople: held.length, heldPostings: mine.length, parkedOnTheFact: mine.filter((r) => r.status === "needs_help" && r.help === "incomplete" && r.named).length,
+      sentForHeldBeforeConfirming: subs1.filter((x) => isHeld(x.posting)).length, othersApplied: `${others.filter((r) => r.status === "applied").length}/${others.length}`,
+      marksBefore, backInQueueOnConfirming: backInQueue, afterConfirming: tallyBy(rows2), sentOnce: Object.values(received).filter((v) => v === 1).length,
+      exits: [r1.code, r2.code], sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      heldFormsWait: mine.length > 0 && mine.every((r) => r.status === "needs_help" && r.help === "incomplete" && r.named),
+      nothingSentOnAnUnconfirmedFact: subs1.every((x) => !isHeld(x.posting)),
+      everyoneElseApplied: others.every((r) => r.status === "applied"),
+      confirmingSendsThemBack: backInQueue === mine.length,
+      sentOnceAfterConfirming: rows2.every((r) => r.status === "applied") && Object.values(received).every((v) => v === 1),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
 // ---------------------------------------------------------------------------
 // The final Submit
 // ---------------------------------------------------------------------------
 // The claim with the fast lane and the submit guard, as they will be once
-// published (on a checkout without them, whatever of them it has).
-const GUARD_FILES = ["20261129060000_fast_lane.sql", "20261129090000_submit_guard.sql"].map((f) => path.join(ROOT, "supabase/migrations", f)).filter((f) => fs.existsSync(f));
+// published (on a checkout without them, whatever of them it has); and the
+// questionnaire, the review's record, the held default facts and the
+// database's hold on uncertain sends, which redefine the claim, the press
+// and the update every requeue goes through (20261129050000 to 171000).
+const GUARD_FILES = [
+  "20261129050000_questionnaire_reconsider.sql", "20261129060000_fast_lane.sql", "20261129080000_answer_accuracy.sql",
+  "20261129090000_submit_guard.sql", "20261129110000_onboarding_review.sql", "20261129130000_reoffered_and_pressed_notes.sql",
+  "20261129170000_fact_gate.sql", "20261129171000_send_hold.sql",
+].map((f) => path.join(ROOT, "supabase/migrations", f)).filter((f) => fs.existsSync(f));
 const GUARD_SQL = process.env.E2E_NO_GUARD === "1" ? "" : GUARD_FILES.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 const GUARDED = Boolean(GUARD_SQL) && GUARD_FILES.some((f) => /submit_guard/.test(f));
 const ids = (list) => list.map((i) => q(uid(i))).join(",");

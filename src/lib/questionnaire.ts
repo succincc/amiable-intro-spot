@@ -325,6 +325,10 @@ const GENERAL_YEARS =
  */
 export function profileFieldFor(key: string): string | null {
   const t = String(key ?? "");
+  // A held default fact, as the applier names it on a parked posting
+  // (factgate.mjs FACT_ITEM): its own question, word for word.
+  const named = FACT_ITEM_KEYS[t];
+  if (named) return named;
   // Two questions in one is a question of its own, whatever fact it names.
   if (conditionsOf(t)) return null;
   // The record's work authorisation, sponsorship and citizenship are for
@@ -356,6 +360,19 @@ export function profileFieldFor(key: string): string | null {
   if (/\brelocat/.test(t)) return "willing_to_relocate";
   return null;
 }
+
+/**
+ * The question the applier writes on a parked posting for a default fact it
+ * held for the person's confirmation (factgate.mjs FACT_ITEM), as a
+ * questionKey, and the field each is. Those that a form's own wording also
+ * names (work authorisation, over 18...) are read as their field anyway;
+ * these three only in these words.
+ */
+export const FACT_ITEM_KEYS: Record<string, string> = {
+  "veteran status": "veteran_status",
+  "when could you start a new job": "earliest_start",
+  "country you live in": "country",
+};
 
 export type Kind = "yesno" | "choice" | "number" | "text" | "date";
 
@@ -395,7 +412,108 @@ export const PROFILE_FIELDS: Record<string, { label: string; kind: Kind; options
     kind: "yesno",
     options: ["No", "Yes"],
   },
+  veteran_status: {
+    label: "Veteran status",
+    kind: "choice",
+    options: [
+      "I am not a protected veteran",
+      "I am a protected veteran",
+      "I do not wish to answer",
+    ],
+  },
+  earliest_start: { label: "When could you start a new job?", kind: "text", options: [] },
+  country: { label: "Country you live in", kind: "text", options: [] },
 };
+
+// --------------------------------------------------------------------------
+// The statements one answer of the person's settles for every wording a
+// form uses: the engine's factgate.mjs STATEMENTS, word for word, and the
+// database's question_statement (migration 20261129170000).
+// --------------------------------------------------------------------------
+export const STATEMENT_LABELS: Record<string, string> = {
+  terminated:
+    "Have you ever been terminated, fired, dismissed, discharged or asked to resign from a job?",
+  restrictive_agreement:
+    "Are you bound by a non-compete, non-solicitation or any other agreement that could restrict your work for a new employer?",
+  debarment:
+    "Have you ever been debarred, excluded, suspended, sanctioned or disqualified by a government agency or a licensing board, or are you the subject of a pending inquiry or investigation?",
+  resume_complete:
+    "Does your resume list every employer you have ever worked for (as an employee, a contractor or an intern), up to today?",
+};
+const FOLLOW_UP =
+  /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify))\b/;
+const YES_NO_START = /^(have|has|had|were|was|are|is|do|does|did|will|would) (you|there)\b/;
+const STATEMENT_ASKS: Array<[string, (k: string) => boolean]> = [
+  [
+    "terminated",
+    (k) =>
+      /^(have|has|had|were|was) you\b/.test(k) &&
+      /\b(terminated|fired|dismissed|discharged|let go|asked to resign|forced to resign|resigned in lieu|involuntarily separated)\b/.test(
+        k,
+      ) &&
+      !/\b(convict\w*|criminal|crime|military|armed forces|dishonorabl\w*|honorabl\w*)\b/.test(k),
+  ],
+  [
+    "restrictive_agreement",
+    (k) =>
+      YES_NO_START.test(k) &&
+      /\b(non ?competes?|noncompetes?|non ?solicitations?|nonsolicitations?|non ?solicit|restrictive covenants?|covenants? not to compete|entered into any agreements?|agreements? (that|which) (would|could|might|may) (restrict|prevent|prohibit|limit)|(restrict|prevent|prohibit|limit)s? you from (working|accepting|joining|performing))\b/.test(
+        k,
+      ),
+  ],
+  [
+    "debarment",
+    (k) =>
+      YES_NO_START.test(k) &&
+      /\b(debar\w*|excluded|exclusion lists?|sanction\w*|ofac|suspended|revoked|barred from|disqualified|investigat\w*|pending (inquiry|investigation|proceedings?)|licensing board|governmental entity)\b/.test(
+        k,
+      ) &&
+      !/\b(school|student|academic|convict\w*|criminal|crime|driver|driving|drivers)\b/.test(k),
+  ],
+  [
+    "resume_complete",
+    (k) =>
+      /^(have|did|are|were|do) you (ever |previously |currently |now |ever previously |also )*(been )?(worked|work|working|employed|been employed|interned|done contract work|provided (any )?contract work|worked as an? (contractor|consultant|intern|temporary worker|contingent worker))( (full time|part time|as an? (employee|contractor|intern|consultant)))? (for|at|by|with) this employer$/.test(
+        k,
+      ),
+  ],
+];
+
+/** The statement a question (as a questionKey, read with its employer) is settled by, or null. As factgate.mjs statementFor. */
+export function statementFor(key: string): string | null {
+  const k = String(key ?? "");
+  if (!k || FOLLOW_UP.test(k) || conditionsOf(k)) return null;
+  for (const [id, asks] of STATEMENT_ASKS) if (asks(k)) return id;
+  return null;
+}
+
+/** Whether a resume names an employer anywhere. As factgate.mjs resumeNames. */
+export function resumeNames(resume: unknown, company: unknown): boolean {
+  const firm = questionKey(company)
+    .replace(/\b(inc|llc|ltd|corp|corporation|company|co|group|holdings|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (firm.length < 3) return true;
+  return ` ${questionKey(resume)} `.includes(` ${firm} `);
+}
+
+/**
+ * Whether the person's answer to a statement settles a question it covers:
+ * "No" (nothing adverse) settles every wording; resume_complete "Yes"
+ * settles "have you worked for this employer" where the resume does not
+ * name the employer. Anything else leaves each wording to the person.
+ */
+export function statementSettles(
+  id: string,
+  said: string | null | undefined,
+  resume: unknown,
+  company: unknown,
+): boolean {
+  if (!said) return false;
+  if (id === "resume_complete")
+    return said === "Yes" && !!String(company ?? "").trim() && !resumeNames(resume, company);
+  return said === "No";
+}
 
 const blank = (v: unknown) => v === null || v === undefined || String(v).trim() === "";
 
@@ -518,7 +636,37 @@ export type AnswerRow = {
   confirmed: boolean | null;
   options?: unknown;
   field_type?: string | null;
+  /** Who said it (migration 20261129110000), where the database says. */
+  provenance?: string | null;
 };
+
+/**
+ * Questions whose answer only the person gives, once per wording (and per
+ * employer where the wording names one): relatives and household members
+ * at an employer, a conflict of interest or a financial interest, an
+ * earlier application or interview there. No rule answers them; a saved
+ * answer to one that the person did not say is not used (factgate.mjs
+ * PERSON_TOPIC, the database's question_person_topic).
+ */
+export const PERSON_TOPIC =
+  /\b(relatives?|family members?|related to (anyone|an employee|any employee|someone|a current)|immediate family|household|conflicts? of interest|financial interest|previously applied|applied (to|with|at) this employer (before|previously)|previously interviewed|interviewed (with|at) this employer)\b/;
+
+/**
+ * Whether a saved answer is one the applier does not use: not said by the
+ * person, to a question only they answer (a statement's, a person-only
+ * topic's, or one of the default facts held for their confirmation). As
+ * apply.mjs reads its answers.
+ */
+export function notTheirs(a: AnswerRow, key: string, held: readonly string[] = []): boolean {
+  const mine =
+    a.provenance === "person" ||
+    (a.provenance == null && /^about you:/i.test(String(a.question ?? "").trim()));
+  if (mine) return false;
+  const field = profileFieldFor(key);
+  return (
+    statementFor(key) !== null || PERSON_TOPIC.test(key) || (field !== null && held.includes(field))
+  );
+}
 
 /** One writing of a question, and where an answer to it is saved. */
 export type Member = {
@@ -537,8 +685,10 @@ export type Group = {
   frees: number;
   kind: Kind;
   options: string[];
-  saveTo: "profile" | "answer";
+  saveTo: "profile" | "answer" | "statement";
   profileField: string | null;
+  /** The statement (STATEMENT_LABELS) one answer to which settles every wording of it; null for every other. */
+  statement: string | null;
   settledBy: string | null;
   onFile: boolean;
   sensitive: boolean;
@@ -583,8 +733,14 @@ export function buildQuestionnaire(input: {
   jobs: WaitingJob[];
   answers: AnswerRow[];
   profile: Record<string, unknown> | null;
+  /** The person's answers to the statements (review_marks "statement:..."): "Yes" or "No". */
+  statements?: Record<string, string>;
+  /** The default facts held for the person's confirmation (review.ts): blank in `profile` already. */
+  held?: readonly string[];
 }): Questionnaire {
   const profile = input.profile;
+  const statements = input.statements ?? {};
+  const held = input.held ?? [];
   const waiting = input.answers.filter((a) => blank(a.answer));
   const given = input.answers.filter((a) => !blank(a.answer) && a.confirmed === true);
   const keysOf = (a: AnswerRow, company: string | null) =>
@@ -619,7 +775,11 @@ export function buildQuestionnaire(input: {
       const stopKey = questionKey(s.item, company ?? "");
       if (!stopKey) continue;
       // Answered already, in any writing: not asked again.
-      if (given.some((a) => keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k))))
+      if (
+        given.some((a) =>
+          keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k) && !notTheirs(a, k, held)),
+        )
+      )
         continue;
       // The full writing, where the applier recorded the question as it met it.
       const rows = waiting.filter((a) =>
@@ -632,13 +792,22 @@ export function buildQuestionnaire(input: {
       const cut = s.cut && !(fullKeys.length === 1);
       const field = profileFieldFor(key);
       const age = ageThreshold(key);
+      const st = field ? null : statementFor(key);
+      // Settled by the person's answer to the statement it is one wording of.
+      if (st && statementSettles(st, statements[st], profile?.["resume_text"], company)) continue;
       let id: string;
-      let saveTo: "profile" | "answer" = "answer";
+      let saveTo: "profile" | "answer" | "statement" = "answer";
       let profileField: string | null = null;
+      let statement: string | null = null;
       let settledBy: string | null = null;
       let onFile = false;
       let employer: string | null = null;
-      if (
+      if (st && !statements[st]) {
+        // Asked once, as the statement every wording of it is.
+        id = `statement:${st}`;
+        saveTo = "statement";
+        statement = st;
+      } else if (
         field &&
         profile &&
         !settledOnFile(key, field, profile) &&
@@ -667,6 +836,7 @@ export function buildQuestionnaire(input: {
             key: id,
             saveTo,
             profileField,
+            statement,
             settledBy,
             onFile,
             sensitive: false,
@@ -718,7 +888,15 @@ export function buildQuestionnaire(input: {
     const top = members[0];
     if (!top) continue;
     const g = acc.group;
-    const spec = g.profileField ? PROFILE_FIELDS[g.profileField] : undefined;
+    const spec = g.profileField
+      ? PROFILE_FIELDS[g.profileField]
+      : g.statement
+        ? {
+            label: STATEMENT_LABELS[g.statement] ?? top.question,
+            kind: "yesno" as Kind,
+            options: ["No", "Yes"],
+          }
+        : undefined;
     let options = spec
       ? spec.options
       : members.reduce<string[]>(
