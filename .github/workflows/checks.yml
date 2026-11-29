@@ -23,7 +23,9 @@ permissions:
 jobs:
   applier:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The fixture applications alone take about 15 minutes (29 Nov); a limit
+    # of 15 cancelled the job before its last fixture.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
