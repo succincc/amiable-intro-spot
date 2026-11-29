@@ -43,10 +43,12 @@ export const CATALOGUE = [
   { name: "eightfold", host: /(^|\.)eightfold\.ai$/, markup: /eightfold\.ai|pcsx/, kind: "ats", reader: "boards.mjs" },
   { name: "jobvite", host: /(^|\.)jobvite\.com$/, markup: /jobs\.jobvite\.com|jobvite\.com\/(CompanyJobs|__assets__)/, kind: "ats", reader: "boards.mjs" },
   { name: "paylocity", host: /(^|\.)paylocity\.com$/, markup: /recruiting\.paylocity\.com/, kind: "ats", reader: "boards.mjs" },
+  // Named, never read: its terms forbid programs (terms.mjs).
   { name: "neogov", host: /(^|\.)(governmentjobs\.com|schooljobs\.com|neogov\.com)$/, markup: /governmentjobs\.com|schooljobs\.com|neogov/, kind: "gov", reader: null },
   { name: "usajobs", host: /(^|\.)usajobs\.gov$/, markup: /usajobs\.gov/, kind: "gov", reader: "usajobs.mjs" },
   // Named, no reader yet
-  { name: "taleo", host: /(^|\.)taleo\.net$/, markup: /taleo\.net|careersection\/|TALEO_|tbe\.taleo/, kind: "ats", reader: null },
+  // Business edition by its feed (sysread.mjs); an enterprise career section is named only.
+  { name: "taleo", host: /(^|\.)taleo\.net$/, markup: /taleo\.net|careersection\/|TALEO_|tbe\.taleo/, kind: "ats", reader: "sysread.mjs" },
   { name: "peoplesoft", host: null, path: /\/(psc|psp)\/[^/]+\/[^/]+\/[^/]+\/c\/HRS_HRAM|HRS_CE|HRS_APP_SCHJOB|HRS_APPL/i, markup: /HRS_CE(_GBL)?|HRS_APP_SCHJOB|HRS_HRAM(_FL)?|\/psc\/[A-Za-z0-9_]+\/EMPLOYEE\/HRMS|PeopleSoft|ptifrmtgtframe|PT_PAGESCRIPT/, kind: "ats", reader: null },
   { name: "brassring", host: /(^|\.)(brassring\.com|kenexa\.com)$/, markup: /brassring\.com|kenexa\.com|TGnewUI|tgwebhost|partnerid=\d+&siteid=\d+/i, kind: "ats", reader: null },
   { name: "dayforce", host: /(^|\.)dayforcehcm\.com$/, markup: /dayforcehcm\.com/, kind: "ats", reader: null },
@@ -55,10 +57,10 @@ export const CATALOGUE = [
   { name: "phenom", host: /(^|\.)(phenompeople\.com|phenom\.com)$/, markup: /cdn\.phenompeople\.com|phenompeople|"phApp"|phApp\.ddo|ph-widget/, kind: "ats", reader: null },
   { name: "radancy", host: /(^|\.)(radancy\.(com|net)|tmpwebeng\.com|talentbrew\.com|careerarc\.com)$/, markup: /tbcdn\.talentbrew\.com|tmpwebeng\.com|radancy|talentbrew/i, kind: "ats", reader: null },
   { name: "symphony talent", host: /(^|\.)(smashfly\.com|symphonytalent\.com)$/, markup: /smashfly|symphonytalent/i, kind: "ats", reader: null },
-  { name: "jibe", host: /(^|\.)(jibeapply\.com|jibecdn\.com)$/, markup: /jibecdn\.com|jibeapply/, kind: "ats", reader: null },
+  { name: "jibe", host: /(^|\.)(jibeapply\.com|jibecdn\.com)$/, markup: /jibecdn\.com|jibeapply/, kind: "ats", reader: "sysread.mjs" },
   { name: "clinch", host: /(^|\.)clinchtalent\.com$/, markup: /clinchtalent/, kind: "ats", reader: null },
   { name: "pageup", host: /(^|\.)(pageuppeople\.com|pageup\.com)$/, markup: /pageuppeople\.com/, kind: "edu", reader: null },
-  { name: "peopleadmin", host: /(^|\.)(peopleadmin\.com|peopleadmin\.net)$/, markup: /peopleadmin\.com|pa-hrms/, kind: "edu", reader: null },
+  { name: "peopleadmin", host: /(^|\.)(peopleadmin\.com|peopleadmin\.net)$/, markup: /peopleadmin\.com|pa-hrms/, kind: "edu", reader: "sysread.mjs" },
   { name: "interfolio", host: /(^|\.)interfolio\.com$/, markup: /apply\.interfolio\.com/, kind: "edu", reader: null },
   { name: "interview exchange", host: /(^|\.)interviewexchange\.com$/, markup: /interviewexchange\.com/, kind: "edu", reader: null },
   { name: "applitrack", host: /(^|\.)(applitrack\.com|frontlineeducation\.com)$/, markup: /applitrack\.com/, kind: "edu", reader: null },
@@ -77,11 +79,11 @@ export const CATALOGUE = [
   { name: "fountain", host: /(^|\.)fountain\.com$/, markup: /fountain\.com\/apply/, kind: "hourly", reader: null },
   { name: "workstream", host: /(^|\.)workstream\.(us|is)$/, markup: /workstream\.(us|is)/, kind: "hourly", reader: null },
   { name: "paradox", host: /(^|\.)paradox\.ai$/, markup: /paradox\.ai/, kind: "hourly", reader: null },
-  { name: "breezy", host: /(^|\.)breezy\.hr$/, markup: /breezy\.hr/, kind: "ats", reader: null },
+  { name: "breezy", host: /(^|\.)breezy\.hr$/, markup: /breezy\.hr/, kind: "ats", reader: "sysread.mjs" },
   { name: "rippling", host: /^ats\.rippling\.com$/, markup: /ats\.rippling\.com/, kind: "ats", reader: null },
   { name: "clearcompany", host: /(^|\.)clearcompany\.com$/, markup: /clearcompany\.com/, kind: "ats", reader: null },
   { name: "zoho recruit", host: /(^|\.)zohorecruit\.(com|eu|in)$/, markup: /zohorecruit\./, kind: "ats", reader: null },
-  { name: "personio", host: /(^|\.)jobs\.personio\.(com|de)$/, markup: /jobs\.personio\./, kind: "ats", reader: null },
+  { name: "personio", host: /(^|\.)jobs\.personio\.(com|de)$/, markup: /jobs\.personio\./, kind: "ats", reader: "sysread.mjs" },
   { name: "freshteam", host: /(^|\.)freshteam\.com$/, markup: /freshteam\.com/, kind: "ats", reader: null },
   { name: "trakstar", host: /(^|\.)(hire\.trakstar\.com|recruiterbox\.com)$/, markup: /hire\.trakstar\.com|recruiterbox/, kind: "ats", reader: null },
   { name: "cats", host: /(^|\.)catsone\.com$/, markup: /catsone\.com/, kind: "ats", reader: null },
@@ -92,9 +94,9 @@ export const CATALOGUE = [
   { name: "tal.net", host: /(^|\.)tal\.net$/, markup: /\.tal\.net/, kind: "ats", reader: null },
   { name: "selectminds", host: /(^|\.)selectminds\.com$/, markup: /selectminds\.com/, kind: "ats", reader: null },
   // Staffing firms' systems: their postings are other employers' jobs
-  { name: "bullhorn", host: /(^|\.)(bullhornstaffing\.com|bullhorn\.com)$/, markup: /bullhornstaffing\.com|cxs\.bullhorn|bullhorn-oscp/i, kind: "staffing", reader: null },
-  { name: "jobdiva", host: /(^|\.)jobdiva\.com$/, markup: /jobdiva\.com/, kind: "staffing", reader: null },
-  { name: "avionte", host: /(^|\.)avionte\.com$/, markup: /avionte\.com/, kind: "staffing", reader: null },
+  { name: "bullhorn", host: /(^|\.)(bullhornstaffing\.com|bullhorn\.com)$/, markup: /bullhornstaffing\.com|cxs\.bullhorn|bullhorn-oscp/i, kind: "staffing", reader: "sysread.mjs" },
+  { name: "jobdiva", host: /(^|\.)jobdiva\.com$/, markup: /jobdiva\.com/, kind: "staffing", reader: "sysread.mjs" },
+  { name: "avionte", host: /(^|\.)(avionte\.com|myavionte\.com|aviontego\.com)$/, markup: /avionte\.com|myavionte\.com|aviontego\.com/, kind: "staffing", reader: null },
   { name: "tempworks", host: /(^|\.)tempworks\.com$/, markup: /tempworks\.com/, kind: "staffing", reader: null },
   { name: "ceipal", host: /(^|\.)ceipal\.com$/, markup: /ceipal\.com/, kind: "staffing", reader: null },
   { name: "crelate", host: /(^|\.)crelate\.com$/, markup: /crelate\.com/, kind: "staffing", reader: null },
@@ -160,7 +162,7 @@ export function addressesIn(html, base) {
 /**
  * What a page says about the hiring system behind it.
  *
- *   { systems: [{ name, kind, reader, evidence: [kinds of signal], score }],
+ *   { systems: [{ name, kind, reader, evidence: [kinds of signal], score, urls: [the addresses that named it] }],
  *     best: the strongest of them or null,
  *     unfamiliar: [{ host, evidence }]  — where the page sends applicants
  *                 that is neither the employer's site nor anything known }
@@ -173,17 +175,19 @@ export function addressesIn(html, base) {
 const WEIGHT = { form: 6, frame: 5, address: 5, link: 4, script: 3, meta: 3, markup: 2 };
 export function identify({ url = "", html = "", extra = [] } = {}) {
   const found = new Map();
-  const add = (e, how) => {
+  const add = (e, how, at = null) => {
     if (!e) return;
-    const f = found.get(e.name) ?? { name: e.name, kind: e.kind, reader: e.reader, evidence: [], score: 0 };
+    const f = found.get(e.name) ?? { name: e.name, kind: e.kind, reader: e.reader, evidence: [], score: 0, urls: [] };
     if (!f.evidence.includes(how)) {
       f.evidence.push(how);
       f.score += WEIGHT[how] ?? 1;
     }
+    // The addresses that named it: where a reader of its list starts (sysread.mjs).
+    if (at && f.urls.length < 6 && !f.urls.includes(at)) f.urls.push(at);
     found.set(e.name, f);
   };
-  add(systemOfUrl(url), "address");
-  for (const x of extra) add(systemOfUrl(x), "address");
+  add(systemOfUrl(url), "address", url);
+  for (const x of extra) add(systemOfUrl(x), "address", x);
   const page = String(html ?? "");
   const addrs = addressesIn(page, url || "https://example.invalid/");
   const own = (() => { try { return baseDomain(new URL(url).hostname); } catch { return ""; } })();
@@ -191,7 +195,7 @@ export function identify({ url = "", html = "", extra = [] } = {}) {
   for (const { tag, url: a } of addrs) {
     const how = tag === "form" ? "form" : tag === "iframe" ? "frame" : tag === "script" ? "script" : tag === "meta" ? "meta" : tag === "a" ? "link" : "markup";
     const e = systemOfUrl(a);
-    if (e) { add(e, how); continue; }
+    if (e) { add(e, how, a); continue; }
     // Not known: is it somewhere an applicant is sent, off the employer's site?
     if (!["form", "frame", "link", "script"].includes(how)) continue;
     let h;

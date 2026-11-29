@@ -293,10 +293,11 @@ export function retryAfterMs(value, now = Date.now()) {
  *                lot: [{ test: /…/, limit }]
  *   rewrite      (url) => url, for the benchmark's mock employers only
  *
- * `get(url, { validators, method, body, headers, tally, raw })` answers
- * { status, notModified, json, text, etag, lastModified, retryAt } (with
- * `raw`, the body as bytes in `buf` instead) and never throws; status 0 is
- * no answer.
+ * `get(url, { validators, method, body, headers, tally, raw, redirect })`
+ * answers { status, notModified, json, text, etag, lastModified, retryAt }
+ * (with `raw`, the body as bytes in `buf` instead) and never throws; status
+ * 0 is no answer. With `redirect: "manual"` an answer that points elsewhere
+ * comes back as { status: 30x, location } for the caller to follow.
  */
 export const GROUPS = [{ test: /\.myworkdayjobs\.com$/i, limit: 3 }];
 export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GROUPS, maxWaitMs = 30_000, trip = 3, timeoutMs = 15_000, userAgent = "ApplyNow/1.0 (job search; reads public job lists)", fetchImpl = fetch, rewrite = (u) => u, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
@@ -304,7 +305,10 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
   const hosts = new Map();
   let running = 0;
   const queue = [];
-  const counts = { requests: 0, conditional: 0, notModified: 0, limited: 0, errors: 0, refused: 0, tripped: 0, waitedMs: 0, bytes: 0, maxPerHost: 0 };
+  // `missing` is the part of `errors` that was only "not there" (404, 410):
+  // an answer, not a failure. `redirects` are answers that named another
+  // address to a caller that asked to follow them itself.
+  const counts = { requests: 0, conditional: 0, notModified: 0, limited: 0, errors: 0, missing: 0, refused: 0, tripped: 0, redirects: 0, waitedMs: 0, bytes: 0, maxPerHost: 0 };
   const group = groups.map((g) => ({ ...g, active: 0 }));
   const host = (h) => {
     if (!hosts.has(h)) hosts.set(h, { active: 0, nextAt: 0, fails: 0, blockedUntil: 0, waiting: [], group: group.find((g) => g.test.test(h)) ?? null });
@@ -330,7 +334,7 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
     // Whoever waits for room overall, or in this host's group, looks again.
     if (running < total) { const all = queue.splice(0); for (const r of all) r(); }
   };
-  async function get(url, { validators = null, method = "GET", body = undefined, headers = {}, tally = null, raw = false, maxBytes = 0 } = {}) {
+  async function get(url, { validators = null, method = "GET", body = undefined, headers = {}, tally = null, raw = false, maxBytes = 0, redirect = undefined } = {}) {
     // Each count kept twice: for the run, and for whoever asked (one employer's read).
     const bump = (k, n = 1) => { counts[k] += n; if (tally) tally[k] = (tally[k] ?? 0) + n; };
     let h;
@@ -347,7 +351,7 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
         if (validators?.lastModified) hd["If-Modified-Since"] = validators.lastModified;
         if (validators?.etag || validators?.lastModified) bump("conditional");
         bump("requests");
-        res = await fetchImpl(rewrite(url), { method, headers: hd, body, signal: AbortSignal.timeout(timeoutMs) });
+        res = await fetchImpl(rewrite(url), { method, headers: hd, body, signal: AbortSignal.timeout(timeoutMs), ...(redirect ? { redirect } : {}) });
       } catch {
         bump("errors");
         s.fails++;
@@ -380,8 +384,18 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
         await res.arrayBuffer().catch(() => null);
         return { status: res.status, refused: true };
       }
+      // A caller that follows redirects itself (so that each address on the
+      // way can be checked against its own site's robots file) is handed
+      // where the answer points, and nothing is counted as a failure.
+      if (redirect === "manual" && [301, 302, 303, 307, 308].includes(res.status)) {
+        s.fails = 0;
+        bump("redirects");
+        await res.arrayBuffer().catch(() => null);
+        return { status: res.status, location: res.headers.get("location") };
+      }
       if (!res.ok) {
         bump("errors");
+        if (res.status === 404 || res.status === 410) bump("missing");
         if (res.status >= 500) { s.fails++; if (s.fails === trip) bump("tripped"); }
         await res.arrayBuffer().catch(() => null);
         return { status: res.status };

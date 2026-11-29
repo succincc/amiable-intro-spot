@@ -102,11 +102,13 @@ export function postingNumber(raw) {
  * How directly a source leads to the employer, lower is better:
  *   0  the employer's hiring system (a system's own list)
  *   1  the employer's own site (its map, its JobPosting data)
- *   2  a government portal (the employer's own, for a public employer)
- *   3  a feed the employer or an association publishes
+ *   2  a government portal, a university's or a hospital's own (the
+ *      employer's own, for a public employer)
+ *   3  a feed the employer or an association publishes; a staffing firm's
+ *      (the firm is the employer the application goes to)
  *   4  a board or an aggregator's feed
  */
-export const SOURCE_RANK = { ats: 0, employer_site: 1, government: 2, feed: 3, association: 3, board: 4, aggregator: 4 };
+export const SOURCE_RANK = { ats: 0, employer_system: 0, employer_site: 1, government: 2, education: 2, health: 2, feed: 3, association: 3, staffing: 3, board: 4, aggregator: 4 };
 export function rankOf(p) {
   const r = SOURCE_RANK[p?.source_kind];
   return r === undefined ? 4 : r;

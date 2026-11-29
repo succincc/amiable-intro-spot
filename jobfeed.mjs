@@ -186,12 +186,13 @@ export function feedItems(text, { splitTitle = false } = {}) {
     const link = atom ? (it.match(/<link\b[^>]*href=["']([^"']+)["']/i)?.[1] ?? "") : tag(it, "link") || tag(it, "guid");
     out.push({
       title, url: unxml(link), company,
-      location: tag(it, "location") || tag(it, "region") || [tag(it, "city"), tag(it, "state")].filter(Boolean).join(", ") || null,
-      country: tag(it, "country") || null,
+      location: tag(it, "location") || tag(it, "region") || [tag(it, "city") || tag(it, "locationCity"), tag(it, "state") || tag(it, "locationState")].filter(Boolean).join(", ") || null,
+      country: tag(it, "country") || tag(it, "locationCountry") || null,
       posted: tag(it, "pubDate") || tag(it, "published") || tag(it, "updated") || tag(it, "date") || null, closes: tag(it, "validThrough") || null,
-      description: plain(tag(it, "description") || tag(it, "summary") || tag(it, "content") || tag(it, "encoded")) || null,
+      // A system's own fuller text, where its feed carries one beside the summary.
+      description: plain(tag(it, "html-description") || tag(it, "description") || tag(it, "summary") || tag(it, "content") || tag(it, "encoded")) || null,
       employment: tag(it, "jobtype") || tag(it, "type") || tag(it, "employmentType") || null,
-      salary: tag(it, "salary") || null, id: tag(it, "guid") || null, remote: null,
+      salary: tag(it, "salary") || null, id: tag(it, "reqId") || tag(it, "jobId") || tag(it, "guid") || null, remote: null,
     });
     if (out.length >= 5000) break;
   }
@@ -235,4 +236,77 @@ export function jsonItems(data, map = {}) {
     });
   }
   return out;
+}
+
+
+// ---------------------------------------------------------------------------
+// A posting's own page, where it carries no JobPosting data
+
+/**
+ * The labelled rows of a page: a table's heading cell with the cell beside
+ * it, a definition list's term with its definition. Hiring systems that
+ * draw a posting as a form (PeopleAdmin, Taleo, a county's own pages) name
+ * each part this way: "Location", "Closing Date", "Minimum Qualifications".
+ * Answers [[label, text], …] in the page's order, each label once.
+ */
+export function labelledRows(html) {
+  const out = [];
+  const seen = new Set();
+  const page = String(html ?? "").replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, " ");
+  const add = (label, value) => {
+    const k = plain(label).replace(/\s+/g, " ").replace(/[:*]+\s*$/, "").trim();
+    const v = plain(value);
+    if (!k || k.length > 80 || !v || seen.has(k.toLowerCase())) return;
+    seen.add(k.toLowerCase());
+    out.push([k, v.slice(0, 12_000)]);
+  };
+  for (const m of page.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>\s*<td\b[^>]*>([\s\S]*?)<\/td>/gi)) add(m[1], m[2]);
+  for (const m of page.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi)) add(m[1], m[2]);
+  return out.slice(0, 80);
+}
+
+const ROW = {
+  location: /^(job |work |position |primary |campus )?(location|city|campus|work site|duty station)s?$/i,
+  closes: /^(clos(e|ing) date|application deadline|apply by|deadline|posting end date|open until)$/i,
+  posted: /^(post(ed|ing)? date|date posted|open date|posting start date|opening date)$/i,
+  employment: /^(position type|employment (type|status)|job type|full[- ]?time ?\/ ?part[- ]?time|appointment type|time type|fte)$/i,
+  salary: /^(salary|pay|compensation|hiring|wage)( range| rate| grade)?$|^(salary|pay) (and|&) benefits$/i,
+  qualifications: /^(minimum|required|basic) qualifications?$|^qualifications?$|^requirements?$/i,
+  company: /^(department|agency|college|school|division|employer|organi[sz]ation)$/i,
+  id: /^(posting|job|requisition|position) (number|id|#)$/i,
+};
+
+/**
+ * A posting read from its labelled rows, as a raw posting's parts: place,
+ * dates, type, pay, qualifications, and its text (every row that is a
+ * paragraph of prose, under its label). Fields no row names are absent.
+ */
+export function rawFromRows(rows) {
+  const out = {};
+  const prose = [];
+  for (const [label, value] of rows ?? []) {
+    const key = Object.keys(ROW).find((k) => ROW[k].test(label));
+    if (key && key !== "qualifications" && out[key] === undefined) { if (key !== "company") out[key] = value.split("\n")[0].slice(0, 300); else out.department = value.split("\n")[0].slice(0, 120); continue; }
+    if (key === "qualifications" && out.qualifications === undefined) out.qualifications = value.slice(0, 4000);
+    if (value.length >= 60) prose.push(`${label}\n${value}`);
+  }
+  if (prose.length) out.description = prose.join("\n\n").slice(0, 20_000);
+  return out;
+}
+
+/**
+ * An open-data portal's rows asked newest first: a Socrata resource
+ * (…/resource/<id>.json) takes its order and its size in the address
+ * ($order, $limit), so the rows that matter come first and a list of
+ * thousands is not pulled whole. `field` is the row's date field (the
+ * feed's field_map "posted"). Other addresses come back as they were.
+ */
+export function newestFirstUrl(raw, field, limit = 500) {
+  let u;
+  try { u = new URL(String(raw ?? "")); } catch { return raw; }
+  if (!/\/resource\/[a-z0-9]{4}-[a-z0-9]{4}\.json$/i.test(u.pathname)) return raw;
+  const f = [].concat(field ?? [])[0];
+  if (f && /^[a-z_][a-z0-9_]*$/i.test(f) && !u.searchParams.has("$order")) u.searchParams.set("$order", `${f} DESC`);
+  if (!u.searchParams.has("$limit")) u.searchParams.set("$limit", String(limit));
+  return u.toString();
 }

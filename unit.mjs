@@ -3782,6 +3782,326 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Discovery after its first production run (29 Nov, 21:00 UTC: 40 sites,
+  // 96 requests, nothing listed): hosts never read, what is additional, the
+  // gate that decides whether a kind of source saves, the hiring systems
+  // that publish their own lists, and the rules a round keeps — all on the
+  // second synthetic web in loadtest/discover. Nothing leaves the machine.
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  process.env.DISCOREPORT_IMPORT_ONLY = "1";
+  process.env.COVERAGE_IMPORT_ONLY = "1";
+  const D = await import("./discover.mjs");
+  const W = await import("./loadtest/discover/world.mjs");
+  const cd = await import("./cadence.mjs");
+  const P = await import("./prefilter.mjs");
+  const T = await import("./terms.mjs");
+  const AD = await import("./additional.mjs");
+  const G = await import("./discogate.mjs");
+  const S = await import("./sysread.mjs");
+  const F = await import("./jobfeed.mjs");
+  const A = await import("./atsid.mjs");
+  const R = await import("./discoreport.mjs");
+  const C = await import("./coverage.mjs");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const now = Date.UTC(2026, 10, 29, 12);
+  const person = P.personFrom({ home_lat: 39.74, home_lon: -104.99, home_state: "CO" }, { titles: ["store manager", "forklift operator", "library assistant", "cashier"], exclude_titles: ["intern"], radius_miles: 40, employment_types: ["full_time", "part_time"] });
+
+  check("discover: hosts whose terms forbid a program are never read — NEOGOV's sites and feed, the major boards, a search engine's results; an employer's own site and a search engine's own careers are", [
+    "https://www.governmentjobs.com/careers/examplecounty", "https://www.governmentjobs.com/SearchEngine/JobsFeed?agency=x", "https://www.schooljobs.com/careers/x", "https://www.linkedin.com/jobs/view/1",
+    "https://www.indeed.com/viewjob?jk=1", "https://www.glassdoor.com/Job/x", "https://www.google.com/search?q=store+manager+jobs", "https://www.bing.com/search?q=x",
+    "https://careers.google.com/jobs/results/1", "https://jobs.example-county.test/feed.rss", "not an address",
+  ].map((u) => T.neverRead(u)?.who ?? null), ["neogov", "neogov", "neogov", "linkedin", "indeed", "glassdoor", "search results", "search results", null, null, null]);
+  check("discover: an address in somebody's feed or page is followed only to a public site — never a number for an address, this machine, or a name that means something only inside a network", [
+    "https://www.example-college.test/jobs", "http://169.254.169.254/metadata/instance", "http://127.0.0.1:3000/x", "http://localhost/x", "https://[::1]/x", "https://intranet/jobs", "https://hr.corp/jobs",
+    "https://files.internal/x", "https://user:pw@www.example.test/x", "ftp://www.example.test/x", "https://0x7f.1/x", "file:///etc/passwd",
+  ].map((u) => D.publicAddress(u)), [true, false, false, false, false, false, false, false, false, false, false, false]);
+
+  // What is additional: the same job by its address, its number at its employer, or role-employer-place.
+  const held = AD.remember(AD.emptyHeld(), [
+    { url: "https://acme.wd5.myworkdayjobs.com/en-US/ext/job/Denver/Store-Manager_R-12345?source=x", title: "Store Manager", company: "Acme Inc.", location: "Denver, CO", source: "workday", found_at: new Date(now - 86_400_000).toISOString() },
+    { url: "https://feeds.example.test/j/9", title: "Cashier", company: "Beta Grocers", location: "Lakewood, CO", source: "discover:board", found_at: new Date(now - 86_400_000).toISOString() },
+    { url: "https://old.example.test/j/1", title: "Cashier", company: "Gamma", location: "Aurora, CO", source: "greenhouse", found_at: new Date(now - 70 * 86_400_000).toISOString() },
+  ], now);
+  const boards = AD.readBoards([{ ats: "greenhouse", token: "ExampleCorp" }, { ats: "workday", token: "acme" }], [{ note: "browser: runs on icims at careers-delta.icims.com, read by its own job" }]);
+  const who = (p) => AD.holderOf(p, held, boards);
+  check("discover: a posting is additional only where no other source holds the same job — by its one address, its own number at its employer, or role, employer and place; a board a known reader reads counts as held; discovery's own earlier row is ours, not another's; sixty days and it no longer stands in the way", [
+    who({ url: "https://acme.wd5.myworkdayjobs.com/en-US/ext/job/Denver/Store-Manager_R-12345", title: "x", company: "y" }),
+    who({ url: "https://www.acme.test/careers/1", title: "Store Manager", company: "ACME, Inc", location: "Denver, Colorado, United States" }),
+    who({ url: "https://www.acme.test/careers/2", title: "Something else", company: "Acme", location: "Austin, TX", ids: ["R12345"] }),
+    who({ url: "https://www.acme.test/careers/3", title: "Store Manager", company: "Acme", location: "Boulder, CO" }),
+    who({ url: "https://boards.greenhouse.io/examplecorp/jobs/77", title: "Cashier", company: "Example Corp", location: "Denver, CO" }),
+    who({ url: "https://www.delta.test/j/1", apply_url: "https://careers-delta.icims.com/jobs/1/job", title: "Cashier", company: "Delta", location: "Denver, CO" }),
+    who({ url: "https://x.test/j/2", title: "Cashier", company: "Beta Grocers", location: "Lakewood, CO" }),
+    who({ url: "https://x.test/j/3", title: "Cashier", company: "Gamma", location: "Aurora, CO" }),
+    AD.boardKeyOf("https://job-boards.greenhouse.io/Acme/jobs/1"), AD.boardKeyOf("https://jobs.lever.co/acme/1"), AD.boardKeyOf("https://www.acme.test/jobs/1"),
+    (() => { const seen = {}; const p = { url: "https://x.test/j/4", title: "Cashier", company: "Zeta", location: "Denver, CO" }; return [AD.countedBefore(p, seen, now), AD.countedBefore({ ...p, url: "https://y.test/other" }, seen, now)]; })(),
+    AD.outcomes([{ source: "discover:education", score: 7, applied_at: "2026-11-28", confirmed_at: "2026-11-29" }, { source: "discover:education", score: 3 }, { source: "discover:staffing", score: null }, { source: "workday", score: 9, applied_at: "x" }], 5),
+  ], ["source", "source", "source", null, "board", "board", "own", null, "greenhouse|acme", "lever|acme", null, [false, true],
+      { education: { saved: 2, scored: 2, qualified: 1, applied: 1, confirmed: 1 }, staffing: { saved: 1, scored: 0, qualified: 0, applied: 0, confirmed: 0 } }]);
+
+  // The gate.
+  const rd = (hoursAgo, mode, kinds, run = { crashed: 0, violations: 0, robots_asked: 30, requests: 90, max_per_host: 2 }) => ({ started_at: new Date(now - hoursAgo * 3_600_000).toISOString(), mode, by_source: Object.fromEntries(Object.entries(kinds).map(([k, t]) => [k, run && k !== "stopped" ? { ...t, run } : t])) });
+  const ok = (eligible, more = {}) => ({ sources: 5, eligible, asked: 40, failed: 2, unreadable: 0, limited: 0, crashed: 0, ...more });
+  const verdict = (rounds, kind = "employer_site") => { const g = G.gateFor(rounds, { now }).kinds[kind]; return g ? [g.pass, g.saving, g.why] : null; };
+  // The one production round on record when this was written, as its public log gave it.
+  const production = { started_at: "2026-11-29T21:00:45Z", mode: "report", by_source: { employer_site: { sources: 40, listed: 0, listed_out: 0, fetched: 27, postings: 0, eligible: 0, out: {}, merged: 0, held: 0, qualified: 0, saved: 0, not_modified: 0, errors: 2, forbidden: 14 } } };
+  check("discover: the gate — a kind of source starts saving only on two sound report rounds with something eligible; the production round of 29 Nov does not pass; a stopped run, a robots file gone against, too many failures or more than two at once to a host fail it; a kind that is saving goes on while sound, and one kind is judged apart from another", [
+    (() => { const g = G.gateFor([production], { now: Date.parse("2026-11-29T23:00:00Z") }).kinds.employer_site; return [g.pass, g.saving, g.why]; })(),
+    verdict([rd(1, "report", { employer_site: ok(2) }), rd(7, "report", { employer_site: ok(0) })]),
+    verdict([rd(1, "report", { employer_site: ok(2) })]),
+    verdict([rd(1, "report", { employer_site: ok(0) }), rd(7, "report", { employer_site: ok(0) })]),
+    verdict([rd(1, "report", { employer_site: ok(1) }), rd(7, "report", { employer_site: ok(1, { crashed: 1 }) })]),
+    verdict([rd(1, "report", { stopped: { crashed: 1 } }), rd(2, "report", { employer_site: ok(1) }), rd(7, "report", { employer_site: ok(1) })]),
+    verdict([rd(1, "report", { employer_site: ok(1) }, { crashed: 0, violations: 1, robots_asked: 30, requests: 90, max_per_host: 2 }), rd(7, "report", { employer_site: ok(1) })]),
+    verdict([rd(1, "report", { employer_site: ok(1, { failed: 15 }) }), rd(7, "report", { employer_site: ok(1, { failed: 9 }) })]),
+    verdict([rd(1, "report", { employer_site: ok(1) }, { crashed: 0, violations: 0, robots_asked: 30, requests: 90, max_per_host: 3 }), rd(7, "report", { employer_site: ok(1) })]),
+    verdict([rd(40, "report", { employer_site: ok(2) }), rd(46, "report", { employer_site: ok(2) })]),
+    verdict([rd(1, "save", { employer_site: ok(0, { mode: "save" }) }), rd(7, "save", { employer_site: ok(0, { mode: "save" }) })]),
+    verdict([rd(1, "save", { employer_site: ok(0, { mode: "save", failed: 30 }) }), rd(7, "save", { employer_site: ok(0, { mode: "save" }) })]),
+    (() => { const g = G.gateFor([rd(1, "report", { employer_site: ok(2), staffing: ok(0) }), rd(7, "report", { employer_site: ok(1), staffing: ok(0, { unreadable: 30 }) })], { now }); return [g.kinds.employer_site.pass, g.kinds.staffing.pass]; })(),
+  ], [
+    [false, false, ["a round without the run's own audit (written before the gate)", "1 report round(s), 2 needed", "no eligible posting in its report rounds"]],
+    [true, false, []],
+    [false, false, ["1 report round(s), 2 needed"]],
+    [false, false, ["no eligible posting in its report rounds"]],
+    [false, false, ["a reader or a run stopped by an error"]],
+    [false, false, ["a reader or a run stopped by an error"]],
+    [false, false, ["an address asked that a robots file forbade"]],
+    [false, false, ["failures 30% of what was asked (at most 25%)"]],
+    [false, false, ["more than 2 requests at once to a host"]],
+    [false, false, ["no round within 36 h"]],
+    [true, true, []],
+    [false, true, ["failures 40% of what was asked (at most 25%)"]],
+    [true, false],
+  ]);
+  const passing = G.gateFor([rd(1, "report", { employer_site: ok(2), staffing: ok(0) }), rd(7, "report", { employer_site: ok(1), staffing: ok(0) })], { now });
+  const dm = (o) => { const d = G.decideMode({ gate: passing, ...o }); return [d.mode, d.saves]; };
+  check("discover: what a run does — shipped report-only until the one line in discogate.mjs says save; then only the kinds that pass save; the off switch and a hand-run's \"report\" save nothing; a hand-run's \"save\" is the owner's own act", [
+    G.WHEN_VALIDATED, dm({}), dm({ whenValidated: "save" }), dm({ whenValidated: "save", off: true }), dm({ whenValidated: "save", asked: "report" }), dm({ asked: "save" }), dm({ asked: "save", off: true }),
+    dm({ whenValidated: "save", gate: G.gateFor([production], { now: Date.parse("2026-11-29T23:00:00Z") }) }),
+    G.savesKind(G.decideMode({ gate: passing, whenValidated: "save" }), "employer_site"), G.savesKind(G.decideMode({ gate: passing, whenValidated: "save" }), "staffing"), G.savesKind(G.decideMode({ asked: "save" }), "anything"),
+    D.MODE, D.ASKED,
+  ], ["report", ["report", []], ["save", ["employer_site"]], ["report", []], ["report", []], ["save", null], ["report", []], ["report", []], true, false, true, "report", "auto"]);
+
+  // The parts the readers stand on.
+  const rows = F.labelledRows(fs.readFileSync(new URL("./loadtest/discover/sys-peopleadmin-posting.html", import.meta.url), "utf8"));
+  const fromRows = F.rawFromRows(rows);
+  const tbe = F.feedItems(fs.readFileSync(new URL("./loadtest/discover/sys-taleo.rss", import.meta.url), "utf8"));
+  check("discover: a posting drawn as a form is read by its labelled rows; a system's feed by its own fields; an open-data portal is asked newest first; a client's \"not there\" is not a failure and a redirect is handed back to be followed", [
+    rows.map((r) => r[0]), fromRows.location, fromRows.closes, fromRows.employment, fromRows.salary, fromRows.id, fromRows.qualifications, fromRows.description.startsWith("Position Summary\nRuns the circulation desk"),
+    [tbe.length, tbe[0].title, tbe[0].location, tbe[0].id, tbe[0].description.startsWith("Runs the hospital gift shop: orders stock"), tbe[0].posted],
+    F.newestFirstUrl("https://data.example-state.test/resource/abcd-1234.json", "posting_date"), F.newestFirstUrl("https://data.example-state.test/resource/abcd-1234.json?$order=x", ["posting_date"]).includes("%24order=x"), F.newestFirstUrl("https://x.test/feed.rss", "date"),
+    await (async () => {
+      const c = cd.politeClient({ gapMs: 0, sleep: async () => {}, fetchImpl: async (u) => (u.endsWith("/a") ? new Response(null, { status: 302, headers: { location: "/b" } }) : u.endsWith("/gone") ? new Response("x", { status: 404 }) : new Response("ok", { status: 200 })) });
+      const a = await c.get("https://x.test/a", { redirect: "manual" });
+      await c.get("https://x.test/gone");
+      return [a.status, a.location, c.counts.errors, c.counts.missing, c.counts.redirects];
+    })(),
+  ], [["Posting Number", "Location", "Position Type", "Close Date", "Position Summary", "Minimum Qualifications", "Salary"], "Boulder, CO", "12/20/2026", "Full-time", "$19.50 - $22.00 per hour", "S-4411", "High school diploma and one year of work with the public.", true,
+      [2, "Store Manager, Gift Shop", "Lakewood, CO", "901", true, "Fri, 27 Nov 2026 14:00:00 GMT"],
+      "https://data.example-state.test/resource/abcd-1234.json?%24order=posting_date+DESC&%24limit=500", true, "https://x.test/feed.rss",
+      [302, "/b", 1, 1, 1]]);
+
+  const loc = (name, found) => { const w = S.locate(name, found); return w ? w.list ?? w.settings : null; };
+  check("discover: where a system's own list is, from an employer's page — and nowhere for a system that only answers inside a session, or one never read", [
+    loc("peopleadmin", { pageUrl: "https://www.example-college.test/employment", urls: ["https://www.peopleadmin.com/"], html: '<a href="https://jobs.example-college.test/postings/search">Search</a> Powered by PeopleAdmin' }),
+    loc("peopleadmin", { pageUrl: "https://www.x.test/", urls: ["https://www.peopleadmin.com/"], html: "peopleadmin" }),
+    loc("taleo", { pageUrl: "https://phg.tbe.taleo.net/phg02/ats/careers/v2/searchResults?org=ExampleHosp&cws=37", urls: [] }),
+    loc("taleo", { pageUrl: "https://x.taleo.net/careersection/2/jobsearch.ftl", urls: [] }),
+    loc("jobdiva", { pageUrl: "https://www1.jobdiva.com/portal/?a=abcdefghij0123456789klmnop#/", urls: [] }), loc("jobdiva", { pageUrl: "https://www1.jobdiva.com/portal/?a=short", urls: [] }),
+    loc("breezy", { pageUrl: "https://example-bakery.breezy.hr/p/1", urls: [] }), loc("breezy", { pageUrl: "https://www.breezy.hr/", urls: [] }),
+    loc("personio", { pageUrl: "https://example-gmbh.jobs.personio.de/job/1", urls: [] }),
+    loc("bullhorn", { pageUrl: "https://www.example-staffing.test/careers/index.html", urls: ["https://public-rest91.bullhornstaffing.com/"], html: "" }), loc("bullhorn", { pageUrl: "https://www.example-staffing.test/careers/", urls: [], html: "<p>jobs</p>" }),
+    loc("jibe", { pageUrl: "https://careers.example-hospital.test/jobs", urls: [], html: '<script src="https://assets.jibecdn.com/x.js">' }),
+    loc("neogov", { pageUrl: "https://www.governmentjobs.com/careers/x", urls: [] }), loc("brassring", { pageUrl: "https://sjobs.brassring.com/TGnewUI/Search/Home/Home?partnerid=1&siteid=2", urls: [] }),
+    S.READ_HERE.every((n) => A.CATALOGUE.find((e) => e.name === n)?.reader === "sysread.mjs"), A.CATALOGUE.filter((e) => e.reader === "sysread.mjs").length === S.READ_HERE.length,
+    Object.keys(S.NOT_READ).filter((n) => S.READERS[n]),
+  ], ["https://jobs.example-college.test/postings/search.atom", null, "https://phg.tbe.taleo.net/phg02/ats/servlet/Rss?org=EXAMPLEHOSP&cws=37", null,
+      "https://www1.jobdiva.com/candidates/myjobs/getjobsrssfeed.jsp?a=abcdefghij0123456789klmnop&noofjobs=200", null, "https://example-bakery.breezy.hr/json", null, "https://example-gmbh.jobs.personio.de/xml",
+      "https://www.example-staffing.test/careers/app.json", null, "https://careers.example-hospital.test/api/jobs?page=1&limit=100&sortBy=posted_date&descending=true", null, null, true, true, []]);
+
+  // A whole round on the second synthetic web, twice.
+  const log = [];
+  const state = {};
+  const round = async (o = {}) => {
+    const client = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(log, W.PAGES2), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+    const gate = D.robotsGate(client, o.robots ?? state, { now: () => now, sleep: async () => {}, limits: o.limits ?? D.LIMITS, share: o.share ?? null });
+    const heldIndex = AD.remember(AD.emptyHeld(), [{ url: "https://old.example.test/x", title: "Cashier - Outpatient Pharmacy", company: "Example Hospital", location: "Aurora, CO", source: "discover:employer_system", found_at: new Date(now - 86_400_000).toISOString() }], now);
+    const r = await D.discoverRound({ sites: o.sites ?? W.SITES2, feeds: o.feeds ?? W.FEEDS2, person, gate, state: o.state ?? state, now, heldIndex, boards: AD.readBoards([{ ats: "greenhouse", token: "examplecorp" }], []), limits: o.limits ?? D.LIMITS });
+    return { r, client, gate };
+  };
+  const one = await round();
+  const asked1 = log.splice(0);
+  const two = await round();
+  const asked2 = log.splice(0);
+  const hostOf = (u) => new URL(u).host;
+  const firstOf = {};
+  for (const a of asked1) firstOf[hostOf(a.url)] ??= a.url;
+  const lib = one.r.postings.find((p) => p.title === "Library Assistant");
+  const pick = (f) => Object.fromEntries(Object.entries(one.r.by).map(([k, t]) => [k, f(t)]));
+  check("discover: a round over the systems that publish their own lists, and the employers' own sites — a university's Atom feed completed from each wanted posting's page, a hospital's feed, a staffing firm's public list and another's portal feed, a board's list, a career site's list, an XML feed; a page reached by a redirect, a list one press further in, a map with a plain name, the employer's own careers address", [
+    one.r.postings.map((p) => [p.company, p.title, p.source_kind]).sort((a, b) => (a.join() < b.join() ? -1 : 1)),
+    [lib.location, lib.employment_type, lib.salary?.text, lib.closes_at?.slice(0, 10), lib.qualifications, lib.posted_at?.slice(0, 10), lib.url],
+    one.r.systems,
+  ], [[["Example Bakery", "Store Manager", "employer_system"], ["Example City", "Store Manager, Parks Concessions", "government"], ["Example College", "Library Assistant", "education"], ["Example Diner", "Cashier", "employer_site"],
+       ["Example Florist", "Cashier", "employer_site"], ["Example GmbH", "Store Manager", "employer_system"], ["Example Hospital", "Store Manager, Gift Shop", "employer_system"], ["Example Outfitters", "Store Manager", "employer_site"],
+       ["Example Tech Staffing", "Store Manager", "staffing"]],
+      ["Boulder, CO", ["full_time"], "$19.50 - $22 per hour", "2026-12-20", "High school diploma and one year of work with the public.", "2026-11-27", "https://jobs.example-college.test/postings/4411"],
+      { peopleadmin: 1, taleo: 1, bullhorn: 1, breezy: 1, jibe: 1, personio: 1 }]);
+  check("discover: the rules a round keeps — every site's robots file asked before anything else of it, a redirect's target asked for its own file and left alone where that forbids it, a host whose terms forbid programs never asked, an open-data portal asked newest first, pages only for titles that could be wanted, never more than two at once to a host, and nothing sent that a file forbade", [
+    Object.entries(firstOf).filter(([, u]) => !u.endsWith("/robots.txt")).map(([h]) => h),
+    asked1.some((a) => a.url === "https://careers.example-movers.test/robots.txt"), asked1.some((a) => a.url === "https://careers.example-movers.test/"),
+    asked1.filter((a) => /governmentjobs/.test(a.url)).length, one.r.by.government.terms,
+    asked1.some((a) => a.url === "https://data.example-state.test/resource/abcd-1234.json?%24order=posting_date+DESC&%24limit=500"),
+    asked1.filter((a) => /breezy\.hr\/p\//.test(a.url)).map((a) => a.url.split("/p/")[1]), asked1.some((a) => /floral-designer|shop\.example-outfitters|sitemap-blog/.test(a.url)),
+    one.client.counts.maxPerHost <= 2, one.r.run.violations, one.r.run.redirects, one.r.run.terms, one.r.run.crashed, one.r.run.robots_asked === asked1.filter((a) => a.url.endsWith("/robots.txt")).length,
+    asked1.every((a) => a.ua === D.USER_AGENT),
+  ], [[], true, false, 0, 1, true, ["abc123-store-manager"], false, true, 0, 2, 1, 0, true, true]);
+  check("discover: what of a round's postings was additional, per kind of source — one on a board a known reader reads is another source's and is not saved, one discovery saved before is ours already, and each kind's requests and failures are its own", [
+    pick((t) => t.postings), pick((t) => t.additional), pick((t) => t.additional_eligible), pick((t) => t.dup_source), pick((t) => t.dup_own),
+    one.r.by.employer_site.out["on a board already read"], one.r.by.employer_system.held, pick((t) => t.failed), pick((t) => t.crashed), one.r.by.employer_site.sites,
+    Object.values(one.r.by).reduce((a, t) => a + t.asked, 0) === one.client.counts.requests,
+  ], [{ employer_site: 4, education: 2, employer_system: 4, staffing: 2, government: 2 }, { employer_site: 3, education: 2, employer_system: 3, staffing: 2, government: 2 }, { employer_site: 3, education: 1, employer_system: 3, staffing: 1, government: 1 },
+      { employer_site: 1, education: 0, employer_system: 0, staffing: 0, government: 0 }, { employer_site: 0, education: 0, employer_system: 1, staffing: 0, government: 0 },
+      1, 1, { employer_site: 0, education: 0, employer_system: 0, staffing: 0, government: 0 }, { employer_site: 0, education: 0, employer_system: 0, staffing: 0, government: 0 },
+      { "its system's own list read": 6, "its robots file forbids the page": 1, "postings read": 4 }, true]);
+  check("discover: the second round asks robots of nobody, every list, feed and map with its validator, counts nothing additional twice, and finds nothing new", [
+    asked2.filter((a) => a.url.endsWith("/robots.txt")).length, asked2.filter((a) => a.inm).length, two.client.counts.notModified, two.r.postings.length,
+    Object.values(two.r.by).reduce((a, t) => a + t.additional, 0), asked2.length < asked1.length / 2, two.r.by.employer_site.sites["not changed since read"],
+  ], [0, 12, 12, 0, 0, true, 3]);
+
+  // Budgets, a second person's round, and a reader that stops.
+  {
+    const tight = { ...D.LIMITS, requests: 12, perHost: 3 };
+    const b = await round({ state: {}, robots: {}, limits: tight });
+    const asked = log.splice(0);
+    const perHost = {};
+    for (const a of asked) perHost[hostOf(a.url)] = (perHost[hostOf(a.url)] ?? 0) + 1;
+    const file = `${os.tmpdir()}/discover-share-${process.pid}.bin`;
+    const first = await round({ state: {}, robots: {}, share: D.sharedAnswers(file, "a key for the checks", { now: () => now }) });
+    const share1 = D.sharedAnswers(file, "a key for the checks", { now: () => now });
+    first.gate; // the first person's round keeps what it was told
+    const keep = D.sharedAnswers(file, "a key for the checks", { now: () => now });
+    const p1 = await round({ state: {}, robots: {}, share: keep });
+    keep.save();
+    log.splice(0);
+    const p2 = await round({ state: {}, robots: {}, share: D.sharedAnswers(file, "a key for the checks", { now: () => now }) });
+    const asked3 = log.splice(0);
+    const late = await round({ state: {}, robots: {}, share: D.sharedAnswers(file, "a key for the checks", { now: () => now + 60 * 60_000 }) });
+    const asked4 = log.splice(0);
+    const sealed = fs.readFileSync(file);
+    fs.rmSync(file, { force: true });
+    const boom = { get: async (u, o) => { if (/example-diner/.test(u)) throw new Error("a reader's own error"); return first.gate.get(u, o); }, rules: first.gate.rules, counts: first.gate.counts, client: first.client };
+    const crashed = await D.discoverRound({ sites: W.SITES2.filter((x) => ["diner", "florist"].includes(x.key)), feeds: [], person, gate: boom, state: {}, now });
+    check("discover: a run's budgets hold — no more requests than its share, no more to one host than its share, what is left unasked counted; a second person's round is answered from the first's and asks the sites nothing, finding the same; what was kept is sealed and lasts the run only; a reader stopped by its own error is counted and the round goes on", [
+      b.client.counts.requests <= tight.requests, Math.max(...Object.values(perHost)) <= tight.perHost, b.gate.counts.over_budget > 0, b.r.run.over_budget === b.gate.counts.over_budget,
+      asked3.length, p2.client.counts.requests, p2.gate.counts.shared > 30, p2.r.postings.length === p1.r.postings.length, p2.r.run.violations,
+      asked4.length > 30, /example|Store Manager|postings/.test(sealed.toString("latin1")), share1.size() >= 0,
+      crashed.by.employer_site.crashed, crashed.by.employer_site.sources, crashed.postings.map((p) => p.company),
+    ], [true, true, true, true, 0, 0, true, true, 0, true, false, true, 1, 2, ["Example Florist"]]);
+  }
+
+  // Entries over a round's share of pages, an answer that is no feed, and a system the resolver named.
+  {
+    const entry = (n) => `<entry><title>Cashier ${n}</title><link href="https://jobs.example-uni.test/postings/${n}"/><published>2026-11-2${n}T10:00:00Z</published></entry>`;
+    const post = (n) => `<html><body><table><tr><th>Location</th><td>Denver, CO</td></tr><tr><th>Position Summary</th><td>Cashier ${n} at the campus store: ring up sales, answer students' questions, stock the shelves between rushes, count the drawer at close and keep the front of the shop tidy and welcoming all day.</td></tr></table></body></html>`;
+    const pages = {
+      "https://jobs.example-uni.test/robots.txt": [404, "", "text/html"],
+      "https://jobs.example-uni.test/postings/search.atom": [200, `<feed xmlns="http://www.w3.org/2005/Atom">${[5, 6, 7].map(entry).join("")}</feed>`, "application/atom+xml", '"u1"'],
+      "https://jobs.example-uni.test/postings/5": [200, post(5), "text/html"], "https://jobs.example-uni.test/postings/6": [200, post(6), "text/html"], "https://jobs.example-uni.test/postings/7": [200, post(7), "text/html"],
+      "https://feeds.example-board.test/robots.txt": [404, "", "text/html"],
+      "https://feeds.example-board.test/jobs.rss": [200, "<html><body><h1>Sign in to continue</h1></body></html>", "text/html"],
+      "https://www.example-cafe.test/robots.txt": [404, "", "text/html"],
+      "https://example-cafe.breezy.hr/robots.txt": [404, "", "text/html"],
+      "https://example-cafe.breezy.hr/json": [200, JSON.stringify([{ name: "Cashier", url: "https://example-cafe.breezy.hr/p/c1-cashier", published_date: "2026-11-27T10:00:00Z", location: { name: "Denver, CO" } }]), "application/json"],
+      "https://example-cafe.breezy.hr/p/c1-cashier": [200, post(1), "text/html"],
+    };
+    const log2 = [];
+    const st = {};
+    const go = async () => {
+      const client = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(log2, pages), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+      const gate = D.robotsGate(client, st, { now: () => now, sleep: async () => {} });
+      const r = await D.discoverRound({
+        sites: [{ key: "cafe", name: "Example Cafe", url: "https://www.example-cafe.test/careers", domain: "example-cafe.test", system: "breezy", systemUrl: "https://example-cafe.breezy.hr/" }],
+        feeds: [{ url: "https://jobs.example-uni.test/postings/search.atom", kind: "atom", source_kind: "education", company: "Example University" }, { url: "https://feeds.example-board.test/jobs.rss", kind: "rss", source_kind: "board" }],
+        person, gate, state: st, now, limits: { ...D.LIMITS, pagesPerSite: 2 },
+      });
+      const asked = log2.splice(0).map((a) => a.url.replace(/^https:\/\/[^/]+/, ""));
+      return [r.postings.map((p) => `${p.company}: ${p.title}`).sort(), asked.filter((u) => /^\/postings\/\d/.test(u)).sort(), r.by.board.unreadable, r.by.employer_system?.sources ?? 0];
+    };
+    const lists = D.knownLists(state, W.SITES2.filter((x) => x.key === "bakery"));
+    log.splice(0);
+    const only = await round({ sites: lists, feeds: [] });
+    const askedLists = log.splice(0);
+    check("discover: a site known to be on a system that publishes its list is asked for that list alone on every run, only if changed, whatever its turn among the employers", [
+      lists.map((x) => x.key).sort(), lists.every((x) => x.listOnly && /^https:/.test(x.url)), askedLists.length, askedLists.every((a) => a.inm), only.r.by.employer_site.sites, only.client.counts.notModified,
+    ], [["college", "gmbh", "hospital-jibe", "hospital-tbe", "staffing"], true, 6, true, { "its system's own list read": 5 }, 6]);
+    check("discover: wanted entries over a round's share of pages are read on the next, the list asked again for them; an answer that is no feed is a list that could not be read; a system the resolver named is read by its own list though the employer's page is not there", [await go(), await go()], [
+      [["Example Cafe: Cashier", "Example University: Cashier 6", "Example University: Cashier 7"], ["/postings/6", "/postings/7"], 1, 1],
+      [["Example University: Cashier 5"], ["/postings/5"], 1, 1],
+    ]);
+  }
+
+  // The report's sums, and which unplaced employers something here reads.
+  const up = R.additionalUp([
+    { by_source: { education: { postings: 5, dup_source: 1, dup_own: 1, dup_round: 1, additional: 2, additional_eligible: 1, asked: 9, failed: 1, missing: 2, kb: 4, sites: {}, run: { violations: 0, robots_asked: 12, forbidden: 2, unreachable: 1, terms: 1, max_per_host: 2, crashed: 0 } }, employer_site: { postings: 0, sites: { "refused the visit": 3 }, run: { violations: 0, robots_asked: 12, forbidden: 2, unreachable: 1, terms: 1, max_per_host: 2, crashed: 0 } } } },
+    { by_source: { stopped: { crashed: 1 } } },
+    { by_source: { education: { postings: 1, additional: 1, additional_eligible: 1, asked: 3, counted_before: 2 }, employer_site: { postings: 0, sites: { "refused the visit": 1, "postings read": 2 } } } },
+  ]);
+  check("discover: the report adds up what was additional per kind of source and how the runs kept their rules; unplaced employers on a named system are split by whether anything here reads it, with why not", [
+    [up.by.education.found, up.by.education.another_source, up.by.education.ours_already, up.by.education.twice_in_a_round, up.by.education.counted_before, up.by.education.additional, up.by.education.additional_eligible, up.by.education.asked, up.by.education.not_there],
+    up.by.employer_site.sites, up.run,
+    R.byReader([["taleo", 28], ["dayforce", 20], ["neogov", 3], ["breezy", 1], ["adp", 67], ["novelsystem", 2]]),
+  ], [[6, 1, 1, 1, 2, 3, 2, 12, 2], { "refused the visit": 4, "postings read": 2 },
+      { audited: 1, violations: 0, robots_asked: 12, forbidden: 2, unreachable: 1, terms: 1, over_budget: 0, shared: 0, redirects: 0, max_per_host: 2, stopped: 1 },
+      { read: [["taleo", 28, "sysread.mjs"], ["breezy", 1, "sysread.mjs"], ["adp", 67, "adp.mjs"]],
+        unread: [["dayforce", 20, "its list is behind a token the page mints for the visit"], ["neogov", 3, "its terms forbid programs (terms.mjs): never read, its feed included"], ["novelsystem", 2, "not in the catalogue"]] }]);
+
+  // The coverage table: from the code, and the written copy the same.
+  const cov = C.rowsFromHere();
+  const row = (n) => cov.rows.find((r) => r.system === n);
+  const cases = C.selftestCases(fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8"));
+  const written = fs.readFileSync(new URL("./docs/COVERAGE.md", import.meta.url), "utf8");
+  check("coverage: three tiers from the code — every system in the catalogue once; a reader named where one reads it; tier 3 only on a selftest form that is sent or applications sent in production, never on a form that ends with the person; the written table is what the code says", [
+    cov.rows.length === A.CATALOGUE.length + 1, new Set(cov.rows.map((r) => r.system)).size === cov.rows.length,
+    [row("workday").tier, row("workday").path.own > 3, row("workday").apply_evidence.selftest_sent >= 2], [row("eightfold").tier, row("eightfold").apply_evidence.selftest_sent, row("eightfold").apply_evidence.sent > 0],
+    [row("adp").tier, row("adp").apply_evidence.selftest_sent, row("adp").apply_evidence.selftest_other], [row("ukg").tier, cases.ukg.sent.length, cases.ukg.other.length],
+    [row("peopleadmin").tier, row("peopleadmin").reader, row("peopleadmin").reader_evidence.fixtures.length > 0], [row("neogov").tier, row("neogov").reader, row("neogov").reads],
+    [row("peoplesoft").tier, row("peoplesoft").reads], row("workday (sign-in only)").tier, row("taleo").reader_note,
+    cov.rows.filter((r) => r.tier === 3 && !r.apply_evidence.selftest_sent && !(r.apply_evidence.sent > 0)).map((r) => r.system),
+    cov.rows.filter((r) => r.tier >= 2 && !r.reader && !(r.apply_evidence.selftest_sent || r.apply_evidence.sent > 0)).map((r) => r.system),
+    C.ownFunctions("function leverage() {}\nasync function leverBoard() {}\nfunction geminiAsk() {}\nfunction gemBoard() {}", "lever"), C.ownFunctions("function geminiAsk() {}\nfunction gemBoard() {}", "gem"),
+    written === C.embed(written, C.coverageMarkdown(cov.rows, cov.evidence)), written.includes("<!-- coverage:begin"),
+    C.tiersFromJobs(cov.rows, [{ ats: "workday", attempts: 1, applied_at: "x", confirmed_at: "y" }, { ats: "taleo" }, { ats: "smartrecruiters", attempts: 2, applied_at: "x" }, { ats: null }, { ats: "peoplesoft" }]).tiers,
+  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 2], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
+      [1, "its list is a form posted back inside a session"], 1, "enterprise: a career section's list answers only inside the session its page opens", [], [],
+      ["leverBoard"], ["gemBoard"], true, true,
+      { 1: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 2: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 3: { systems: 3, found: 3, tried: 2, sent: 2, confirmed: 1 } }]);
+
+  // The workflows: the switch is the gate's, and the new reporter is the verify job's last step.
+  const flow = fs.readFileSync(new URL("./.github/workflows/discover.yml", import.meta.url), "utf8");
+  const verify = fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8");
+  const src = fs.readFileSync(new URL("./discover.mjs", import.meta.url), "utf8");
+  check("discover: its workflow hands the decision to the gate (no setting that saves by itself), passes the off switch through, keeps each person's answers for the next only for the run; the reader sends nothing but through its gate; the coverage reporter is the verify job's last step", [
+    /DISCOVER_MODE: \$\{\{ github\.event\.inputs\.mode \|\| 'auto' \}\}/.test(flow), /DISCOVER_SAVE: \$\{\{ vars\.DISCOVER_SAVE \}\}/.test(flow), /vars\.DISCOVER_SAVE == 'true'/.test(flow), /DISCOVER_SHARE_DIR: \$\{\{ runner\.temp \}\}/.test(flow),
+    (quiet.withoutComments(src).match(/client\.get\(/g) ?? []).length, /run: node forusers\.mjs coverage\.mjs\s*$/.test(verify.trimEnd()),
+    [D.turnSlice(1975, 20, 7), D.turnSlice(5, 20, 3), D.turnSlice(0, 20, 3)],
+    D.compact({ sources: 3, listed: 0, out: {}, sites: { "postings read": 2, other: 0 }, mode: "report", run: { violations: 0, requests: 9 } }),
+    (() => { const x = D.siteOf({ name: "N", careers_url: "https://www.x.test/careers", resolved_url: null, note: "browser: runs on breezy at x.breezy.hr, which the applier does not handle yet" }); return [x.domain, x.system, x.systemUrl, x.key.length]; })(),
+  ], [true, true, false, true, 1, true, [{ offset: 140, limit: 20 }, { offset: 0, limit: 5 }, { offset: 0, limit: 0 }], { sources: 3, sites: { "postings read": 2 }, mode: "report", run: { requests: 9 } }, ["x.test", "breezy", "https://x.breezy.hr/", 20]]);
+
+  // Last here, because a name once learned is struck out from then on.
+  quiet.hideNames(["Familiar Faces Staffing", "ashby", "Lever"]);
+  check("leaks: an employer whose name is part of one of this program's own words, or is a hiring system's own name, does not turn that word into an alias", [
+    quiet.asPublic("  systems named on employers' pages: 3 kinds, 5 sites; unfamiliar hosts: 2", false),
+    quiet.asPublic('quick, by system: {"ashby":{"employers":3},"lever":{"employers":1}}', false),
+    /^the board of employer-[0-9a-f]{5} was read$/.test(quiet.asPublic("the board of Familiar Faces Staffing was read", false)),
+    /^employer-[0-9a-f]{5} — nothing recognised$/.test(quiet.asPublic("Familiar — nothing recognised", false)),
+  ], ["  systems named on employers' pages: 3 kinds, 5 sites; unfamiliar hosts: 2", 'quick, by system: {"ashby":{"employers":3},"lever":{"employers":1}}', true, true]);
+}
+
+{
   const fs = await import("node:fs");
   const { withoutComments } = quiet;
   const br = await import("./boardroute.mjs");

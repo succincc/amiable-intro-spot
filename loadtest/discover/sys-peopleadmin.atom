@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>Example College postings (synthetic)</title>
+<entry><id>tag:jobs.example-college.test,2026:Posting/4411</id><title>Library Assistant</title><link rel="alternate" type="text/html" href="https://jobs.example-college.test/postings/4411"/><published>2026-11-27T15:00:00Z</published><updated>2026-11-27T15:00:00Z</updated><author><name>Example College</name></author></entry>
+<entry><id>tag:jobs.example-college.test,2026:Posting/4412</id><title>Assistant Professor of Geology</title><link rel="alternate" type="text/html" href="https://jobs.example-college.test/postings/4412"/><published>2026-11-28T15:00:00Z</published><updated>2026-11-28T15:00:00Z</updated></entry>
+<entry><id>tag:jobs.example-college.test,2026:Posting/4390</id><title>Cashier, Campus Bookstore</title><link rel="alternate" type="text/html" href="https://jobs.example-college.test/postings/4390"/><published>2026-09-02T15:00:00Z</published><updated>2026-09-02T15:00:00Z</updated></entry>
+</feed>

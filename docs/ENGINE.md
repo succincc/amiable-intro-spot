@@ -20,7 +20,8 @@ application, and nothing here costs anything to run.
 | Memory of what worked | Saved answers (`answers` table). An answer the model chose from a list is now kept there too, so the same question on the next form is answered without asking again, and is on the Answers page to correct |
 | No model where none is needed | The profile, saved answers and the resume's own words are tried first, always; the model is the last resort |
 | A model on the machine itself | Optional. See below |
-| Postings beyond the systems read | `discover.mjs`: employers' own sites by their maps and JobPosting data, and each person's feeds (government, association, board); `robots.mjs`, `jobfeed.mjs`, `postingnorm.mjs`, `prefilter.mjs`, `samejob.mjs` (one row per job across sources), `atsid.mjs` (which system a page runs on). Report-only until `DISCOVER_SAVE` is set. See below |
+| Postings beyond the systems read | `discover.mjs`: employers' own sites by their maps and JobPosting data, the hiring systems that publish their own lists (`sysread.mjs`), and each person's feeds (government, association, board, education, health, staffing); `terms.mjs` (hosts never read), `robots.mjs`, `jobfeed.mjs`, `postingnorm.mjs`, `prefilter.mjs`, `samejob.mjs` (one row per job across sources), `additional.mjs` (what no other source holds), `atsid.mjs` (which system a page runs on), `discogate.mjs` (whether a kind of source may save). Shipped report-only: `discogate.mjs`, `WHEN_VALIDATED`. See below and `docs/DISCOVERY.md` |
+| Recruitment systems by tier | `coverage.mjs`: recognised only, working reader, working application workflow, from the code and from evidence; writes `docs/COVERAGE.md` |
 
 ## A local model (optional)
 
@@ -39,16 +40,26 @@ variables and are empty there. They matter on a self-hosted runner.
 ## Discovery beyond the known systems
 
 `discover.yml` (every six hours, from `watch.yml`) runs `discover.mjs` for
-each person. For each employer the resolver could not place, and each feed
-in the person's `discovery_sources`: the site's robots file first (RFC
-9309; a forbidden path is never fetched, Crawl-delay kept to, no file
-allows all, no answer allows nothing); its maps and feeds asked "only if
-changed"; each listed posting judged on its title, age and place before its
-page is fetched (`prefilter.mjs`); at most two requests at once to a host, a
-second apart, Retry-After kept to (`cadence.mjs`'s polite client). No model
-is asked anything. A run's counts go to `discovery_rounds`;
-`discoreport.mjs` (the last step of `verify.yml`) adds them up per kind of
-source, with the unplaced employers by system.
+each person: employers' own sites the resolver could not place (their page,
+the list one press further in, their maps and JobPosting data), the hiring
+systems that publish their own lists (`sysread.mjs`), and each feed in the
+person's `discovery_sources`. Never a host whose terms forbid a program
+(`terms.mjs`); the site's robots file first (RFC 9309; a forbidden path is
+never fetched, Crawl-delay kept to, no file allows all, no answer allows
+nothing; a redirect's target is asked for its own file first); maps, lists
+and feeds asked "only if changed" and once for everyone a run reads for;
+each listed posting judged on its title, age and place before its page is
+fetched (`prefilter.mjs`); at most two requests at once to a host, a second
+apart, Retry-After kept to (`cadence.mjs`'s polite client); a run's
+requests, its share per host and its bytes capped. No model is asked
+anything. Whether a kind of source saves is decided by the gate
+(`discogate.mjs`) from the run's own record, and is shipped report-only.
+A run's counts go to `discovery_rounds`; `discoreport.mjs` (a step of
+`verify.yml`) adds them up per kind of source, with what was additional
+(`additional.mjs`), the rules each run kept, the gate, and the unplaced
+employers by system. The whole of it, with the production evidence and
+what is still to be verified there: `docs/DISCOVERY.md`. Every recruitment
+system by tier (recognised, read, applied on): `docs/COVERAGE.md`.
 
 Search engines are not asked. Of the official search APIs, Google's Custom
 Search JSON API is closed to new customers and ends on 1 January 2027 (its
@@ -56,11 +67,15 @@ own overview page), and Brave's API now bills every request against a
 monthly credit with a card on file: neither is a free, lasting source.
 Common Crawl's public index is used already (`crawl.mjs`).
 
-What a run costs, measured on the synthetic sites (`loadtest/discover`):
-35 requests on a first run and 11 on the next, about 9 KB of pages and 3 KB
-from the database. In production the database's part is mostly the list of
-employers and the queue's recent addresses read for de-duplication; each
-run prints its own month's estimate against Supabase's 5 GB free egress.
+What a run costs. In production, the one run on record (29 Nov, 21:00
+UTC, before the changes above): 96 and 98 requests for the two people, 5.9
+MB of pages each, and 1.46 and 1.81 MB from the database, mostly the list
+of employers and sixty days of the queue read for de-duplication. Since
+then a run asks the database only for the rows it reads and keeps the
+queue as hashes between runs; on the synthetic sites, end to end
+(`loadtest/discover/e2e.mjs`), that is 4 KB from the database, and the
+second person's round asks the sites nothing. Each run prints its
+budgets and its own month's estimate against Supabase's 5 GB free egress.
 
 ## What is not done, on purpose
 

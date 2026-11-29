@@ -99,7 +99,7 @@ export function report({ jobs, sweeps, bar = null, now = Date.now(), days = 14 }
   // The quick reader's own rows.
   const recent = rows.filter((s) => inWin(Date.parse(s.started_at)));
   if (!recent.length) {
-    lines.push(`quick reader, ${days} days: no rows${sweeps === null ? " (the table cannot be read: not there yet, or not this person's)" : " (they are the owner's)"}`);
+    lines.push(`quick reader, ${days} days: no rows${sweeps === null ? " (the table cannot be read: not there yet, or not this person's)" : " (none recorded in the window for this person: the quick reader's rows are written under the owner, one a run)"}`);
     return lines;
   }
   const starts = recent.map((s) => Date.parse(s.started_at));

@@ -1,0 +1,5 @@
+{"total":3,"start":0,"count":3,"data":[
+{"id":7001,"title":"Forklift Operator","publishedCategory":{"id":1,"name":"Warehouse"},"address":{"city":"Denver","state":"CO","zip":"80216"},"employmentType":"Contract To Hire","dateLastPublished":1795867200000,"publicDescription":"<p>Second shift forklift operator for a distribution centre: unload inbound trailers, put pallets away to the racks, pick full pallets for outbound loads and keep the dock clear and safe. Sit-down and reach truck experience wanted.</p><ul><li>One year on a forklift</li></ul>","isOpen":true,"isPublic":1,"isDeleted":false,"salary":21.5,"salaryUnit":"per hour"},
+{"id":7002,"title":"Payroll Accountant","address":{"city":"Denver","state":"CO","zip":"80202"},"employmentType":"Direct Hire","dateLastPublished":1795780800000,"publicDescription":"<p>Payroll.</p>","isOpen":true,"isPublic":1,"isDeleted":false,"salary":0,"salaryUnit":""},
+{"id":7003,"title":"Cashier","address":{"city":"Aurora","state":"CO","zip":"80012"},"employmentType":"Temporary","dateLastPublished":1795780800000,"publicDescription":"<p>Not for the public.</p>","isOpen":true,"isPublic":0,"isDeleted":false,"salary":0,"salaryUnit":""}
+]}

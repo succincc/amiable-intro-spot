@@ -1,0 +1,1 @@
+{"companyName":"Example Staffing Partners","service":{"batchSize":500,"corpToken":"EX4MPL","port":null,"swimlane":"91","fields":["id","title"]},"additionalJobCriteria":{"field":"[ FILTER FIELD HERE ]","values":["[ FILTER VALUE HERE ]"],"sort":"-dateLastPublished"}}

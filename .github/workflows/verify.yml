@@ -212,3 +212,15 @@ jobs:
         run: |
           node autonomy.mjs live || echo "GitHub's record of runs could not be read this time"
           node forusers.mjs autonomy.mjs person
+      # Last: recruitment systems in three tiers (recognised only, working
+      # reader, working application workflow), from the code, with each
+      # person's postings found, tried, sent and confirmed per tier in 30
+      # days (coverage.mjs; docs/COVERAGE.md is the written table). Reads
+      # only; counts and system names only.
+      - name: Recruitment systems by tier (recognised, read, applied on), with postings found, tried, sent and confirmed per tier
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs coverage.mjs
