@@ -3,6 +3,8 @@
  * stuck and why. Kept apart from the route that sends it so it can be tested
  * without a database or a mailbox.
  */
+import { BY_HAND, FOUND_APPLIED } from "@/lib/journey";
+
 const short = (s: unknown, n: number) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
@@ -52,8 +54,8 @@ export function composeSummary(d: {
   coming?: Array<{ when: string; what: string }>;
   /** Every assessment still to take, wherever it was asked for: by email or on a portal. */
   assessments?: Array<{ what: string; due?: string | null; link?: string | null }>;
-  /** How the last thirty days of applications have been answered. */
-  month?: { sent: number; interviews: number; offers: number; rejected: number };
+  /** How the last thirty days of ApplyNow's own applications have been answered; `byYou` is the person's own, apart. */
+  month?: { sent: number; interviews: number; offers: number; rejected: number; byYou?: number };
 }): { subject: string; body: string } {
   const lines: string[] = [];
   const say = (s = "") => lines.push(s);
@@ -68,13 +70,28 @@ export function composeSummary(d: {
     for (const x of d.assessments.slice(0, 12)) say(`  ${short(x.what, 60)}${x.due ? ` - due ${x.due}` : ""}${x.link ? `\n    ${x.link}` : ""}`);
     say();
   }
+  // Who sent each (jobs.apply_mode, journey.ts): SENT is ApplyNow's own. An
+  // application the person made themselves, and one an employer's page said
+  // was already there, are said as that and never counted as sent.
+  const byYou = d.sent.filter((r) => r.apply_mode === BY_HAND);
+  const already = d.sent.filter((r) => r.apply_mode === FOUND_APPLIED);
+  const sent = d.sent.filter((r) => r.apply_mode !== BY_HAND && r.apply_mode !== FOUND_APPLIED);
   say("The last 24 hours.");
   say();
-  say(`SENT: ${d.sent.length}${d.sent.length ? `  (${tally(d.sent, (r) => String(r.ats ?? "employer's own site"))})` : ""}`);
-  for (const r of d.sent.slice(0, 40)) say(`  ${short(r.company, 28)} - ${short(r.title, 52)}`);
-  if (d.sent.length > 40) say(`  ...and ${d.sent.length - 40} more, all in the panel.`);
-  if (!d.sent.length) say("  Nothing went out. If that is a surprise, the reasons are below.");
+  say(`SENT: ${sent.length}${sent.length ? `  (${tally(sent, (r) => String(r.ats ?? "employer's own site"))})` : ""}`);
+  for (const r of sent.slice(0, 40)) say(`  ${short(r.company, 28)} - ${short(r.title, 52)}`);
+  if (sent.length > 40) say(`  ...and ${sent.length - 40} more, all in the panel.`);
+  if (!sent.length) say("  Nothing went out. If that is a surprise, the reasons are below.");
   say();
+  if (byYou.length) {
+    say(`APPLIED BY YOU: ${byYou.length}  (your own applications, as you recorded them; not counted above)`);
+    for (const r of byYou.slice(0, 20)) say(`  ${short(r.company, 28)} - ${short(r.title, 52)}`);
+    say();
+  }
+  if (already.length) {
+    say(`ALREADY WITH THE EMPLOYER: ${already.length}  (the employer's page said an application was there; nothing was sent again)`);
+    say();
+  }
 
   // A one-time code or a password notice is the engine's to deal with, not
   // something to read: on one real day they were most of this list.
@@ -114,11 +131,11 @@ export function composeSummary(d: {
     const heard = m.interviews + m.offers + m.rejected;
     const pct = (n: number) => `${Math.round((n / m.sent) * 1000) / 10}%`;
     say();
-    say(`LAST 30 DAYS: ${m.sent} sent. ${m.interviews} asked to interview (${pct(m.interviews)}), ${m.offers} offer${m.offers === 1 ? "" : "s"}, ${m.rejected} turned down, ${m.sent - heard} no word yet.`);
+    say(`LAST 30 DAYS: ${m.sent} sent. ${m.interviews} asked to interview (${pct(m.interviews)}), ${m.offers} offer${m.offers === 1 ? "" : "s"}, ${m.rejected} turned down, ${m.sent - heard} no word yet.${m.byYou ? ` (${m.byYou} more applied by you, not counted here.)` : ""}`);
   }
   say();
   say("This is sent because the daily summary is switched on in settings. Switch it off there to stop it.");
 
-  const subject = `ApplyNow: ${d.sent.length} sent, ${worth.length} to read, ${d.stuck.length} stuck`;
+  const subject = `ApplyNow: ${sent.length} sent, ${worth.length} to read, ${d.stuck.length} stuck`;
   return { subject, body: lines.join("\n") };
 }

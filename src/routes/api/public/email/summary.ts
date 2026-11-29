@@ -49,7 +49,7 @@ export const Route = createFileRoute("/api/public/email/summary")({
 
           const since = new Date(Date.now() - DAY).toISOString();
           const [sent, replies, stuck, ready, review, followUps, questions] = await Promise.all([
-            supabaseAdmin.from("jobs").select("company,title,ats,applied_at").gte("applied_at", since).order("applied_at", { ascending: false }).limit(400),
+            supabaseAdmin.from("jobs").select("company,title,ats,applied_at,apply_mode").gte("applied_at", since).order("applied_at", { ascending: false }).limit(400),
             supabaseAdmin.from("emails").select("from_addr,subject,category,received_at,reply_state").eq("direction", "in").gte("received_at", since).order("received_at", { ascending: false }).limit(200),
             supabaseAdmin.from("jobs").select("company,help_reason").eq("status", "needs_help").limit(400),
             supabaseAdmin.from("jobs").select("id", { count: "exact", head: true }).eq("status", "queued"),
@@ -60,7 +60,7 @@ export const Route = createFileRoute("/api/public/email/summary")({
 
           // The week's booked interviews, and how the month has been answered.
           const coming: Array<{ when: string; what: string }> = [];
-          let month: { sent: number; interviews: number; offers: number; rejected: number } | undefined;
+          let month: { sent: number; interviews: number; offers: number; rejected: number; byYou?: number } | undefined;
           try {
             const { cleanHolds } = await import("@/lib/availability");
             const { sayWhen } = await import("@/lib/moments");
@@ -79,12 +79,18 @@ export const Route = createFileRoute("/api/public/email/summary")({
               coming.push({ when: sayWhen(new Date(h.start), zone), what: j ? `${j.title} at ${j.company}` : "an interview" });
             }
             const since30 = new Date(Date.now() - 30 * DAY).toISOString();
+            // ApplyNow's own sends: an application the person made
+            // themselves (apply_mode by_hand), or one found already with the
+            // employer, is not counted as sent, nor its answer as a conversion.
             const count = (status?: string) => {
-              const q = supabaseAdmin.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since30);
+              const q = supabaseAdmin.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since30).or("apply_mode.is.null,apply_mode.not.in.(by_hand,found_applied)");
               return status ? q.eq("status", status) : q;
             };
-            const [all, iv, of, rj] = await Promise.all([count(), count("interview"), count("offer"), count("rejected")]);
-            month = { sent: all.count ?? 0, interviews: iv.count ?? 0, offers: of.count ?? 0, rejected: rj.count ?? 0 };
+            const [all, iv, of, rj, mine] = await Promise.all([
+              count(), count("interview"), count("offer"), count("rejected"),
+              supabaseAdmin.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since30).eq("apply_mode", "by_hand"),
+            ]);
+            month = { sent: all.count ?? 0, interviews: iv.count ?? 0, offers: of.count ?? 0, rejected: rj.count ?? 0, byYou: mine.count ?? 0 };
           } catch {
             /* the summary goes out without them */
           }
@@ -125,7 +131,9 @@ export const Route = createFileRoute("/api/public/email/summary")({
             questions: questions.count ?? 0,
           });
           const counts = {
-            sent: (sent.data ?? []).length,
+            // ApplyNow's own; the person's own applications are apart.
+            sent: (sent.data ?? []).filter((r: any) => r.apply_mode !== "by_hand" && r.apply_mode !== "found_applied").length,
+            appliedByPerson: (sent.data ?? []).filter((r: any) => r.apply_mode === "by_hand").length,
             replies: (replies.data ?? []).length,
             stuck: (stuck.data ?? []).length,
             ready: ready.count ?? 0,

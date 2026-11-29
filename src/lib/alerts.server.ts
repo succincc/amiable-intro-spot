@@ -17,6 +17,8 @@
 // Pure functions first, so they can be tested without a mailbox.
 // ============================================================================
 
+import { BY_HAND } from "@/lib/journey";
+
 export type AlertMessage = {
   from_addr?: string | null;
   subject?: string | null;
@@ -151,6 +153,9 @@ export async function recordBoardApplications(supabase: any, messages: Array<Ale
         company: r.company,
         source: r.board,
         status: "applied",
+        // ApplyNow never applies on a job board: an application a board's
+        // receipt reports is the person's own, and is recorded as that.
+        apply_mode: BY_HAND,
         applied_at: m.received_at ?? new Date().toISOString(),
         confirm_state: "confirmed",
         confirmed_at: m.received_at ?? new Date().toISOString(),

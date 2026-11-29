@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardReceipt, companiesFromAlert, guessCareersUrl, isJobAlert } from "./alerts.server";
+import { boardReceipt, companiesFromAlert, guessCareersUrl, isJobAlert, recordBoardApplications } from "./alerts.server";
 import { greenhousePlace } from "./careers";
 
 describe("job-board alerts", () => {
@@ -8,6 +8,18 @@ describe("job-board alerts", () => {
     expect(isJobAlert({ from_addr: "alert@indeed.com", subject: "Operations Manager jobs in Princeton, NJ" })).toBe(true);
     expect(isJobAlert({ from_addr: "jobs-noreply@linkedin.com", subject: "Your application was sent to Acme" })).toBe(false);
     expect(isJobAlert({ from_addr: "recruiting@ramp.com", subject: "Thank you for applying" })).toBe(false);
+  });
+
+  it("an application a board's receipt reports is recorded as the person's own, never as sent by ApplyNow", async () => {
+    const rows: Array<Record<string, unknown>> = [];
+    const supabase = { from: (t: string) => ({ upsert: async (row: Record<string, unknown>) => (rows.push({ table: t, ...row }), { error: null }) }) };
+    const r = await recordBoardApplications(supabase, [
+      { from_addr: "indeedapply@indeed.com", subject: "Indeed Application: Store Manager", body: "Your application has been submitted.\nThe following items were sent to Garden State Foods. Good luck!", message_id: "m-1", received_at: "2026-11-29T10:00:00Z" },
+      { from_addr: "recruiting@ramp.com", subject: "Thank you for applying", body: "", message_id: "m-2" },
+    ]);
+    expect(r).toEqual({ recorded: 1 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ table: "jobs", status: "applied", apply_mode: "by_hand", source: "indeed", company: "Garden State Foods" });
   });
 
   it("reads the employer beside its place", () => {

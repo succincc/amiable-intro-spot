@@ -6,6 +6,7 @@
 //
 // Counts only: no employer, title, address or text.
 import "./quiet.mjs";
+import { autonomous, engineEvents, ours, sentBy, whoSent } from "./reporting.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -35,20 +36,31 @@ const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}% (${a} of ${b})` : "no 
  * The funnel from the event log (job_events): each step counted by when it
  * happened, which no later recheck can move. Null before the log exists.
  */
-export function funnel(events, now = Date.now(), days = 7) {
+export function funnel(events, now = Date.now(), days = 7, jobs = []) {
   if (!Array.isArray(events)) return null;
   const n = {};
   const seen = new Set();
+  const mode = new Map((jobs ?? []).filter((j) => j?.id).map((j) => [j.id, j]));
   for (const e of events) {
     if (now - Date.parse(e.at) > days * DAY) continue;
-    const k = `${e.kind}:${e.job_id}`;
+    // A "sent" event is ApplyNow's only where the application was: the
+    // person's own, and one found already with the employer, are counted
+    // under their own names (reporting.mjs sentBy).
+    const by = e.kind === "sent" ? sentBy(mode.get(e.job_id), e.detail) : null;
+    const kind = by === "person" ? "sent by the person" : by === "found" ? "found already sent" : by === "assisted" ? "sent with the person" : e.kind;
+    const k = `${kind}:${e.job_id}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    n[e.kind] = (n[e.kind] ?? 0) + 1;
+    n[kind] = (n[kind] ?? 0) + 1;
   }
   const get = (k) => n[k] ?? 0;
+  const apart = [
+    get("sent with the person") ? `sent with the person at a human check (extension) ${get("sent with the person")}` : "",
+    get("sent by the person") ? `applied by the person themselves ${get("sent by the person")}` : "",
+    get("found already sent") ? `found already with the employer ${get("found already sent")}` : "",
+  ].filter(Boolean);
   return {
-    line: `funnel, ${days} days, by when each step happened: qualified ${get("qualified")}, attempted ${get("attempted")}, sent ${get("sent")}, set out for the person ${get("waiting")}, confirmed by the employer ${get("confirmed")}, interviews ${get("interview")}, offers ${get("offer")}, rejections ${get("rejected")}`,
+    line: `funnel, ${days} days, by when each step happened: qualified ${get("qualified")}, attempted ${get("attempted")}, sent ${get("sent")}, set out for the person ${get("waiting")}, confirmed by the employer ${get("confirmed")}, interviews ${get("interview")}, offers ${get("offer")}, rejections ${get("rejected")}${apart.length ? `; not counted as sent: ${apart.join(", ")}` : ""}`,
     coverage: `automation coverage (events): sent ${pct(get("sent"), get("sent") + get("waiting"))} of postings that ended a step either sent or set out, ${days} days`,
   };
 }
@@ -120,7 +132,12 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   }
   const say = (xs) => (xs.length ? `${Math.round(median(xs))} h over ${xs.length}` : "no postings");
   out.push(`discovery speed, employers already read 3 days before: median age when found ${say(split.ongoing)}; employers newly read (backfill): ${say(split.backfill)}`);
-  const toSend = jobs.filter((j) => within(j.applied_at, 7) && j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
+  // Who sent each (jobs.apply_mode, reporting.mjs): the times, the coverage
+  // and the conversions below are of what ApplyNow sent. An application the
+  // person made themselves, or one found already with the employer, is said
+  // on its own line and never counted as sent by ApplyNow.
+  const engine = jobs.filter((j) => ours(j));
+  const toSend = engine.filter((j) => within(j.applied_at, 7) && j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
   // Set aside for employment type (employment.mjs), in 7 days, by type.
   const byType = {};
   for (const j of jobs) {
@@ -132,18 +149,24 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   out.push(`employment type: ${typed ? `${typed} set aside as not chosen in 7 days ${JSON.stringify(byType)}` : "none set aside in 7 days (no types chosen, or none excluded)"}`);
   // Fresh postings only (put up at most 72 h before they were found), apart
   // from the backlog: how long from being found to being sent.
-  const fresh = jobs.filter((j) => within(j.applied_at, 7) && j.found_at && j.posted_at && Date.parse(j.found_at) - Date.parse(j.posted_at) <= 72 * 3_600_000);
+  const fresh = engine.filter((j) => within(j.applied_at, 7) && j.found_at && j.posted_at && Date.parse(j.found_at) - Date.parse(j.posted_at) <= 72 * 3_600_000);
   const freshH = fresh.map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
-  const backH = jobs.filter((j) => within(j.applied_at, 7) && j.found_at && !fresh.includes(j)).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
+  const backH = engine.filter((j) => within(j.applied_at, 7) && j.found_at && !fresh.includes(j)).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0);
   out.push(`discovery to submission, fresh postings: ${freshH.length ? `median ${Math.round(median(freshH))} h over ${freshH.length}, within an hour ${freshH.filter((h) => h <= 1).length}` : "none sent in 7 days"}; backlog: ${backH.length ? `median ${Math.round(median(backH))} h over ${backH.length}` : "none"}`);
   out.push(`discovery to submission: median ${toSend.length ? `${Math.round(median(toSend))} h over ${toSend.length} applications` : "not measured (no applications)"} sent in 7 days`);
   // Automation coverage: of what was worked on, how much went without the person.
   const worked = jobs.filter((j) => within(j.updated_at, 7) && (j.applied_at || j.status === "needs_help"));
-  const applied7 = jobs.filter((j) => within(j.applied_at, 7));
-  out.push(`automation coverage: sent without the person ${pct(applied7.length, worked.length)} of postings worked on in 7 days`);
+  const all7 = jobs.filter((j) => within(j.applied_at, 7));
+  const applied7 = all7.filter((j) => ours(j));
+  // "Without the person" is exactly that: the engine's own sends. One the
+  // person finished (by hand, or at a human check with the extension) was
+  // worked on and did need them.
+  const alone7 = all7.filter((j) => autonomous(j));
+  out.push(`automation coverage: sent without the person ${pct(alone7.length, worked.length)} of postings worked on in 7 days`);
+  out.push(`who sent, 7 days: ${whoSent(all7).line}`);
   // Application success: sent and then confirmed by the employer.
   const confirmed = applied7.filter((j) => j.confirmed_at || j.confirm_state === "confirmed");
-  out.push(`application success: confirmed by the employer ${pct(confirmed.length, applied7.length)} of applications in 7 days`);
+  out.push(`application success: confirmed by the employer ${pct(confirmed.length, applied7.length)} of applications ApplyNow sent in 7 days`);
   // Resume quality: the match to the posting the engine measured before sending.
   const matches = applied7.map((j) => Number(j.ats_match)).filter((x) => Number.isFinite(x) && x > 0);
   out.push(`resume quality: median match to the posting ${matches.length ? `${Math.round(median(matches))} over ${matches.length} applications` : "not measured (no match recorded)"}`);
@@ -156,11 +179,15 @@ export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const rh = median(replyHours);
   out.push(`communication: a reply drafted or sent for ${pct(answered.length, asks.length)} of messages asking for one in 30 days; median time to a sent reply ${rh === null ? "no reply sent yet" : `${rh.toFixed(1)} h`}`);
   // Conversion, over 30 days of applications.
-  const applied30 = jobs.filter((j) => within(j.applied_at, 30));
+  const all30 = jobs.filter((j) => within(j.applied_at, 30));
+  const applied30 = all30.filter((j) => ours(j));
   const interviews = applied30.filter((j) => ["interview", "offer"].includes(j.status));
   const offers = applied30.filter((j) => j.status === "offer");
-  out.push(`interview conversion: ${pct(interviews.length, applied30.length)} of applications in 30 days`);
-  out.push(`offer conversion: ${pct(offers.length, applied30.length)} of applications in 30 days`);
+  out.push(`interview conversion: ${pct(interviews.length, applied30.length)} of applications ApplyNow sent in 30 days`);
+  out.push(`offer conversion: ${pct(offers.length, applied30.length)} of applications ApplyNow sent in 30 days`);
+  // The person's own applications, apart: never part of the conversions above.
+  const own30 = all30.filter((j) => sentBy(j) === "person");
+  if (own30.length) out.push(`the person's own applications (recorded, not sent by ApplyNow), 30 days: ${own30.length}; interviews or offers among them ${own30.filter((j) => ["interview", "offer"].includes(j.status)).length}`);
   // Reliability: rounds that ended with an error.
   const rounds = runs.filter((r) => within(r.started_at, 7));
   const failed = rounds.filter((r) => r.status === "failed" || Number(r.errors) > 0);
@@ -194,21 +221,27 @@ async function main() {
     return out;
   };
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
-  const jobs = await all(`jobs?select=id,status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
+  const jobs = await all(`jobs?select=id,status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match,apply_mode&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
   const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
   for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
   // The event log, where it exists (migration 20261128090000): figures that a
   // recheck cannot move. Two windows, so a week can be set against the last.
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/job_events?select=job_id,kind,at&at=gte.${month}&order=id.asc&limit=50000`, { headers });
+  // The detail (20261129150000) says who sent each; without the column the
+  // postings' own apply_mode does.
+  let res = await fetch(`${SUPABASE_URL}/rest/v1/job_events?select=job_id,kind,at,detail&at=gte.${month}&order=id.asc&limit=50000`, { headers });
+  if (!res.ok) res = await fetch(`${SUPABASE_URL}/rest/v1/job_events?select=job_id,kind,at&at=gte.${month}&order=id.asc&limit=50000`, { headers });
   if (res.ok) {
-    const events = await res.json();
+    const logged = await res.json();
+    // The stages and the fast lane are the engine's: a "sent" that was the
+    // person's own is not one of its steps.
+    const events = engineEvents(logged, jobs);
     // What came before the log is the historical baseline (the figures
     // above, from the postings); the log's figures are only from when it began.
-    console.log(logSpan(events));
-    const week = funnel(events);
-    const prior = funnel(events.filter((e) => Date.now() - Date.parse(e.at) > 7 * DAY), Date.now() - 7 * DAY);
+    console.log(logSpan(logged));
+    const week = funnel(logged, Date.now(), 7, jobs);
+    const prior = funnel(logged.filter((e) => Date.now() - Date.parse(e.at) > 7 * DAY), Date.now() - 7 * DAY, 7, jobs);
     console.log(week.line);
     console.log(stages(events));
     console.log(fastLane(events, jobs));

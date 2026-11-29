@@ -1,5 +1,9 @@
 # The simplified panel: plan and Lovable prompts
 
+> The current interface was built from the three prompts below. The full
+> redesign that follows it is `docs/UI-OVERHAUL.md`, which is the brief to
+> work from now; this file is kept for what was built and why.
+
 The default journey is six steps and one button, followed by a short feed.
 Everything technical moves to an **Advanced** area, and nothing is removed.
 The backend for this already exists and reads real tables with the person's
@@ -17,12 +21,13 @@ All functions are in `@/lib/journey.functions` and are called with
 |---|---|---|
 | `getJourney()` | none | `{ steps: JourneyStep[6], complete, preconditions: { key, met, why }[], canStart, running, startSays, stopSays }` |
 | `setAutopilotRunning({ on })` | `on: boolean` | Started: `{ ok: true, running: true, said, backfill }`. Stopped: `{ ok: true, running: false, said }`. Refused: `{ ok: false, running, said, unmet: Precondition[] }`. START is refused until every precondition is met. STOP is never refused |
-| `getActivity({ days?, limit? })` | `days` 1–90 (default 14), `limit` ≤ 100 | `{ since, running, counts: { sent, confirmed, question, handoff, uncertain, message, assessment, interview, offer }, needsYou, items: FeedItem[] }` |
-| `recordHandledMyself({ jobId, outcome })` | `outcome: "applied" \| "not_applying"` | `{ ok, state, said }`. It changes only the person's own posting that is waiting on a human check or a sign-in |
+| `getActivity({ days?, limit? })` | `days` 1–90 (default 14), `limit` ≤ 100 | `{ since, running, counts: { sent, confirmed, question, handoff, uncertain, message, assessment, interview, offer }, byYou: { sent, confirmed }, alreadyThere, applyYourself, booked: { start, end, kind, jobId, title, employer }[], needsYou, items: FeedItem[] }`. `counts.sent` and `counts.confirmed` are ApplyNow's own sends; an application the person made themselves is in `byYou` and never added to them |
+| `recordHandledMyself({ jobId, outcome })` | `outcome: "applied" \| "not_applying"` | `{ ok, state, said }`. It changes only the person's own posting that is waiting on a human check, a sign-in, or the Apply-yourself list of job-board postings; "applied" is recorded as the person's own (`jobs.apply_mode = 'by_hand'`) |
 
 `JourneyStep` = `{ n, key: "account"|"resume"|"email"|"preferences"|"confirm"|"start", label, done, current, detail, missing: string[], to }`.
 
-`FeedItem` = `{ kind, needsYou, at, title, employer, jobId, action, link }`.
+`FeedItem` = `{ kind, by?, needsYou, at, title, employer, jobId, action, link }`
+(`by` on a sent or confirmed item: `"applynow"`, `"you"` or `"already"`).
 For a `handoff` or an `assessment`, `link` is the posting's or the
 invitation's own `https://` address. Otherwise it is a panel page
 (`/review`, `/inbox`, `/dashboard`).

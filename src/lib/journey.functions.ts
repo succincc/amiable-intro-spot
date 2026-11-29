@@ -17,9 +17,13 @@ import type {
 //   setAutopilotRunning({ on })     the one START / STOP
 //   getActivity({ days })           the essential feed after START
 //   recordHandledMyself({ jobId, outcome })
-//                                   a posting that waited on a human check or
-//                                   a sign-in, done by the person in their own
-//                                   browser on any device (no extension)
+//                                   a posting that waited on a human check, a
+//                                   sign-in, or the "Apply yourself" list of
+//                                   job-board postings, done by the person in
+//                                   their own browser on any device (no
+//                                   extension). "applied" is recorded as the
+//                                   person's own (jobs.apply_mode by_hand),
+//                                   never as one ApplyNow sent
 //
 // Each is read and written with the signed-in person's own session (row-level
 // security, own_rows): nobody sees or switches another's. No person's id is

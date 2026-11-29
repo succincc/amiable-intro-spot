@@ -16,6 +16,11 @@
 //              link:) is a page under src/routes
 //   database   each table, column and function a page names exists in the
 //              migrations or the production baseline (schemacheck.mjs)
+//   listening  each table a page listens to for live changes (postgres_changes,
+//              useRealtimeInvalidate("…")) is one the database publishes
+//              (supabase_realtime): where it is not, the page never hears a
+//              change and shows what it last read until its own timer. Said,
+//              not failed: the page still works, late
 //   mocks      words that say a thing is not real (mock, fake, dummy, lorem,
 //              coming soon, sample data …) and Math.random in a page:
 //              flagged for a look, since nothing may be shown as working that
@@ -154,6 +159,7 @@ export function crossReference({ files, publicFiles = [], structure = null }) {
   const routeFiles = Object.keys(files).filter((f) => /^src\/routes\/.*\.(tsx|ts)$/.test(f) && !/\.test\./.test(f));
   const dangling = [];
   const mocks = [];
+  const deaf = []; // a page listening to a table the database does not publish
   const called = new Map(); // functions file -> names used
   for (const f of ui) {
     const src = files[f];
@@ -188,6 +194,13 @@ export function crossReference({ files, publicFiles = [], structure = null }) {
     for (const m of body.matchAll(/\bto(?:=|:\s*)\s*["'](\/[^"']*)["']/g)) {
       if (!pageExists(m[1], routeFiles)) dangling.push({ file: f, line: body.slice(0, m.index).split("\n").length, what: `link ${m[1]}`, why: "no such page" });
     }
+    // Live changes: only a published table is ever heard.
+    if (structure?.made?.published?.size) {
+      for (const m of body.matchAll(/useRealtimeInvalidate\(\s*["']([A-Za-z_]\w*)["']|postgres_changes["'][^)]*?\btable:\s*["']([A-Za-z_]\w*)["']/g)) {
+        const table = m[1] ?? m[2];
+        if (!structure.made.published.has(table)) deaf.push({ file: f, line: body.slice(0, m.index).split("\n").length, table });
+      }
+    }
     // The generic building blocks (src/components/ui) show no data of their own.
     if (!f.startsWith("src/components/ui/")) for (const x of mockLines(src)) mocks.push({ file: f, ...x });
   }
@@ -212,7 +225,7 @@ export function crossReference({ files, publicFiles = [], structure = null }) {
     const used = called.get(f) ?? new Set();
     for (const fn of serverFns) if (!used.has(fn)) unused.push({ file: f, fn });
   }
-  return { pages: ui.length, dangling, mocks, unused, behind: database.behind };
+  return { pages: ui.length, dangling, mocks, unused, deaf, behind: database.behind };
 }
 
 function readTree(root = ROOT) {
@@ -237,10 +250,11 @@ function main(argv) {
   console.log(`ui wiring: ${r.pages} interface files read`);
   for (const d of r.dangling) console.log(`  dangling: ${d.file}:${d.line} ${d.what}: ${d.why}`);
   for (const m of r.mocks) console.log(`  look at: ${m.file}:${m.line} says something may not be real`);
+  for (const d of r.deaf) console.log(`  look at: ${d.file}:${d.line} listens for live changes to ${d.table}, which the database does not publish (it is read again only on the page's own timer)`);
   const byFile = new Map();
   for (const u of r.unused) byFile.set(u.file, [...(byFile.get(u.file) ?? []), u.fn]);
   for (const [f, fns] of byFile) console.log(`  no page calls yet: ${f}: ${fns.join(", ")}`);
-  console.log(`ui wiring: ${r.dangling.length} dangling, ${r.mocks.length} to look at, ${r.unused.length} server function(s) no page calls`);
+  console.log(`ui wiring: ${r.dangling.length} dangling, ${r.mocks.length + r.deaf.length} to look at, ${r.unused.length} server function(s) no page calls`);
   return r.dangling.length || (argv.includes("--strict") && r.mocks.length) ? 1 : 0;
 }
 

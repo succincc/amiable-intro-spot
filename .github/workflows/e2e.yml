@@ -116,3 +116,11 @@ jobs:
           # backup-restore runs pg_dump and pg_restore inside the container.
           docker exec "$E2E_PG_CONTAINER" pg_dump --version
           node loadtest/e2e/scenarios.mjs "$SCENARIOS" "$SCENARIO_PEOPLE" | tee "$RUNNER_TEMP/scenarios.txt"
+      # Last, so nothing above moves. Ordinary autopilot from a stopped
+      # account to an answered mailbox with no extension anywhere
+      # (docs/EXTENSION-FREE.md): onboarding and START with each person's
+      # own session, the applier's round, the feed, the hand-off, the health
+      # check and the mail pipeline; no heartbeat but the cloud applier's.
+      - name: A whole round with no extension heartbeat (onboarding, START, apply, feed, hand-off, health, mail)
+        if: ${{ !cancelled() }}
+        run: node loadtest/e2e/noextension.mjs 3 4 | tee "$RUNNER_TEMP/noextension.txt"

@@ -442,7 +442,12 @@ describe("the journey, read with the person's own session", () => {
       state: "applied",
     });
     const done = store["jobs"]!.find((j) => j["id"] === jid(3))!;
-    expect(done).toMatchObject({ status: "applied", confirm_state: "pending", help_reason: null });
+    expect(done).toMatchObject({
+      status: "applied",
+      apply_mode: "by_hand",
+      confirm_state: "pending",
+      help_reason: null,
+    });
     expect(done["submitted_at"]).toBeTruthy();
     // Once recorded, never recorded twice.
     expect(await recordHandled(a.db, jid(3), "applied")).toMatchObject({ ok: false });
@@ -452,6 +457,147 @@ describe("the journey, read with the person's own session", () => {
       state: "not_applying",
     });
     expect(store["jobs"]!.find((j) => j["id"] === jid(12))).toMatchObject({ status: "skipped" });
+  });
+
+  it("a job board's posting on the Apply-yourself list takes \"I applied\" and \"Not applying\"", async () => {
+    const store = world();
+    store["jobs"]!.push(
+      job(A, jid(7), { status: "needs_help", help_reason: "apply_yourself" }),
+      job(A, jid(8), { status: "needs_help", help_reason: "apply_yourself" }),
+      // Pressed before, or held: never a by-hand record, whatever its reason.
+      job(A, jid(9), { status: "needs_help", help_reason: "apply_yourself", submitted_at: ago(2) }),
+      job(A, jid(10), { status: "needs_help", help_reason: "apply_yourself", send_hold: "uncertain" }),
+      // A question, an assessment, a fault: not the person's to mark as applied from here.
+      job(A, jid(20), { status: "needs_help", help_reason: "incomplete" }),
+      job(A, jid(21), { status: "needs_help", help_reason: "assessment" }),
+      job(A, jid(22), { status: "queued" }),
+    );
+    const a = sessionOf(store, A);
+    const b = sessionOf(store, B);
+    expect(await recordHandled(b.db, jid(7), "applied")).toMatchObject({ ok: false });
+    expect(await recordHandled(a.db, jid(7), "applied")).toMatchObject({ ok: true, state: "applied" });
+    expect(store["jobs"]!.find((j) => j["id"] === jid(7))).toMatchObject({
+      status: "applied",
+      apply_mode: "by_hand",
+      confirm_state: "pending",
+      help_reason: null,
+    });
+    expect(await recordHandled(a.db, jid(8), "not_applying")).toMatchObject({
+      ok: true,
+      state: "not_applying",
+    });
+    const set = store["jobs"]!.find((j) => j["id"] === jid(8))!;
+    expect(set).toMatchObject({ status: "skipped", help_reason: null });
+    expect(set["apply_mode"] ?? null).toBeNull();
+    expect(set["applied_at"]).toBeNull();
+    for (const n of [9, 10, 20, 21, 22]) {
+      const before = { ...store["jobs"]!.find((j) => j["id"] === jid(n))! };
+      expect(await recordHandled(a.db, jid(n), "applied"), `posting ${n}`).toMatchObject({
+        ok: false,
+        state: "not_waiting",
+      });
+      expect(store["jobs"]!.find((j) => j["id"] === jid(n))).toEqual(before);
+    }
+  });
+
+  it("an application the person made is recorded as theirs and never counted as one ApplyNow sent", async () => {
+    const store = world();
+    store["jobs"]!.push(
+      job(A, jid(7), { status: "needs_help", help_reason: "apply_yourself" }),
+      job(A, jid(8), { status: "needs_help", help_reason: "apply_yourself" }),
+      // Found already with the employer when the engine opened it: not a send of that round.
+      job(A, jid(9), { status: "applied", apply_mode: "found_applied", applied_at: ago(6) }),
+    );
+    const a = sessionOf(store, A);
+    const before = await readActivity(a.db, 14);
+    expect(before.counts).toMatchObject({ sent: 3, confirmed: 1 });
+    expect(before).toMatchObject({
+      byYou: { sent: 0, confirmed: 0 },
+      alreadyThere: 1,
+      applyYourself: 2,
+    });
+    // The list itself is optional work: it does not raise "needs you".
+    expect(before.needsYou).toBe(
+      before.counts.question +
+        before.counts.handoff +
+        before.counts.uncertain +
+        before.counts.message +
+        before.counts.assessment +
+        before.counts.interview +
+        before.counts.offer,
+    );
+
+    // The captcha hand-off and one board posting, both applied to by the person.
+    await recordHandled(a.db, jid(3), "applied");
+    await recordHandled(a.db, jid(7), "applied");
+    for (const n of [3, 7])
+      expect(store["jobs"]!.find((j) => j["id"] === jid(n))).toMatchObject({
+        status: "applied",
+        apply_mode: "by_hand",
+      });
+    const after = await readActivity(a.db, 14);
+    // ApplyNow's own count has not moved; the person's two are theirs.
+    expect(after.counts).toMatchObject({ sent: 3, confirmed: 1, handoff: 0 });
+    expect(after).toMatchObject({
+      byYou: { sent: 2, confirmed: 0 },
+      alreadyThere: 1,
+      applyYourself: 1,
+    });
+    const mine = after.items.filter((i) => i.by === "you");
+    expect(mine.map((i) => i.title).sort()).toEqual([
+      "Applied by you: Role 03",
+      "Applied by you: Role 07",
+    ]);
+    expect(after.items.find((i) => i.by === "already")?.title).toBe(
+      "Already with the employer: Role 09",
+    );
+    expect(after.items.filter((i) => i.kind === "sent" && i.by === "applynow")).toHaveLength(1);
+    expect(after.items.some((i) => /^Applied: Role 0[37]$/.test(i.title))).toBe(false);
+
+    // The employer's receipt for one the person sent is the person's confirmation.
+    Object.assign(store["jobs"]!.find((j) => j["id"] === jid(7))!, {
+      confirm_state: "confirmed",
+      confirmed_at: ago(0.1),
+    });
+    const later = await readActivity(a.db, 14);
+    expect(later.counts).toMatchObject({ sent: 3, confirmed: 1 });
+    expect(later.byYou).toEqual({ sent: 2, confirmed: 1 });
+    expect(later.items.find((i) => i.jobId === jid(7))).toMatchObject({
+      kind: "confirmed",
+      by: "you",
+      title: "Confirmed by the employer: Role 07 (you applied)",
+    });
+  });
+
+  it("interviews with a time settled are listed soonest first, each with its own posting, and only the person's own", async () => {
+    const store = world();
+    const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+    Object.assign(store["profile"]!.find((p) => p["user_id"] === A)!, {
+      interview_holds: [
+        { start: at(50), end: at(51), kind: "virtual", ref: jid(5), state: "booked" },
+        { start: at(26), end: at(27), kind: "phone", ref: jid(1), state: "booked" },
+        // Offered, not settled; and one already past: neither is an interview to go to.
+        { start: at(30), end: at(31), kind: "phone", ref: jid(2), state: "offered" },
+        { start: at(-5), end: at(-4), kind: "phone", ref: jid(2), state: "booked" },
+        // Booked from a message linked to no posting.
+        { start: at(80), end: at(81), kind: null, ref: "thread-xyz", state: "booked" },
+      ],
+    });
+    Object.assign(store["profile"]!.find((p) => p["user_id"] === B)!, {
+      interview_holds: [{ start: at(10), end: at(11), kind: "in_person", ref: jid(13), state: "booked" }],
+    });
+    const a = await readActivity(sessionOf(store, A).db, 14);
+    expect(a.booked.map((b) => [b.jobId, b.title, b.employer, b.kind])).toEqual([
+      [jid(1), "Role 01", "Employer Alpha 01", "phone"],
+      [jid(5), "Role 05", "Employer Alpha 05", "virtual"],
+      [null, null, null, null],
+    ]);
+    expect(a.booked[0]!.start < a.booked[1]!.start).toBe(true);
+    const b = await readActivity(sessionOf(store, B).db, 14);
+    expect(b.booked.map((x) => x.title)).toEqual(["Role 13"]);
+    expect(JSON.stringify(b.booked)).not.toMatch(/Alpha/);
+    // Nobody with nothing booked has an empty list, not an error.
+    expect((await readActivity(sessionOf(world(), A).db, 14)).booked).toEqual([]);
   });
 
   it("takes no person from the caller and never reaches for the server's own key", () => {

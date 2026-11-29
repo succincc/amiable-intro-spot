@@ -251,6 +251,12 @@ export type FeedKind =
 
 export type FeedItem = {
   kind: FeedKind;
+  /**
+   * Who sent it, on a "sent" or "confirmed" item: "applynow" (the engine),
+   * "you" (applied by the person themselves and recorded as such), or
+   * "already" (the employer's page said an application was already there).
+   */
+  by?: SentBy;
   /** The person has something to do. */
   needsYou: boolean;
   at: string | null;
@@ -265,6 +271,12 @@ export type FeedItem = {
 };
 
 export type FeedCounts = Record<FeedKind, number>;
+/**
+ * Applications that are on record and were not sent by ApplyNow: the
+ * person's own (sent, and of those confirmed by the employer), and those an
+ * employer's page said were already there. Never part of FeedCounts.sent.
+ */
+export type OtherCounts = { sentByYou: number; confirmedByYou: number; alreadyThere: number };
 
 export type JobRow = {
   id: string;
@@ -273,6 +285,8 @@ export type JobRow = {
   status: string | null;
   help_reason: string | null;
   send_hold?: string | null;
+  /** jobs.apply_mode: how the application went (BY_HAND, FOUND_APPLIED), empty for the engine's own. */
+  apply_mode?: string | null;
   applied_at: string | null;
   confirm_state: string | null;
   confirmed_at: string | null;
@@ -301,6 +315,33 @@ export type AssessmentRow = {
 
 /** help_reason values whose posting waits on a check or sign-in only the person can pass, in their own browser. */
 export const HANDOFF_REASONS = ["captcha", "login"] as const;
+/**
+ * help_reason values of a posting the person may apply to themselves and then
+ * record ("I applied" / "Not applying"): the two above, and a job board's
+ * posting that is only ever applied to on the board itself (apply_yourself,
+ * the "Apply yourself" list).
+ */
+export const BY_HAND_REASONS = [...HANDOFF_REASONS, "apply_yourself"] as const;
+
+/**
+ * Who sent an application, kept on the posting (jobs.apply_mode) and copied
+ * into its "sent" event by the database:
+ *   BY_HAND        the person applied themselves and said so (or a job
+ *                  board's own receipt said they applied there). Never
+ *                  counted as sent by ApplyNow.
+ *   FOUND_APPLIED  the employer's page said an application was already
+ *                  there; nothing was sent in that round, and by whom it
+ *                  was first sent is not on record.
+ *   ASSISTED       the optional extension's by-hand list: the person passed
+ *                  the human check, the extension filled and pressed.
+ * Empty (every row before this, and every send of the engine's): ApplyNow.
+ */
+export const BY_HAND = "by_hand";
+export const FOUND_APPLIED = "found_applied";
+export const ASSISTED = "assisted";
+export type SentBy = "applynow" | "you" | "already";
+export const sentBy = (j: { apply_mode?: string | null }): SentBy =>
+  j.apply_mode === BY_HAND ? "you" : j.apply_mode === FOUND_APPLIED ? "already" : "applynow";
 /** help_reason values whose posting waits on an answer from the person. */
 export const QUESTION_REASONS = ["incomplete", "unknown_question", "private_detail"] as const;
 const UNCERTAIN_REASONS = ["unconfirmed", "interrupted"];
@@ -330,7 +371,7 @@ export function buildFeed(input: {
   questions: { waiting: number; postings: number };
   since: string;
   limit?: number;
-}): { counts: FeedCounts; items: FeedItem[] } {
+}): { counts: FeedCounts; others: OtherCounts; items: FeedItem[] } {
   const items: FeedItem[] = [];
   const byId = new Map(input.jobs.map((j) => [j.id, j]));
   const seenJob = new Set<string>();
@@ -426,9 +467,10 @@ export function buildFeed(input: {
     ) {
       items.push({
         kind: "confirmed",
+        by: sentBy(j),
         needsYou: false,
         at: j.confirmed_at ?? j.applied_at,
-        title: `Confirmed by the employer: ${role(j)}`,
+        title: `Confirmed by the employer: ${role(j)}${sentBy(j) === "you" ? " (you applied)" : ""}`,
         employer: j.company,
         jobId: j.id,
         action: null,
@@ -437,11 +479,20 @@ export function buildFeed(input: {
       continue;
     }
     if (SENT.has(status) && after(j.applied_at)) {
+      const who = sentBy(j);
       items.push({
         kind: "sent",
+        by: who,
         needsYou: false,
         at: j.applied_at,
-        title: `Applied: ${role(j)}`,
+        // Said as it happened: an application the person made is never
+        // shown as one ApplyNow sent.
+        title:
+          who === "you"
+            ? `Applied by you: ${role(j)}`
+            : who === "already"
+              ? `Already with the employer: ${role(j)}`
+              : `Applied: ${role(j)}`,
         employer: j.company,
         jobId: j.id,
         action: null,
@@ -519,11 +570,22 @@ export function buildFeed(input: {
     interview: 0,
     offer: 0,
   };
-  for (const i of items) counts[i.kind] += i.kind === "question" ? input.questions.waiting : 1;
+  // "sent" and "confirmed" are ApplyNow's own; what the person sent
+  // themselves, and what was found already with the employer, are counted
+  // apart and never added in.
+  const others: OtherCounts = { sentByYou: 0, confirmedByYou: 0, alreadyThere: 0 };
+  for (const i of items) {
+    if ((i.kind === "sent" || i.kind === "confirmed") && i.by && i.by !== "applynow") {
+      if (i.by === "you") others[i.kind === "sent" ? "sentByYou" : "confirmedByYou"] += 1;
+      else others.alreadyThere += 1;
+      continue;
+    }
+    counts[i.kind] += i.kind === "question" ? input.questions.waiting : 1;
+  }
   items.sort(
     (a, b) =>
       Number(b.needsYou) - Number(a.needsYou) ||
       String(b.at ?? "9").localeCompare(String(a.at ?? "9")),
   );
-  return { counts, items: items.slice(0, Math.max(1, input.limit ?? 50)) };
+  return { counts, others, items: items.slice(0, Math.max(1, input.limit ?? 50)) };
 }

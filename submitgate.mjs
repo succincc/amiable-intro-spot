@@ -223,3 +223,21 @@ export function sentPerhaps(job) {
 export function mayRetryMail(row) {
   return row?.help_reason === "email_verification" && !pressEvidence(row);
 }
+
+// ---------------------------------------------------------------------------
+// Found already with the employer.
+//
+// A posting's page that says "you have already applied" is filed as applied:
+// the application is with them, whichever run, or the person, sent it. This
+// round sent nothing, so the record says so (jobs.apply_mode, read by every
+// report through reporting.mjs sentBy): it is never counted as an
+// application this engine sent.
+// ---------------------------------------------------------------------------
+/** The note the applier files when the employer's page says an application is already there. */
+export const ALREADY_APPLIED_NOTE = "already applied previously";
+/** jobs.apply_mode for such a posting. */
+export const FOUND_APPLIED = "found_applied";
+/** Whether an outcome is that: applied, by the page's own word that one was there before. */
+export function foundAlreadyApplied(outcome) {
+  return outcome?.status === "applied" && String(outcome?.note ?? "") === ALREADY_APPLIED_NOTE;
+}

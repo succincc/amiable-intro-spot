@@ -25,6 +25,10 @@ const MARKS = {
   "review card, assumed facts group": "Assumed on your behalf: please confirm",
   "inbox: reply held back, shown to the person": "Not sent automatically:",
   "inbox: a send that may have gone, no one-click resend": "may already have been sent; check your Gmail Sent folder",
+  // ApplyNow 2.0 (29 Nov 21:03 UTC): the journey home, the Advanced page, the Apply-yourself list.
+  "2.0: Advanced page": "Technical controls and diagnostics. Autopilot runs without any of these",
+  "2.0: the journey home's hand-off": "Pass the check yourself on the employer's site; we never get round it.",
+  "2.0: the Apply-yourself list": "Apply yourself (job boards)",
 };
 const ZOD3 = [/ZodFirstPartyTypeKind/, /"ZodEffects"/, /ZodEffects/];
 const ZOD4 = [/\$ZodType/, /\b_zod\b/, /zod_globalConfig|__zod_globalRegistry/];

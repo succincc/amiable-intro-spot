@@ -10,6 +10,7 @@
 // address or answer.
 import { hideNames } from "./quiet.mjs";
 import { stopItems } from "./formkit.mjs";
+import { whoSent } from "./reporting.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -31,6 +32,22 @@ export function reasonShape(text) {
     .slice(0, 80);
 }
 
+/**
+ * "N tried, M sent" for one hiring system, M being what ApplyNow sent. A
+ * posting the engine tried and the person then applied to themselves, or one
+ * found already with the employer, is said apart and is not one of its sends
+ * (reporting.mjs sentBy).
+ */
+export function triedLine(list) {
+  const c = whoSent((list ?? []).filter((r) => r.applied_at));
+  const apart = [
+    c.assisted ? `${c.assisted} of them with the person at a human check` : "",
+    c.person ? `${c.person} more applied by the person themselves` : "",
+    c.found ? `${c.found} found already with the employer` : "",
+  ].filter(Boolean);
+  return `${(list ?? []).length} tried, ${c.applynow + c.assisted} sent${apart.length ? ` (${apart.join("; ")})` : ""}`;
+}
+
 if (process.env.ATTEMPTS_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
@@ -42,7 +59,7 @@ if (process.env.ATTEMPTS_IMPORT_ONLY !== "1") {
   const since = encodeURIComponent(new Date(Date.now() - DAYS * 86_400_000).toISOString());
   const rows = [];
   for (let from = 0; from < 20000; from += 1000) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?attempts=gt.0&updated_at=gte.${since}&select=company,ats,status,help_reason,last_error,applied_at&order=id.asc&offset=${from}&limit=1000`, { headers });
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?attempts=gt.0&updated_at=gte.${since}&select=company,ats,status,help_reason,last_error,applied_at,apply_mode&order=id.asc&offset=${from}&limit=1000`, { headers });
     if (!res.ok) break;
     const page = await res.json();
     rows.push(...page);
@@ -57,10 +74,9 @@ if (process.env.ATTEMPTS_IMPORT_ONLY !== "1") {
     byAts.get(k).push(r);
   }
   for (const [ats, list] of [...byAts].sort((a, b) => b[1].length - a[1].length)) {
-    const sent = list.filter((r) => r.applied_at).length;
     const status = {};
     for (const r of list) status[`${r.status}${r.help_reason ? `/${r.help_reason}` : ""}`] = (status[`${r.status}${r.help_reason ? `/${r.help_reason}` : ""}`] ?? 0) + 1;
-    console.log(`  ${ats}: ${list.length} tried, ${sent} sent; ${JSON.stringify(status)}`);
+    console.log(`  ${ats}: ${triedLine(list)}; ${JSON.stringify(status)}`);
     const why = {};
     for (const r of list.filter((x) => !x.applied_at && x.last_error)) {
       const s = reasonShape(r.last_error);

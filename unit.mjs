@@ -1062,6 +1062,48 @@ quiet.hideJob({ company: "ZQ" });
     b.all.rate, b.by.resume["written for the posting"].rate,
     o.outcomeLines(a)[1].includes("counts only"),
   ], [3, 1, 1, 1, null, 2, 1, 1, 1, 1, 10, 10, true]);
+  // Twenty applications the person made themselves, all interviews, and two
+  // found already with the employer, beside the forty: ApplyNow's counts and
+  // its rate are exactly what they were, and the others are said apart.
+  const mine = Array.from({ length: 20 }, () => ({ status: "interview", ats: "workday", score: 8, posted_at: day(1), applied_at: day(2), ats_match: 90, has_tailored: true, apply_mode: "by_hand" }));
+  const there = [{ status: "applied", ats: "oracle", applied_at: day(2), apply_mode: "found_applied" }, { status: "rejected", ats: "oracle", applied_at: day(2), apply_mode: "found_applied" }];
+  const c = o.outcomes([...many, ...mine, ...there]);
+  check("outcomes: an application the person made themselves is never counted as sent by ApplyNow, nor its interview in ApplyNow's rate", [
+    c.all, c.by.system, c.byPerson.sent, c.byPerson.interviews, c.foundApplied,
+    o.outcomeLines(c)[0], o.outcomeLines(c)[1], o.outcomeLines(b).some((l) => l.includes("not counted here")),
+  ], [
+    b.all, b.by.system, 20, 20, 2,
+    "applications ApplyNow sent, and what came back: 40 sent, 4 interview/offer, 0 rejected, 36 no word (10% to interview)",
+    "  not counted here (not sent by ApplyNow): applied by the person themselves 20 (20 interview/offer, 0 rejected); found already with the employer 2",
+    false,
+  ]);
+  // The same in the per-system reports (attempts.mjs, platforms.mjs).
+  process.env.ATTEMPTS_IMPORT_ONLY = "1";
+  process.env.PLATFORMS_IMPORT_ONLY = "1";
+  const at = await import("./attempts.mjs");
+  const pf = await import("./platforms.mjs");
+  const sys = [
+    { attempts: 1, applied_at: day(2), status: "applied" },
+    { attempts: 1, applied_at: day(2), status: "applied", apply_mode: "assisted" },
+    { attempts: 1, applied_at: day(3), status: "applied", apply_mode: "by_hand" },     // tried, set out at a human check, then applied by the person
+    { attempts: 0, applied_at: day(3), status: "applied", apply_mode: "by_hand" },     // a board posting never opened by the engine
+    { attempts: 1, applied_at: day(3), status: "applied", apply_mode: "found_applied" },
+    { attempts: 2, applied_at: null, status: "needs_help", help_reason: "captcha" },
+    { attempts: 0, applied_at: null, status: "queued" },
+  ];
+  const pc = pf.sendCounts(sys);
+  check("attempts and platforms: \"sent\" for a hiring system is what ApplyNow sent; the person's own and those found already there are said apart, and \"with no person\" is the engine alone", [
+    at.triedLine(sys.filter((r) => r.attempts > 0)),
+    at.triedLine([{ attempts: 1, applied_at: day(2) }, { attempts: 1, applied_at: null }]),
+    pf.sendLine(pc), pc.tried.length, pc.sent.length, pc.alone.length,
+    pf.sendLine(pf.sendCounts([{ attempts: 1, applied_at: day(2) }, { attempts: 1 }])),
+  ], [
+    "5 tried, 2 sent (1 of them with the person at a human check; 1 more applied by the person themselves; 1 found already with the employer)",
+    "2 tried, 1 sent",
+    "tried 5; sent 1 (20% of tried, with no person); sent with the person at a human check 1; applied by the person themselves 2 (not sent by ApplyNow); found already with the employer 1 (not sent again)",
+    5, 2, 1,
+    "tried 2; sent 1 (50% of tried, with no person)",
+  ]);
 }
 
 {
@@ -1814,7 +1856,7 @@ quiet.hideJob({ company: "ZQ" });
     accounts: [{ password: "sealed:v1:k:i:c" }, { password: null }],
   }, now);
   check("scorecard: measured ratios, and what is not measured said so", [
-    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9], lines[10], lines[11], lines[12], lines[13].startsWith("time savings: not measured"),
+    lines[0], lines[1], lines[2], lines[3], lines[4], lines[5], lines[6], lines[7], lines[8], lines[9], lines[10], lines[11], lines[12], lines[13], lines[14].startsWith("time savings: not measured"),
   ], [
     "discovery speed: median posting age when found 10 h over 3 postings found in 7 days",
     "discovery speed, employers already read 3 days before: median age when found 20 h over 2; employers newly read (backfill): 1 h over 1",
@@ -1822,14 +1864,44 @@ quiet.hideJob({ company: "ZQ" });
     "discovery to submission, fresh postings: median 8 h over 2, within an hour 0; backlog: none",
     "discovery to submission: median 8 h over 2 applications sent in 7 days",
     "automation coverage: sent without the person 67% (2 of 3) of postings worked on in 7 days",
-    "application success: confirmed by the employer 50% (1 of 2) of applications in 7 days",
+    "who sent, 7 days: sent by ApplyNow with nobody at the keyboard 2",
+    "application success: confirmed by the employer 50% (1 of 2) of applications ApplyNow sent in 7 days",
     "resume quality: median match to the posting 75 over 2 applications",
     "communication: a reply drafted or sent for 100% (1 of 1) of messages asking for one in 30 days; median time to a sent reply 2.0 h",
-    "interview conversion: 50% (1 of 2) of applications in 30 days",
-    "offer conversion: 0% (0 of 2) of applications in 30 days",
+    "interview conversion: 50% (1 of 2) of applications ApplyNow sent in 30 days",
+    "offer conversion: 0% (0 of 2) of applications ApplyNow sent in 30 days",
     "reliability: rounds with an error 50% (1 of 2) in 7 days",
     "security: portal passwords sealed 100% (1 of 1)",
     true,
+  ]);
+  // The same week with three more applications on record that ApplyNow did
+  // not send alone: one the person made themselves (confirmed, and then an
+  // interview), one found already with the employer, one finished at a human
+  // check with the extension. None is counted as sent without the person,
+  // and the person's own is in no time, success or conversion of ApplyNow's.
+  const mixed = sc.scorecard({
+    jobs: [
+      { status: "applied", company: "Employer A", found_at: h(30), posted_at: h(40), updated_at: h(20), applied_at: h(20), confirmed_at: h(10), ats_match: 80 },
+      { status: "interview", company: "Employer A", found_at: h(50), posted_at: h(80), updated_at: h(5), applied_at: h(45), ats_match: 70 },
+      { status: "needs_help", company: "Employer B", found_at: h(5), posted_at: h(6), updated_at: h(4) },
+      { status: "skipped", company: "Employer A", found_at: h(150), updated_at: h(150) },
+      { status: "interview", company: "Employer C", found_at: h(60), posted_at: h(61), updated_at: h(2), applied_at: h(3), confirmed_at: h(2), apply_mode: "by_hand" },
+      { status: "applied", company: "Employer D", found_at: h(60), posted_at: h(61), updated_at: h(2), applied_at: h(2), apply_mode: "found_applied" },
+      { status: "applied", company: "Employer E", found_at: h(26), posted_at: h(27), updated_at: h(2), applied_at: h(2), apply_mode: "assisted" },
+    ],
+    emails: [], runs: [], accounts: [],
+  }, now);
+  const said = (start) => mixed.find((l) => l.startsWith(start));
+  check("scorecard: an application the person made themselves, or one found already with the employer, is never counted as sent by ApplyNow; one finished at a human check is not \"without the person\"", [
+    said("automation coverage"), said("who sent"), said("application success"), said("interview conversion"), said("the person's own"),
+    said("discovery to submission:"),
+  ], [
+    "automation coverage: sent without the person 33% (2 of 6) of postings worked on in 7 days",
+    "who sent, 7 days: sent by ApplyNow with nobody at the keyboard 2; with the person at a human check (extension) 1; applied by the person themselves 1; found already with the employer 1",
+    "application success: confirmed by the employer 33% (1 of 3) of applications ApplyNow sent in 7 days",
+    "interview conversion: 33% (1 of 3) of applications ApplyNow sent in 30 days",
+    "the person's own applications (recorded, not sent by ApplyNow), 30 days: 1; interviews or offers among them 1",
+    "discovery to submission: median 10 h over 3 applications sent in 7 days",
   ]);
 }
 
@@ -1878,6 +1950,25 @@ quiet.hideJob({ company: "ZQ" });
   check("scorecard: the funnel from immutable events, each step once a posting, inside its window", [f.line, f.coverage], [
     "funnel, 7 days, by when each step happened: qualified 1, attempted 2, sent 1, set out for the person 1, confirmed by the employer 1, interviews 0, offers 0, rejections 0",
     "automation coverage (events): sent 50% (1 of 2) of postings that ended a step either sent or set out, 7 days",
+  ]);
+  // A "sent" event of an application the person made themselves (its detail
+  // says so, or, for an event older than the detail, its posting does) is
+  // not a send of ApplyNow's: counted apart, and in no stage of the engine's.
+  const events = [
+    { job_id: "a", kind: "qualified", at: h(30) }, { job_id: "a", kind: "attempted", at: h(29) }, { job_id: "a", kind: "sent", at: h(29), detail: { score: 8 } },
+    { job_id: "b", kind: "qualified", at: h(20) }, { job_id: "b", kind: "attempted", at: h(19) }, { job_id: "b", kind: "waiting", at: h(19) }, { job_id: "b", kind: "sent", at: h(2), detail: { apply_mode: "by_hand" } },
+    { job_id: "c", kind: "waiting", at: h(9) }, { job_id: "c", kind: "sent", at: h(1) },
+    { job_id: "d", kind: "qualified", at: h(8) }, { job_id: "d", kind: "attempted", at: h(7) }, { job_id: "d", kind: "sent", at: h(7), detail: { apply_mode: "found_applied" } },
+  ];
+  const posts = [{ id: "c", apply_mode: "by_hand" }];
+  const g = sc2.funnel(events, now, 7, posts);
+  const { engineEvents } = await import("./reporting.mjs");
+  check("scorecard: a send that was the person's own is not in the funnel's \"sent\", its coverage or the engine's stages", [
+    g.line, g.coverage, sc2.stages(engineEvents(events, posts)),
+  ], [
+    "funnel, 7 days, by when each step happened: qualified 3, attempted 3, sent 1, set out for the person 2, confirmed by the employer 0, interviews 0, offers 0, rejections 0; not counted as sent: applied by the person themselves 2, found already with the employer 1",
+    "automation coverage (events): sent 33% (1 of 3) of postings that ended a step either sent or set out, 7 days",
+    "stages (event log): queued to taken in hand 1.0 h over 3; taken in hand to sent 0.0 h over 1; queued to sent 1.0 h over 1",
   ]);
 }
 
@@ -2695,6 +2786,36 @@ quiet.hideJob({ company: "ZQ" });
     line("qualified -> sent:").includes("within an hour 0% (0 of 4)"),
     L.latency({ jobs, events, runs, bar: null, now, days: 14 }).some((l) => l.includes("fast lane: not measured")),
   ], [true, true, true, true]);
+  // An application the person made themselves (g: set out at a human check,
+  // then applied by hand, with its own "sent" and "submitting" events), and
+  // one found already with the employer (h): in no stage of the engine's,
+  // not a send of the fast lane, and said on their own line.
+  const jobs2 = [...jobs,
+    { id: "g", status: "applied", score: 9, posted_at: iso(9), found_at: iso(8), scored_at: iso(7.9), applied_at: iso(1), submitted_at: iso(1), confirmed_at: iso(0.5), apply_mode: "by_hand" },
+    { id: "h", status: "applied", score: 9, posted_at: iso(200), found_at: iso(100), scored_at: iso(99), applied_at: iso(2), apply_mode: "found_applied" },
+  ];
+  const events2 = [...events,
+    { job_id: "g", kind: "qualified", at: iso(7.9) }, { job_id: "g", kind: "attempted", at: iso(5.4) }, { job_id: "g", kind: "waiting", at: iso(5.3) }, { job_id: "g", kind: "submitting", at: iso(1) }, { job_id: "g", kind: "sent", at: iso(1) },
+    { job_id: "h", kind: "qualified", at: iso(99) }, { job_id: "h", kind: "attempted", at: iso(2.1) }, { job_id: "h", kind: "sent", at: iso(2) },
+  ];
+  const lines2 = L.latency({ jobs: jobs2, events: events2, runs, bar: 7, now, days: 14 });
+  const line2 = (start) => lines2.find((l) => l.trim().startsWith(start)) ?? "";
+  const xg = L.timeline(jobs2.find((j) => j.id === "g"), { sent: [now - H], submitting: [now - H] }, 7);
+  check("latency: an application the person made themselves, or one found already there, is in no stage of the engine's and is no send of the fast lane", [
+    xg.sent, xg.by, xg.recorded === now - H,
+    // The stages over sent applications are as they were without the two.
+    line2("claimed -> sent"), line2("Submit pressed -> recorded sent"), line2("sent -> confirmed"), line2("found -> sent (whole)"), line2("resume of the sent"),
+    line2("confirmed by the employer:"),
+    line2("in no stage above"),
+    line2("fast lane, 14 days").includes("5 posting(s)") && line2("fast lane, 14 days").includes('"applied by the person themselves":1') && line2("fast lane, 14 days").includes('"sent within 1 h":0'),
+    line2("qualified -> sent:").includes("within an hour 0% (0 of 5)"),
+  ], [
+    null, "person", true,
+    line("claimed -> sent"), line("Submit pressed -> recorded sent"), line("sent -> confirmed"), line("found -> sent (whole)"), line("resume of the sent"),
+    "  confirmed by the employer: 50% (1 of 2) of applications ApplyNow sent in 14 days",
+    "  in no stage above (not sent by ApplyNow): applied by the person themselves 1; found already with the employer 1",
+    true, true,
+  ]);
 }
 
 {
@@ -2789,6 +2910,22 @@ quiet.hideJob({ company: "ZQ" });
     many.some((l) => l.includes('evidence (score against the bar): "bar +2 or more" 9/30 to interview against "at the bar" 3/30')),
     few.some((l) => /employer-[0-9a-f]{5}|employer-none/.test(l)) || !few.some((l) => /Acme|Beta/.test(l)),
   ], ["at the bar", "backlog", "written", true, "bar +2 or more", "fresh (put up within 48 h)", "written", false, true, true, false, false, true, true, true]);
+  // Thirty applications the person made themselves, every one an interview,
+  // and five found already with the employer: none is ApplyNow's, so none
+  // is in its counts, its groups, its rates or its recommendation. Said by
+  // the posting's own mark, and by the "sent" event's where that is all there is.
+  const own = Array.from({ length: 30 }, (_, i) => ({ id: `own${i}`, status: "interview", company: `Mine${i}`, title: "Analyst", score: 9, applied_at: day(5), ...(i % 2 ? { apply_mode: "by_hand" } : {}) }));
+  const ownEvents = own.filter((_, i) => i % 2 === 0).map((j) => ({ job_id: j.id, kind: "sent", detail: { apply_mode: "by_hand", score: 9, bar: 7 } }));
+  const there = Array.from({ length: 5 }, (_, i) => ({ id: `there${i}`, status: "applied", company: `There${i}`, title: "Analyst", score: 9, applied_at: day(5), apply_mode: "found_applied" }));
+  const withOwn = E.effectiveness({ jobs: [...mk(30, 9, "hi"), ...mk(30, 3, "lo"), ...own, ...there], events: ownEvents, bar: 7, now });
+  check("effectiveness: an application the person made themselves is in no count, group, rate or recommendation of ApplyNow's", [
+    withOwn[0], withOwn[1],
+    withOwn.filter((l) => !l.startsWith("  not counted here")).slice(1),
+  ], [
+    "effectiveness, 90 days, applications ApplyNow sent: 60 sent: interview 12 (20%), offer 0, rejected 0, any answer 12 (20%), receipt 0",
+    "  not counted here (not sent by ApplyNow): applied by the person themselves 30 (interview 30); found already with the employer 5 (interview 0)",
+    many.slice(1),
+  ]);
 }
 
 {
@@ -3998,5 +4135,75 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, false, true, true, true]);
 }
 
+{
+  // Who sent an application (jobs.apply_mode): one set of words for the
+  // panel (src/lib/journey.ts), the reports (reporting.mjs), the applier
+  // (submitgate.mjs) and the extension; written where each kind is made; and
+  // the day's cap leaves the person's own out in whichever migration last
+  // defines the three functions that count it.
+  const fs = await import("node:fs");
+  const R = await import("./reporting.mjs");
+  const G = await import("./submitgate.mjs");
+  const read = (f) => fs.readFileSync(new URL(f, import.meta.url), "utf8");
+  const journey = read("./src/lib/journey.ts");
+  const word = (name) => (journey.match(new RegExp(`export const ${name} = "([a-z_]+)"`)) ?? [])[1];
+  check("sent by: the panel, the reports and the applier use the same three words", [
+    word("BY_HAND"), word("FOUND_APPLIED"), word("ASSISTED"), G.FOUND_APPLIED,
+  ], [R.BY_HAND, R.FOUND_APPLIED, R.ASSISTED, R.FOUND_APPLIED]);
+  check("sent by: read from the posting or from its \"sent\" event; anything else is the engine's own", [
+    R.sentBy({ apply_mode: "by_hand" }), R.sentBy({ apply_mode: "found_applied" }), R.sentBy({ apply_mode: "assisted" }),
+    R.sentBy({}), R.sentBy(null), R.sentBy({ apply_mode: "easy_apply" }), R.sentBy({ apply_mode: null }, { apply_mode: "by_hand" }), R.sentBy(undefined, { score: 9 }),
+    R.autonomous({ apply_mode: "assisted" }), R.ours({ apply_mode: "assisted" }), R.ours({ apply_mode: "by_hand" }), R.ours({ apply_mode: "found_applied" }), R.autonomous({}),
+    R.whoSent([{}, {}, { apply_mode: "by_hand" }]).line, R.whoSent([{}]).line,
+    R.engineEvents([{ job_id: "a", kind: "sent" }, { job_id: "b", kind: "sent", detail: { apply_mode: "by_hand" } }, { job_id: "c", kind: "sent" }, { job_id: "c", kind: "waiting" }], [{ id: "c", apply_mode: "found_applied" }]).map((e) => `${e.job_id}:${e.kind}`),
+  ], [
+    "person", "found", "assisted", "applynow", "applynow", "applynow", "person", "applynow",
+    false, true, false, false, true,
+    "sent by ApplyNow with nobody at the keyboard 2; applied by the person themselves 1", "sent by ApplyNow with nobody at the keyboard 1",
+    ["a:sent", "c:waiting"],
+  ]);
+  check("sent by: an application the page said was already there is filed as found, by its own note only", [
+    G.foundAlreadyApplied({ status: "applied", note: G.ALREADY_APPLIED_NOTE }), G.foundAlreadyApplied({ status: "applied", note: "Submitted." }),
+    G.foundAlreadyApplied({ status: "applied" }), G.foundAlreadyApplied({ status: "needs_help", note: G.ALREADY_APPLIED_NOTE }), G.foundAlreadyApplied(null),
+  ], [true, false, false, false, false]);
+  const engine = read("./apply.mjs");
+  const ext = read("./extension/background.js");
+  const server = read("./src/lib/journey.server.ts");
+  check("sent by: each kind is written where it is made, and nowhere else", [
+    // The applier: only on a posting its page said was already applied to; every note that says so is the shared one.
+    /if \(!DRY_RUN && foundAlreadyApplied\(outcome\)\) patch\.apply_mode = FOUND_APPLIED;/.test(engine),
+    (engine.match(/apply_mode\s*[:=](?!=)/g) ?? []).length,
+    (engine.match(/note: "already applied previously"/g) ?? []).length === (engine.match(/already applied previously/g) ?? []).length,
+    // The extension: its by-hand list as "assisted", an already-applied page as found; its own loop's sends unmarked.
+    /finishJob\(job\.id, \{ status: "applied", apply_mode: "assisted", applied_at:/.test(ext),
+    /if \(outcome\.note === "already applied previously"\) patch\.apply_mode = "found_applied";/.test(ext),
+    (ext.match(/apply_mode\s*[:=](?!=)/g) ?? []).length,
+    // The panel: "I applied", in the one guarded update, for a human check, a sign-in or the Apply-yourself list.
+    /status: "applied",\s*apply_mode: BY_HAND,\s*applied_at: now,\s*submitted_at: now,/.test(server),
+    /\.eq\("status", "needs_help"\)\s*\.in\("help_reason", \[\.\.\.BY_HAND_REASONS\]\)\s*\.is\("submitted_at", null\)/.test(server),
+    /export const BY_HAND_REASONS = \[\.\.\.HANDOFF_REASONS, "apply_yourself"\] as const;/.test(journey),
+    // A job board's own receipt: the person applied there.
+    /apply_mode: BY_HAND,/.test(read("./src/lib/alerts.server.ts")),
+  ], [true, 1, true, true, true, 2, true, true, true, true]);
+  // The cap: whichever migration last defines each function leaves by_hand out of its count.
+  const dir = new URL("./supabase/migrations/", import.meta.url);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const last = (fn) => {
+    let hit = null;
+    for (const f of files) {
+      const sql = fs.readFileSync(new URL(f, dir), "utf8");
+      const at = sql.search(new RegExp(`create or replace function public\\.${fn}\\(`, "i"));
+      if (at >= 0) hit = { file: f, body: sql.slice(at, sql.indexOf("$$;", sql.indexOf("$$", at) + 2) + 3 || undefined) };
+    }
+    return hit;
+  };
+  const fns = ["applications_today", "begin_submit", "claim_next_job"].map(last);
+  check("sent by: the day's cap is the engine's own in the latest definition of each function that counts it; none is a definer, each has a fixed search path", [
+    fns.map((f) => /apply_mode is distinct from 'by_hand'/.test(f?.body ?? "")),
+    fns.map((f) => /security definer/i.test(f?.body ?? "")),
+    fns.map((f) => /set search_path = ''/.test(f?.body ?? "")),
+    fns.map((f) => /\bexecute\b\s+'|create temp/i.test(f?.body ?? "")),
+  ], [[true, true, true], [false, false, false], [true, true, true], [false, false, false]]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

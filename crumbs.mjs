@@ -135,9 +135,9 @@ console.log(`employers by system: ${JSON.stringify(by)}`);
   // What was sent, against what came back, by what was known at sending.
   try {
     const { outcomes, outcomeLines } = await import("./outcomes.mjs");
-    let rows = await db("jobs?status=in.(applied,interview,offer,rejected)&select=status,ats,score,posted_at,applied_at,ats_match,tailored_resume&limit=3000").catch(() => null);
+    let rows = await db("jobs?status=in.(applied,interview,offer,rejected)&select=status,ats,score,posted_at,applied_at,ats_match,tailored_resume,apply_mode&limit=3000").catch(() => null);
     // A panel without the match column yet still has the rest.
-    if (!rows) rows = (await db("jobs?status=in.(applied,interview,offer,rejected)&select=status,ats,score,posted_at,applied_at,tailored_resume&limit=3000").catch(() => null)) ?? [];
+    if (!rows) rows = (await db("jobs?status=in.(applied,interview,offer,rejected)&select=status,ats,score,posted_at,applied_at,tailored_resume,apply_mode&limit=3000").catch(() => null)) ?? [];
     for (const r of rows) { r.has_tailored = Boolean(r.tailored_resume); delete r.tailored_resume; }
     for (const line of outcomeLines(outcomes(rows))) console.log(line);
   } catch (e) {
