@@ -943,6 +943,117 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // The final Submit (submitgate.mjs, migration 20261129090000): pressed once
+  // and never again; pressed and not confirmed is sent-unconfirmed, never an
+  // error to retry; STOP and the cap stop the press itself.
+  const g = await import("./submitgate.mjs");
+  const after = (o) => { const r = g.settleAfterPress(o, true); return `${r.status}/${r.help_reason ?? ""}`; };
+  check("submit: after the press, everything but a confirmation or the form's own refusal is sent-unconfirmed (timeout, crash, closed page, loading, check, code, queued, skipped)", [
+    after({ status: "applied" }),
+    after({ status: "needs_help", help_reason: "unconfirmed", note: "x" }),
+    after({ status: "needs_help", help_reason: "error", note: "Gave up after 420s on this form." }),
+    after({ status: "needs_help", help_reason: "error", note: "page.goto: Target page, context or browser has been closed" }),
+    after({ status: "needs_help", help_reason: "error", note: "Search for Jobs page is loaded" }),
+    after({ status: "needs_help", help_reason: "captcha", note: "the portal answered with a captcha challenge" }),
+    after({ status: "needs_help", help_reason: "email_verification", note: "The code did not arrive" }),
+    after({ status: "needs_help", help_reason: "login", note: "sign in again" }),
+    after({ status: "queued", help_reason: "registered" }),
+    after({ status: "skipped", skip_reason: "posting closed" }),
+    after(undefined),
+    after({ status: "needs_help", help_reason: "incomplete", formRefused: true, note: "refused" }),
+    after({ status: "needs_help", help_reason: "error", formRefused: true, note: "First name is required" }),
+  ], ["applied/", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/unconfirmed", "needs_help/incomplete", "needs_help/error"]);
+  check("submit: before the press an ending stays as it was; what was seen after it is kept in the note", [
+    g.settleAfterPress({ status: "needs_help", help_reason: "error", note: "n" }, false).help_reason,
+    g.settleAfterPress({ status: "queued", heldAtSubmit: "stopped" }, true).status,
+    /captcha/.test(g.settleAfterPress({ status: "needs_help", help_reason: "captcha", note: "a check" }, true).note),
+  ], ["error", "queued", true]);
+  check("submit: STOP, the cap and an unread answer hold the press and put the posting back as it was; pressed before is never pressed again; not in hand leaves the record alone", [
+    ["stopped", "cap", "unknown", "pressed", "gone", "abandoned"].map((v) => { const o = g.heldOutcome(v); return `${o.status}/${o.help_reason ?? ""}/${o.noPatch ? "left" : "written"}`; }),
+  ], [["queued//written", "queued//written", "queued//written", "needs_help/unconfirmed/written", "queued//left", "queued//left"]]);
+  check("submit: begin_submit's answers read, anything unexpected is unknown (and holds the press); a missing function is told from an error", [
+    [g.verdictOf("go"), g.verdictOf(["cap"]), g.verdictOf({ begin_submit: "stopped" }), g.verdictOf([]), g.verdictOf(null), g.verdictOf("yes")],
+    [g.rpcMissing('DB 404: {"code":"PGRST202"}'), g.rpcMissing("DB 500: boom"), g.rpcMissing("fetch failed")],
+  ], [["go", "cap", "stopped", "unknown", "unknown", "unknown"], [true, false, false]]);
+  check("submit: the fallback's order — the switch first (unread holds), then the day's presses against the cap, then the mark", [
+    g.fallbackVerdict({ watched: true, autopilot: false, cap: 300, pressedToday: 0, marked: true }),
+    g.fallbackVerdict({ watched: true, autopilot: undefined, cap: 300, pressedToday: 0, marked: true }),
+    g.fallbackVerdict({ watched: false, autopilot: undefined, cap: 300, pressedToday: 300, marked: true }),
+    g.fallbackVerdict({ watched: true, autopilot: true, cap: 300, pressedToday: 299, marked: true }),
+    g.fallbackVerdict({ watched: true, autopilot: true, cap: 300, pressedToday: 299, marked: false }),
+    g.fallbackVerdict({ watched: false, cap: NaN, pressedToday: 1, marked: true }),
+  ], ["stopped", "unknown", "cap", "go", "gone", "unknown"]);
+  check("submit: what a stopped run left in hand: pressed (the mark or the column) is sent-unconfirmed, not pressed is interrupted; neither is offered again", [
+    g.leftInHand({ help_reason: "submitting" }).help_reason, g.leftInHand({ submitted_at: "2026-11-29T10:00:00Z" }).help_reason, g.leftInHand({}).help_reason,
+  ], ["unconfirmed", "unconfirmed", "interrupted"]);
+  check("submit: a 'next' button that sends the application is never pressed as a step", [
+    ["Submit", "Submit Application", " submit  my application ", "Finish", "Apply", "Next", "Save and Continue", "Review", "Continue"].map(g.finalWords),
+  ], [[true, true, true, true, true, false, false, false, false]]);
+  check("submit: only the form's words about its own boxes count as a refusal of the press", [
+    ["First Name is required", "Please enter a valid email", "Something went wrong. Please try again later.", "Search for Jobs page is loaded", "Your session has expired"].map((t) => g.FIELD_REFUSAL.test(t)),
+  ], [[true, true, false, false, false]]);
+  // The re-offer after a change to the applying code (apply.mjs
+  // requeueStaleParked) and the retry of a waited-for email: never anything
+  // whose Submit was or may have been pressed.
+  const E = (last_error, extra = {}) => ({ help_reason: "error", last_error, ...extra });
+  check("submit: offered again after a code change only with nothing saying Submit was or may have been pressed", [
+    g.mayOfferAgain(E(`Gave up after 420s on this form. ${g.NOT_PRESSED}`)),
+    g.mayOfferAgain(E("No submit button found after filling 12 fields.")),
+    g.mayOfferAgain(E("page.goto: net::ERR_NAME_NOT_RESOLVED")),
+    g.mayOfferAgain({ help_reason: "no_form", last_error: "The page has a form with only 1 fillable field(s) and nowhere for a resume — that is not an application form, so nothing was submitted." }),
+    g.mayOfferAgain({ help_reason: "login", last_error: "This portal takes applications signed in only" }),
+    g.mayOfferAgain({ help_reason: "incomplete", last_error: "Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: x" }),
+    // Never:
+    g.mayOfferAgain(E("Gave up after 420s on this form.")),
+    g.mayOfferAgain(E("Search for Jobs page is loaded")),
+    g.mayOfferAgain(E("Something went wrong. Please try again later.")),
+    g.mayOfferAgain(E(`x ${g.NOT_PRESSED}`, { submitted_at: "2026-11-29T10:00:00Z" })),
+    g.mayOfferAgain(E(`x ${g.NOT_PRESSED}`, { confirm_state: "pending" })),
+    g.mayOfferAgain(E(`x ${g.NOT_PRESSED}`, { applied_at: "2026-11-29T10:00:00Z" })),
+    g.mayOfferAgain({ help_reason: "unconfirmed", last_error: g.NOT_PRESSED }),
+    g.mayOfferAgain({ help_reason: "interrupted", last_error: "" }),
+    g.mayOfferAgain({ help_reason: "submitting" }),
+    g.mayOfferAgain({ help_reason: "incomplete", last_error: "Filled 9 fields and pressed Submit; the form refused it, and 2 question(s) on it have no answer on file" }),
+    g.mayOfferAgain({ help_reason: "error", last_error: "Clicked submit after filling 9 fields; the page then left the form" }),
+    g.mayOfferAgain(null),
+  ], [true, true, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false]);
+  check("submit: an emailed code waited for is tried again only when it was asked before any Submit", [
+    g.mayRetryMail({ help_reason: "email_verification", last_error: "Oracle emailed a verification code and it could not be read from the inbox." }),
+    g.mayRetryMail({ help_reason: "email_verification", last_error: "The form was complete and submitted, and the portal asked for a security code it emailed. The code did not arrive in the connected mailbox in time." }),
+    g.mayRetryMail({ help_reason: "email_verification", last_error: "The application was submitted and the emailed security code was entered, but the portal did not confirm it." }),
+    g.mayRetryMail({ help_reason: "email_verification", last_error: "x", submitted_at: "2026-11-29T10:00:00Z" }),
+  ], [true, false, false, false]);
+  check("submit: the round's last line tells what STOP prevented from what was already with the employer", [
+    g.gateSummary({ pressed: 3, stopped: 2, cap: 0, unknown: 0 }, new Map([["a", 10], ["b", 20], ["c", 40]]), 30),
+    g.gateSummary({ pressed: 1 }, new Map([["a", 10]]), null),
+  ], [
+    "submit gate: 3 pressed (each written down before the press); prevented by STOP 2 (not pressed, back in the queue); held by the daily cap 0; held unread 0; already committed to the employer before STOP 2",
+    "submit gate: 1 pressed (each written down before the press); prevented by STOP 0 (not pressed, back in the queue); held by the daily cap 0; held unread 0; no STOP seen",
+  ]);
+  // The engine asks the gate before every final press, and the database
+  // keeps a pressed posting out of every claim and every requeue.
+  const fs = await import("node:fs");
+  const engine = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
+  const sql = fs.readFileSync(new URL("./supabase/migrations/20261129090000_submit_guard.sql", import.meta.url), "utf8");
+  check("submit: every final press in the engine comes right after the gate; the boards' too", [
+    /const gate = await beforeFinalSubmit\(job, "form"\);\s*if \(!gate\.ok\) return \{ \.\.\.gate\.outcome, filled \};\s*\}\s*await press\(submit\);/.test(engine),
+    (engine.match(/await press\(submit\)/g) ?? []).length,
+    /const gate = await opts\.beforeSubmit\(\);[\s\S]{0,400}await submitBtn\.click/.test(boards),
+    (boards.match(/submitBtn\.click/g) ?? []).length,
+    /SUBMIT\.abandoned\.add\(job\.id\)/.test(engine), /settleAfterPress\(outcome, pressed\)/.test(engine),
+  ], [true, 1, true, 1, true, true]);
+  check("submit: the migration writes the press before it, holds STOP and the cap under the claim's lock, and keeps pressed postings out of claims and requeues", [
+    /set lock_timeout = '5s'/.test(sql),
+    /create or replace function public\.begin_submit[\s\S]*pg_advisory_xact_lock\(20261129, hashtext\(me::text\)\)[\s\S]*'stopped'[\s\S]*'cap'[\s\S]*set submitted_at = now\(\)/.test(sql),
+    /j\.submitted_at is null/.test(sql), /submitted_at::date = current_date/.test(sql),
+    /new\.status in \('new', 'review', 'queued', 'applying'\)/.test(sql),
+    ["j.user_id = me", "j.status = 'queued'", "j.attempts < 3", "if done >= cap then", "if counted >= cap then", "for update skip locked", "attempts = j.attempts + 1", "(done % 4) = 3", "interval '48 hours'"].every((c) => sql.includes(c)),
+    !/^\s*(update|delete|insert)\b(?![\s\S]*\$\$)/im.test(sql.split("create or replace function")[0]),
+  ], [true, true, true, true, true, true, true]);
+}
+
+{
   // One answer under its several spellings, for every list on every portal.
   const n = await import("./normalize.mjs");
   check("normalize: a country, a state, a degree and a yes are each known by their spellings, and nothing near is taken for them", [

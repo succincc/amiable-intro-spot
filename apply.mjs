@@ -58,6 +58,7 @@ import { GONE_RE } from "./gone.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARD_HOSTS, applyStealth, detectBoardPlatform } from "./major-boards-selectors.mjs";
 import { applyBoardJob, restoreBoardSession } from "./major-boards-engine.mjs";
+import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -130,6 +131,24 @@ const LEADS_THE_ROUND = !FRESH_ONLY && (!process.env.ATS_ONLY || process.env.ATS
 // scheduled run. applyToJob reads this binding, so there must not be a
 // second copy of the decision floating around.
 let DRY_RUN = process.env.DRY_RUN === "true";
+/**
+ * The final Submit (submitgate.mjs). Set up in main(): whether the switch is
+ * followed (watched), whether the database has begin_submit (rpc) and
+ * jobs.submitted_at (column). Kept for the round: which postings had their
+ * Submit pressed and when, which a worker gave up on (abandoned: their
+ * Submit is never pressed after), and what was held at the button.
+ */
+const SUBMIT = {
+  watched: false,
+  rpc: null,
+  column: false,
+  pressedAt: new Map(),
+  abandoned: new Set(),
+  stopSeenAt: null,
+  stopHit: false,
+  capHit: false,
+  counts: { pressed: 0, stopped: 0, cap: 0, unknown: 0 },
+};
 
 if (!SUPABASE_URL || !ANON_KEY || !AP_EMAIL || !AP_PASSWORD) {
   console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD secret.");
@@ -210,6 +229,95 @@ const patchJob = (id, patch) =>
     body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
   });
 
+/**
+ * Asked right before the final Submit of an application is pressed, by
+ * every way an application is sent (the form filler, the job boards).
+ *
+ * The press is written down first, so that whatever happens after it — the
+ * page hangs, the runner is killed, the confirmation is never read — the
+ * record says Submit was pressed and the posting is never sent again. And
+ * right before, the switch (on a run that follows it) and today's cap are
+ * read again: off, or the cap used by what was pressed today, and the
+ * button is not pressed; the posting goes back to the queue as it was.
+ * With begin_submit (migration 20261129090000) all of it is one step under
+ * the person's own lock, which every worker of every lane shares; without
+ * it, the same questions one by one.
+ *
+ * { ok: true } to press; otherwise { ok: false, outcome } with the posting
+ * not pressed (submitgate.mjs heldOutcome).
+ */
+async function beforeFinalSubmit(job, where = "form") {
+  const id = job?.id;
+  const hold = (verdict, why = "", keep = false) => {
+    if (!keep) SUBMIT.pressedAt.delete(id);
+    if (verdict === "stopped") { SUBMIT.counts.stopped++; SUBMIT.stopHit = true; SUBMIT.stopSeenAt ??= Date.now(); }
+    else if (verdict === "cap") { SUBMIT.counts.cap++; SUBMIT.capHit = true; }
+    else if (verdict === "unknown") SUBMIT.counts.unknown++;
+    console.log(
+      verdict === "stopped" ? "    prevented by STOP: autopilot is off, so Submit was not pressed; the posting is back in the queue"
+      : verdict === "cap" ? "    held by the daily cap: what was pressed today has reached it, so Submit was not pressed; the posting is back in the queue"
+      : verdict === "pressed" ? "    this posting's Submit was pressed before; not pressed again"
+      : `    Submit not pressed (${verdict})${why ? `: ${why}` : ""}`,
+    );
+    used(`final Submit held at the button: ${verdict}`);
+    return { ok: false, outcome: heldOutcome(verdict, where) };
+  };
+  if (!id) return hold("unknown", "no record to write the press on");
+  if (SUBMIT.abandoned.has(id)) return hold("abandoned");
+  if (SUBMIT.pressedAt.has(id)) return hold("pressed", "", true);
+  // From here the press may happen: a worker that gives up on this posting
+  // in the meantime files it as pressed (never the other way round).
+  SUBMIT.pressedAt.set(id, Date.now());
+  let verdict = "unknown";
+  let why = "";
+  if (SUBMIT.rpc !== false) {
+    try {
+      verdict = verdictOf(await rpc("begin_submit", { p_job: id, p_watched: SUBMIT.watched }));
+      SUBMIT.rpc = true;
+    } catch (e) {
+      if (SUBMIT.rpc !== true && rpcMissing(e?.message)) SUBMIT.rpc = false;
+      else why = String(e?.message ?? e).slice(0, 90);
+    }
+  }
+  if (SUBMIT.rpc === false) {
+    try {
+      let autopilot;
+      if (SUBMIT.watched) {
+        const [now] = (await db("profile?id=eq.1&select=autopilot")) ?? [];
+        autopilot = now ? now.autopilot === true : undefined;
+      }
+      const day = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
+      const [cfg] = (await db("search_config?id=eq.1&select=daily_cap")) ?? [];
+      const sent = Number(await rpc("applications_today"));
+      const unconfirmed = ((await db(`jobs?help_reason=eq.unconfirmed&applied_at=is.null&updated_at=gte.${encodeURIComponent(day)}&select=id&limit=1000`)) ?? []).length;
+      const pressing = ((await db(`jobs?status=eq.applying&help_reason=eq.${PRESSING}&id=neq.${id}&select=id&limit=1000`)) ?? []).length;
+      const pre = fallbackVerdict({ watched: SUBMIT.watched, autopilot, cap: Number(cfg?.daily_cap ?? 50), pressedToday: sent + unconfirmed + pressing, marked: true });
+      if (pre !== "go") verdict = pre;
+      else {
+        const marked = (await db(`jobs?id=eq.${id}&status=eq.applying`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ help_reason: PRESSING, updated_at: new Date().toISOString() }),
+        })) ?? [];
+        verdict = marked.length ? "go" : "gone";
+      }
+    } catch (e) {
+      verdict = "unknown";
+      why = String(e?.message ?? e).slice(0, 90);
+    }
+  }
+  if (verdict !== "go") return hold(verdict, why);
+  // Given up on while the press was being written down: not pressed. (The
+  // record says pressed, which errs the safe way: it is never sent again.)
+  if (SUBMIT.abandoned.has(id)) { console.log("    the worker gave up on this posting at the Submit button; not pressed"); return { ok: false, outcome: heldOutcome("abandoned", where) }; }
+  SUBMIT.counts.pressed++;
+  SUBMIT.pressedAt.set(id, Date.now());
+  console.log(`    pressing the final Submit (${where}); the press is on the record first`);
+  return { ok: true };
+}
+/** Whether this posting's final Submit was pressed (or may have been) in this run. */
+const submitPressed = (job) => Boolean(job?.id) && SUBMIT.pressedAt.has(job.id);
+
 /** Report status so the panel can show the cloud agent as alive.
  *
  * Without this the dashboard reads the `agent` table — written only by the
@@ -240,7 +348,7 @@ const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
  */
 export function sameStopAgain(job, outcome) {
   if (!RETRYABLE_PARKED.includes(String(outcome?.help_reason ?? ""))) return false;
-  const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").trim();
+  const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").replace(NOT_PRESSED, "").trim();
   const now = String(outcome?.note ?? "").trim();
   return Boolean(before) && before === now && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
@@ -255,7 +363,7 @@ export function sentPerhaps(job) {
 }
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "major-boards-engine.mjs", "major-boards-selectors.mjs", "submitgate.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -324,14 +432,21 @@ async function requeueStaleParked() {
     if (refiled) { console.log(`refiled ${refiled} posting(s) parked as an error after their Submit was pressed and the page left the form: sent and unconfirmed, not offered again`); used("posting refiled as sent-unconfirmed: submitted, then the page left the form", refiled); }
   }
 
-  const stale = ((await db(
+  let stale = ((await db(
     `jobs?status=eq.needs_help&help_reason=in.(${RETRYABLE_PARKED.join(",")})` +
       `&or=(last_error.is.null,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)` +
-      `&updated_at=lt.${encodeURIComponent(since)}&select=id,help_reason,last_error&order=score.desc.nullslast&limit=200`,
+      // Nothing whose Submit was, or may have been, pressed: no send on
+      // the record, no receipt state, no press written down
+      // (submitgate.mjs mayOfferAgain reads the rest from the note).
+      `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+      `&updated_at=lt.${encodeURIComponent(since)}&select=id,help_reason,last_error,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=200`,
   ).catch((e) => {
     console.log(`Looking for parked jobs failed: ${String(e?.message ?? e).slice(0, 120)}`);
     return null;
   })) ?? []).filter((r) => !sentPerhaps(r));
+  const kept = stale.length;
+  stale = stale.filter(mayOfferAgain);
+  if (kept > stale.length) { console.log(`parked postings not offered again because their record says Submit was or may have been pressed: ${kept - stale.length}`); used("parked posting not offered again: Submit was or may have been pressed", kept - stale.length); }
   if (!stale?.length) return;
 
   let done = 0;
@@ -371,10 +486,13 @@ async function requeueStaleParked() {
  */
 async function requeueAwaitingMail() {
   const before = new Date(Date.now() - 30 * 60_000).toISOString();
-  const rows = await db(
+  // Never one whose code was asked for after its Submit was pressed: that
+  // application may be with the employer (submitgate.mjs mayRetryMail).
+  const rows = ((await db(
     `jobs?status=eq.needs_help&help_reason=eq.email_verification&attempts=lt.3` +
-      `&updated_at=lt.${encodeURIComponent(before)}&select=id&limit=50`,
-  ).catch(() => null);
+      `&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+      `&updated_at=lt.${encodeURIComponent(before)}&select=id,help_reason,last_error,applied_at,confirm_state${SUBMIT.column ? ",submitted_at" : ""}&limit=50`,
+  ).catch(() => null)) ?? []).filter(mayRetryMail);
   if (!rows?.length) return;
   const ok = await db(`jobs?id=in.(${rows.map((r) => r.id).join(",")})`, {
     method: "PATCH",
@@ -5754,6 +5872,13 @@ async function advanceStep(page, form, stepNo, job = null) {
       const aria = (await el.getAttribute("aria-label").catch(() => "")) || "";
       const words = `${text} ${aria}`.trim();
       if (NOT_NEXT_RE.test(words)) continue;
+      // A "next" button that sends the application (Workday's last screen
+      // names its footer button Submit) is pressed only through the Submit
+      // gate (beforeFinalSubmit), never as a step.
+      if (finalWords(text) || finalWords(aria)) {
+        console.log(`    step ${stepNo}: the way on is "${words.slice(0, 30)}", which sends the application; not pressed as a step`);
+        continue;
+      }
       if (!(await el.isVisible().catch(() => false))) continue;
       found = {
         el,
@@ -9214,6 +9339,18 @@ function shownWant(want) {
 const TICK_SAID = new Set();
 const ONE_AT_A_TIME = { adp: null, ukg: null };
 async function applyToJob(context, job, profile, answers) {
+  // Whatever ends an application after its final Submit was pressed — a
+  // page that closed, a navigation that failed, a crash — it is filed as
+  // sent and unconfirmed, never as an error to be tried again
+  // (submitgate.mjs settleAfterPress). Before the press, as it ended.
+  try {
+    return settleAfterPress(await applyToJobLane(context, job, profile, answers), submitPressed(job));
+  } catch (e) {
+    if (!submitPressed(job)) throw e;
+    return settleAfterPress({ status: "needs_help", help_reason: "error", note: String(e?.message ?? e).split("\n")[0].slice(0, 200) }, true);
+  }
+}
+async function applyToJobLane(context, job, profile, answers) {
   const lane = job.ats === "adp" || job.ats === "ukg" ? job.ats : null;
   if (!lane) return await applyToJobFree(context, job, profile, answers);
   for (let i = 0; ONE_AT_A_TIME[lane] && i < 400; i++) await new Promise((r) => setTimeout(r, 1500));
@@ -9226,6 +9363,9 @@ async function applyToJob(context, job, profile, answers) {
 }
 async function applyToJobFree(context, job, profile, answers) {
   const first = await applyToJobOnce(context, job, profile, answers);
+  // Pressed once: never a second way in for the same posting. (A human
+  // check met after the press is the employer's answer to a submission.)
+  if (submitPressed(job) || first.heldAtSubmit) return first;
 
   const at = String(job.apply_url || job.url || "");
   const jid = at.match(/[?&]gh_jid=(\d+)/)?.[1];
@@ -9559,6 +9699,8 @@ async function applyToJobOnce(context, job, profile, answers) {
       };
       const boardRes = await applyBoardJob(page, boardPlatform, job, {
         dryRun: DRY_RUN,
+        // The board's own final Submit, through the same gate as a form's.
+        beforeSubmit: () => beforeFinalSubmit(job, `${boardPlatform} form`),
         account: boardAccount,
         resumePath,
         coverLetterPath,
@@ -12842,6 +12984,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     const freshNotices = async () =>
       (await noticeTexts()).filter((t) => t && t.length < 200 && !saidBefore.has(t) && !BENIGN.test(t));
 
+    // The last word before the press: written down, the switch and the
+    // day's cap read again (beforeFinalSubmit). Not pressed: nothing was
+    // sent, and the posting goes back as it was.
+    {
+      const gate = await beforeFinalSubmit(job, "form");
+      if (!gate.ok) return { ...gate.outcome, filled };
+    }
     await press(submit);
 
     // Read the FORM's document, not the top one.
@@ -13188,6 +13337,32 @@ async function applyToJobOnce(context, job, profile, answers) {
       const boxesLeft = await form
         .$$eval("input:not([type=hidden]), textarea, select", (els) => els.length)
         .catch(() => -1);
+      // The form refusing the press, and nothing else: still standing where
+      // it was, with what it says about its own boxes. Anything else after a
+      // press (a notice on a page that moved, "something went wrong" with no
+      // box named) may be a submission that went, and is not offered again.
+      const stayed = boxesLeft >= 3 && (() => {
+        try {
+          const a = new URL(page.url());
+          const b = new URL(urlBefore);
+          return a.host === b.host && a.pathname === b.pathname;
+        } catch {
+          return page.url() === urlBefore;
+        }
+      })();
+      const onItsBoxes = invalid > invalidBefore || errors.some((t) => FIELD_REFUSAL.test(t));
+      if (boxesLeft >= 3 && !(stayed && onItsBoxes)) {
+        console.log(`    submitted; the form ${stayed ? "is still there" : "is on another address"} and what it said names none of its boxes (${errors.length} notice(s)); filed as unconfirmed, never as a refusal`);
+        return {
+          status: "needs_help",
+          help_reason: "unconfirmed",
+          filled,
+          note:
+            `Clicked submit after filling ${filled} fields; no confirmation followed, and what the page said ` +
+            `does not name a box of the form${errors.length ? `: ${errors.slice(0, 2).join(" | ").slice(0, 120)}` : ""}. ` +
+            "It may have gone through, so it is not sent again from here. Open it to check.",
+        };
+      }
       if (boxesLeft < 3) {
         const moved = (() => {
           try {
@@ -13223,6 +13398,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           status: "needs_help",
           help_reason: "incomplete",
           filled,
+          formRefused: true,
           note:
             `Filled ${filled} fields and pressed Submit; the form refused it, and ${open.length} question(s) on it have no answer on file ` +
             `(they are on the Answers page). Stopped on: ${open.slice(0, 3).map((q) => q.replace(/[;|[\]]/g, ",").slice(0, 90)).join("; ")}` +
@@ -13232,6 +13408,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       return {
         status: "needs_help",
         help_reason: "error",
+        formRefused: true,
         note: (errors.length
           ? errors.join(" | ")
           : `${invalid - invalidBefore} field(s) rejected by the form`
@@ -13750,6 +13927,11 @@ const main = async () => {
       console.log("Autopilot is on.");
     }
   }
+  // The switch is asked again right before every final Submit, too.
+  SUBMIT.watched = AUTOPILOT_WATCHED;
+  // Whether the record has a place for the press (migration 20261129090000):
+  // without it, the mark is help_reason 'submitting' on the row in hand.
+  SUBMIT.column = await db("jobs?select=submitted_at&limit=1").then(() => true, () => false);
 
   // --- how many may still go out today -------------------------------------
   // daily_cap existed and nothing read it. MAX_JOBS is per RUN, so eight
@@ -13784,18 +13966,22 @@ const main = async () => {
   // qualified postings were sitting like that. Whether the form was sent
   // before the run died is not known, so it is not sent again from here: it
   // is put in front of the person, said as what it is.
+  // Those whose Submit was pressed (the mark written before every press,
+  // submitgate.mjs) are set out as sent and unconfirmed: they may be with
+  // the employer. The rest as interrupted, as before. Neither is sent again.
   try {
     const stale = new Date(Date.now() - 90 * 60_000).toISOString();
-    const left = await db(`jobs?status=eq.applying&updated_at=lt.${encodeURIComponent(stale)}`, {
-      method: "PATCH",
-      headers: { Prefer: "return=representation" },
-      body: JSON.stringify({
-        status: "needs_help",
-        help_reason: "interrupted",
-        last_error: "The run working on this stopped before it finished, and whether the application was sent is not known. Look for a receipt in the mailbox or on the employer's portal before applying again.",
-        updated_at: new Date().toISOString(),
-      }),
-    });
+    const leftAt = `jobs?status=eq.applying&updated_at=lt.${encodeURIComponent(stale)}`;
+    const pressedOnes = SUBMIT.column ? `or=(help_reason.eq.${PRESSING},submitted_at.not.is.null)` : `help_reason=eq.${PRESSING}`;
+    const setOut = (filter, row) =>
+      db(`${leftAt}&${filter}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ ...leftInHand(row), updated_at: new Date().toISOString() }),
+      });
+    const pressedLeft = (await setOut(pressedOnes, { help_reason: PRESSING })) ?? [];
+    if (pressedLeft.length) { console.log(`left in hand by a run that stopped after its Submit was pressed, now set out as sent and unconfirmed: ${pressedLeft.length}`); used("posting left in hand by a stopped run after its Submit was pressed, set out as unconfirmed", pressedLeft.length); }
+    const left = (await setOut(SUBMIT.column ? `submitted_at=is.null&or=(help_reason.is.null,help_reason.neq.${PRESSING})` : `or=(help_reason.is.null,help_reason.neq.${PRESSING})`, {})) ?? [];
     if (left?.length) { console.log(`left in hand by a run that stopped, now set out for a look by hand: ${left.length}`); used("posting left in hand by a stopped run, set out", left.length); }
   } catch { /* the queue is as it was */ }
   // SmartRecruiters put a human check in front of every application opened
@@ -14347,6 +14533,9 @@ const main = async () => {
           // A claim that was won and then given up before it was run.
           if (claimedCo) { CLAIMING.delete(claimedCo); claimedCo = null; }
           if (taken >= limit) break;
+          // Held at a Submit button by STOP or by the day's cap: nothing more
+          // is taken in this round.
+          if (SUBMIT.stopHit || SUBMIT.capHit) break;
           // A job takes minutes; starting one with less than that left only
           // guarantees it is interrupted.
           if (Date.now() > deadline - 4 * 60_000) {
@@ -14391,6 +14580,7 @@ const main = async () => {
           if (AUTOPILOT_WATCHED) {
             const [now] = (await db("profile?id=eq.1&select=autopilot").catch(() => null)) ?? [];
             if (now && now.autopilot !== true) {
+              SUBMIT.stopSeenAt ??= Date.now();
               if (!switchedOff) {
                 switchedOff = true;
                 console.log("Autopilot was switched off during this round: finishing what is in hand, taking nothing more.");
@@ -14453,6 +14643,8 @@ const main = async () => {
                   // a day: an application in the first days of a posting is
                   // read; one in its second week often is not. In the fast
                   // lane, the best match first.
+                  // Never a posting whose Submit was ever pressed.
+                  (SUBMIT.column ? "&submitted_at=is.null" : "") +
                   `&attempts=lt.3&order=${win.order}&limit=${SHARD ? 40 * SHARD.n : 30}&select=*`,
               ).catch(() => null)) ?? [];
             for (const row of rows) {
@@ -14525,7 +14717,7 @@ const main = async () => {
               }
               CLAIMING.add(companyOf(row));
               const won =
-                (await db(`jobs?id=eq.${row.id}&status=eq.queued`, {
+                (await db(`jobs?id=eq.${row.id}&status=eq.queued${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
                   method: "PATCH",
                   headers: { Prefer: "return=representation" },
                   body: JSON.stringify({
@@ -14658,12 +14850,17 @@ const main = async () => {
 
     async function runOne(ctx, job, mine) {
       let outcome;
+      let budget = null;
       try {
         outcome = await Promise.race([
           applyToJob(ctx, job, p, answers),
           new Promise((resolve) =>
-            setTimeout(
-              () =>
+            (budget = setTimeout(
+              () => {
+                // Given up on: its Submit is never pressed after this
+                // (beforeFinalSubmit), and if it was pressed already, the
+                // posting is filed as sent and unconfirmed below.
+                SUBMIT.abandoned.add(job.id);
                 resolve({
                   status: "needs_help",
                   help_reason: "error",
@@ -14671,15 +14868,41 @@ const main = async () => {
                     `Gave up after ${Math.round(JOB_BUDGET_MS / 1000)}s on this form. ` +
                     `It is still being filled when every other application has finished, ` +
                     `which usually means a widget that never settles.`,
-                }),
+                });
+              },
               JOB_BUDGET_MS,
-            ),
+            )),
           ),
         ]);
       } catch (e) {
         outcome = { status: "needs_help", help_reason: "error",
                     note: String(e?.message ?? e).slice(0, 300) };
         tally.errors++;
+      } finally {
+        clearTimeout(budget);
+      }
+      // Pressed, and then anything but a confirmation (the budget ran out
+      // while the page answered, the page closed, it threw): sent and
+      // unconfirmed, never an error a later round tries again.
+      const pressed = submitPressed(job);
+      outcome = settleAfterPress(outcome, pressed);
+      // Not in this run's hands at the button (taken back, or given up on):
+      // the record is left as the database has it, and nothing was pressed.
+      if (outcome.noPatch) {
+        console.log(`    -> not pressed, the record left as it is: ${outcome.note}`);
+        { const k = jobKey(job); if (k) IN_HAND_JOBS.delete(k); }
+        taken--;
+        return;
+      }
+      // Held at the Submit button by STOP, the cap or an unread switch: back
+      // in the queue as it was, the attempt not spent, nothing counted as sent.
+      if (outcome.heldAtSubmit && outcome.status === "queued" && !DRY_RUN) {
+        await patchJob(job.id, { status: "queued", attempts: Math.max(0, (job.attempts ?? 1) - 1), help_reason: null, last_error: outcome.note }).catch(() => {});
+        { const k = jobKey(job); if (k) IN_HAND_JOBS.delete(k); }
+        taken--;
+        console.log(`    -> held at the Submit button (${outcome.heldAtSubmit}): ${outcome.note}`);
+        tally.held = (tally.held ?? 0) + 1;
+        return;
       }
 
       // A dry run must leave the queue as it found it. It was parking every
@@ -14693,7 +14916,14 @@ const main = async () => {
         patch.applied_at = new Date().toISOString();
         patch.confirm_state = "pending";
       }
+      // Refused by the form on its boxes, the form still standing: nothing
+      // went, so the press comes off the record and the posting can be put
+      // right and sent (submitgate.mjs). Every other pressed ending keeps it.
+      if (!DRY_RUN && pressed && outcome.formRefused === true && SUBMIT.column) patch.submitted_at = null;
       if (!DRY_RUN && outcome.help_reason) patch.help_reason = outcome.help_reason;
+      // The mark of a press under way is never left on a record that is
+      // not still being pressed (a database without begin_submit).
+      if (!DRY_RUN && !outcome.help_reason && pressed) patch.help_reason = null;
       if (!DRY_RUN && outcome.skip_reason) patch.skip_reason = outcome.skip_reason;
       // The note is kept either way: on a dry run it is the only record of
       // what the applier saw on that form.
@@ -14713,6 +14943,12 @@ const main = async () => {
         // commit on 28 Nov and stopped at the same wall each time.
         patch.last_error = `${String(outcome.note ?? "").slice(0, 300)} ${NO_FORM_AGAIN}`;
         used("posting that stopped the same way again after a retry, not offered again");
+      }
+      // An error stopped by a run that knows its Submit was not pressed says
+      // so on its record: only such an error is offered again after a change
+      // to this program (submitgate.mjs mayOfferAgain).
+      if (!DRY_RUN && !pressed && outcome.status === "needs_help" && outcome.help_reason === "error") {
+        patch.last_error = `${String(patch.last_error ?? "").slice(0, 420)} ${NOT_PRESSED}`.trim();
       }
       await patchJob(job.id, patch);
       // How the resume sent matched the posting, and the posting's terms it
@@ -14758,6 +14994,9 @@ const main = async () => {
         SENT_TO.set(k, (SENT_TO.get(k) ?? 0) + 1);
       }
       { const k = jobKey(job); if (k) { IN_HAND_JOBS.delete(k); if (outcome.status === "applied" || outcome.help_reason === "unconfirmed") APPLIED_JOBS.add(k); } }
+      // What was pressed counts against today's cap whether or not it was
+      // confirmed: it may be with the employer.
+      if (outcome.status !== "applied" && pressed && outcome.formRefused !== true) sentToday++;
       if (outcome.status === "applied") {
         sentToday++;
         const k = String(job.company ?? job.id ?? "").toLowerCase().trim();
@@ -14901,6 +15140,9 @@ const main = async () => {
       if (!kept) console.log("this lane's entry on the round's record could not be kept: the audit will not count this lane");
     } catch { /* the log above still says it */ }
     if (STOPS.length) console.log(`what stopped them, one line each:\n${STOPS.map((x) => "  - " + x).join("\n")}`);
+    // Pressed, and held at the button: by STOP (not pressed) apart from
+    // what was already with the employer before STOP was seen (pressed).
+    if (!DRY_RUN) console.log(gateSummary(SUBMIT.counts, SUBMIT.pressedAt, SUBMIT.stopSeenAt));
 
     // Where things stand, at the end where it is read: what is still waiting
     // within reach and fresh, by portal and by employer, and what has gone

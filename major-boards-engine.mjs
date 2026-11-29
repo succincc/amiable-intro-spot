@@ -508,6 +508,16 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
           if (platform === "linkedin") await dismissLinkedInDiscard(page);
           return { status: "needs_help", help_reason: "dry_run", note: `dry run (${platform}): filled ${totalFilled} field(s), stopped before Submit`, unknown: allUnknown };
         }
+        // The last word before the press (apply.mjs beforeFinalSubmit): the
+        // press written down, the switch and the day's cap read again. Not
+        // pressed: nothing was sent.
+        if (opts.beforeSubmit) {
+          const gate = await opts.beforeSubmit();
+          if (!gate?.ok) {
+            if (platform === "linkedin") await dismissLinkedInDiscard(page);
+            return { ...(gate?.outcome ?? { status: "queued", heldAtSubmit: "unknown", note: `${platform}: not pressed` }), filled: totalFilled };
+          }
+        }
         await submitBtn.click({ timeout: 6000 }).catch(() => {});
         await humanDelay(2000, 3500);
         if ((await page.locator(sel.successConfirmation).count().catch(() => 0)) > 0) {
@@ -516,7 +526,9 @@ export async function applyBoardJob(page, platform, job, opts = {}) {
         const errs = await readErrors(page, platform);
         if (errs.length) {
           if (platform === "linkedin") await dismissLinkedInDiscard(page);
-          return { status: "needs_help", help_reason: "validation_error", note: `${platform} form error: ${errs.join("; ").slice(0, 220)}`, unknown: allUnknown };
+          // The form's own words about its boxes, the form still open: the
+          // press refused (submitgate.mjs settleAfterPress keeps it as it is).
+          return { status: "needs_help", help_reason: "validation_error", formRefused: true, note: `${platform} form error: ${errs.join("; ").slice(0, 220)}`, unknown: allUnknown };
         }
         // If modal closed cleanly with no errors, confirm via Applied badge
         if (sel.appliedBadge && (await page.locator(sel.appliedBadge).count().catch(() => 0)) > 0) {

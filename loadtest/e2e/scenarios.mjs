@@ -24,6 +24,22 @@
 //   sustained       five rounds in a row: nothing twice, nothing left over,
 //                   memory flat
 //
+// The final Submit (submitgate.mjs, migration 20261129090000, applied to
+// these four's database unless E2E_NO_GUARD=1):
+//   stop-at-submit  autopilot switched off while workers wait on finished
+//                   forms: none of those is pressed, each goes back to the
+//                   queue, and is sent once when the switch is on again
+//   cap-at-submit   the daily cap lowered while forms are in hand: nothing
+//                   pressed beyond it; and two rounds at once (two lanes)
+//                   never pass a cap of 3 between them
+//   uncertain-after-submit  pressed, then a page that says something went
+//                   wrong (the employer has it), or asks for an emailed
+//                   code: sent-unconfirmed, and never sent again after a
+//                   change to the code or a wait for mail
+//   killed-mid-submit  the runner killed after Submit was pressed and before
+//                   the confirmation came: never sent again, and set out as
+//                   sent-unconfirmed, not as a stop of unknown kind
+//
 //   PGHOST=... PGPORT=... POSTGREST_BIN=... node loadtest/e2e/scenarios.mjs [all|name,name] [people]
 //
 // Counts only are printed: this output is public.
@@ -33,10 +49,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, portalGet, processTable, descendants } from "./stack.mjs";
+import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, stopRound, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
@@ -607,6 +623,226 @@ SCENARIOS["sustained"] = async (n) => {
       noStateLeftOver: each.every((e) => e.leftApplying === 0 && e.runsLeftOpen === 0),
       noProcessesLeftOver: each.every((e) => e.leftRunning === 0),
       memoryFlat: Math.max(...steady) <= peaks[0] * 1.3 + 150,
+    },
+  };
+};
+
+// ---------------------------------------------------------------------------
+// The final Submit
+// ---------------------------------------------------------------------------
+// The claim with the fast lane and the submit guard, as they will be once
+// published (on a checkout without them, whatever of them it has).
+const GUARD_FILES = ["20261129060000_fast_lane.sql", "20261129090000_submit_guard.sql"].map((f) => path.join(ROOT, "supabase/migrations", f)).filter((f) => fs.existsSync(f));
+const GUARD_SQL = process.env.E2E_NO_GUARD === "1" ? "" : GUARD_FILES.map((f) => fs.readFileSync(f, "utf8")).join("\n");
+const GUARDED = Boolean(GUARD_SQL) && GUARD_FILES.some((f) => /submit_guard/.test(f));
+const ids = (list) => list.map((i) => q(uid(i))).join(",");
+const lines = (r, re) => (r.log.match(re) ?? []).length;
+/** Postings by person, kind and status, as the database has them. */
+const rowsOf = () => psql(`select replace(user_id::text,'00000000-0000-4000-8000-','') || '|' || url || '|' || status || '|' || coalesce(help_reason,'') || '|' || attempts || '|' || ${GUARDED ? "coalesce(extract(epoch from submitted_at)*1000, 0)::bigint" : "0"} from jobs order by 1`)
+  .split("\n").filter(Boolean).map((l) => { const [u, url, status, help, attempts, pressedAt] = l.split("|"); return { person: Number(u), url, status, help, attempts: Number(attempts), pressedAt: Number(pressedAt), posting: url.match(/apply\/(\d+)/)[1], kind: (url.match(/[?](\w+)/) ?? [])[1] ?? "ordinary" }; });
+/** Every update since: the touch trigger held off, so updated_at says what is written. */
+const age = (where, when) => psql(`set session_replication_role = replica; update jobs set updated_at = ${when} where ${where}`);
+const receivedOf = (subs) => subs.reduce((a, s) => ((a[s.posting] = (a[s.posting] ?? 0) + 1), a), {});
+
+// 9. STOP while workers wait on finished forms.
+SCENARIOS["stop-at-submit"] = async (n) => {
+  const stopped = people(n).filter((i) => i % 2 === 1);
+  const isStopped = (posting) => stopped.includes(personOfPosting(posting) - 1);
+  // Two ordinary postings each, then three whose Submit stays disabled for
+  // ten seconds after the form opens: a worker sits on a finished form.
+  await stack(n, 2, { extraSql: [GUARD_SQL, ...people(n).map((i) => postings(i, 2, 3, "?hold"))].join("\n"), portalEnv: { PORTAL_HOLD_MS: "10000" } });
+  const env = guarded(`${TMP}/net-stopsubmit.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const pending = round(env);
+  let done = false;
+  pending.then(() => { done = true; });
+  for (let i = 0; i < 3000 && !done; i++) {
+    if ((await portalGet("/_opened").catch(() => [])).some((o) => /hold/.test(o.kind) && isStopped(o.posting))) break;
+    await sleep(200);
+  }
+  psql(`update profile set autopilot = false where user_id in (${ids(stopped)})`);
+  const stopAt = Date.now();
+  const subsAtStop = await portalGet("/_stats");
+  const onFormAtStop = [...new Set((await portalGet("/_opened")).filter((o) => /hold/.test(o.kind) && isStopped(o.posting) && o.at <= stopAt).map((o) => o.posting))]
+    .filter((x) => !subsAtStop.some((s) => s.posting === x));
+  const r1 = await pending;
+  const subs1 = await portalGet("/_stats");
+  const rows1 = rowsOf();
+  const mine = (r) => isStopped(r.posting);
+  const pressedBefore = rows1.filter((r) => mine(r) && r.pressedAt && r.pressedAt <= stopAt).length;
+  const pressedAfter = rows1.filter((r) => mine(r) && r.pressedAt > stopAt).length;
+  const sentAfterStop = subs1.filter((s) => isStopped(s.posting) && s.at > stopAt).length;
+  const heldRows = rows1.filter((r) => onFormAtStop.includes(r.posting));
+  const others = rows1.filter((r) => !mine(r));
+  // On again: what was held at the button is sent, once.
+  psql(`update profile set autopilot = true where user_id in (${ids(stopped)})`);
+  const r2 = await round(env);
+  const c = await check(n);
+  const rows2 = rowsOf();
+  const received = receivedOf(await portalGet("/_stats"));
+  return {
+    counts: {
+      guarded: GUARDED, stoppedPeople: stopped.length, onFinishedFormAtStop: onFormAtStop.length,
+      alreadyCommittedBeforeStop: GUARDED ? pressedBefore : "unmeasured", pressedAfterStop: GUARDED ? pressedAfter : "unmeasured",
+      sentToStoppedAfterStop: sentAfterStop, heldAtSubmitBackInQueue: heldRows.filter((r) => r.status === "queued").length,
+      heldAttemptsSpent: heldRows.reduce((a, r) => a + r.attempts, 0),
+      logPreventedByStop: lines(r1, /prevented by STOP: autopilot is off/g),
+      othersApplied: `${others.filter((r) => r.status === "applied").length}/${others.length}`,
+      afterOnAgain: tallyBy(rows2), heldSentOnceAfterOnAgain: onFormAtStop.filter((x) => received[x] === 1).length,
+      exits: [r1.code, r2.code], sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      stopCaughtWorkersOnTheForm: onFormAtStop.length > 0,
+      nothingPressedAfterStop: (GUARDED ? pressedAfter === 0 : true) && sentAfterStop <= pressedBefore,
+      heldAtTheButtonNotLost: heldRows.length === onFormAtStop.length && heldRows.every((r) => r.status === "queued"),
+      heldAttemptNotSpent: heldRows.every((r) => r.attempts === 0),
+      preventedLogged: lines(r1, /prevented by STOP: autopilot is off/g) >= onFormAtStop.length,
+      othersContinue: others.every((r) => r.status === "applied"),
+      resumedAndSentOnce: rows2.every((r) => r.status === "applied") && onFormAtStop.every((x) => received[x] === 1),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
+// 10. The daily cap at the Submit button.
+SCENARIOS["cap-at-submit"] = async (n) => {
+  // a. One person's cap lowered to what they have pressed so far, while
+  // their workers wait on finished forms.
+  const p0 = 0;
+  await stack(n, 1, { extraSql: [GUARD_SQL, ...people(n).map((i) => postings(i, 1, 5, "?hold"))].join("\n"), portalEnv: { PORTAL_HOLD_MS: "10000" } });
+  const env = guarded(`${TMP}/net-capsubmit.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const pending = round(env);
+  let done = false;
+  pending.then(() => { done = true; });
+  const of0 = (posting) => personOfPosting(posting) === p0 + 1;
+  for (let i = 0; i < 3000 && !done; i++) {
+    const subs = await portalGet("/_stats").catch(() => []);
+    const open = (await portalGet("/_opened").catch(() => [])).filter((o) => /hold/.test(o.kind) && of0(o.posting) && !subs.some((s) => s.posting === o.posting));
+    if (subs.some((s) => of0(s.posting)) && open.length) break;
+    await sleep(200);
+  }
+  // Under the person's own lock (claim_next_job and begin_submit take it),
+  // so no press is half way through while the cap moves.
+  const pressedSql = GUARDED
+    ? `select count(*) from jobs where user_id = ${q(uid(p0))} and (applied_at >= date_trunc('day', now()) or submitted_at >= date_trunc('day', now()))`
+    : `select count(*) from jobs where user_id = ${q(uid(p0))} and (applied_at >= date_trunc('day', now()) or help_reason in ('unconfirmed', 'submitting'))`;
+  const capTo = Number(sh("psql", ["-U", "postgres", "-d", DB, "-qtA", "-v", "ON_ERROR_STOP=1", "-c", "begin", "-c", `select pg_advisory_xact_lock(20261129, hashtext(${q(uid(p0))}))`, "-c", `update search_config set daily_cap = greatest(1, (${pressedSql})) where user_id = ${q(uid(p0))} returning daily_cap`, "-c", "commit"])
+    .split("\n").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).pop());
+  const capAt = Date.now();
+  const r1 = await pending;
+  const subsA = (await portalGet("/_stats")).filter((s) => of0(s.posting));
+  const rowsA = rowsOf().filter((r) => r.person === p0 + 1);
+  const cA = await check(n);
+  const othersA = rowsOf().filter((r) => r.person !== p0 + 1);
+  const a = {
+    capLoweredTo: capTo, sentToThatPerson: subsA.length, sentAfterCapLowered: subsA.filter((s) => s.at > capAt).length,
+    heldBackInQueue: rowsA.filter((r) => r.status === "queued").length, logHeldByCap: lines(r1, /held by the daily cap: what was pressed today has reached it/g),
+    othersApplied: `${othersA.filter((r) => r.status === "applied").length}/${othersA.length}`, exit: r1.code, sentTwice: cA.sentTwice,
+  };
+  // b. Two rounds at once (two lanes side by side), a cap of 3, six waiting each.
+  const CAP = 3;
+  await stack(n, 6, { extraSql: [GUARD_SQL, `update search_config set daily_cap = ${CAP};`, "update jobs set url = replace(url, '?captcha', ''), apply_url = replace(apply_url, '?captcha', ''), status = 'queued';", "update jobs set url = replace(url, '?broken', ''), apply_url = replace(apply_url, '?broken', '');"].join("\n") });
+  const env2 = guarded(`${TMP}/net-captwo.jsonl`, { WORKERS: "3", MAX_JOBS: "20" });
+  const [x, y] = await Promise.all([round(env2), round(env2)]);
+  const cB = await check(n);
+  const per = people(n).map((i) => (cB.perPerson[i + 1] ?? 0));
+  const b = { cap: CAP, sentPerPerson: per, overCap: per.filter((v) => v > CAP).length, exits: [x.code, y.code], sentTwice: cB.sentTwice };
+  return {
+    counts: { guarded: GUARDED, lowered: a, twoAtOnce: b },
+    checks: {
+      nothingPressedBeyondTheLoweredCap: subsA.length <= capTo,
+      heldNotLost: rowsA.every((r) => r.status === "applied" || r.status === "queued") && rowsA.filter((r) => r.status === "queued").length === rowsA.length - subsA.length,
+      heldLogged: lines(r1, /held by the daily cap: what was pressed today has reached it/g) >= 1,
+      othersUnaffected: othersA.every((r) => r.status === "applied"),
+      capHeldAcrossTwoRounds: per.every((v) => v <= CAP),
+      capUsedAcrossTwoRounds: per.every((v) => v === CAP),
+      nothingTwice: cA.sentTwice === 0 && cB.sentTwice === 0,
+      roundsComplete: r1.code === 0 && x.code === 0 && y.code === 0,
+    },
+  };
+};
+
+// 11. Pressed, and then no confirmation: never sent again.
+SCENARIOS["uncertain-after-submit"] = async (n) => {
+  await stack(n, 1, { extraSql: [GUARD_SQL, ...people(n).map((i) => `${postings(i, 1, 1, "?flaky")}\n${postings(i, 2, 1, "?code")}`)].join("\n") });
+  const env = guarded(`${TMP}/net-uncertain.jsonl`);
+  const r1 = await round(env);
+  const after1 = rowsOf();
+  // As if the applying code changed later (requeueStaleParked), and the
+  // mail had been waited for half an hour (requeueAwaitingMail): every set
+  // out posting looks older than both.
+  age("status = 'needs_help'", "'2000-01-01'");
+  const r2 = await round(env);
+  age("status = 'needs_help'", "'2000-01-01'");
+  const r3 = await round(env);
+  const c = await check(n);
+  const received = receivedOf(await portalGet("/_stats"));
+  const rows = rowsOf();
+  const odd = rows.filter((r) => r.kind === "flaky" || r.kind === "code");
+  return {
+    counts: {
+      guarded: GUARDED, afterFirstRound: tallyBy(after1.filter((r) => r.kind !== "ordinary").map((r) => ({ status: `${r.kind}:${r.status}`, help: r.help }))),
+      atTheEnd: tallyBy(odd.map((r) => ({ status: `${r.kind}:${r.status}`, help: r.help }))),
+      receivedOnce: odd.filter((r) => received[r.posting] === 1).length, receivedMoreThanOnce: odd.filter((r) => received[r.posting] > 1).length, of: odd.length,
+      offeredAgain: lines(r2, /Requeued \d+ job/g) + lines(r3, /Requeued \d+ job/g),
+      exits: [r1.code, r2.code, r3.code], sentTwice: c.sentTwice,
+    },
+    checks: {
+      eachReceivedOnce: odd.every((r) => received[r.posting] === 1),
+      filedAsSentUnconfirmed: odd.every((r) => r.status === "needs_help" && r.help === "unconfirmed"),
+      ordinaryApplied: rows.filter((r) => r.kind === "ordinary").every((r) => r.status === "applied"),
+      nothingTwice: c.sentTwice === 0,
+      roundsComplete: [r1, r2, r3].every((r) => r.code === 0),
+    },
+  };
+};
+
+// 12. The runner killed between the press and the confirmation.
+SCENARIOS["killed-mid-submit"] = async (n) => {
+  await stack(n, 1, { extraSql: [GUARD_SQL, ...people(n).map((i) => postings(i, 1, 2, "?slow"))].join("\n"), portalEnv: { PORTAL_SLOW_MS: "180000" } });
+  const env = guarded(`${TMP}/net-killed.jsonl`, { WORKERS: "2" });
+  const first = round(env);
+  for (let i = 0; i < 3000; i++) {
+    if ((await portalGet("/_stats").catch(() => [])).some((s) => s.posting % 1000 !== 0)) break;
+    await sleep(200);
+  }
+  await sleep(1500);
+  stopRound(round.last);
+  await first;
+  const atKill = await portalGet("/_stats");
+  const pressedAtKill = [...new Set(atKill.filter((s) => s.posting % 1000 !== 0).map((s) => s.posting))];
+  const inHand = rowsOf().filter((r) => r.status === "applying");
+  // At once: what the stopped run had in hand is left alone.
+  const r2 = await round(env);
+  const subs2 = await portalGet("/_stats");
+  // Ninety-one minutes on: set out for the person.
+  age("status = 'applying'", "now() - interval '91 minutes'");
+  const r3 = await round(env);
+  // And after a change to the applying code: nothing of theirs offered again.
+  age("status = 'needs_help'", "'2000-01-01'");
+  const r4 = await round(env);
+  const c = await check(n);
+  const received = receivedOf(await portalGet("/_stats"));
+  const rows = rowsOf();
+  const killedRows = rows.filter((r) => pressedAtKill.includes(r.posting));
+  const leftNotPressed = rows.filter((r) => inHand.some((h) => h.posting === r.posting) && !pressedAtKill.includes(r.posting));
+  return {
+    counts: {
+      guarded: GUARDED, pressedWhenKilled: pressedAtKill.length, inHandWhenKilled: inHand.length,
+      pressedMarkedBeforeTheKill: inHand.filter((r) => pressedAtKill.includes(r.posting) && r.pressedAt > 0).length,
+      sentAgainAtOnce: subs2.filter((s) => pressedAtKill.includes(s.posting)).length - pressedAtKill.length,
+      pressedOnesFiledAs: tallyBy(killedRows), notPressedOnesFiledAs: tallyBy(leftNotPressed),
+      receivedMoreThanOnce: Object.values(received).filter((v) => v > 1).length,
+      exits: [r2.code, r3.code, r4.code], sentTwice: c.sentTwice, leftApplying: rows.filter((r) => r.status === "applying").length,
+    },
+    checks: {
+      killedAfterAPress: pressedAtKill.length > 0,
+      pressWrittenBeforeIt: !GUARDED || inHand.filter((r) => pressedAtKill.includes(r.posting)).every((r) => r.pressedAt > 0),
+      neverSentAgain: pressedAtKill.every((x) => received[x] === 1) && c.sentTwice === 0,
+      setOutAsSentUnconfirmed: killedRows.every((r) => r.status === "needs_help" && r.help === "unconfirmed"),
+      notPressedSetOutAsInterrupted: leftNotPressed.every((r) => r.status === "needs_help" && r.help === "interrupted"),
+      nothingLeftInHand: rows.every((r) => r.status !== "applying"),
+      roundsComplete: [r2, r3, r4].every((r) => r.code === 0),
     },
   };
 };
