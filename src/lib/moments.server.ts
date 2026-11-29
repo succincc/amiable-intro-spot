@@ -134,7 +134,23 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
     // handed to the applier, which fills it from the profile and saved
     // answers and stops at anything nothing on file answers.
     let queued = false;
-    if (moment.kind === "assessment" && moment.type === "screening_questionnaire" && moment.link && moment.ai?.stance !== "prohibited") {
+    // Who does it is the assessment agent's rule (assessagent.ts): the form
+    // engine only for a factual questionnaire that nothing in writing keeps to
+    // the person, and never one on a testing provider's site, however the
+    // invitation words it.
+    let formEngine = false;
+    if (moment.kind === "assessment") {
+      const { executorFor, providerOf, testKindOf, aiPermission } = await import("@/lib/assessagent");
+      const { delegationPolicy } = await import("@/lib/assessment");
+      const provider = providerOf({ link: moment.link, from: e.from_addr, text });
+      const kind = testKindOf(text, provider, moment.type);
+      formEngine = executorFor({ test_kind: kind, link: moment.link, ai: aiPermission(text).stance, delegation: delegationPolicy(text).stance }).executor === "form_engine";
+      // The notice says what it is: a test on a provider's site is not "a form of facts".
+      if (moment.type === "screening_questionnaire" && kind !== "screening_questionnaire") {
+        moment.type = kind === "video_interview" ? "recorded_interview" : kind === "personality" ? "personality" : kind === "written_questions" ? "written_questions" : "skills_exam";
+      }
+    }
+    if (moment.kind === "assessment" && formEngine && moment.type === "screening_questionnaire" && moment.link) {
       const { error: notQueued } = await supabase.from("jobs").upsert(
         {
           url: moment.link,

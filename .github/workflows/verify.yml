@@ -174,3 +174,13 @@ jobs:
           node schemacheck.mjs
           node autonomy.mjs
           node release.mjs show
+      # The assessment agent (20261130130000): assessments by provider, kind,
+      # the employer's written word on AI help and on delegation, who does it,
+      # status, done by the due date, missed, resumed; counts only.
+      - name: Assessments by provider, kind, permission and status, done by the due date, missed (counts only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs assessreport.mjs

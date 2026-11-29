@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 // ============================================================================
 // dial.server.ts — places the calls and reads them back.
 //
@@ -10,10 +11,17 @@
 // to the owner as a calendar entry), then places the few that are due.
 // One call per application, one per phone number in a fortnight, a handful
 // a day, and only in the hours a store would take a call.
+//
+// What a call may say is held to the person's own word: the times it offers
+// are inside the windows they marked and clear of their calendar (read under
+// calendar.freebusy, which sees only busy and free), held for that employer
+// so nobody else is offered them; the facts it may state are the ones the
+// person confirmed (review.ts factClass); and a time the call ended on is
+// put on the calendar only where it is one of those offered.
 // ============================================================================
 
-import { BRIEF, FIRST_MESSAGE, callFacts, dueToCall, e164, readCall } from "@/lib/dial";
-import { icsFor, googleCalendarLink, sayWhen } from "@/lib/moments";
+import { agentConfig, agentVersion, agreedOffered, callFacts, dueToCall, e164, readCall } from "@/lib/dial";
+import { afterBooking, icsFor, googleCalendarLink, sayWhen } from "@/lib/moments";
 
 const API = "https://api.elevenlabs.io/v1/convai";
 /** No more than this many calls placed in one pass, or in one day. */
@@ -21,11 +29,11 @@ const PER_PASS = 3;
 const PER_DAY = 12;
 const DAY = 86_400_000;
 
-type Keys = { voice_key?: string | null; voice_id?: string | null; phone_sid?: string | null; phone_token?: string | null; phone_number?: string | null; agent_id?: string | null; phone_id?: string | null };
+type Keys = { voice_key?: string | null; voice_id?: string | null; phone_sid?: string | null; phone_token?: string | null; phone_number?: string | null; agent_id?: string | null; phone_id?: string | null; agent_version?: string | null; call_jurisdiction?: string | null };
 
-async function voice(key: string, path: string, body?: unknown): Promise<{ status: number; json: any }> {
+async function voice(key: string, path: string, body?: unknown, method?: "PATCH"): Promise<{ status: number; json: any }> {
   const res = await fetch(`${API}${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { "xi-api-key": key, "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(20_000),
@@ -48,18 +56,19 @@ async function ensureLine(supabase: any, keys: Keys): Promise<{ agent: string; p
   const key = String(keys.voice_key);
   let agent = keys.agent_id ?? null;
   let phone = keys.phone_id ?? null;
+  const version = agentVersion(keys.voice_id);
   if (!agent) {
-    const r = await voice(key, "/agents/create", {
-      name: "ApplyNow caller",
-      conversation_config: {
-        agent: { first_message: FIRST_MESSAGE, language: "en", prompt: { prompt: BRIEF } },
-        tts: { voice_id: keys.voice_id },
-        conversation: { max_duration_seconds: 240 },
-      },
-    });
+    const r = await voice(key, "/agents/create", { name: "ApplyNow caller", conversation_config: agentConfig(keys.voice_id) });
     agent = typeof r.json?.agent_id === "string" ? r.json.agent_id : null;
     if (!agent) return { error: `the voice service would not set up the assistant (${r.status})` };
     await supabase.from("call_keys").update({ agent_id: agent }).eq("id", 1);
+    await supabase.from("call_keys").update({ agent_version: version }).eq("id", 1);
+  } else if (keys.agent_version !== version) {
+    // An assistant set up from an older brief is brought up to this one
+    // before it makes another call; one that cannot be is not used.
+    const r = await voice(key, `/agents/${encodeURIComponent(agent)}`, { conversation_config: agentConfig(keys.voice_id) }, "PATCH");
+    if (r.status < 200 || r.status >= 300) return { error: `the voice service would not take the new instructions (${r.status})` };
+    await supabase.from("call_keys").update({ agent_version: version }).eq("id", 1);
   }
   if (!phone) {
     const r = await voice(key, "/phone-numbers", {
@@ -110,6 +119,28 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     out.read++;
     await supabase.from("jobs").update({ call_state: got.state, call_note: `AI CALL\n${got.text}`.slice(0, 6500) }).eq("id", j.id);
     if (!got.when) continue;
+    // A time counts as agreed only where it is one the owner offered this
+    // employer. Any other is told to the owner as heard, and nothing is booked.
+    const { cleanHolds } = await import("@/lib/availability");
+    const { data: fresh } = await supabase.from("profile").select("interview_holds").eq("id", 1).maybeSingle();
+    const holds = cleanHolds(fresh?.interview_holds ?? profile.interview_holds, now);
+    const agreed = agreedOffered(got, holds, String(j.id));
+    if (!agreed) {
+      try {
+        const { sendToSelf } = await import("@/lib/gmail.server");
+        await sendToSelf(
+          supabase,
+          `ApplyNow: a time was mentioned on a call that you did not offer - ${j.company ?? "an employer"}`,
+          [`On a call about your application for ${j.title ?? "a job"} at ${j.company ?? "an employer"}, the employer mentioned ${sayWhen(got.when, zone)}.`, "", "It is not one of the times you have open, so nothing was agreed or booked for you. If it suits you, confirm it with the employer yourself.", "", got.text].join("\n"),
+        );
+      } catch {
+        /* the record is filed either way */
+      }
+      continue;
+    }
+    got.when = agreed;
+    const booked = afterBooking(holds, [String(j.id)], agreed, "in_person", now);
+    await supabase.from("profile").update({ interview_holds: booked.holds }).eq("id", 1);
     // A time was agreed: the owner is told at once, with the calendar entry.
     try {
       const { sendWithAttachment, ownAddress } = await import("@/lib/gmail.server");
@@ -155,13 +186,16 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
   const line = await ensureLine(supabase, keys);
   if ("error" in line) return { ...out, state: line.error };
 
-  let openTimes: string | null = null;
+  // The facts a call may state: only those the person confirmed.
+  const me = await verifiedMe(supabase, profile, now);
+  // When the calendar is busy, under calendar.freebusy; unreadable is no busy
+  // times, and the marked windows are the person's word either way.
+  let busy: Array<{ start: string; end: string }> = [];
   try {
-    const { cleanSlots, cleanHolds, offerable } = await import("@/lib/availability");
-    const times = offerable(cleanSlots(profile.availability_slots), [], cleanHolds(profile.interview_holds, now), { now, zone, kind: "in_person", want: 3 });
-    openTimes = times.length ? times.map((t) => sayWhen(t.start, zone)).join("; ") : null;
+    const { busyBetween } = await import("@/lib/calendar.server");
+    busy = (await busyBetween(supabase, now, new Date(now.getTime() + 14 * DAY))) ?? [];
   } catch {
-    openTimes = null;
+    busy = [];
   }
 
   for (const j of due) {
@@ -171,11 +205,26 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       await supabase.from("jobs").update({ call_state: "skip", call_note: "This place was already phoned about another application.", call_at: now.toISOString() }).eq("id", j.id);
       continue;
     }
+    // This employer's own open times, held for it before the call so that
+    // nobody else is offered them. Not held is not offered.
+    let openTimes: string | null = null;
+    try {
+      const { cleanSlots, cleanHolds, offerable, withOffers } = await import("@/lib/availability");
+      const { data: fresh } = await supabase.from("profile").select("interview_holds").eq("id", 1).maybeSingle();
+      const holds = cleanHolds(fresh?.interview_holds ?? profile.interview_holds, now).filter((h) => h.ref !== String(j.id) || h.state === "booked");
+      const times = offerable(cleanSlots(profile.availability_slots), busy, holds, { now, zone, kind: "in_person", want: 3 });
+      if (times.length) {
+        const { error: notHeld } = await supabase.from("profile").update({ interview_holds: withOffers(holds, String(j.id), times, now) }).eq("id", 1);
+        openTimes = notHeld ? null : times.map((t) => sayWhen(t.start, zone)).join("; ");
+      }
+    } catch {
+      openTimes = null;
+    }
     const r = await voice(key, "/twilio/outbound-call", {
       agent_id: line.agent,
       agent_phone_number_id: line.phone,
       to_number: to,
-      conversation_initiation_client_data: { dynamic_variables: callFacts(j, profile, openTimes) },
+      conversation_initiation_client_data: { dynamic_variables: callFacts(j, me, openTimes, { jurisdiction: keys.call_jurisdiction ?? null, recorded: true }) },
     });
     if (r.status !== 200 || r.json?.success === false || !r.json?.conversation_id) {
       // The accounts are the user's; a refusal there stops the pass and
@@ -188,4 +237,25 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     await supabase.from("jobs").update({ call_state: "calling", call_ref: String(r.json.conversation_id), call_at: now.toISOString() }).eq("id", j.id);
   }
   return { ...out, state: "done" };
+}
+
+/**
+ * The person as a call may speak of them: each fact the profile holds that
+ * the person confirmed or that what they said implies (review.ts factClass),
+ * and nothing at its default unconfirmed. The rest are left empty, which
+ * the brief says as "ask directly".
+ */
+export async function verifiedMe(supabase: any, profile: any, now: Date): Promise<Record<string, any>> {
+  const me = { ...(profile ?? {}) };
+  try {
+    const { factClass } = await import("@/lib/review");
+    const { data: marks } = await supabase.from("review_marks").select("item, state, value").limit(200);
+    for (const f of ["work_authorized", "earliest_start", "availability"]) {
+      const cls = factClass(f, profile ?? null, marks ?? [], now).cls;
+      if (cls !== "verified" && cls !== "derived") me[f] = null;
+    }
+  } catch {
+    for (const f of ["work_authorized", "earliest_start"]) me[f] = null;
+  }
+  return me;
 }
