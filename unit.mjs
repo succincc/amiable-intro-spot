@@ -2331,5 +2331,119 @@ quiet.hideJob({ company: "ZQ" });
   }
 }
 
+{
+  // The reporters' arithmetic (reporting.mjs): a median, a p90 by nearest
+  // rank, and a sample said small when it is.
+  const r = await import("./reporting.mjs");
+  check("reporting: median, p90 and a small sample said so", [
+    r.median([3, 1, 2]), r.median([1, 2, 3, 4]), r.quantile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.9), r.quantile([5], 0.9), r.median([]),
+    r.spread([0.5, 2]), r.spread([]), r.share(1, 4), r.share(1, 4, 20), r.hours(0.25), r.hours(3), r.hours(72),
+  ], [2, 2.5, 9, 5, null, "median 1.3 h, p90 2.0 h, n=2 (small sample)", "none (n=0)", "25% (1 of 4)", "1 of 4", "15 min", "3.0 h", "3.0 d"]);
+}
+
+{
+  // Stage by stage (latency.mjs): each step from its own two times, the
+  // queue's wait split by the rounds, the resume ahead of the claim or at
+  // it, and the fast lane followed over every fresh posting, sent or not.
+  const L = await import("./latency.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 10, 29, 12);
+  const iso = (h) => new Date(now - h * H).toISOString();
+  const jobs = [
+    { id: "a", status: "applied", score: 8, posted_at: iso(10), found_at: iso(8), scored_at: iso(7.5), tailored_at: iso(7), applied_at: iso(5), confirmed_at: iso(4) },
+    { id: "b", status: "applied", score: 9, posted_at: iso(100), found_at: iso(50), scored_at: iso(49), tailored_at: iso(3.1), applied_at: iso(3) },
+    { id: "c", status: "queued", score: 8, posted_at: iso(60), found_at: iso(30), scored_at: iso(29) },
+    { id: "d", status: "queued", score: 8, posted_at: iso(5), found_at: iso(4), scored_at: iso(3) },
+    { id: "e", status: "needs_help", score: 7, posted_at: iso(20), found_at: iso(19), scored_at: iso(18) },
+    { id: "f", status: "queued", score: 5, posted_at: iso(5), found_at: iso(4), scored_at: iso(3) },
+  ];
+  const events = [
+    { job_id: "a", kind: "qualified", at: iso(7.5) }, { job_id: "a", kind: "attempted", at: iso(5.5) }, { job_id: "a", kind: "sent", at: iso(5) },
+    { job_id: "b", kind: "qualified", at: iso(49) }, { job_id: "b", kind: "attempted", at: iso(3.2) }, { job_id: "b", kind: "sent", at: iso(3) },
+  ];
+  const runs = [{ kind: "apply", started_at: iso(6) }, { kind: "apply", started_at: iso(3.5) }];
+  const lines = L.latency({ jobs, events, runs, bar: 7, now, days: 14 });
+  const line = (start) => lines.find((l) => l.trim().startsWith(start)) ?? "";
+  const ev = new Map([["b", { qualified: [now - 49 * H], attempted: [now - 3.2 * H], sent: [now - 3 * H] }]]);
+  const xb = L.timeline(jobs[1], ev.get("b"), 7);
+  check("latency: each stage from its own times, fresh apart from the backlog", [
+    line("qualified -> claimed").includes("fresh median 2.0 h") && line("qualified -> claimed").includes("backlog median 45.8 h"),
+    line("of which waiting for a round to start").includes("fresh median 1.5 h"),
+    line("of which inside the round").includes("fresh median 30 min"),
+    line("claimed -> sent").includes("backlog median 12 min"),
+    line("sent -> confirmed").includes("fresh median 1.0 h, p90 1.0 h, n=1"),
+    line("resume of the sent").includes("ahead 1") && line("resume of the sent").includes("at the claim 1"),
+    xb.fresh, xb.fastLane, L.resumeTiming(xb), L.roundOf([1, 5, 9], 6), L.roundOf([1, 5, 9], 0),
+  ], [true, true, true, true, true, true, false, false, "at the claim", 5, null]);
+  check("latency: the fast lane over every fresh qualified posting, not only those sent, and none without a bar", [
+    line("fast lane, 14 days").includes("4 posting(s)"),
+    line("fast lane, 14 days").includes('"set out for the person":1') && line("fast lane, 14 days").includes('"still queued, still fresh":1') && line("fast lane, 14 days").includes('"still queued, no longer fresh":1'),
+    line("qualified -> sent:").includes("within an hour 0% (0 of 4)"),
+    L.latency({ jobs, events, runs, bar: null, now, days: 14 }).some((l) => l.includes("fast lane: not measured")),
+  ], [true, true, true, true]);
+}
+
+{
+  // What our correspondence achieved (conversations.mjs): the employer
+  // answering after our reply, a note against no note, assessments done by
+  // their due date, and the counts that must stay at zero.
+  const C = await import("./conversations.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 10, 29, 12);
+  const iso = (h) => new Date(now - h * H).toISOString();
+  const emails = [
+    { message_id: "m1", thread_id: "t1", job_id: "j1", direction: "in", category: "interview", kind: "interview_invitation", from_addr: "r@e.test", received_at: iso(400), reply_state: "sent", replied_at: iso(399), reply_by: "auto" },
+    { message_id: "m2", thread_id: "t1", job_id: "j1", direction: "in", category: "interview", from_addr: "r@e.test", received_at: iso(390), reply_state: "none" },
+    { message_id: "m3", thread_id: "t2", job_id: "j2", direction: "in", category: "action_needed", from_addr: "h@f.test", received_at: iso(500), reply_state: "sent", replied_at: iso(499), reply_by: null },
+    { message_id: "m4", thread_id: "t2", direction: "in", category: "other", from_addr: "no-reply@f.test", received_at: iso(498), reply_state: "none" },
+    { message_id: "m5", thread_id: "t3", direction: "in", category: "interview", from_addr: "x@g.test", received_at: iso(10), reply_state: "draft", reply_error: "held: approved automatically, and autopilot or auto-reply is now off: left for the person" },
+    { message_id: "m6", thread_id: "t4", direction: "in", category: "interview", from_addr: "y@g.test", received_at: iso(20), reply_state: "sent", replied_at: iso(19) },
+    { message_id: "m7", thread_id: "t4", direction: "in", category: "interview", from_addr: "y@g.test", received_at: iso(19.9), reply_state: "sent", replied_at: iso(18.5) },
+  ];
+  const outreach = [{ job_id: "j3", company: "Acme", state: "sent", created_at: iso(30), sent_at: iso(30) }, { job_id: "j4", company: "ACME", state: "sent", created_at: iso(20), sent_at: iso(20) }];
+  const assessments = [
+    { status: "completed", kind: "skills", invited_at: iso(100), due_at: iso(50), completed_at: iso(60), delegation: "not stated" },
+    { status: "completed", kind: "skills", invited_at: iso(100), due_at: iso(80), completed_at: iso(70), delegation: "prohibited" },
+    { status: "invited", kind: "video", invited_at: iso(10), due_at: iso(2) },
+    { status: "expired", kind: "video", invited_at: iso(200), due_at: iso(150) },
+  ];
+  const jobs = [{ id: "j1", status: "interview", applied_at: iso(410) }, { id: "j2", status: "applied", applied_at: iso(510) }, { id: "j3", status: "applied", applied_at: iso(40) }, { id: "j4", status: "applied", applied_at: iso(25) }];
+  const lines = C.conversations({ emails, outreach, assessments, jobs, events: [{ job_id: "j1", kind: "interview", at: iso(390) }], profile: { autopilot: false, auto_reply: true, interview_holds: [{ start: iso(-24), end: iso(-25), state: "booked" }] }, now, days: 30 });
+  const line = (start) => lines.find((l) => l.trim().startsWith(start)) ?? "";
+  check("conversations: outcomes after our messages, not drafts; assessments against their due date; the zeros that guard against sending twice", [
+    line("our replies sent").startsWith("  our replies sent: 4 (cleared by the person 1, by the engine under auto-reply 1, not recorded 2)"),
+    // t1 answered 9 h after our reply; t2 only by a no-reply address (not an
+    // answer); t4 still inside its 14 days.
+    line("employer wrote again").includes("1 of 2 of conversations") && line("employer wrote again").includes("still within 14 days 2"),
+    line("interviews:").includes("booked on the calendar 1 (still ahead 1)"),
+    line("assessments:").includes("done 2, of those with a due date done by it 1 of 2"),
+    line("assessments:").includes("past due 1"),
+    line("safety").includes("conversations with two replies sent within an hour 1") && line("safety").includes("employers sent two notes in 30 days 1"),
+    line("held back").includes("held: approved automatically"),
+  ], [true, true, true, true, true, true, true]);
+}
+
+{
+  // What leads to interviews (effectiveness.mjs): what an application was
+  // when it went, from its event where recorded; and no recommendation
+  // drawn from a handful of interviews.
+  const E = await import("./effectiveness.mjs");
+  const s1 = E.asSent({ score: 9, posted_at: "2026-11-01T00:00:00Z", applied_at: "2026-11-01T10:00:00Z", tailored_at: null }, { score: 6, bar: 6, fast_lane: false, resume: "written", resume_at: "ahead" }, 7);
+  const s2 = E.asSent({ score: 9, posted_at: "2026-11-01T00:00:00Z", applied_at: "2026-11-01T10:00:00Z", tailored_at: "2026-11-01T09:00:00Z" }, null, 7);
+  const o = E.outcomeOf({ id: "j", status: "applied" }, [{ job_id: "j", category: "rejection" }, { job_id: "k", category: "offer" }]);
+  const now = Date.UTC(2026, 10, 29);
+  const day = (n) => new Date(now - n * 86_400_000).toISOString();
+  const few = E.effectiveness({ jobs: [{ id: "a", status: "interview", company: "Acme", title: "Data Analyst", applied_at: day(3) }, { id: "b", status: "applied", company: "Beta", title: "Engineer", applied_at: day(4) }], now });
+  const mk = (n, iv, band) => Array.from({ length: n }, (_, i) => ({ id: `${band}${i}`, status: i < iv ? "interview" : "applied", company: `Firm${i}`, title: "Analyst", score: band === "hi" ? 9 : 7, applied_at: day(5) }));
+  const many = E.effectiveness({ jobs: [...mk(30, 9, "hi"), ...mk(30, 3, "lo")], bar: 7, now });
+  check("effectiveness: as sent from the event, else the row; and nothing recommended from too few interviews", [
+    s1.band, s1.fresh, s1.resume, s1.recorded, s2.band, s2.fresh, s2.resume, s2.recorded,
+    o.rejected, o.answered, o.offer, o.interview,
+    few.some((l) => l.includes("recommendation: none. 1 interview(s) over 2 applications")),
+    many.some((l) => l.includes('evidence (score against the bar): "bar +2 or more" 9/30 to interview against "at the bar" 3/30')),
+    few.some((l) => /employer-[0-9a-f]{5}|employer-none/.test(l)) || !few.some((l) => /Acme|Beta/.test(l)),
+  ], ["at the bar", "backlog", "written", true, "bar +2 or more", "fresh (put up within 48 h)", "written", false, true, true, false, false, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

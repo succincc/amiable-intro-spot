@@ -34,7 +34,14 @@ vi.mock("@/lib/gmail.server", () => ({
   },
   ownAddress: async (sb: any) => `${String(sb.forUserId)}@example.test`,
   fetchMessages: async () => [],
+  // Replies "sent" are recorded here, never sent.
+  sendReply: async (sb: any, o: any) => {
+    replies.push({ who: String(sb.forUserId), threadId: String(o?.threadId ?? "") });
+    return { ok: true };
+  },
+  messageIdHeader: async () => null,
 }));
+const replies: Array<{ who: string; threadId: string }> = [];
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 function serviceJwt() {
@@ -203,5 +210,122 @@ describe.skipIf(!REST)(`the mail pipeline for ${N} people at once`, () => {
       ).toBe(true);
       expect(data.reply_state).not.toBe("approved");
     }
+  });
+
+  it("an approved reply goes once per word from the employer: the older of two in a conversation, and the engine's own approval with autopilot off, go back to drafts", async () => {
+    const { forUser } = await import("@/lib/scope.server");
+    const { sendApprovedReplies } = await import("@/lib/email.server");
+    const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+    // Who cleared a reply is a newer column (20261129150000). On a database
+    // without it, the conversation rules are checked and the origin is not.
+    const origin = !(await admin.from("emails").select("reply_by").limit(1)).error;
+    for (let i = 0; i < N; i++) {
+      const row = (k: string, thread: string, h: number, by: string | null) => ({
+        user_id: uid(i),
+        message_id: `p${i + 1}-send-${k}`,
+        thread_id: `p${i + 1}-send-${thread}`,
+        direction: "in",
+        category: "interview",
+        from_addr: `talent${i + 1}@employer${i * 1000}.example.test`,
+        subject: "Interview",
+        body: "When are you free?",
+        received_at: at(h),
+        reply_state: "approved",
+        reply_draft: "Thank you. I am free on Tuesday.",
+        ...(origin ? { reply_by: by } : {}),
+      });
+      await admin
+        .from("emails")
+        .insert([
+          row("old", "same", 3, "auto"),
+          row("new", "same", 2, "auto"),
+          row("mine", "own", 2, null),
+          row("engine", "engine", 2, "auto"),
+        ]);
+    }
+    // Person 1's autopilot is off: the engine's approvals are theirs to send, not ours.
+    const { data: before } = await admin.from("profile").select("user_id, autopilot, auto_reply");
+    await admin
+      .from("profile")
+      .update({ autopilot: false, auto_reply: true })
+      .eq("user_id", uid(0));
+    for (let i = 1; i < N; i++)
+      await admin
+        .from("profile")
+        .update({ autopilot: true, auto_reply: true })
+        .eq("user_id", uid(i));
+    replies.length = 0;
+    for (let i = 0; i < N; i++) await sendApprovedReplies(forUser(admin, uid(i)));
+    // A second pass, as the next reading of the mailbox would: nothing more goes.
+    for (let i = 0; i < N; i++) await sendApprovedReplies(forUser(admin, uid(i)));
+    for (let i = 0; i < N; i++) {
+      const { data } = await admin
+        .from("emails")
+        .select("message_id, reply_state, reply_error")
+        .eq("user_id", uid(i))
+        .like("message_id", `p${i + 1}-send-%`);
+      const by = Object.fromEntries(
+        (data ?? []).map((r: any) => [
+          String(r.message_id).replace(/^p\d+-send-/, ""),
+          r.reply_state,
+        ]),
+      );
+      const sent = replies
+        .filter((r) => r.who === uid(i))
+        .map((r) => r.threadId.replace(/^p\d+-send-/, ""))
+        .sort();
+      expect(by["old"]).toBe("draft");
+      expect(by["mine"]).toBe("sent");
+      if (i === 0 && origin) {
+        expect(by["new"]).toBe("draft");
+        expect(by["engine"]).toBe("draft");
+        expect(sent).toEqual(["own"]);
+      } else {
+        expect(by["new"]).toBe("sent");
+        expect(by["engine"]).toBe("sent");
+        expect(sent).toEqual(["engine", "own", "same"]);
+      }
+    }
+    // The Gmail bridge's road: what it is handed is claimed first, so the
+    // panel's own sender cannot send it as well, and a claim the bridge
+    // never answers is not sent again by anyone.
+    const { pendingReplies } = await import("@/lib/email.server");
+    for (let i = 0; i < N; i++) {
+      await admin.from("emails").insert({
+        user_id: uid(i),
+        message_id: `p${i + 1}-bridge`,
+        thread_id: `p${i + 1}-bridge`,
+        direction: "in",
+        category: "interview",
+        from_addr: `talent${i + 1}@employer${i * 1000}.example.test`,
+        subject: "Interview",
+        body: "When are you free?",
+        received_at: at(1),
+        reply_state: "approved",
+        reply_draft: "Thank you. I am free on Tuesday.",
+      });
+      const handed = (await pendingReplies(forUser(admin, uid(i)))).replies.map(
+        (r: any) => r.message_id,
+      );
+      expect(handed).toEqual([`p${i + 1}-bridge`]);
+    }
+    replies.length = 0;
+    for (let i = 0; i < N; i++) await sendApprovedReplies(forUser(admin, uid(i)));
+    for (let i = 0; i < N; i++) {
+      expect((await pendingReplies(forUser(admin, uid(i)))).replies).toEqual([]);
+      const { data } = await admin
+        .from("emails")
+        .select("reply_state, reply_error")
+        .eq("message_id", `p${i + 1}-bridge`)
+        .single();
+      expect([data.reply_state, data.reply_error]).toEqual(["failed", "sending"]);
+    }
+    expect(replies).toEqual([]);
+    // The switches as they were.
+    for (const p of before ?? [])
+      await admin
+        .from("profile")
+        .update({ autopilot: p.autopilot, auto_reply: p.auto_reply })
+        .eq("user_id", p.user_id);
   });
 });

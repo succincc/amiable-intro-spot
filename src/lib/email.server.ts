@@ -28,6 +28,8 @@ import {
 
 // Whether the emails table has its newer "kind" column, learned once.
 const HAS_KIND = { no: false };
+// Whether it has reply_by (20261129150000), learned once.
+const HAS_REPLY_BY = { no: false };
 import { momentOf } from "@/lib/moments";
 
 export type InboundMessage = {
@@ -325,8 +327,22 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // lot, which no model request is allowed to cross. Out of allowance or
     // out of time, the rest wait for the next reading, not marked as failed.
     const draftDeadline = startedAt + 35_000;
+    const guard = await import("@/lib/replyguard.server");
     for (const d of toDraft) {
       if (draftsLeft <= 0 || Date.now() > draftDeadline - 3_000) break;
+      // One reply to one word (replyguard.server.ts): not to a message the
+      // conversation has answered since, or that a newer one from the same
+      // sender overtook, or where a reply may already have gone. Noted as
+      // needing none, with why, so it is not asked about again.
+      {
+        const rows = await guard.threadRows(supabase, d.m.thread_id);
+        const v = guard.mayDraft(d.m, rows ?? [], toDraft.map((x) => x.m).filter((x) => x !== d.m));
+        if (!v.ok) {
+          await supabase.from("emails").update({ reply_error: `no reply needed: ${v.why}` }).eq("message_id", d.m.message_id).is("reply_draft", null);
+          (stats as any).not_drafted = ((stats as any).not_drafted ?? 0) + 1;
+          continue;
+        }
+      }
       draftsLeft--;
       let deferred = false;
       const draft = await draftReply({
@@ -373,14 +389,33 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         await supabase.from("emails").update({ reply_error: "no draft was written" }).eq("message_id", d.m.message_id).is("reply_draft", null);
         continue;
       }
-      // "auto" only takes effect once auto-reply is switched on. Otherwise
-      // even an interview invitation waits to be read, which is the right
-      // default for something that mails a stranger in your name.
-      const state = d.policy === "auto" && autoReply ? "approved" : "draft";
-      const { error } = await supabase
-        .from("emails")
-        .update({ reply_draft: draft, reply_state: state })
-        .eq("message_id", d.m.message_id);
+      // "auto" only takes effect once auto-reply is switched on, and only
+      // while autopilot is on: with it off, nothing goes in the person's
+      // name unless they send it. Otherwise even an interview invitation
+      // waits to be read, which is the right default for something that
+      // mails a stranger in your name. An approval made here says so
+      // (reply_by "auto"), so the sender can hold it if either is switched
+      // off before it goes.
+      const auto = d.policy === "auto" && autoReply && guard.mayAutoApprove(profile);
+      const state = auto ? "approved" : "draft";
+      const put = (withOrigin: boolean) =>
+        supabase
+          .from("emails")
+          .update({ reply_draft: draft, reply_state: state, ...(withOrigin ? { reply_by: auto ? "auto" : null } : {}) })
+          .eq("message_id", d.m.message_id);
+      // Whether this write named the column is this write's own: another
+      // person's reading, side by side, may learn it is missing meanwhile.
+      const named = !HAS_REPLY_BY.no;
+      let { error } = await put(named);
+      if (error && named && /reply_by/i.test(String(error.message ?? ""))) {
+        HAS_REPLY_BY.no = true;
+        // Before the column (20261129150000), an approval cannot say it was
+        // automatic, so the sender could not hold it: it is left a draft.
+        ({ error } = await supabase
+          .from("emails")
+          .update({ reply_draft: draft, reply_state: "draft" })
+          .eq("message_id", d.m.message_id));
+      }
       if (!error) stats.drafted++;
     }
 
@@ -411,18 +446,81 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
 }
 
 export async function pendingReplies(supabase: any) {
-  const { data } = await supabase
-    .from("emails")
-    .select("id, message_id, reply_draft")
-    .eq("reply_state", "approved")
-    .not("reply_draft", "is", null)
-    .not("message_id", "is", null)
-    .order("received_at", { ascending: true })
-    // Consumer Gmail allows 100 recipients a day. Staying well under keeps a
-    // runaway loop from burning the quota the whole system depends on.
-    .limit(20);
+  // The bridge sends what it is handed, so it is handed only what the
+  // conversation rules and the switches allow, each claimed first (as
+  // sendApprovedReplies claims), so the panel's own sender cannot send the
+  // same reply meanwhile. The bridge's reply_result then says sent or failed;
+  // a claim it never answers stays "sending" and is never sent again blind.
+  // Consumer Gmail allows 100 recipients a day. Staying well under keeps a
+  // runaway loop from burning the quota the whole system depends on.
+  const { rows, origin, profile } = await approvedReplies(supabase, 20);
+  const replies: Array<{ id: string; message_id: string; reply_draft: string }> = [];
+  for (const row of rows) {
+    if (!row.message_id) continue;
+    if (await heldOrClaimed(supabase, row, profile, origin)) replies.push({ id: row.id, message_id: row.message_id, reply_draft: row.reply_draft });
+  }
+  return { replies };
+}
 
-  return { replies: data ?? [] };
+/** Approved replies, oldest first, with whether the reply_by column was read and whose switches apply. */
+async function approvedReplies(supabase: any, limit: number) {
+  const ask = (cols: string) =>
+    supabase
+      .from("emails")
+      .select(cols)
+      .eq("reply_state", "approved")
+      .not("reply_draft", "is", null)
+      .order("received_at", { ascending: true })
+      .limit(limit);
+  const cols = "id, message_id, thread_id, from_addr, subject, reply_draft, received_at";
+  // Whether the column was asked for is this reading's own: another person's
+  // reading, side by side, may learn it is missing meanwhile.
+  let origin = !HAS_REPLY_BY.no;
+  const first = await ask(origin ? `${cols}, reply_by` : cols);
+  let rows = first.data;
+  if (first.error && origin && /reply_by/i.test(String(first.error.message ?? ""))) {
+    HAS_REPLY_BY.no = true;
+    origin = false;
+    ({ data: rows } = await ask(cols));
+  }
+  // Whose switches the engine's own approvals are held to (replyguard.server.ts).
+  const { data: profile } = rows?.length
+    ? await supabase.from("profile").select("autopilot, auto_reply").limit(1).maybeSingle()
+    : { data: null };
+  return { rows: (rows ?? []) as any[], origin, profile };
+}
+
+/**
+ * The conversation asked about one approved reply (replyguard.server.ts),
+ * read again at this moment so one just sent in the same thread is seen:
+ * held back to a draft with why, or claimed for sending (moved out of
+ * "approved" in the one statement that checks it is still there, so two
+ * callers cannot both win it). True only when claimed.
+ */
+async function heldOrClaimed(supabase: any, row: any, profile: any, origin: boolean): Promise<boolean> {
+  if (!isReplyable(row.from_addr) || !String(row.reply_draft ?? "").trim()) return false;
+  const { maySend, threadRows } = await import("@/lib/replyguard.server");
+  const thread = await threadRows(supabase, row.thread_id);
+  const verdict =
+    thread === null
+      ? { ok: false as const, why: "the conversation could not be read, so it was not sent" }
+      : maySend(row, thread, profile, origin ? (row.reply_by ?? null) : undefined);
+  if (!verdict.ok) {
+    // Back to a draft for the person, with why; never sent from here.
+    await supabase
+      .from("emails")
+      .update({ reply_state: "draft", reply_error: `held: ${verdict.why}`, ...(origin ? { reply_by: null } : {}) })
+      .eq("id", row.id)
+      .eq("reply_state", "approved");
+    return false;
+  }
+  const { data: claimed } = await supabase
+    .from("emails")
+    .update({ reply_state: "failed", reply_error: "sending" })
+    .eq("id", row.id)
+    .eq("reply_state", "approved")
+    .select("id");
+  return Boolean(claimed?.length);
 }
 
 /**
@@ -439,29 +537,26 @@ export async function pendingReplies(supabase: any) {
  * and the script, or this twice — cannot both win that, so nothing is sent
  * twice; and a send that dies halfway is left marked as failed, to be looked
  * at, never retried blind.
+ *
+ * And before the claim, the conversation is asked (replyguard.server.ts):
+ * a reply to a message answered since, or overtaken by a newer one from the
+ * same sender, or in a thread where a send may already have gone, goes back
+ * to being a draft with why; so does one the engine approved by itself once
+ * the person's autopilot or auto-reply is off. Never two replies to one word.
  */
-export async function sendApprovedReplies(supabase: any): Promise<{ sent: number; failed: number }> {
-  const out = { sent: 0, failed: 0 };
-  const { data: waiting } = await supabase
-    .from("emails")
-    .select("id, message_id, thread_id, from_addr, subject, reply_draft")
-    .eq("reply_state", "approved")
-    .not("reply_draft", "is", null)
-    .order("received_at", { ascending: true })
-    // Well under Gmail's daily ceiling, and a runaway cannot spend it.
-    .limit(10);
-  if (!waiting?.length) return out;
+export async function sendApprovedReplies(supabase: any): Promise<{ sent: number; failed: number; held: number }> {
+  const out = { sent: 0, failed: 0, held: 0 };
+  // Well under Gmail's daily ceiling, and a runaway cannot spend it.
+  const { rows: waiting, origin, profile } = await approvedReplies(supabase, 10);
+  if (!waiting.length) return out;
 
   const { sendReply, messageIdHeader } = await import("@/lib/gmail.server");
   for (const row of waiting) {
-    if (!isReplyable(row.from_addr) || !String(row.reply_draft ?? "").trim()) continue;
-    const { data: claimed } = await supabase
-      .from("emails")
-      .update({ reply_state: "failed", reply_error: "sending" })
-      .eq("id", row.id)
-      .eq("reply_state", "approved")
-      .select("id");
-    if (!claimed?.length) continue;
+    // One at a time: each is judged after the one before it has gone.
+    if (!(await heldOrClaimed(supabase, row, profile, origin))) {
+      if (isReplyable(row.from_addr) && String(row.reply_draft ?? "").trim()) out.held++;
+      continue;
+    }
 
     const quoted = await messageIdHeader(supabase, row.message_id).catch(() => null);
     const result = await sendReply(supabase, {

@@ -129,7 +129,9 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
   }
 
   // 2. The calls that are due.
-  if (profile.calls_enabled !== true) return { ...out, state: "off" };
+  // Only for somebody who switched calls on themselves, and whose autopilot
+  // is on: with it off, nobody is called in their name.
+  if (profile.calls_enabled !== true || profile.autopilot !== true) return { ...out, state: "off" };
   if (!keys.voice_id || !keys.phone_sid || !keys.phone_token || !keys.phone_number) return { ...out, state: "not connected" };
   const { data: rows } = await supabase
     .from("jobs")

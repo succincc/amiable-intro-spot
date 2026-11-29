@@ -16,7 +16,8 @@ import { createFileRoute } from "@tanstack/react-router";
  *   -> { "ok": true, "state": "sent" }
  *
  * This is the gate, not the runner. Whatever is asked for, nothing is sent
- * unless the owner has switched follow-up emails on, the employer has not
+ * unless the owner has switched follow-up emails on and their autopilot is
+ * on, no note to the employer is being sent at this moment, the employer has not
  * been written to in the last thirty days, and today's count is under the
  * limit. With "dry": true the note is recorded and not sent. With
  * "preview": true it is sent to the owner's own mailbox instead of the
@@ -70,18 +71,19 @@ export const Route = createFileRoute("/api/public/email/outreach")({
           if (!who) return Response.json({ ok: false, error: "not a person with a workspace" }, { status: 403 });
           // The outreach table is newer than the generated types.
           const supabaseAdmin = forUser(everybody, who);
+          const fields = (state: string, reason: string | null) => ({
+            job_id: b?.job_id ?? null,
+            company,
+            to_addr: cc ? `${to}, ${cc}` : to,
+            found_on: String(b?.found_on ?? "").slice(0, 300) || null,
+            subject,
+            body,
+            state,
+            reason,
+            sent_at: state === "sent" ? new Date().toISOString() : null,
+          });
           const record = async (state: string, reason: string | null) => {
-            await supabaseAdmin.from("outreach").insert({
-              job_id: b?.job_id ?? null,
-              company,
-              to_addr: cc ? `${to}, ${cc}` : to,
-              found_on: String(b?.found_on ?? "").slice(0, 300) || null,
-              subject,
-              body,
-              state,
-              reason,
-              sent_at: state === "sent" ? new Date().toISOString() : null,
-            });
+            await supabaseAdmin.from("outreach").insert(fields(state, reason));
           };
 
           if (dry) {
@@ -115,16 +117,32 @@ export const Route = createFileRoute("/api/public/email/outreach")({
           }
 
           const { data: profile } = await supabaseAdmin
-            .from("profile").select("follow_up").eq("id", 1).maybeSingle();
+            .from("profile").select("follow_up, autopilot").eq("id", 1).maybeSingle();
           if (profile?.follow_up !== true) {
             return Response.json({ ok: false, state: "off", error: "follow-up emails are switched off" });
           }
+          // A note is written and asked for by a scheduled job, not by the
+          // person: with their autopilot off, nothing goes to an employer in
+          // their name. Their preview (above) still goes to their own mailbox.
+          if (profile?.autopilot !== true) {
+            return Response.json({ ok: false, state: "off", error: "autopilot is switched off" });
+          }
 
           const since = new Date(Date.now() - PER_EMPLOYER_DAYS * 86_400_000).toISOString();
-          const { data: earlier } = await supabaseAdmin
-            .from("outreach").select("id")
-            .eq("state", "sent").ilike("company", company).gte("sent_at", since).limit(1);
-          if (earlier?.length) {
+          // The employer's name as written, not as a pattern: a name with
+          // "%" or "_" in it must not match other employers.
+          const firm = company.replace(/[\\%_]/g, (c) => `\\${c}`);
+          const writtenTo = async (except?: string) => {
+            const { data: sent } = await supabaseAdmin
+              .from("outreach").select("id")
+              .eq("state", "sent").ilike("company", firm).gte("sent_at", since).limit(3);
+            // A send that died halfway counts as written to: it may have gone.
+            const { data: sending } = await supabaseAdmin
+              .from("outreach").select("id")
+              .eq("state", "sending").ilike("company", firm).gte("created_at", since).limit(3);
+            return [...(sent ?? []), ...(sending ?? [])].some((r: { id: string }) => r.id !== except);
+          };
+          if (await writtenTo()) {
             return Response.json({ ok: false, state: "skipped", error: "this employer was written to recently" });
           }
 
@@ -153,6 +171,30 @@ export const Route = createFileRoute("/api/public/email/outreach")({
             return Response.json({ ok: false, state: "skipped", error: "mail to this address came back undelivered before" });
           }
 
+          // Claimed before it is sent (20261129150000): one note being sent
+          // per employer at a time, so two calls cannot both send, and a send
+          // that dies halfway stays claimed and is never sent again blind.
+          // Before that migration, sent and recorded after, as before.
+          let claim: string | null = null;
+          {
+            const { data: row, error } = await supabaseAdmin
+              .from("outreach").insert(fields("sending", "being sent")).select("id").maybeSingle();
+            if (error) {
+              const why = String(error.message ?? "");
+              if (/outreach_one_sending|duplicate key/i.test(why)) {
+                return Response.json({ ok: false, state: "skipped", error: "a note to this employer is being sent now" });
+              }
+              if (!/outreach_state_check|check constraint/i.test(why)) {
+                return Response.json({ ok: false, state: "failed", error: "the note could not be recorded, so it was not sent" });
+              }
+            } else claim = row?.id ?? null;
+            // Sent by another call between the look above and this claim.
+            if (claim && (await writtenTo(claim))) {
+              await supabaseAdmin.from("outreach").update({ state: "skipped", reason: "written to by another call" }).eq("id", claim);
+              return Response.json({ ok: false, state: "skipped", error: "this employer was written to recently" });
+            }
+          }
+
           const { sendWithAttachment } = await import("@/lib/gmail.server");
           const sent = await sendWithAttachment(supabaseAdmin, {
             to,
@@ -165,8 +207,13 @@ export const Route = createFileRoute("/api/public/email/outreach")({
               base64: String(file.base64),
             },
           });
-          await record(sent.ok ? "sent" : "failed", sent.ok ? null : (sent.error ?? "unknown error"));
-          return Response.json({ ok: sent.ok, state: sent.ok ? "sent" : "failed", error: sent.error });
+          const state = sent.ok ? "sent" : "failed";
+          const reason = sent.ok ? null : (sent.error ?? "unknown error");
+          if (claim) {
+            await supabaseAdmin.from("outreach")
+              .update({ state, reason, sent_at: sent.ok ? new Date().toISOString() : null }).eq("id", claim);
+          } else await record(state, reason);
+          return Response.json({ ok: sent.ok, state, error: sent.error });
         } catch (e) {
           return Response.json({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 300) });
         }

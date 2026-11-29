@@ -5,6 +5,12 @@ import { fenced, FENCE_RULE } from "@/lib/untrusted";
 const BATCH = 20;
 const MAX_BATCHES = 12; // ceiling per invocation; cron calls it again
 
+/** The fast lane's window (fastlane.mjs FAST_HOURS): postings put up since this are scored first. */
+export const FRESH_SCORE_HOURS = 48;
+export function freshScoreSince(now = Date.now()): string {
+  return new Date(now - FRESH_SCORE_HOURS * 3_600_000).toISOString();
+}
+
 // The keys this run scores on: the person's own where they have saved one,
 // the shared one otherwise, and their second key for when the first is spent.
 const KEYS: { first: string; second: string } = { first: "", second: "" };
@@ -374,13 +380,24 @@ export async function runScore(supabase: any) {
     const titles: string[] = cfg?.titles ?? [];
 
     for (let b = 0; b < (useAi ? MAX_BATCHES : 25); b++) {
-      const { data: batch } = await supabase
-        .from("jobs")
-        .select("id,title,company,location,salary_text,description:full_description")
-        .is("score", null)
-        .eq("status", "new")
-        .order("found_at", { ascending: false })
-        .limit(BATCH);
+      // Fresh postings first: put up within the fast lane's 48 hours, newest
+      // first; only then the rest, newest found first, as before. A newly
+      // read employer's whole standing list is found in the same sweep as
+      // the morning's postings, and newest-found-first scored that list
+      // ahead of them, so a fresh posting could be qualified a run later —
+      // and the fast lane only ever sees a qualified one. The fresh set is
+      // bounded by its window, so the rest is never starved by it.
+      const pick = (fresh: boolean) => {
+        let q = supabase
+          .from("jobs")
+          .select("id,title,company,location,salary_text,description:full_description")
+          .is("score", null)
+          .eq("status", "new");
+        if (fresh) q = q.gte("posted_at", freshScoreSince()).order("posted_at", { ascending: false });
+        return q.order("found_at", { ascending: false }).limit(BATCH);
+      };
+      let { data: batch } = await pick(true);
+      if (!batch?.length) ({ data: batch } = await pick(false));
       if (!batch?.length) break;
 
       if (!useAi || aiDead) {
