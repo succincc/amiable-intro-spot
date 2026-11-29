@@ -505,6 +505,15 @@ SCENARIOS["backup-restore"] = async (n) => {
   sh("psql", ["-U", "postgres", "-q", "-c", `drop database if exists ${RESTORED} with (force)`, "-c", `create database ${RESTORED}`]);
   const restore = spawnSync("pg_restore", ["-U", "postgres", "-d", RESTORED, "--exit-on-error", file], { encoding: "utf8" });
   const seconds = Math.round((Date.now() - t0) / 1000);
+  // A restore that stopped part way leaves tables missing, and counting them
+  // would fail with an unrelated error; the restore's own words are the result.
+  if (restore.status !== 0) {
+    const pgDump = sh("pg_dump", ["--version"]).trim();
+    const server = psql("show server_version");
+    const restoreTail = String(restore.stderr ?? "").split("\n").filter((l) => /error/i.test(l)).slice(0, 4).join(" | ").slice(0, 600);
+    await services(DB);
+    return { counts: { roundExit: r.code, restoreExit: restore.status, pgDump, server, restoreTail }, checks: { restored: false } };
+  }
   const tables = psql("select string_agg(format('select %L as t, count(*) as n from %I.%I', n.nspname || '.' || c.relname, n.nspname, c.relname), ' union all ' order by 1) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p') and n.nspname in ('public','auth','storage')");
   const countsIn = (db) => Object.fromEntries(psqlIn(db, `select string_agg(t || '=' || n, ',') from (${tables}) x`).split(",").map((kv) => kv.split("=")));
   const [ca, cb] = [countsIn(DB), countsIn(RESTORED)];
