@@ -136,16 +136,18 @@ async function main() {
     one.code, line(one.out, /people's rounds done; 0 ended in an error/).length, r1.o.length, r1.m.length, r1.o[0]?.mode, r1.m[0]?.mode, saved(OWNER), saved(MEMBER), line(one.out, /report only as shipped/).length,
   ], [0, 1, 1, 1, "report", "report", "", "", 2]);
   check("round 1: the owner's round finds what the synthetic web holds, kind by kind, and what of it is additional; the second person's sites are the same and their feeds none", [
-    kinds(r1.o[0].by, (t) => [t.postings, t.additional, t.additional_eligible, t.dup_source, t.dup_own]),
+    kinds(r1.o[0].by, (t) => [t.postings, t.additional, t.additional_eligible, t.dup_source ?? 0, t.dup_own ?? 0]),
     Object.keys(r1.m[0].by).sort(), r1.o[0].qualified, r1.m[0].qualified,
   ], [{ education: [2, 2, 1, 0, 0], employer_site: [4, 3, 3, 1, 0], employer_system: [4, 3, 3, 0, 1], government: [2, 2, 1, 0, 0], staffing: [2, 2, 1, 0, 0] },
       ["education", "employer_site", "employer_system", "staffing"], 9, 8]);
   check("round 1: each site asked once for both people (the second person's round answered from the first's), never a host whose terms forbid programs, and the rules kept", [
     one.asked.filter((u) => /governmentjobs/.test(u)).length, Math.max(...Object.values(hosts1)) <= 30, one.asked.filter((u) => u.endsWith("/robots.txt")).length === Object.keys(hosts1).length,
-    r1.m[0].requests, audit(r1.m[0]).shared > 30, [audit(r1.o[0]).violations, audit(r1.m[0]).violations], [audit(r1.o[0]).max_per_host <= 2, audit(r1.o[0]).terms, audit(r1.o[0]).crashed],
+    r1.m[0].requests, audit(r1.m[0]).shared > 30, [audit(r1.o[0]).violations ?? 0, audit(r1.m[0]).violations ?? 0], [audit(r1.o[0]).max_per_host <= 2, audit(r1.o[0]).terms, audit(r1.o[0]).crashed ?? 0],
     one.asked.length === r1.o[0].requests,
   ], [0, true, true, 0, true, [0, 0], [true, 1, 0], true]);
-  check("round 1: what it took from the database is small (the queue's sixty days are read once, then only what is new)", [r1.o[0].db_kb < 40, r1.m[0].db_kb < 40], [true, true]);
+  check("round 1: what it took from the database is small (the queue's sixty days are read once, then only what is new), and so is each round's own record", [
+    r1.o[0].db_kb < 40, r1.m[0].db_kb < 40, Number(psql(`select max(pg_column_size(by_source)) from public.discovery_rounds`)) < 3000,
+  ], [true, true, true]);
 
   // Round 2: still as shipped. One report round on record is not enough for the gate.
   const two = await run("discover.mjs");
@@ -170,7 +172,7 @@ async function main() {
   const r3 = rounds(OWNER);
   check("round 3, a passing kind told to save: every kind with something eligible in two sound report rounds saves, starting over so nothing a report hid is lost; what is on a board a known reader reads, or discovery's own already, is not saved again", [
     three.code, r3[2].mode, r3[2].saved, saved(OWNER),
-    kinds(r3[2].by, (t) => [t.mode, t.saved]),
+    kinds(r3[2].by, (t) => [t.mode, t.saved ?? 0]),
     psql(`select count(*) from public.jobs where user_id = ${q(OWNER)} and (url like '%greenhouse%' or title like 'Cashier - Outpatient%') and found_at > now() - interval '1 hour'`),
   ], [0, "save", 9, "discover:education | Example College | Library Assistant; discover:employer_site | Example Diner | Cashier; discover:employer_site | Example Florist | Cashier; discover:employer_site | Example Outfitters | Store Manager; discover:employer_system | Example Bakery | Store Manager; discover:employer_system | Example GmbH | Store Manager; discover:employer_system | Example Hospital | Store Manager, Gift Shop; discover:government | Example City | Store Manager, Parks Concessions; discover:staffing | Example Tech Staffing | Store Manager",
       { education: ["save", 1], employer_site: ["save", 3], employer_system: ["save", 3], government: ["save", 1], staffing: ["save", 1] }, "0"]);

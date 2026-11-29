@@ -827,6 +827,23 @@ export function monthly(run, { runsPerDay = 4, people = 1 } = {}) {
   };
 }
 
+/**
+ * A count as it is recorded: without what is nought or empty, so a round's
+ * record stays small (the panel reads fourteen days of them). Whoever reads
+ * a record takes a missing number for nought.
+ */
+export function compact(t) {
+  const out = {};
+  for (const [k, v] of Object.entries(t ?? {})) {
+    if (v === 0 || v === null || v === undefined) continue;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const inner = compact(v);
+      if (Object.keys(inner).length) out[k] = inner;
+    } else out[k] = v;
+  }
+  return out;
+}
+
 /** The employers' sites a run reads: a row of the shared list as a site, with what the resolver said it runs on. */
 export function siteOf(r) {
   const url = r.resolved_url || r.careers_url;
@@ -1039,7 +1056,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   console.log(`discover: ${JSON.stringify(summary)} in ${Math.round(minutes * 60)}s${decision.mode === "save" ? "" : " (report only: no posting saved)"}`);
   console.log(`  whether it saves: ${decision.why}; kinds that save: ${JSON.stringify(decision.saves === null ? "every kind" : decision.saves)}`);
   for (const [k, v] of Object.entries(gateNow.kinds)) console.log(`  gate, ${k}: ${v.pass ? "passes" : "does not pass"} over ${v.rounds} round(s) (eligible ${v.eligible}, asked ${v.asked}, failures ${Math.round(v.fail_share * 100)}%)${v.why.length ? `; ${JSON.stringify(v.why)}` : ""}`);
-  for (const [k, t] of Object.entries(found.by)) console.log(`  ${k}: ${JSON.stringify(t)}`);
+  for (const [k, t] of Object.entries(found.by)) console.log(`  ${k}: ${JSON.stringify(compact(t))}`);
   console.log(`  budgets: requests ${client.counts.requests} of ${LIMITS.requests}, to one host at most ${LIMITS.perHost} and ${client.counts.maxPerHost} at once (limit 2); from sites ${run.kb} KB of ${LIMITS.kb}; from the database ${run.db_kb} KB; left unasked over a budget ${gate.counts.over_budget}; answered from another person's round ${gate.counts.shared}`);
   console.log(`  systems named on employers' pages: ${JSON.stringify(Object.values(found.systems).length)} kinds, ${Object.values(found.systems).reduce((a, b) => a + b, 0)} sites; hosts of systems not known here: ${Object.keys(found.unfamiliar).length}`);
   console.log(`  a month of such runs, for this person: ${JSON.stringify(cost)}`);
@@ -1049,7 +1066,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
     started_at: new Date(started).toISOString(), ms: Date.now() - started, mode: decision.mode, sites: summary.sites, feeds: feeds.length,
     requests: summary.requests, not_modified: summary.not_modified, forbidden: gate.counts.forbidden, errors: failed,
     // Each kind's count carries the run's own audit, for the gate (discogate.mjs).
-    kb: run.kb, db_kb: run.db_kb, qualified: found.postings.length, saved, by_source: Object.fromEntries(Object.entries(found.by).map(([k, t]) => [k, { ...t, run: found.run }])),
+    kb: run.kb, db_kb: run.db_kb, qualified: found.postings.length, saved, by_source: Object.fromEntries(Object.entries(found.by).map(([k, t]) => [k, { ...compact(t), run: { requests: found.run.requests, robots_asked: found.run.robots_asked, ...compact(found.run) } }])),
     systems: found.systems, unfamiliar: Object.fromEntries(Object.entries(found.unfamiliar).slice(0, 50)), feeds_found: found.feedsFound.length,
   });
   console.log(ok ? "discover: this run's counts recorded." : "discover: this run's counts not recorded (the table is not there yet, or refused).");

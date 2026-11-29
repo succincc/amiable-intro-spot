@@ -3950,8 +3950,9 @@ quiet.hideJob({ company: "ZQ" });
     /DISCOVER_MODE: \$\{\{ github\.event\.inputs\.mode \|\| 'auto' \}\}/.test(flow), /DISCOVER_SAVE: \$\{\{ vars\.DISCOVER_SAVE \}\}/.test(flow), /vars\.DISCOVER_SAVE == 'true'/.test(flow), /DISCOVER_SHARE_DIR: \$\{\{ runner\.temp \}\}/.test(flow),
     (quiet.withoutComments(src).match(/client\.get\(/g) ?? []).length, /run: node forusers\.mjs coverage\.mjs\s*$/.test(verify.trimEnd()),
     [D.turnSlice(1975, 20, 7), D.turnSlice(5, 20, 3), D.turnSlice(0, 20, 3)],
+    D.compact({ sources: 3, listed: 0, out: {}, sites: { "postings read": 2, other: 0 }, mode: "report", run: { violations: 0, requests: 9 } }),
     (() => { const x = D.siteOf({ name: "N", careers_url: "https://www.x.test/careers", resolved_url: null, note: "browser: runs on breezy at x.breezy.hr, which the applier does not handle yet" }); return [x.domain, x.system, x.systemUrl, x.key.length]; })(),
-  ], [true, true, false, true, 1, true, [{ offset: 140, limit: 20 }, { offset: 0, limit: 5 }, { offset: 0, limit: 0 }], ["x.test", "breezy", "https://x.breezy.hr/", 20]]);
+  ], [true, true, false, true, 1, true, [{ offset: 140, limit: 20 }, { offset: 0, limit: 5 }, { offset: 0, limit: 0 }], { sources: 3, sites: { "postings read": 2 }, mode: "report", run: { requests: 9 } }, ["x.test", "breezy", "https://x.breezy.hr/", 20]]);
 
   // Last here, because a name once learned is struck out from then on.
   quiet.hideNames(["Familiar Faces Staffing", "ashby", "Lever"]);
