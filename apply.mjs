@@ -8927,6 +8927,11 @@ async function revealForm(page) {
   const seenControls = [];
   for (let attempt = 0; attempt < 4; attempt++) {
     let clicked = false;
+    // What the press was: where its link pointed, the address it was made
+    // from, and whether a tab came of it. Read after the press below.
+    let pressedHref = "";
+    let pressedFrom = "";
+    let pressedTab = null;
     const onPage = [];
     // A banner that arrives late sits over the button about to be pressed;
     // it is looked for before every press, not once at the door.
@@ -8975,12 +8980,25 @@ async function revealForm(page) {
         .evaluate((n) => { const a = n.closest("a[href]"); try { return a ? new URL(a.getAttribute("href"), location.href).href : ""; } catch { return ""; } })
         .catch(() => "");
       const before = page.url();
-      const [tab] = await Promise.all([
+      const tabsBefore = new Set(page.context().pages());
+      let [tab] = await Promise.all([
         page.context().waitForEvent("page", { timeout: 5000 }).catch(() => null),
         // Where something lies over the button and the press cannot land,
         // the button is pressed by the page itself.
         pick.control.click({ timeout: 5000 }).catch(() => pick.control.evaluate((n) => n.click()).catch(() => {})),
       ]);
+      // A tab that opens after the wait for one has ended. A board's chat
+      // bubble lay over its Apply link (28 Nov): the press could not land,
+      // the page pressed it itself five seconds on, and the employer's form
+      // opened in a new tab no one was waiting for any more, while the
+      // board's own search boxes were taken for the application.
+      for (let i = 0; !tab && i < 8; i++) {
+        tab = page.context().pages().find((p) => !tabsBefore.has(p) && !p.isClosed()) ?? null;
+        if (!tab) await page.waitForTimeout(500);
+      }
+      pressedHref = /^https?:/i.test(href) ? href : "";
+      pressedFrom = before;
+      pressedTab = tab;
       if (tab) {
         await tab.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
         console.log("    that opened the application in a new tab; carrying on there");
@@ -9008,7 +9026,25 @@ async function revealForm(page) {
       .catch(() => {});
 
     found = await richestFrame(page);
-    if (found.count >= 3) return { frame: found.frame, page };
+    if (found.count >= 3) {
+      // The press left the page exactly as it was — no new tab, the same
+      // address — and its boxes are still not an application's: the press
+      // did not land. Where it was a link to somewhere else, that is where
+      // a person would end up, so go there rather than fill the page's own
+      // search boxes and report that it has no submit button.
+      const stayed = !pressedTab && page.url() === pressedFrom;
+      if (stayed && pressedHref && pressedHref.split("#")[0] !== pressedFrom.split("#")[0] && !(await applicationLike(found.frame))) {
+        console.log("    the press left the page as it was and its boxes are not an application's; going to the link's own address");
+        await page.goto(pressedHref, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+        await page
+          .waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 12000 })
+          .catch(() => {});
+        found = await richestFrame(page);
+        if (found.count >= 3) return { frame: found.frame, page };
+        continue;
+      }
+      return { frame: found.frame, page };
+    }
   }
 
   // Still nothing. A description page that links out to the ATS is common

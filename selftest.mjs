@@ -380,6 +380,35 @@ const LEAVES_SEARCH = `<!doctype html><html><head><title>Careers</title></head><
 </body></html>`;
 let leavesPressed = 0;
 
+// The remote board of 28 Nov, whose two postings stopped on "No submit
+// button found after filling 1 fields" with "Apply now" and "Apply for this
+// job" on the page unfollowed. Its own search boxes (three, so the page
+// counts as having a form), a chat bubble from the board's assistant over
+// the corner where the Apply link sits (the logs show its greeting as an
+// alert), and an Apply link that opens the employer's form in a new tab a
+// moment after the press. The press cannot land through the bubble; the
+// page presses it instead, five seconds on, and the new tab comes after the
+// wait for one had ended. Expected: the employer's form, reached and sent.
+const BOARD2_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Remote Media Coordinator</title></head><body style="margin:0">
+<div style="padding:8px"><input type="text" placeholder="🔍 Search" name="q"> <input type="text" placeholder="🌏 Location" name="where"> <select name="sort"><option>Latest jobs</option><option>Highest paid</option></select></div>
+<h1>Remote Media Coordinator</h1>
+<p>Coordinate schedules and vendors for a remote team.</p>
+<p style="position:fixed;right:30px;bottom:40px;margin:0"><a id="apply" href="/l/888" target="_blank" style="display:inline-block;padding:10px 18px;background:#ff4742;color:#fff">Apply now</a></p>
+<div id="chat" style="position:fixed;right:0;bottom:0;width:340px;height:160px;background:#fff;border:1px solid #ccc;z-index:10">
+  <div role="alert">👋 Hi! I am the board's assistant, ask me anything!</div>
+  <button type="button" onclick="document.getElementById('chat').style.height='160px'">×</button>
+  <button type="button">Open assistant</button>
+</div>
+<script>
+  document.getElementById("apply").addEventListener("click", function (e) {
+    e.preventDefault();
+    const to = this.href;
+    // ?dead: a press that does nothing at all, the link's address its only way on.
+    if (!/dead/.test(location.search)) setTimeout(() => window.open(to, "_blank"), 900);
+  });
+</script>
+</body></html>`;
+
 let regionsGot = null;
 let codeRequests = 0;
 let plainGot = null;
@@ -401,6 +430,7 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/l/888") { res.writeHead(302, { Location: `http://localhost:${server.address().port}/handed/job?from=board2` }); return res.end(); }
   if (url.pathname === "/l/777") { res.writeHead(302, { Location: `http://localhost:${server.address().port}/handed/job` }); return res.end(); }
   if (url.pathname === "/handed/got") {
     let body = "";
@@ -461,6 +491,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/regions/job") return send("text/html", REGIONS_FORM);
   if (url.pathname === "/board-page/job") return send("text/html", BOARD_PAGE);
   if (url.pathname === "/handed/job") return send("text/html", HANDED_FORM);
+  if (url.pathname === "/board2/job") return send("text/html", BOARD2_PAGE);
   if (url.pathname === "/refusing/job") return send("text/html", REFUSING_FORM);
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
@@ -617,6 +648,18 @@ const cases = [
     check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
   },
   {
+    name: "board page: an Apply link under the board's chat bubble that opens the employer's form in a new tab a moment late is followed there",
+    job: { id: "selftest-board2", url: `${base}/board2/job`, apply_url: `${base}/board2/job`, title: "Remote Media Coordinator", company: "Bubble Co", ats: null, location: "Remote", remote: true, description: "Requirements: scheduling and vendor management." },
+    before: () => { handedGot = null; },
+    check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : handedGot.email !== "sam.fixture@example.com" ? "the employer's form was not given the email" : null),
+  },
+  {
+    name: "board page: an Apply link whose press does nothing, on a page with search boxes, is followed to its own address",
+    job: { id: "selftest-board3", url: `${base}/board2/job?dead=1`, apply_url: `${base}/board2/job?dead=1`, title: "Remote Media Coordinator", company: "Dead Link Co", ats: null, location: "Remote", remote: true, description: "Requirements: scheduling and vendor management." },
+    before: () => { handedGot = null; },
+    check: () => (!handedGot ? "the employer's form never said what it was given" : handedGot.host !== "localhost" ? `it was sent from ${handedGot.host}` : null),
+  },
+  {
     name: "account: a sign-in page whose way to register is a line beneath it, a privacy statement to agree to, an account form drawn late, then the application",
     job: { id: "selftest-acct", url: `${base}/acct/job`, apply_url: `${base}/acct/job`, title: "Receiving Lead", company: "Account Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
     profile: { create_accounts: true },
@@ -743,6 +786,7 @@ let failed = 0;
 // SELFTEST_ONLY=<words>: only the cases whose name holds them, for working
 // on one; the gate runs them all.
 for (const c of cases.filter((x) => !process.env.SELFTEST_ONLY || x.name.includes(process.env.SELFTEST_ONLY))) {
+  c.before?.();
   const context = await browser.newContext();
   const started = Date.now();
   let outcome;
