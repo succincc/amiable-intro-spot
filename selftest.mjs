@@ -469,6 +469,60 @@ const ORC_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Job ap
 </body></html>`;
 let orcGot = null;
 
+// A SuccessFactors portal's registration, the commonest programming defect
+// of 28 Nov ("successfactors: registration did not go through", four
+// postings). The portal's own words then: "Password must not be longer
+// than 18 characters", "The following fields require a valid input:
+// Password" (symbols beyond a few refused) and "Make My Profile Visible to
+// is required". The fix for those shipped untried on a real portal; this
+// is the same form, refusing the same things, so that it is tried here.
+const SF_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Yard Lead</title></head><body>
+<h1>Yard Lead</h1><p>Lead the yard: trailer moves, scheduling and safety walks.</p>
+<p><a href="/talentcommunity/apply/123456/?locale=en_US">Apply now »</a></p></body></html>`;
+const SF_SIGNIN = `<!doctype html><html><head><meta charset="utf-8"><title>Career Opportunities: Sign In</title></head><body>
+<h1>Career Opportunities: Sign In</h1><h2>Already have an account?</h2>
+<form id="si" onsubmit="event.preventDefault(); document.getElementById('err').textContent='Invalid username or password';">
+  <p><label for="username">Email Address</label><input id="username" type="text"></p>
+  <p><label for="password">Password</label><input id="password" type="password"></p>
+  <p><button type="submit">Sign In</button></p><p id="err" role="alert"></p>
+</form>
+<p><a href="#">Forgot your password?</a></p>
+<h2>Not a registered user yet?</h2><p><a href="/sf/register">Create an account</a></p>
+</body></html>`;
+const sfRegister = (said = "") => `<!doctype html><html><head><meta charset="utf-8"><title>Create an Account</title></head><body>
+<h1>Create an Account</h1>
+<form id="reg" method="post" action="/sf/create">
+  <p><label for="fbclc_userName">Email *</label><input id="fbclc_userName" name="email" type="email"></p>
+  <p><label for="fbclc_emailConf">Retype Email *</label><input id="fbclc_emailConf" name="email2" type="email"></p>
+  <p><label for="fbclc_pwd">Choose Password *</label><input id="fbclc_pwd" name="pwd" type="password"></p>
+  <p><label for="fbclc_pwdConf">Retype Password *</label><input id="fbclc_pwdConf" name="pwd2" type="password"></p>
+  <p><label for="fbclc_fName">First Name *</label><input id="fbclc_fName" name="first"></p>
+  <p><label for="fbclc_lName">Last Name *</label><input id="fbclc_lName" name="last"></p>
+  <p><label for="fbclc_country">Country of Residence *</label><select id="fbclc_country" name="country"><option value="">Select</option><option value="CA">Canada</option><option value="US">United States</option></select></p>
+  <p><label for="vis">Make My Profile Visible to *</label><select id="vis" name="vis"><option value="">Select</option><option value="all">All recruiters and agencies</option><option value="internal">Internal recruiters only</option><option value="none">Not visible</option></select></p>
+  <p><button id="fbclc_createAccountButton" type="submit">Create Account</button></p>
+  <div class="feedback error" role="alert">${said}</div>
+</form></body></html>`;
+const SF_APPLY = `<!doctype html><html><head><meta charset="utf-8"><title>Apply: Yard Lead</title></head><body>
+<p><a href="#">Sign Out</a></p><h1>Apply: Yard Lead</h1>
+<form id="f" novalidate>
+  <div><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></div>
+  <div><label for="resume">Resume *</label><input id="resume" name="resume" type="file"></div>
+  <p><button type="submit">Apply</button></p>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/sf/got", { method: "POST", body: JSON.stringify({ first: document.getElementById("first_name").value, resume: document.getElementById("resume").files[0]?.name ?? null }) }).catch(() => {});
+  setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been received.</p>"; }, 800);
+});</script>
+</body></html>`;
+let sfMade = null;
+let sfRefused = [];
+let sfGot = null;
+
 // The remote board of 28 Nov, whose two postings stopped on "No submit
 // button found after filling 1 fields" with "Apply now" and "Apply for this
 // job" on the page unfollowed. Its own search boxes (three, so the page
@@ -525,6 +579,35 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { handedGot = JSON.parse(body); } catch { handedGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/sf/create") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      const f = new URLSearchParams(body);
+      const pw = String(f.get("pwd") ?? "");
+      // What the portal refuses, in its own words.
+      const why = [];
+      if (pw.length > 18) why.push("Password must not be longer than 18 characters");
+      if (!pw || /[^A-Za-z0-9!@#$]/.test(pw) || pw !== f.get("pwd2")) why.push("Please complete all required fields and re-submit. The following fields require a valid input: Password");
+      if (!f.get("vis")) why.push("Make My Profile Visible to is required");
+      if (!f.get("email") || f.get("email") !== f.get("email2") || !f.get("first") || !f.get("last") || !f.get("country")) why.push("Please complete all required fields and re-submit.");
+      if (why.length) {
+        sfRefused.push(...why);
+        res.writeHead(200, { "Content-Type": "text/html" });
+        return res.end(sfRegister(why.join(" ")));
+      }
+      sfMade = { email: f.get("email"), length: pw.length, vis: f.get("vis"), country: f.get("country") };
+      res.writeHead(302, { Location: "/sf/apply" });
+      res.end();
+    });
+    return;
+  }
+  if (url.pathname === "/sf/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { sfGot = JSON.parse(body); } catch { sfGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/orc/got") {
@@ -593,6 +676,10 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/check/job") return send("text/html", CHECK_PAGE);
   if (url.pathname === "/leaves/job") return send("text/html", LEAVES_FORM);
   if (url.pathname === "/asks/job") return send("text/html", ASKS_FORM);
+  if (url.pathname === "/job/Yard-Lead-Princeton-NJ/123456/") return send("text/html", SF_JOB);
+  if (url.pathname === "/talentcommunity/apply/123456/") return send("text/html", SF_SIGNIN);
+  if (url.pathname === "/sf/register") return send("text/html", sfRegister());
+  if (url.pathname === "/sf/apply") return send("text/html", SF_APPLY);
   if (/\/sites\/CX_1\/job\/5041$/.test(url.pathname)) return send("text/html", ORC_JOB);
   if (/\/sites\/CX_1\/job\/5041\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL);
   if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
@@ -626,6 +713,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 // nothing else: every other name it is asked for resolves to nothing, so
 // no page of this test can reach anywhere real.
 const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
+const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().port}`;
 const RESOLVE_HERE = "--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1";
 
 // Everything the applier talks to is this server. Set before it is imported,
@@ -776,6 +864,21 @@ const cases = [
       : orcGot.host !== "selftest.oraclecloud.com" ? `it was sent from ${orcGot.host}`
       : orcGot.first !== "Sam" || orcGot.email !== "sam.fixture@example.com" ? "the application's boxes were not filled from the profile"
       : !/_Resume_/.test(orcGot.resume ?? "") ? `the resume box holds ${orcGot.resume ?? "nothing"}`
+      : null,
+  },
+  {
+    name: "successfactors: an account made within the portal's own password rules and its profile kept private, then the application",
+    job: { id: "selftest-sf", url: `${SUCCESSFACTORS}/job/Yard-Lead-Princeton-NJ/123456/`, apply_url: `${SUCCESSFACTORS}/job/Yard-Lead-Princeton-NJ/123456/`, title: "Yard Lead", company: "Yard Co", ats: "successfactors", location: "Princeton, NJ", description: "Requirements: scheduling and safety." },
+    profile: { create_accounts: true },
+    check: () =>
+      !sfMade ? `no account was made; the portal said ${JSON.stringify([...new Set(sfRefused)])}`
+      : sfRefused.length ? `the portal refused it first: ${JSON.stringify([...new Set(sfRefused)])}`
+      : sfMade.email !== "sam.fixture@example.com" ? `the account was made for ${JSON.stringify(sfMade.email)}`
+      : sfMade.length < 12 ? `the password is ${sfMade.length} characters`
+      : sfMade.vis !== "none" ? `the profile was made visible to ${JSON.stringify(sfMade.vis)}`
+      : sfMade.country !== "US" ? `the country chosen was ${JSON.stringify(sfMade.country)}`
+      : !sfGot ? "the application after the account was never sent"
+      : sfGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(sfGot.first)}`
       : null,
   },
   {

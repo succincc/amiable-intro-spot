@@ -8924,7 +8924,9 @@ async function revealForm(page) {
           const re = new RegExp(src, "i");
           const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
           const words = (e) => (e.innerText || e.getAttribute("aria-label") || e.value || "").replace(/\s+/g, " ").trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
-          const apply = Array.from(document.querySelectorAll("a, button, [role=button]")).filter((b) => vis(b) && re.test(words(b)));
+          // A way in, not the form's own button: an "Apply" that submits a
+          // form is where an application ends, not where it starts.
+          const apply = Array.from(document.querySelectorAll("a, button, [role=button]")).filter((b) => vis(b) && re.test(words(b)) && !(b.type === "submit" && b.closest("form")));
           if (!apply.length) return null;
           const boxes = Array.from(document.querySelectorAll("input, textarea, select")).filter((e) => e.type !== "hidden");
           const kinds = {};
