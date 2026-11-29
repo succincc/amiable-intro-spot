@@ -44,6 +44,12 @@ The owner sets direction. Lovable hosts the app and owns the interface. The engi
 
 **Default facts:** a profile fact still at its column's default and never confirmed by the person is not sent on forms (`factgate.mjs`, `docs/DEFAULTS.md`); the onboarding review (`src/lib/review.functions.ts`) asks it once and its confirmation sends back the postings that waited on it.
 
+**Default journey:** `src/lib/journey.functions.ts`: `getJourney` (six onboarding steps and START's preconditions, each with why), `setAutopilotRunning({ on })` (the one START/STOP; START refused until every precondition is met), `getActivity({ days })` (sent, confirmed, and what needs the person), `recordHandledMyself({ jobId, outcome })` (a human check or sign-in passed by the person in their own browser, on any device). Own session only. The plan and Lovable prompts: `docs/UI-PLAN.md`.
+
+**Without the extension:** ordinary autopilot needs no device online (`docs/EXTENSION-FREE.md`, checked by `autonomy.mjs`); the extension is an optional shortcut for the person's own human checks.
+
+**Release marker:** `public/version.json` (written by `release.mjs` from `.github/workflows/release.yml` on every push to main) fingerprints the panel's sources; `panelcheck.mjs` compares the live `/version.json` with main's. `uiwiring.mjs` and `schemacheck.mjs` fail on a page or server query naming something that is not there.
+
 **Publishing:** a migration is applied only when the owner's publish request names it.
 
 ## This repository is public

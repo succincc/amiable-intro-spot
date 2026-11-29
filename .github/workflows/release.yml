@@ -1,0 +1,61 @@
+name: release
+
+# The panel's release marker (release.mjs): after every push to main that
+# touches what the panel is built from, public/version.json is written with
+# a fingerprint of those sources and committed back to main. Lovable builds
+# from main, so the marker it publishes says which sources the live panel
+# was made from; panelcheck.mjs (verify.yml) compares it with main's.
+#
+# A push made with this job's own token starts no workflow, so the commit
+# this makes never starts this job again. Nothing but public/version.json is
+# ever written. Free: a public-repo runner.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - "components.json"
+      - "!public/version.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: applypilot-release
+  cancel-in-progress: false
+
+jobs:
+  stamp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Write the marker where the sources moved on
+        run: |
+          set -euo pipefail
+          node release.mjs stamp
+          if git diff --quiet -- public/version.json; then
+            echo "the marker already matches main's sources"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/version.json
+          git commit -m "Release marker for the panel's sources (release.mjs)" >/dev/null
+          # Main moved while this ran: the next push stamps it again.
+          git push origin HEAD:main || echo "main moved on while this ran; the next push writes the marker"
+      - name: Say what was stamped
+        run: node release.mjs show

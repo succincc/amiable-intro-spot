@@ -153,3 +153,13 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs pastaudit.mjs
+      # Last: the panel's wiring, read from this checkout (no database, no
+      # person): every name a page reaches for exists, every column the
+      # server code names is made by a migration, ordinary autopilot needs
+      # no device online, and the release marker against these sources.
+      - name: The interface's wiring, the schema the code names, autopilot without the extension, and the release marker
+        run: |
+          node uiwiring.mjs
+          node schemacheck.mjs
+          node autonomy.mjs
+          node release.mjs show

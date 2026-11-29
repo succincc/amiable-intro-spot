@@ -1,0 +1,450 @@
+// ============================================================================
+// journey.server.ts — the default journey's reads and its one switch, with
+// the person's own session only (journey.ts says what they mean).
+//
+// Every read here goes through the client the request was signed in with:
+// row-level security (own_rows) answers with that person's rows and nobody
+// else's. No person's id is taken from the caller, the server's all-seeing
+// key is never used, and nothing returned is a value of the record beyond
+// the person's own posting titles, employers and email subjects.
+// ============================================================================
+
+import {
+  buildFeed,
+  canStart,
+  HANDOFF_REASONS,
+  journeySteps,
+  QUESTION_REASONS,
+  START_SAYS,
+  startPreconditions,
+  STOP_SAYS,
+  type AssessmentRow,
+  type EmailRow,
+  type FeedCounts,
+  type FeedItem,
+  type JobRow,
+  type JourneyFacts,
+  type JourneyStep,
+  type Precondition,
+  type Standing,
+} from "@/lib/journey";
+import { STARTED } from "@/lib/start";
+
+type Err = { message: string; code?: string } | null;
+/** The person's own session: tables by name, and the database's functions. */
+export type JourneyDb = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (t: string) => any;
+  rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: Err }>;
+};
+
+const missingThing = (e: Err) =>
+  !!e &&
+  (/^(42703|42P01|PGRST204|PGRST205)$/.test(String(e.code ?? "")) ||
+    /does not exist|schema cache|could not find/i.test(e.message));
+const has = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
+
+async function standingOf(db: JourneyDb): Promise<Standing> {
+  // The same call the panel's sign-in makes: it says where the person
+  // stands, and files nothing new for someone already on the list.
+  const { data, error } = await db.rpc("request_access", { p_full_name: "" });
+  if (error) return "unknown";
+  return data === "owner" || data === "approved" || data === "pending" || data === "denied"
+    ? data
+    : "unknown";
+}
+
+/** Everything the journey is read from, as booleans and counts. */
+export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
+  const [standing, profileRes, tokenRes, syncRes, cfgRes, keyRes] = await Promise.all([
+    standingOf(db),
+    db.from("profile").select("*").eq("id", 1).maybeSingle(),
+    db.from("google_tokens").select("refresh_token,email,connected_at").eq("id", 1).maybeSingle(),
+    db.from("email_sync").select("last_run_at").eq("id", 1).maybeSingle(),
+    db
+      .from("search_config")
+      .select("titles,remote_ok,include_remote,employment_types,radius_miles,daily_cap")
+      .eq("id", 1)
+      .maybeSingle(),
+    db.from("user_keys").select("gemini_key").limit(1).maybeSingle(),
+  ]);
+  if (profileRes.error && !missingThing(profileRes.error))
+    throw new Error(profileRes.error.message);
+  const p = (profileRes.data ?? null) as Record<string, unknown> | null;
+  const token = (tokenRes.error ? null : tokenRes.data) as {
+    refresh_token?: string | null;
+    email?: string | null;
+    connected_at?: string | null;
+  } | null;
+  const cfg = (cfgRes.error ? null : cfgRes.data) as Record<string, unknown> | null;
+  const connected = has(token?.refresh_token);
+  const sentAs = String(p?.["email"] ?? "")
+    .trim()
+    .toLowerCase();
+  const box = String(token?.email ?? "")
+    .trim()
+    .toLowerCase();
+
+  // The review, as the onboarding review card reads it.
+  const { loadReview } = await import("@/lib/review.server");
+  const { review, ready } = await loadReview(db);
+  const toConfirm = review.entries.filter(
+    (e) =>
+      e.source === "fact" || e.source === "statement" || (e.source === "answer" && e.conflicting),
+  );
+
+  return {
+    standing,
+    profile: {
+      exists: Boolean(p),
+      hasName: has(p?.["full_name"]),
+      hasEmail: has(p?.["email"]),
+      hasPhone: has(p?.["phone"]),
+      resumeChars: String(p?.["resume_text"] ?? "").trim().length,
+      hasResumeFile: has(p?.["resume_file_path"]),
+      hasPlace: has(p?.["home_city"]) || (has(p?.["city"]) && has(p?.["state"])),
+      autopilot: p?.["autopilot"] === true,
+      autoReply: p?.["auto_reply"] === true,
+    },
+    mail: {
+      connected,
+      mismatch: connected && Boolean(box) && Boolean(sentAs) && box !== sentAs,
+      lastReadAt:
+        ((syncRes.error ? null : syncRes.data) as { last_run_at?: string | null } | null)
+          ?.last_run_at ?? null,
+      connectedAt: connected ? (token?.connected_at ?? null) : null,
+    },
+    prefs: {
+      exists: Boolean(cfg),
+      titles: Array.isArray(cfg?.["titles"]) ? (cfg["titles"] as unknown[]).filter(has).length : 0,
+      remoteOk: cfg?.["remote_ok"] === true,
+      employmentTypes: Array.isArray(cfg?.["employment_types"])
+        ? (cfg["employment_types"] as string[])
+        : null,
+      radiusMiles:
+        typeof cfg?.["radius_miles"] === "number" ? (cfg["radius_miles"] as number) : null,
+      dailyCap: typeof cfg?.["daily_cap"] === "number" ? (cfg["daily_cap"] as number) : null,
+    },
+    review: {
+      ready,
+      factsToConfirm: toConfirm.length,
+      conflicting: toConfirm.filter((e) => e.conflicting).length,
+      questionsWaiting: review.requiredToUnblock,
+      postingsWaiting: review.waitingPostings,
+    },
+    ownKey: keyRes.error
+      ? undefined
+      : has((keyRes.data as { gemini_key?: unknown } | null)?.gemini_key),
+    mustHaveOwnKey: standing !== "owner",
+  };
+}
+
+export type JourneyResult = {
+  steps: JourneyStep[];
+  complete: number;
+  preconditions: Precondition[];
+  canStart: boolean;
+  running: boolean;
+  startSays: string;
+  stopSays: string;
+};
+
+export async function readJourney(db: JourneyDb): Promise<JourneyResult> {
+  const facts = await loadFacts(db);
+  const steps = journeySteps(facts);
+  const pre = startPreconditions(facts);
+  return {
+    steps,
+    complete: steps.filter((s) => s.done).length,
+    preconditions: pre,
+    canStart: canStart(pre),
+    running: steps.find((s) => s.key === "start")?.done === true,
+    startSays: START_SAYS,
+    stopSays: STOP_SAYS,
+  };
+}
+
+export type SwitchResult =
+  | { ok: true; running: boolean; said: string; backfill?: "started" | "not started" }
+  | { ok: false; running: boolean; said: string; unmet: Precondition[] };
+
+/**
+ * The one START/STOP. START is refused, with what is missing, until every
+ * precondition is met; it then switches on what start.ts's STARTED names,
+ * with the person's own session, and asks the scheduler for the first full
+ * reading (`backfill`, as the dashboard's START did). STOP switches
+ * autopilot and automatic replies off; it is never refused.
+ */
+export async function setRunning(
+  db: JourneyDb,
+  on: boolean,
+  wake: () => Promise<boolean> = async () => false,
+): Promise<SwitchResult> {
+  if (!on) {
+    const { error } = await db
+      .from("profile")
+      .update({ autopilot: false, auto_reply: false })
+      .eq("id", 1);
+    if (error) throw new Error(error.message);
+    return { ok: true, running: false, said: STOP_SAYS };
+  }
+  const facts = await loadFacts(db);
+  const pre = startPreconditions(facts);
+  const unmet = pre.filter((p) => !p.met);
+  if (unmet.length) {
+    return {
+      ok: false,
+      running: facts.profile.autopilot,
+      said: "Not started yet. First:",
+      unmet,
+    };
+  }
+  const { data, error } = await db
+    .from("profile")
+    .update({ ...STARTED })
+    .eq("id", 1)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!Array.isArray(data) || data.length === 0) {
+    return {
+      ok: false,
+      running: false,
+      said: "Your profile could not be found; open Settings once and try again.",
+      unmet: [],
+    };
+  }
+  const woke = await wake().catch(() => false);
+  return { ok: true, running: true, said: START_SAYS, backfill: woke ? "started" : "not started" };
+}
+
+export type ActivityResult = {
+  since: string;
+  running: boolean;
+  counts: FeedCounts;
+  /** Of the counts, how many things need the person now. */
+  needsYou: number;
+  items: FeedItem[];
+};
+
+const JOB_COLUMNS =
+  "id,title,company,status,help_reason,applied_at,confirm_state,confirmed_at,updated_at,url,apply_url";
+
+async function rows<T>(
+  q: PromiseLike<{ data: unknown; error: Err }>,
+  fallback?: () => PromiseLike<{ data: unknown; error: Err }>,
+): Promise<T[]> {
+  const r = await q;
+  if (r.error && fallback && missingThing(r.error)) return rows<T>(fallback());
+  if (r.error) {
+    if (missingThing(r.error)) return [];
+    throw new Error(r.error.message);
+  }
+  return (r.data ?? []) as T[];
+}
+
+async function count(q: PromiseLike<{ count: number | null; error: Err }>): Promise<number> {
+  const r = await q;
+  if (r.error) {
+    if (missingThing(r.error)) return 0;
+    throw new Error(r.error.message);
+  }
+  return r.count ?? 0;
+}
+
+/** The essential feed since `days` ago (1 to 90). */
+export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promise<ActivityResult> {
+  const span = Math.min(90, Math.max(1, Math.round(days)));
+  const since = new Date(Date.now() - span * 86_400_000).toISOString();
+  const withHold = `${JOB_COLUMNS},send_hold`;
+  const [
+    sentRows,
+    waitingRows,
+    movingRows,
+    emails,
+    assessments,
+    sentTotal,
+    confirmedTotal,
+    profile,
+    review,
+  ] = await Promise.all([
+    rows<JobRow>(
+      db
+        .from("jobs")
+        .select(withHold)
+        .gte("applied_at", since)
+        .order("applied_at", { ascending: false })
+        .limit(100),
+      () =>
+        db
+          .from("jobs")
+          .select(JOB_COLUMNS)
+          .gte("applied_at", since)
+          .order("applied_at", { ascending: false })
+          .limit(100),
+    ),
+    rows<JobRow>(
+      db
+        .from("jobs")
+        .select(withHold)
+        .eq("status", "needs_help")
+        .in("help_reason", [...HANDOFF_REASONS, "unconfirmed", "interrupted", "assessment"])
+        .order("updated_at", { ascending: false })
+        .limit(100),
+      () =>
+        db
+          .from("jobs")
+          .select(JOB_COLUMNS)
+          .eq("status", "needs_help")
+          .in("help_reason", [...HANDOFF_REASONS, "unconfirmed", "interrupted", "assessment"])
+          .order("updated_at", { ascending: false })
+          .limit(100),
+    ),
+    rows<JobRow>(
+      db
+        .from("jobs")
+        .select(JOB_COLUMNS)
+        .in("status", ["interview", "offer"])
+        .order("updated_at", { ascending: false })
+        .limit(50),
+    ),
+    rows<EmailRow>(
+      db
+        .from("emails")
+        .select("id,subject,category,reply_state,received_at,job_id")
+        .eq("direction", "in")
+        .in("category", ["action_needed", "interview", "offer"])
+        .gte("received_at", since)
+        .order("received_at", { ascending: false })
+        .limit(100),
+    ),
+    rows<AssessmentRow>(
+      db
+        .from("assessments")
+        .select("id,status,due_at,due_text,invited_at,link,job_id,provider")
+        .in("status", ["invited", "reminded"])
+        .order("invited_at", { ascending: false })
+        .limit(50),
+    ),
+    count(db.from("jobs").select("id", { count: "exact", head: true }).gte("applied_at", since)),
+    count(
+      db
+        .from("jobs")
+        .select("id", { count: "exact", head: true })
+        .eq("confirm_state", "confirmed")
+        .gte("confirmed_at", since),
+    ),
+    db.from("profile").select("autopilot,auto_reply").eq("id", 1).maybeSingle(),
+    (async () => {
+      const { loadReview } = await import("@/lib/review.server");
+      const { review: r } = await loadReview(db);
+      return { waiting: r.requiredToUnblock, postings: r.waitingPostings };
+    })(),
+  ]);
+  // Jobs an email or assessment names, so each can say whose it is.
+  const jobs = [...movingRows, ...waitingRows, ...sentRows];
+  const known = new Set(jobs.map((j) => j.id));
+  const named = [
+    ...new Set(
+      [...emails.map((e) => e.job_id), ...assessments.map((a) => a.job_id)].filter(
+        (id): id is string => !!id && !known.has(id),
+      ),
+    ),
+  ];
+  if (named.length) {
+    const more = await rows<JobRow>(
+      db.from("jobs").select(JOB_COLUMNS).in("id", named.slice(0, 200)),
+    );
+    // Named only: a posting read for its name is not itself a feed item.
+    for (const j of more)
+      jobs.push({ ...j, status: "named", applied_at: null, confirm_state: null });
+  }
+  const feed = buildFeed({ jobs, emails, assessments, questions: review, since, limit });
+  const counts: FeedCounts = { ...feed.counts, sent: sentTotal, confirmed: confirmedTotal };
+  const p = (profile.error ? null : profile.data) as {
+    autopilot?: boolean;
+    auto_reply?: boolean;
+  } | null;
+  return {
+    since,
+    running: p?.autopilot === true,
+    counts,
+    needsYou:
+      counts.question +
+      counts.handoff +
+      counts.uncertain +
+      counts.message +
+      counts.assessment +
+      counts.interview +
+      counts.offer,
+    items: feed.items,
+  };
+}
+
+export type HandledResult = {
+  ok: boolean;
+  state: "applied" | "not_applying" | "not_waiting";
+  said: string;
+};
+
+/**
+ * The extension-free end of a hand-off: a posting that waited on a human
+ * check or a sign-in only the person can pass, done by them in their own
+ * browser on any device, is recorded as they say. Only a posting of theirs
+ * that is waiting for exactly that, never pressed and not held, is changed,
+ * in one update whose conditions are the guard. Nothing is sent from here.
+ */
+export async function recordHandled(
+  db: JourneyDb,
+  jobId: string,
+  outcome: "applied" | "not_applying",
+): Promise<HandledResult> {
+  const now = new Date().toISOString();
+  const patch =
+    outcome === "applied"
+      ? {
+          status: "applied",
+          applied_at: now,
+          submitted_at: now,
+          confirm_state: "pending",
+          help_reason: null,
+          last_error: "Applied by the person in their own browser.",
+          updated_at: now,
+        }
+      : {
+          status: "skipped",
+          skip_reason: "the person chose not to apply",
+          help_reason: null,
+          updated_at: now,
+        };
+  const run = (withHold: boolean) => {
+    const q = db
+      .from("jobs")
+      .update(patch)
+      .eq("id", jobId)
+      .eq("status", "needs_help")
+      .in("help_reason", [...HANDOFF_REASONS])
+      .is("submitted_at", null);
+    return (withHold ? q.is("send_hold", null) : q) as {
+      select: (c: string) => PromiseLike<{ data: unknown; error: Err }>;
+    };
+  };
+  let r = await run(true).select("id");
+  if (r.error && missingThing(r.error)) r = await run(false).select("id");
+  if (r.error) throw new Error(r.error.message);
+  const changed = Array.isArray(r.data) && r.data.length > 0;
+  if (!changed)
+    return {
+      ok: false,
+      state: "not_waiting",
+      said: "This posting is not waiting for you to apply by hand (it may have moved on already); nothing was changed.",
+    };
+  return outcome === "applied"
+    ? {
+        ok: true,
+        state: "applied",
+        said: "Recorded as applied by you. The employer's receipt is matched from your mail as usual.",
+      }
+    : { ok: true, state: "not_applying", said: "Set aside; it is not tried again." };
+}
+
+export { QUESTION_REASONS };
