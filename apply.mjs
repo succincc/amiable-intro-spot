@@ -41,7 +41,10 @@ import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpeci
 import { runAgent, fallbackFits, agentOn } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
-import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary } from "./knowledge.mjs";
+import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
+import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
+import { selfIdPrefs, maskSelfId, declines as declinesToSay } from "./selfid.mjs";
+import { readRequirements } from "./requirements.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -173,6 +176,42 @@ const SUBMIT = {
 const HOLD = { marksRead: false, held: [], statements: {}, full: null, masked: null };
 
 /**
+ * Three questions that were answered for everybody (docs/DEFAULTS.md): "do
+ * you meet the basic qualifications" (Yes), "is this pay acceptable" (Yes),
+ * and voluntary self-identification (the form's own way of declining).
+ * With the repository variable CANDIDATE_INTEL at 1 they are answered from
+ * the posting's own words, the person's record and their standing choices
+ * (knowledge.mjs, intel.mjs), and never by a default; otherwise as before,
+ * and what would have been done is only counted.
+ */
+let INTEL = intelOn();
+/** A form's own way of declining, chosen where nothing on file says: only while the old defaults stand. */
+let DECLINE_BY_DEFAULT = !INTEL;
+/** For the fixture applications (selftest.mjs), which try both ways in one run: the switch, set by hand. */
+export function intelSwitch(on) {
+  INTEL = on === undefined ? intelOn() : Boolean(on);
+  DECLINE_BY_DEFAULT = !INTEL;
+  return INTEL;
+}
+/**
+ * The person's standing choices for self-identification (selfid.mjs; set
+ * up in main(), and carried on the profile the applier answers from as
+ * `selfid`, so a caller that hands the applier a profile hands them too).
+ */
+const SELF = { prefs: {} };
+/** The posting each per-posting copy of the profile is for (forPosting): beside the profile, never in it. */
+const POSTING = new WeakMap();
+/** What the record said to the three questions on each posting's form this round (intel.mjs makeLedger). */
+const LEDGERS = new Map();
+const LEDGER = { paused: false, counted: new Set() };
+const ledgerOf = (job) => {
+  const k = job?.id ?? job;
+  if (k === null || k === undefined) return null;
+  if (!LEDGERS.has(k)) LEDGERS.set(k, makeLedger());
+  return LEDGERS.get(k);
+};
+
+/**
  * Whether a saved answer is one this round does not use: not said by the
  * person (answers.provenance), to a question only they answer: a
  * statement's wording, a person-only topic, or a question about a held
@@ -197,6 +236,7 @@ function heldFor(label, job) {
   if (!HOLD.held.length || !HOLD.full || !HOLD.masked) return [];
   const quiet = console.log;
   console.log = () => {};
+  LEDGER.paused = true;
   try {
     const say = (pp) => {
       const own = forPosting(pp, job);
@@ -210,6 +250,31 @@ function heldFor(label, job) {
     return [];
   } finally {
     console.log = quiet;
+    LEDGER.paused = false;
+  }
+}
+
+/**
+ * What the person is asked in place of a stopped item that is one of the
+ * three former defaults (intel.mjs): from what the record said when the
+ * form was answered, else from the item itself.
+ */
+function asksFor(item, job) {
+  const led = LEDGERS.get(job?.id ?? job);
+  const kept = led?.asksFor(item) ?? [];
+  if (kept.length) return kept;
+  if (!intelKind(item)) return [];
+  LEDGER.paused = true;
+  try {
+    const k = knowledgeAnswer(String(item).replace(/ \[[^\][]*\]?$/, ""), [], knowCtx(forPosting(HOLD.masked ?? {}, job)));
+    if (!k.intel) return [];
+    // What the record left open; or, where it had an answer and the form
+    // stopped on the question all the same, this posting's own question.
+    return k.asks?.length ? k.asks : k.answer !== null && k.each ? [k.each] : [];
+  } catch {
+    return [];
+  } finally {
+    LEDGER.paused = false;
   }
 }
 
@@ -311,6 +376,18 @@ const patchJob = (id, patch) =>
  */
 async function beforeFinalSubmit(job, where = "form") {
   const id = job?.id;
+  // A verified No to "do you meet the minimum qualifications" or "is this
+  // pay acceptable" is never sent, as a No or as a Yes; and a question the
+  // person asked to be asked about each time waits for them (intel.mjs).
+  // Decided before anything is written down: nothing was pressed.
+  if (INTEL) {
+    const stop = stopBeforeSubmit(LEDGERS.get(id ?? job));
+    if (stop) {
+      used(stop.intelStop === "no" ? "application stopped before Submit: the truthful answer to a question of the form is a verified No" : "application waits at Submit: the person asked to be asked each time");
+      console.log(stop.intelStop === "no" ? "    not sent: the record's answer to one of this form's questions is a verified No; the posting is set aside with the reason" : "    not sent yet: the person asked to be asked about a question of this form each time");
+      return { ok: false, outcome: stop };
+    }
+  }
   const hold = (verdict, why = "", keep = false) => {
     if (!keep) SUBMIT.pressedAt.delete(id);
     if (verdict === "stopped") { SUBMIT.counts.stopped++; SUBMIT.stopHit = true; SUBMIT.stopSeenAt ??= Date.now(); }
@@ -472,7 +549,9 @@ export function sameStopAgain(job, outcome) {
   const now = String(outcome?.note ?? "").trim();
   // The note as it is kept: a stop on a held default fact named as the fact.
   const kept = HOLD.held.length && outcome?.help_reason === "incomplete" ? noteWithFacts(now, (item) => heldFor(item, job)).trim() : now;
-  return Boolean(before) && (before === now || before === kept) && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
+  // And one of the three former defaults named as what the person is asked (intel.mjs).
+  const asked = INTEL && outcome?.help_reason === "incomplete" ? parkedOnAsks(kept, job).note.trim() : kept;
+  return Boolean(before) && (before === now || before === kept || before === asked) && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
 // Whether a posting parked as an error was in fact submitted and then left
 // by the page (submitgate.mjs, where the reporters read it too).
@@ -817,12 +896,60 @@ function ageSays(p) {
  */
 const KNOW = { answers: [], search: null };
 function knowCtx(p) {
-  return { profile: p ?? {}, roles: ROLE_ROWS, answers: KNOW.answers, search: KNOW.search, company: p?.posting_company ?? "" };
+  const job = p ? POSTING.get(p) : null;
+  return {
+    profile: p ?? {}, roles: ROLE_ROWS, answers: KNOW.answers, search: KNOW.search, company: p?.posting_company ?? "",
+    // The three former defaults, from the posting's own words and the person's standing choices (intel.mjs).
+    ...(INTEL ? { intel: true, posting: job ?? null, selfid: p?.selfid ?? SELF.prefs, seen: (q, lines, r) => seenIntel(job, q, lines, r) } : {}),
+  };
 }
+/**
+ * A parked posting's note as it is kept where a stopped item is one of the
+ * three former defaults: each named as what the person is asked for it,
+ * with what they asked to be asked about each time (intel.mjs
+ * noteWithAsks). { note, asked }: asked are those questions, with the
+ * form's own lines where it gave any.
+ */
+export function parkedOnAsks(note, job) {
+  const led = LEDGERS.get(job?.id ?? job);
+  const asked = [];
+  const holds = led?.holds() ?? [];
+  const named = noteWithAsks(note, (item) => { const a = asksFor(item, job); asked.push(...a); return a; }, holds);
+  return { note: named, asked: [...asked, ...holds] };
+}
+/** What the record said to one of the three former defaults, kept for the posting and counted once a question. */
+function seenIntel(job, q, lines, r, only = false) {
+  if (LEDGER.paused || !r?.intel) return;
+  if (!only) ledgerOf(job)?.note(q, lines, r);
+  const mark = `${job?.id ?? ""}|${questionKey(q)}|${lines?.length ? 1 : 0}`;
+  if (LEDGER.counted.has(mark)) return;
+  LEDGER.counted.add(mark);
+  if (LEDGER.counted.size > 20_000) LEDGER.counted.clear();
+  const line = tallyOf(r, only);
+  if (line) used(line);
+}
+/** While the old defaults stand: what the record would have said, counted and nothing else. */
+function countOnly(label, p) {
+  if (INTEL || LEDGER.paused || !intelKind(label)) return;
+  try {
+    const job = p ? POSTING.get(p) : null;
+    const prefs = p?.selfid ?? SELF.prefs;
+    const r = knowledgeAnswer(label, [], { profile: maskSelfId(p ?? {}, prefs), roles: ROLE_ROWS, answers: KNOW.answers, search: KNOW.search, company: p?.posting_company ?? "", intel: true, posting: job ?? null, selfid: prefs });
+    seenIntel(job, label, [], r, true);
+  } catch { /* counting must not change an answer */ }
+}
+// The last question the record was asked first, and whether it was one of
+// the three former defaults: such a question is the record's alone, and no
+// rule below it answers what the record left open.
+const KNOWN_LAST = { label: null, p: null, intel: false };
+const intelWaits = (label, p) => KNOWN_LAST.intel && KNOWN_LAST.label === label && KNOWN_LAST.p === p;
 /** The record's answer to a question where it settles it (verified, derived or this employer's own); null otherwise. */
 function knowledgeFirst(label, p) {
+  KNOWN_LAST.label = label; KNOWN_LAST.p = p; KNOWN_LAST.intel = false;
   try {
     const k = knowledgeAnswer(label, [], knowCtx(p));
+    if (k.intel) { KNOWN_LAST.intel = true; return k.answer ?? null; }
+    countOnly(label, p);
     if (k.defer || k.answer === null || k.answer === undefined) return null;
     if (k.class !== "verified" && k.class !== "derived" && k.class !== "employer-specific") return null;
     return k.answer;
@@ -845,6 +972,9 @@ function answerQuestion(label, p) {
   {
     const known = knowledgeFirst(label, p);
     if (known !== null) return known;
+    // The posting's minimum qualifications, pay, voluntary self-identification
+    // (intel.mjs): where the record leaves one open, no rule below answers it.
+    if (intelWaits(label, p)) return null;
   }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the
@@ -3935,13 +4065,13 @@ export function selfIdTopic(text) {
   return null;
 }
 
-const SELF_ID_DECLINE = /prefer not|decline|don'?t wish|do not wish|choose not|not to answer|rather not|not (to )?disclose|not to say|not specified|undisclosed|not to self/i;
+const SELF_ID_DECLINE = /prefer not|decline|don'?t wish|do not wish|do not want to|don'?t want to|choose not|not to answer|rather not|not (to )?disclose|not to say|not specified|undisclosed|not to self/i;
 
 /**
  * Which of a set's options to tick: the one that is the saved answer in the
  * set's own words, else the one that declines, else none. Never a guess.
  */
-export function selfIdChoice(options, saved) {
+export function selfIdChoice(options, saved, declineByDefault = true) {
   const flat = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const mine = flat(saved);
   if (mine && !SELF_ID_DECLINE.test(String(saved))) {
@@ -3956,6 +4086,10 @@ export function selfIdChoice(options, saved) {
     const whole = options.findIndex((o) => new RegExp(`(^| )${mine.replace(/ /g, " +")}( |$)`).test(flat(o)) && !/\bnot\b|\bnon\b/.test(flat(o)));
     if (whole >= 0) return whole;
   }
+  // The set's own way of declining: for an answer that itself declines (the
+  // person's standing choice); for nothing on file only while declining is
+  // still chosen for everybody (intel.mjs).
+  if (!declineByDefault && !SELF_ID_DECLINE.test(String(saved ?? ""))) return -1;
   const no = options.findIndex((o) => SELF_ID_DECLINE.test(String(o)));
   return no >= 0 ? no : -1;
 }
@@ -3991,9 +4125,9 @@ async function selfIdGroups(form, profile, lookupSaved) {
     const topic = selfIdTopic(`${g.name} ${g.ask}`);
     if (!topic) continue;
     const saved = String(lookupSaved(g.ask || topic) ?? answerQuestion(topic, profile) ?? "").trim();
-    const i = selfIdChoice(g.options, saved);
+    const i = selfIdChoice(g.options, saved, DECLINE_BY_DEFAULT);
     if (i < 0) {
-      console.log(`    self-identification "${topic}": ${g.options.length} boxes, none of them a way to decline; left`);
+      console.log(DECLINE_BY_DEFAULT ? `    self-identification "${topic}": ${g.options.length} boxes, none of them a way to decline; left` : `    self-identification "${topic}": ${g.options.length} boxes left as they are: nothing is chosen for the person`);
       continue;
     }
     const sel = g.ids[i] ? `[id="${g.ids[i].replace(/["\\]/g, "")}"]` : null;
@@ -4023,6 +4157,8 @@ async function oracleSelfId(page, form, profile, lookupSaved) {
     const what = /GENDER/i.test(id) ? "gender" : /VETERAN/i.test(id) ? "veteran status" : /DISAB/i.test(id) ? "disability" : /ETHNIC|RACE/i.test(id) ? "race or ethnicity" : null;
     if (!what) continue;
     const saved = String(answerQuestion(what, profile) ?? lookupSaved(what) ?? "").trim();
+    // Nothing on file and no standing choice: left as it is (intel.mjs).
+    if (!saved && !DECLINE_BY_DEFAULT) continue;
     const esc = (t) => t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const DECLINE = /prefer not|decline|don'?t wish|do not wish|choose not|not to answer|rather not|not disclose|not specified|undisclosed/;
     // The saved answer in the list's own words. "I am not a veteran" and
@@ -4031,7 +4167,7 @@ async function oracleSelfId(page, form, profile, lookupSaved) {
     // not have, and the question went out blank.
     let want = DECLINE;
     let typed = "";
-    if (saved && DECLINE.test(saved.toLowerCase())) {
+    if (saved && (DECLINE.test(saved.toLowerCase()) || (!DECLINE_BY_DEFAULT && declinesToSay(saved)))) {
       want = DECLINE;
     } else if (saved && what === "veteran status" && /\b(not|no|non|never)\b/i.test(saved)) {
       want = /\bnot (a |an )?(protected |u\.?s\.? )?veteran\b|^i am not\b|^no\b|^non-?veteran|never served/;
@@ -5098,11 +5234,15 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
       comboTried.add(about.id);
       const l = about.label.toLowerCase();
       const saved = String(answerQuestion(l, profile) ?? lookupSaved(l) ?? "").trim();
+      // Nothing on file and no standing choice: left for the person (intel.mjs).
+      if (!saved && !DECLINE_BY_DEFAULT) continue;
       const esc = (t) => t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const want = saved
+      // With standing choices in force, an answer on file that itself declines is the list's own way of declining, however it words it.
+      const theirDecline = !DECLINE_BY_DEFAULT && declinesToSay(saved);
+      const want = saved && !theirDecline
         ? new RegExp(`^${esc(saved)}\\b`)
         : /prefer not|decline|don'?t wish|do not wish|choose not|not to answer|rather not|not disclose|not specified|undisclosed/;
-      const ok = await oracleChoose(page, form, el, saved ? saved.slice(0, 10) : "", want, `self-identification (${saved ? "the saved answer" : "nothing is saved, so declining"})`);
+      const ok = await oracleChoose(page, form, el, saved && !theirDecline ? saved.slice(0, 10) : "", want, `self-identification (${saved ? "the saved answer" : "nothing is saved, so declining"})`);
       if (ok) fixed++;
       continue;
     }
@@ -6257,7 +6397,14 @@ async function workdaySigning(page, form, profile) {
   // self-identification is left (selfIdGroups) and as Workday's own lists
   // of the same are. Only where no box of the set is ticked yet.
   const onFile = answerQuestion("Please check one of the boxes below: disability status", profile);
-  if (!onFile) {
+  // Only while declining is still chosen for everybody: with the person's
+  // standing choices in force (intel.mjs) a set nobody chose for is left
+  // unticked, and a form that insists on it waits for their choice.
+  // And where the answer on file is itself a way of declining (the person's
+  // standing choice): the set's own way of declining is that answer, in a
+  // set whose third box says nothing the field walk knows it by.
+  const declinesItself = /\b(do not|don'?t) (want|wish) to (answer|self[- ]?identify|say)|prefer not|\bdecline/i.test(String(onFile ?? ""));
+  if ((!onFile && DECLINE_BY_DEFAULT) || declinesItself) {
     const decline = await form
       .evaluate(() => {
         for (const set of document.querySelectorAll("fieldset, [data-automation-id^='formField']")) {
@@ -6277,7 +6424,7 @@ async function workdaySigning(page, form, profile) {
       const box = await form.$('[data-ap-decline="1"]').catch(() => null);
       if (box && (await checkBox(box, "disability: decline to answer").catch(() => false))) {
         filled++;
-        console.log("    self-identification: nothing on file, so the set's own way of declining is ticked");
+        console.log(declinesItself ? "    self-identification: the answer on file declines, so the set's own way of declining is ticked" : "    self-identification: nothing on file, so the set's own way of declining is ticked");
       }
     }
   }
@@ -7844,7 +7991,7 @@ function bestOption(offered, want, label) {
   // the rule the Workday picker has had all along and this path never got.
   // Declining is an answer the candidate is entitled to give; choosing among
   // options they never chose is not.
-  if (/\b(race|racial|ethnic\w*|hispanic|latin\w*|gender|sex|veteran|disabilit\w*)\b/i.test(String(label))) {
+  if (DECLINE_BY_DEFAULT && /\b(race|racial|ethnic\w*|hispanic|latin\w*|gender|sex|veteran|disabilit\w*)\b/i.test(String(label))) {
     const i = offered.findIndex((o) =>
       /prefer not|decline|don'?t wish|do not wish|choose not|not to answer|rather not|not (to )?disclose/i.test(o.text),
     );
@@ -9074,7 +9221,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   // would put a claim about military service on a federal form that the
   // candidate never made. Declining is an answer they are entitled to give,
   // and the question is recorded so they can set it exactly, once.
-  if (idx < 0) {
+  if (idx < 0 && DECLINE_BY_DEFAULT) {
     idx = texts.findIndex((t) =>
       /prefer not|decline|don'?t wish|do not wish|choose not|not to answer|rather not|not disclose/i.test(
         t,
@@ -10190,6 +10337,10 @@ async function keepKnowledge(p) {
   const [search] = (await db("search_config?id=eq.1&select=titles,radius_miles,include_remote,remote_ok,salary_floor").catch(() => null)) ?? [];
   const kb = buildKnowledge({ profile: p, roles: ROLE_ROWS, answers: KNOW.answers, statements: p.statements, search: search ?? null });
   const summary = knowledgeSummary(kb, asked);
+  // Whether this applier answers the three former defaults from the record
+  // (CANDIDATE_INTEL): the review offers the person's standing choices for
+  // self-identification only once the applier follows them.
+  summary.intel = { on: INTEL };
   const ok = await db("candidate_knowledge?on_conflict=user_id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
@@ -10435,6 +10586,10 @@ function forPosting(profile, job) {
   const elsewhere = postingCountry(job?.location);
   const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null };
   if (elsewhere) out.posting_country = elsewhere;
+  // The posting in hand, for the questions answered from its own words
+  // (its minimum qualifications, its pay: intel.mjs). Kept beside this copy
+  // of the profile and never in it: what a posting says is not the person's.
+  if (job) POSTING.set(out, job);
   return out;
 }
 
@@ -10505,6 +10660,13 @@ async function applyToJobOnce(context, job, profile, answers) {
   // from the profile's United States facts (screening.mjs aboutUS). This
   // posting's own copy; the profile itself is left as it is.
   profile = forPosting(profile, job);
+  LEDGERS.delete(job?.id ?? job);
+  // Counted for every posting tried, whichever way the three are answered:
+  // whether its minimum qualifications can be read at all (requirements.mjs).
+  {
+    const read = readRequirements(job?.description ?? "");
+    used(!read.found ? "posting tried: no minimum qualifications under a heading of their own" : read.unread.length || read.uncertain ? "posting tried: minimum qualifications found, not every line checkable" : "posting tried: minimum qualifications found, every line checkable");
+  }
   let page = await context.newPage();
   // The latest job, read once before any box is filled: from the resume
   // written for this posting, the resume on file, the roles entered by
@@ -11851,7 +12013,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             // for it — "Are you Hispanic/Latino?", "Select up to 2
             // ethnicities" — is declined in the list's own words, which the
             // chooser finds from any declining answer. Never a guess.
-            ((await el.getAttribute("role").catch(() => null)) === "combobox" && selfIdTopic(label) && !/\b(pronoun)/i.test(label)
+            (DECLINE_BY_DEFAULT && (await el.getAttribute("role").catch(() => null)) === "combobox" && selfIdTopic(label) && !/\b(pronoun)/i.test(label)
               ? "Prefer not to answer"
               : null) ??
             ((await el.getAttribute("role").catch(() => null)) === "combobox" ? listProbe(label, profile) : null) ??
@@ -15087,7 +15249,8 @@ async function refreshAnswers(profile) {
       if (!want) {
         const aboutThem = /disabilit|veteran|\brace\b|racial|ethnic|hispanic|latin[oax]|gender|\bsex\b|pronoun|orientation|lgbt|transgender|person of colou?r|identify as/i.test(plain);
         if (aboutThem) {
-          want = options.find((o) => SELF_ID_DECLINE.test(o)) ?? null;
+          // Declined for the person only while that is still chosen for everybody (intel.mjs).
+          want = DECLINE_BY_DEFAULT ? options.find((o) => SELF_ID_DECLINE.test(o)) ?? null : null;
           if (want) tallyHow.declined++;
         } else if (!onlyThem) {
           want = fit(lastResort(plain, profile, null));
@@ -15667,16 +15830,33 @@ const main = async () => {
     HOLD.marksRead = marks !== null;
     if (!gateReady) console.log("default facts: the database cannot yet release a held posting on confirmation (migration 20261129170000), so nothing is held");
     HOLD.held = marks === null ? [] : heldFacts(profileRow, marks);
+    // The person's standing choices for voluntary self-identification
+    // (selfid.mjs): from the review's record and from a column of the
+    // profile they set themselves; a column still at its default is no
+    // choice. With CANDIDATE_INTEL on, a veteran status nobody chose is
+    // theirs to choose there, not a held fact declined for them.
+    SELF.prefs = selfIdPrefs(profileRow, marks ?? []);
+    if (INTEL) HOLD.held = HOLD.held.filter((f) => f !== "veteran_status");
+    {
+      const c = Object.entries(SELF.prefs).filter(([k]) => k !== "hispanic").reduce((t, [, v]) => { t[v?.choice ?? "none"] = (t[v?.choice ?? "none"] ?? 0) + 1; return t; }, {});
+      console.log(`self-identification, the person's standing choices: ${c.own ?? 0} their own words, ${c.decline ?? 0} decline, ${c.ask ?? 0} ask each time, ${c.none ?? 0} not chosen; ${INTEL ? "nothing is chosen for them where none is made" : "the form's own way of declining still stands in for a choice not made (CANDIDATE_INTEL is not 1)"}`);
+    }
     HOLD.statements = statementsFrom(marks ?? []);
     if (!HOLD.marksRead && gateReady) console.log("default facts: the review's record is not in this database yet, so nothing is held for confirmation");
     else console.log(`default facts held for the person's confirmation: ${HOLD.held.length}${HOLD.held.length ? ` (${HOLD.held.join(", ")})` : ""}; statements answered: ${Object.keys(HOLD.statements).length} of 4`);
     if (HOLD.held.length) used("default fact held for the person's confirmation", HOLD.held.length);
   }
+  // With CANDIDATE_INTEL on, each self-identification column holds what the
+  // person chose (their own words, or their standing decline) and nothing
+  // where they chose nothing or asked to be asked (selfid.mjs maskSelfId).
+  const asMine = (row) => (INTEL ? maskSelfId(row, SELF.prefs) : row);
   const p = { ...asVerified(profileRow, HOLD.held), statements: HOLD.statements };
+  if (INTEL) Object.assign(p, asMine(p));
+  p.selfid = SELF.prefs;
   const names = (p.full_name || "").trim().split(/\s+/);
   p.first_name = names[0] || "";
   p.last_name = names.length > 1 ? names[names.length - 1] : "";
-  HOLD.full = { ...profileRow, first_name: p.first_name, last_name: p.last_name, statements: HOLD.statements };
+  HOLD.full = { ...asMine(profileRow), first_name: p.first_name, last_name: p.last_name, statements: HOLD.statements };
   HOLD.masked = p;
 
   // Once a round, in the lane that always runs.
@@ -15766,7 +15946,12 @@ const main = async () => {
     if (n) used("list picks kept for an exact list, loaded", n);
   }
   if (usable.length > everyAnswer.length) used("answers the model wrote before, kept for reuse", usable.length - everyAnswer.length);
-  const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")) && !notTheirsNow(a));
+  // And, with CANDIDATE_INTEL on, not an answer about one posting's
+  // qualifications or pay (never the next posting's), nor a
+  // self-identification the person did not give or has since made a
+  // standing choice about (intel.mjs notUsedNow): the record answers those.
+  const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")) && !notTheirsNow(a))
+    .filter((a) => { const drop = INTEL && notUsedNow(a, SELF.prefs); if (drop) used("saved answer not used: a former default the record now answers"); return !drop; });
   if (CONFIRMED_QUALS.length) used("qualification the person confirmed beyond the resume", CONFIRMED_QUALS.length);
 
   // Adopt the row the panel opened when it dispatched this run.
@@ -16397,6 +16582,21 @@ const main = async () => {
           patch.last_error = named.slice(0, 600);
           used("posting parked on a default fact held for the person's confirmation");
         }
+      }
+      // A form that waits on one of the three former defaults names what the
+      // person is asked for it (the one missing fact, this posting's own
+      // question, their standing choice: intel.mjs), which the review shows
+      // and whose answer sends this back; and what they asked to be asked
+      // about each time. The form's own lines go with a question about this
+      // one application, for the review to offer.
+      if (INTEL && patch.last_error && outcome.status === "needs_help" && outcome.help_reason === "incomplete") {
+        const { note: named, asked } = parkedOnAsks(patch.last_error, job);
+        if (named !== patch.last_error) {
+          patch.last_error = named.slice(0, 600);
+          used("posting parked on what the person is asked for a former default");
+        }
+        const withLines = asked.filter((a) => Array.isArray(a?.options) && a.options.length >= 2 && a.perPosting);
+        if (withLines.length && !DRY_RUN) await recordUnknowns(withLines.map((a) => ({ question: a.question, type: "select", options: a.options }))).catch(() => {});
       }
       await patchJob(job.id, patch);
       // How the resume sent matched the posting, and the posting's terms it

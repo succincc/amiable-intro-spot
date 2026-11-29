@@ -23,6 +23,7 @@ import {
   type WaitingJob,
 } from "@/lib/questionnaire";
 import { answerFromGiven } from "@/lib/knowledge";
+import { SELFID_ITEM, selfIdSave, type SelfIdCategory } from "@/lib/selfid";
 import {
   buildReview,
   FACTS,
@@ -127,16 +128,46 @@ async function loadEmployers(supabase: Db): Promise<string[]> {
   return [...new Set(rows.map((r) => r.company ?? "").filter(Boolean))];
 }
 
+/**
+ * Whether the applier follows the person's standing choices for voluntary
+ * self-identification: it says so in the summary it keeps each round
+ * (candidate_knowledge.summary.intel.on, written with the repository
+ * variable CANDIDATE_INTEL at 1). False where it has not said, or the
+ * table is not there: the review then asks nothing new.
+ */
+export async function loadIntel(supabase: Db): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("candidate_knowledge")
+    .select("summary")
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    if (notThereYet(error)) return false;
+    throw new Error(error.message);
+  }
+  const summary = (data as { summary?: unknown } | null)?.summary;
+  const intel = (summary as { intel?: { on?: unknown } } | null | undefined)?.intel;
+  return intel?.on === true;
+}
+
 export async function loadReview(supabase: Db): Promise<{ review: Review; ready: boolean }> {
-  const [profile, jobs, answers, marks, employers] = await Promise.all([
+  const [profile, jobs, answers, marks, employers, intel] = await Promise.all([
     loadProfile(supabase),
     loadParked(supabase),
     loadAnswers(supabase),
     loadMarks(supabase),
     loadEmployers(supabase),
+    loadIntel(supabase),
   ]);
   return {
-    review: buildReview({ profile, jobs, answers: answers.rows, marks: marks.marks, employers }),
+    review: buildReview({
+      profile,
+      jobs,
+      answers: answers.rows,
+      marks: marks.marks,
+      employers,
+      intel,
+    }),
     ready: answers.provenance && marks.ready,
   };
 }
@@ -314,6 +345,10 @@ export async function saveReviewItem(
       );
     return error ? { ok: false, message: error.message } : { ok: true, saved: 0, reconsidered: 0 };
   }
+  if (item.reason === "selfid_preference") {
+    if (!ready) return { ok: false, message: NOT_READY };
+    return saveSelfId(supabase, item, data.answer);
+  }
   if (item.knowledge) return saveKnowledgeItem(supabase, item, data.answer);
   if (item.source === "question" && item.group)
     return saveGroupAnswer(supabase, item.group, data.answer);
@@ -402,6 +437,53 @@ async function saveAnswerRows(
   };
 }
 
+/**
+ * Save the person's standing choice for one category of voluntary
+ * self-identification (selfid.ts): the review's own record ("decline",
+ * "ask" or "own:<their words>"), the profile's column for it where their
+ * choice is an answer or a decline, and the item answered as a parked
+ * posting's note names it, which the database reads as an answer saved and
+ * sends back each posting that waited on it alone (questionnaire_reconsider).
+ * The record first: an application sent back reads it.
+ */
+async function saveSelfId(supabase: Db, item: ReviewEntry, raw: string): Promise<SaveResult> {
+  const category = item.key.slice("selfid:".length) as SelfIdCategory;
+  const save = selfIdSave(category, raw);
+  if (!save) return { ok: false, message: "Choose one of the answers offered." };
+  const before = await parkedCount(supabase);
+  const r = await markConfirmed(supabase, item.key, save.mark);
+  if (!r.ok) return r;
+  for (const [field, value] of Object.entries(save.profile ?? {})) {
+    if (!REVIEW_WRITABLE.has(field)) continue;
+    const { error } = await supabase
+      .from("profile")
+      .update({ [field]: value })
+      .eq("id", 1);
+    if (error) return { ok: false, message: error.message };
+    // Theirs at this value, even where it is the column's default.
+    const m = await markConfirmed(supabase, `fact:${field}`, value);
+    if (!m.ok) return m;
+  }
+  const question = SELFID_ITEM[category];
+  const { error } = await asPerson((said) =>
+    supabase.from("answers").upsert(
+      {
+        q_key: engineQKey(question),
+        question,
+        answer: String(raw).trim().slice(0, 300),
+        confirmed: true,
+        generated: false,
+        field_type: "text",
+        options: item.options,
+        ...said,
+      },
+      { onConflict: "user_id,q_key" },
+    ),
+  );
+  if (error) return { ok: false, message: error.message };
+  return { ok: true, saved: 1, reconsidered: Math.max(0, before - (await parkedCount(supabase))) };
+}
+
 /** A write that says a rule wrote it from the person's own answer; without the column, the same write without it. */
 async function asRule(write: (said: { provenance?: "rule" }) => PromiseLike<{ error: Err }>) {
   const first = await write({ provenance: "rule" });
@@ -460,6 +542,9 @@ async function saveKnowledgeItem(
       const v = answerFromGiven(m.question, clean.value, m.company ?? "");
       if (v === null) continue;
       const wording = savedWording(m);
+      // The fact's own question, where an application waits on it as such:
+      // the person's answer saved above is that row, and stays theirs.
+      if (engineQKey(wording) === engineQKey(item.question)) continue;
       const { error } =
         m.waitingIds.length && wording === m.question
           ? await asRule((said) =>

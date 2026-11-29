@@ -98,16 +98,19 @@ function screen() {
     if (MODE === "ask") h += pick("q-licence", "Do you hold a current forklift operator certification?", ["Yes", "No"]);
     h += '<div id="ref-wrap"></div>';
   } else if (name === "Voluntary Disclosures") {
-    h += pick("gender", "Gender", ["Male", "Female", "I do not wish to answer"]);
-    h += pick("veteranStatus", "Veteran Status", ["I identify as one or more of the classifications of protected veteran", "I am not a protected veteran", "I do not wish to self-identify"]);
-    h += pick("ethnicity", "Please select the ethnicity which most accurately describes how you identify yourself", ["Hispanic or Latino", "White", "I do not wish to answer"]);
+    // "optional": a questionnaire that may be left empty, as a voluntary one is on many portals.
+    const must = MODE !== "optional";
+    h += pick("gender", "Gender", ["Male", "Female", "I do not wish to answer"], must);
+    h += pick("veteranStatus", "Veteran Status", ["I identify as one or more of the classifications of protected veteran", "I am not a protected veteran", "I do not wish to self-identify"], must);
+    h += pick("ethnicity", "Please select the ethnicity which most accurately describes how you identify yourself", ["Hispanic or Latino", "White", "I do not wish to answer"], must);
     if (MODE !== "pickers") h += field("agreementCheckbox", "Terms and Conditions", '<span><input type="checkbox" id="in-agreementCheckbox" data-automation-id="agreementCheckbox" aria-required="true"><label for="in-agreementCheckbox">Yes, I have read and consent to the terms and conditions</label></span>');
   } else if (name === "Self Identify") {
     h += text("name", "Name");
     h += date("dateSignedOn", "Date");
-    h += '<fieldset data-automation-id="formField-disabilityStatus" data-key="disabilityStatus" data-required="true"><legend>Please check one of the boxes below:<abbr title="required">*</abbr></legend>' +
+    const mustSay = MODE !== "optional";
+    h += '<fieldset data-automation-id="formField-disabilityStatus" data-key="disabilityStatus" data-required="' + mustSay + '"><legend>Please check one of the boxes below:' + (mustSay ? '<abbr title="required">*</abbr>' : '') + '</legend>' +
       ["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"].map((o, i) =>
-        '<span><input type="checkbox" id="dis' + i + '" data-automation-id="disabilityStatus-' + i + '" aria-required="true"><label for="dis' + i + '">' + o + '</label></span>').join("") +
+        '<span><input type="checkbox" id="dis' + i + '" data-automation-id="disabilityStatus-' + i + '"' + (mustSay ? ' aria-required="true"' : '') + '><label for="dis' + i + '">' + o + '</label></span>').join("") +
       '<div data-automation-id="inputAlert" class="hidden"></div></fieldset>';
   } else {
     h += '<div data-automation-id="reviewPage"><p>Review your application before you submit it.</p></div>';
@@ -193,7 +196,8 @@ function labelOf(f) { return (f.querySelector("label, legend")?.textContent ?? f
 document.getElementById("next").addEventListener("click", () => {
   const fields = Array.from(document.querySelectorAll("[data-required=true]"));
   const empty = fields.filter((f) => !value(f));
-  for (const f of fields) got[f.dataset.key] = value(f);
+  // What every field of the screen holds, the ones that may be left empty too.
+  for (const f of document.querySelectorAll("[data-key]")) got[f.dataset.key] = value(f);
   if (empty.length) {
     // Refused as Workday refuses: the screen stays; each field is named "Error-<label>".
     const banner = document.getElementById("errors");

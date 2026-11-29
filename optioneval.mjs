@@ -20,6 +20,7 @@ import "./quiet.mjs";
 import fs from "node:fs";
 import { topicOf } from "./options.mjs";
 import { chooseKnown } from "./knowledge.mjs";
+import { selfIdPrefs, maskSelfId } from "./selfid.mjs";
 import { personOnly } from "./screening.mjs";
 import { questionKey } from "./normalize.mjs";
 
@@ -30,20 +31,50 @@ const NEVER_BEFORE = new Set(["compound", "selfid", "workauth", "sponsorship", "
 
 /** The figures for a corpus. Pure, so unit.mjs holds it to them. */
 export function evaluate(corpus, batchSize = 8) {
-  const out = { cases: 0, right: 0, wrong: 0, deterministic: 0, saved: 0, model: 0, person: 0, missed: [], byStyle: {}, before: { model: 0, calls: 0 }, after: { calls: 0 } };
+  const out = { cases: 0, right: 0, wrong: 0, deterministic: 0, saved: 0, model: 0, person: 0, missed: [], byStyle: {}, before: { model: 0, calls: 0 }, after: { calls: 0 }, intel: { cases: 0, yes: 0, no: 0, other: 0, askedFact: 0, askedPosting: 0, askedChoice: 0, asWritten: 0, stopped: 0, held: 0 } };
   const pagesBefore = {};
   const pagesAfter = {};
   for (const c of corpus.cases ?? []) {
     out.cases++;
-    const profile = corpus.profiles?.[c.profile] ?? {};
+    const raw = corpus.profiles?.[c.profile] ?? {};
+    // A posting written once and used by several cases (corpus.postings), or the case's own.
+    const posting = typeof c.posting === "string" ? corpus.postings?.[c.posting] ?? {} : c.posting ?? {};
+    // The three former defaults (the posting's minimum qualifications, pay,
+    // voluntary self-identification) are asked of the record only where a
+    // case says so (intel), as the applier does where it is switched on:
+    // the person's standing choices from the review's record (_marks), the
+    // profile with a self-identification column nobody chose left blank,
+    // the search's salary floor (_search).
+    const intel = c.intel === true;
+    const prefs = intel ? selfIdPrefs(raw, raw._marks ?? []) : null;
+    const profile = intel ? maskSelfId(raw, prefs) : raw;
     // The answer stack as the applier runs it: the record's knowledge first
     // (knowledge.mjs), then the option-aware rules (options.mjs). A profile's
     // _roles and _answers are its experience bank and its own saved answers.
-    const know = { profile, roles: profile._roles ?? [], answers: profile._answers ?? [], now: corpus.now ?? undefined, company: c.posting?.company ?? "" };
-    const got = chooseKnown({ question: c.question, options: c.options, profile, posting: c.posting ?? {}, want: c.want ?? null, wantFrom: c.wantFrom ?? null, know });
+    const know = { profile, roles: raw._roles ?? [], answers: raw._answers ?? [], now: corpus.now ?? undefined, company: posting?.company ?? "", ...(intel ? { intel: true, posting, selfid: prefs, search: raw._search ?? null } : {}) };
+    const got = chooseKnown({ question: c.question, options: c.options, profile, posting, want: c.want ?? null, wantFrom: c.wantFrom ?? null, know });
     const e = c.expect ?? {};
     const picked = got.route === "deterministic" || got.route === "saved";
-    const ok = got.route === e.route && (picked ? got.pick === e.pick : true);
+    const k = got.knowledge ?? null;
+    // What the person is asked where the record does not settle it (the one
+    // missing fact, the posting's own question, their standing choice), and
+    // whether a verified No stops the application before it is sent.
+    const asked = k?.asks?.[0]?.question ?? null;
+    const extra = (e.ask === undefined || e.ask === asked) && (e.skip === undefined || Boolean(k?.skip) === e.skip) && (e.hold === undefined || Boolean(k?.hold) === e.hold);
+    const ok = got.route === e.route && (picked ? got.pick === e.pick : true) && extra;
+    if (intel) {
+      const t = out.intel;
+      t.cases++;
+      if (picked && /^(yes|y)\b/i.test(String(k?.settled ?? ""))) t.yes++;
+      else if (picked && /^(no|n)\b/i.test(String(k?.settled ?? ""))) t.no++;
+      else if (picked) t.other++;
+      else if (k?.asks?.[0]?.perPosting) t.askedPosting++;
+      else if (k?.asks?.[0]?.category) t.askedChoice++;
+      else if (asked) t.askedFact++;
+      else t.asWritten++;
+      if (k?.skip) t.stopped++;
+      if (k?.hold) t.held++;
+    }
     const wrongPick = picked && !(["deterministic", "saved"].includes(e.route) && got.pick === e.pick);
     if (ok) out.right++;
     else out.missed.push({ id: c.id, want: e, got: { route: got.route, pick: got.pick, rule: got.rule } });
@@ -56,9 +87,10 @@ export function evaluate(corpus, batchSize = 8) {
     // The engine before: the saved or rules answer only where the list held
     // its very words; nothing for a question only the person may answer;
     // the model, one call a question, for the rest.
-    const k = (t) => questionKey(t);
-    const literal = c.want != null && c.options.some((o) => k(o) === k(c.want));
-    const neverAsked = personOnly(c.question) || NEVER_BEFORE.has(topicOf(c.question, c.posting?.company ?? ""));
+    // (Not for the three former defaults: fixed rules answered those, never the model.)
+    const kq = (t) => questionKey(t);
+    const literal = c.want != null && c.options.some((o) => kq(o) === kq(c.want));
+    const neverAsked = intel || personOnly(c.question) || NEVER_BEFORE.has(topicOf(c.question, posting?.company ?? ""));
     if (!literal && !neverAsked) {
       out.before.model++; out.before.calls++; pagesBefore[c.page] = (pagesBefore[c.page] ?? 0) + 1;
       // Where a question the engine before put to the model goes now.
@@ -90,6 +122,7 @@ export function report(r) {
     `model, the engine before: ${r.before.model} question(s), ${r.before.calls} call(s); now: ${r.after.model} question(s), ${r.after.calls} call(s) batched by page; saved ${r.before.model - r.after.model} question(s), ${r.before.calls - r.after.calls} call(s); of the questions the engine before put to the model, ${r.before.nowSettled ?? 0} are now settled from the record or a saved answer and ${r.before.nowPerson ?? 0} go to the person (a fact nobody may guess)`,
     `answers chosen without the model checked against the case: ${r.checkedRight} of ${r.checked} the expected line; questions per model call, batched: ${r.perCall.toFixed(1)}`,
     `by portal: ${Object.entries(r.byStyle).map(([k, s]) => `${k} ${s.right}/${s.cases} as expected, ${s.settled} settled`).join("; ")}`,
+    ...(r.intel?.cases ? [`the three former defaults (minimum qualifications, pay, self-identification), ${r.intel.cases} case(s): from the record or the person's standing choice ${r.intel.yes + r.intel.no + r.intel.other} (${r.intel.yes} yes, ${r.intel.no} no, ${r.intel.other} a choice of theirs); to the person ${r.intel.askedFact + r.intel.askedPosting + r.intel.askedChoice + r.intel.asWritten} (${r.intel.askedFact} asked for one missing fact, ${r.intel.askedPosting} about that posting or application, ${r.intel.askedChoice} for their standing choice, ${r.intel.asWritten} as the form wrote it); a verified No that stops the application before it is sent ${r.intel.stopped}; held because they asked to be asked each time ${r.intel.held}`] : []),
     "the corpus is written by the same hand as the rules, made-up and not drawn from live forms: its coverage is what these shapes allow, not a measure of live traffic",
   ];
 }

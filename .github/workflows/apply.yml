@@ -164,6 +164,10 @@ jobs:
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: Self-test
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
+        env:
+          # The gate runs the way the round will (intel.mjs): its cases on the
+          # three former defaults set the switch by hand and run either way.
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
         run: node selftest.mjs
 
       # Which lanes have anything to do (lanes.mjs). Only on a timed round,
@@ -315,6 +319,13 @@ jobs:
           # (agent.mjs). Off unless the repository variable AGENT_FALLBACK is 1.
           AGENT_FALLBACK: ${{ vars.AGENT_FALLBACK }}
           AGENT_MAX_MODEL_CALLS: ${{ vars.AGENT_MAX_MODEL_CALLS }}
+          # Three questions once answered for everybody ("do you meet the basic
+          # qualifications", "is this pay acceptable", voluntary
+          # self-identification): from the posting's own words, the person's
+          # record and their standing choices (intel.mjs, docs/DEFAULTS.md) only
+          # while the repository variable CANDIDATE_INTEL is 1. Otherwise as
+          # before, and what would have been done is counted in this log.
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}

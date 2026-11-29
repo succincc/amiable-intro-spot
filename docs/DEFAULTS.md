@@ -1,6 +1,6 @@
 # What the applier answers without the person having said it
 
-Audited 29 Nov 2026, every rule in `apply.mjs` (`answerQuestion`, `fieldValue`,
+Audited 29 Nov 2026 (three more defaults removed 30 Nov, below), every rule in `apply.mjs` (`answerQuestion`, `fieldValue`,
 `defaultYesNo`, `lastResort`, the Workday and Oracle widgets) and the Chrome
 extension (`extension/content.js`). The principle: a question about the
 candidate is answered only from what the candidate said (the profile they
@@ -27,7 +27,7 @@ approved person.
 | needs_sponsorship | No | a United States citizenship |
 | over_18 | Yes | a date of birth 18 or more years ago |
 | can_background_check | Yes | nothing |
-| veteran_status | not a protected veteran | nothing (held: declined where the form allows, which claims nothing) |
+| veteran_status | not a protected veteran | nothing (held: declined where the form allows; with `CANDIDATE_INTEL` on, not declined either: it is the person's standing choice to make, below) |
 | willing_to_relocate | No | nothing |
 | earliest_start | Immediately | nothing |
 | country | United States | a home state of the United States |
@@ -99,16 +99,13 @@ say, or is what applying through the portal requires.
 | Best way to reach you | Email | where this program reads and answers the employer |
 | Were you referred by an employee | No | known to this program: the posting was found by its search, nobody referred it |
 | Represented by a recruiting / staffing agency, third-party recruiter | No | known to this program: it applies directly for the person |
-| How did you hear about this job | Company website | about this program's own process, not the candidate (see owner questions) |
+| How did you hear about this job | Company website | about this program's own process, not the candidate (kept by the owner's decision, 30 Nov) |
 | WOTC: would you like to take the optional survey | No | declining an optional survey about the employer's taxes claims nothing |
-| Gender identity, sexual orientation, LGBT, race, ethnicity, disability (no answer of the person's on file) | Decline to self-identify | declining claims nothing; the person's own answer is used where they gave one |
-| Veteran status held (above) | I do not wish to answer | declining claims nothing |
 | Commute / commuting, on-site, in the office, in person, "do you want to work in <the posting's place>", cities you are available to work in (the posting's city), where you plan to work from (the profile's state) | Yes / the place | the search keeps only postings within the radius the person chose, so working there is their own stated position |
 | Countries you anticipate working in | the posting's own country (United States for a US posting) | about the job's location, not the candidate's citizenship; never answered for a posting elsewhere |
 | Are you interested in this position | Yes | applying is that interest |
-| Do you meet the basic / minimum qualifications | Yes | the posting was scored a fit against its own requirements before it was queued; job-specific, so it cannot be asked once (see owner questions) |
-| Is the pay rate / salary range acceptable, "I understand the pay" | Yes | the pay is in the posting the person's search chose (see owner questions) |
-| Phone device type | Mobile | about the contact number, not the candidate; low stakes (see owner questions) |
+| "I understand / acknowledge the pay rate is ..." | Yes | an acknowledgement that the figure was read, which says nothing about wanting it (whether pay is acceptable is another question: below) |
+| Phone device type | Mobile | about the contact number, not the candidate; low stakes (kept by the owner's decision, 30 Nov) |
 | Country phone code | United States of America | the dialling code of the number on file (a North American number), or the country on file |
 | Extension | (blank) | none on file |
 | Signature, type your name | the person's full name | the person's own name as they entered it |
@@ -118,6 +115,54 @@ say, or is what applying through the portal requires.
 | Did you graduate, degree levels, years of experience, "experience with X", licensed physician or nurse, a licence the resume names | from the resume or the years on file | evidence; never a "No" for something the resume may simply not mention |
 | Are you a US citizen or national (export control) | Yes only for a United States citizenship on file | the person's own citizenship |
 | Are you 18 or over, with no fact on file and a finished college degree on the resume | Yes | a finished degree is evidence of adulthood |
+
+## Three defaults removed by the owner's decision (30 Nov): from the record, or the person
+
+Each of these was answered the same way for everybody. Each is now answered
+from the posting's own words, the person's record and their standing
+choices, and from nothing else (`requirements.mjs`, `pay.mjs`, `selfid.mjs`,
+through `knowledgeAnswer` with `context.intel`; the applier's side in
+`intel.mjs`).
+
+**The switch.** The repository variable `CANDIDATE_INTEL`. At `1` the
+applier answers as this section says. At anything else it answers as
+before (the old defaults below still stand), and counts in its public log
+what it would have done ("former default, counted only: ..."), so the
+change is measured on live forms before it is made. The onboarding review
+offers the standing choices for self-identification only once the applier
+follows them (it says so in `candidate_knowledge.summary.intel`).
+
+| Question | Was | Now (with `CANDIDATE_INTEL` at 1) |
+|---|---|---|
+| Do you meet the basic / minimum / required qualifications | Yes, for everybody ("the posting was scored a fit") | **Yes** only where the posting states its minimum qualifications under a heading of their own, every line of them reads as a requirement that can be checked (years of experience in all or of one kind of work, a level of education and its field, a licence or certification, an age, the right to work, sponsorship, citizenship, a background check), and the record meets every one, by what the person said or a safe step from it. **No** only where one is verifiably unmet, and only under a heading that itself calls them the least asked for ("Minimum", "Basic", "Required", "Must have": under a plain "Requirements" or "Qualifications" a line may be a wish, so every one met is still a Yes and one unmet is the person's to say). Otherwise the person: asked once for the one missing fact ("About you: how many years of experience do you have with warehouse?", "... do you hold a current, valid CPR certification?", "... have you finished a bachelor's or anything higher?"), saved as theirs and used for every later posting; or, where a line cannot be checked ("able to lift 50 pounds", "3 years of related experience", "excellent communication skills"), the section's end cannot be told, or the posting has no such heading, asked about that posting itself ("Do you meet the minimum qualifications for the Dock Lead role at Example Freight (posting 3f2a9c)?"), an answer never used for another posting. A line the posting marks as preferred is no minimum. A line that lets something stand in ("equivalent experience may be considered") means no requirement is verifiably unmet. A saved answer to the form's own vague wording is not used for the next posting. |
+| Is this pay / rate / salary range acceptable | Yes, for everybody ("the pay is in the posting the person's search chose") | From what the person said about pay: the least they would accept (their own answer to "About you: what is the lowest yearly pay you would accept, in US dollars?", else the salary floor of their search, `search_config.salary_floor`, where above zero) and what they hope for (`profile.salary_expectation`). The pay is the figure the question states, else the posting's (`salary_text`, else `salary_min` / `salary_max`), an hour and a year compared as a year of full-time work (2,080 hours). **Yes** where the whole of the stated pay is at or above their floor (or, with no floor on file, at or above what they hope for). **No** where it is all below their floor. Otherwise the person: with no preference on file, asked once for the floor and used after; a range that straddles the floor, pay nobody stated or another currency, asked about that posting. Pay asked together with a shift, a schedule or a place is the person's, as written. |
+| What is your desired salary / hourly rate / minimum salary requirement | the yearly figure on file, whatever unit was asked | only from what the person said: the figure they hope for (their minimum requirement from their floor where one is on file), in the unit asked (by the hour at 2,080 hours a year, by the month a twelfth); nothing on file: the person |
+| Gender, race or ethnicity, veteran status, disability, sexual orientation, transgender, pronouns (nothing of the person's on file) | the form's own way of declining, chosen for everybody; Workday's disability set ticked "I do not want to answer"; a veteran status held as "I do not wish to answer" | The person's **standing choice**, made once per category in the onboarding review and skippable: their own self-identification (used where one line of the form is it), "Decline to answer for me, every time" (the form's own way of declining, now as their choice), or "Ask me each time" (an application that asks waits for them, with the form's own lines to choose from). With no choice made **nothing is chosen for them**: a questionnaire that may be left empty is left empty, and a form that will not go without a selection waits on the review's item for that category. A profile column still at its default that nobody confirmed is no choice. Nothing is inferred (pronouns are never read from a gender). |
+
+**A verified No is never sent.** Where the truthful answer to "do you meet
+the minimum qualifications" or "is this pay acceptable" is a verified No,
+the application is not sent with a No (it would be turned away) and never
+with a Yes: it stops at the final Submit, before anything is written down
+as pressed, and the posting is set aside (`skipped`) with the reason, for
+the person to see and to correct their record where it is wrong
+(`intel.mjs` `stopBeforeSubmit`, asked at the top of `beforeFinalSubmit`).
+Nothing else about which postings are queued or scored is changed: a
+posting's requirements are read only where its own form asks the question.
+The applier does count, for every posting it tries, whether its minimum
+qualifications can be read at all ("posting tried: ...").
+
+**Where a choice is kept.** `review_marks`, item `selfid:<category>`, value
+`decline`, `ask` or `own:<their words>`, and for the four categories the
+profile has a column for, that column. No migration: a posting parked on
+one of these names what the person is asked as an ordinary question, and
+the database sends it back when that question is answered, as for any
+other (`loadtest/intel.test.sql`).
+
+**Lovable prompt (review card).** The card works as it is: the five items
+arrive as ordinary choice items with a Skip button. This makes them read
+as what they are:
+
+> In `src/components/mission-control/review-card.tsx`, items from `listReview` whose `reason` is `"selfid_preference"` are the person's standing choice for one category of voluntary self-identification. Show them in a group of their own instead of under "Assumed on your behalf: please confirm": filter them out of the `"fact"` group, and render them in a new group placed after the facts and before the statements, titled "Voluntary self-identification: your standing choice", with this sentence under the title: "Optional. Choose once for each, or skip. If you skip, we leave these questions empty where a form allows it, and an application whose form insists on an answer waits for you. We never choose for you." Use the existing `ReviewRow` for each item unchanged (the item's own `options` as buttons, never pre-selected, `saveReview({ key, answer })` on Save), with two copy changes for these items only: the Skip button reads "Skip for now" instead of "Skip (I prefer not to say)", and when `item.blocks > 0` show "Holding up {item.blocks} application(s); answering frees {item.frees}" as facts do. Do not add, remove or reorder the options, do not pre-select one, and do not change any server function or type; `src/lib/*` is the engine's.
 
 ## Worked out from the record (knowledge.mjs, 30 Nov)
 
@@ -160,7 +205,15 @@ termination and conflicts stay with the rules above.
 - `knowledge.mjs`: what the record knows and what it settles (above); the
   person's own summary is kept in `candidate_knowledge` (migration
   `20261130140000`) for the review.
+- `requirements.mjs`, `pay.mjs`, `selfid.mjs`, `intel.mjs`: the three
+  defaults removed on 30 Nov, the switch `CANDIDATE_INTEL`, what a parked
+  posting names, and the stop before Submit on a verified No.
+  `src/lib/selfid.ts` and `src/lib/review.ts` are the panel's side (the
+  standing choices, held to `loadtest/selfid-keys.json`); `intelcount.mjs`
+  reports, per person, what rests on the old defaults.
 - Migration `20261129170000_fact_gate.sql`: the database reads parked postings
   the same way when an answer or a confirmation is saved.
-- Checks: `unit.mjs`, `selftest.mjs` (the answering rules), `npx vitest run`,
-  `loadtest/factgate.test.sql`.
+- Checks: `unit.mjs`, `selftest.mjs` (the answering rules, and six fixture
+  applications on the three defaults removed on 30 Nov), `npx vitest run`,
+  `loadtest/factgate.test.sql`, `loadtest/intel.test.sql`, `node
+  optioneval.mjs` (96 corpus cases on the three).
