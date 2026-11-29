@@ -1,0 +1,185 @@
+// The end-to-end stack, shared by run.mjs and scenarios.mjs: a fresh
+// database with the production structure, N synthetic people seeded, the
+// real database API (PostgREST) behind the stand-in sign-in (gateway.mjs),
+// the mock employers (portal.mjs), and one round of the real engine
+// (forusers.mjs apply.mjs). Nothing real anywhere.
+//
+// The addresses default to the ones the harness has always used; each can be
+// moved (E2E_DB, E2E_GATEWAY_PORT, E2E_PGRST_PORT, E2E_PORTAL_PORT) so two
+// copies of the harness can share one machine and one Postgres.
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const ROOT = path.resolve(HERE, "../..");
+export const SECRET = "e2e-only-secret-not-a-real-one-0123456789abcdef";
+export const DB = process.env.E2E_DB || "apn_e2e";
+export const GATEWAY_PORT = Number(process.env.E2E_GATEWAY_PORT || 54321);
+export const PGRST_PORT = Number(process.env.E2E_PGRST_PORT || 3000);
+export const PORTAL_PORT = Number(process.env.E2E_PORTAL_PORT || 4010);
+export const REST = `http://127.0.0.1:${GATEWAY_PORT}`;
+export const PORTAL = `http://127.0.0.1:${PORTAL_PORT}`;
+export const TMP = fs.mkdtempSync("/tmp/e2e-");
+
+export const sh = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { encoding: "utf8", env: process.env, maxBuffer: 256 * 1024 * 1024, ...opts });
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${(r.stderr || r.stdout).slice(0, 400)}`);
+  return r.stdout;
+};
+export const psqlIn = (db, sql) => sh("psql", ["-U", "postgres", "-d", db, "-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql]).trim();
+export const psql = (sql) => psqlIn(DB, sql);
+export const psqlFile = (file, db = DB) => sh("psql", ["-U", "postgres", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", "-f", file]);
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const portalGet = async (p) => (await fetch(`${PORTAL}${p}`)).json();
+
+const procs = [];
+const start = (cmd, args, env) => {
+  const p = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  p.stdout.on("data", () => {});
+  const err = fs.createWriteStream(`${TMP}/${path.basename(args.at(-1) ?? cmd)}.err`, { flags: "a" });
+  p.stderr.pipe(err);
+  procs.push(p);
+  return p;
+};
+export const stopAll = () => {
+  const gone = [];
+  for (const p of procs.splice(0)) {
+    if (p.exitCode === null && p.signalCode === null) gone.push(new Promise((r) => p.once("exit", r)));
+    p.kill("SIGKILL");
+  }
+  return Promise.all(gone);
+};
+/** Until nothing answers on a port: a service just stopped can hold it a moment longer. */
+async function portFree(port) {
+  for (let i = 0; i < 50; i++) {
+    const busy = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(500) }).then(() => true, (e) => !/ECONNREFUSED/.test(String(e?.cause?.code ?? e?.cause ?? e)));
+    if (!busy) return;
+    await sleep(200);
+  }
+}
+process.on("exit", stopAll);
+
+/** The connection string PostgREST (or anything else) uses for a database. */
+export function dbUri(db = DB, role = "authenticator", password = "loadtest-only") {
+  const host = process.env.PGHOST?.startsWith("/") ? `?host=${process.env.PGHOST}&port=${process.env.PGPORT || 5432}` : `@${process.env.PGHOST || "localhost"}:${process.env.PGPORT || 5432}`;
+  return host.startsWith("?") ? `postgres://${role}:${password}@/${db}${host}` : `postgres://${role}:${password}${host}/${db}`;
+}
+
+/** PostgREST, the gateway and the portal, against `db`; resolves once all three answer. */
+export async function services(db = DB, portalEnv = {}) {
+  await stopAll();
+  for (const port of [PGRST_PORT, GATEWAY_PORT, PORTAL_PORT]) await portFree(port);
+  fs.writeFileSync(`${TMP}/pgrst.conf`, `db-uri = "${dbUri(db)}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${SECRET}"\nserver-port = ${PGRST_PORT}\ndb-pool = 60\n`);
+  start(process.env.POSTGREST_BIN || "postgrest", [`${TMP}/pgrst.conf`]);
+  start("node", [path.join(HERE, "gateway.mjs")], { JWT_SECRET: SECRET, GATEWAY_USERS: `${TMP}/users.json`, GATEWAY_PORT: String(GATEWAY_PORT), PGRST_URL: `http://127.0.0.1:${PGRST_PORT}` });
+  start("node", [path.join(HERE, "portal.mjs")], { PORTAL_PORT: String(PORTAL_PORT), ...portalEnv });
+  for (let i = 0; i < 50; i++) {
+    const ok = await fetch(`${REST}/rest/v1/`).then((r) => r.status < 500).catch(() => false);
+    const portal = await fetch(`${PORTAL}/_stats`).then((r) => r.ok).catch(() => false);
+    if (ok && portal) return;
+    await sleep(200);
+  }
+  throw new Error("the stack did not come up");
+}
+
+/** A fresh database with the production structure, N people seeded (PER postings each), the services started. */
+export async function stack(n, per, { extraSql = "", portalEnv = {} } = {}) {
+  await stopAll();
+  sh("node", [path.join(ROOT, "rebuild.mjs"), "sql", path.join(ROOT, "supabase/baseline/schema.json"), `${TMP}/rebuild.sql`]);
+  sh("psql", ["-U", "postgres", "-q", "-c", `drop database if exists ${DB} with (force)`, "-c", `create database ${DB}`]);
+  sh("psql", ["-U", "postgres", "-d", DB, "-q", "-f", path.join(ROOT, "loadtest/supabase-shim.sql")]);
+  psqlFile(`${TMP}/rebuild.sql`);
+  fs.writeFileSync(`${TMP}/seed.sql`, sh("node", [path.join(HERE, "seed.mjs"), String(n), String(per), `${TMP}/users.json`], { env: { ...process.env, PORTAL_URL: PORTAL } }));
+  psqlFile(`${TMP}/seed.sql`);
+  if (extraSql) {
+    fs.writeFileSync(`${TMP}/extra.sql`, extraSql);
+    psqlFile(`${TMP}/extra.sql`);
+  }
+  await services(DB, portalEnv);
+}
+
+/** The environment one round runs in, as the workflow runs it. */
+export function roundEnv(extraEnv = {}) {
+  return {
+    ...process.env,
+    SUPABASE_URL: REST,
+    SUPABASE_ANON_KEY: "e2e",
+    APPLYPILOT_EMAIL: "person1@example.test",
+    APPLYPILOT_PASSWORD: "synthetic-1",
+    FORUSERS_PARALLEL: process.env.E2E_PARALLEL || "3",
+    FORUSERS_PARALLEL_MAX: "16",
+    MAX_JOBS: "20",
+    RUN_BUDGET_MIN: "30",
+    GEMINI_API_KEY: "",
+    GROQ_API_KEY: "",
+    OPENROUTER_API_KEY: "",
+    SEAL_KEY: "",
+    ...extraEnv,
+  };
+}
+
+/** One round for everyone (forusers.mjs apply.mjs); `round.last` is the running process. */
+export function round(extraEnv = {}) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const p = spawn(process.execPath, [path.join(ROOT, "forusers.mjs"), "apply.mjs"], {
+      cwd: ROOT,
+      env: roundEnv(extraEnv),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let log = "";
+    p.stdout.on("data", (d) => (log += d));
+    p.stderr.on("data", (d) => (log += d));
+    p.on("close", (code) => {
+      // Kept on disk for a look by hand (E2E_KEEP_LOGS), never printed.
+      if (process.env.E2E_KEEP_LOGS) fs.writeFileSync(`${TMP}/round-${(round.count = (round.count ?? 0) + 1)}.log`, log);
+      resolve({ code, ms: Date.now() - t0, log, proc: p });
+    });
+    round.last = p;
+  });
+}
+
+/** Every applier this checkout started, told to stop (another checkout's are left alone). */
+export function killAppliers(signal = "TERM") {
+  spawnSync("pkill", [`-${signal}`, "-f", `${ROOT}/quiet.mjs apply.mjs`]);
+}
+
+/** The employers' record against the database's, for N people. */
+export async function check(n) {
+  const subs = await portalGet("/_stats");
+  const refused = await portalGet("/_refused");
+  const owner = (posting) => Math.floor(Number(posting) / 1000) + 1;
+  const rows = psql("select replace(user_id::text,'00000000-0000-4000-8000-','') || '|' || url || '|' || status || '|' || coalesce(help_reason,'') from jobs order by 1")
+    .split("\n").filter(Boolean).map((l) => { const [u, url, status, help] = l.split("|"); return { person: Number(u), url, status, help, posting: url.match(/apply\/(\d+)/)[1] }; });
+  const sentTwice = subs.length - new Set(subs.map((s) => s.posting)).size;
+  const wrongPerson = subs.filter((s) => s.email !== `person${owner(s.posting)}@example.test`).length;
+  const noResume = subs.filter((s) => !s.resume).length;
+  const ordinary = rows.filter((r) => !/[?](captcha|broken)/.test(r.url));
+  const ordinaryApplied = ordinary.filter((r) => r.status === "applied").length;
+  const ordinarySent = new Set(subs.map((s) => s.posting));
+  const recordedNotSent = ordinary.filter((r) => r.status === "applied" && !ordinarySent.has(r.posting)).length;
+  const sentNotRecorded = ordinary.filter((r) => r.status !== "applied" && ordinarySent.has(r.posting)).length;
+  const checks = rows.filter((r) => /captcha/.test(r.url));
+  const broken = rows.filter((r) => /broken/.test(r.url));
+  const perPerson = {};
+  for (const r of ordinary) if (r.status === "applied") perPerson[r.person] = (perPerson[r.person] ?? 0) + 1;
+  const counts = Object.values(perPerson);
+  return {
+    people: n,
+    postings: rows.length,
+    ordinary: ordinary.length,
+    ordinaryApplied,
+    peopleWithAllTheirs: counts.filter((c) => c === ordinary.length / n).length,
+    sent: subs.length,
+    sentTwice,
+    wrongPersonsDetails: wrongPerson,
+    sentWithoutResume: noResume,
+    recordedAppliedButNotReceived: recordedNotSent,
+    receivedButNotRecorded: sentNotRecorded,
+    humanChecks: { refusedByEmployer: refused.length, setOut: checks.filter((r) => r.status === "needs_help").length, recordedSent: checks.filter((r) => r.status === "applied").length },
+    broken: { setOut: broken.filter((r) => r.status === "needs_help").length, recordedSent: broken.filter((r) => r.status === "applied").length },
+    perPerson,
+  };
+}
