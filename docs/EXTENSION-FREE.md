@@ -159,7 +159,7 @@ started by the clock route, 3 by GitHub's timer), `apply.yml` 37 times (34
 started by the watch job, 3 by GitHub's timer). The verify run of the same
 evening (`verify.yml`, run 46312237822) reads, for the owner: mailbox last
 read 27 minutes before, 51 applications sent and 51 "sent" events in 24 hours,
-791 apply rounds on record.
+and 791 apply rounds on record in the 17 days its latency report reads.
 
 What production does not yet say, because the mark is new: of those
 applications, how many went out with nobody at the keyboard. From this change

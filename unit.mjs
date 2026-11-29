@@ -4138,19 +4138,19 @@ quiet.hideJob({ company: "ZQ" });
   check("sent by: each kind is written where it is made, and nowhere else", [
     // The applier: only on a posting its page said was already applied to; every note that says so is the shared one.
     /if \(!DRY_RUN && foundAlreadyApplied\(outcome\)\) patch\.apply_mode = FOUND_APPLIED;/.test(engine),
-    (engine.match(/apply_mode/g) ?? []).length,
+    (engine.match(/apply_mode\s*[:=](?!=)/g) ?? []).length,
     (engine.match(/note: "already applied previously"/g) ?? []).length === (engine.match(/already applied previously/g) ?? []).length,
     // The extension: its by-hand list as "assisted", an already-applied page as found; its own loop's sends unmarked.
     /finishJob\(job\.id, \{ status: "applied", apply_mode: "assisted", applied_at:/.test(ext),
     /if \(outcome\.note === "already applied previously"\) patch\.apply_mode = "found_applied";/.test(ext),
-    (ext.match(/apply_mode/g) ?? []).length,
+    (ext.match(/apply_mode\s*[:=](?!=)/g) ?? []).length,
     // The panel: "I applied", in the one guarded update, for a human check, a sign-in or the Apply-yourself list.
     /status: "applied",\s*apply_mode: BY_HAND,\s*applied_at: now,\s*submitted_at: now,/.test(server),
     /\.eq\("status", "needs_help"\)\s*\.in\("help_reason", \[\.\.\.BY_HAND_REASONS\]\)\s*\.is\("submitted_at", null\)/.test(server),
     /export const BY_HAND_REASONS = \[\.\.\.HANDOFF_REASONS, "apply_yourself"\] as const;/.test(journey),
     // A job board's own receipt: the person applied there.
     /apply_mode: BY_HAND,/.test(read("./src/lib/alerts.server.ts")),
-  ], [true, 2, true, true, true, 4, true, true, true, true]);
+  ], [true, 1, true, true, true, 2, true, true, true, true]);
   // The cap: whichever migration last defines each function leaves by_hand out of its count.
   const dir = new URL("./supabase/migrations/", import.meta.url);
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();

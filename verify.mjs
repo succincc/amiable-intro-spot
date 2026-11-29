@@ -92,6 +92,17 @@ console.log(`  of those marked "no draft", in the last 72 hours (what a limited 
     }
   } else console.log(`event log: cannot be read (${res.status})`);
 }
+// Who sent each application (jobs.apply_mode, reporting.mjs). On record, all
+// time; and what was recorded as the person's own before the mark existed,
+// told by the note or the address such a record was always given: those
+// still read as sent by ApplyNow until they are marked (a decision for the
+// owner; nothing is changed from here).
+{
+  const sent = "status=in.(applied,interview,offer,rejected)";
+  const note = encodeURIComponent("Applied by the person in their own browser.");
+  console.log(`who sent, all time: applied by the person themselves ${await count(`jobs?${sent}&apply_mode=eq.by_hand`)}, found already with the employer ${await count(`jobs?${sent}&apply_mode=eq.found_applied`)}, with the person at a human check ${await count(`jobs?${sent}&apply_mode=eq.assisted`)}, of ${await count(`jobs?${sent}`)} on record`);
+  console.log(`  recorded as the person's own before the mark existed, still unmarked: by "I applied" ${await count(`jobs?${sent}&apply_mode=is.null&last_error=eq.${note}`)}; from a job board's own receipt ${await count(`jobs?${sent}&apply_mode=is.null&url=like.*%23applied-*`)}`);
+}
 const assess = await rows("assessments?select=status,kind,due_at,provider,message_id");
 if (Array.isArray(assess)) {
   const by = {};
