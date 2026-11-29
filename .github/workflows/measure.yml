@@ -101,6 +101,11 @@ jobs:
               echo "person $((PERSON + 1)), score round ${round}: HTTP ${code}"
               jq -c '{score}' /tmp/score.json 2>/dev/null | head -c 400 | safe || true
               [ "${code}" = "200" ] || break
+              # Nothing scored this round is nothing left, or nothing the
+              # model will take now: a second and third round find the same,
+              # and every person after this one, and the fresh round handed
+              # on below, wait for them. Unreadable: as before.
+              [ "$(jq -r '.score.scored // "unknown"' /tmp/score.json 2>/dev/null || echo unknown)" = "0" ] && break
               sleep 3
             done
           done
