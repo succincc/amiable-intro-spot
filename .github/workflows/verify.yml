@@ -153,10 +153,12 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs pastaudit.mjs
-      # Discovery beyond the known systems (discover.mjs, report-only until the
-      # owner sets DISCOVER_SAVE): per kind of source, what was listed, set
-      # aside before a page was fetched, eligible, the same job as another
-      # source's, qualified, saved; and the unplaced employers by system. Counts only.
+      # Discovery beyond the known systems (discover.mjs, report-only until its
+      # gate passes and discogate.mjs says save): per kind of source, what was
+      # listed, set aside before a page was fetched, eligible, the same job as
+      # another source's, qualified, saved; what was additional and what became
+      # of it; the rules each run kept; whether each kind may save; and the
+      # unplaced employers by system. Counts only.
       - name: What discovery beyond the known systems found, per source, and where the unplaced employers stand
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -195,3 +197,15 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs boardreport.mjs
+      # Last: recruitment systems in three tiers (recognised only, working
+      # reader, working application workflow), from the code, with each
+      # person's postings found, tried, sent and confirmed per tier in 30
+      # days (coverage.mjs; docs/COVERAGE.md is the written table). Reads
+      # only; counts and system names only.
+      - name: Recruitment systems by tier (recognised, read, applied on), with postings found, tried, sent and confirmed per tier
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs coverage.mjs

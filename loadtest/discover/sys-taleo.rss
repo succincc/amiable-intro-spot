@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:taleo="urn:TBERss"><channel><title>Example Hospital careers (synthetic)</title>
+<item><title>Store Manager, Gift Shop</title><link>https://phg.tbe.taleo.net/phg02/ats/careers/v2/viewRequisition?org=EXAMPLEHOSP&amp;cws=37&amp;rid=901</link><pubDate>Fri, 27 Nov 2026 14:00:00 GMT</pubDate>
+<description>Runs the hospital gift shop.</description>
+<taleo:html-description><![CDATA[<p>Runs the hospital gift shop: orders stock, schedules and trains the volunteers and the two part-time clerks, balances the till each evening and keeps the shop welcoming for patients and their visitors every day of the week.</p><p>Full-time, days.</p>]]></taleo:html-description>
+<taleo:reqId>901</taleo:reqId><taleo:location>Lakewood, CO</taleo:location><taleo:locationCity>Lakewood</taleo:locationCity><taleo:locationState>Colorado</taleo:locationState><taleo:locationCountry>US</taleo:locationCountry></item>
+<item><title>Registered Nurse, Oncology</title><link>https://phg.tbe.taleo.net/phg02/ats/careers/v2/viewRequisition?org=EXAMPLEHOSP&amp;cws=37&amp;rid=902</link><pubDate>Sat, 28 Nov 2026 14:00:00 GMT</pubDate>
+<description>Oncology floor.</description><taleo:reqId>902</taleo:reqId><taleo:location>Lakewood, CO</taleo:location></item>
+</channel></rss>

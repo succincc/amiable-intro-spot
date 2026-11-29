@@ -1,0 +1,110 @@
+{
+  "as_of": "2026-11-29T21:27Z",
+  "source": "the public log of verify.yml run 46312237822 (platforms.mjs: postings by when found, per hiring system)",
+  "people": 2,
+  "window": "30 days",
+  "systems": {
+    "workday": {
+      "found": 5649,
+      "tried": 323,
+      "sent": 168,
+      "confirmed": 122
+    },
+    "greenhouse": {
+      "found": 1770,
+      "tried": 86,
+      "sent": 58,
+      "confirmed": 39
+    },
+    "oracle": {
+      "found": 305,
+      "tried": 22,
+      "sent": 12,
+      "confirmed": 6
+    },
+    "eightfold": {
+      "found": 82,
+      "tried": 22,
+      "sent": 6,
+      "confirmed": 6
+    },
+    "successfactors": {
+      "found": 101,
+      "tried": 15,
+      "sent": 3,
+      "confirmed": 1
+    },
+    "none (own site or board)": {
+      "found": 158,
+      "tried": 17,
+      "sent": 2,
+      "confirmed": 0
+    },
+    "ashby": {
+      "found": 869,
+      "tried": 3,
+      "sent": 1,
+      "confirmed": 0
+    },
+    "smartrecruiters": {
+      "found": 300,
+      "tried": 2,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "jobvite": {
+      "found": 47,
+      "tried": 0,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "icims": {
+      "found": 44,
+      "tried": 6,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "ukg": {
+      "found": 38,
+      "tried": 11,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "bamboohr": {
+      "found": 26,
+      "tried": 9,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "adp": {
+      "found": 18,
+      "tried": 1,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "jazzhr": {
+      "found": 12,
+      "tried": 3,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "pinpoint": {
+      "found": 13,
+      "tried": 1,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "lever": {
+      "found": 114,
+      "tried": 1,
+      "sent": 0,
+      "confirmed": 0
+    },
+    "workable": {
+      "found": 20,
+      "tried": 0,
+      "sent": 0,
+      "confirmed": 0
+    }
+  }
+}

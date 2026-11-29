@@ -50,6 +50,7 @@ const FAMILIES = [
   [/(^|\.)ashbyhq\.com$/i, "ashby"],
   [/(^|\.)icims\.com$/i, "icims"],
 ];
+const SYSTEM_WORDS = new Set(FAMILIES.map(([, name]) => name));
 // Addresses that are this system's own or a tool's, and say nothing about
 // where anyone is applying.
 const OWN = /(^|\.)(supabase\.co|applynow\.lol|github\.com|githubusercontent\.com|googleapis\.com|google\.com|127\.0\.0\.1|localhost|ubuntu\.com|microsoft\.com|npmjs\.org|nodejs\.org)$/i;
@@ -163,8 +164,13 @@ const TAILS = new Map();
 const SHORT = new Map();
 const cuts = (t, sizes) => [t, ...sizes.filter((n) => n < t.length && n >= 8).map((n) => t.slice(0, n).trim())];
 export function hideJob(job) {
-  const company = String(job?.company ?? "").replace(/\s+/g, " ").trim();
+  let company = String(job?.company ?? "").replace(/\s+/g, " ").trim();
   const title = String(job?.title ?? "").replace(/\s+/g, " ").trim();
+  // An employer whose whole name is a hiring system's (the system's own
+  // maker, on its own board) is not struck out: the word is the program's
+  // name for the system, and a count "by system" would read as an alias
+  // (29 Nov: the quick reader's count for one system read "employer-7aefa").
+  if (SYSTEM_WORDS.has(company.toLowerCase())) company = "";
   // Lines are often cut to a width, so the cut forms are known too.
   if (title.length >= 6) for (const t of cuts(title, [70, 60, 52, 44, 40, 34, 30, 28, 24, 20])) SWAPS.set(t, "[a posting]");
   if (company.length >= 3) for (const c of cuts(company, [40, 30, 28, 26, 24, 22, 20, 18])) SWAPS.set(c, aliasFor(company));
@@ -216,8 +222,15 @@ function swap(line) {
     // employer; "nothing recognised", a count the resolver prints) is
     // struck out as the name is written, with its capital, and not as
     // the word. 318 lines of one count read "employer-f642d" for that.
-    const ownWord = from.length < 8 && /^[A-Za-z]+$/.test(from) && /^[A-Z]/.test(from) && vocabulary(false).lower.has(from.toLowerCase());
-    s = s.replace(new RegExp(from.length < 8 ? `(^|[^A-Za-z0-9])${body}(?![A-Za-z0-9])` : body, ownWord ? "g" : "gi"), (m, lead) => (from.length < 8 ? `${lead ?? ""}${to}` : to));
+    // A name of one word is struck out only where it stands as a word,
+    // however long it is: an employer called "Familiar" is not the middle
+    // of this program's own "unfamiliar" (29 Nov: a public count read
+    // "unemployer-090d8 hosts"). A word the name is only part of, and that
+    // is not the program's own, is struck out whole by the second net.
+    const single = /^[A-Za-z]+$/.test(from);
+    const ownWord = single && /^[A-Z]/.test(from) && vocabulary(false).lower.has(from.toLowerCase());
+    const whole = single || from.length < 8;
+    s = s.replace(new RegExp(whole ? `(^|[^A-Za-z0-9])${body}(?![A-Za-z0-9])` : body, ownWord ? "g" : "gi"), (m, lead) => (whole ? `${lead ?? ""}${to}` : to));
   }
   // Whose other companies a question names is the employer's business.
   s = s.replace(/(employer-[0-9a-f]{5}) or any of [^"|;\]]*/g, "$1 or any of [its companies]");
