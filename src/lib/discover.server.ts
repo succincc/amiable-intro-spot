@@ -435,7 +435,10 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
       // someone to list their own targets undershoots.
       const { data: p0 } = await supabase
         .from("profile")
-        .select("resume_text,target_role,current_company")
+        // (A current_company column was asked for here that no migration
+        // makes: the request failed, and the titles were never read off the
+        // resume. schemacheck.mjs found it.)
+        .select("resume_text,target_role")
         .eq("id", 1)
         .single();
 

@@ -64,8 +64,10 @@ export const Route = createFileRoute("/api/public/email/summary")({
           try {
             const { cleanHolds } = await import("@/lib/availability");
             const { sayWhen } = await import("@/lib/moments");
-            const { data: p } = await supabaseAdmin.from("profile").select("interview_holds, timezone").eq("id", 1).maybeSingle();
-            const zone = String(p?.timezone ?? "").trim() || "America/New_York";
+            // The profile has no time zone column (schemacheck.mjs): asking for one
+            // failed the request, and the week's interviews were never listed.
+            const { data: p } = await supabaseAdmin.from("profile").select("interview_holds").eq("id", 1).maybeSingle();
+            const zone = "America/New_York";
             const now = new Date();
             const booked = cleanHolds(p?.interview_holds, now)
               .filter((h) => h.state === "booked" && new Date(h.start).getTime() < now.getTime() + 7 * DAY)

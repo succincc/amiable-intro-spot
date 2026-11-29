@@ -81,3 +81,38 @@ console.log(`panel: zod 3 markers ${z3} of ${ZOD3.length}; zod 4 markers ${z4} o
     console.log(`extension download: ${buf.length} bytes, version ${version ?? "not found"}`);
   }
 }
+
+// The release marker (release.mjs): which sources the live build was made
+// from, against main's own marker. Fetched fresh, past any cache. Main's is
+// read from GitHub's raw files for this repository; on a runner checked out
+// at main its sources are fingerprinted too, so a marker main has not yet
+// been stamped with is told apart from a panel left unpublished.
+{
+  const { compareMarkers, fingerprint, panelSources } = await import("./release.mjs");
+  const json = async (url) => {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": "panelcheck", "Cache-Control": "no-cache" } });
+      if (!res.ok) return null;
+      const m = JSON.parse(await res.text());
+      return typeof m?.source === "string" && /^[0-9a-f]{64}$/.test(m.source) ? m : null;
+    } catch {
+      return null;
+    }
+  };
+  let repo = process.env.GITHUB_REPOSITORY ?? "";
+  if (!repo) {
+    try {
+      const { execFileSync } = await import("node:child_process");
+      const origin = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      repo = (origin.match(/github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?$/) ?? [])[1] ?? "";
+    } catch {
+      repo = "";
+    }
+  }
+  const live = await json(`${BASE}/version.json?t=${Date.now()}`);
+  const main = repo ? await json(`https://raw.githubusercontent.com/${repo}/main/public/version.json?t=${Date.now()}`) : null;
+  const atMain = process.env.GITHUB_REF === "refs/heads/main";
+  const mainSource = atMain ? fingerprint(panelSources()) : null;
+  const c = compareMarkers({ live, main, mainSource });
+  console.log(`release marker: live ${live ? live.release : "none"}; main ${main ? main.release : "none"}${atMain ? `; main's sources ${mainSource === main?.source ? "match its marker" : "are newer than its marker"}` : ""}; ${c.state}`);
+}

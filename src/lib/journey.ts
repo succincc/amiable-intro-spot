@@ -1,0 +1,529 @@
+// ============================================================================
+// journey.ts — the default journey, for the simplified panel: six steps from
+// a new account to START, the preconditions START is held to, and the short
+// activity feed shown once it is on. Pure: the facts come from the person's
+// own rows (journey.server.ts), read with their own session.
+//
+//   1 account        signed in, and let in by the owner
+//   2 resume         a resume on file (every application is written from it)
+//   3 email          Gmail connected, as the address applications are sent as
+//   4 preferences    what to look for and from where
+//   5 confirm        name, email and phone, and every fact said on the
+//                    person's behalf confirmed in the review (review.ts)
+//   6 start          autopilot on (START switches on start.ts's STARTED)
+//
+// Nothing here sends, schedules or changes anything; it says what is true.
+// ============================================================================
+
+export type Standing = "owner" | "approved" | "pending" | "denied" | "unknown";
+
+export type StepKey = "account" | "resume" | "email" | "preferences" | "confirm" | "start";
+
+export type JourneyStep = {
+  n: 1 | 2 | 3 | 4 | 5 | 6;
+  key: StepKey;
+  label: string;
+  done: boolean;
+  /** The first step not done: the one the page opens on. */
+  current: boolean;
+  /** One line, in the person's words: what is there, or what is missing. */
+  detail: string;
+  /** What is still missing, one short phrase each; empty when done. */
+  missing: string[];
+  /** The page where it is done today (the simplified pages may replace these). */
+  to: "/settings" | "/review" | "/answers" | "/dashboard";
+};
+
+/** What the journey is read from. Booleans and counts only: no value of the record. */
+export type JourneyFacts = {
+  standing: Standing;
+  profile: {
+    exists: boolean;
+    hasName: boolean;
+    hasEmail: boolean;
+    hasPhone: boolean;
+    /** Characters of resume text on file (start.ts asks for more than 200). */
+    resumeChars: number;
+    hasResumeFile: boolean;
+    hasPlace: boolean;
+    autopilot: boolean;
+    autoReply: boolean;
+  };
+  mail: {
+    connected: boolean;
+    /** The connected mailbox is not the address applications are sent as. */
+    mismatch: boolean;
+    lastReadAt: string | null;
+    connectedAt: string | null;
+  };
+  prefs: {
+    exists: boolean;
+    titles: number;
+    remoteOk: boolean;
+    /** Employment types chosen; null where every type is wanted (never filtered). */
+    employmentTypes: string[] | null;
+    radiusMiles: number | null;
+    dailyCap: number | null;
+  };
+  review: {
+    /** False where the database cannot yet say who said each answer. */
+    ready: boolean;
+    /** Facts and statements on file that the person has not confirmed. */
+    factsToConfirm: number;
+    /** Of those, ones that contradict another thing they said. */
+    conflicting: number;
+    /** Questions parked postings wait on (answered later, from the feed). */
+    questionsWaiting: number;
+    postingsWaiting: number;
+  };
+  /** Whether a writing key of their own is saved; undefined where not known. */
+  ownKey: boolean | undefined;
+  /** Everyone but the owner brings their own free key before START. */
+  mustHaveOwnKey: boolean;
+};
+
+export const RESUME_MIN_CHARS = 200;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The six steps, in order, each with what it still needs. */
+export function journeySteps(f: JourneyFacts): JourneyStep[] {
+  const accountIn = f.standing === "owner" || f.standing === "approved";
+  const resumeIn = f.profile.resumeChars > RESUME_MIN_CHARS;
+  const mailIn = f.mail.connected && !f.mail.mismatch;
+  const prefsMissing = [
+    ...(f.prefs.titles > 0 ? [] : ["at least one job title to look for"]),
+    ...(f.profile.hasPlace || f.prefs.remoteOk ? [] : ["where you live (or remote only)"]),
+  ];
+  const contactMissing = [
+    ...(f.profile.hasName ? [] : ["your full name"]),
+    ...(f.profile.hasEmail ? [] : ["your email address"]),
+    ...(f.profile.hasPhone ? [] : ["your phone number"]),
+  ];
+  const confirmMissing = [
+    ...contactMissing,
+    ...(f.review.factsToConfirm > 0
+      ? [
+          `${plural(f.review.factsToConfirm, "fact")} we would otherwise assume for you${f.review.conflicting ? ` (${f.review.conflicting} contradicting another answer)` : ""}`,
+        ]
+      : []),
+  ];
+  // Running is autopilot: the switch every round and every Submit asks. The
+  // replies switch (auto_reply) is START's too, but may be turned off on its
+  // own in Advanced without stopping applications.
+  const started = f.profile.autopilot;
+
+  const steps: Array<Omit<JourneyStep, "current">> = [
+    {
+      n: 1,
+      key: "account",
+      label: "Your account",
+      done: accountIn,
+      detail: accountIn
+        ? "signed in and approved"
+        : f.standing === "pending"
+          ? "your sign-up is waiting for the owner's approval"
+          : f.standing === "denied"
+            ? "this sign-up was not approved"
+            : "access could not be checked; try again in a minute",
+      missing: accountIn ? [] : ["the owner's approval"],
+      to: "/dashboard",
+    },
+    {
+      n: 2,
+      key: "resume",
+      label: "Upload your resume",
+      done: resumeIn,
+      detail: resumeIn
+        ? "resume on file; every application is written from it"
+        : f.profile.hasResumeFile
+          ? "a file is uploaded but its text could not be read; upload a PDF or Word file with selectable text"
+          : "every application is written from it",
+      missing: resumeIn ? [] : ["a resume"],
+      to: "/settings",
+    },
+    {
+      n: 3,
+      key: "email",
+      label: "Connect your email",
+      done: mailIn,
+      detail: mailIn
+        ? f.mail.lastReadAt
+          ? "connected; confirmations, codes and replies are read from it"
+          : "connected; its first reading is on the way"
+        : f.mail.connected
+          ? "the connected mailbox is not the address applications are sent as, so confirmations would never be seen"
+          : "confirmations, verification codes and employers' replies arrive there",
+      missing: mailIn
+        ? []
+        : [f.mail.connected ? "the mailbox applications are sent as" : "a connected Gmail account"],
+      to: "/settings",
+    },
+    {
+      n: 4,
+      key: "preferences",
+      label: "Employment preferences",
+      done: prefsMissing.length === 0,
+      detail: prefsMissing.length
+        ? "what to look for, and from where"
+        : `${plural(f.prefs.titles, "job title")}${f.prefs.employmentTypes?.length ? `, ${plural(f.prefs.employmentTypes.length, "employment type")}` : ", every employment type"}${f.prefs.radiusMiles ? `, within ${f.prefs.radiusMiles} miles` : ""}${f.prefs.remoteOk ? ", remote welcome" : ""}`,
+      missing: prefsMissing,
+      to: "/settings",
+    },
+    {
+      n: 5,
+      key: "confirm",
+      label: "Confirm your information",
+      done: confirmMissing.length === 0,
+      detail: confirmMissing.length
+        ? "nothing is sent on your behalf that you have not said"
+        : f.review.ready
+          ? "confirmed; nothing is assumed for you"
+          : "contact details on file",
+      missing: confirmMissing,
+      to: f.review.factsToConfirm > 0 ? "/review" : "/settings",
+    },
+    {
+      n: 6,
+      key: "start",
+      label: "START",
+      done: started,
+      detail: started
+        ? "on: finding, applying and answering every hour"
+        : "one button switches everything on; STOP switches it off",
+      missing: started ? [] : ["press START"],
+      to: "/dashboard",
+    },
+  ];
+  const first = steps.findIndex((s) => !s.done);
+  return steps.map((s, i) => ({ ...s, current: i === first }));
+}
+
+export type Precondition = { key: StepKey | "aikey"; met: boolean; why: string };
+
+/**
+ * What START is held to, each with why. Steps 1 to 5, and for everyone but
+ * the owner a free writing key of their own (the shared key's daily
+ * allowance would be gone by mid-morning across thirty people).
+ */
+export function startPreconditions(f: JourneyFacts): Precondition[] {
+  const steps = journeySteps(f).filter((s) => s.key !== "start");
+  const out: Precondition[] = steps.map((s) => ({
+    key: s.key,
+    met: s.done,
+    why: s.done ? s.detail : `${s.label}: ${s.missing.join(", ")}`,
+  }));
+  if (f.mustHaveOwnKey) {
+    out.push({
+      key: "aikey",
+      met: f.ownKey === true,
+      why:
+        f.ownKey === true
+          ? "your own writing key is saved"
+          : "Your own writing key: free, three minutes, no card; your resumes and answers are written on your own daily allowance",
+    });
+  }
+  return out;
+}
+
+export const canStart = (pre: Precondition[]) => pre.every((p) => p.met);
+
+/** What START switches on and what STOP switches off, said plainly. */
+export const START_SAYS =
+  "Switches on: finding and applying every hour (up to your daily limit), replies to interview requests with your open times, a summary each morning, and an email to you for an interview, an assessment or an offer. Follow-up notes to employers stay off unless you switch them on.";
+export const STOP_SAYS =
+  "Switched off: no new application is sent and no reply goes out. A round already working stops before its next Submit. Postings keep being found and your mail keeps being read, so receipts are still matched; nothing is lost, and START carries on from here.";
+
+// ---------------------------------------------------------------------------
+// The activity feed.
+// ---------------------------------------------------------------------------
+
+export type FeedKind =
+  | "sent"
+  | "confirmed"
+  | "question"
+  | "handoff"
+  | "uncertain"
+  | "message"
+  | "assessment"
+  | "interview"
+  | "offer";
+
+export type FeedItem = {
+  kind: FeedKind;
+  /** The person has something to do. */
+  needsYou: boolean;
+  at: string | null;
+  title: string;
+  /** The employer, as on the person's own posting; null where none. */
+  employer: string | null;
+  jobId: string | null;
+  /** What to do, in the person's words; null where nothing. */
+  action: string | null;
+  /** Where the person does it: the posting's own page, or a panel page. */
+  link: string | null;
+};
+
+export type FeedCounts = Record<FeedKind, number>;
+
+export type JobRow = {
+  id: string;
+  title: string | null;
+  company: string | null;
+  status: string | null;
+  help_reason: string | null;
+  send_hold?: string | null;
+  applied_at: string | null;
+  confirm_state: string | null;
+  confirmed_at: string | null;
+  updated_at: string | null;
+  url: string | null;
+  apply_url: string | null;
+};
+export type EmailRow = {
+  id: string;
+  subject: string | null;
+  category: string | null;
+  reply_state: string | null;
+  received_at: string | null;
+  job_id: string | null;
+};
+export type AssessmentRow = {
+  id: string;
+  status: string | null;
+  due_at: string | null;
+  due_text: string | null;
+  invited_at: string | null;
+  link: string | null;
+  job_id: string | null;
+  provider: string | null;
+};
+
+/** help_reason values whose posting waits on a check or sign-in only the person can pass, in their own browser. */
+export const HANDOFF_REASONS = ["captcha", "login"] as const;
+/** help_reason values whose posting waits on an answer from the person. */
+export const QUESTION_REASONS = ["incomplete", "unknown_question", "private_detail"] as const;
+const UNCERTAIN_REASONS = ["unconfirmed", "interrupted"];
+const SENT = new Set(["applied", "interview", "offer", "rejected"]);
+
+const clip = (s: string | null | undefined, n = 140) => {
+  const t = String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+const httpOnly = (u: string | null | undefined) =>
+  /^https?:\/\//i.test(String(u ?? "")) ? String(u) : null;
+const role = (j: JobRow) => clip(j.title) || "a posting";
+
+/**
+ * The essential feed after START: applications sent and confirmed, and the
+ * few things that need the person: a question, a check only they can pass,
+ * a send that may already have gone, an employer's message, an assessment,
+ * an interview, an offer. What needs them comes first, then the newest.
+ */
+export function buildFeed(input: {
+  jobs: JobRow[];
+  emails: EmailRow[];
+  assessments: AssessmentRow[];
+  /** Questions to answer and postings they hold (the review's counts). */
+  questions: { waiting: number; postings: number };
+  since: string;
+  limit?: number;
+}): { counts: FeedCounts; items: FeedItem[] } {
+  const items: FeedItem[] = [];
+  const byId = new Map(input.jobs.map((j) => [j.id, j]));
+  const seenJob = new Set<string>();
+  const after = (at: string | null) => Boolean(at) && String(at) >= input.since;
+
+  for (const j of input.jobs) {
+    if (seenJob.has(j.id)) continue;
+    seenJob.add(j.id);
+    const reason = String(j.help_reason ?? "");
+    const status = String(j.status ?? "");
+    if (status === "offer") {
+      items.push({
+        kind: "offer",
+        needsYou: true,
+        at: j.updated_at,
+        title: `Offer: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: "Read the offer and answer the employer",
+        link: "/inbox",
+      });
+      continue;
+    }
+    if (status === "interview") {
+      items.push({
+        kind: "interview",
+        needsYou: true,
+        at: j.updated_at,
+        title: `Interview: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: "See the time and the brief",
+        link: "/inbox",
+      });
+      continue;
+    }
+    if (
+      status === "needs_help" &&
+      (j.send_hold === "uncertain" || UNCERTAIN_REASONS.includes(reason))
+    ) {
+      items.push({
+        kind: "uncertain",
+        needsYou: true,
+        at: j.updated_at,
+        title: `May already be sent: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: "Look for a receipt; it is never sent again unless you say so",
+        link: "/dashboard",
+      });
+      continue;
+    }
+    if (status === "needs_help" && (HANDOFF_REASONS as readonly string[]).includes(reason)) {
+      items.push({
+        kind: "handoff",
+        needsYou: true,
+        at: j.updated_at,
+        title: `${reason === "login" ? "Sign-in needed" : "Human check"}: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action:
+          reason === "login"
+            ? "Sign in on the employer's site and apply; then tell us it is done"
+            : "Open it on your phone or computer, pass the check and apply; then tell us it is done",
+        link: httpOnly(j.apply_url) ?? httpOnly(j.url),
+      });
+      continue;
+    }
+    if (status === "needs_help" && reason === "assessment") {
+      // Shown from the invitation itself where one is on file.
+      if (
+        input.assessments.some(
+          (a) => a.job_id === j.id && (a.status === "invited" || a.status === "reminded"),
+        )
+      )
+        continue;
+      items.push({
+        kind: "assessment",
+        needsYou: true,
+        at: j.updated_at,
+        title: `Assessment: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: "Yours to take; open the posting",
+        link: httpOnly(j.apply_url) ?? httpOnly(j.url),
+      });
+      continue;
+    }
+    if (
+      SENT.has(status) &&
+      j.confirm_state === "confirmed" &&
+      after(j.confirmed_at ?? j.applied_at)
+    ) {
+      items.push({
+        kind: "confirmed",
+        needsYou: false,
+        at: j.confirmed_at ?? j.applied_at,
+        title: `Confirmed by the employer: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: null,
+        link: null,
+      });
+      continue;
+    }
+    if (SENT.has(status) && after(j.applied_at)) {
+      items.push({
+        kind: "sent",
+        needsYou: false,
+        at: j.applied_at,
+        title: `Applied: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: null,
+        link: null,
+      });
+    }
+  }
+
+  if (input.questions.waiting > 0) {
+    items.push({
+      kind: "question",
+      needsYou: true,
+      at: null,
+      title: `${plural(input.questions.waiting, "question")} to answer`,
+      employer: null,
+      jobId: null,
+      action: `Answer once; ${plural(input.questions.postings, "application")} then go${input.questions.postings === 1 ? "es" : ""} out`,
+      link: "/review",
+    });
+  }
+
+  for (const e of input.emails) {
+    const cat = String(e.category ?? "");
+    const job = e.job_id ? byId.get(e.job_id) : undefined;
+    // An interview or offer already shown from its posting is not shown twice.
+    if (
+      (cat === "interview" || cat === "offer") &&
+      job &&
+      (job.status === "interview" || job.status === "offer")
+    )
+      continue;
+    const state = String(e.reply_state ?? "none");
+    if (cat === "action_needed" && (state === "sent" || state === "approved")) continue;
+    if (cat !== "action_needed" && cat !== "interview" && cat !== "offer") continue;
+    items.push({
+      kind: cat === "offer" ? "offer" : cat === "interview" ? "interview" : "message",
+      needsYou: true,
+      at: e.received_at,
+      title: clip(e.subject) || "A message from an employer",
+      employer: job?.company ?? null,
+      jobId: e.job_id,
+      action:
+        state === "draft"
+          ? "A reply is drafted: read it and send it, or change it"
+          : state === "failed"
+            ? "A reply could not be sent: open it"
+            : "Read it and answer",
+      link: "/inbox",
+    });
+  }
+
+  for (const a of input.assessments) {
+    if (a.status !== "invited" && a.status !== "reminded") continue;
+    const job = a.job_id ? byId.get(a.job_id) : undefined;
+    items.push({
+      kind: "assessment",
+      needsYou: true,
+      at: a.invited_at,
+      title: `Assessment${job ? `: ${role(job)}` : ""}${a.due_text ? ` (due ${clip(a.due_text, 40)})` : ""}`,
+      employer: job?.company ?? null,
+      jobId: a.job_id,
+      action: "Yours to take; open the invitation",
+      link: httpOnly(a.link) ?? "/inbox",
+    });
+  }
+
+  const counts: FeedCounts = {
+    sent: 0,
+    confirmed: 0,
+    question: 0,
+    handoff: 0,
+    uncertain: 0,
+    message: 0,
+    assessment: 0,
+    interview: 0,
+    offer: 0,
+  };
+  for (const i of items) counts[i.kind] += i.kind === "question" ? input.questions.waiting : 1;
+  items.sort(
+    (a, b) =>
+      Number(b.needsYou) - Number(a.needsYou) ||
+      String(b.at ?? "9").localeCompare(String(a.at ?? "9")),
+  );
+  return { counts, items: items.slice(0, Math.max(1, input.limit ?? 50)) };
+}

@@ -1,0 +1,569 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import fs from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  buildFeed,
+  canStart,
+  journeySteps,
+  startPreconditions,
+  type JourneyFacts,
+} from "./journey";
+import { readActivity, readJourney, recordHandled, setRunning } from "./journey.server";
+import { STATEMENT_LABELS } from "./questionnaire";
+
+// ---------------------------------------------------------------------------
+// A database with several people in it, read the way row-level security
+// leaves it to a signed-in session: every table answers with the session's
+// own rows only. A query the server function sends is answered as PostgREST
+// would (the filters it uses), so what comes back is whatever the function's
+// own query reaches inside that person's rows.
+// ---------------------------------------------------------------------------
+type Row = Record<string, any>;
+type Store = Record<string, Row[]>;
+
+function sessionOf(store: Store, me: string, standing: Record<string, string> = {}) {
+  const writes: Array<{ table: string; patch: Row; ids: string[] }> = [];
+  const query = (table: string) => {
+    const filters: Array<(r: Row) => boolean> = [];
+    let patch: Row | null = null;
+    let head = false;
+    let counting = false;
+    let returning = false;
+    let limit = Infinity;
+    let from = 0;
+    let orderBy: { col: string; asc: boolean } | null = null;
+    const own = () => (store[table] ??= []).filter((r) => r["user_id"] === me);
+    const exec = async (single: boolean) => {
+      const hit = own().filter((r) => filters.every((f) => f(r)));
+      if (patch) {
+        for (const r of hit) Object.assign(r, patch);
+        writes.push({ table, patch, ids: hit.map((r) => String(r["id"])) });
+        return { data: returning ? hit.map((r) => ({ ...r })) : null, error: null };
+      }
+      let out = [...hit];
+      if (orderBy) {
+        const { col, asc } = orderBy;
+        out.sort((a, b) => (String(a[col] ?? "") < String(b[col] ?? "") ? -1 : 1) * (asc ? 1 : -1));
+      }
+      out = out.slice(from, Math.min(out.length, from + limit));
+      if (head) return { data: null, count: hit.length, error: null };
+      if (single) return { data: out[0] ? { ...out[0] } : null, error: null };
+      return { data: out.map((r) => ({ ...r })), count: counting ? hit.length : null, error: null };
+    };
+    const q: any = {
+      select: (_cols?: string, o?: { count?: string; head?: boolean }) => {
+        if (patch) returning = true;
+        if (o?.head) head = true;
+        if (o?.count) counting = true;
+        return q;
+      },
+      update: (p: Row) => {
+        patch = p;
+        return q;
+      },
+      eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
+      neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
+      in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
+      gte: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) >= v), q),
+      is: (c: string, v: unknown) => (
+        filters.push((r) => (v === null ? r[c] == null : r[c] === v)),
+        q
+      ),
+      order: (col: string, o?: { ascending?: boolean }) => (
+        (orderBy = { col, asc: o?.ascending !== false }),
+        q
+      ),
+      limit: (n: number) => ((limit = n), q),
+      range: (a: number, b: number) => ((from = a), (limit = b - a + 1), q),
+      maybeSingle: () => exec(true),
+      then: (ok: any, bad: any) => exec(false).then(ok, bad),
+    };
+    return q;
+  };
+  return {
+    writes,
+    db: {
+      from: query,
+      rpc: async (fn: string) =>
+        fn === "request_access"
+          ? { data: standing[me] ?? "approved", error: null }
+          : { data: null, error: { message: `function ${fn} does not exist` } },
+    },
+  };
+}
+
+const A = "00000000-0000-4000-8000-00000000000a";
+const B = "00000000-0000-4000-8000-00000000000b";
+const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+const job = (user: string, id: string, extra: Row): Row => ({
+  id,
+  user_id: user,
+  title: `Role ${id.slice(-2)}`,
+  company: `Employer ${user === A ? "Alpha" : "Bravo"} ${id.slice(-2)}`,
+  status: "new",
+  help_reason: null,
+  send_hold: null,
+  submitted_at: null,
+  applied_at: null,
+  confirm_state: null,
+  confirmed_at: null,
+  updated_at: ago(1),
+  url: `https://jobs.example.test/${id}`,
+  apply_url: null,
+  ...extra,
+});
+const jid = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`;
+
+/** Two people: A ready to start, B with nothing but a different set of postings. */
+function world(): Store {
+  return {
+    profile: [
+      {
+        id: 1,
+        user_id: A,
+        full_name: "Synthetic Alpha",
+        email: "alpha@example.test",
+        phone: "5550100",
+        resume_text: "x".repeat(400),
+        city: "Exampleton",
+        state: "EX",
+        autopilot: false,
+        auto_reply: false,
+        veteran_status: null,
+      },
+      {
+        id: 1,
+        user_id: B,
+        full_name: "Synthetic Bravo",
+        email: "bravo@example.test",
+        phone: "",
+        resume_text: "",
+        autopilot: true,
+        auto_reply: true,
+      },
+    ],
+    google_tokens: [
+      {
+        id: 1,
+        user_id: A,
+        refresh_token: "synthetic-refresh",
+        email: "alpha@example.test",
+        connected_at: ago(30),
+      },
+      {
+        id: 1,
+        user_id: B,
+        refresh_token: "synthetic-refresh-b",
+        email: "someone-else@example.test",
+        connected_at: ago(30),
+      },
+    ],
+    email_sync: [{ id: 1, user_id: A, last_run_at: ago(0.5) }],
+    search_config: [
+      {
+        id: 1,
+        user_id: A,
+        titles: ["store associate"],
+        remote_ok: false,
+        employment_types: ["full_time"],
+        radius_miles: 25,
+        daily_cap: 300,
+      },
+      {
+        id: 1,
+        user_id: B,
+        titles: [],
+        remote_ok: false,
+        employment_types: null,
+        radius_miles: null,
+        daily_cap: 50,
+      },
+    ],
+    user_keys: [{ user_id: A, gemini_key: "sealed:synthetic" }],
+    answers: [],
+    // A has answered every statement in the review; B none.
+    review_marks: Object.keys(STATEMENT_LABELS).map((id) => ({
+      user_id: A,
+      item: `statement:${id}`,
+      state: "confirmed",
+      value: "Yes",
+      at: ago(40),
+    })),
+    jobs: [
+      job(A, jid(1), { status: "applied", applied_at: ago(5) }),
+      job(A, jid(2), {
+        status: "applied",
+        applied_at: ago(30),
+        confirm_state: "confirmed",
+        confirmed_at: ago(20),
+      }),
+      job(A, jid(3), {
+        status: "needs_help",
+        help_reason: "captcha",
+        apply_url: "https://apply.example.test/3",
+      }),
+      job(A, jid(4), {
+        status: "needs_help",
+        help_reason: "unconfirmed",
+        send_hold: "uncertain",
+        submitted_at: ago(3),
+      }),
+      job(A, jid(5), { status: "interview", applied_at: ago(48) }),
+      job(B, jid(11), { status: "applied", applied_at: ago(2) }),
+      job(B, jid(12), { status: "needs_help", help_reason: "login" }),
+      job(B, jid(13), { status: "offer", applied_at: ago(80) }),
+      // An assessment the posting stopped on, with its invitation on file: shown once, from the invitation.
+      job(B, jid(14), { status: "needs_help", help_reason: "assessment" }),
+      // One with no invitation on file: shown from the posting.
+      job(A, jid(6), {
+        status: "needs_help",
+        help_reason: "assessment",
+        apply_url: "https://apply.example.test/6",
+      }),
+    ],
+    emails: [
+      {
+        id: "e1",
+        user_id: A,
+        direction: "in",
+        category: "action_needed",
+        subject: "Please send your availability",
+        reply_state: "draft",
+        received_at: ago(2),
+        job_id: jid(1),
+      },
+      {
+        id: "e2",
+        user_id: A,
+        direction: "in",
+        category: "interview",
+        subject: "Interview for Role 05",
+        reply_state: "none",
+        received_at: ago(4),
+        job_id: jid(5),
+      },
+      {
+        id: "e11",
+        user_id: B,
+        direction: "in",
+        category: "offer",
+        subject: "Offer for Role 13",
+        reply_state: "none",
+        received_at: ago(1),
+        job_id: jid(13),
+      },
+    ],
+    assessments: [
+      {
+        id: "a11",
+        user_id: B,
+        status: "invited",
+        due_at: null,
+        due_text: "Dec 3",
+        invited_at: ago(6),
+        link: "https://assess.example.test/b",
+        job_id: jid(14),
+        provider: "synthetic",
+      },
+    ],
+  };
+}
+
+describe("the journey, read with the person's own session", () => {
+  it("each person sees their own six steps", async () => {
+    const store = world();
+    const a = await readJourney(sessionOf(store, A).db);
+    expect(a.steps.map((s) => [s.n, s.key, s.done])).toEqual([
+      [1, "account", true],
+      [2, "resume", true],
+      [3, "email", true],
+      [4, "preferences", true],
+      [5, "confirm", true],
+      [6, "start", false],
+    ]);
+    expect(a.canStart).toBe(true);
+    expect(a.steps.find((s) => s.current)?.key).toBe("start");
+
+    const b = await readJourney(sessionOf(store, B, { [B]: "approved" }).db);
+    expect(b.steps.filter((s) => !s.done).map((s) => s.key)).toEqual([
+      "resume",
+      "email",
+      "preferences",
+      "confirm",
+    ]);
+    // B's mailbox is not the address B's applications go out as.
+    expect(b.steps.find((s) => s.key === "email")?.missing).toEqual([
+      "the mailbox applications are sent as",
+    ]);
+    expect(b.preconditions.find((p) => p.key === "aikey")?.met).toBe(false);
+    expect(b.canStart).toBe(false);
+    // Nothing of A's is in B's answer.
+    expect(JSON.stringify(b)).not.toMatch(/Alpha|alpha@/);
+  });
+
+  it("a fact still at its default, never confirmed, holds step 5 (the review's own reading)", async () => {
+    const store = world();
+    Object.assign(
+      store["profile"]!.find((p) => p["user_id"] === A)!,
+      { work_authorized: "Yes" },
+    );
+    const a = await readJourney(sessionOf(store, A).db);
+    expect(a.steps.find((s) => s.key === "confirm")).toMatchObject({
+      done: false,
+      current: true,
+      to: "/review",
+    });
+    expect(a.canStart).toBe(false);
+    store["review_marks"]!.push({
+      user_id: A,
+      item: "fact:work_authorized",
+      state: "confirmed",
+      value: "Yes",
+      at: ago(1),
+    });
+    expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(true);
+    // B confirming the same fact confirms nothing of A's.
+    Object.assign(
+      store["profile"]!.find((p) => p["user_id"] === A)!,
+      { needs_sponsorship: "No" },
+    );
+    store["review_marks"]!.push({
+      user_id: B,
+      item: "fact:needs_sponsorship",
+      state: "confirmed",
+      value: "No",
+      at: ago(1),
+    });
+    expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(false);
+  });
+
+  it("START is refused with the reasons until every precondition is met; STOP never is", async () => {
+    const store = world();
+    const b = sessionOf(store, B);
+    const refused = await setRunning(b.db, true);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok)
+      expect(refused.unmet.map((u) => u.key)).toEqual([
+        "resume",
+        "email",
+        "preferences",
+        "confirm",
+        "aikey",
+      ]);
+    expect(b.writes).toEqual([]);
+
+    const stopped = await setRunning(b.db, false);
+    expect(stopped).toMatchObject({ ok: true, running: false });
+    expect(store["profile"]!.find((p) => p["user_id"] === B)).toMatchObject({
+      autopilot: false,
+      auto_reply: false,
+    });
+    // A's switch is untouched by B's STOP.
+    expect(store["profile"]!.find((p) => p["user_id"] === A)).toMatchObject({ autopilot: false });
+
+    const a = sessionOf(store, A);
+    let woke = 0;
+    const started = await setRunning(a.db, true, async () => (woke++, true));
+    expect(started).toMatchObject({ ok: true, running: true, backfill: "started" });
+    expect(woke).toBe(1);
+    expect(store["profile"]!.find((p) => p["user_id"] === A)).toMatchObject({
+      autopilot: true,
+      auto_reply: true,
+      daily_summary: true,
+      notify_moments: true,
+    });
+    expect(store["profile"]!.find((p) => p["user_id"] === B)).toMatchObject({ autopilot: false });
+    expect(a.writes.every((w) => w.table === "profile")).toBe(true);
+  });
+
+  it("the activity feed is the person's own: sent, confirmed, and what needs them first", async () => {
+    const store = world();
+    const a = await readActivity(sessionOf(store, A).db, 14);
+    expect(a.counts).toMatchObject({
+      sent: 3,
+      confirmed: 1,
+      handoff: 1,
+      uncertain: 1,
+      interview: 1,
+      message: 1,
+      offer: 0,
+      assessment: 1,
+    });
+    expect(a.items.find((i) => i.kind === "assessment")?.link).toBe("https://apply.example.test/6");
+    expect(a.items.slice(0, a.needsYou).every((i) => i.needsYou)).toBe(true);
+    expect(a.items.find((i) => i.kind === "handoff")?.link).toBe("https://apply.example.test/3");
+    expect(a.items.find((i) => i.kind === "message")?.action).toMatch(/drafted/);
+    // The interview is shown once, from its posting, not again from its email.
+    expect(a.items.filter((i) => i.kind === "interview")).toHaveLength(1);
+    expect(JSON.stringify(a)).not.toMatch(/Bravo|Role 1[123]|assess\.example/);
+
+    const b = await readActivity(sessionOf(store, B).db, 14);
+    expect(b.counts).toMatchObject({
+      sent: 2,
+      handoff: 1,
+      offer: 1,
+      assessment: 1,
+      interview: 0,
+      message: 0,
+    });
+    // One assessment, from its invitation, though its posting stopped on it too.
+    expect(b.items.filter((i) => i.kind === "assessment").map((i) => i.link)).toEqual([
+      "https://assess.example.test/b",
+    ]);
+    expect(JSON.stringify(b)).not.toMatch(/Alpha|Role 0\d|apply\.example\.test\/[36]/);
+  });
+
+  it("a hand-off done in the person's own browser is recorded only on their own waiting posting", async () => {
+    const store = world();
+    const b = sessionOf(store, B);
+    // B names A's waiting posting: nothing of A's changes.
+    expect(await recordHandled(b.db, jid(3), "applied")).toMatchObject({
+      ok: false,
+      state: "not_waiting",
+    });
+    expect(store["jobs"]!.find((j) => j["id"] === jid(3))).toMatchObject({
+      status: "needs_help",
+      help_reason: "captcha",
+      submitted_at: null,
+    });
+
+    const a = sessionOf(store, A);
+    // A held, uncertain posting is not a hand-off: only reconsiderPosting moves it.
+    expect(await recordHandled(a.db, jid(4), "applied")).toMatchObject({ ok: false });
+    expect(store["jobs"]!.find((j) => j["id"] === jid(4))).toMatchObject({
+      status: "needs_help",
+      send_hold: "uncertain",
+    });
+
+    expect(await recordHandled(a.db, jid(3), "applied")).toMatchObject({
+      ok: true,
+      state: "applied",
+    });
+    const done = store["jobs"]!.find((j) => j["id"] === jid(3))!;
+    expect(done).toMatchObject({ status: "applied", confirm_state: "pending", help_reason: null });
+    expect(done["submitted_at"]).toBeTruthy();
+    // Once recorded, never recorded twice.
+    expect(await recordHandled(a.db, jid(3), "applied")).toMatchObject({ ok: false });
+
+    expect(await recordHandled(b.db, jid(12), "not_applying")).toMatchObject({
+      ok: true,
+      state: "not_applying",
+    });
+    expect(store["jobs"]!.find((j) => j["id"] === jid(12))).toMatchObject({ status: "skipped" });
+  });
+
+  it("takes no person from the caller and never reaches for the server's own key", () => {
+    for (const f of ["journey.server.ts", "journey.functions.ts", "journey.ts"]) {
+      const src = fs.readFileSync(new URL(`./${f}`, import.meta.url), "utf8");
+      expect(src, f).not.toMatch(/client\.server|supabaseAdmin|service_role|forUser\(/);
+      expect(src, f).not.toMatch(/user_id\s*[:=]\s*(data|input|d)\b/);
+    }
+    const fns = fs.readFileSync(new URL("./journey.functions.ts", import.meta.url), "utf8");
+    expect(fns.match(/createServerFn\(/g)?.length).toBe(
+      fns.match(/\.middleware\(\[requireSupabaseAuth\]\)/g)?.length,
+    );
+  });
+});
+
+describe("the journey's rules", () => {
+  const ready: JourneyFacts = {
+    standing: "approved",
+    profile: {
+      exists: true,
+      hasName: true,
+      hasEmail: true,
+      hasPhone: true,
+      resumeChars: 500,
+      hasResumeFile: true,
+      hasPlace: true,
+      autopilot: false,
+      autoReply: false,
+    },
+    mail: { connected: true, mismatch: false, lastReadAt: null, connectedAt: null },
+    prefs: {
+      exists: true,
+      titles: 2,
+      remoteOk: false,
+      employmentTypes: null,
+      radiusMiles: 25,
+      dailyCap: 300,
+    },
+    review: {
+      ready: true,
+      factsToConfirm: 0,
+      conflicting: 0,
+      questionsWaiting: 3,
+      postingsWaiting: 4,
+    },
+    ownKey: true,
+    mustHaveOwnKey: true,
+  };
+  it("questions parked on postings do not hold START; facts said on the person's behalf do", () => {
+    expect(canStart(startPreconditions(ready))).toBe(true);
+    const facts = { ...ready, review: { ...ready.review, factsToConfirm: 2, conflicting: 1 } };
+    const pre = startPreconditions(facts);
+    expect(canStart(pre)).toBe(false);
+    expect(pre.find((p) => p.key === "confirm")?.why).toMatch(/2 facts .*1 contradicting/);
+  });
+  it("a pending sign-up, a mailbox not the sending address, or no key of their own each hold START", () => {
+    for (const f of [
+      { ...ready, standing: "pending" as const },
+      { ...ready, mail: { ...ready.mail, mismatch: true } },
+      { ...ready, ownKey: false },
+      { ...ready, profile: { ...ready.profile, resumeChars: 150 } },
+      { ...ready, prefs: { ...ready.prefs, titles: 0 } },
+    ])
+      expect(canStart(startPreconditions(f))).toBe(false);
+    // The owner's key is the shared one.
+    expect(canStart(startPreconditions({ ...ready, ownKey: false, mustHaveOwnKey: false }))).toBe(
+      true,
+    );
+  });
+  it("remote only stands in for a home place", () => {
+    const f = { ...ready, profile: { ...ready.profile, hasPlace: false } };
+    expect(journeySteps(f).find((s) => s.key === "preferences")?.done).toBe(false);
+    expect(
+      journeySteps({ ...f, prefs: { ...f.prefs, remoteOk: true } }).find(
+        (s) => s.key === "preferences",
+      )?.done,
+    ).toBe(true);
+  });
+  it("a link offered in the feed is the posting's own web address, never anything else", () => {
+    const feed = buildFeed({
+      jobs: [
+        {
+          id: "j1",
+          title: "A",
+          company: "E",
+          status: "needs_help",
+          help_reason: "captcha",
+          applied_at: null,
+          confirm_state: null,
+          confirmed_at: null,
+          updated_at: null,
+          url: "javascript:alert(1)",
+          apply_url: null,
+        },
+      ],
+      emails: [],
+      assessments: [
+        {
+          id: "a",
+          status: "invited",
+          due_at: null,
+          due_text: null,
+          invited_at: null,
+          link: "data:text/html,x",
+          job_id: null,
+          provider: null,
+        },
+      ],
+      questions: { waiting: 0, postings: 0 },
+      since: ago(24),
+    });
+    expect(feed.items.find((i) => i.kind === "handoff")?.link).toBeNull();
+    expect(feed.items.find((i) => i.kind === "assessment")?.link).toBe("/inbox");
+  });
+});
