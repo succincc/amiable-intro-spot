@@ -62,6 +62,27 @@ export type Database = {
           },
         ]
       }
+      answer_picks: {
+        Row: {
+          answer: string
+          created_at: string
+          pick_key: string
+          user_id: string
+        }
+        Insert: {
+          answer: string
+          created_at?: string
+          pick_key: string
+          user_id?: string
+        }
+        Update: {
+          answer?: string
+          created_at?: string
+          pick_key?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       answers: {
         Row: {
           answer: string
@@ -72,6 +93,8 @@ export type Database = {
           id: string
           last_used: string | null
           options: Json
+          provenance: string | null
+          provenance_at: string | null
           q_key: string
           question: string
           reusable: boolean | null
@@ -87,6 +110,8 @@ export type Database = {
           id?: string
           last_used?: string | null
           options?: Json
+          provenance?: string | null
+          provenance_at?: string | null
           q_key: string
           question: string
           reusable?: boolean | null
@@ -102,6 +127,8 @@ export type Database = {
           id?: string
           last_used?: string | null
           options?: Json
+          provenance?: string | null
+          provenance_at?: string | null
           q_key?: string
           question?: string
           reusable?: boolean | null
@@ -125,6 +152,7 @@ export type Database = {
       archive_ledger: {
         Row: {
           bytes: number
+          codec: string
           created_at: string
           cutoffs: Json | null
           format: number
@@ -144,6 +172,7 @@ export type Database = {
         }
         Insert: {
           bytes: number
+          codec?: string
           created_at?: string
           cutoffs?: Json | null
           format?: number
@@ -163,6 +192,7 @@ export type Database = {
         }
         Update: {
           bytes?: number
+          codec?: string
           created_at?: string
           cutoffs?: Json | null
           format?: number
@@ -523,6 +553,7 @@ export type Database = {
           notified_at: string | null
           received_at: string | null
           replied_at: string | null
+          reply_by: string | null
           reply_draft: string | null
           reply_error: string | null
           reply_state: string | null
@@ -550,6 +581,7 @@ export type Database = {
           notified_at?: string | null
           received_at?: string | null
           replied_at?: string | null
+          reply_by?: string | null
           reply_draft?: string | null
           reply_error?: string | null
           reply_state?: string | null
@@ -577,6 +609,7 @@ export type Database = {
           notified_at?: string | null
           received_at?: string | null
           replied_at?: string | null
+          reply_by?: string | null
           reply_draft?: string | null
           reply_error?: string | null
           reply_state?: string | null
@@ -723,6 +756,7 @@ export type Database = {
       job_events: {
         Row: {
           at: string
+          detail: Json | null
           id: number
           job_id: string
           kind: string
@@ -730,6 +764,7 @@ export type Database = {
         }
         Insert: {
           at?: string
+          detail?: Json | null
           id?: never
           job_id: string
           kind: string
@@ -737,6 +772,7 @@ export type Database = {
         }
         Update: {
           at?: string
+          detail?: Json | null
           id?: never
           job_id?: string
           kind?: string
@@ -774,6 +810,8 @@ export type Database = {
           phone: string | null
           posted_at: string | null
           remote: boolean | null
+          reoffered_at: string | null
+          reoffered_for: string | null
           salary_max: number | null
           salary_min: number | null
           salary_text: string | null
@@ -821,6 +859,8 @@ export type Database = {
           phone?: string | null
           posted_at?: string | null
           remote?: boolean | null
+          reoffered_at?: string | null
+          reoffered_for?: string | null
           salary_max?: number | null
           salary_min?: number | null
           salary_text?: string | null
@@ -868,6 +908,8 @@ export type Database = {
           phone?: string | null
           posted_at?: string | null
           remote?: boolean | null
+          reoffered_at?: string | null
+          reoffered_for?: string | null
           salary_max?: number | null
           salary_min?: number | null
           salary_text?: string | null
@@ -1200,6 +1242,30 @@ export type Database = {
           willing_to_relocate?: string | null
           work_authorized?: string | null
           years_experience?: string | null
+        }
+        Relationships: []
+      }
+      review_marks: {
+        Row: {
+          at: string
+          item: string
+          state: string
+          user_id: string
+          value: string | null
+        }
+        Insert: {
+          at?: string
+          item: string
+          state: string
+          user_id?: string
+          value?: string | null
+        }
+        Update: {
+          at?: string
+          item?: string
+          state?: string
+          user_id?: string
+          value?: string | null
         }
         Relationships: []
       }
@@ -1556,18 +1622,34 @@ export type Database = {
         Args: { e: Database["public"]["Tables"]["emails"]["Row"] }
         Returns: boolean
       }
+      archive_name_pattern: { Args: never; Returns: string }
       archive_next_part: {
         Args: { p_kind: string; p_period: string; p_user: string }
         Returns: number
       }
-      archive_object_path: {
-        Args: {
-          p_kind: string
-          p_part: number
-          p_period: string
-          p_user: string
-        }
-        Returns: string
+      archive_object_path:
+        | {
+            Args: {
+              p_kind: string
+              p_part: number
+              p_period: string
+              p_user: string
+            }
+            Returns: string
+          }
+        | {
+            Args: {
+              p_codec: string
+              p_kind: string
+              p_part: number
+              p_period: string
+              p_user: string
+            }
+            Returns: string
+          }
+      archive_orphans: {
+        Args: { p_dry?: boolean; p_max?: number }
+        Returns: Json
       }
       archive_path_locked: { Args: { p_path: string }; Returns: boolean }
       archive_period_bounds: {
@@ -1597,6 +1679,7 @@ export type Database = {
       archive_record2: {
         Args: {
           p_bytes: number
+          p_codec?: string
           p_cut: Json
           p_digest: Json
           p_kind: string
@@ -1727,6 +1810,7 @@ export type Database = {
       is_active_member: { Args: never; Returns: boolean }
       is_app_owner: { Args: never; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
+      note_says_pressed: { Args: { note: string }; Returns: boolean }
       posting_texts_gc: {
         Args: { p_dry?: boolean; p_max?: number }
         Returns: Json
@@ -1773,6 +1857,7 @@ export type Database = {
       schema_report: { Args: never; Returns: Json }
       storage_detail: { Args: never; Returns: Json }
       storage_report: { Args: never; Returns: Json }
+      storage_usage: { Args: never; Returns: Json }
       url_fingerprint: { Args: { u: string }; Returns: number }
       workspaces_ready: { Args: never; Returns: boolean }
     }

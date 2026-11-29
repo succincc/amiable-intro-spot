@@ -252,9 +252,12 @@ function ResumeBlock({ initial }: { initial: Profile }) {
       // In the person's own folder of the private store: nobody else can open it.
       const me = (await supabase.auth.getUser()).data.user?.id;
       if (!me) throw new Error("Sign in again to upload a resume.");
-      const path = `u/${me}/resume/${Date.now()}-${f.name.replace(/[^\w.-]+/g, "_")}`;
-      const up = await supabase.storage.from("artifacts").upload(path, f, f.type ? { upsert: true, contentType: f.type } : { upsert: true });
-      if (up.error) throw up.error;
+      const digest = await crypto.subtle.digest("SHA-256", await f.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const ext = f.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "txt";
+      const path = `u/${me}/resume/${sha256}.${ext}`;
+      const up = await supabase.storage.from("artifacts").upload(path, f, f.type ? { upsert: false, contentType: f.type } : { upsert: false });
+      if (up.error && !/already exists/i.test(up.error.message)) throw up.error;
       const wc = extracted.split(/\s+/).filter(Boolean).length;
       const { error } = await supabase.from("profile").update({
         resume_text: extracted, resume_word_count: wc, resume_file_path: path, resume_file_name: f.name, resume_error: null,

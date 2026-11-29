@@ -10,6 +10,7 @@ import { RecordCard } from "@/components/mission-control/record-card";
 import { CallSheet } from "@/components/mission-control/call-sheet";
 import { AssessmentsCard } from "@/components/mission-control/assessments-card";
 import { QuestionnaireCard, questionnaireQueryOptions } from "@/components/mission-control/questionnaire-card";
+import { ReviewCard, reviewQueryOptions } from "@/components/mission-control/review-card";
 import { supabase } from "@/integrations/supabase/client";
 import {
   relTime, clockTime,
@@ -19,8 +20,11 @@ import { runApplier, runDiscovery, runScoring, runSweep } from "@/lib/engine.fun
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   loader: async ({ context }) => {
-    // Keep a questionnaire read failure inside its card, not the whole dashboard.
-    await context.queryClient.ensureQueryData(questionnaireQueryOptions).catch(() => undefined);
+    // Keep a review read failure inside its card, not the whole dashboard.
+    await Promise.all([
+      context.queryClient.ensureQueryData(reviewQueryOptions).catch(() => undefined),
+      context.queryClient.ensureQueryData(questionnaireQueryOptions).catch(() => undefined),
+    ]);
   },
   head: () => ({
     meta: [
@@ -117,6 +121,8 @@ function Dashboard() {
       <StartCard />
 
       <RecordCard />
+
+      <ReviewCard />
 
       <QuestionnaireCard />
 

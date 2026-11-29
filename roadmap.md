@@ -14,7 +14,7 @@
 # Daily summary, availability, and heartbeat
 - [x] Confirm synced main includes 489994e or newer.
 - [x] Apply the three requested migrations in order and verify the schema and timer (both extensions available; five-minute timer active).
-- [x] Run all tests and publishing security checks (63 tests passed; build OK; basic scan found no issues).
+- [x] Run tests and publishing security checks (63 tests passed; build OK; basic scan found no issues).
 - [x] Commit generated migration files and request publishing.
 
 # Remove database timer
@@ -34,3 +34,10 @@
 - [x] Add the requested dashboard card using the existing questionnaire functions, with blank answer drafts.
 - [x] Verify database changes, real answer saving and queue read-back, failure messages, and mobile layout; 427 tests passed (6 skipped).
 - [x] Save the requested UI and generated migration records.
+
+# Onboarding review and reply safeguards
+- [x] Apply the five requested database migrations in order.
+- [x] Add the dashboard review card and refetch it with the questionnaire card.
+- [x] Update answer provenance, inbox reply safeguards, and resume upload paths.
+- [x] Verify the extension package is version 1.3.0.
+- [ ] Run tests, verify the main screens, commit, and publish.

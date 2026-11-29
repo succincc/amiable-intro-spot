@@ -38,7 +38,12 @@ function Answers() {
   const needCount = (q.data ?? []).filter((a) => !a.confirmed).length;
 
   async function save(a: Answer, answer: string) {
-    const { error } = await supabase.from("answers").update({ answer, confirmed: true }).eq("id", a.id);
+    const values = { answer, confirmed: true, generated: false, provenance: "person" as const };
+    let { error } = await supabase.from("answers").update(values).eq("id", a.id);
+    if (error && /provenance/i.test(error.message)) {
+      const { provenance: _provenance, ...withoutProvenance } = values;
+      ({ error } = await supabase.from("answers").update(withoutProvenance).eq("id", a.id));
+    }
     if (error) throw error;
     void qc.invalidateQueries({ queryKey: ["answers"] });
   }

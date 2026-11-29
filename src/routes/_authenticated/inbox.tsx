@@ -78,10 +78,15 @@ function Inbox() {
               {open === e.id ? (
                 <div className="space-y-2 bg-card p-2">
                   <pre className="whitespace-pre-wrap">{e.body ?? e.snippet}</pre>
-                  {e.reply_state === "failed" && e.reply_error ? (
+                  {e.reply_error?.startsWith("held:") ? (
+                    <div className="border border-warning/60 p-2 text-warning">Not sent automatically: {e.reply_error.slice(5).trim()}</div>
+                  ) : null}
+                  {e.reply_state === "failed" && e.reply_error === "sending" ? (
+                    <div className="border border-warning/60 p-2 text-warning">This may already have been sent; check your Gmail Sent folder</div>
+                  ) : e.reply_state === "failed" && e.reply_error && !e.reply_error.startsWith("held:") ? (
                     <div className="border border-destructive/60 p-2 text-destructive">reply failed: {e.reply_error}</div>
                   ) : null}
-                  {e.reply_draft && e.reply_state !== "sent" ? (
+                  {e.reply_draft && e.reply_state !== "sent" && !(e.reply_state === "failed" && e.reply_error === "sending") ? (
                     <ReplyEditor key={e.id + (e.reply_draft ?? "")} id={e.id} draft={e.reply_draft} state={e.reply_state} onDone={() => void qc.invalidateQueries({ queryKey: ["emails"] })} />
                   ) : null}
                 </div>
@@ -106,7 +111,7 @@ function ReplyEditor({ id, draft, state, onDone }: { id: string; draft: string; 
   const [text, setText] = useState(draft);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  async function save(patch: { reply_state?: string; reply_draft?: string | null; reply_error?: string | null }) {
+  async function save(patch: { reply_state?: string; reply_draft?: string | null; reply_error?: string | null; reply_by?: "person" }) {
     setBusy(true); setErr(null);
     const { error } = await supabase.from("emails").update(patch).eq("id", id);
     setBusy(false);
@@ -117,7 +122,7 @@ function ReplyEditor({ id, draft, state, onDone }: { id: string; draft: string; 
       <div className="text-muted-foreground">reply draft{state === "approved" ? " — queued, the Gmail bridge sends it within 5 minutes" : ""}</div>
       <textarea rows={8} className={inputCls} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="flex flex-wrap gap-2">
-        <Btn variant="primary" disabled={busy || !text.trim()} onClick={() => save({ reply_draft: text, reply_state: "approved", reply_error: null })}>send</Btn>
+        <Btn variant="primary" disabled={busy || !text.trim()} onClick={() => save({ reply_draft: text, reply_state: "approved", reply_error: null, reply_by: "person" })}>send</Btn>
         <Btn disabled={busy} onClick={() => save({ reply_state: "none", reply_draft: null, reply_error: "discarded" })}>discard</Btn>
         <Btn disabled={busy} onClick={() => save({ reply_draft: null })}>rewrite</Btn>
       </div>
