@@ -134,9 +134,14 @@ begin
     begin
       execute c;
       raise exception 'FAIL: a person ran %', c;
-    exception when raise_exception then
-      if sqlerrm like 'FAIL%' then raise; end if;
-      if sqlerrm <> 'owner only' then raise exception 'FAIL: % refused for another reason: %', c, sqlerrm; end if;
+    exception
+      when raise_exception then
+        if sqlerrm like 'FAIL%' then raise; end if;
+        if sqlerrm <> 'owner only' then raise exception 'FAIL: % refused for another reason: %', c, sqlerrm; end if;
+      -- Letting go of text or mail with no file first is nobody's since
+      -- 20261129100000.
+      when insufficient_privilege then
+        if c not like '%archive_slim%' and c not like '%archive_mail%' then raise exception 'FAIL: % refused for another reason: %', c, sqlerrm; end if;
     end;
   end loop;
   begin

@@ -685,6 +685,121 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Adaptive archival (archive.mjs, growth.mjs; migration 20261129100000):
+  // the levels, the file's shape and hash with each row's version, the
+  // order of the steps, and the projection's sense.
+  process.env.ARCHIVE_IMPORT_ONLY = "1";
+  const ar = await import("./archive.mjs");
+  const gr = await import("./growth.mjs");
+  const { createHash } = await import("node:crypto");
+  const md5 = (x) => createHash("md5").update(x).digest("hex");
+  const MiB = 1024 * 1024;
+  const at = (b) => { const p = ar.policyFor(b); return `${p.level} ${p.slim_days}/${p.evidence_days}/${p.low_days}/${p.queue_days}`; };
+  check("adaptive: the levels at their edges, as archive_policy_for() has them (loadtest/adaptive.test.sql checks the database's)", [
+    at(0), at(210 * MiB - 1), at(210 * MiB), at(297 * MiB), at(350 * MiB - 1), at(350 * MiB), at(425 * MiB), at(-5), at("x"),
+  ], ["calm 365/1095/365/null", "calm 365/1095/365/null", "warm 180/365/180/180", "high 90/180/90/90", "high 90/180/90/90", "over 30/90/30/45", "critical 7/30/14/21", "calm 365/1095/365/null", "calm 365/1095/365/null"]);
+  const growing = gr.LEVELS.every((l, i, a) => i === 0 || (l.from > a[i - 1].from && l.slim_days <= a[i - 1].slim_days && l.evidence_days <= a[i - 1].evidence_days && l.low_days <= a[i - 1].low_days))
+    && gr.LEVELS.every((l) => l.slim_days <= l.evidence_days);
+  check("adaptive: a fuller database never waits longer, and slimming comes before archiving", growing, true);
+  const u = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const entries = {
+    jobs: [{ v: "901", r: { id: u(11), url: "x/11", title: "café “t”\n" }, x: { catalogue_text: "whole" } }, { v: "77", r: { id: u(2), url: "x/2" } }],
+    emails: [{ v: "5", r: { id: u(3), body: "line\nline" } }],
+    job_events: [{ v: "8", r: { id: 100, kind: "sent" } }, { v: "9", r: { id: 9, kind: "confirmed" } }],
+  };
+  const dg = ar.digest2(entries);
+  check("adaptive: each table's keys with their versions hashed in the database's order, an empty table as the hash of nothing", [dg.jobs, dg.job_events, dg.runs], [
+    { rows: 2, md5: md5(`${u(2)}:77,${u(11)}:901`) }, { rows: 2, md5: md5("9:9,100:8") }, { rows: 0, md5: md5("") },
+  ]);
+  const slimEntries = { jobs: [{ v: "3", id: u(4), k: { url: "x/4" }, f: { description: "as sent", tailored_resume: "resume" } }], emails: [{ v: "4", id: u(5), k: {}, f: { body: "b" } }] };
+  check("adaptive: a slim entry's key is its own; its digest is its versions", ar.digest2(slimEntries).jobs, { rows: 1, md5: md5(`${u(4)}:3`) });
+  const lines = ar.shapeLines2("rows", "2026-03", 2, entries, "2026-11-29T00:00:00.000Z");
+  const packed = ar.pack(lines);
+  const back = ar.unpack(packed.gz);
+  check("adaptive: the file is a header and one line an entry, and reads back to the same entries and hash", [
+    JSON.parse(lines[0]), back.tables.jobs, back.tables.emails, back.sha256 === packed.sha256, ar.sameFile2(packed, { ...back, bytes: packed.bytes }, dg),
+  ], [
+    { archive: "applynow history", format: 2, kind: "rows", period: "2026-03", part: 2, made_at: "2026-11-29T00:00:00.000Z", rows: { jobs: 2, emails: 1, job_events: 2, assessments: 0, outreach: 0, runs: 0 } },
+    entries.jobs, entries.emails, true, [],
+  ]);
+  const refused = (f) => { try { return f(); } catch { return "refused"; } };
+  check("adaptive: a file's path is the person's folder, the month, the tier and the part; anything else refused", [
+    ar.objectPath(u(1), "rows", "2026-03"), ar.objectPath(u(1), "slim", "2026-03", 1), ar.objectPath(u(1), "slim", "2026", 3), ar.objectPath(u(1), "rows", "2026-03", 2),
+    refused(() => ar.objectPath("../x", "rows", "2026-03")), refused(() => ar.objectPath(u(1), "rows", "2026-13")), refused(() => ar.objectPath(u(1), "other", "2026-03")), refused(() => ar.objectPath(u(1), "rows", "2026-03", 0)),
+    ar.retrievedName({ period: "2026-03", kind: "slim", part: 2 }), ar.retrievedName({ period: "2022" }),
+  ], [`${u(1)}/2026-03.jsonl.gz`, `${u(1)}/2026-03.slim.jsonl.gz`, `${u(1)}/2026.slim.p3.jsonl.gz`, `${u(1)}/2026-03.p2.jsonl.gz`, "refused", "refused", "refused", "refused", "2026-03.slim.p2.jsonl", "2022.jsonl"]);
+  check("adaptive: what a run does: files left half done first, then slim, then rows, oldest first; empty months left; no new file without room", [
+    ar.adaptiveSteps({ resume: [{ kind: "rows", period: "2025-01", part: 1, format: 2 }, { kind: "rows", period: "2022", part: 1, format: 1 }],
+      todo: [{ kind: "rows", period: "2026-02", part: 1, rows: { jobs: 3 } }, { kind: "slim", period: "2026-05", part: 2, rows: { emails: 1 } }, { kind: "slim", period: "2026-01", part: 1, rows: { jobs: 2 } }, { kind: "rows", period: "2026-01", part: 1, rows: { jobs: 0 } }] })
+      .map((x) => `${x.action} ${x.kind} ${x.period} ${x.part}`),
+    ar.adaptiveSteps({ resume: [], todo: [{ kind: "slim", period: "2026-01", part: 1, rows: { jobs: 2 } }] }, { mayWrite: false }).length,
+  ], [["resume rows 2025-01 1", "export slim 2026-01 1", "export slim 2026-05 2", "export rows 2026-02 1"], 0]);
+
+  // The steps, on a made-up database and store.
+  const fake = (pages) => {
+    const calls = [];
+    const rpc = async (name, body) => {
+      calls.push(name);
+      if (name === "archive_rows2") {
+        const all = pages[body.p_table] ?? [];
+        const i = body.p_after == null ? 0 : all.findIndex((e) => ar.entryKey(e) === body.p_after) + 1;
+        return all.slice(i, i + body.p_limit);
+      }
+      if (name === "archive_record2") { calls.record = body; return 1; }
+      if (name === "archive_apply") return { state: "removed", jobs: 2, fingerprints: 2, stubs: 1, left: 0 };
+      throw new Error(`unexpected ${name}`);
+    };
+    return { rpc, calls };
+  };
+  const store = (change = (b) => b) => { const files = new Map(); return { files, put: async (p, b) => { files.set(p, b); }, get: async (p) => change(files.get(p)) }; };
+  const cut = { slim_before: "2026-10-30T00:00:00Z", evidence_before: "2026-08-31T00:00:00Z", low_before: "2026-10-30T00:00:00Z", queue_before: "2026-10-15T00:00:00Z" };
+  const good = fake(entries);
+  const s1 = store();
+  const done = await ar.archivePart({ rpc: good.rpc, storage: s1, user: u(5), kind: "rows", period: "2026-03", part: 1, cut, pageSize: 1 });
+  const rec = good.calls.record;
+  check("adaptive: written, read back, recorded with the cutoffs, hash, size and every row's version, and only then acted on", [
+    done.state, good.calls.filter((c) => c !== "archive_rows2"), rec.p_path, rec.p_kind, rec.p_cut, rec.p_sha256 === ar.unpack(s1.files.get(rec.p_path)).sha256,
+    rec.p_bytes === s1.files.get(rec.p_path).length, JSON.stringify(rec.p_digest) === JSON.stringify(dg),
+  ], ["removed", ["archive_record2", "archive_apply"], `${u(5)}/2026-03.jsonl.gz`, "rows", cut, true, true, true]);
+  const results = [];
+  for (const change of [(b) => b.subarray(0, b.length - 20), () => ar.pack(ar.shapeLines2("rows", "2026-03", 1, { ...entries, emails: [] })).gz, () => ar.pack(ar.shapeLines("2026", { jobs: entries.jobs.map((e) => e.r) })).gz]) {
+    const db = fake(entries);
+    const r = await ar.archivePart({ rpc: db.rpc, storage: store(change), user: u(5), kind: "rows", period: "2026-03", part: 1, cut });
+    results.push([r.state, db.calls.includes("archive_record2"), db.calls.includes("archive_apply")]);
+  }
+  const roomless = fake(entries);
+  const s2 = store();
+  const nr = await ar.archivePart({ rpc: roomless.rpc, storage: s2, user: u(5), kind: "rows", period: "2026-03", part: 1, cut, room: 10 });
+  const slimDb = fake(slimEntries);
+  const sd = await ar.archivePart({ rpc: slimDb.rpc, storage: store(), user: u(5), kind: "slim", period: "2026-03", part: 1, cut });
+  const emptyDb = fake({});
+  const ne = await ar.archivePart({ rpc: emptyDb.rpc, storage: store(), user: u(5), kind: "rows", period: "2026-03", part: 1, cut });
+  check("adaptive: a file that does not read back as written (torn, a row short, another format) is neither recorded nor acted on; no room, nothing written; slim reads only its two tables; nothing, nothing", [
+    results, nr.state, s2.files.size, roomless.calls.includes("archive_record2"),
+    sd.state, slimDb.calls.filter((c) => c === "archive_rows2").length, ne.state, emptyDb.calls.includes("archive_record2"),
+  ], [[["not verified", false, false], ["not verified", false, false], ["not verified", false, false]], "no room", 0, false, "removed", 2, "nothing", false]);
+
+  // The projection: the policy holds the database where lean storage alone does not; the store's guard stops archival.
+  const light = gr.simulate({ people: 30, years: 1, rates: gr.RATES.light });
+  const lightWithout = gr.simulate({ people: 30, years: 1, rates: gr.RATES.light, adaptive: false });
+  const small = gr.simulate({ people: 5, years: 1, rates: gr.RATES.light });
+  const full = gr.simulate({ people: 30, years: 5, rates: gr.RATES.heavy });
+  check("growth: with the policy the database stays under the free limit where lean storage alone is past it; more people, more database; a full store stops archival", [
+    light.holds_limit, lightWithout.holds_limit, small.db < light.db, light.db < lightWithout.db, full.holds_store, full.store < 1024 * MiB * 0.95, full.holds_limit,
+    gr.sharedShare(30), gr.sharedShare(2),
+  ], [true, false, true, true, true, true, false, 0.32, 0]);
+  process.env.STORAGE_IMPORT_ONLY = "1";
+  const { weekRates } = await import("./storage.mjs");
+  const nowMs = Date.parse("2026-11-29T12:00:00Z");
+  const ago = (d) => new Date(nowMs - d * 86_400_000).toISOString();
+  const wk = weekRates([
+    { company: "Old Co", found_at: ago(30) }, { company: "Old Co", found_at: ago(2) }, { company: "old co ", found_at: ago(1), applied_at: ago(1) },
+    { company: "New Co", found_at: ago(2) }, { company: "New Co", found_at: ago(1) }, { company: null, found_at: ago(1) }, { company: "Old Co", found_at: ago(9), applied_at: ago(8) },
+  ], nowMs);
+  check("storage: this week's finds split into ongoing discovery (an employer read 3 days before) and backfill (read for the first time), and applications a day", [wk.finds * 7, wk.backfill * 7, wk.apps * 7], [2, 3, 1]);
+}
+
+{
   const fu = await import("./forusers.mjs");
   const sc = await import("./scale.mjs");
   {

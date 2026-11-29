@@ -14013,9 +14013,18 @@ const main = async () => {
   // not applied to again; the same role in another town, or another role at
   // the same employer, is a different job and goes ahead.
   const APPLIED_JOBS = new Set();
+  let STUBS_READ = true;
   {
     for (let from = 0; from < 20000; from += 1000) {
       const rows = (await db(`jobs?or=(status.in.(applied,interview,offer,rejected),help_reason.eq.unconfirmed)&select=title,company,location&order=id.asc&offset=${from}&limit=1000`).catch(() => null)) ?? [];
+      for (const r of rows) { const k = jobKey(r); if (k) APPLIED_JOBS.add(k); }
+      if (rows.length < 1000) break;
+    }
+    // Applications archived out of the database leave a stub (migration
+    // 20261129100000): the same job still counts as applied to. Absent
+    // before that migration; then there is nothing archived to read.
+    for (let from = 0; from < 20000; from += 1000) {
+      const rows = (await db(`archive_stubs?select=title,company,location&order=job_id.asc&offset=${from}&limit=1000`).catch(() => { STUBS_READ = false; return null; })) ?? [];
       for (const r of rows) { const k = jobKey(r); if (k) APPLIED_JOBS.add(k); }
       if (rows.length < 1000) break;
     }
@@ -14514,7 +14523,11 @@ const main = async () => {
                 const others = k && row.company
                   ? ((await db(`jobs?company=eq.${encodeURIComponent(row.company)}&status=in.(applied,applying,interview,offer,rejected)&id=neq.${row.id}&select=status,title,company,location&limit=200`).catch(() => null)) ?? [])
                   : [];
-                const same = others.filter((o) => jobKey(o) === k);
+                // And the employer's archived applications (their stubs).
+                const archived = k && row.company && STUBS_READ
+                  ? ((await db(`archive_stubs?company=eq.${encodeURIComponent(String(row.company).slice(0, 200))}&select=status,title,company,location&limit=1000`).catch(() => null)) ?? [])
+                  : [];
+                const same = [...others, ...archived].filter((o) => jobKey(o) === k);
                 if (same.some((o) => o.status !== "applying")) {
                   APPLIED_JOBS.add(k);
                   sameJobSkipped++;

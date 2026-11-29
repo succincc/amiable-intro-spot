@@ -2,33 +2,37 @@ name: storage
 
 # What the database holds and how fast it grows; and, when asked, retention
 # of postings nobody applied to (storage.mjs, migration
-# 20261128030000_storage_and_retention.sql). Started by hand only.
+# 20261128030000_storage_and_retention.sql). By hand, and the weekly report below.
 #
 #   report  sizes, growth, what retention and archival would touch;
 #           changes nothing
 #   thin    never-applied postings older than 45 days lose their text
 #   delete  never-applied postings older than 180 days, pointed at by nothing
-#   archive history past its use (archive.mjs, migration
-#           20261129070000_archive.sql): applications over a year old slimmed
-#           to their record, alerts over 90 days old removed, and each year
-#           three years past (one, with "early") written to the person's own
-#           private folder, read back, recorded with its hash, and only then
-#           removed from the database
+#   adaptive  adaptive archival (archive.mjs, migration
+#           20261129100000_adaptive_archive.sql), a report: how full the
+#           database is, the level that sets, and what would move
+#   archive   adaptive archival, done: each month the level says is due
+#           written to the person's own private folder, read back, checked
+#           and recorded, and only then slimmed (the row stays, its text goes
+#           to the file) or archived (the row goes, its fingerprint and stub
+#           stay); the shared descriptions nothing whole refers to let go
+#
+# Also weekly (Sunday, 05:17 UTC): the report, and archival itself only when
+# the repository variable ARCHIVE_ADAPTIVE_APPLY is "1" (set it once a report
+# has been read). Every step checks itself against the database before it
+# removes anything; the level decides how soon (docs/STORAGE.md).
 
 on:
+  schedule:
+    - cron: "17 5 * * 0"
   workflow_dispatch:
     inputs:
       mode:
-        description: "report (changes nothing), compact, thin, delete or archive"
+        description: "report (changes nothing), compact, thin, delete, adaptive (a report) or archive (adaptive, done)"
         type: choice
         required: true
         default: "report"
-        options: ["report", "compact", "thin", "delete", "archive"]
-      early:
-        description: "archive: a year one year past, not only three (only when the cap is used in full)"
-        type: boolean
-        required: false
-        default: false
+        options: ["report", "compact", "thin", "delete", "adaptive", "archive"]
 
 concurrency:
   group: applypilot-storage
@@ -40,7 +44,7 @@ permissions:
 jobs:
   storage:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,14 +64,14 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          MODE: ${{ github.event.inputs.mode }}
+          MODE: ${{ github.event.inputs.mode || 'report' }}
         run: node storage.mjs
-      - name: History past its use, reported; archived when asked
+      - name: Adaptive archival, reported; done when asked (or weekly, once the owner has said so)
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          MODE: ${{ github.event.inputs.mode == 'archive' && 'archive' || 'report' }}
-          ARCHIVE_EARLY: ${{ github.event.inputs.early == 'true' && '1' || '0' }}
+          MODE: adaptive
+          ARCHIVE_APPLY: ${{ (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY == '1')) && '1' || '0' }}
         run: node archive.mjs
