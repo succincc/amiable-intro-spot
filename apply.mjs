@@ -9257,12 +9257,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     // substring either way, and it answered "are you or have you ever
     // appeared on the exclusion list" with "Two Weeks". A fragment of one
     // question is not an answer to another, and on a live application that
-    // is a wrong answer sent to an employer under the user's name.
-    for (const [k, v] of answerMap) {
-      if (k.length < 25) continue;
-      if (!(l.includes(k) || k.includes(l))) continue;
-      if (Math.min(k.length, l.length) / Math.max(k.length, l.length) < 0.8) continue;
-      return v;
+    // is a wrong answer sent to an employer under the user's name. The rule
+    // after it still took a question four-fifths inside another, so "how
+    // many years of experience do you have" answered "... in sales". Now
+    // only a form's filler round the same words (normalize.mjs sameQuestion).
+    {
+      const near = answersByMeaning.near(l);
+      if (near !== null) { used("answer kept from before, used for the same question with a form's filler round it"); return near; }
     }
     return null;
   };
@@ -13917,7 +13918,7 @@ const main = async () => {
     if (back.length) { console.log(`rehearsed, never sent: ${back.length} posting(s) put back in the queue.`); used("stops put back in the queue", back.length); }
   }
   // All of them: the database gives a thousand at a time (pages.mjs).
-  const everyAnswer = await allRows(db, "answers?confirmed=eq.true&select=q_key,answer&order=q_key.asc", 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer")) ?? [];
+  const everyAnswer = await allRows(db, "answers?confirmed=eq.true&select=q_key,question,answer&order=q_key.asc", 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer")) ?? [];
   CONFIRMED_QUALS = confirmedQualifications(everyAnswer);
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
