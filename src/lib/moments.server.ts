@@ -293,6 +293,26 @@ async function recordMissedAssessments(supabase: any, now: Date) {
  * application says so, reminded once when it is due within a day (where the
  * person has notices on), expired once its time has passed. Counts only.
  */
+/**
+ * When an assessment was completed, by the first message about its posting,
+ * after the invitation, that says so: that message's time, never later than
+ * now. Null when none says so.
+ */
+export function completionOf(
+  a: { job_id?: string | null; invited_at?: string | null },
+  mail: Array<{ job_id?: string | null; subject?: string | null; body?: string | null; received_at?: string | null }>,
+  isDone: (subject: string | null | undefined, body: string | null | undefined) => boolean,
+  now: Date,
+): Date | null {
+  const from = Date.parse(a.invited_at ?? "");
+  const times = mail
+    .filter((m) => a.job_id && m.job_id === a.job_id && Date.parse(m.received_at ?? "") >= from && isDone(m.subject, m.body))
+    .map((m) => Date.parse(m.received_at ?? ""))
+    .filter(Number.isFinite)
+    .sort((x, y) => x - y);
+  return times.length ? new Date(Math.min(times[0]!, now.getTime())) : null;
+}
+
 export async function assessmentsMoveOn(
   supabase: any,
   now = new Date(),
@@ -302,7 +322,9 @@ export async function assessmentsMoveOn(
   const { data: open, error } = await supabase
     .from("assessments")
     .select("id, job_id, provider, kind, link, due_text, due_at, status, reminded_at, invited_at")
-    .in("status", ["invited", "reminded"])
+    // Expired ones too, for their completion only: a completion that came
+    // in before the deadline, read after it, was done on time.
+    .in("status", ["invited", "reminded", "expired"])
     .limit(200);
   // No table yet (not migrated) or nothing open.
   if (error || !open?.length) return out;
@@ -325,24 +347,22 @@ export async function assessmentsMoveOn(
   const speak = profile?.notify_moments !== false;
   const { sendToSelf } = await import("@/lib/gmail.server");
   for (const a of open) {
-    const done = (mail ?? []).some(
-      (m: any) =>
-        m.job_id === a.job_id &&
-        Date.parse(m.received_at ?? "") >= Date.parse(a.invited_at ?? "") &&
-        assessmentDone(m.subject, m.body),
-    );
+    const done = completionOf(a, mail ?? [], assessmentDone, now);
     if (done) {
       await supabase
         .from("assessments")
         .update({
           status: "completed",
-          completed_at: now.toISOString(),
+          // When the employer said it was done, not when this looked: the
+          // record answers "was it done by its due date?".
+          completed_at: done.toISOString(),
           updated_at: now.toISOString(),
         })
         .eq("id", a.id);
       out.completed++;
       continue;
     }
+    if (a.status === "expired") continue;
     if (a.due_at && Date.parse(a.due_at) < now.getTime()) {
       await supabase
         .from("assessments")
