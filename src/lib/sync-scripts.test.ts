@@ -226,6 +226,34 @@ describe("the schema check (schemacheck.mjs)", () => {
     expect(r.behind.map((e: { column: string }) => e.column)).toEqual(["kind_of"]);
     // With no baseline, the same migrations are simply what they say.
     expect(schema.readMigrations(texts).tables.get("jobs").has("site")).toBe(true);
+    // One that alters a table only an older migration made (dropped before
+    // the baseline) could not run on the baseline either: it and all before
+    // it are the baseline's, with whatever else they added.
+    const older = [
+      texts[0],
+      `alter table public.jobs add column long_gone text;`,
+      `alter table public.commands add column note text; alter table public.jobs add column also_gone text;`,
+      texts[1],
+      // Guarded, on a table that is not there: nothing, and no sign of age.
+      `alter table if exists public.never_there add column x text; alter table storage.objects enable row level security;`,
+    ];
+    const st2 = schema.readMigrations(older, baseline);
+    expect(st2.olderThanBaseline).toBe(3);
+    expect([...st2.tables.get("jobs")].sort()).toEqual(["description", "id", "submitted_at", "url"]);
+    expect(st2.tables.has("commands") || st2.tables.has("never_there") || st2.tables.has("objects")).toBe(false);
+  });
+  it("this repository: the ten migrations older than the baseline are left to it, and nothing they made lingers", () => {
+    const { made: all } = schema.structureOf(new URL("../..", import.meta.url).pathname);
+    expect(all.olderThanBaseline).toBe(10);
+    for (const gone of ["search_presets", "commands", "engine_status", "questions", "target_companies", "interview_prep", "followups", "board_credentials"])
+      expect(all.tables.has(gone), gone).toBe(false);
+    for (const gone of ["site", "fit_score", "attention_reason", "confirmation_status", "resume_pdf_path"])
+      expect(all.tables.get("jobs").has(gone), gone).toBe(false);
+    // What the engine's own migrations added since the baseline is there.
+    for (const here of ["submitted_at", "send_hold", "employment_type", "apply_mode", "archive_ref"])
+      expect(all.tables.get("jobs").has(here), here).toBe(true);
+    for (const t of ["board_routes", "discovery_rounds", "candidate_knowledge", "reply_switches", "review_marks", "job_events"])
+      expect(all.tables.has(t), t).toBe(true);
   });
   it("an embedded table is checked as the API resolves it: it exists, a foreign key joins the two, the named one where a hint is given", () => {
     const st = schema.readMigrations([

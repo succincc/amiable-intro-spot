@@ -151,16 +151,22 @@ function foreignKeys(table, item) {
  * already there changes nothing; drops and renames take the old name away.
  *
  * A migration that could not run on top of the baseline (it creates, with
- * no "if not exists", a table the baseline already has and nothing dropped)
- * is older than the baseline, and so is every migration before it: what
- * they did is the baseline's to say, and they are not replayed.
- * `olderThanBaseline` says how many were left to it.
+ * no "if not exists", a table the baseline already has and nothing dropped;
+ * or it alters, with no "if exists", a table of the public schema that is
+ * not there at that point) is older than the baseline, and so is every
+ * migration before it: what they did is the baseline's to say, and they are
+ * not replayed. `olderThanBaseline` says how many were left to it.
  */
 export function readMigrations(texts, start = null) {
-  const first = replay(texts, start, 0);
-  if (!start || first.conflictAt < 0) return Object.assign(first.st, { olderThanBaseline: 0 });
-  const again = replay(texts, start, first.conflictAt + 1);
-  return Object.assign(again.st, { olderThanBaseline: first.conflictAt + 1 });
+  let from = 0;
+  let got = replay(texts, start, from);
+  // Leaving the older ones out can show another to be older still (it alters
+  // a table only they made): until none is.
+  for (let turn = 0; start && got.conflictAt >= from && turn <= texts.length; turn++) {
+    from = got.conflictAt + 1;
+    got = replay(texts, start, from);
+  }
+  return Object.assign(got.st, { olderThanBaseline: from });
 }
 
 function replay(texts, start, from) {
@@ -172,6 +178,10 @@ function replay(texts, start, from) {
   const { tables, views, functions, computed, fks, published } = st;
   // Functions by how many arguments they take, so dropping one overload leaves the others.
   const arity = new Map([...functions].map((f) => [f, new Set(["?"])]));
+  // A foreign key is one thing however often a migration states it.
+  const addFks = (list) => {
+    for (const k of list) if (!fks.some((x) => x.table === k.table && x.name === k.name)) fks.push(k);
+  };
   const dropTable = (t) => {
     tables.delete(t);
     untouched.delete(t);
@@ -185,7 +195,7 @@ function replay(texts, start, from) {
     const sql = sqlWithoutComments(raw);
     const events = [];
     for (const m of sql.matchAll(new RegExp(`create\\s+(?:unlogged\\s+)?table\\s+(if\\s+not\\s+exists\\s+)?${NAME}\\s*\\(`, "gi"))) events.push({ at: m.index, kind: "create table", m: Object.assign([m[0], m[2]], { index: m.index }), guarded: Boolean(m[1]) });
-    for (const m of sql.matchAll(new RegExp(`alter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?${NAME}\\s+([\\s\\S]*?);`, "gi"))) events.push({ at: m.index, kind: "alter table", m });
+    for (const m of sql.matchAll(new RegExp(`alter\\s+table\\s+(if\\s+exists\\s+)?(?:only\\s+)?${NAME}\\s+([\\s\\S]*?);`, "gi"))) events.push({ at: m.index, kind: "alter table", m: Object.assign([m[0], m[2], m[3]], { index: m.index }), guarded: Boolean(m[1]), elsewhere: /^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?"?(?:auth|storage)"?\./i.test(m[0]) });
     for (const m of sql.matchAll(/drop\s+table\s+(?:if\s+exists\s+)?([^;]+);/gi)) events.push({ at: m.index, kind: "drop table", m });
     for (const m of sql.matchAll(new RegExp(`create\\s+(?:or\\s+replace\\s+)?(?:materialized\\s+)?view\\s+(?:if\\s+not\\s+exists\\s+)?${NAME}`, "gi"))) events.push({ at: m.index, kind: "create view", m });
     for (const m of sql.matchAll(new RegExp(`drop\\s+(?:materialized\\s+)?view\\s+(?:if\\s+exists\\s+)?${NAME}`, "gi"))) events.push({ at: m.index, kind: "drop view", m });
@@ -193,7 +203,7 @@ function replay(texts, start, from) {
     for (const m of sql.matchAll(new RegExp(`drop\\s+function\\s+(?:if\\s+exists\\s+)?${NAME}\\s*(\\()?`, "gi"))) events.push({ at: m.index, kind: "drop function", m });
     for (const m of sql.matchAll(/alter\s+publication\s+supabase_realtime\s+(add|drop|set)\s+table\s+([^;]+);/gi)) events.push({ at: m.index, kind: "publish", m });
     events.sort((x, y) => x.at - y.at);
-    for (const { kind, m, guarded } of events) {
+    for (const { kind, m, guarded, elsewhere } of events) {
       if (kind === "publish") {
         const named = topLevel(m[2]).map((t) => typeName(t.replace(/^only\s+/i, ""))).filter((t) => /^[a-z_][\w$]*$/.test(t));
         if (/^set$/i.test(m[1])) published.clear();
@@ -215,12 +225,21 @@ function replay(texts, start, from) {
         const { inner } = group(sql, m.index + m[0].length - 1);
         for (const item of topLevel(inner)) {
           const first = item.split(/\s+/)[0] ?? "";
-          fks.push(...foreignKeys(t, item));
+          addFks(foreignKeys(t, item));
           if (/^(constraint|primary|unique|check|foreign|exclude|like)$/i.test(first)) continue;
           set.add(ident(first));
         }
       } else if (kind === "alter table") {
         let t = ident(m[1]);
+        // A table of another schema (auth, storage) is not one this keeps.
+        if (elsewhere) continue;
+        // Not there, over a baseline: the table was made by a migration
+        // older than the baseline and dropped before it, so this one could
+        // not have run after it either.
+        if (start && !tables.has(t) && !views.has(t)) {
+          if (!guarded) conflictAt = Math.max(conflictAt, index);
+          continue;
+        }
         const cols = () => {
           if (!tables.has(t)) tables.set(t, new Set());
           return tables.get(t);
@@ -229,10 +248,10 @@ function replay(texts, start, from) {
           const add = action.match(/^add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?("?[A-Za-z_][\w$]*"?)/i);
           if (add && !/^(constraint|primary|unique|check|foreign|exclude)$/i.test(ident(add[1]))) {
             cols().add(ident(add[1]));
-            fks.push(...foreignKeys(t, action.replace(/^add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?/i, "")));
+            addFks(foreignKeys(t, action.replace(/^add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?/i, "")));
           }
           const con = action.match(/^add\s+(constraint\s+[\s\S]+|foreign\s+key[\s\S]+)$/i);
-          if (con) fks.push(...foreignKeys(t, con[1]));
+          if (con) addFks(foreignKeys(t, con[1]));
           const dropCon = action.match(/^drop\s+constraint\s+(?:if\s+exists\s+)?("?[\w$]+"?)/i);
           if (dropCon) for (let i = fks.length - 1; i >= 0; i--) if (fks[i].table === t && fks[i].name === ident(dropCon[1])) fks.splice(i, 1);
           const drop = action.match(/^drop\s+(?:column\s+)?(?:if\s+exists\s+)?("?[A-Za-z_][\w$]*"?)/i);
