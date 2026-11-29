@@ -69,3 +69,13 @@ describe("reading a message's body from Gmail", () => {
     expect(extractCode(`Open the link to continue.${LINKS_MARK}Enter code: https://portal.example.test/verify?code=111222`)).toBeNull();
   });
 });
+
+describe("the daily summary with what cannot wait", () => {
+  it("lists it first, with what is asked, by when and the one thing to do; and is unchanged where there is none", async () => {
+    const { composeSummary } = await import("./summary");
+    const base = { sent: [], replies: [], stuck: [], ready: 0, review: 0, followUps: 0 };
+    const withOne = composeSummary({ ...base, waiting: [{ who: "Northwind Retail", asked: "asks you to pick an interview time on their scheduling page", action: "Open the link and pick a time", due: "Friday", link: "https://calendly.com/northwind/interview" }] });
+    expect(withOne.body.startsWith("WAITING ON YOU NOW: 1\n  Northwind Retail asks you to pick an interview time on their scheduling page - by Friday\n    Open the link and pick a time: https://calendly.com/northwind/interview\n")).toBe(true);
+    expect(composeSummary({ ...base, waiting: [] }).body).toBe(composeSummary(base).body);
+  });
+});

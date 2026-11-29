@@ -35,8 +35,9 @@ after `tellOwner`:
 Each notice says what is asked, by when, and the one thing to do, with the
 employer's email beneath. Channels, all free and already in use: an email
 from the person's own Gmail to their own address (`sendToSelf`; the subject
-starts `ApplyNow: action needed - ...`), and the top of the panel's activity
-feed (`getActivity`, items with `urgent: true`). `profile.notify_moments`
+starts `ApplyNow: action needed - ...`), the top of the panel's activity
+feed (`getActivity`, items with `urgent: true`), and, first in the daily
+summary where the person has it on, "WAITING ON YOU NOW". `profile.notify_moments`
 stays the master switch for every email; `notice_prefs` holds the person's
 own settings (email at once, 0 to 2 reminders, quiet hours for reminders,
 assessment reminders).
@@ -139,7 +140,7 @@ support.goodtime.io (scheduling links); hirevuehelpcenter.zendesk.com
 
 ### Booking from a link (`booking.server.ts`, `booklink.mjs`): DESIGN, NOT LIVE
 
-Built and tested against made-up booking pages only (`booktest.mjs`, 27
+Built and tested against made-up booking pages only (`booktest.mjs`, 28
 cases in a real browser). No real scheduling page has been opened.
 
 Flow, with the same gates as an application:
@@ -151,8 +152,8 @@ Flow, with the same gates as an application:
    acceptable. The row carries exactly the acceptable start times (inside
    availability and preferences, free, held for nobody else), good for two
    hours.
-2. The runner (`booklink.mjs`, workflow `booklinks.yml`, by hand only) opens
-   the page, reads times only where each is written as an exact instant,
+2. The runner (`booklink.mjs`, workflow `booklinks.yml`, by hand only), only
+   while the person's autopilot and auto-reply are still on, opens the page, reads times only where each is written as an exact instant,
    chooses the earliest acceptable one, HOLDS it (the database checks it is
    one of the acceptable ones, fresh, and that both switches are still on),
    types only a name, an email and a phone, records the press, presses

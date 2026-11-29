@@ -15,7 +15,7 @@ import http from "node:http";
 import { chromium } from "playwright";
 import { bookOne, chooseSlot, fieldKind, fieldPlan, holdsWith, instantOf, allowList, enabled } from "./booklink.mjs";
 
-const PERSON = { full_name: "Sam Sample", email: "sam.sample@example.test", phone: "(732) 555-0100" };
+const PERSON = { full_name: "Sam Sample", email: "sam.sample@example.test", phone: "(732) 555-0100", autopilot: true, auto_reply: true };
 // Thursday 3 December 2026, New York: 14:00, 14:30 and 15:00 are acceptable.
 const iso = (hhmm, day = "2026-12-03") => `${day}T${hhmm}:00-05:00`;
 const ACCEPTABLE = [iso("14:00"), iso("14:30"), iso("15:00")].map((s) => Date.parse(s) / 1000);
@@ -265,13 +265,16 @@ for (const [kind, why] of [
   const empty = await run("plain", { over: { acceptable: [] } });
   const web = await run("plain", { over: { link: "http://scheduler.example.test/book/plain" } });
   check("switched off, a provider not allowed, stale times, no times, or a link that is not https: no page is opened", [off, notAllowed, stale, empty, web].map((r) => [r.result.state, r.opened, r.sent.length]), [["off", 0, 0], ["off", 0, 0], ["stale", 0, 0], ["stale", 0, 0], ["stopped", 0, 0]]);
+  const stopped = await run("plain", { person: { ...PERSON, autopilot: false } });
+  const noReply = await run("plain", { person: { ...PERSON, auto_reply: false } });
+  check("STOP is STOP: with the person's autopilot or auto-reply off, no page is opened and nothing is held", [stopped, noReply].map((r) => [r.result.state, r.opened, r.sent.length, r.db.log]), [["off", 0, 0, []], ["off", 0, 0, []]]);
 }
 {
   const r = await run("plain", { switches: false });
   check("the database's refusal is final: with the person's switches off nothing is chosen, typed or pressed", [r.result.state, r.sent, r.db.log], ["refused", [], ["refused: switched off"]]);
   const other = await run("plain", { over: { acceptable: [Date.parse(iso("11:00")) / 1000] } });
   check("a time the page offers that is not acceptable is never taken", [other.result.state, other.sent], ["stopped", []]);
-  const nobody = await run("plain", { person: { full_name: "Sam Sample" } });
+  const nobody = await run("plain", { person: { full_name: "Sam Sample", autopilot: true, auto_reply: true } });
   check("no email on the profile: stopped, nothing invented", [nobody.result.state, nobody.result.why, nobody.sent], ["stopped", "the profile has no email to give", []]);
 }
 

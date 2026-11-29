@@ -17,6 +17,7 @@
 // held for nobody else. This does one request at a time, as a person
 // holding the link would, and stops for the person at anything else:
 //
+//   0. the person's autopilot and auto-reply are both still on (STOP is STOP)
 //   1. opens the link (https, the provider's own host, nowhere else)
 //   2. a human check, a sign-in, a verification code, or a page that leaves
 //      for another site: stopped. None is ever got round
@@ -206,6 +207,8 @@ export async function bookOne({ page, request, person, db, now = new Date(), all
   };
   if (!on) return { state: "off", why: "booking from links is switched off here" };
   if (!allowed.has(String(request.provider ?? "").toLowerCase())) return { state: "off", why: "this provider is not on the allow-list" };
+  // STOP is STOP: with the person's autopilot or auto-reply off, nothing is opened for them.
+  if (!(person?.autopilot === true && person?.auto_reply === true)) return { state: "off", why: "the person's autopilot or auto-reply is off" };
   if (request.state !== "requested") return { state: "skipped", why: "not waiting to be booked" };
   if (!request.valid_until || Date.parse(request.valid_until) < now.getTime()) return { state: "stale", why: "the acceptable times are stale" };
   if (!Array.isArray(request.acceptable) || !request.acceptable.length) return { state: "stale", why: "no acceptable time" };
@@ -369,7 +372,7 @@ async function main() {
   }
   const tally = {};
   if (waiting.length) {
-    const [person] = (await s.read("profile?select=full_name,email,phone&id=eq.1")) ?? [];
+    const [person] = (await s.read("profile?select=full_name,email,phone,autopilot,auto_reply&id=eq.1")) ?? [];
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({ headless: true });
     try {
