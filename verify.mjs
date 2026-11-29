@@ -120,6 +120,12 @@ if (Array.isArray(assess)) {
   const rec = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=account_recovery&limit=1`, { headers });
   const [p] = rec.ok ? await rec.json() : [];
   console.log(`profile.account_recovery (migration 070000): ${rec.ok ? `applied; this person has it ${p?.account_recovery ? "on" : "off"}` : `not applied (${rec.status})`}`);
+  // 29 Nov: the questionnaire's helpers (20261129050000) answer a call that
+  // changes nothing; the archive ledger (20261129070000) can be read.
+  const qk = await fetch(`${SUPABASE_URL}/rest/v1/rpc/question_key`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ q: "Are you at least 18 years of age?", company: "" }) });
+  console.log(`questionnaire helpers (migration 20261129050000): ${qk.ok ? "applied" : `not applied (${qk.status})`}`);
+  const led = await fetch(`${SUPABASE_URL}/rest/v1/archive_ledger?select=id&limit=1`, { headers });
+  console.log(`archive ledger (migration 20261129070000): ${led.ok ? `applied; ${(await led.json()).length ? "has" : "no"} archived years` : `not applied (${led.status})`}`);
 }
 console.log(`Workday postings saved without a description in the last day (the fresh reader saves none): ${await count(`jobs?source=eq.workday&description=is.null&found_at=gte.${since(24)}`)}`);
 const accounts = await rows("site_accounts?select=password,session_state");
