@@ -113,7 +113,9 @@ jobs:
   # fails, no lane starts: GitHub skips every job that needs a failed one.
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Long enough for the whole self-test on a slow runner (13 minutes on
+    # 29 Nov, when a limit of 15 cancelled two rounds and nothing was sent).
+    timeout-minutes: 45
     outputs:
       lanes: ${{ steps.lanes.outputs.lanes }}
     steps:
@@ -162,9 +164,41 @@ jobs:
           # apply.mjs runs from the repo root and imports "playwright", so the
           # resolver needs to find it there.
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      # The self-test proves this code's form engine against its fixtures. It
+      # is the same proof every time the code is the same, and it had grown
+      # to 13 minutes before every round. So it is made once for each version
+      # of the scripts and fixtures (and again each week, for what changes
+      # under them: the runner, the browser's libraries), and remembered. A
+      # version never proved is proved here before any lane starts, as before;
+      # a failed proof is never remembered.
+      - name: The week, for the proof's key
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Was this code already proved
+        id: proved
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/selftest-proved
+          key: selftest-proved-pw1.49.0-${{ steps.week.outputs.week }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
       - name: Self-test
-        if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
-        run: node selftest.mjs
+        id: selftest
+        if: ${{ steps.proved.outputs.cache-hit != 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
+        run: |
+          node selftest.mjs
+          mkdir -p ~/selftest-proved
+          date -u > ~/selftest-proved/at
+          echo "passed=1" >> "$GITHUB_OUTPUT"
+      - name: Remember the proof
+        if: ${{ steps.selftest.outputs.passed == '1' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/selftest-proved
+          key: selftest-proved-pw1.49.0-${{ steps.week.outputs.week }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
+      - name: Self-test, in short
+        run: |
+          if [ "${{ steps.proved.outputs.cache-hit }}" = "true" ]; then echo "self-test: this version of the scripts was proved earlier this week ($(cat ~/selftest-proved/at 2>/dev/null)); not run again";
+          elif [ "${{ steps.selftest.outputs.passed }}" = "1" ]; then echo "self-test: run now and passed; remembered for this version";
+          else echo "self-test: not run (a quick round asked by hand)"; fi
 
       # Which lanes have anything to do (lanes.mjs). Only on a timed round,
       # which is the only kind that starts fourteen; and if anything about
