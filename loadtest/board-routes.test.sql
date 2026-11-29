@@ -2,8 +2,9 @@
 -- made-up rows, on the production structure with every migration applied:
 -- each person reads and writes only their own; a hand-off always carries its
 -- record and nothing else does; a direct route always says how; a board
--- that is not one of the four is refused; a posting removed takes its route
--- with it. An exception fails the run.
+-- that is not one of the five is refused (Glassdoor is the fifth, since
+-- migration 20261130200500); a posting removed takes its route with it. An
+-- exception fails the run.
 --
 --   psql -d <db> -v ON_ERROR_STOP=1 -f loadtest/board-routes.test.sql
 
@@ -39,7 +40,7 @@ do $$ begin
 end $$;
 
 -- 2. The shape: a hand-off without its record, a record on a direct route, a
---    direct route that says nothing of how, a fifth board: each refused.
+--    direct route that says nothing of how, a sixth board: each refused.
 do $$ begin
   begin
     insert into public.board_routes (user_id, job_id, board, route) values ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-00000000b003', 'indeed', 'handoff');
@@ -57,8 +58,8 @@ do $$ begin
   exception when check_violation then null;
   end;
   begin
-    insert into public.board_routes (user_id, job_id, board, route, reason) values ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-00000000b003', 'glassdoor', 'pending', 'x');
-    raise exception 'FAIL: a board not among the four was kept';
+    insert into public.board_routes (user_id, job_id, board, route, reason) values ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-00000000b003', 'craigslist', 'pending', 'x');
+    raise exception 'FAIL: a board not among the five was kept';
   exception when check_violation then null;
   end;
 end $$;

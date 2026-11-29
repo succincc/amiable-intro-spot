@@ -184,14 +184,18 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs assessreport.mjs
-      # Postings found on LinkedIn, Indeed, ZipRecruiter and Monster: how
-      # many reach the employer's own application, how many were applied to
-      # that way, how many went to the person's apply-yourself list
-      # (docs/BOARDS.md). Reads only; counts and board names only.
+      # Postings found on LinkedIn, Indeed, ZipRecruiter, Monster and
+      # Glassdoor, per board: found, reaching the employer's own application
+      # (by how), applied to that way, handed to the person, opened by the
+      # person, applied by the person. Then, kept apart: submission on a
+      # board's own page (unsupported everywhere), and the one integration
+      # that works (ZipRecruiter's read-only search, its switches and how it
+      # answered). docs/BOARDS.md. Reads only; counts and board names only.
       - name: Job board postings, by route (direct to the employer, or the person's own list), in counts
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ZIPRECRUITER: ${{ vars.ZIPRECRUITER }}
         run: node forusers.mjs boardreport.mjs

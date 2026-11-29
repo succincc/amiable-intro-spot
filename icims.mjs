@@ -271,7 +271,7 @@ if (process.env.ICIMS_IMPORT_ONLY !== "1") {
   console.log(`${employers.length} employer(s) on iCIMS; ${titles.length} title(s) to search; ${APPLY ? "saving postings" : "report only"}.`);
 
   const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ args: ["--disable-blink-features=AutomationControlled", "--no-sandbox"] });
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const context = await browser.newContext({
     userAgent:
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",

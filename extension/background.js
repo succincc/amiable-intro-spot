@@ -107,6 +107,8 @@ async function waitForLoad(tabId, timeout = PAGE_TIMEOUT_MS) {
 /** Talk to the content script, retrying while it boots. */
 async function ask(tabId, message, tries = 3) {
   for (let i = 0; i < tries; i++) {
+    // A page that went on to a job board on the way: stopped here.
+    if (await tabOnBoard(tabId)) throw new Error(BOARD_PAGE);
     try {
       const res = await chrome.tabs.sendMessage(tabId, message);
       if (res) return res;
@@ -220,14 +222,25 @@ async function recordUnknowns(unknowns) {
 // ---------------------------------------------------------------------------
 // apply to one job
 // ---------------------------------------------------------------------------
-// Job boards — LinkedIn, Indeed, ZipRecruiter, Monster — are never filled
-// or pressed from here, and no board session is read: none of them permits
-// a program to apply for a person (docs/BOARDS.md, boardroute.mjs). A board
-// posting goes to the person's "apply yourself" list instead.
-const BOARD_HOST = /(^|\.)(linkedin\.com|indeed\.(com|ca|co\.uk|com\.au|de|fr|ie)|ziprecruiter\.(com|ca|co\.uk)|monster\.(com|ca|co\.uk|ie|de|fr))$/i;
+// Job boards — LinkedIn, Indeed, ZipRecruiter, Monster, Glassdoor — are
+// never read, filled or pressed from here, and no board session or cookie
+// is read: none of them permits a program to apply for a person
+// (docs/BOARDS.md, boardroute.mjs). A board posting goes to the person's
+// "apply yourself" list instead. The domains are boardroute.mjs's own list
+// (BOARD_DOMAINS), and the content script is kept off them by the manifest
+// (exclude_matches); unit.mjs holds all three to one another.
+const BOARD_DOMAINS = ["linkedin.com", "indeed.com", "indeed.ca", "indeed.co.uk", "indeed.com.au", "indeed.co.in", "indeed.de", "indeed.fr", "indeed.ie", "indeed.nl", "indeed.es", "indeed.it", "indeed.jp", "indeed.com.br", "indeed.com.mx", "indeed.ch", "indeed.at", "indeed.be", "indeed.com.sg", "indeed.co.nz", "indeed.co.za", "ziprecruiter.com", "ziprecruiter.ca", "ziprecruiter.co.uk", "ziprecruiter.ie", "ziprecruiter.de", "ziprecruiter.fr", "ziprecruiter.in", "ziprecruiter.com.au", "ziprecruiter.co.nz", "monster.com", "monster.ca", "monster.co.uk", "monster.ie", "monster.de", "monster.fr", "monster.nl", "monster.be", "monster.at", "monster.ch", "monster.se", "monster.lu", "monster.it", "monster.es", "glassdoor.com", "glassdoor.ca", "glassdoor.co.uk", "glassdoor.com.au", "glassdoor.co.in", "glassdoor.de", "glassdoor.fr", "glassdoor.ie", "glassdoor.nl", "glassdoor.es", "glassdoor.it", "glassdoor.com.br", "glassdoor.com.mx", "glassdoor.ch", "glassdoor.at", "glassdoor.be", "glassdoor.sg", "glassdoor.co.nz", "glassdoor.com.ar", "glassdoor.com.hk"];
 function onBoard(u) {
-  try { return BOARD_HOST.test(new URL(String(u)).hostname); } catch { return false; }
+  let host;
+  try { host = new URL(String(u)).hostname.toLowerCase().replace(/\.+$/, ""); } catch { return false; }
+  return BOARD_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
 }
+/** Whether a tab is showing a job board's page: nothing is then asked of it or put into it. */
+async function tabOnBoard(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  return Boolean(tab && onBoard(tab.url));
+}
+const BOARD_PAGE = "a job board's page: nothing on it is read, filled or pressed";
 const BOARD_NOTE = "A job board takes this application only on its own site, and ApplyNow does not apply on job boards for you. Open the posting and apply yourself: your resume and verified answers are ready on the posting.";
 
 async function applyToJob(job, profile, answers) {
@@ -405,8 +418,9 @@ async function loop() {
     try {
       outcome = await applyToJob(job, answering, answers || []);
     } catch (e) {
-      outcome = { status: "needs_help", help_reason: "error",
-                  note: String(e?.message ?? e).slice(0, 300) };
+      outcome = String(e?.message ?? e) === BOARD_PAGE
+        ? { status: "needs_help", help_reason: "apply_yourself", note: BOARD_NOTE }
+        : { status: "needs_help", help_reason: "error", note: String(e?.message ?? e).slice(0, 300) };
     }
 
     // Not in this caller's hands any more (begin_submit "gone"): left alone.
@@ -491,6 +505,7 @@ async function resumeFile(profile) {
 /** The frame of a tab that holds the most to fill in: the form's. */
 async function formFrame(tabId) {
   try {
+    if (await tabOnBoard(tabId)) return 0;
     const found = await chrome.scripting.executeScript({
       target: { tabId, allFrames: true },
       func: () => {
@@ -512,6 +527,7 @@ async function formFrame(tabId) {
 }
 
 async function askFrame(tabId, frameId, message) {
+  if (await tabOnBoard(tabId)) return null;
   try {
     return await chrome.tabs.sendMessage(tabId, message, { frameId });
   } catch {
@@ -806,12 +822,6 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
       }
     })();
     return true;
-  }
-  // Retired (docs/BOARDS.md): board cookies are no longer read or stored.
-  // ApplyNow never signs in to LinkedIn, Indeed or ZipRecruiter for anyone.
-  if (msg.type === "SYNC_SESSIONS") {
-    reply({ ok: false, error: "Board sessions are no longer used: ApplyNow never signs in to LinkedIn, Indeed or ZipRecruiter for you, because their terms forbid it." });
-    return false;
   }
   return false;
 });

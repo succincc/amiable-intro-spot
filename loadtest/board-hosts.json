@@ -1,0 +1,16 @@
+{
+  "about": "Hosts as a stored sign-in has named them, and whether each is a job board's own (LinkedIn, Indeed, ZipRecruiter, Monster, Glassdoor). Held to by the engine (boardroute.mjs boardOfHost), the panel (src/lib/boardhosts.ts), the extension (extension/background.js onBoard) and the database (migration 20261130200000, public.is_board_host; loadtest/board-credentials.test.sql). Synthetic: nobody's account.",
+  "board": [
+    "linkedin.com", "www.linkedin.com", "LinkedIn.com", "https://www.linkedin.com/login", "careers.linkedin.com", "linkedin.com.",
+    "indeed.com", "secure.indeed.com", "uk.indeed.com", "indeed.co.uk", "ca.indeed.com", "https://secure.indeed.com:443/auth?hl=en", "employers.indeed.com",
+    "ziprecruiter.com", "www.ziprecruiter.com", "ziprecruiter.co.uk", "http://www.ziprecruiter.com/authn/login",
+    "monster.com", "www.monster.com", "monster.co.uk", "identity.monster.com",
+    "glassdoor.com", "www.glassdoor.com", "glassdoor.co.uk", " glassdoor.com "
+  ],
+  "not_board": [
+    "", "127.0.0.1", "localhost", "portal.example.test", "acmeexample.wd5.myworkdayjobs.com", "boards.greenhouse.io", "jobs.lever.co",
+    "monster.wd5.myworkdayjobs.com", "careers.monsterenergy.example.test", "notlinkedin.com", "linkedin.com.example.test", "linkedin.example.test",
+    "indeed.example.test", "myindeed.com", "indeedjobs.example.test", "ziprecruiter.example.test", "glassdoor.example.test", "linkedin", "com",
+    "https://careers.example.test/?from=linkedin.com", "user@example.test", "example.test/linkedin.com"
+  ]
+}

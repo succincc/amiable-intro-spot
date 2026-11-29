@@ -10,6 +10,9 @@ name: feeds
 # The Muse needs no key. Adzuna and Jooble are free but want a key; add
 # ADZUNA_APP_ID / ADZUNA_APP_KEY or JOOBLE_KEY as repository secrets and they
 # are used from the next run. Without them those two are skipped.
+# ZipRecruiter's own read-only search for assistants needs no key and is off
+# unless the repository variable ZIPRECRUITER is "on" and the person has
+# switched it on for themselves.
 #
 # Free: a public-repo runner and public feeds.
 
@@ -46,5 +49,11 @@ jobs:
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           JOOBLE_KEY: ${{ secrets.JOOBLE_KEY }}
+          # The owner's switch for ZipRecruiter's own read-only search (the
+          # repository variable ZIPRECRUITER, "on" to allow it; unset is off).
+          # It runs for a person only with their own switch on as well, never
+          # applies on ZipRecruiter, and a refusal from this runner is recorded
+          # and not asked again for a week (docs/BOARDS.md).
+          ZIPRECRUITER: ${{ vars.ZIPRECRUITER }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs feeds.mjs

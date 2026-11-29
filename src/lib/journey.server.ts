@@ -387,11 +387,21 @@ export type HandledResult = {
 };
 
 /**
+ * What the person may record as done by themselves: a posting stopped at a
+ * human check or a sign-in, and one handed to them because it was found on
+ * a job board that takes the application only on its own site
+ * (`apply_yourself`, docs/BOARDS.md). The second was left out, so "I
+ * applied" on the apply-yourself list answered "nothing was changed".
+ */
+const BY_HAND_REASONS = [...HANDOFF_REASONS, "apply_yourself"] as const;
+
+/**
  * The extension-free end of a hand-off: a posting that waited on a human
- * check or a sign-in only the person can pass, done by them in their own
- * browser on any device, is recorded as they say. Only a posting of theirs
- * that is waiting for exactly that, never pressed and not held, is changed,
- * in one update whose conditions are the guard. Nothing is sent from here.
+ * check or a sign-in only the person can pass, or on a job board's own
+ * application, done by them in their own browser on any device, is recorded
+ * as they say. Only a posting of theirs that is waiting for exactly that,
+ * never pressed and not held, is changed, in one update whose conditions
+ * are the guard. Nothing is sent from here.
  */
 export async function recordHandled(
   db: JourneyDb,
@@ -422,7 +432,7 @@ export async function recordHandled(
       .update(patch)
       .eq("id", jobId)
       .eq("status", "needs_help")
-      .in("help_reason", [...HANDOFF_REASONS])
+      .in("help_reason", [...BY_HAND_REASONS])
       .is("submitted_at", null);
     return (withHold ? q.is("send_hold", null) : q) as {
       select: (c: string) => PromiseLike<{ data: unknown; error: Err }>;

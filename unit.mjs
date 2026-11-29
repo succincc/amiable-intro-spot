@@ -40,10 +40,6 @@ process.env.BOARDS_IMPORT_ONLY = "1";
 const boards = await import("./boards.mjs");
 process.env.MEASURE_IMPORT_ONLY = "1";
 const measure = await import("./measure.mjs");
-const mbSel = await import("./major-boards-selectors.mjs");
-const mbEng = await import("./major-boards-engine.mjs");
-process.env.MAJOR_BOARDS_IMPORT_ONLY = "1";
-const mbDisc = await import("./major-boards.mjs");
 
 let failed = 0;
 let passed = 0;
@@ -468,15 +464,6 @@ quiet.hideJob({ company: "ZQ" });
     check("cover: with no model, the composed letter", [made.by, made.text === letter], ["rules", true]);
   }
   check("quiet: nothing to strike out, nothing changed", quiet.scrub("plain line", [], null), "plain line");
-  check("major-boards: platform detection and canonical URLs", [
-    mbSel.detectBoardPlatform("https://www.linkedin.com/jobs/view/devops-0-downtime-4384228814/"),
-    mbSel.normalizeBoardUrl("linkedin", "https://www.linkedin.com/jobs/view/devops-0-downtime-4384228814/?ref=1"),
-    mbSel.normalizeBoardUrl("indeed", "https://www.indeed.com/rc/clk?jk=abcdef123456"),
-    mbSel.fuzzyMatchOption("bachelor", ["High School", "Bachelor's Degree"]),
-    mbSel.detectHumanVerification("linkedin", "https://www.linkedin.com/checkpoint/challenge/1", "", "", false).help_reason,
-    mbEng.normalizeSessionCookies([{ name: "li_at", value: "x", domain: ".linkedin.com", sameSite: "no_restriction" }], "linkedin").length,
-    mbDisc.filterBoardPostings([{ title: "Account Manager", company: "Acme", url: "https://www.linkedin.com/jobs/view/1111111/", remote: false }], { titles: ["Account Manager"] }).length,
-  ], ["linkedin", "https://www.linkedin.com/jobs/view/4384228814/", "https://www.indeed.com/viewjob?jk=abcdef123456", "Bachelor's Degree", "verification_required", 1, 1]);
 }
 
 {
@@ -1302,24 +1289,25 @@ quiet.hideJob({ company: "ZQ" });
   // keeps a pressed posting out of every claim and every requeue.
   const fs = await import("node:fs");
   const engine = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
   const sql = fs.readFileSync(new URL("./supabase/migrations/20261129090000_submit_guard.sql", import.meta.url), "utf8");
-  check("submit: every final press in the engine comes right after the gate; the boards' too", [
+  // The job boards' own forms had a final press of their own, through a
+  // gate they were handed; that code is removed (docs/BOARDS.md), so the
+  // engine's one press is the only one there is.
+  check("submit: every final press in the engine comes right after the gate, and there is no other (the job boards' own press is gone)", [
     /const gate = await beforeFinalSubmit\(job, "form"\);\s*if \(!gate\.ok\) return \{ \.\.\.gate\.outcome, filled \};\s*\}\s*await press\(submit, \{ ready: true \}\);/.test(engine),
     (engine.match(/await press\(submit\b/g) ?? []).length,
-    /const gate = await opts\.beforeSubmit\(\);[\s\S]{0,400}await finalBtn\.click\(\{ timeout/.test(boards),
-    (boards.match(/finalBtn\.click\(\{ timeout/g) ?? []).length,
+    /finalBtn|applyBoardJob|opts\.beforeSubmit/.test(engine),
+    fs.existsSync(new URL("./major-boards-engine.mjs", import.meta.url)),
     /SUBMIT\.abandoned\.add\(job\.id\)/.test(engine), /settleAfterPress\(outcome, pressed\)/.test(engine),
-  ], [true, 1, true, 1, true, true]);
+  ], [true, 1, false, false, true, true]);
   // The mark as close to the press as it can be: the button made ready
   // (scrolled to, Playwright's own checks run without a click) before the
   // press is written down, so between the mark and the click there is the
   // click alone. A runner killed there leaves it marked: held, never resent.
-  check("submit: the button is made ready before the press is written down, here and on the boards", [
+  check("submit: the button is made ready before the press is written down", [
     /await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\s*await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\s*\{\s*const gate = await beforeFinalSubmit/.test(engine),
-    /await finalBtn\.click\(\{ trial: true[^)]*\}\)\.catch\(\(\) => \{\}\);\s*if \(opts\.beforeSubmit\)/.test(boards),
     /if \(!ready\) await btn\.scrollIntoViewIfNeeded/.test(engine),
-  ], [true, true, true]);
+  ], [true, true]);
   check("submit: the migration writes the press before it, holds STOP and the cap under the claim's lock, and keeps pressed postings out of claims and requeues", [
     /set lock_timeout = '5s'/.test(sql),
     /create or replace function public\.begin_submit[\s\S]*pg_advisory_xact_lock\(20261129, hashtext\(me::text\)\)[\s\S]*'stopped'[\s\S]*'cap'[\s\S]*set submitted_at = now\(\)/.test(sql),
@@ -1417,23 +1405,6 @@ quiet.hideJob({ company: "ZQ" });
     /await oracleRepair\(page, form, profile, job, true, lookupSaved\);[\s\S]{0,700}errors = \(await freshNotices\(\)\)\.slice\(0, 5\);\s*invalid = await form/.test(engine),
     /let errors = \(await freshNotices\(\)\)\.slice\(0, 5\);/.test(engine),
   ], [true, true]);
-}
-
-{
-  // On a job board's own form, a button whose words send the application
-  // is pressed only through the Submit gate, whichever list found it
-  // (major-boards-engine.mjs): Indeed's way on lists Submit and Apply.
-  check("boards: the words that send an application, and the ways on that do not", [
-    "Submit application", "Submit your application", "Submit", "Apply", "Send application", "Finish", "Apply now",
-    "Continue", "Next", "Review your application", "Continue to next step", "Save and continue", "Continue to apply", "", "Save draft",
-  ].map(mbEng.sendsApplication), [true, true, true, true, true, true, true, false, false, false, false, false, false, false, false]);
-  const fs = await import("node:fs");
-  const src = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
-  check("boards: the way on is never a button that sends the application", [
-    /nextsShown\.find\(\(b\) => !sendsApplication\(b\.words\)\)/.test(src),
-    /submitsShown\.find\(\(b\) => sendsApplication\(b\.words\)\) \?\? nextsShown\.find\(\(b\) => sendsApplication\(b\.words\)\)/.test(src),
-    /scope\.locator\(nextSel\)\.first\(\)/.test(src),
-  ], [true, true, false]);
 }
 
 {
@@ -3229,19 +3200,17 @@ quiet.hideJob({ company: "ZQ" });
     r.cases >= 133, r.wrong, r.checked === r.checkedRight, r.checked > 60, (r.before.nowSettled ?? 0) > 0, (r.before.nowPerson ?? 0) > 0,
   ], [true, 0, true, true, true, true]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
-  check("applier: the lane's entry per shard and per posting's system; requests counted; a page's selects and a board page's lists put to the model together; one-fact boxes and other employers' answers kept out", [
+  check("applier: the lane's entry per shard and per posting's system; requests counted; a page's selects put to the model together; one-fact boxes and other employers' answers kept out", [
     /const key = laneKey\(LANE_NAME, process\.env\.AP_ACT_AS\)/.test(src),
     /const LANE_NAME = process\.env\.ATS_ONLY \|\| "all";\nif \(SHARD\) process\.env\.ATS_ONLY = SHARD\.lane;/.test(src),
     /TAG\.run\(mine, \(\) => JOB_ATS\.run\(String\(job\.ats \?\? "none"\)/.test(src),
     /onModelRequest\(\(e\) => \{ for \(const what of requestParts\(e\)\) used\(what\); \}\)/.test(src),
     /byAts: BY_ATS\.snapshot\(\)/.test(src),
     /const chosen = await answerManyFromResume\(pageLists\.map/.test(src),
-    /prefetchAnswers,\n/.test(src) && /if \(prefetch\) await prefetch\(await readBoardListQuestions\(scope, platform\)/.test(boards),
     /const written = process\.env\.GEMINI_API_KEY && !oneFact/.test(src),
     /if \(aboutEmployer\(l, job\?\.company \?\? ""\)\) \{/.test(src),
     /const meant = memory\.find\(l\);/.test(src),
-  ], [true, true, true, true, true, true, true, true, true, true]);
+  ], [true, true, true, true, true, true, true, true, true]);
 }
 
 {
@@ -3336,7 +3305,6 @@ quiet.hideJob({ company: "ZQ" });
   const fg = await import("./factgate.mjs");
   const bg = fs.readFileSync(new URL("./extension/background.js", import.meta.url), "utf8");
   const ct = fs.readFileSync(new URL("./extension/content.js", import.meta.url), "utf8");
-  const boards = fs.readFileSync(new URL("./major-boards-engine.mjs", import.meta.url), "utf8");
   const loop = bg.slice(bg.indexOf("async function applyToJob("), bg.indexOf("function heldAtSubmit("));
   const hand = bg.slice(bg.indexOf("async function assist("), bg.indexOf("let handLastTab"));
   check("submit: the extension asks begin_submit (the switch, the cap, the press on the record) before every press of its own loop, and files a press with no confirmation as unconfirmed", [
@@ -3350,8 +3318,8 @@ quiet.hideJob({ company: "ZQ" });
     /submitted_at=is\.null&send_hold=is\.null/.test(bg),
     /if \(today\.length >= cap\) return "cap";/.test(bg),
   ], [true, true, true]);
-  check("submit: a job board's final button is never pressed without a gate to ask",
-    /if \(!opts\.beforeSubmit\) return \{ status: "queued", heldAtSubmit: "unknown"[^\n]*\n\s*await finalBtn\.scrollIntoViewIfNeeded/.test(boards), true);
+  check("submit: a job board's final button is never pressed: the code that pressed it is gone, here and in the extension",
+    [fs.existsSync(new URL("./major-boards-engine.mjs", import.meta.url)), /easy ?apply|indeedApply|1-click apply/i.test(bg + ct)], [false, false]);
   const held = new Function(`${bg.slice(bg.indexOf("const FACT_DEFAULTS = {"), bg.indexOf("async function finishJob("))}; return { heldFactsOf, asVerifiedProfile };`)();
   const fixtures = [
     { ...fg.FACT_DEFAULTS },
@@ -3725,17 +3693,306 @@ quiet.hideJob({ company: "ZQ" });
   ], [false, false, true, false]);
 
   const ap = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  const mb = fs.readFileSync(new URL("./major-boards.mjs", import.meta.url), "utf8");
   const ext = fs.readFileSync(new URL("./extension/background.js", import.meta.url), "utf8");
   const man = JSON.parse(fs.readFileSync(new URL("./extension/manifest.json", import.meta.url), "utf8"));
-  check("boards: the applier decides a board posting before any page is opened, stops on a board it is sent on to, and never uses a board's own form; the retired runner signs in to nothing; the extension fills no board page and reads no board cookie", [
+  check("boards: the applier decides a board posting before any page is opened and stops on a board it is sent on to; the extension fills no board page and reads no board cookie", [
     /if \(isBlocked\(job\)\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*\{\n\s*const gate = boardGate\(job\);\n\s*if \(gate\.handoff\) return await handOff/.test(ap),
     /timeout: 45000,\n\s*\}\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(boardOf\(page\.url\(\)\)\) return await handOff/.test(ap),
-    /^const BOARD_FORMS = false;$/m.test(ap) && /if \(BOARD_FORMS && boardPlatform && !FOLLOW_UP\)/.test(ap),
-    /ensureBoardAuth|restoreBoardSession|applyStealth|chromium|site_accounts/.test(withoutComments(mb)),
     /if \(onBoard\(target\)\) return \{ status: "needs_help", help_reason: "apply_yourself"/.test(ext) && /if \(onBoard\(job\.apply_url \|\| job\.url\)\) \{/.test(ext),
     /chrome\.cookies/.test(ext) || man.permissions.includes("cookies"),
-  ], [true, true, true, false, true, false]);
+  ], [true, true, true, false]);
+
+  // The board automation is removed, and stays removed (docs/BOARDS.md): its
+  // files, every name the applier used of it, the extension's cookie sync,
+  // and anything that hides a browser's automation from a site.
+  const root = fs.readdirSync(new URL("./", import.meta.url));
+  const scripts = [
+    ...root.filter((f) => f.endsWith(".mjs") && f !== "unit.mjs"),
+    ...fs.readdirSync(new URL("./extension/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => `extension/${f}`),
+    ...fs.readdirSync(new URL("./loadtest/e2e/", import.meta.url)).filter((f) => f.endsWith(".mjs")).map((f) => `loadtest/e2e/${f}`),
+    ...fs.readdirSync(new URL("./src/lib/", import.meta.url)).filter((f) => /\.ts$/.test(f) && !/\.test\.ts$/.test(f)).map((f) => `src/lib/${f}`),
+  ];
+  const EVASION = /AutomationControlled|puppeteer-extra|playwright-extra|stealth|defineProperty\(\s*navigator\s*,\s*['"`](webdriver|languages|plugins)|WebGLRenderingContext\.prototype\.getParameter\s*=|humanDelay|humanScroll|humanType/i;
+  const BOARD_CODE = /major-boards|BOARD_FORMS|applyBoardJob|restoreBoardSession|captureBoardSession|ensureBoardAuth|detectBoardPlatform|normalizeSessionCookies|BOARD_SELECTORS|SYNC_SESSIONS/;
+  const evading = [];
+  const boarding = [];
+  for (const f of scripts) {
+    const src = fs.readFileSync(new URL(`./${f}`, import.meta.url), "utf8");
+    if (EVASION.test(src)) evading.push(f);
+    if (BOARD_CODE.test(src)) boarding.push(f);
+  }
+  check("boards: the board automation is gone: no file of it, no name of it in any script, the workflow that ran it routes postings and nothing else", [
+    root.filter((f) => /^major-boards/.test(f)), fs.existsSync(new URL("./src/lib/major-boards.test.ts", import.meta.url)), fs.existsSync(new URL("./loadtest/e2e/boardsession.mjs", import.meta.url)),
+    boarding,
+    (fs.readFileSync(new URL("./.github/workflows/major-boards.yml", import.meta.url), "utf8").match(/^\s*run: (.+)$/gm) ?? []).map((l) => l.trim()),
+  ], [[], false, false, [], ["run: node forusers.mjs boardpass.mjs", "run: node forusers.mjs measure.mjs || true"]]);
+  check("no evasion: no script hides a browser's automation from a site (no switch, no init script, no library for it), and none launches a browser with such a switch", [
+    evading,
+    scripts.filter((f) => /chromium\.launch\([^)]*disable-blink-features/.test(fs.readFileSync(new URL(`./${f}`, import.meta.url), "utf8"))),
+  ], [[], []]);
+  check("boards: the extension answers no cookie sync, asks for no board's host, and its page script is kept off every board domain", [
+    /SYNC_SESSIONS/.test(ext), man.host_permissions.filter((h) => br.boardOf(h.replace("*.", "www.").replace(/\*$/, ""))),
+    JSON.stringify(man.content_scripts[0].exclude_matches) === JSON.stringify(br.ALL_BOARD_DOMAINS.map((d) => `*://*.${d}/*`)),
+    /if \(await tabOnBoard\(tabId\)\) throw new Error\(BOARD_PAGE\);/.test(ext), /if \(await tabOnBoard\(tabId\)\) return null;/.test(ext),
+  ], [false, [], true, true, true]);
+
+  // One list of board domains, held to by everything that refuses a board:
+  // the engine, the extension, the panel and the database.
+  const hostFx = JSON.parse(fs.readFileSync(new URL("./loadtest/board-hosts.json", import.meta.url), "utf8"));
+  const extDomains = JSON.parse((ext.match(/const BOARD_DOMAINS = (\[[^\]]*\]);/) ?? [])[1] ?? "[]");
+  const tsDomains = [...fs.readFileSync(new URL("./src/lib/boardhosts.ts", import.meta.url), "utf8").match(/BOARD_DOMAINS: readonly string\[\] = \[([\s\S]*?)\];/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const credSql = fs.readFileSync(new URL("./supabase/migrations/20261130200000_board_credentials_removed.sql", import.meta.url), "utf8");
+  const sqlDomains = [...credSql.match(/unnest\(array\[([\s\S]*?)\]::text\[\]\)/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const same = (a) => JSON.stringify(a) === JSON.stringify(br.ALL_BOARD_DOMAINS);
+  check("boards: one list of board domains: the engine's, the extension's, the panel's and the database's are the same, entry for entry", [same(extDomains), same(tsDomains), same(sqlDomains), br.ALL_BOARD_DOMAINS.length], [true, true, true, 64]);
+  check("boards: a board's host is known however a sign-in named it, and no look-alike is taken for one", [
+    hostFx.board.filter((h) => !br.boardOfHost(h)), hostFx.not_board.filter((h) => br.boardOfHost(h)), hostFx.board.length >= 20 && hostFx.not_board.length >= 20,
+    br.boardOfHost("www.glassdoor.com"), br.boardOf("https://www.glassdoor.co.uk/job-listing/x"), br.boardOfPosting({ ats: "glassdoor" }),
+  ], [[], [], true, "glassdoor", "glassdoor", "glassdoor"]);
+  check("boards: a write that would store or change a board's sign-in is refused before it is sealed or sent; an employer's portal, a read and a removal are not", [
+    br.boardSignInWrite("site_accounts?on_conflict=user_id,host", "POST", JSON.stringify([{ host: "portal.example.test" }, { host: "LinkedIn.com", password: "x" }])),
+    br.boardSignInWrite("site_accounts?host=eq.secure.indeed.com", "PATCH", JSON.stringify({ session_state: { cookies: [] } })),
+    br.boardSignInWrite("site_accounts?on_conflict=user_id,host", "POST", JSON.stringify([{ host: "acmeexample.wd5.myworkdayjobs.com" }])),
+    br.boardSignInWrite("site_accounts?host=ilike.*ziprecruiter.com*&select=*", "GET"), br.boardSignInWrite("site_accounts?host=eq.monster.com", "DELETE"), br.boardSignInWrite("jobs?id=eq.1", "PATCH", JSON.stringify({ host: "linkedin.com" })),
+    /async function dbOnce\(path, init = \{\}\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(boardSignInWrite\(path, init\.method, init\.body\)\) throw new Error\("refused: a job board's sign-in is never stored"\);\n\s*if \(\/\^site_accounts/.test(ap),
+  ], ["linkedin", "indeed", null, null, null, null, true]);
+  check("boards: the database removes board sign-ins with counts only, by fixed statements, and refuses them from then on", [
+    /delete from public\.site_accounts where public\.is_board_host\(host\);/.test(credSql), /raise notice 'job board sign-ins removed: % row\(s\)/.test(credSql),
+    /add constraint site_accounts_not_a_job_board\s+check \(not public\.is_board_host\(host\)\)/.test(credSql),
+    /\bexecute\b|create temp|security definer/i.test(quiet.withoutComments(credSql.replace(/--[^\n]*/g, "")).replace(/grant execute|revoke all on function/gi, "")),
+    /set search_path = ''/.test(credSql), /revoke all on function public\.is_board_host\(text\) from public, anon;/.test(credSql),
+    // Nothing else of site_accounts is touched: one delete, one constraint, no update, no other table.
+    (credSql.replace(/--[^\n]*/g, "").match(/\b(delete from|update|truncate|drop table|alter table)\s+[\w.]+/gi) ?? []).map((x) => x.toLowerCase().replace(/\s+/g, " ")),
+  ], [true, true, true, false, true, true, ["delete from public.site_accounts", "alter table public.site_accounts", "alter table public.site_accounts"]]);
+
+  // Submission on a board and the integrations that work, kept apart.
+  check("boards: submission on a board's own page is unsupported everywhere; the one integration is ZipRecruiter's read-only search, with its two switches", [
+    br.BOARD_SUBMISSION, br.BOARD_INTEGRATIONS.map((i) => `${i.board}:${i.key}`), br.BOARDS.filter((b) => br.integrationsOf(b).length),
+    br.BOARD_INTEGRATIONS.every((i) => /read-only/.test(i.what) && /nothing is applied to/.test(i.gives) && i.switches.length === 2),
+    /ZIPRECRUITER: \$\{\{ vars\.ZIPRECRUITER \}\}/.test(fs.readFileSync(new URL("./.github/workflows/feeds.yml", import.meta.url), "utf8")),
+  ], ["unsupported", ["ziprecruiter:search"], ["ziprecruiter"], true, true]);
+}
+
+{
+  // ZipRecruiter's own read-only search (zipmcp.mjs, feeds.mjs): every way
+  // it can end is named, a refusal is an answer and not retried, only a
+  // search is ever called, and what happened is recorded.
+  const Z = zip;
+  const reply = (status, body, headers = {}) => ({ ok: status >= 200 && status < 300, status, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, text: async () => (typeof body === "string" ? body : JSON.stringify(body)), arrayBuffer: async () => new ArrayBuffer(0) });
+  const server = ({ tools = [{ name: "search_jobs", annotations: { readOnlyHint: true }, inputSchema: { properties: { search: { type: "string" }, location: { type: "string" }, radius: { type: "integer" }, days: { type: "integer", enum: [1, 5, 10, 30] }, offset: { type: "integer", minimum: 0, maximum: 5 } } } }], onCall = null, sse = false, drop = 0 } = {}) => {
+    const seen = [];
+    let dropped = 0;
+    const fetchImpl = async (url, init) => {
+      const msg = JSON.parse(init.body);
+      seen.push({ method: msg.method, tool: msg.params?.name ?? null, args: msg.params?.arguments ?? null, session: init.headers["Mcp-Session-Id"] ?? null, version: init.headers["MCP-Protocol-Version"] ?? null });
+      if (dropped < drop) { dropped++; throw Object.assign(new Error("fetch failed"), { name: "TypeError" }); }
+      const answer = (result) => (sse ? reply(200, `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result })}\n\n`, { "content-type": "text/event-stream", "mcp-session-id": "s1" }) : reply(200, { jsonrpc: "2.0", id: msg.id, result }, { "content-type": "application/json", "mcp-session-id": "s1" }));
+      if (msg.method === "initialize") return answer({ protocolVersion: "2025-06-18", capabilities: {} });
+      if (msg.method === "notifications/initialized") return reply(202, "");
+      if (msg.method === "tools/list") return answer({ tools });
+      if (msg.method === "tools/call") return onCall ? onCall(msg, answer, seen) : answer({ structuredContent: { jobs: [{ title: "Store Manager", company: "Example Goods" }, { title: "Cashier", company: "Sample Mart" }] } });
+      return reply(400, "?");
+    };
+    return { fetchImpl, seen };
+  };
+  const quick = { pause: async () => {}, pauseMs: 0 };
+  const ok = server({ sse: true });
+  const good = await Z.runSearch({ titles: ["Store Manager", "Cashier"], where: "Exampleton, NJ", fetchImpl: ok.fetchImpl, ...quick });
+  check("zip: a search that goes through: answered, counted, the session and the endpoint's own protocol version sent back, only the search tool called, within the tool's own bounds", [
+    good.outcome, good.http_status, good.postings, good.hits.length, good.tool, good.calls,
+    ok.seen.filter((r) => r.method === "tools/call").every((r) => r.tool === "search_jobs" && r.session === "s1" && r.version === "2025-06-18"),
+    ok.seen.filter((r) => r.method === "tools/call").map((r) => r.args.offset), ok.seen.find((r) => r.method === "tools/call").args.days,
+  ], ["answered", 200, 4, 4, "search_jobs", 5, true, [0, 0], 30]);
+  const door = { fetchImpl: async () => reply(403, "<html><body>Access denied</body></html>", { server: "edge" }), n: 0 };
+  let knocks = 0;
+  const refused = await Z.runSearch({ titles: ["Store Manager", "Cashier", "Clerk"], where: "x", fetchImpl: async (...a) => { knocks++; return door.fetchImpl(...a); }, ...quick });
+  check("zip: refused at the door (HTTP 403, as GitHub's runners were): one request, never a second, named a refusal", [refused.outcome, refused.http_status, knocks, refused.calls, refused.postings, /^HTTP 403 from edge: Access denied/.test(refused.said)], ["refused", 403, 1, 1, 0, true]);
+  const limited = server({ onCall: (msg, answer, seen) => (seen.filter((r) => r.method === "tools/call").length >= 2 ? reply(429, "slow down", { "retry-after": "120" }) : answer({ structuredContent: { jobs: Array.from({ length: 5 }, (_, i) => ({ title: "Store Manager", company: `Example ${i}` })) } })) });
+  const lim = await Z.runSearch({ titles: ["Store Manager", "Cashier"], where: "x", fetchImpl: limited.fetchImpl, ...quick });
+  check("zip: asked to slow down part-way: what was read is kept, the search ends there, named a limit", [lim.outcome, lim.http_status, lim.postings, limited.seen.filter((r) => r.method === "tools/call").length], ["limited", 429, 5, 2]);
+  const gone = await Z.runSearch({ titles: ["Clerk"], where: "x", fetchImpl: async () => { throw Object.assign(new Error("fetch failed"), { name: "TypeError" }); }, ...quick });
+  const once = server({ drop: 1 });
+  const again = await Z.runSearch({ titles: ["Clerk"], where: "x", fetchImpl: once.fetchImpl, ...quick });
+  check("zip: no answer at all is unreachable after one more try; a line that dropped once is asked once more and goes through", [gone.outcome, gone.http_status, again.outcome, once.seen.filter((r) => r.method === "initialize").length], ["unreachable", 0, "answered", 2]);
+  const lost = server({ onCall: (msg, answer, seen) => (seen.filter((r) => r.method === "tools/call").length === 1 ? reply(404, "no such session") : answer({ structuredContent: { jobs: [{ title: "Clerk", company: "Example Co" }] } })) });
+  const reopened = await Z.runSearch({ titles: ["Clerk"], where: "x", fetchImpl: lost.fetchImpl, ...quick });
+  check("zip: a session the endpoint let go is opened again, once", [reopened.outcome, reopened.postings, lost.seen.filter((r) => r.method === "initialize").length], ["answered", 1, 2]);
+  const applies = server({ tools: [{ name: "apply_to_job" }, { name: "search_and_apply" }, { name: "save_search", annotations: { readOnlyHint: false } }, { name: "find_jobs", annotations: { readOnlyHint: false } }] });
+  const none = await Z.runSearch({ titles: ["Clerk"], where: "x", fetchImpl: applies.fetchImpl, ...quick });
+  check("zip: a tool that applies, saves, signs in or says it changes something is never called, whatever the endpoint offers; with no search among them, nothing is called", [
+    none.outcome, none.tool, applies.seen.filter((r) => r.method === "tools/call").length, none.tools,
+    Z.searchTool([{ name: "apply_to_job" }, { name: "search_jobs" }])?.name, Z.searchTool([{ name: "search_jobs", annotations: { destructiveHint: true } }]), Z.searchTool([{ name: "list_jobs" }])?.name, Z.searchTool([{ name: "submit_application" }, { name: "sign_in" }]),
+  ], ["no_tool", null, 0, ["apply_to_job", "search_and_apply", "save_search", "find_jobs"], "search_jobs", null, "list_jobs", null]);
+  check("zip: every ending has its name", [200, 401, 403, 429, 503, 0, 500, 404].map(Z.outcomeOf), ["answered", "refused", "refused", "limited", "limited", "unreachable", "error", "error"]);
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const ago = (h, outcome) => ({ at: new Date(now - h * 3_600_000).toISOString(), outcome });
+  check("zip: a refusal is not knocked on again for a week (nor by one who stood aside for it), a limit for six hours, three failures in a row for a day; otherwise it is asked", [
+    Z.askAgain([], now).ask, Z.askAgain([ago(2, "refused")], now).ask, Z.askAgain([ago(24 * 6, "not_asked_refused")], now).ask, Z.askAgain([ago(24 * 8, "refused")], now).ask,
+    Z.askAgain([ago(3, "limited")], now).ask, Z.askAgain([ago(7, "limited")], now).ask,
+    Z.askAgain([ago(1, "unreachable"), ago(13, "error"), ago(25, "unreachable")], now).ask, Z.askAgain([ago(1, "unreachable"), ago(13, "answered")], now).ask, Z.askAgain([ago(2, "answered")], now).ask,
+  ], [true, false, false, true, false, true, false, true, true]);
+  check("zip: a number the tool sets bounds on is kept within them or left out", [
+    Z.argsFor({ properties: { q: { type: "string" }, offset: { type: "integer", minimum: 0, maximum: 5 }, radius: { type: "integer", maximum: 25 } } }, { title: "Clerk", radius: 40, offset: 10 }),
+    Z.argsFor({ properties: { q: { type: "string" }, offset: { type: "integer", minimum: 0, maximum: 5 } } }, { title: "Clerk", offset: 5 }),
+  ], [{ q: "Clerk", radius: 25 }, { q: "Clerk", offset: 5 }]);
+
+  // One person's search with its switches, its record and its waits (feeds.mjs zipSearch).
+  const run = async ({ sources = ["ziprecruiter"], env = { ZIPRECRUITER: "on" }, log = [], stopped = null, result = { outcome: "answered", http_status: 200, calls: 3, postings: 2, ms: 900, tool: "search_jobs", tools: ["search_jobs"], hits: [{ title: "Store Manager", company: "Example Goods" }, { title: "Dog Walker", company: "Sample Pets" }] } }) => {
+    const wrote = [];
+    const noted = [];
+    let searched = 0;
+    const tally = { read: 0, errors: [] };
+    const out = await feeds.zipSearch({ titles: ["Store Manager"], excludes: [], where: "Exampleton, NJ", tally, sources, env, io: {
+      read: async () => log, write: async (row) => { wrote.push(row); }, search: async () => { searched++; return result; }, stoppedThisRun: async () => stopped, noteStopped: async (how) => { noted.push(how); },
+    } });
+    return { out, wrote, noted, searched, tally };
+  };
+  const quietLog = console.log;
+  console.log = () => {};
+  const r1 = await run({});
+  const r2 = await run({ sources: ["greenhouse"] });
+  const r3 = await run({ env: {} });
+  const r4 = await run({ result: { outcome: "refused", http_status: 403, calls: 1, postings: 0, ms: 80, tool: null, tools: [], hits: [], said: "HTTP 403" } });
+  const r5 = await run({ stopped: "refused" });
+  const r6 = await run({ log: [{ at: new Date(Date.now() - 3_600_000).toISOString(), outcome: "refused" }] });
+  console.log = quietLog;
+  check("zip: one person's search: off without both switches (nothing asked, nothing written); answered, the employers for their titles kept and the ask recorded in counts", [
+    r2.out, r2.searched, r2.wrote.length, r3.out, r3.searched,
+    r1.out, r1.searched, r1.wrote, r1.tally.read,
+  ], [null, 0, 0, null, 0, [{ name: "Example Goods", source: "ziprecruiter" }], 1, [{ board: "ziprecruiter", outcome: "answered", http_status: 200, calls: 3, postings: 2, employers: 1, ms: 900 }], 2]);
+  check("zip: a refusal is recorded, left as a note for the rest of the run, and neither they nor the same person within a week ask again", [
+    r4.out, r4.wrote.map((w) => [w.outcome, w.http_status, w.calls]), r4.noted, r4.tally.errors.length,
+    r5.out, r5.searched, r5.wrote.map((w) => w.outcome), r6.out, r6.searched, r6.wrote.length,
+  ], [[], [["refused", 403, 1]], ["refused"], 1, [], 0, ["not_asked_refused"], [], 0, 0]);
+}
+
+{
+  // Reaching the employer's own application more often (samejob.mjs,
+  // boardroute.mjs, boardtenant.mjs), measured on made-up postings
+  // (loadtest/board-coverage.json; boardbench.mjs).
+  const fs = await import("node:fs");
+  const SJ = await import("./samejob.mjs");
+  const br = await import("./boardroute.mjs");
+  const bt = await import("./boardtenant.mjs");
+  const bench = await import("./boardbench.mjs");
+  const same = (a, b, la = "", lb = "") => SJ.sameRoleNear(a, b, la, lb);
+  check("same role, wider: short forms, another order, a level, a place or pay or 'now hiring' tacked on", [
+    same("Assistant Store Manager - R100", "Asst. Store Mgr"), same("Store Manager", "Manager, Store"), same("Sr. Software Engineer II", "Senior Software Engineer 2"),
+    same("Cashier - Exampleton, NJ", "Cashier"), same("Cashier, Exampleton, NJ", "Cashier"), same("Now Hiring: Line Cook ($18/hr)", "Line Cook"), same("RN", "Registered Nurse (RN)"),
+    same("Customer Service Rep", "Customer Service Representative"), same("Shift Lead (Part-Time)", "Shift Lead"), same("Cashier - Hazlet", "Cashier", "Hazlet, NJ", ""),
+  ], Array(10).fill(true));
+  check("same role, wider, never loose: a word more or less, a level, the hours, the shift each make another role", [
+    same("Store Manager", "Assistant Store Manager"), same("Manager", "Manager in Training"), same("Driver", "Delivery Driver"), same("Teller I", "Teller"), same("Warehouse Associate II", "Warehouse Associate III"),
+    same("Registered Nurse - ICU", "Registered Nurse - ER"), same("Shift Lead (Part-Time)", "Shift Lead - Full Time"), same("Stocker - Overnight Shift", "Stocker (Day Shift)"), same("", "Cashier"), same("Cashier", ""),
+  ], Array(10).fill(false));
+  check("same employer, wider: the words listings add, a trading name; a longer name is another employer", [
+    SJ.sameEmployerNear("Wal-Mart Stores, Inc.", "Walmart"), SJ.sameEmployerNear("Example Goods USA", "Example Goods (Retail)"), SJ.sameEmployerNear("Example Holdings LLC d/b/a Fixture Mart", "Fixture Mart"),
+    SJ.sameEmployerNear("Sample Co, a Big Example company", "Sample Co"), SJ.sameEmployerNear("Acme", "Acme Bank"), SJ.sameEmployerNear("Example Foods", "Example Goods"), SJ.sameEmployerNear("", "Acme"),
+  ], [true, true, true, true, false, false, false]);
+  check("same place, wider: a postcode, 'Greater … Area', a state's name, St. for Saint, one of several places, a side that names none; two towns or two states are two places", [
+    SJ.samePlaceNear("Hazlet, NJ 07730", "Hazlet, New Jersey, United States"), SJ.samePlaceNear("Greater Hazlet Area", "US-NJ-Hazlet"), SJ.samePlaceNear("St. Louis, MO", "Saint Louis, Missouri"),
+    SJ.samePlaceNear("Hazlet, NJ; Freehold, NJ", "Freehold, NJ"), SJ.samePlaceNear("Remote", "Hazlet, NJ"), SJ.samePlaceNear("", "Hazlet, NJ"), SJ.samePlaceNear("Hazlet, NJ (On-site)", "Hazlet NJ"),
+    SJ.samePlaceNear("Hazlet, NJ", "Hazlet, NY"), SJ.samePlaceNear("Hazlet, NJ", "Freehold, NJ"), SJ.samePlaceNear("Remote in Hazlet, NJ", "Freehold, NJ"), SJ.samePlaceNear("New Jersey", "New York"),
+  ], [true, true, true, true, true, true, true, false, false, false, false]);
+  // The strict key, which decides what is one row and what is never applied to twice, is as it was.
+  check("same job: the strict key is untouched by the wider reading", [
+    SJ.jobKey({ title: "Asst. Store Mgr", company: "Acme", location: "Hazlet, NJ" }) === SJ.jobKey({ title: "Assistant Store Manager", company: "Acme", location: "Hazlet, NJ" }),
+    SJ.jobKey({ title: "Manager - R12345", company: "Acme Inc.", location: "US-NJ-Hazlet" }) === SJ.jobKey({ title: "Manager", company: "Acme", location: "Hazlet, New Jersey, United States" }),
+  ], [false, true]);
+  const enc = encodeURIComponent;
+  const wide = (u) => br.carriedAddress(u, { wide: true });
+  check("boards: a redirect read more widely: more names, base64, after the #, in the path, through a click counter; never a picture, never the board again, and only decoded", [
+    wide(`https://www.indeed.com/applystart?jk=1&joburl=${enc("https://jobs.lever.co/sampleco/abc-123")}`), br.carriedAddress(`https://www.indeed.com/applystart?jk=1&joburl=${enc("https://jobs.lever.co/sampleco/abc-123")}`),
+    wide(`https://www.ziprecruiter.com/ek/l/x?u=${Buffer.from("https://boards.greenhouse.io/sampleco/jobs/7000030").toString("base64url")}`),
+    wide(`https://www.indeed.com/rc/clk#url=${enc("https://careers.example.test/jobs/17")}`), wide(`https://www.monster.com/redirect/${enc("https://sampleco.wd5.myworkdayjobs.com/en-US/Ext/job/X_R1000")}`),
+    wide(`https://www.linkedin.com/redir?url=${enc(`https://click.tracker.test/r?dest=${enc("https://boards.greenhouse.io/sampleco/jobs/77")}`)}`),
+    wide(`https://www.linkedin.com/redir?url=${enc(enc(enc("https://jobs.lever.co/sampleco/abc")))}`),
+    wide(`https://www.indeed.com/x?link=${enc("https://cdn.example.test/a.png")}`), wide(`https://www.indeed.com/x?next=${enc("https://www.indeed.com/account/login")}`), wide(`https://www.glassdoor.com/x?url=${enc("javascript:alert(1)")}`),
+    wide("https://jobs.lever.co/sampleco/abc?url=https%3A%2F%2Fcareers.example.test%2F1"),
+  ], ["https://jobs.lever.co/sampleco/abc-123", null, "https://boards.greenhouse.io/sampleco/jobs/7000030", "https://careers.example.test/jobs/17", "https://sampleco.wd5.myworkdayjobs.com/en-US/Ext/job/X_R1000",
+      "https://boards.greenhouse.io/sampleco/jobs/77", "https://jobs.lever.co/sampleco/abc", null, null, null, null]);
+  check("boards: an address in a posting's own text is taken only where it is one posting on a list that is plausibly the employer's", [
+    br.textAddress({ company: "Example Goods", description: "Apply at https://boards.greenhouse.io/examplegoods/jobs/7000040." }),
+    br.textAddress({ company: "Example Goods", description: "See https://boards.greenhouse.io/someotherfirm/jobs/7000099" }),
+    br.textAddress({ company: "Example Goods", description: "https://boards.greenhouse.io/examplegoods/jobs/1000001 or https://boards.greenhouse.io/examplegoods/jobs/1000002" }),
+    br.textAddress({ company: "Example Goods", description: "All openings: https://boards.greenhouse.io/examplegoods" }),
+    br.textAddress({ company: "Example Goods", description: "Apply on https://www.linkedin.com/jobs/view/1000000001/ or https://evil.example.test/jobs/12345" }),
+    br.textAddress({ company: "Big Example Stores", description: "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345" }, [{ name: "Big Example Stores", ats: "workday", token: "bes" }]),
+    br.textAddress({ company: "Big Example Stores", description: "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345" }, []),
+  ], ["https://boards.greenhouse.io/examplegoods/jobs/7000040", null, null, null, null, "https://bes.wd1.myworkdayjobs.com/en-US/Jobs/job/X_R12345", null]);
+
+  const fx = JSON.parse(fs.readFileSync(new URL("./loadtest/board-coverage.json", import.meta.url), "utf8"));
+  const m = await bench.measure(fx);
+  check("boards, measured on fixtures: every case gets the route it should, today and by the wider reading; none is sent to an application that is not the employer's own", [m.cases, m.wrongBefore, m.wrong, m.falseDirect], [48, [], [], []]);
+  check("boards, measured on fixtures: reaching the employer's own application: 9 of 48 today, 22 by the wider reading with no list asked, 26 with each employer's own list asked", [
+    m.before.direct, m.before.byVia, m.wider.direct, m.widerAsked.direct, m.widerAsked.byVia, m.widerAsked.handoff, m.widerAsked.pending,
+  ], [9, { apply_url: 4, redirect_param: 3, employer_posting: 2 }, 22, 26, { apply_url: 4, redirect_param: 7, employer_posting: 2, employer_posting_near: 6, posting_text: 3, employer_tenant: 4 }, 20, 2]);
+  check("boards, measured on fixtures: each employer's list is asked once however many postings want it, only where its system is on record, and only for what nothing held reaches", [
+    m.lookups.requests, m.asked, m.lookups.found, m.lookups.bySystem, m.lookups.twoJobs, m.lookups.refused,
+  ], [10, 10, 4, { greenhouse: 1, lever: 1, workday: 1, ashby: 1 }, 2, 0]);
+  const idx = bt.tenantIndex([...fx.companies, { name: "No System Co", ats: "icims", token: "x" }, { name: "Half Workday", ats: "workday", token: "hw", site: "" }]);
+  const refusing = { n: 0, async get() { this.n++; return { status: 403, refused: true }; } };
+  const asked = await bt.findAtTenants([{ id: "a", title: "Dispatcher", company: "Demo Freight" }, { id: "b", title: "Clerk", company: "Example Foods" }, { id: "c", title: "Clerk", company: "Nobody On File" }], idx, refusing, { budget: 30 });
+  const tight = await bt.findAtTenants(fx.cases.map((c) => c.job), idx, bench.fixtureClient(fx.lists), { budget: 2 });
+  check("boards: an employer's list that refuses is not asked again in the pass; a ceiling on requests is kept; a system that cannot be asked is not on the list", [
+    asked.finds.size, refusing.n, asked.tally.refused, asked.tally.withTenant, tight.tally.requests, tight.tally.overBudget > 0, bt.tenantsFor("No System Co", idx).length, bt.tenantsFor("Half Workday", idx).length,
+  ], [0, 1, 1, 2, 2, true, 0, 0]);
+  check("boards: the one opening that is the role, or none: never a board's address, never a place the list does not name, never one of two jobs", [
+    bt.pickSame({ title: "Clerk", location: "Hazlet, NJ" }, [{ title: "Clerk", where: "Hazlet, NJ", url: "https://boards.greenhouse.io/x/jobs/1" }])?.url,
+    bt.pickSame({ title: "Clerk", location: "Hazlet, NJ" }, [{ title: "Clerk", where: "Hazlet, NJ", url: "https://www.linkedin.com/jobs/view/1" }]),
+    bt.pickSame({ title: "Clerk", location: "Hazlet, NJ" }, [{ title: "Clerk", where: "2 Locations", url: "https://boards.greenhouse.io/x/jobs/1" }]),
+    bt.pickSame({ title: "Clerk" }, [{ title: "Clerk", where: "Hazlet, NJ", url: "https://boards.greenhouse.io/x/jobs/1" }, { title: "Clerk", where: "Freehold, NJ", url: "https://boards.greenhouse.io/x/jobs/2" }]),
+    bt.pickSame({ title: "Clerk", location: "Hazlet, NJ" }, [{ title: "Clerk", where: "Hazlet, NJ", url: "http://boards.greenhouse.io/x/jobs/1" }]),
+  ], ["https://boards.greenhouse.io/x/jobs/1", null, null, null, null]);
+
+  process.env.BOARDPASS_IMPORT_ONLY = "1";
+  const bp = await import("./boardpass.mjs");
+  check("boards: what the wider ways change on a posting's record, and the row kept for each", [
+    bp.changesFor({ status: "queued" }, { route: "direct", via: "employer_posting_near", job_id: "e" })?.status,
+    bp.changesFor({ status: "queued" }, { route: "direct", via: "posting_text", url: "https://boards.greenhouse.io/x/jobs/1", ats: "greenhouse" }),
+    bp.changesFor({ status: "new" }, { route: "direct", via: "employer_tenant", url: "https://jobs.lever.co/x/1", ats: "lever" }),
+    bp.routeRow({ id: "q", url: "https://www.glassdoor.com/job-listing/x", ats: "glassdoor" }, { route: "direct", via: "employer_posting_near", job_id: "e" })?.dest_ats,
+    bp.routeRow({ id: "q", url: "https://www.glassdoor.com/job-listing/x", ats: "glassdoor" }, { route: "direct", via: "employer_tenant", url: "https://jobs.lever.co/x/1", ats: "lever" })?.board,
+  ], ["skipped", { apply_url: "https://boards.greenhouse.io/x/jobs/1", ats: "greenhouse" }, { apply_url: "https://jobs.lever.co/x/1", ats: "lever" }, null, "glassdoor"]);
+  check("boards: employers of board postings that nothing on file knows go to the resolver, once each, never a staffing firm or one already known", [
+    bp.employersToResolve([{ company: "Unknown Example Partners" }, { company: "Unknown Example Partners, Inc." }, { company: "Example Staffing Solutions" }, { company: "Example Foods" }, { company: "" }, { company: "LinkedIn" }], new Set(["examplefoods"])).map((r) => [r.name, r.careers_url, r.status]),
+  ], [[["Unknown Example Partners", "https://www.unknownexamplepartners.com/careers", "pending"]]]);
+  const bps = fs.readFileSync(new URL("./boardpass.mjs", import.meta.url), "utf8");
+  check("boards: the wider reading and the asking of an employer's list are off unless switched on, and counted either way", [
+    /const WIDER = process\.env\.BOARD_WIDER === "on";/.test(bps), /const LOOKUP = WIDER && process\.env\.BOARD_TENANT_LOOKUP === "on";/.test(bps),
+    /let route = WIDER \? wide : was;/.test(bps), /if \(LOOKUP && wantLookup\.length\) \{/.test(bps), /if \(WIDER && APPLY && unknownFirms\.length\) \{/.test(bps),
+    /BOARD_WIDER|BOARD_TENANT_LOOKUP/.test(fs.readFileSync(new URL("./.github/workflows/major-boards.yml", import.meta.url), "utf8")),
+  ], [true, true, true, true, true, true]);
+
+  process.env.BOARDREPORT_IMPORT_ONLY = "1";
+  const rp = await import("./boardreport.mjs");
+  const jobs = [
+    { id: "p1", url: "https://www.indeed.com/viewjob?jk=1", ats: "indeed", status: "applied", applied_at: "2026-11-25T00:00:00Z", last_error: "Applied by the person in their own browser." },
+    { id: "p2", url: "https://www.indeed.com/viewjob?jk=2", ats: "indeed", status: "applied", applied_at: "2026-11-25T00:00:00Z", sent_by: "person" },
+    { id: "p3", url: "https://www.indeed.com/viewjob?jk=3", ats: "indeed", status: "skipped", skip_reason: "the person chose not to apply" },
+    { id: "p4", url: "https://www.indeed.com/viewjob?jk=4", ats: "indeed", status: "needs_help", help_reason: "apply_yourself" },
+    { id: "p5", url: "https://www.indeed.com/viewjob?jk=5", apply_url: "https://www.indeed.com/viewjob?jk=5", ats: "indeed", status: "applied", applied_at: "2026-11-20T00:00:00Z" },
+    { id: "p6", url: "https://www.glassdoor.com/job-listing/6", apply_url: "https://jobs.lever.co/x/6", ats: "glassdoor", status: "applied", applied_at: "2026-11-26T00:00:00Z" },
+    { id: "p7", url: "https://www.glassdoor.com/job-listing/7", ats: "glassdoor", status: "skipped" },
+    { id: "e7", url: "https://boards.greenhouse.io/x/jobs/7", ats: "greenhouse", status: "applied", applied_at: "2026-11-27T00:00:00Z", by_hand: true },
+  ];
+  const routes = [
+    { job_id: "p1", route: "handoff", opened_at: "2026-11-24T00:00:00Z" }, { job_id: "p2", route: "handoff", opened_at: "2026-11-24T00:00:00Z" }, { job_id: "p3", route: "handoff", opened_at: null }, { job_id: "p4", route: "handoff", opened_at: "2026-11-24T00:00:00Z" },
+    { job_id: "p6", route: "direct", via: "employer_tenant" }, { job_id: "p7", route: "direct", via: "employer_posting_near", direct_job_id: "e7" },
+  ];
+  const c = rp.boardCounts(jobs, routes);
+  check("boards: the report, per board: found, reaching the employer by each way, applied that way, handed off, opened by the person, applied by the person, set aside by the person; the retired automation's own sends apart", [
+    [c.indeed.found, c.indeed.handoff, c.indeed.handoffOpened, c.indeed.appliedByPerson, c.indeed.setAsideByPerson, c.indeed.sentOnBoard, c.indeed.direct],
+    [c.glassdoor.found, c.glassdoor.direct, c.glassdoor.directBy, c.glassdoor.appliedDirect, c.glassdoor.sentOnBoard],
+  ], [[5, 4, 3, 2, 1, 1, 0], [2, 2, { employer_tenant: 1, employer_posting_near: 1 }, 1, 0]]);
+  check("boards: the person's own 'I applied' is read from whatever of the mark is there, and from nothing that is not it", [
+    rp.sentByPerson({ last_error: "Applied by the person in their own browser." }), rp.sentByPerson({ sent_by: "person" }), rp.sentByPerson({ applied_by: "By hand" }), rp.sentByPerson({ by_hand: true }), rp.sentByPerson({ hand_applied_at: "2026-11-29T00:00:00Z" }),
+    rp.sentByPerson({ sent_by: "engine" }), rp.sentByPerson({ by_hand: false }), rp.sentByPerson({ last_error: "The form refused the phone number." }), rp.sentByPerson({}), rp.sentByPerson(null),
+    rp.byHandColumnsIn(["id", "status", "sent_by", "by_hand", "title"]), rp.byHandColumnsIn(["id", "status"]),
+    rp.boardCounts([{ id: "x", url: "https://www.indeed.com/viewjob?jk=9", ats: "indeed", status: "applied", applied_at: "2026-11-25T00:00:00Z", last_error: "Applied by the person in their own browser." }], null).indeed.appliedByPerson,
+  ], [true, true, true, true, true, false, false, false, false, false, ["sent_by", "by_hand"], [], 1]);
+  check("boards: how a board's own search answered, in counts", rp.searchTally([{ at: "2026-11-20T00:00:00Z", outcome: "refused" }, { at: "2026-11-28T00:00:00Z", outcome: "answered" }, { at: "2026-11-21T00:00:00Z", outcome: "not_asked_refused" }], Date.parse("2026-11-30T00:00:00Z")),
+    { asks: 3, by: { refused: 1, answered: 1, not_asked_refused: 1 }, last: { outcome: "answered", daysAgo: 2 } });
 }
 {
   // What the record knows about a candidate (knowledge.mjs): dates to the
@@ -3834,7 +4091,8 @@ quiet.hideJob({ company: "ZQ" });
     /function lastResort\(label, p, job\) \{\n  const l = String\(label \?\? ""\);\n[^\n]*\n  if \(knowledgeBlocks\(l, knowCtx\(p\)\)\) return null;/.test(src),
     (src.match(/chooseKnown\(\{/g) ?? []).length, (src.match(/chooseByMeaning\(\{/g) ?? []).length,
     /KNOW\.answers = everyAnswer;/.test(src) && /await allRoles\(\);\n  if \(LEADS_THE_ROUND\) await keepKnowledge\(p\)/.test(src),
-  ], [true, true, true, 6, 0, true]);
+    // Five readers of a list, each through the record (the sixth was the job boards' own form, removed with it).
+  ], [true, true, true, 5, 0, true]);
 }
 {
   const A = await import("./agent.mjs");

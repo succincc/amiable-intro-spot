@@ -46,7 +46,6 @@ export const CAPABILITIES = [
   { id: "message:TEST", what: "check the sign-in: profile, resume, queue", kind: "server", by: [{ fn: "src/lib/journey.functions.ts#getJourney" }] },
   { id: "message:LOGIN", what: "the extension's own sign-in with the panel's email and password", kind: "local" },
   { id: "message:LOGOUT", what: "the extension's own sign-out", kind: "local" },
-  { id: "message:SYNC_SESSIONS", what: "copies the person's LinkedIn, Indeed and ZipRecruiter session cookies from Chrome into site_accounts for the major-boards job", kind: "retire", note: "automating a person's LinkedIn, Indeed or ZipRecruiter account goes against those boards' terms (a binding rule); not moved to the server; the owner is asked to switch it and major-boards.yml's signed-in reading off" },
   { id: "alarm:hb", what: "the extension's heartbeat in the agent table", kind: "server", by: [{ file: "apply.mjs" }], note: "the cloud applier writes the same row as cloud-agent; the health check reads the last run as well as the heartbeat" },
   { id: "alarm:clock", what: "asks the panel's clock route every ten minutes while the browser is open", kind: "server", by: [{ workflow: "watch.yml" }, { tick: "watch" }, { tick: "mail" }, { tick: "health" }, { tick: "calls" }], note: "a spare: the watch job asks the same route on every run, six chances an hour" },
   { id: "content:FILL", what: "fill a form in the open tab from the profile and answers", kind: "server", by: [{ file: "apply.mjs" }, { file: "formkit.mjs" }] },
