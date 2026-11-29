@@ -23,6 +23,7 @@ function fakeSupabase(opts: {
   autoReply?: boolean;
   jobs?: Row[];
   autopilot?: boolean;
+  switches?: Row | null;
 }) {
   const upserts: Row[] = [];
   const deleted: string[] = [];
@@ -36,7 +37,7 @@ function fakeSupabase(opts: {
       then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) =>
         Promise.resolve(result).then(ok, bad),
     };
-    for (const method of ["select", "in", "order", "limit", "eq", "not", "update", "delete"]) {
+    for (const method of ["select", "in", "order", "limit", "eq", "not", "update", "delete", "gte", "is"]) {
       self[method] = () => self;
     }
     return self;
@@ -46,10 +47,11 @@ function fakeSupabase(opts: {
     from(table: string) {
       if (table === "profile")
         return chain({
-          data: { auto_reply: opts.autoReply ?? false, autopilot: opts.autopilot ?? true },
+          data: { auto_reply: opts.autoReply ?? false, autopilot: opts.autopilot ?? true, full_name: "Sam Rivera" },
         });
       // No key of their own: the shared key, or none (allowance.ts).
       if (table === "user_keys") return chain({ data: null });
+      if (table === "reply_switches") return chain({ data: opts.switches ?? null, error: null });
       if (table === "jobs")
         return chain({
           data: opts.jobs ?? [
@@ -233,5 +235,42 @@ describe("ingestMessages on a re-sync", () => {
     });
     await ingestMessages(supabase, [spam]);
     expect(deleted).toEqual([]);
+  });
+
+  it("never approves a written reply by itself, even with auto-reply and autopilot on: it is a draft", async () => {
+    const { supabase, updates } = fakeSupabase({ autoReply: true, autopilot: true });
+    await ingestMessages(supabase, [
+      {
+        ...message,
+        message_id: "iv-1",
+        from_addr: "talent@ramp.com",
+        subject: "Interview request: Operations Analyst",
+        body: "Hi, we would like to schedule an interview for the Operations Analyst role at Ramp. Could you let us know your availability this week?",
+      },
+    ]);
+    const written = updates.filter((u) => u["reply_draft"]);
+    expect(written.length).toBe(1);
+    expect(written[0]?.["reply_state"]).toBe("draft");
+    // Said which kind it was, and why it waits.
+    expect(written[0]?.["reply_kind"]).toBe("scheduling");
+    expect((written[0]?.["reply_plan"] as any)?.why).toBe("this kind of reply is switched off");
+  });
+
+  it("approves a fixed reply of a kind the person switched on, saying it was the engine's", async () => {
+    const { supabase, updates } = fakeSupabase({ autoReply: true, autopilot: true, switches: { follow_up: true } });
+    await ingestMessages(supabase, [
+      {
+        ...message,
+        message_id: "ci-1",
+        from_addr: "talent@ramp.com",
+        subject: "Checking in",
+        body: "Hi, just checking in on your application for the Operations Analyst role at Ramp. Are you still interested in the position?",
+      },
+    ]);
+    expect(draftReply).not.toHaveBeenCalled();
+    const approved = updates.find((u) => u["reply_state"] === "approved");
+    expect(approved?.["reply_by"]).toBe("auto");
+    expect(approved?.["reply_kind"]).toBe("follow_up");
+    expect(String(approved?.["reply_draft"])).toContain("I remain interested");
   });
 });

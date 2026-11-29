@@ -2625,6 +2625,38 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Automatic replies by kind (conversations.mjs automatic): what each kind
+  // did, and the zeros: nothing sent with its switch off, none resting on a
+  // fact the person did not confirm, none without a kind, none twice.
+  const C = await import("./conversations.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 10, 29, 12);
+  const iso = (h) => new Date(now - h * H).toISOString();
+  const emails = [
+    { message_id: "a1", thread_id: "t1", direction: "in", from_addr: "r@e.test", received_at: iso(400), reply_state: "sent", replied_at: iso(399), reply_by: "auto", reply_kind: "scheduling", reply_plan: { auto: true, mode: "confirm", ref: "j1" } },
+    { message_id: "a2", thread_id: "t1", direction: "in", from_addr: "r@e.test", received_at: iso(390), reply_state: "none" },
+    { message_id: "b1", thread_id: "t2", direction: "in", from_addr: "h@f.test", received_at: iso(50), reply_state: "sent", replied_at: iso(49), reply_by: "auto", reply_kind: "verified_facts", reply_plan: { auto: true, facts: [{ field: "over_18", cls: "unverified" }] } },
+    { message_id: "c1", thread_id: "t3", direction: "in", from_addr: "x@g.test", received_at: iso(30), reply_state: "draft", reply_kind: "follow_up", reply_plan: { auto: false, why: "this kind of reply is switched off" } },
+    { message_id: "d1", thread_id: "t4", direction: "in", from_addr: "y@g.test", received_at: iso(20), reply_state: "sent", replied_at: iso(19), reply_by: "auto", reply_kind: null },
+    { message_id: "e1", thread_id: "t5", direction: "in", from_addr: "z@g.test", received_at: iso(20), reply_state: "sent", replied_at: iso(19), reply_by: "auto", reply_kind: "acknowledge", reply_plan: { auto: true } },
+    { message_id: "e2", thread_id: "t5", direction: "in", from_addr: "z@g.test", received_at: iso(18), reply_state: "sent", replied_at: iso(17), reply_by: "auto", reply_kind: "acknowledge", reply_plan: { auto: true } },
+  ];
+  const profile = { autopilot: true, auto_reply: true, updated_at: iso(1000), interview_holds: [{ start: iso(-24), end: iso(-25), ref: "j1", state: "booked" }] };
+  const switches = { scheduling: true, verified_facts: true, acknowledge: false, updated_at: iso(500) };
+  const lines = C.conversations({ emails, profile, switches, now, days: 30 });
+  const line = (start) => lines.find((l) => l.trim().startsWith(start)) ?? "";
+  const none = C.conversations({ emails, profile, now, days: 30 });
+  check("conversations: automatic replies by kind, and the zeros that guard them", [
+    line("automatic replies:").includes("kinds switched on scheduling, verified_facts"),
+    line("scheduling:").includes("sent 1") && line("scheduling:").includes("employer wrote again after 1 of 1"),
+    line("follow_up:").includes("drafts left while switched off 1"),
+    line("interviews: times offered").includes("a proposed time confirmed 1 (booked on the calendar 1)"),
+    line("automatic safety").includes("sent with the kind switched off 2") && line("automatic safety").includes("resting on a fact the person did not confirm 1") && line("automatic safety").includes("sent without a kind 1") && line("automatic safety").includes("the same kind twice in one conversation 1"),
+    none.some((l) => l.includes("the database has no reply kinds yet")),
+  ], [true, true, true, true, true, true]);
+}
+
+{
   // What leads to interviews (effectiveness.mjs): what an application was
   // when it went, from its event where recorded; and no recommendation
   // drawn from a handful of interviews.

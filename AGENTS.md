@@ -38,6 +38,8 @@ The owner sets direction. Lovable hosts the app and owns the interface. The engi
 
 **Submit pressed:** `jobs.submitted_at` (migration 20261129090000) is when the final Submit was pressed, written just before the press. A posting with it set is never claimed or put back in the queue by the engine or the database; to send one again on purpose, the same update clears it.
 
+**Automatic replies:** six low-risk kinds (`src/lib/replykind.ts`: acknowledge, scheduling, verified_facts, interview_details, follow_up, offer_details), each the person's own switch in `reply_switches` (migration 20261129160000), all off by default and effective only while `profile.autopilot` and `profile.auto_reply` are on. Read and changed only through `getCommunication` / `setCommunication` (`src/lib/communication.functions.ts`), which also return what each kind will and will never do. `emails.reply_kind` says which kind a reply was written as and `emails.reply_plan` what it rested on (never text); a reply written by a model is always a draft for the person.
+
 **Publishing:** a migration is applied only when the owner's publish request names it.
 
 ## This repository is public

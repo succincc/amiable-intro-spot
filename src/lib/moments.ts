@@ -14,7 +14,7 @@
 // needs a mailbox. What is sent, and when, is moments.server.ts.
 // ============================================================================
 
-import { cleanHolds, type Hold, type Kind } from "@/lib/availability";
+import { cleanHolds, type Hold, type Kind } from "./availability.ts";
 
 export type Moment =
   | { kind: "interview_time"; when: Date; link: string | null; where: string | null }
