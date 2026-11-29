@@ -9,6 +9,7 @@ import { StartCard } from "@/components/mission-control/start-card";
 import { RecordCard } from "@/components/mission-control/record-card";
 import { CallSheet } from "@/components/mission-control/call-sheet";
 import { AssessmentsCard } from "@/components/mission-control/assessments-card";
+import { QuestionnaireCard, questionnaireQueryOptions } from "@/components/mission-control/questionnaire-card";
 import { supabase } from "@/integrations/supabase/client";
 import {
   relTime, clockTime,
@@ -17,6 +18,10 @@ import {
 import { runApplier, runDiscovery, runScoring, runSweep } from "@/lib/engine.functions";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
+  loader: async ({ context }) => {
+    // Keep a questionnaire read failure inside its card, not the whole dashboard.
+    await context.queryClient.ensureQueryData(questionnaireQueryOptions).catch(() => undefined);
+  },
   head: () => ({
     meta: [
       { title: "Dashboard · ApplyNow" },
@@ -112,6 +117,8 @@ function Dashboard() {
       <StartCard />
 
       <RecordCard />
+
+      <QuestionnaireCard />
 
       <CallSheet />
 

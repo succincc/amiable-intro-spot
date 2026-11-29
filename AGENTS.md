@@ -12,6 +12,7 @@
 ## Architecture
 - Workspace reset uses fixed user-scoped SQL after owner and target checks; elevated reset access must never execute assembled commands.
 - Gmail Settings reads an authenticated metadata-only server function; refresh and access tokens never enter page responses or query caches.
+- Dashboard questionnaire UI reads and saves through the existing authenticated questionnaire functions; only user edits initialize answer drafts, so profile facts never silently become selected answers.
 - Large-employer imports run sequential authenticated batches from Settings, with database-backed progress and resumable pending rows, to avoid one unbounded server request.
 - Employer retry passes use a fixed checked-at cutoff and wait for server completion, so unresolved employers are checked once per pass rather than endlessly retried.
 - Discovery and scoring run as TanStack server functions (`src/lib/*.server.ts` via `engine.functions.ts`), not Supabase Edge Functions — keeps everything on one backend with no extra deploy step.

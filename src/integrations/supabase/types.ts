@@ -122,6 +122,77 @@ export type Database = {
         }
         Relationships: []
       }
+      archive_ledger: {
+        Row: {
+          bytes: number
+          created_at: string
+          id: number
+          ids_digest: Json
+          path: string
+          period: string
+          raw_bytes: number
+          removed_at: string | null
+          row_counts: Json
+          sha256: string
+          state: string
+          user_id: string
+        }
+        Insert: {
+          bytes: number
+          created_at?: string
+          id?: never
+          ids_digest: Json
+          path: string
+          period: string
+          raw_bytes: number
+          removed_at?: string | null
+          row_counts: Json
+          sha256: string
+          state?: string
+          user_id: string
+        }
+        Update: {
+          bytes?: number
+          created_at?: string
+          id?: never
+          ids_digest?: Json
+          path?: string
+          period?: string
+          raw_bytes?: number
+          removed_at?: string | null
+          row_counts?: Json
+          sha256?: string
+          state?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      archive_pending: {
+        Row: {
+          ledger_id: number
+          row_id: string
+          tbl: string
+        }
+        Insert: {
+          ledger_id: number
+          row_id: string
+          tbl: string
+        }
+        Update: {
+          ledger_id?: number
+          row_id?: string
+          tbl?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "archive_pending_ledger_id_fkey"
+            columns: ["ledger_id"]
+            isOneToOne: false
+            referencedRelation: "archive_ledger"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assessments: {
         Row: {
           ai_stance: string
@@ -1387,6 +1458,64 @@ export type Database = {
       app_uid: { Args: never; Returns: string }
       app_uid_or_owner: { Args: never; Returns: string }
       applications_today: { Args: never; Returns: number }
+      archive_digest: {
+        Args: { p_period: string; p_user: string }
+        Returns: Json
+      }
+      archive_mail: {
+        Args: { max_rows?: number; p_user?: string }
+        Returns: number
+      }
+      archive_mail_due: {
+        Args: { e: Database["public"]["Tables"]["emails"]["Row"] }
+        Returns: boolean
+      }
+      archive_path_locked: { Args: { p_path: string }; Returns: boolean }
+      archive_period_state: { Args: { p_period: string }; Returns: string }
+      archive_record: {
+        Args: {
+          p_bytes: number
+          p_digest: Json
+          p_early?: boolean
+          p_path: string
+          p_period: string
+          p_raw_bytes: number
+          p_sha256: string
+          p_user: string
+        }
+        Returns: number
+      }
+      archive_remove: {
+        Args: { max_rows?: number; p_period: string; p_user: string }
+        Returns: Json
+      }
+      archive_report: { Args: { p_user?: string }; Returns: Json }
+      archive_rows: {
+        Args: {
+          p_after?: string
+          p_limit?: number
+          p_period: string
+          p_table: string
+          p_user: string
+        }
+        Returns: Json
+      }
+      archive_set: {
+        Args: { p_period: string; p_user: string }
+        Returns: {
+          num: number
+          tbl: string
+          uid: string
+        }[]
+      }
+      archive_slim: {
+        Args: { max_rows?: number; p_user?: string }
+        Returns: number
+      }
+      archive_slim_due: {
+        Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }
+        Returns: boolean
+      }
       catalogue_sync: { Args: { p_user?: string }; Returns: number }
       claim_next_job: {
         Args: never
@@ -1442,6 +1571,31 @@ export type Database = {
       is_active_member: { Args: never; Returns: boolean }
       is_app_owner: { Args: never; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
+      question_age: { Args: { k: string }; Returns: number }
+      question_firm: { Args: { company: string }; Returns: string }
+      question_for_person: { Args: { item: string }; Returns: boolean }
+      question_key: { Args: { company?: string; q: string }; Returns: string }
+      question_key_matches: {
+        Args: { cut: boolean; k: string; stop_key: string }
+        Returns: boolean
+      }
+      question_profile_field: { Args: { k: string }; Returns: string }
+      question_settled_on_file: {
+        Args: { field: string; k: string; p: Json }
+        Returns: boolean
+      }
+      question_stops: {
+        Args: { note: string }
+        Returns: {
+          cut: boolean
+          item: string
+          n: number
+        }[]
+      }
+      questionnaire_reconsider: {
+        Args: { fields: string[]; said: string[]; uid: string }
+        Returns: number
+      }
       request_access: { Args: { p_full_name?: string }; Returns: string }
       retention_apply: {
         Args: { max_rows?: number; step: string }

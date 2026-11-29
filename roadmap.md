@@ -28,3 +28,9 @@
 - [x] Add only the requested Settings permission, disabled by default, without changing the engine.
 - [x] Verify persistence and the restored off state on desktop/mobile; 258 tests and 228 automation checks passed, preview and basic security checks passed.
 - [x] Save the requested changes and request publishing.
+
+# Dashboard questionnaire
+- [x] Apply questionnaire reconsideration, fast lane, and archive migrations in order.
+- [x] Add the requested dashboard card using the existing questionnaire functions, with blank answer drafts.
+- [x] Verify database changes, real answer saving and queue read-back, failure messages, and mobile layout; 427 tests passed (6 skipped).
+- [x] Save the requested UI and generated migration records.

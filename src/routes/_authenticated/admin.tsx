@@ -14,7 +14,15 @@ export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: ({ context }) => {
     if ((context as { access?: string }).access !== "owner") throw redirect({ to: "/dashboard" });
   },
-  head: () => ({ meta: [{ title: "Admin · ApplyNow" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [
+    { title: "Admin · ApplyNow" },
+    { name: "description", content: "Manage member access and workspace activity in ApplyNow." },
+    { property: "og:title", content: "Admin · ApplyNow" },
+    { property: "og:description", content: "Manage member access and workspace activity in ApplyNow." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+    { name: "robots", content: "noindex" },
+  ] }),
   component: Admin,
 });
 

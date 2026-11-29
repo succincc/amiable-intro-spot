@@ -12,6 +12,10 @@ export const Route = createFileRoute("/_authenticated/practice")({
     meta: [
       { title: "Practice · ApplyNow" },
       { name: "description", content: "A practice interviewer for the job you are interviewing for." },
+      { property: "og:title", content: "Practice · ApplyNow" },
+      { property: "og:description", content: "A practice interviewer for the job you are interviewing for." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Practice,
