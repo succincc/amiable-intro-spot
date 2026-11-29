@@ -38,7 +38,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { chromium } from "playwright";
 
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey } from "./answers.mjs";
-import { runAgent, fallbackFits, agentOn } from "./agent.mjs";
+import { runAgent, fallbackFits, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
@@ -10292,15 +10292,107 @@ async function applyToJobLane(context, job, profile, answers) {
     if (ONE_AT_A_TIME[lane] === job.id) ONE_AT_A_TIME[lane] = null;
   }
 }
+/**
+ * Counted, and nothing changed: on a posting at an employer's own site,
+ * whether the page the engine's own filler worked on left the posting's own
+ * sites, and whether a request with a body went to a host off them (the
+ * fall-back reader's chain: the posting's own domains and the known hiring
+ * systems). The engine's own window refuses nothing, as it never has; this
+ * says how often a page does what the reader's window would refuse, before
+ * anything is decided on it. Counts only (agenttrial.mjs reads them).
+ */
+function watchOwnSite(context, job) {
+  if (trialScope(job) !== "own") return () => {};
+  const chain = chainOf(job);
+  const met = { left: 0, posted: 0 };
+  const on = (req) => {
+    try {
+      const u = req.url();
+      if (!/^https?:/i.test(u) || allowedUrl(u, chain)) return;
+      if (req.isNavigationRequest()) { if (!req.frame().parentFrame()) met.left++; } else if (!/^(GET|HEAD|OPTIONS)$/i.test(req.method())) met.posted++;
+    } catch { /* a count is never a reason to stop */ }
+  };
+  context.on("request", on);
+  return () => {
+    context.off("request", on);
+    used(OBSERVED.own);
+    if (met.left) used(OBSERVED.left);
+    if (met.posted) used(OBSERVED.posted);
+  };
+}
+
 async function applyToJobFree(context, job, profile, answers) {
-  const first = await applyToJobOnce(context, job, profile, answers);
+  const seenOff = watchOwnSite(context, job);
+  let first;
+  try {
+    first = await applyToJobOnce(context, job, profile, answers);
+  } finally {
+    seenOff();
+  }
   // Pressed once: never a second way in for the same posting. (A human
   // check met after the press is the employer's answer to a submission.)
   if (submitPressed(job) || first.heldAtSubmit) return first;
+  // The engine's own second way in, where it has one, before anything else:
+  // the reader below is a fall-back to all of the engine, never a rival to
+  // a part of it that works.
+  const engine = await greenhouseHosted(context, job, profile, answers, first);
+  if (submitPressed(job) || engine.heldAtSubmit) return engine;
   // A page the engine's own filler could not read (no form, no button it
-  // knows): the fall-back reader, where it is switched on (agent.mjs).
-  if (agentOn() && fallbackFits(first, job)) return await agentFallback(context, job, profile, answers, first);
+  // knows): the fall-back reader, where it is switched on (agent.mjs), or
+  // where this run is a trial with a place left for this posting.
+  const take = fallbackTakes(job, engine);
+  if (take) return await agentFallback(context, job, profile, answers, engine, take);
+  return engine;
+}
 
+/** The most memory this process held, and its control group's peak where the machine keeps one (megabytes; null where it does not). */
+function peakMemory() {
+  const node = Math.round(process.resourceUsage().maxRSS / 1024);
+  let group = null;
+  try {
+    const rel = fs.readFileSync("/proc/self/cgroup", "utf8").split("\n").map((l) => l.split(":")).find((x) => x[0] === "0")?.[2]?.trim();
+    const peak = rel ? Number(fs.readFileSync(`/sys/fs/cgroup${rel === "/" ? "" : rel}/memory.peak`, "utf8")) : NaN;
+    if (Number.isFinite(peak) && peak > 0) group = Math.round(peak / 1048576);
+  } catch { /* not kept on this machine */ }
+  return { node, group };
+}
+
+/**
+ * Whether the fall-back reader takes this posting from the engine's stop,
+ * and how: { trial, scope, place, cap }, or null. A trial (apply.yml's
+ * agent_trial, AGENT_TRIAL here) is this run's own and bounds it whatever
+ * else is set: at most its cap, never above five (agent.mjs TRIAL_MAX), in
+ * the owner's own round, never a job board's posting, and only from one of
+ * the reader's entry conditions. Without a trial, the repository's switch
+ * (AGENT_FALLBACK), as before. Counted either way, in counts only.
+ */
+function fallbackTakes(job, outcome) {
+  const cap = trialCap(process.env.AGENT_TRIAL);
+  if (cap) {
+    const d = trialDecision({ job, outcome });
+    if (!d.take) {
+      if (fallbackFits(outcome, job)) used(COUNTED.trialOutside);
+      return null;
+    }
+    const place = takeTrialSlot(cap, trialDir());
+    if (!place) {
+      used(COUNTED.trialFull);
+      console.log(`    fall-back reader trial: every one of this run's ${cap} place(s) is taken; the engine's own stop stands`);
+      return null;
+    }
+    console.log(`    fall-back reader trial: place ${place} of ${cap} (${d.why})`);
+    return { trial: true, scope: d.scope, place, cap };
+  }
+  if (agentOn() && fallbackFits(outcome, job)) return { trial: false, scope: trialScope(job) };
+  return null;
+}
+
+/**
+ * Where the employer's own page shows no form and the posting carries a
+ * Greenhouse job number, the form Greenhouse hosts for the same job
+ * (above): the engine's outcome, from whichever of the two got further.
+ */
+async function greenhouseHosted(context, job, profile, answers, first) {
   const at = String(job.apply_url || job.url || "");
   const jid = at.match(/[?&]gh_jid=(\d+)/)?.[1];
   const nothingThere =
@@ -10355,51 +10447,102 @@ async function keepKnowledge(p) {
 
 /**
  * The fall-back reader on a page the engine's own filler stopped on
- * (agent.mjs runAgent): every value from this file's own answer stack, in
- * applyToJobOnce's order (the rules, a field's value, a saved answer, the
- * latest job, what is left); a list's line chosen by bestOption; the resume
- * by attachResume; the final Submit through beforeFinalSubmit; the model
- * only through the shared client, for what is still unreadable. Where it
- * gets no further than the engine did, the engine's own stop is kept, with
- * the reader's word beside it.
+ * (agent.mjs runAgent), in a browser window of its own whose connections
+ * are held to the employer's and its hiring system's sites: every value
+ * from this file's own answer stack, in applyToJobOnce's order (the rules,
+ * a field's value, a saved answer, the latest job, what is left); a list's
+ * line chosen by bestOption; the resume, and no other file, into the one
+ * box the reader named (attachResumeOnly); the final Submit through
+ * beforeFinalSubmit, and never at all in a rehearsal; the model only
+ * through the shared client, for what is still unreadable, shown nothing of
+ * the person. Where it gets no further than the engine did, the engine's
+ * own stop is kept, with the reader's word beside it.
  */
-async function agentFallback(context, job, profile, answers, first) {
-  const { own, answer } = await agentAnswerer(profile, job, answers);
-  const page = await context.newPage();
-  console.log("    the engine's own filler stopped here; the fall-back reader takes the page from its start");
+async function agentFallback(context, job, profile, answers, first, take = { trial: false, scope: "own" }) {
+  const { own, answer, sourceOf } = await agentAnswerer(profile, job, answers);
+  console.log("    the engine's own filler stopped here; the fall-back reader takes the page from its start, in a browser window of its own");
+  const t0 = Date.now();
   let out;
+  let sealed = null;
   try {
-    await page.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
-    await dismissBanners(page).catch(() => {});
+    const chain = chainOf(job);
+    sealed = await sealedContext(context.browser(), {
+      chain, options: CONTEXT_OPTIONS,
+      // The made-up names of the test pages are this machine, in a test only.
+      lookup: process.env.APPLY_SELFTEST === "1" ? (host) => (/\.(test|localhost)$/.test(host) ? "127.0.0.1" : null) : null,
+    });
+    const page = await sealed.context.newPage();
     const key = modelKey();
     out = await runAgent(page, {
-      job,
-      answer,
+      job, chain, sealed,
+      start: job.apply_url || job.url,
+      answer, sourceOf,
       pick: (offered, want, label) => bestOption(offered, want, label) ?? null,
-      upload: async (frame) => (await attachResume(context, page, frame, own, job))?.note === "resume attached",
-      beforeSubmit: () => beforeFinalSubmit(job, "form read by the fall-back reader"),
+      // The resume into the one box the reader named, and nothing else
+      // anywhere: attachResumeOnly is shown that box alone. (The PDF is
+      // drawn in the engine's own window; the reader's holds only the form.)
+      upload: async (frame, e) => {
+        const box = await frame.locator(`[data-apn-n="${e.n}"]`).first().elementHandle({ timeout: 4000 }).catch(() => null);
+        if (!box) return false;
+        const one = new Proxy(frame, { get: (t, k) => (k === "$$" ? async (sel) => (String(sel) === "input[type=file]" ? [box] : []) : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+        return (await attachResumeOnly(context, frame.page(), one, own, job))?.note === "resume attached";
+      },
+      // A rehearsal (a run started without "submit") fills the form's first
+      // screen and presses nothing after it; the gate is not even asked.
+      rehearsal: DRY_RUN,
+      beforeSubmit: rehearsalGate(DRY_RUN, () => beforeFinalSubmit(job, "form read by the fall-back reader")),
+      // Before a way on once anything was typed: told to stop, given up on,
+      // or the switch off (on a run that follows it), and nothing more is
+      // pressed; the posting goes back as it was.
+      mayGoOn: async () => {
+        if (STOPPING.at) return heldOutcome("stopping");
+        if (SUBMIT.abandoned.has(job.id)) return heldOutcome("abandoned");
+        // The switch itself, read now (a stop seen at another posting's
+        // button was the same switch, on a run that follows it).
+        if (SUBMIT.watched) {
+          const [now] = (await db("profile?id=eq.1&select=autopilot").catch(() => null)) ?? [];
+          if (now && now.autopilot !== true) { SUBMIT.stopSeenAt ??= Date.now(); return heldOutcome("stopped"); }
+        }
+        return null;
+      },
       model: key && !modelSpent() ? (prompt) => askForAgent(prompt, key) : null,
       humanCheck: (pg) => visibleCaptcha(pg),
+      privates: privatesOf(own),
       maxModelCalls: Math.max(0, Number(process.env.AGENT_MAX_MODEL_CALLS || 3)),
       log: (line) => console.log(line),
     });
   } catch (e) {
-    out = { status: "needs_help", help_reason: "error", note: `The fall-back reader stopped: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`, agent: {} };
+    out = { status: "needs_help", help_reason: "error", stop: "its window would not open", note: `The fall-back reader stopped: ${String(e?.message ?? e).split("\n")[0].slice(0, 120)}`, agent: {} };
   } finally {
-    await page.close().catch(() => {});
+    await sealed?.close().catch(() => {});
   }
   const a = out.agent ?? {};
-  console.log(`    fall-back reader: ${out.status}${out.help_reason ? `/${out.help_reason}` : ""}; ${a.steps ?? 0} screen(s), ${a.filled ?? 0} filled, ${a.uploads ?? 0} upload(s), ${a.modelCalls ?? 0} model call(s), ${a.cacheHits ?? 0} reused, ${a.rejected ?? 0} model choice(s) refused, ${a.blocked ?? 0} navigation(s) off the employer's sites refused`);
-  used(`fall-back reader: ${out.status === "applied" ? "applied" : submitPressed(job) ? "pressed, unconfirmed" : "stopped"}`);
-  if (a.modelCalls) used("fall-back reader: model call", a.modelCalls);
-  if (a.rejected) used("fall-back reader: model choice refused", a.rejected);
+  const pressed = submitPressed(job);
+  // A press taken for a way on, after which the employer confirmed: the
+  // application is with the employer, so the press goes on the record now
+  // (whatever the gate would have said, it is sent) and is counted as what
+  // it is, a press that did not go through the gate.
+  if (out.ungated && !DRY_RUN) await beforeFinalSubmit(job, "form the fall-back reader found sent after a way on").catch(() => null);
+  const kinds = Object.entries(a.blockedBy ?? {}).map(([k, n]) => `${n} ${k}`).join(", ");
+  console.log(`    fall-back reader: ${out.status}${out.help_reason ? `/${out.help_reason}` : ""}; ${a.steps ?? 0} screen(s), ${a.filled ?? 0} filled, ${a.uploads ?? 0} upload(s), ${a.modelCalls ?? 0} model call(s), ${a.cacheHits ?? 0} reused, ${a.rejected ?? 0} model choice(s) refused, ${a.blocked ?? 0} request(s) off the employer's sites refused${kinds ? ` (${kinds})` : ""}, ${a.leaked ?? 0} let through, ${a.held ?? 0} private box(es) never typed into, ${Math.round((Date.now() - t0) / 1000)}s`);
+  for (const [name, n] of agentCounters(out, { first, take, pressed: pressed || Boolean(out.ungated), secs: (Date.now() - t0) / 1000, rehearsal: DRY_RUN })) used(name, n);
+  // On the person's own record, never in a log: which boxes were filled and
+  // where each value came from (names of boxes and sources, never a value),
+  // so what was sent can be checked against the employer's confirmation.
+  const filledSaid = filledNote(out.fills ?? []);
+  if (out.status === "applied") {
+    out.note = `Sent by the ${AGENT_MARK}${out.ungated ? " (the press that sent it was taken for a way on)" : ""}; confirmed by ${out.evidence?.by === "address" ? "the portal's confirmation address" : "the employer's confirmation words"}${out.evidence?.receipt ? ", a reference number shown" : ""}. Filled: ${filledSaid || "nothing"}.`.slice(0, 600);
+  } else if (out.help_reason === "dry_run") {
+    out.note = `Dry run: the ${AGENT_MARK} filled ${out.filled ?? 0} fields on the form's first screen and pressed nothing after them; did not submit. Filled: ${filledSaid || "nothing"}.`.slice(0, 600);
+  }
   delete out.agent;
+  delete out.fills;
   if (Array.isArray(out.unknown) && out.unknown.length) await recordUnknowns(out.unknown).catch(() => {});
   // Nothing pressed and no further than the engine got (no more boxes
   // filled): the engine's own stop stands, which the reports already know
   // how to read.
   if (!submitPressed(job) && out.status === "needs_help" && !out.heldAtSubmit && (["no_form", "error"].includes(out.help_reason) || (out.help_reason === first.help_reason && first.help_reason !== "incomplete" && (out.filled ?? 0) <= (first.filled ?? 0)))) {
-    return { ...first, note: `${String(first.note ?? "").slice(0, 220)} [fall-back reader: ${out.help_reason}]`.slice(0, 300) };
+    return { ...first, note: `${String(first.note ?? "").slice(0, 200)} [${AGENT_MARK}: ${String(out.stop ?? out.help_reason).slice(0, 60)}]`.slice(0, 300) };
   }
   return out;
 }
@@ -10408,18 +10551,31 @@ async function agentFallback(context, job, profile, answers, first) {
  * The answer stack the fall-back reader is given: the profile as this
  * posting reads it, and one question's answer in applyToJobOnce's order
  * (the rules, a field's value, a saved answer, the latest job, what is
- * left), or null where nothing on file answers it.
+ * left), or null where nothing on file answers it. sourceOf(label) says
+ * which of those gave the last answer to a question, for the counts.
  */
 async function agentAnswerer(profile, job, answers) {
   const own = forPosting(profile, job);
   await workHistory(own, job).catch(() => null);
   const saved = savedLookup(answers, job);
+  const from = new Map();
+  const stack = [
+    ["the record and its rules", (l) => answerQuestion(l, own)],
+    ["the profile", (l) => fieldValue(l, own)],
+    ["a saved answer", (l) => saved(l)],
+    ["the latest job on the resume", (l) => workAnswer(l, own, job).catch(() => null)],
+    ["the posting", (l) => lastResort(l, own, job)],
+  ];
   const answer = async (label) => {
     const l = String(label ?? "").trim();
     if (!l) return null;
-    return answerQuestion(l, own) ?? fieldValue(l, own) ?? saved(l) ?? (await workAnswer(l, own, job).catch(() => null)) ?? lastResort(l, own, job) ?? null;
+    for (const [source, ask] of stack) {
+      const v = await ask(l);
+      if (v !== null && v !== undefined) { from.set(l, source); return v; }
+    }
+    return null;
   };
-  return { own, answer };
+  return { own, answer, sourceOf: (label) => from.get(String(label ?? "").trim()) ?? null };
 }
 
 /**
@@ -15293,6 +15449,17 @@ const main = async () => {
   }
   // The switch is asked again right before every final Submit, too.
   SUBMIT.watched = AUTOPILOT_WATCHED;
+  // A trial of the fall-back reader (apply.yml's agent_trial): this run's
+  // own, said once here, with what bounds it.
+  {
+    const cap = trialCap(process.env.AGENT_TRIAL);
+    if (cap) {
+      const mine = !process.env.AP_ACT_AS || process.env.AGENT_TRIAL_PEOPLE === "everyone";
+      const timed = process.env.RESPECT_AUTOPILOT === "true";
+      console.log(`fall-back reader trial: at most ${cap} posting(s) in this run${timed ? "; not in a timed round, so none here" : mine ? "" : "; in the owner's own round only, so none in this one"}${DRY_RUN ? " (a rehearsal: filled, never sent)" : ""}`);
+      if (mine && !timed) used(COUNTED.trialCap, cap);
+    }
+  }
   // Whether the record has a place for the press (migration 20261129090000):
   // without it, the mark is help_reason 'submitting' on the row in hand.
   SUBMIT.column = await db("jobs?select=submitted_at&limit=1").then(() => true, () => false);
@@ -16623,6 +16790,10 @@ const main = async () => {
         sent: tally.applied, tried: tally.applied + (tally.needs_help ?? 0) + (tally.errors ?? 0), rehearsal: DRY_RUN,
         secs: Math.round((Date.now() - COST.started) / 1000), parts: { ...USED },
         local_model: Boolean(process.env.LOCAL_AI_URL), stops: { ...ORIGINS },
+        // The most memory held, in megabytes: this process's own (not its
+        // browser's), and its control group's where the machine says (the
+        // browser's with it). Read by agenttrial.mjs.
+        peak_mb: peakMemory(),
         // Per posting's own hiring system (lanecount.mjs): tried, sent, and
         // the question and model-request counters. Counts only.
         byAts: BY_ATS.snapshot(),
@@ -16731,3 +16902,7 @@ if (process.env.APPLY_SELFTEST !== "1") main();
 export { applyToJob, resumeHtml, renderResumePdf, ensureTailored, readPosting };
 // The answering rules, for the checks (unit.mjs) and nothing else.
 export { answerQuestion, fieldValue, lastResort, defaultYesNo, forPosting, agentAnswerer, bestOption };
+// The fall-back reader as the applier wires it, for the checks (agentbench.mjs): the real window, upload, gate and counts, without the engine's own pass before it.
+export { agentFallback, fallbackTakes };
+/** What this process has counted so far (the lane record's parts), for the checks. */
+export const usedParts = () => ({ ...USED });

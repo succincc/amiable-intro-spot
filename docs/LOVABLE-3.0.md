@@ -82,6 +82,13 @@ Build each of these as written, in this order.
 4. **What cannot wait, scheduling and assessments (six prompts).**
    `docs/LOVABLE-COMMS.md`, prompts 1 to 6.
 
+5. **A sent application's note is not an error (one prompt).** "In
+   `src/routes/_authenticated/jobs.tsx`, where a job's `last_error` is
+   rendered: when `j.status` is `applied`, `interview`, `offer` or
+   `rejected`, use `text-muted-foreground break-words` instead of
+   `text-destructive`. On a sent application it is a note about how it was
+   sent, not a failure. No other change."
+
 After these, `node uiwiring.mjs` should say "0 dangling" and list at most
 `removeSiteAccount` as a server function no page calls (Part 3 gives it its
 button).

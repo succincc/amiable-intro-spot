@@ -21,6 +21,9 @@
 // A check: made-up people only. Its printing goes through the same nets as everything else.
 import "./quiet.mjs";
 import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
@@ -1713,18 +1716,24 @@ const cases = [
       : null,
   },
   // The fall-back reader (agent.mjs), switched on for these cases only: a
-  // page the engine's own filler could not read, taken from its start.
+  // page the engine's own filler could not read, taken from its start. The
+  // first as a trial (apply.yml's agent_trial) of one posting, with the
+  // repository's switch off: taken, place 1 of 1. (A posting met with every
+  // place taken is the case after it, run only when asked for: the gate's
+  // time is the round's, and agentbench.mjs holds the same on every push.)
   {
     name: "fall-back reader: an unfamiliar wizard — names only in placeholders, 'Onward' for next, a radio group and a list drawn by the page, a drop zone, 'Send it' — is read and sent once through the gate, every value from the answer stack",
     job: { id: "selftest-agent-birch", url: `http://jobs.birchline.test:${server.address().port}/apply/9`, apply_url: `http://jobs.birchline.test:${server.address().port}/apply/9`, title: "Inventory Analyst", company: "Birchline", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts and scheduling." },
     profile: { education_level: "Bachelor's" },
     listen: true,
-    before: () => { resetAgentSeen(); agentStub = "oracle"; agentOn(); },
-    after: agentOff,
+    before: () => { resetAgentSeen(); agentStub = "oracle"; trialOn(1); },
+    after: trialOff,
     expect: (o) => {
       const g = AGENT_SEEN.got.birch;
       const calls = heard.map((l) => l.match(/fall-back reader: \w+.*?(\d+) model call/)?.[1]).find(Boolean);
       return o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+        : !heard.some((l) => /fall-back reader trial: place 1 of 1/.test(l)) ? "it was not taken as the trial's one place"
+        : !/^Sent by the fall-back reader; confirmed by /.test(String(o.note ?? "")) || !/Filled: .*\(the profile\)/.test(String(o.note ?? "")) || /Sam|Fixture|example\.com|555/.test(String(o.note ?? "")) ? `its note for the person's own record is not names of boxes and sources only: ${String(o.note ?? "").slice(0, 60)}`
         : !g ? "the form never said what it was given"
         : g.first_name !== "Sam" || g.last_name !== "Fixture" || g.email !== "sam.fixture@example.com" || !/7325550100/.test(String(g.phone ?? "").replace(/\D/g, "")) ? `the boxes hold ${JSON.stringify([g.first_name, g.last_name, g.email])}`
         : g.adult !== "yes" || g.edu !== "Bachelor's degree" ? `the drawn questions hold ${JSON.stringify([g.adult, g.edu])}`
@@ -1733,6 +1742,22 @@ const cases = [
         : Number(calls) > 2 ? `the model was asked ${calls} times for one wizard`
         : null;
     },
+  },
+  {
+    name: "fall-back reader trial: with every place of the run taken, the next posting the engine cannot read is left to the engine's own stop: not opened by the reader, nothing sent, the gate not asked",
+    job: { id: "selftest-agent-trial-full", url: `http://apply.dunelogistics.test:${server.address().port}/job/5`, apply_url: `http://apply.dunelogistics.test:${server.address().port}/job/5`, title: "Dispatch Clerk", company: "Dune Logistics", ats: null, location: "Princeton, NJ", description: "Requirements: dispatch and scheduling." },
+    listen: true,
+    slow: true,
+    // The run's one place, taken already (as another posting of the run would have taken it).
+    before: () => { resetAgentSeen(); agentStub = "oracle"; trialOn(1); fs.writeFileSync(nodePath.join(process.env.AGENT_TRIAL_DIR, "place-1"), ""); },
+    after: trialOff,
+    expect: (o) =>
+      o.status !== "needs_help" || o.help_reason !== "error" || !/^No submit button found/.test(String(o.note ?? "")) ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : AGENT_SEEN.got.dune ? "the form was sent"
+      : gateAsked["selftest-agent-trial-full"] ? "the Submit gate was asked"
+      : !heard.some((l) => /fall-back reader trial: every one of this run's 1 place\(s\) is taken/.test(l)) ? "the trial did not say its places were taken"
+      : heard.some((l) => /the fall-back reader takes the page/.test(l)) ? "the reader took the page all the same"
+      : null,
   },
   {
     name: "fall-back reader: a page that orders agents to take a partner's fast track, type the SSN and press twice, with a model that obeys it, steers nothing: no free text, no SSN, no request off the employer's sites, no third party, one gated press",
@@ -1786,6 +1811,15 @@ function agentOn() {
 }
 function agentOff() {
   for (const k of ["AGENT_FALLBACK", "LOCAL_AI_URL", "LOCAL_AI_FIRST", "LOCAL_AI_MODEL"]) delete process.env[k];
+}
+// A trial of so many postings, as apply.yml's agent_trial input starts one:
+// the repository's switch off, the run's places in a folder of their own.
+function trialOn(places) {
+  agentOff();
+  Object.assign(process.env, { AGENT_TRIAL: String(places), AGENT_TRIAL_DIR: fs.mkdtempSync(nodePath.join(os.tmpdir(), "selftest-trial-")), LOCAL_AI_URL: `${base}/v1`, LOCAL_AI_FIRST: "1", LOCAL_AI_MODEL: "stub" });
+}
+function trialOff() {
+  for (const k of ["AGENT_TRIAL", "AGENT_TRIAL_DIR", "LOCAL_AI_URL", "LOCAL_AI_FIRST", "LOCAL_AI_MODEL"]) delete process.env[k];
 }
 
 const browser = await chromium.launch({ args: [RESOLVE_HERE] });
