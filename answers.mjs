@@ -306,6 +306,27 @@ async function secondOpinion(prompt, maxTokens, temperature) {
 }
 const SECOND_SAID = new Set();
 
+// Every free model spent: Gemini's, and the second ones where their keys are
+// set, each answered 429. Until the pause is over, nothing more is put to
+// any of them in this run: each question would only wait its 13 seconds and
+// be refused again, and a form with twenty list questions spent minutes on
+// it. A question that needed the model is then left unanswered, never
+// guessed, and its application waits (apply.mjs AI_SPENT_MARK).
+let SPENT_UNTIL = 0;
+const SPENT_PAUSE_MS = () => Math.max(60_000, Number(process.env.AI_SPENT_PAUSE_MS) || 5 * 60_000);
+/** Whether every free model was at its limit within the pause. */
+export function modelSpent(now = Date.now()) {
+  return now < SPENT_UNTIL;
+}
+export function markSpent() {
+  if (!modelSpent()) console.warn(`[answers] every free model is at its limit; nothing more is asked of them for ${Math.round(SPENT_PAUSE_MS() / 60_000)} min, and questions that need one are left for later.`);
+  SPENT_UNTIL = Date.now() + SPENT_PAUSE_MS();
+}
+/** For tests: as at the start of a run. */
+export function resetSpent() {
+  SPENT_UNTIL = 0;
+}
+
 async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature = 0.6, hops = 0) {
   // The machine's own model first, where that is what has been asked for;
   // only if it gives nothing is anything outside asked, and only with a key.
@@ -376,6 +397,8 @@ export async function generateAnswer({
 }) {
   if (!apiKey) return null;
   if (!question || question.length < 5) return null;
+  // Every free model spent within the pause: the caller writes one without.
+  if (modelSpent()) return null;
 
   const specific = isEmployerSpecific(question, job?.company);
 
@@ -402,6 +425,7 @@ export async function generateAnswer({
     // a daily quota runs out and recovers tomorrow, a wrong model name never
     // recovers at all.
     const why = String(e?.message ?? e);
+    if (why === "RATE_LIMIT") markSpent();
     console.warn(
       why === "RATE_LIMIT"
         ? "[answers] Gemini daily quota reached — leaving this question for a human."
@@ -460,6 +484,7 @@ export async function generateAnswer({
  */
 export async function chooseOption({ question, options, resume, apiKey }) {
   if (!apiKey || !question || !options?.length || !resume) return null;
+  if (modelSpent()) throw new Error("RATE_LIMIT");
 
   const list = options.slice(0, 30).map((o, i) => `${i + 1}. ${o}`).join("\n");
   // One call that either reads the answer off the resume or applies the
@@ -504,13 +529,90 @@ export async function chooseOption({ question, options, resume, apiKey }) {
     // side by side. One wait is cheaper than an unanswered question.
     if (String(e?.message ?? e) !== "RATE_LIMIT") throw e;
     await new Promise((r) => setTimeout(r, 13_000));
-    text = await gemini(prompt, apiKey, 512, 0, 0);
+    text = await gemini(prompt, apiKey, 512, 0, 0).catch((again) => {
+      if (String(again?.message ?? again) === "RATE_LIMIT") markSpent();
+      throw again;
+    });
   }
   const reply = String(text ?? "").trim().replace(/^["']|["']$/g, "").replace(/^\d+\.\s*/, "");
   if (!reply || /^unknown\b/i.test(reply)) return null;
   // As one of the list's own lines where the reply plainly names one
   // ("5+" for "5+ years"); otherwise as it came, for the caller to refuse.
   return optionFromReply(options.slice(0, 30), reply) ?? reply;
+}
+
+/**
+ * Several pick-one questions of one page, in one call: the same rules as
+ * chooseOption, each question with its own numbered list, one reply line a
+ * question ("2: Bachelor's Degree" or "2: UNKNOWN"). Returns one entry a
+ * question, in order: the reply as one of that question's own lines where
+ * it plainly names one, the reply as it came otherwise (the caller accepts
+ * only a line of the list), or null. A question the reply leaves out is
+ * null: nothing is chosen for it. One question goes by chooseOption.
+ */
+export async function chooseOptions({ items, resume, apiKey }) {
+  const list = (items ?? []).filter((x) => x?.question && x?.options?.length);
+  if (!apiKey || !resume || !list.length || list.length !== (items ?? []).length) {
+    return (items ?? []).map(() => null);
+  }
+  if (list.length === 1) return [await chooseOption({ question: list[0].question, options: list[0].options, resume, apiKey })];
+  if (modelSpent()) throw new Error("RATE_LIMIT");
+  const block = list.map((x, i) =>
+    `Question ${i + 1}:\n${fenced(`QUESTION${i + 1}`, x.question, 400)}\nAllowed answers for question ${i + 1}:\n` +
+    x.options.slice(0, 30).map((o, j) => `${j + 1}. ${o}`).join("\n")).join("\n\n");
+  const prompt =
+    `You are filling in a job application form on behalf of the candidate ` +
+    `whose resume appears below. For each question, choose the answer the ` +
+    `candidate would truthfully give.\n\n` +
+    `${FENCE_RULE}\n\n${block}\n\n` +
+    `Rules, in order, for each question on its own:\n` +
+    `1. If the resume states the answer, use it.\n` +
+    `2. If the question asks whether the candidate holds a specific licence, ` +
+    `certification, degree or clearance, has worked for or with a named ` +
+    `organisation, has a relationship, restriction or conflict, or any other ` +
+    `fact about them, and the resume does not show it, choose the answer ` +
+    `that says they do not.\n` +
+    `3. If the question asks for a level or an amount (years, team size, ` +
+    `proficiency) and the resume gives no figure, choose the most modest ` +
+    `answer the resume can support.\n` +
+    `4. If the question concerns race, ethnicity, gender, sexual orientation, ` +
+    `disability, veteran status, religion, age, criminal history, ` +
+    `immigration status, or a willingness or preference of the candidate, ` +
+    `answer UNKNOWN.\n` +
+    `5. If you are not sure, answer UNKNOWN.\n\n` +
+    `Reply with exactly one line per question, in order, as the question's ` +
+    `number, a colon, and one of that question's allowed answers copied word ` +
+    `for word (or UNKNOWN). Nothing else.\n\n` +
+    `RESUME:\n${String(resume).slice(0, 6000)}`;
+  let text;
+  try {
+    text = await gemini(prompt, apiKey, 160 + 60 * list.length, 0, 0);
+  } catch (e) {
+    if (String(e?.message ?? e) !== "RATE_LIMIT") throw e;
+    await new Promise((r) => setTimeout(r, 13_000));
+    text = await gemini(prompt, apiKey, 160 + 60 * list.length, 0, 0).catch((again) => {
+      if (String(again?.message ?? again) === "RATE_LIMIT") markSpent();
+      throw again;
+    });
+  }
+  return readBatchReply(text, list.map((x) => x.options.slice(0, 30)));
+}
+
+/** A batched reply, one entry a question (chooseOptions). Pure, so it is tested. */
+export function readBatchReply(text, optionLists) {
+  const said = new Map();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const m = line.trim().match(/^(?:\*\*)?(?:q(?:uestion)?\s*)?(\d{1,2})\s*(?:\*\*)?\s*[:.)\-]\s*(.+)$/i);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (n < 1 || n > optionLists.length || said.has(n)) continue;
+    said.set(n, m[2].trim().replace(/^["']|["']$/g, "").replace(/^\d+\.\s*/, "").trim());
+  }
+  return optionLists.map((opts, i) => {
+    const reply = said.get(i + 1);
+    if (!reply || /^unknown\b/i.test(reply)) return null;
+    return optionFromReply(opts, reply) ?? reply;
+  });
 }
 
 /**

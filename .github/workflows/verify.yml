@@ -55,6 +55,13 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs uncertain.mjs
+      - name: Questions put to the free models, per portal, and where answers came from
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs modeluse.mjs
       - name: The published panel, as anyone fetches it (build markers, zod)
         run: node panelcheck.mjs https://applynow.lol
       - name: Whether the scheduler kept time, from GitHub's own record
