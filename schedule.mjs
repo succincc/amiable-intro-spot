@@ -56,6 +56,14 @@ async function main() {
   const sweepTimes = sweep.map((r) => r.created_at);
   console.log(`sweeps, last 24 h: ${sweepTimes.length} (by timer ${sweep.filter((r) => r.event === "schedule").length}, by watch or by hand ${sweep.filter((r) => r.event !== "schedule").length})`);
   console.log(`discovery: ${discoveryVerdict(sweepTimes)}`);
+  // The quick reader (quick.yml), hourly: how steadily it came round. A
+  // workflow not there yet is said so, and the rest still reported.
+  const quick = await runs("quick.yml").catch(() => null);
+  if (quick === null) console.log("quick reader, last 24 h: not read (not there yet)");
+  else {
+    const q = gaps(quick.map((r) => r.created_at));
+    console.log(`quick reader, last 24 h: ${q.n} runs, gap median ${q.median ?? "-"} min, longest ${q.max ?? "-"} min; ${q.max !== null && q.max > 120 ? "a gap over two hours" : "no gap over two hours"}`);
+  }
   const apply = await runs("apply.yml");
   const rounds = gaps(apply.map((r) => r.created_at));
   console.log(`applying rounds, last 24 h: ${rounds.n}, gap median ${rounds.median ?? "-"} min, longest ${rounds.max ?? "-"} min`);

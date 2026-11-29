@@ -1,0 +1,98 @@
+name: quick
+
+# The quick reader (quick.mjs): every hour, the employers whose turn has
+# come, each read about as often as it puts up postings somebody here wants
+# (hourly for the busiest, every few hours for the quiet ones, never more
+# than eight hours apart). Workday, Greenhouse, Lever and Ashby lists, each
+# employer asked once for everyone, at most two requests at a time to any
+# host, a list that has not changed answering "not modified".
+#
+# Started by watch.yml every hour (the panel's clock); GitHub's own timer
+# below is only the way back in if that chain breaks. A run with nothing due
+# asks nothing and ends in a minute. What it saves is measured, scored and,
+# where fresh and qualified, applied to by the fast lane as any sweep's
+# finds are (measure.yml, fastlane.mjs): the rounds, their order and the
+# daily cap are theirs, unchanged.
+#
+# What it knows between runs is kept in this repository's cache, sealed with
+# a key from its secrets: the cache holds nothing anyone can read.
+#
+# A manual run counts without saving, and keeps nothing, unless asked to save.
+#
+# Free: a public-repo runner; employers' public lists.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Save what is found and keep what was seen (true), or only count (false)"
+        required: false
+        default: "false"
+  schedule:
+    - cron: "41 */2 * * *"
+
+concurrency:
+  group: applypilot-quick
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: What the last run knew (sealed)
+        uses: actions/cache/restore@v4
+        with:
+          path: .quick/state.bin
+          key: quick-state-${{ github.run_id }}
+          restore-keys: quick-state-
+      - name: Read what is due
+        id: read
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          QUICK_STATE_FILE: .quick/state.bin
+          QUICK_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
+          QUICK_OUT: ${{ runner.temp }}/quick.txt
+          BUDGET_MINUTES: "15"
+        run: |
+          mkdir -p .quick
+          node quick.mjs
+          echo "handon=$(sed -n 's/^handon=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
+      - name: Keep what this run knew for the next (sealed)
+        if: always() && hashFiles('.quick/state.bin') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .quick/state.bin
+          key: quick-state-${{ github.run_id }}-${{ github.run_attempt }}
+      # Only the newest few are kept: each run's is a new entry.
+      - name: Let go of older ones
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "${{ github.repository }}" --key quick-state- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' 2>/dev/null \
+            | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" >/dev/null 2>&1 || true
+          echo "older kept states let go"
+      # What was saved is measured, scored and, where fresh and qualified,
+      # handed to the fast lane, as a sweep hands on (sweep.yml handon): at
+      # once when five or more wait to be scored, otherwise every two hours
+      # (quick.mjs handOn), so scoring asks the free model about postings in
+      # batches, not a few at a time.
+      - name: Hand on to measuring
+        if: steps.read.outputs.handon == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true || echo "could not start measuring"
