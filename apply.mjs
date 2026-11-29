@@ -6717,8 +6717,13 @@ function defaultYesNo(label, p) {
     return "No";
   }
 
-  // Able, willing, eligible, licensed, available: Yes. Applying for the job
-  // is already a claim to these.
+  // Able, willing, available: Yes. Applying for the job is already a claim
+  // to these. Not a licence held, an age, "at least N" of anything, or an
+  // eligibility: those are facts about the person, never assumed (29 Nov:
+  // "assumed Yes" was given for a driver's licence). They wait for the
+  // person's own answer, asked once in the questionnaire; an age question is
+  // still answered from a date of birth or an over-18 answer on file.
+  if (/\blicen[sc]e|\bat least \d+|\byears of age\b|\beligib/.test(l)) return null;
   if (/\b(flexible schedule|part.time work|travel (domestically|internationally)|work (nights|weekends|holidays|overtime|evenings)|variety of (days|shifts|hours))\b/.test(l)) return "Yes";
   if (/\b(able to|willing to|comfortable|available|can you|eligible|licen[sc]e|reliable transportation|at least \d+|years of age|background check|drug (test|screen)|lift|stand|on-?site|in-?person|shift|weekend|overtime|schedule|commute|travel|relocat|start|understand|agree|acknowledge|certify|confirm|hourly rate|pay rate|starting (pay|rate|salary)|salary range|compensation|within your|acceptable|meets? your|work for you|interested in)\b/.test(l)) {
     return "Yes";
