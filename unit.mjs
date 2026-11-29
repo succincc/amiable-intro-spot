@@ -2445,5 +2445,88 @@ quiet.hideJob({ company: "ZQ" });
   ], ["at the bar", "backlog", "written", true, "bar +2 or more", "fresh (put up within 48 h)", "written", false, true, true, false, false, true, true, true]);
 }
 
+{
+  // Which of an employer's own lines a question is answered with, only where
+  // the record settles it (options.mjs), over the written corpus
+  // (loadtest/option-corpus.json; optioneval.mjs prints the figures).
+  const fs = await import("node:fs");
+  const op = await import("./options.mjs");
+  const ev = await import("./optioneval.mjs");
+  const corpus = JSON.parse(fs.readFileSync(new URL("./loadtest/option-corpus.json", import.meta.url), "utf8"));
+  const r = ev.evaluate(corpus);
+  check("options: the corpus, no line chosen that is not the expected one, every case as expected", [r.wrong, r.missed.map((m) => m.id)], [0, []]);
+  check("options: the corpus covers every portal's shape and the tricky ones", [r.cases >= 80, Object.keys(r.byStyle).sort(), r.coverage > 0.4, r.after.calls < r.before.calls],
+    [true, ["greenhouse", "icims", "lever", "workday"], true, true]);
+  const us = corpus.profiles.us;
+  const h1b = corpus.profiles.h1b;
+  const pick = (question, options, profile, extra = {}) => { const g = op.chooseByMeaning({ question, options, profile, ...extra }); return g.pick ?? g.route; };
+  check("options: the United States' Yes is never the line about Canada, whichever comes first", [
+    pick("Are you legally authorized to work in the country in which this position is located?", ["Yes, I am authorized to work in Canada", "Yes, I am authorized to work in the United States", "No"], us),
+    pick("Are you legally authorized to work in the country in which this position is located?", ["Yes, I am authorized to work in Canada", "Yes, I am authorized to work in the United States", "No"], us, { posting: { location: "Toronto, ON, Canada" } }),
+    pick("Are you legally authorized to work in Canada?", ["Yes", "No"], us),
+  ], ["Yes, I am authorized to work in the United States", "person", "person"]);
+  check("options: sponsorship now apart from in the future; a Yes on file never settles one of the two", [
+    pick("Will you now or in the future require visa sponsorship?", ["Yes, I require sponsorship now", "No, but I will require sponsorship in the future", "No, I will not require sponsorship now or in the future"], us),
+    pick("Will you now or in the future require visa sponsorship?", ["Yes, I require sponsorship now", "No, but I will require sponsorship in the future", "No, I will not require sponsorship now or in the future"], h1b),
+    pick("Do you currently require sponsorship?", ["Yes", "No"], h1b),
+    pick("Are you legally authorized to work in the United States without the need for employer sponsorship?", ["Yes", "No"], h1b),
+    op.sponsorshipNowOrLater("Do you currently require sponsorship?", h1b), op.sponsorshipNowOrLater("Do you currently require sponsorship?", us),
+  ], ["No, I will not require sponsorship now or in the future", "person", "person", "No", null, "No"]);
+  check("options: two conditions weighed one at a time; ranges, negations and the placeholder read for what they say", [
+    pick("Are you 18 or older and able to lift 50 lbs?", ["Yes", "No"], us),
+    pick("How many years of experience do you have?", ["Select One", "0-1 years", "1-3 years", "3-5 years", "5-10 years", "10+ years"], us),
+    pick("How many years of experience do you have in sales?", ["None", "1-3", "3+"], us),
+    op.bucketOption(["1-3 years", "3-5 years", "5+ years"], 3), op.bucketOption(["Less than 1 year", "1-2 years", "More than 2 years"], 2), op.bucketOption(["0-1", "2-3", "5-7"], 4),
+    op.fitAnswer("No", ["I have been employed by the U.S. Federal Government", "I have never been employed by the U.S. Federal Government"], "Have you ever been employed by the federal government?", ["us"]),
+    op.fitAnswer("Yes", ["Yes, but only part of the week", "No"], "Are you willing to work on-site?"),
+    op.fitAnswer("Prefer not to say", ["Male", "Female", "Decline To Self Identify"], "Gender"),
+  ], ["person", "5-10 years", "model", "3-5 years", "1-2 years", null, "I have never been employed by the U.S. Federal Government", null, "Decline To Self Identify"]);
+  check("options: an earlier pick never forced into a list without its line; self-identification only from the person's own answer", [
+    pick("What is your notice period?", ["Immediately", "Less than 30 days", "30-60 days"], us, { want: "2 weeks or less", wantFrom: "generated" }),
+    pick("Disability Status", ["Yes, I have a disability", "No, I do not have a disability", "I do not want to answer"], us, { want: "No, I do not have a disability", wantFrom: "generated" }),
+    pick("Veteran Status", ["I am not a protected veteran", "I identify as a protected veteran", "I don't wish to answer"], us, { want: "I am not a protected veteran", wantFrom: "confirmed" }),
+  ], ["model", "person", "I am not a protected veteran"]);
+  const base = { question: "How did you hear about us?", options: ["Website", "LinkedIn"], company: "Acme", person: "a" };
+  check("options: a pick is kept per person, question and exact list; per employer where it is about the employer; the order of the lines is not a different list", [
+    op.pickKey(base) === op.pickKey({ ...base, options: ["LinkedIn", "Website"] }),
+    op.pickKey(base) === op.pickKey({ ...base, person: "b" }),
+    op.pickKey(base) === op.pickKey({ ...base, options: ["Website", "LinkedIn", "Other"] }),
+    op.pickKey(base) === op.pickKey({ ...base, company: "Beta" }),
+    op.pickKey({ ...base, question: "Why do you want to work at Acme?" }) === op.pickKey({ ...base, question: "Why do you want to work at Acme?", company: "Beta" }),
+    op.pickKey({ ...base, employerSpecific: true }) === op.pickKey({ ...base, employerSpecific: true, company: "Beta" }),
+    /^[0-9a-f]{32}$/.test(op.pickKey(base)),
+  ], [true, false, false, true, false, false, true]);
+  const an = await import("./answers.mjs");
+  check("answers: a batched reply, one line a question; a question left out, UNKNOWN or off the list is nothing", an.readBatchReply(
+    "1: Bachelor's Degree\n**2**: UNKNOWN\nQuestion 4 - 5+\n3. 3 to 5 years\n1: Master's Degree",
+    [["High School", "Bachelor's Degree", "Master's Degree"], ["Yes", "No"], ["1 to 3 years", "3 to 5 years"], ["0-4 years", "5+ years"], ["A", "B"]],
+  ), ["Bachelor's Degree", null, "3 to 5 years", "5+ years", null]);
+  an.resetSpent();
+  const before = an.modelSpent();
+  an.markSpent();
+  let refused = null;
+  await an.chooseOptions({ items: [{ question: "Which?", options: ["A", "B"] }, { question: "And?", options: ["C", "D"] }], resume: "r", apiKey: "k" }).catch((e) => { refused = String(e?.message ?? e); });
+  const written = await an.generateAnswer({ question: "Why this role?", job: {}, resume: "r", apiKey: "k" });
+  an.resetSpent();
+  check("answers: once every free model is at its limit nothing more is put to them for the pause; the caller is told at once", [before, refused, written, an.modelSpent()], [false, "RATE_LIMIT", null, false]);
+  process.env.MODELUSE_IMPORT_ONLY = "1";
+  const mu = await import("./modeluse.mjs");
+  check("modeluse: per portal, model questions and calls an attempt and an application sent, and where answers came from", mu.perProvider([
+    { lane: "owner:workday@1of2", tried: 4, sent: 2, parts: { "model asked to pick from a list": 6, "model call for list picks": 2, "model asked for an answer": 2, "question settled by the record, no model": 10, "question settled by a saved answer": 4, "question settled by the model": 5, "question left for the person": 1, "answer kept from before, used again": 3 } },
+    { lane: "other:workday", tried: 1, sent: 0, parts: { "model asked to pick from a list": 4 } },
+    { lane: "owner:greenhouse", tried: 3, sent: 3, rehearsal: true, parts: { "model asked for an answer": 9 } },
+  ]), [
+    "workday: 2 round(s), 5 tried, 2 sent; model questions 2.4 an attempt, 6.0 an application sent (12); model calls 1.6 an attempt, 4.0 an application sent (8); answered by the record 45%, saved 18%, the model 32%, left for the person 5% of 22 (sources recorded in 1 of 2 rounds); saved answers against the model as before: 20% of 15",
+  ]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("options: the applier reads the list's lines before the model, puts a page's list questions to it together, and parks what a spent allowance left", [
+    /chooseByMeaning\(\{ question: label, options: texts, profile: how\.profile/.test(src),
+    /const deferred = \[\];[\s\S]{0,6000}answerManyFromResume\(deferred\.map/.test(src),
+    /chooseOptions\(\{ items: part\.map/.test(src),
+    /AI_SPENT_MARK\} \$\{left\} list question/.test(src),
+    /const meant = fitAnswer\(t, options, plain\)/.test(src),
+  ], [true, true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

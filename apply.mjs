@@ -36,7 +36,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { chromium } from "playwright";
 
-import { chooseOption, generateAnswer, resumeFacts } from "./answers.mjs";
+import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific } from "./answers.mjs";
+import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater } from "./options.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -46,7 +47,7 @@ import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
-import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
+import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { useOwnKey } from "./ownkey.mjs";
@@ -480,6 +481,30 @@ async function requeueStaleParked() {
       if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}`); used("marked postings offered once more after a fix for their stop", back); }
     }
   }
+  // Parked because every free model was at its limit while a list question
+  // waited on one (AI_SPENT_MARK): offered once more after six hours, its
+  // attempts kept as they were, so one that keeps meeting a spent allowance
+  // stops at three like any other.
+  if (!DRY_RUN) {
+    const waitedOn = ((await db(
+      `jobs?status=eq.needs_help&help_reason=eq.incomplete&last_error=like.*${encodeURIComponent(AI_SPENT_MARK)}*` +
+        `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+        `&updated_at=lt.${encodeURIComponent(new Date(Date.now() - 6 * 3_600_000).toISOString())}` +
+        `&select=id,help_reason,last_error,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=200`,
+    ).catch(() => null)) ?? []).filter((r) => !sentPerhaps(r)).filter(mayOfferAgain);
+    let back = 0;
+    for (let i = 0; i < waitedOn.length; i += 50) {
+      const ids = waitedOn.slice(i, i + 50).map((r) => r.id);
+      const ok = await db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", help_reason: null, updated_at: new Date().toISOString() }),
+      }).then(() => true).catch(() => false);
+      if (!ok) break;
+      back += ids.length;
+    }
+    if (back) { console.log(`offered again, six hours after waiting on the free model allowance: ${back} posting(s)`); used("postings offered again after waiting on the free model allowance", back); }
+  }
   if (!stale?.length) return;
 
   let done = 0;
@@ -691,7 +716,16 @@ function answerQuestion(label, p) {
   if (has(label, "authorized to work", "legally authorized", "work authorization",
                  "legal authorization", "authorization to work", "authorised to work",
                  "eligible to work", "right to work") || WORK_AUTH.test(questionKey(label))) {
-    return aboutUS(label, p) ? p.work_authorized : null;
+    if (!aboutUS(label, p)) return null;
+    // "Authorized to work in the US without sponsorship?" is two facts: a
+    // Yes only where the person is authorized and needs nobody's
+    // sponsorship; authorized and needing it is a No (options.mjs).
+    if (SPONSOR.test(questionKey(label))) {
+      const auth = /^(y|true)/i.test(String(p.work_authorized ?? "").trim()) ? "Yes" : /^(n|false)/i.test(String(p.work_authorized ?? "").trim()) ? "No" : null;
+      const free = sponsorshipNowOrLater(label, p);
+      return auth === "No" ? "No" : auth === "Yes" && free ? free : null;
+    }
+    return p.work_authorized;
   }
   // "Are you currently in F-1 status or J-1 status to attend a university in
   // the US?" A citizen of the United States is in neither; for anybody else
@@ -707,7 +741,9 @@ function answerQuestion(label, p) {
     // "to work in Canada" is never answered from them, and "can you work
     // here without sponsorship" is the same answer turned round
     // (screening.mjs).
-    return sponsorshipAnswer(label, p);
+    // "Do you currently require sponsorship?" is not answered Yes from a
+    // Yes that may be about later (options.mjs sponsorshipNowOrLater).
+    return sponsorshipNowOrLater(label, p);
   }
   // "Are you 18 or over?" has as many wordings as there are forms. Where the
   // panel holds no answer, a resume that shows a finished college degree
@@ -7579,6 +7615,13 @@ const ATS_REPORT = new Map();
 // line at its end: a part that never runs in an ordinary run is not a part.
 const USED = {};
 const used = (what, n = 1) => { USED[what] = (USED[what] ?? 0) + n; };
+// Where the answer to each question of a form came from, in counts (the
+// lane records add them up; modeluse.mjs reads them). List and yes/no
+// questions; the person's are every question left for them.
+const Q_RULES = "question settled by the record, no model";
+const Q_SAVED = "question settled by a saved answer";
+const Q_MODEL = "question settled by the model";
+const Q_PERSON = "question left for the person";
 // What the person has confirmed about themselves beyond the resume
 // (candidate.mjs): read once a round from their answers.
 let CONFIRMED_QUALS = [];
@@ -8193,7 +8236,7 @@ const RETYPED = new Set();
  * "None of the above", "No experience" — that line is taken, which is the
  * resume's answer and not a guess. A list with neither is left alone.
  */
-function evidenceOption(question, options, resume) {
+function evidenceOption(question, options, resume, { onlyNamed = false } = {}) {
   const q = String(question ?? "").toLowerCase();
   if (!/\b(which|what|where|do you (have|hold)|have you|select|in what|all that apply|any of (these|the following))\b/.test(q)) return null;
   if (options.length < 2 || options.length > 40) return null;
@@ -8214,12 +8257,14 @@ function evidenceOption(question, options, resume) {
     const hits = words.filter((w) => text.includes(w.replace(/(ing|s)$/, ""))).length;
     if (hits * 2 >= words.length && hits > bestHits) { best = o; bestHits = hits; }
   }
-  const pick = best ?? options.find(isNone) ?? null;
+  // With onlyNamed (every free model spent), the line the resume names, and
+  // never "None" for a resume that names none: that is a guess about them.
+  const pick = best ?? (onlyNamed ? null : options.find(isNone)) ?? null;
   if (pick) console.log(`    assumed "${String(pick).slice(0, 24)}" for "${q.slice(0, 50)}" (${best ? "the resume's own words" : "the resume shows none of them"})`);
   return pick;
 }
 
-function rangeOption(question, options, profile) {
+function rangeOption(question, options, profile, { onlyKnown = false } = {}) {
   const q = String(question ?? "").toLowerCase();
   if (!/\bhow (many|much|long)\b|\bnumber of\b|\byears? of\b|\bsize of\b/.test(q)) return null;
   const spans = options.map((o) => {
@@ -8236,66 +8281,161 @@ function rangeOption(question, options, profile) {
   if (years && /\b(total|overall|professional|work(ing)?)\b[^?]{0,20}\bexperience\b|years? of experience do you have\s*\??\s*$/.test(q)) {
     i = spans.findIndex(([lo, hi]) => years >= lo && years <= hi);
   }
+  // With onlyKnown (every free model spent), the years on file or nothing:
+  // the most modest line is an assumption about them.
+  if (i < 0 && onlyKnown) return null;
   if (i < 0) i = spans.reduce((best, x, k) => (x[0] < spans[best][0] || (x[0] === spans[best][0] && x[1] < spans[best][1]) ? k : best), 0);
   console.log(`    assumed "${String(options[i]).slice(0, 24)}" for "${q.slice(0, 50)}"`);
   return options[i];
 }
 
-async function answerFromResume(question, options, profile, job) {
-  const q = String(question ?? "");
-  if (!q || NEVER_INFER.test(q)) return null;
+// A model's pick from a list, kept for the same person, the same question,
+// the exact same list and, where the question is about the employer, the
+// same employer (options.mjs pickKey): the next form that asks it that way
+// is answered without the model. Never reused for another list, another
+// employer's question about itself, or another person; never kept from
+// before the person's record last changed, nor for more than 60 days. Read
+// once a run (answer_picks, migration 20261129140000; without the table,
+// for this run only). The key is a hash: no question is stored with it.
+const PICKS = new Map();
+let PICKS_TABLE = true;
+// Per posting: list questions that needed the free model while every free
+// model was at its limit. The posting then waits with AI_SPENT_MARK in its
+// note, and is offered again once later (requeueStaleParked).
+const AI_LEFT = new Map();
+const AI_SPENT_MARK = "[waiting on the free model allowance]";
+function pickKeyFor(q, options, job) {
+  return pickKey({ question: q, options, company: job?.company ?? "", person: process.env.AP_ACT_AS || "owner", employerSpecific: isEmployerSpecific(q, job?.company) });
+}
+async function loadPicks(since) {
+  const rows = await allRows(db, `answer_picks?created_at=gte.${encodeURIComponent(new Date(since).toISOString())}&select=pick_key,answer&order=pick_key.asc`, 8000).catch(() => { PICKS_TABLE = false; return []; });
+  for (const r of rows ?? []) if (r?.pick_key && r?.answer) PICKS.set(String(r.pick_key), String(r.answer));
+  return PICKS.size;
+}
+async function keepPick(k, answer) {
+  PICKS.set(k, answer);
+  if (!PICKS_TABLE || DRY_RUN) return;
+  await db("answer_picks?on_conflict=user_id,pick_key", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify([{ pick_key: k, answer: String(answer).slice(0, 300), created_at: new Date().toISOString() }]),
+  }).catch(() => { PICKS_TABLE = false; });
+}
+
+/**
+ * The lines to choose for several list questions of one page, from the
+ * resume: the degree reader first, then a pick kept for this very list,
+ * then the model, all the questions it may answer in one call. Returns one
+ * entry a question (the list's own line, or null). Where every free model is
+ * at its limit, only what the resume's own words settle is taken (the
+ * general years in a range, a line the resume names); the rest is left,
+ * never guessed, and counted against the posting (AI_LEFT).
+ */
+async function answerManyFromResume(items, profile, job) {
+  const out = items.map(() => null);
+  // Where each came from, for the counts: "record" (the resume's own words),
+  // "kept" (a pick kept for this very list), "model".
+  out.sources = items.map(() => null);
   const resume = job?.tailored_resume || profile?.resume_text;
-  if (!resume) return null;
-
-  if (/education|degree|highest level|qualification/i.test(q) && options.length) {
-    const hit = degreeOption(options, resume);
-    if (hit) {
-      console.log(`    from the resume: "${q.slice(0, 28)}" -> "${hit.slice(0, 26)}"`);
-      return hit;
+  const ask = [];
+  items.forEach(({ question, options }, i) => {
+    const q = String(question ?? "");
+    if (!q || NEVER_INFER.test(q) || !resume || !options?.length) return;
+    if (NEVER_MODEL.has(topicOf(q))) return;
+    if (/education|degree|highest level|qualification/i.test(q)) {
+      const hit = degreeOption(options, resume);
+      if (hit) {
+        console.log(`    from the resume: "${q.slice(0, 28)}" -> "${hit.slice(0, 26)}"`);
+        out[i] = hit;
+        out.sources[i] = "record";
+        return;
+      }
     }
-  }
-
-  if (!options.length) return null;
-  if (!process.env.GEMINI_API_KEY) return rangeOption(q, options, profile) ?? evidenceOption(q, options, resume);
-
-  const reply = await (used("model asked to pick from a list"), chooseOption)({
-    question: q,
-    options,
-    resume,
-    apiKey: process.env.GEMINI_API_KEY,
-  }).catch((e) => {
-    // Said, a few times a run: a reader that has stopped answering looks
-    // exactly like a resume that does not say, and needs the opposite fix.
-    const why = String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 150);
-    if (MODEL_FAILURES.size < 3 && !MODEL_FAILURES.has(why)) {
-      MODEL_FAILURES.add(why);
-      console.log(`    the resume reader failed: ${why}`);
+    const kept = PICKS.get(pickKeyFor(q, options, job));
+    if (kept && options.some((o) => norm(o) === norm(kept))) {
+      used("list pick reused for the same question and the same list");
+      out[i] = options.find((o) => norm(o) === norm(kept));
+      out.sources[i] = "kept";
+      return;
     }
-    return null;
+    ask.push(i);
   });
-  if (!reply) return rangeOption(q, options, profile) ?? evidenceOption(q, options, resume);
-
-  // Accept it only if it is literally one of the employer's own options.
-  // Anything else is the model writing its own answer onto a real
-  // application, which is the one thing this must never do.
-  const hit = options.find((o) => norm(o) === norm(reply));
-  if (!hit) {
-    console.log(`    the resume reader offered "${String(reply).slice(0, 24)}", which is not on the list`);
-    return null;
+  if (!ask.length) return out;
+  // Only what the resume's own words settle; nothing assumed.
+  const evidenced = (q, options) => {
+    const years = rangeOption(q, options, profile, { onlyKnown: true });
+    if (years) return years;
+    return evidenceOption(q, options, resume, { onlyNamed: true });
+  };
+  if (!process.env.GEMINI_API_KEY) {
+    for (const i of ask) { out[i] = rangeOption(items[i].question, items[i].options, profile) ?? evidenceOption(items[i].question, items[i].options, resume); out.sources[i] = "record"; }
+    return out;
   }
-  console.log(`    from the resume: "${q.slice(0, 28)}" -> "${hit.slice(0, 26)}"`);
-  // Remembered. The same question on the next employer's form is answered
-  // from the saved answers, as one the person typed would be, without the
-  // model being asked again — and it is on the Answers page for them to
-  // correct. Never for a question about who the person is, one the law
-  // attaches weight to, or one that names this employer.
-  try {
-    const firm = String(job?.company ?? "").toLowerCase().trim();
-    if (!NEVER_INFER.test(q) && !selfIdTopic(q) && !(firm.length > 2 && q.toLowerCase().includes(firm))) {
-      await saveGeneratedAnswer(q, hit, "choice");
+  const spentLeft = (list) => {
+    for (const i of list) {
+      out[i] = evidenced(String(items[i].question), items[i].options);
+      out.sources[i] = "record";
+      if (!out[i]) AI_LEFT.set(job?.id ?? "", (AI_LEFT.get(job?.id ?? "") ?? 0) + 1);
     }
-  } catch { /* an answer not remembered is asked for again; nothing is lost */ }
-  return hit;
+    used("list question the free model could not be asked: every one at its limit", list.filter((i) => !out[i]).length);
+  };
+  if (modelSpent()) { spentLeft(ask); return out; }
+  const BATCH = Math.max(1, Math.min(10, Number(process.env.MODEL_PICK_BATCH) || 8));
+  for (let at = 0; at < ask.length; at += BATCH) {
+    const part = ask.slice(at, at + BATCH);
+    if (modelSpent()) { spentLeft(part); continue; }
+    used("model asked to pick from a list", part.length);
+    used("model call for list picks");
+    let replies;
+    try {
+      replies = await chooseOptions({ items: part.map((i) => ({ question: String(items[i].question), options: items[i].options })), resume, apiKey: process.env.GEMINI_API_KEY });
+    } catch (e) {
+      // Said, a few times a run: a reader that has stopped answering looks
+      // exactly like a resume that does not say, and needs the opposite fix.
+      const why = String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 150);
+      if (MODEL_FAILURES.size < 3 && !MODEL_FAILURES.has(why)) {
+        MODEL_FAILURES.add(why);
+        console.log(`    the resume reader failed: ${why}`);
+      }
+      if (why === "RATE_LIMIT" || modelSpent()) { spentLeft(part); continue; }
+      for (const i of part) { out[i] = evidenced(String(items[i].question), items[i].options); out.sources[i] = "record"; }
+      continue;
+    }
+    for (let j = 0; j < part.length; j++) {
+      const i = part[j];
+      const q = String(items[i].question);
+      const reply = replies?.[j];
+      if (!reply) continue;
+      // Accept it only if it is literally one of the employer's own options.
+      // Anything else is the model writing its own answer onto a real
+      // application, which is the one thing this must never do.
+      const hit = items[i].options.find((o) => norm(o) === norm(reply));
+      if (!hit) {
+        console.log(`    the resume reader offered "${String(reply).slice(0, 24)}", which is not on the list`);
+        continue;
+      }
+      console.log(`    from the resume: "${q.slice(0, 28)}" -> "${hit.slice(0, 26)}"`);
+      out[i] = hit;
+      out.sources[i] = "model";
+      await keepPick(pickKeyFor(q, items[i].options, job), hit);
+      // Remembered, and on the Answers page for the person to correct.
+      // Used again only where another list holds this very line
+      // (options.mjs chooseByMeaning, "generated"). Never for a question
+      // about who the person is, one the law attaches weight to, or one
+      // that names this employer.
+      try {
+        const firm = String(job?.company ?? "").toLowerCase().trim();
+        if (!NEVER_INFER.test(q) && !selfIdTopic(q) && !(firm.length > 2 && q.toLowerCase().includes(firm))) {
+          await saveGeneratedAnswer(q, hit, "choice");
+        }
+      } catch { /* an answer not remembered is asked for again; nothing is lost */ }
+    }
+  }
+  return out;
+}
+
+async function answerFromResume(question, options, profile, job) {
+  return (await answerManyFromResume([{ question, options }], profile, job))[0];
 }
 
 /**
@@ -8389,7 +8529,7 @@ async function closePopups(page, form) {
   await page.waitForTimeout(250);
 }
 
-async function pickFromListbox(page, form, btn, want, label) {
+async function pickFromListbox(page, form, btn, want, label, how = null) {
   // Close whatever is already open first. Clicking a second picker while the
   // first one's list is up opens nothing, and the log filled with "opened no
   // options" for widgets that were perfectly willing to answer.
@@ -8518,8 +8658,29 @@ async function pickFromListbox(page, form, btn, want, label) {
   // profile says "Company website", which the combo path resolves and this
   // path left unanswered on an otherwise finished form.
   const picks = texts.map((t, i) => ({ el: options[i], text: t }));
-  const chosen = bestOption(picks, want, label);
-  let idx = chosen ? picks.indexOf(chosen) : -1;
+  let idx = -1;
+  // What the list's own lines mean, against the record (options.mjs): the
+  // line the record settles, before the matcher below, which was made for
+  // answers already in the list's words. An answer the model or the rules
+  // wrote earlier, for another list perhaps, is never forced into this one;
+  // nor is work authorisation, sponsorship, citizenship or a question of
+  // two conditions answered from anything but the record and the person.
+  if (how?.profile) {
+    const read = chooseByMeaning({ question: label, options: texts, profile: how.profile, posting: how.job ?? {}, want, wantFrom: how.from === "assumed" ? "rules" : how.from, facts: { degree: highestDegree(how.profile?.resume_text ?? "") } });
+    how.route = read.route;
+    if (read.pick) idx = texts.indexOf(read.pick);
+    const authoritative = ["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label));
+    if (idx < 0 && want != null && (how.from === "generated" || (authoritative && read.route === "person"))) {
+      console.log(`    picker "${label.slice(0, 30)}": no line of this list means the answer in hand (${read.rule}); left as it is`);
+      await closePopups(page, form);
+      return { offered: texts.filter((t) => t && !/^select one$/i.test(t)) };
+    }
+    if (idx >= 0) how.byMeaning = true;
+  }
+  if (idx < 0) {
+    const chosen = bestOption(picks, want, label);
+    idx = chosen ? picks.indexOf(chosen) : -1;
+  }
 
   // Nothing on file. Many of these are the legally-neutral declarations where
   // declining is itself an offered answer, and declining is honest; inventing
@@ -9800,6 +9961,17 @@ async function applyToJobOnce(context, job, profile, answers) {
   const askedNoting = (label) => used(nearSaved(label) ? "model asked though a closely similar saved answer existed" : "model asked a question with no similar saved answer");
   // The same answers, by the question however a form writes it (normalize.mjs).
   const answersByMeaning = answerIndex(answers || [], job?.company ?? "");
+  // Which of them the model wrote, or the rules assumed, rather than the
+  // person (answers.generated): used for a list only where that list has
+  // the very line (options.mjs), never forced into another.
+  const machineRows = (answers || []).filter((a) => a?.generated === true);
+  const machineExact = new Set(machineRows.map((a) => a.q_key));
+  const machineByMeaning = answerIndex(machineRows, job?.company ?? "");
+  const savedByModel = (label) => {
+    const l = String(label ?? "").trim();
+    if (answerMap.has(l)) return machineExact.has(l);
+    return machineByMeaning.near(l) !== null;
+  };
   const lookupSaved = (label) => {
     const l = String(label ?? "").trim();
     if (!l) return null;
@@ -9936,15 +10108,35 @@ async function applyToJobOnce(context, job, profile, answers) {
         coverLetterPath = null;
       }
       const resolveAnswer = async (label, fieldType, options) => {
-        const direct = answerQuestion(label, profile) ?? lookupSaved(label) ?? fieldValue(label, profile);
-        if (direct !== null && direct !== undefined && String(direct).trim() !== "") return String(direct).trim();
-        if (Array.isArray(options) && options.length) {
-          const picked = await (used("model asked to pick from a list"), chooseOption)(label, options, profile, job).catch(() => null);
-          if (picked) return String(picked).trim();
+        const ruled = answerQuestion(label, profile);
+        const savedHere = ruled == null ? lookupSaved(label) : null;
+        const direct = ruled ?? savedHere ?? fieldValue(label, profile);
+        const list = Array.isArray(options) ? options.map(String).filter(Boolean) : [];
+        if (list.length) {
+          // The line of the board's own list that the record settles; a
+          // saved answer only where a line means it (options.mjs).
+          const from = ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : direct != null ? "rules" : null;
+          const read = chooseByMeaning({ question: label, options: list, profile, posting: job, want: direct, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") } });
+          if (read.pick) { used(read.route === "saved" ? Q_SAVED : Q_RULES); return read.pick; }
+          if (read.route === "person") return null;
+          if (direct != null && from !== "generated" && String(direct).trim() !== "") return String(direct).trim();
+          // The list's own line, from the resume and the model (one call).
+          const picked = await answerFromResume(label, list, profile, job).catch(() => null);
+          if (picked) { used(Q_MODEL); return String(picked).trim(); }
+          return null;
         }
-        askedNoting(label);
-        const gen = await (used("model asked for an answer"), generateAnswer)(label, profile, job, fieldType).catch(() => null);
-        return gen ? String(gen).trim() : null;
+        if (direct !== null && direct !== undefined && String(direct).trim() !== "") return String(direct).trim();
+        // An open question in a box for prose: written from the resume and
+        // the posting (the model where it can, the writer without one where
+        // it cannot). A one-line or number box is never given prose.
+        if (fieldType !== "textarea" || personOnly(label) || NEVER_INFER.test(String(label ?? ""))) return null;
+        if (process.env.GEMINI_API_KEY && !modelSpent()) {
+          askedNoting(label);
+          const gen = await (used("model asked for an answer"), generateAnswer)({ question: label, job, resume: job.tailored_resume || profile?.resume_text, profile, apiKey: process.env.GEMINI_API_KEY }).catch(() => null);
+          if (gen?.answer) return String(gen.answer).trim();
+        }
+        const own = composeAnswer({ question: label, job, resume: job.tailored_resume || profile?.resume_text, profile });
+        return own ? String(own).trim() : null;
       };
       const boardRes = await applyBoardJob(page, boardPlatform, job, {
         dryRun: DRY_RUN,
@@ -10836,9 +11028,24 @@ async function applyToJobOnce(context, job, profile, answers) {
           if (tag === "SELECT") {
             const current = await el.inputValue().catch(() => "");
             if (current) continue;
-            const want = answerQuestion(label, profile) ?? fieldValue(label, profile) ?? lookupSaved(label) ?? lastResort(label, profile, job);
+            const ruled = answerQuestion(label, profile) ?? fieldValue(label, profile);
+            const savedHere = ruled == null ? lookupSaved(label) : null;
+            let want = ruled ?? savedHere ?? lastResort(label, profile, job);
+            const from = ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : want != null ? "rules" : null;
+            // The list's own lines, read for what each means (options.mjs):
+            // the line the record settles; an earlier machine answer only
+            // where this list has its very line; work authorisation,
+            // sponsorship, citizenship and two-part questions only from the
+            // record or the person.
+            const lines = (await el.evaluate((sel) => Array.from(sel.options).map((o) => o.text)).catch(() => [])).map((t) => String(t ?? "").trim()).filter(Boolean);
+            const read = lines.length >= 2 ? chooseByMeaning({ question: label, options: lines, profile, posting: job, want, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") } }) : null;
+            if (read?.pick) want = read.pick;
+            else if (read && want != null && (from === "generated" || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
+              console.log(`    select "${label.slice(0, 28)}": no line of this list means the answer in hand (${read.rule})`);
+              want = null;
+            }
             if (!want) {
-              unknown.push({ question: label.slice(0, 200), type: "select" });
+              unknown.push({ question: label.slice(0, 200), type: "select", ...(lines.length ? { options: lines.filter((t) => !/^[-–—\s]*(please )?(select|choose)\b/i.test(t)) } : {}) });
               continue;
             }
             let ok = await el
@@ -10881,7 +11088,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               }
             }
 
-            if (ok) filled++;
+            if (ok) { filled++; used(read?.route === "saved" || from === "confirmed" || from === "generated" ? Q_SAVED : Q_RULES); }
             else unknown.push({ question: label.slice(0, 200), type: "select" });
             continue;
           }
@@ -12074,6 +12281,10 @@ async function applyToJobOnce(context, job, profile, answers) {
         console.log(`    round ${round + 1}: ${pickers.length} unanswered picker(s) on screen`);
       }
 
+      // List questions nothing on file settles and a model may choose: put
+      // to it together once the screen has been read, one call for them
+      // all (answerManyFromResume), not one call each.
+      const deferred = [];
       for (const btn of pickers.slice(0, 30)) {
           try {
             const label = String((await btn.evaluate(readLabel).catch(() => "")) || "");
@@ -12088,13 +12299,14 @@ async function applyToJobOnce(context, job, profile, answers) {
             // The id FIRST. Workday's label for the state box came back as
             // "state state select one required countryr", and the lookup that
             // reads labels answered it with the street address.
-            const want =
+            const fromRules =
               answerFromWidgetId(autoId, profile) ??
               answerQuestion(label, profile) ??
-              fieldValue(label, profile) ??
-              lookupSaved(label) ??
-              lastResort(label, profile, job);
-            let picked = await pickFromListbox(page, form, btn, want, label);
+              fieldValue(label, profile);
+            const fromSaved = fromRules == null ? lookupSaved(label) : null;
+            const want = fromRules ?? fromSaved ?? lastResort(label, profile, job);
+            const how = { profile, job, from: fromRules != null ? "rules" : fromSaved != null ? (savedByModel(label) ? "generated" : "confirmed") : want != null ? "assumed" : null };
+            let picked = await pickFromListbox(page, form, btn, want, label, how);
 
             // Nothing on file, but the resume may well say it: "B.S., Rutgers
             // University" answers "what is your highest level of education"
@@ -12104,20 +12316,20 @@ async function applyToJobOnce(context, job, profile, answers) {
             // wording that reached us still ends in a question mark: long
             // ones are cut short, and the rules for them were declining to
             // answer what looked like a statement.
-            if (picked !== true && offered.length === 2 && offered.every((o) => /^(yes|no)$/i.test(String(o).trim()))) {
+            if (picked !== true && offered.length === 2 && offered.every((o) => /^(yes|no)$/i.test(String(o).trim())) && !NEVER_MODEL.has(topicOf(label))) {
               const plain = defaultYesNo(`${label} ?`, profile);
-              if (plain) picked = await pickFromListbox(page, form, btn, plain, label);
+              if (plain) { how.from = "assumed"; picked = await pickFromListbox(page, form, btn, plain, label); }
             }
             if (picked !== true && offered.length) {
-              const fromResume = await answerFromResume(label, offered, profile, job);
-              if (fromResume) {
-                picked = await pickFromListbox(page, form, btn, fromResume, label);
-                if (picked === true) await saveGeneratedAnswer(label, fromResume, "select");
-              }
+              // Only the person can say: never put to the model (options.mjs).
+              const route = chooseByMeaning({ question: label, options: offered, profile, posting: job, facts: { degree: highestDegree(profile?.resume_text ?? "") } }).route;
+              if (route !== "person") { deferred.push({ btn, label, autoId, offered }); continue; }
             }
 
-            if (picked === true) filled++;
-            else {
+            if (picked === true) {
+              filled++;
+              used(how.from === "confirmed" || how.from === "generated" ? Q_SAVED : Q_RULES);
+            } else {
               unknown.push({
                 question: (label || String(autoId)).slice(0, 200),
                 type: "select",
@@ -12130,6 +12342,23 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
           } catch {
             /* one widget must not end the application */
+          }
+        }
+        if (deferred.length) {
+          const chosen = await answerManyFromResume(deferred.map((d) => ({ question: d.label, options: d.offered })), profile, job).catch(() => deferred.map(() => null));
+          for (let i = 0; i < deferred.length; i++) {
+            const d = deferred[i];
+            try {
+              let picked = false;
+              if (chosen[i]) {
+                picked = await pickFromListbox(page, form, d.btn, chosen[i], d.label);
+                if (picked === true) await saveGeneratedAnswer(d.label, chosen[i], "select");
+              }
+              if (picked === true) { filled++; used(chosen.sources?.[i] === "model" ? Q_MODEL : chosen.sources?.[i] === "kept" ? Q_SAVED : Q_RULES); }
+              else unknown.push({ question: (d.label || String(d.autoId)).slice(0, 200), type: "select", options: d.offered });
+            } catch {
+              /* one widget must not end the application */
+            }
           }
         }
 
@@ -12158,29 +12387,46 @@ async function applyToJobOnce(context, job, profile, answers) {
               (await group.getAttribute("data-automation-id").catch(() => null)) ??
               (await group.getAttribute("id").catch(() => null));
             const label = String((await group.evaluate(readLabel).catch(() => "")) || "");
-            const want =
+            const ruled =
               answerQuestion(label, profile) ??
               (/previousworker|previouslyworked|formeremployee|rehire/i.test(String(gid ?? ""))
                 ? "No"
-                : null) ??
-              lookupSaved(label) ??
+                : null);
+            const savedHere = ruled == null ? lookupSaved(label) : null;
+            const want =
+              ruled ??
+              savedHere ??
               lastResort(label, profile, job) ??
               // A yes/no group is a question whatever its wording: Oracle's
               // read "work a flexible schedule" and "travel domestically",
               // with no question mark for the rules to recognise.
               (label && label.trim().split(/\s+/).length >= 2 ? defaultYesNo(`${label} ?`, profile) : null);
 
-            if (!want) {
+            // The group's own lines, read for what each means (options.mjs):
+            // "Yes, I am authorized to work in Canada" is not the United
+            // States' Yes, whichever line comes first.
+            const lines = [];
+            for (const b of buttons) lines.push(((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim());
+            const wantFrom = want == null ? null : ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : "rules";
+            const read = lines.filter(Boolean).length >= 2
+              ? chooseByMeaning({ question: label, options: lines, profile, posting: job, want, wantFrom })
+              : null;
+            if (read && !read.pick && ((wantFrom === "generated") || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
+              console.log(`    yes/no "${(label || gid || "?").slice(0, 34)}": the record does not settle it against these lines (${read.rule})`);
+              unknown.push({ question: String(label || gid).slice(0, 200), type: "text", options: lines.filter(Boolean) });
+              continue;
+            }
+            if (!want && !read?.pick) {
               console.log(`    yes/no "${(label || gid || "?").slice(0, 34)}" has no answer on file`);
               unknown.push({ question: String(label || gid).slice(0, 200), type: "text" });
               continue;
             }
 
-            const target = String(want).trim().toLowerCase();
+            const target = String(read?.pick ?? want).trim().toLowerCase();
             for (const b of buttons) {
               const t = ((await b.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
               const aria = (await b.getAttribute("aria-label").catch(() => "")) || "";
-              if (!`${t} ${aria}`.trim().toLowerCase().startsWith(target)) continue;
+              if (read?.pick ? t.toLowerCase() !== target && aria.trim().toLowerCase() !== target : !`${t} ${aria}`.trim().toLowerCase().startsWith(target)) continue;
               await b.click({ force: true, timeout: 4000 }).catch(() => {});
               await page.waitForTimeout(300);
               const took = (await b.getAttribute("aria-checked").catch(() => null)) === "true";
@@ -12188,7 +12434,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 `    yes/no "${String(label || gid || "?").slice(0, 30)}" -> "${target}"` +
                   `${took ? "" : " (did not take)"}`,
               );
-              if (took) filled++;
+              if (took) { filled++; used(read?.route === "saved" ? Q_SAVED : Q_RULES); }
               break;
             }
           } catch {
@@ -14008,6 +14254,40 @@ async function refreshAnswers(profile) {
   const tallyHow = { rules: 0, declined: 0, assumed: 0, read: 0, writtenEachTime: 0 };
   const leftKinds = {};
   const leftSaid = [];
+  // What follows once an answer is known, or known not to be there.
+  const settle = async (row, plain, options, want, assumed) => {
+    // An open question — "why do you want to work here?" — is written
+    // afresh on every application, against that posting, by the same
+    // writer this asks here. Where that writer has an answer to give, the
+    // question is not one for the owner and comes off their page; a saved
+    // general answer would only be a worse one than the form gets anyway.
+    if (!want && !options.length) {
+      const drafted = composeAnswer({ question: plain, job: null, resume: profile?.resume_text, profile });
+      if (drafted) {
+        await db(`answers?id=eq.${row.id}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+        removed++;
+        tallyHow.writtenEachTime++;
+        return;
+      }
+    }
+    if (!want) {
+      leftSaid.push({ n: unblocks.get(row.id) ?? 0, line: `${options.length ? `[${options.length}] ` : ""}${plain.slice(0, 70)}` });
+      const kind = /disabilit|veteran|\brace\b|ethnic|hispanic|gender|\bsex\b|orientation/i.test(plain) ? "about the person, no decline offered"
+        : /sponsorship|\bvisa\b|authori[sz]ed to work/i.test(plain) ? "work status"
+        : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
+        : options.length ? `a list of ${options.length > 10 ? "many" : "a few"}` : plain.length > 80 ? "a long open question" : "a short open question";
+      leftKinds[kind] = (leftKinds[kind] ?? 0) + 1;
+      return;
+    }
+    await db(`answers?id=eq.${row.id}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ answer: want, confirmed: true, ...(assumed ? { generated: true } : {}), ...(known ? { provenance: assumed ? "assumed" : "rule" } : {}) }),
+    });
+    answered++;
+  };
+  // Lists the model may choose from, put to it together (chooseOptions).
+  const forModel = [];
   for (const row of rows) {
     const q = String(row.question ?? "").trim();
     try {
@@ -14021,24 +14301,37 @@ async function refreshAnswers(profile) {
       const plain = q.replace(/\bno selection\b/gi, " ").replace(/\b\d+:_?[a-z]*input\b/gi, " ").replace(/\s+/g, " ").trim();
       const options = Array.isArray(row.options) ? row.options.map(String).filter(Boolean) : [];
       // The list's own line for an answer, or the answer itself where the
-      // question came with no list. Null where the list has no such line.
+      // question came with no list. Null where the list has no such line:
+      // a Yes or a No only where one plain line says it (options.mjs), so
+      // "Yes" is never "Yes, I am authorized to work in Canada" for being
+      // the first line that starts with the word.
       const fit = (v) => {
         if (v === null || v === undefined || String(v).trim() === "") return null;
         const t = String(v).trim();
         if (!options.length) return t;
         const w = flat(t);
+        const meant = fitAnswer(t, options, plain);
+        if (meant || /^(yes|no|y|n|true|false)$/.test(w)) return meant;
         return (
-          options.find((o) => flat(o) === w) ??
           options.find((o) => flat(o).startsWith(`${w} `) || w.startsWith(`${flat(o)} `)) ??
           (/^none\b/.test(w) ? options.find((o) => /^none\b/i.test(o.trim())) : undefined) ??
           null
         );
       };
       let assumed = false;
+      let onlyThem = false;
       let want = fit(fromProfile(plain, profile) ?? answerQuestion(plain, profile) ?? livesInListedState(plain, profile));
       if (!want) {
         const same = fit(onFile.find(plain));
         if (same) { want = same; tallyHow.sameQuestionAlreadyAnswered = (tallyHow.sameQuestionAlreadyAnswered ?? 0) + 1; used("answer kept from before, used for the same question written another way"); }
+      }
+      // What the list's own lines mean against the record: years in a
+      // range, the level of education, how the posting was found, the
+      // United States' work rights in this list's words (options.mjs).
+      if (!want && options.length) {
+        const read = chooseByMeaning({ question: plain, options, profile, facts: { degree: highestDegree(profile?.resume_text ?? "") } });
+        if (read.pick) { want = read.pick; tallyHow.meaning = (tallyHow.meaning ?? 0) + 1; }
+        else if (read.route === "person") onlyThem = true;
       }
       // Nothing on file says. The owner's instruction is that no question
       // waits for them, so the same ladder a live form climbs is climbed
@@ -14046,53 +14339,46 @@ async function refreshAnswers(profile) {
       // never guessed; a yes or a no comes from the resume and from what
       // applying already claims; and a list is read against the resume by
       // the model, whose reply counts only if it is one of the list's lines.
+      // A question only the person can answer is left for them.
       if (!want) {
         const aboutThem = /disabilit|veteran|\brace\b|racial|ethnic|hispanic|latin[oax]|gender|\bsex\b|pronoun|orientation|lgbt|transgender|person of colou?r|identify as/i.test(plain);
         if (aboutThem) {
           want = options.find((o) => SELF_ID_DECLINE.test(o)) ?? null;
           if (want) tallyHow.declined++;
-        } else {
+        } else if (!onlyThem) {
           want = fit(lastResort(plain, profile, null));
           if (want) { assumed = true; tallyHow.assumed++; }
-          else if (options.length && options.length <= 40 && !NEVER_INFER.test(plain) && process.env.GEMINI_API_KEY && profile?.resume_text && modelAsked < 80 && modelFailed < 3) {
-            modelAsked++;
-            const reply = await (used("model asked to pick from a list"), chooseOption)({ question: plain, options, resume: profile.resume_text, apiKey: process.env.GEMINI_API_KEY }).catch(() => { modelFailed++; return null; });
-            want = reply ? options.find((o) => norm(o) === norm(reply)) ?? null : null;
-            if (want) { assumed = true; tallyHow.read++; }
+          else if (options.length && options.length <= 40 && !NEVER_INFER.test(plain) && process.env.GEMINI_API_KEY && profile?.resume_text && modelAsked + forModel.length < 80 && modelFailed < 3) {
+            forModel.push({ row, plain, options });
+            continue;
           }
         }
       } else tallyHow.rules++;
-      // An open question — "why do you want to work here?" — is written
-      // afresh on every application, against that posting, by the same
-      // writer this asks here. Where that writer has an answer to give, the
-      // question is not one for the owner and comes off their page; a saved
-      // general answer would only be a worse one than the form gets anyway.
-      if (!want && !options.length) {
-        const drafted = composeAnswer({ question: plain, job: null, resume: profile?.resume_text, profile });
-        if (drafted) {
-          await db(`answers?id=eq.${row.id}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
-          removed++;
-          tallyHow.writtenEachTime++;
-          continue;
-        }
-      }
-      if (!want) {
-        leftSaid.push({ n: unblocks.get(row.id) ?? 0, line: `${options.length ? `[${options.length}] ` : ""}${plain.slice(0, 70)}` });
-        const kind = /disabilit|veteran|\brace\b|ethnic|hispanic|gender|\bsex\b|orientation/i.test(plain) ? "about the person, no decline offered"
-          : /sponsorship|\bvisa\b|authori[sz]ed to work/i.test(plain) ? "work status"
-          : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
-          : options.length ? `a list of ${options.length > 10 ? "many" : "a few"}` : plain.length > 80 ? "a long open question" : "a short open question";
-        leftKinds[kind] = (leftKinds[kind] ?? 0) + 1;
-        continue;
-      }
-      await db(`answers?id=eq.${row.id}`, {
-        method: "PATCH",
-        headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ answer: want, confirmed: true, ...(assumed ? { generated: true } : {}), ...(known ? { provenance: assumed ? "assumed" : "rule" } : {}) }),
-      });
-      answered++;
+      await settle(row, plain, options, want, assumed);
     } catch {
       /* one row must not stop the rest */
+    }
+  }
+  // The lists left for the model, several to a call.
+  for (let at = 0; at < forModel.length; at += 8) {
+    const part = forModel.slice(at, at + 8);
+    let replies = part.map(() => null);
+    if (modelFailed < 3 && !modelSpent()) {
+      modelAsked += part.length;
+      used("model asked to pick from a list", part.length);
+      used("model call for list picks");
+      replies = await chooseOptions({ items: part.map((x) => ({ question: x.plain, options: x.options })), resume: profile.resume_text, apiKey: process.env.GEMINI_API_KEY }).catch(() => { modelFailed++; return part.map(() => null); });
+    }
+    for (let j = 0; j < part.length; j++) {
+      const { row, plain, options } = part[j];
+      try {
+        const reply = replies[j];
+        const want = reply ? options.find((o) => norm(o) === norm(reply)) ?? null : null;
+        if (want) tallyHow.read++;
+        await settle(row, plain, options, want, Boolean(want));
+      } catch {
+        /* one row must not stop the rest */
+      }
     }
   }
   console.log(`Answers page: ${rows.length + merged} question(s) were waiting; ${merged} merged into the same question written another way, ${answered} answered from the profile and the rules, ${removed} removed (never askable, or written afresh on each application), ${rows.length - answered - removed} left for the owner${brought ? `; ${brought} saved answer(s) brought in line with the profile` : ""}.`);
@@ -14144,6 +14430,7 @@ async function recordUnknowns(all) {
   // application after. But a question that never reaches the table is a
   // question nobody can answer, and there has been no way to tell the two
   // apart from a run log.
+  if (unknowns.length) used(Q_PERSON, unknowns.length);
   if (unknowns.length) {
     console.log(
       `    asking the panel about ${unknowns.length}: ` +
@@ -14684,10 +14971,17 @@ const main = async () => {
   // questions put to the model for every Workday application sent. Now used
   // where safe (normalize.mjs withRemembered): newer than the person's record
   // and 60 days, and never over an answer the person confirmed.
-  const remembered = await allRows(db, "answers?confirmed=eq.false&generated=eq.true&reusable=eq.true&select=q_key,answer,created_at&order=q_key.asc", 8000).catch(() => []) ?? [];
+  const remembered = await allRows(db, "answers?confirmed=eq.false&generated=eq.true&reusable=eq.true&select=q_key,answer,created_at,generated&order=q_key.asc", 8000).catch(() => []) ?? [];
   // When the person's own facts last changed (migration 20261128110000);
   // updated_at, which bookkeeping writes also move, where it is not there.
   const usable = withRemembered(everyAnswer, remembered, profileRow?.facts_at ?? profileRow?.updated_at);
+  // Model picks kept for an exact list (answer_picks), from after the
+  // person's record last changed and within 60 days.
+  {
+    const since = Math.max(Date.parse(profileRow?.facts_at ?? profileRow?.updated_at ?? "") || 0, Date.now() - 60 * 86_400_000);
+    const n = await loadPicks(since).catch(() => 0);
+    if (n) used("list picks kept for an exact list, loaded", n);
+  }
   if (usable.length > everyAnswer.length) used("answers the model wrote before, kept for reuse", usable.length - everyAnswer.length);
   const answers = usable.filter((a) => !/^about you /i.test(String(a.q_key ?? "")));
   if (CONFIRMED_QUALS.length) used("qualification the person confirmed beyond the resume", CONFIRMED_QUALS.length);
@@ -15229,6 +15523,17 @@ const main = async () => {
       // unconfirmed, never an error a later round tries again.
       const pressed = submitPressed(job);
       outcome = settleAfterPress(outcome, pressed);
+      // Stopped on a required answer while list questions waited on a free
+      // model that had none left to give: said so on the posting, which is
+      // offered again once, later (requeueStaleParked). Nothing was guessed.
+      {
+        const left = AI_LEFT.get(job.id) ?? 0;
+        AI_LEFT.delete(job.id);
+        if (left && outcome?.status === "needs_help" && outcome.help_reason === "incomplete") {
+          outcome = { ...outcome, note: `${AI_SPENT_MARK} ${left} list question(s) needed the free model while every free model was at its limit; none was guessed. ${String(outcome.note ?? "")}`.slice(0, 300) };
+          used("posting waiting on the free model allowance");
+        }
+      }
       // Not in this run's hands at the button (taken back, or given up on):
       // the record is left as the database has it, and nothing was pressed.
       if (outcome.noPatch) {
