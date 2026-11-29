@@ -30,7 +30,9 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
   const out = { told: 0, booked: 0, released: 0, looked: 0 };
   const { data: profile } = await supabase.from("profile").select("*").eq("id", 1).maybeSingle();
   if (!profile) return out;
-  const zone = String(profile.timezone ?? "").trim() || "America/New_York";
+  // The person's own zone where their scheduling preferences name one (schedprefs.server.ts); Eastern as before otherwise.
+  const { personZone } = await import("@/lib/schedprefs.server");
+  const zone = await personZone(supabase, profile);
   const own = String(profile.email ?? "").trim().toLowerCase();
   const speak = profile.notify_moments !== false;
 

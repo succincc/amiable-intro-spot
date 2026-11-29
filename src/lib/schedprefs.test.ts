@@ -202,7 +202,7 @@ describe("asking for a booking from a scheduling link", () => {
     ];
     expect(await requestBookings(db, [notice, ...others], ctx(on))).toBe(1);
     expect(db.tables["booking_requests"]).toHaveLength(1);
-    const r = db.tables["booking_requests"]![0];
+    const r: any = db.tables["booking_requests"]![0];
     expect(r).toMatchObject({ message_id: "m1", provider: "calendly", link: notice.link, state: "requested", minutes: 30 });
     expect(r.acceptable).toEqual([ny("2026-12-03", "10:00"), ny("2026-12-03", "10:30"), ny("2026-12-03", "11:00"), ny("2026-12-03", "11:30")].map((d) => d.getTime() / 1000));
     expect(r.valid_until).toBe(new Date(NOW.getTime() + 2 * 3_600_000).toISOString());
@@ -210,7 +210,7 @@ describe("asking for a booking from a scheduling link", () => {
     expect(await requestBookings(db, [notice], ctx(on))).toBe(0);
     busy = [{ start: ny("2026-12-03", "10:00").toISOString(), end: ny("2026-12-03", "10:45").toISOString() }];
     expect(await requestBookings(db, [notice], { ...ctx(on), now: new Date(NOW.getTime() + 1.8 * 3_600_000) })).toBe(1);
-    expect(db.tables["booking_requests"]![0].acceptable).toEqual([ny("2026-12-03", "11:00"), ny("2026-12-03", "11:30")].map((d) => d.getTime() / 1000));
+    expect((db.tables["booking_requests"]![0] as any).acceptable).toEqual([ny("2026-12-03", "11:00"), ny("2026-12-03", "11:30")].map((d) => d.getTime() / 1000));
   });
 
   it("is not filed where the calendar cannot be read, no availability is stated, no time is open, or an interview is already booked", async () => {

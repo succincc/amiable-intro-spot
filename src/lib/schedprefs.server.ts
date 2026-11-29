@@ -27,6 +27,15 @@ export async function loadSchedPrefs(supabase: any): Promise<SchedPrefs | null> 
   }
 }
 
+/**
+ * The zone a person's times are read and said in: the one their scheduling
+ * preferences name, else the profile's where it has one, else Eastern (as
+ * it was before anybody could set one).
+ */
+export async function personZone(supabase: any, profile: { timezone?: string | null } | null | undefined): Promise<string> {
+  return zoneFor(await loadSchedPrefs(supabase), profile?.timezone);
+}
+
 export type SchedulingSettings = {
   /** False until the database has scheduling preferences (migration 20261130221000). */
   ready: boolean;
@@ -54,7 +63,7 @@ export async function readScheduling(supabase: any): Promise<SchedulingSettings>
   const { data: row, error } = await supabase.from("scheduling_prefs").select("*").limit(1).maybeSingle();
   const ready = !error;
   const prefs = ready ? cleanPrefs(row) : null;
-  const { data: profile } = await supabase.from("profile").select("timezone").limit(1).maybeSingle();
+  const { data: profile } = await supabase.from("profile").select("*").limit(1).maybeSingle();
   let schedulingOn = false;
   try {
     const { data: sw } = await supabase.from("reply_switches").select("scheduling").limit(1).maybeSingle();

@@ -167,9 +167,11 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
     : { data: [] };
   const jobOf = new Map<string, any>((jobs ?? []).map((j: any) => [j.id, j]));
 
-  const { data: profile } = await supabase.from("profile").select("notify_moments, timezone").eq("id", 1).maybeSingle();
+  const { data: profile } = await supabase.from("profile").select("notify_moments").eq("id", 1).maybeSingle();
   const speak = profile?.notify_moments !== false;
-  const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
+  // The zone a deadline's end of day is read in: the person's scheduling preferences', where they set one.
+  const { personZone } = await import("@/lib/schedprefs.server");
+  const zone = await personZone(supabase, null);
   const { assessmentDone } = await import("@/lib/assessment");
   const { assessmentLink } = await import("@/lib/moments");
   const { deadlineOf } = await import("@/lib/deadline");

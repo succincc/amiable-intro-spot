@@ -20,7 +20,8 @@ export const COMMS_DEFAULTS: Record<string, Row> = {
 export type FakeDb = {
   from: (table: string) => any;
   rpc: (fn: string, args?: Row) => Promise<{ data: any; error: { message: string } | null }>;
-  tables: Record<string, Row[]>;
+  /** The rows as they stand, for a test to read back (untyped, as rows are). */
+  tables: Record<string, any[]>;
   writes: Array<{ table: string; op: string; patch?: Row }>;
 };
 
