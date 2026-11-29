@@ -13071,7 +13071,9 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String)]);
       // Workday draws a screen of questions with buttons that open lists and
       // groups of role=radio, and no input among them: those are fields.
-      const controls = await form.$$(FIELD_SELECTOR).catch(() => []);
+      // Every input as before (a hidden one included: what follows reads a
+      // page by them), and the drawn controls besides.
+      const controls = await form.$$(`input, textarea, select, ${FIELD_SELECTOR}`).catch(() => []);
       if (controls.length === 0) {
         // A step that is nothing but "Take Assessment": the employer's own
         // test, which is the applicant's to sit. Everything before it is
