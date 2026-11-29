@@ -83,6 +83,20 @@ jobs:
           psql -U postgres -d apn_texts -v ON_ERROR_STOP=1 -qtA -f loadtest/texts.test.sql
           psql -U postgres -d apn_texts -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261129030000_description_copies.sql
           psql -U postgres -d apn_texts -v ON_ERROR_STOP=1 -qtA -f loadtest/texts2.test.sql
+      - name: Archival keeps what it must, removes only what a recorded file holds, and the engine's hash is the database's
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          for db in apn_archive apn_archive_engine; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+          done
+          psql -U postgres -d apn_archive -v ON_ERROR_STOP=1 -qtA -f loadtest/archive.test.sql
+          PGUSER=postgres node loadtest/archive-engine.mjs apn_archive_engine
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

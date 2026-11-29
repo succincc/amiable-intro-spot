@@ -4,19 +4,31 @@ name: storage
 # of postings nobody applied to (storage.mjs, migration
 # 20261128030000_storage_and_retention.sql). Started by hand only.
 #
-#   report  sizes, growth, what retention would touch; changes nothing
+#   report  sizes, growth, what retention and archival would touch;
+#           changes nothing
 #   thin    never-applied postings older than 45 days lose their text
 #   delete  never-applied postings older than 180 days, pointed at by nothing
+#   archive history past its use (archive.mjs, migration
+#           20261129070000_archive.sql): applications over a year old slimmed
+#           to their record, alerts over 90 days old removed, and each year
+#           three years past (one, with "early") written to the person's own
+#           private folder, read back, recorded with its hash, and only then
+#           removed from the database
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "report (changes nothing), thin or delete"
+        description: "report (changes nothing), compact, thin, delete or archive"
         type: choice
         required: true
         default: "report"
-        options: ["report", "compact", "thin", "delete"]
+        options: ["report", "compact", "thin", "delete", "archive"]
+      early:
+        description: "archive: a year one year past, not only three (only when the cap is used in full)"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: applypilot-storage
@@ -50,3 +62,12 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           MODE: ${{ github.event.inputs.mode }}
         run: node storage.mjs
+      - name: History past its use, reported; archived when asked
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          MODE: ${{ github.event.inputs.mode == 'archive' && 'archive' || 'report' }}
+          ARCHIVE_EARLY: ${{ github.event.inputs.early == 'true' && '1' || '0' }}
+        run: node archive.mjs

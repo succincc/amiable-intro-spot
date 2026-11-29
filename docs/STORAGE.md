@@ -110,5 +110,113 @@ and 340,000 emails a year.
   file storage (1 GB on the current plan), with a fingerprint left in
   `posting_seen` so nothing is applied to twice.
 
-Each of these is its own migration and its own report-then-apply step, and
-none is built yet: the first year needs none of them.
+Each of these is its own report-then-apply step. The applications, mail and
+archive steps are built (below); keeping only subject and snippet of an
+application's mail after a year is not.
+
+## Built (29 Nov): beyond the first year, report first
+
+Migration 20261129070000 (structure only; nothing changes and no file is
+written on applying it). `archive.mjs`, run by `storage.yml` in every mode:
+report only unless the mode is `archive` (and `early` ticked for a year that
+is one year past rather than three). Every step is the owner's, per person,
+counts and sizes only in the log.
+
+- `archive_report(person)`: what each step below would touch.
+- `archive_slim`: a sent application over a year old, with no mail and no
+  step in the last year, keeps its record (address, title, employer, place,
+  dates, status, receipt, notes, the resume sent) and loses the posting's
+  text, the score's reasoning and the keyword gaps. Not counted as work on
+  it; a late answer does not fill the text back in from the catalogue.
+- `archive_mail`: alerts and unlinked "other" mail over 90 days old are
+  removed. Never mail tied to an application, receipts, rejections,
+  interviews, offers, anything needing action, sent mail, a reply in
+  progress, or mail an assessment was read from.
+- Archival of a person's calendar year (UTC), due three years after it ends
+  (one, early, when asked): its sent, rejected, set-aside and failed
+  postings with no mail or step in the last year, with their mail, events,
+  assessments and outreach; mail tied to no posting received that year; the
+  year's runs. Saved sign-ins, answers and the person's settings stay.
+  `archive.mjs` pages the rows out (`archive_rows`), writes gzip JSONL
+  (a header, then one line a row) to the private bucket `archive` at
+  `<user_id>/<year>.jsonl.gz`, reads it back and compares size, SHA-256 of
+  the text and every key; `archive_record` then checks the stored object's
+  size and that the file's keys (an MD5 per table, computed the same way in
+  JavaScript and in SQL) are exactly the database's rows, and writes
+  `archive_ledger` (year, row counts, bytes, hash, path). Only then does
+  `archive_remove` run: it checks once more, keeps every archived posting's
+  fingerprint in `posting_seen` with why `archived` (never expiring, kept
+  through a search change, the 45-day expiry and the person's own delete;
+  the posting is not saved again in any status but as an application
+  record), fixes the list of rows the file holds, and removes those and only
+  those in batches, postings last and each only with its fingerprint there,
+  with the shared description of any posting nobody else holds.
+- The store: each person reads only their own folder; the owner's runner
+  writes, and may replace or remove a file only while nothing has been
+  removed against it. A file larger than one upload (50 MB on the free
+  plan) or than the store has room for is not written.
+- Retrieval: `MODE=retrieve OUT=<dir> node archive.mjs` on the person's own
+  computer (their own sign-in, or the owner's with `AP_ACT_AS` naming them)
+  reads each year back, checks it against the ledger's hash, and writes the
+  JSONL there. Never on a runner. A person signed in to the panel can also
+  download `archive/<their id>/<year>.jsonl.gz` themselves; the page for it
+  is the interface's to add.
+
+Tests: `loadtest/archive.test.sql` on the production structure (every row
+that must stay, by name; nothing removed before its file is recorded with
+its hash, after the database changed, or with the file missing; a member
+refused every step; two people kept apart, a shared address included; the
+fingerprints holding) and `loadtest/archive-engine.mjs` (archive.mjs against
+the real functions: the JavaScript hash equals the database's, a file that
+does not read back whole stops everything, the person's archive reads back
+row for row); `unit.mjs` for the pure parts. Run order once the migration
+is applied: `storage.yml` mode `report`, read it, then mode `archive`.
+Nothing is a year past today: the first `archive` run finds nothing to do.
+
+### Sizes, measured (29 Nov) and projected
+
+One person's year at the rates measured on 28 Nov (14 applications and 31
+emails a day: 5,110 applications, 11,315 emails of which 6,570 alerts, 10,877
+events), made-up rows of measured sizes (a posting cut to 600 characters, a
+body of 1,100 bytes, text compressing as the live descriptions do) on the
+production structure, tables rewritten before measuring, indexes included.
+"Resume" is a 3.5 KB tailored resume on every application; without, the
+person sends their own file.
+
+| one person-year | without resume | with resume |
+|---|---|---|
+| in the database, whole | 29.3 MB | 39.5 MB |
+| after slim and the mail step | 13.0 MB | 23.2 MB |
+| archive file (gzip; text inside) | 2.5 MB (15.8 MB) | 7.1 MB (32.9 MB) |
+| left behind: fingerprints | 0.6 MB | 0.6 MB |
+
+Every request stays far inside the 8 s limit: the slowest call was 0.41 s
+(a page of 500 rows, a removal batch of 2,000 a table); a whole person-year
+took 5 to 8 s end to end.
+
+At 30 people (projection, times 30):
+
+- The first year, kept whole, with alerts going at 90 days and their
+  bodies at 30 (computed from the measured rows): about 590 MB of applications, mail and events without
+  tailored resumes, 890 MB with. This is over the 500 MB database before
+  any posting, whatever archival does: archival begins only after a year.
+- Each later year, slimmed: 390 MB (without resumes) or 700 MB (with) until
+  it is archived. Archiving at three years would hold three of them; early
+  archival (one year past the year's end) is needed at these rates.
+- Archive files: 74 MB a year (without resumes) or 214 MB (with) of the
+  1 GB file store, which also holds resumes: thirteen years of everyone's
+  history before it is full without resumes, four with.
+- What is left for good: 19 MB of fingerprints a year.
+
+So archival keeps the years after the first out of the database, but at
+today's per-person rates 30 people do not fit in 500 MB in their first year.
+The bytes are in application mail bodies (receipts and rejections, about
+5.2 MB a person-year, 157 MB at 30) and tailored resumes (about 10 MB a
+person-year, 300 MB at 30). Keeping only subject and snippet of an
+application's mail after a set time, and the resume sent compressed or in
+the file store, are the next steps; each lets go of part of an
+application's evidence and is the owner's to decide. The shared description
+catalogue also keeps the text of every posting ever found (2.9 KB each):
+archival lets go of an archived posting's text when nobody else holds it,
+but lean storage (`compact_postings`) does not yet do the same for the
+postings it removes.
