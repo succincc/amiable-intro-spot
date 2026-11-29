@@ -119,6 +119,31 @@ say, or is what applying through the portal requires.
 | Are you a US citizen or national (export control) | Yes only for a United States citizenship on file | the person's own citizenship |
 | Are you 18 or over, with no fact on file and a finished college degree on the resume | Yes | a finished degree is evidence of adulthood |
 
+## Worked out from the record (knowledge.mjs, 30 Nov)
+
+Asked first, before the rules above, wherever it settles the question; the
+person's own answer to the very same words still comes first, and anything
+it does not settle goes on to the rules as before. Each answer carries its
+class (verified: the person said it; derived: a safe step from what they
+said; employer-specific: their answer for this employer) and what it rests
+on. One entry point for every caller: `knowledgeAnswer(question, options,
+context)`.
+
+| Question | Answered from | Never |
+|---|---|---|
+| At least / more than N years of experience; how many years (a box or the employer's ranges) | the years on the profile; else the dated jobs of the experience bank or resume, overlaps counted once, a year alone read as any month of it | a No or a single number from jobs unless the person said the resume lists every employer (`resume_complete`) and every job has dates read; a profile total the jobs clearly exceed answers only what both allow |
+| N years of a kind of work ("retail", "as a supervisor", "nursing") | a job title that names it (every word), a number the resume itself writes ("6+ years of retail experience"), the person's own answer to that same kind (asked once, "About you: how many years of experience do you have with SQL?"), capped by the total | a duration from a line that only mentions a tool; years of management, leadership or a team from a title; "relevant", "related", "in a similar role", "with our products" (the employer's judgment or its own); a model reading a resume line into a duration (these go to the person) |
+| A degree in a field ("Bachelor's in Nursing", "Bachelor of Science") | a finished degree on the resume at that level whose own line names the field | a No; "in a related field" |
+| A degree held, a degree under way, the highest level (from a list) | the level on the profile or a finished degree on the resume; "Expected 2027", an end date ahead or "in progress" on file for under way | a degree under way read as held |
+| A current, valid or active licence or certification | an expiry on the resume still ahead; the person's own answer for that licence | Yes for one the resume shows expired (held for the person, and no later rule answers it); a current one assumed where no expiry is written |
+| Can you start within N days / by a date | the start the person gave ("2 weeks", "Immediately", a date) against it | a No against "within N days of an offer" from a fixed date (the offer's date decides) |
+| Currently employed | a job on the record running to now | a No (left to the rules above) |
+| Two conditions in one ("a bachelor's degree and 3 years of experience") | each condition from the record: Yes only if all are, No if one is not | the old reading of one condition alone (a degree-only Yes): held for the person where any condition is unsettled |
+
+A date of birth is read for an age and never returned. Self-identification,
+citizenship, sponsorship, clearance, criminal history, prior employment,
+termination and conflicts stay with the rules above.
+
 ## Where this is enforced
 
 - `factgate.mjs`: held facts, statements, person-only questions, the note that
@@ -130,7 +155,11 @@ say, or is what applying through the portal requires.
   of the old "No" answers.
 - `src/lib/review.ts`, `src/lib/questionnaire.ts`: the review asks the held
   facts first, then the statements, then the questions postings wait on, then
-  the unverified answers on file.
+  the unverified answers on file; wordings that come down to one fact
+  (`src/lib/knowledge.ts`) are asked once, as that fact.
+- `knowledge.mjs`: what the record knows and what it settles (above); the
+  person's own summary is kept in `candidate_knowledge` (migration
+  `20261130140000`) for the review.
 - Migration `20261129170000_fact_gate.sql`: the database reads parked postings
   the same way when an answer or a confirmation is saved.
 - Checks: `unit.mjs`, `selftest.mjs` (the answering rules), `npx vitest run`,

@@ -18,7 +18,8 @@
 // model one question at a time.
 import "./quiet.mjs";
 import fs from "node:fs";
-import { chooseByMeaning, topicOf } from "./options.mjs";
+import { topicOf } from "./options.mjs";
+import { chooseKnown } from "./knowledge.mjs";
 import { personOnly } from "./screening.mjs";
 import { questionKey } from "./normalize.mjs";
 
@@ -35,7 +36,11 @@ export function evaluate(corpus, batchSize = 8) {
   for (const c of corpus.cases ?? []) {
     out.cases++;
     const profile = corpus.profiles?.[c.profile] ?? {};
-    const got = chooseByMeaning({ question: c.question, options: c.options, profile, posting: c.posting ?? {}, want: c.want ?? null, wantFrom: c.wantFrom ?? null });
+    // The answer stack as the applier runs it: the record's knowledge first
+    // (knowledge.mjs), then the option-aware rules (options.mjs). A profile's
+    // _roles and _answers are its experience bank and its own saved answers.
+    const know = { profile, roles: profile._roles ?? [], answers: profile._answers ?? [], now: corpus.now ?? undefined, company: c.posting?.company ?? "" };
+    const got = chooseKnown({ question: c.question, options: c.options, profile, posting: c.posting ?? {}, want: c.want ?? null, wantFrom: c.wantFrom ?? null, know });
     const e = c.expect ?? {};
     const picked = got.route === "deterministic" || got.route === "saved";
     const ok = got.route === e.route && (picked ? got.pick === e.pick : true);

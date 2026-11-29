@@ -44,6 +44,8 @@ The owner sets direction. Lovable hosts the app and owns the interface. The engi
 
 **Default facts:** a profile fact still at its column's default and never confirmed by the person is not sent on forms (`factgate.mjs`, `docs/DEFAULTS.md`); the onboarding review (`src/lib/review.functions.ts`) asks it once and its confirmation sends back the postings that waited on it.
 
+**Candidate knowledge:** what the record knows about the person (`knowledge.mjs`: verified, derived with its evidence, employer-specific, unknown) is asked first by the applier; `knowledgeAnswer(question, options, context)` is its one entry point for any caller. The person's own summary is read only through `getKnowledge` (`src/lib/knowledge.functions.ts`, table `candidate_knowledge`, migration 20261130140000); a fact several waiting wordings come down to is one item of the onboarding review (key `k:...`), saved with `saveReview` like any other.
+
 **Publishing:** a migration is applied only when the owner's publish request names it.
 
 ## This repository is public

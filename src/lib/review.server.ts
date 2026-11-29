@@ -22,6 +22,7 @@ import {
   type Group,
   type WaitingJob,
 } from "@/lib/questionnaire";
+import { answerFromGiven } from "@/lib/knowledge";
 import {
   buildReview,
   FACTS,
@@ -313,6 +314,7 @@ export async function saveReviewItem(
       );
     return error ? { ok: false, message: error.message } : { ok: true, saved: 0, reconsidered: 0 };
   }
+  if (item.knowledge) return saveKnowledgeItem(supabase, item, data.answer);
   if (item.source === "question" && item.group)
     return saveGroupAnswer(supabase, item.group, data.answer);
   if (!ready)
@@ -398,4 +400,92 @@ async function saveAnswerRows(
     saved: sameIds.length + otherIds.length,
     reconsidered: Math.max(0, before - (await parkedCount(supabase))),
   };
+}
+
+/** A write that says a rule wrote it from the person's own answer; without the column, the same write without it. */
+async function asRule(write: (said: { provenance?: "rule" }) => PromiseLike<{ error: Err }>) {
+  const first = await write({ provenance: "rule" });
+  if (!notThereYet(first.error)) return first;
+  return write({});
+}
+
+/**
+ * Save the person's one answer to a fact several waiting wordings come down
+ * to (review.ts, knowledge.ts): their years in all on the profile, or their
+ * own answer under the fact's question ("About you: ..."), said as theirs;
+ * then each waiting wording answered from it where that alone settles it
+ * ("at least 3 years of SQL" from 4 years of SQL), written as a rule's, which
+ * the database reads as an answer saved and sends back the postings it
+ * settles (questionnaire_reconsider). A wording it does not settle stays
+ * waiting, as it was.
+ */
+async function saveKnowledgeItem(
+  supabase: Db,
+  item: ReviewEntry,
+  raw: string,
+): Promise<SaveResult> {
+  const k = item.knowledge;
+  if (!k) return { ok: false, message: "That is no longer waiting for you." };
+  const clean = cleanAnswer(item.kind, item.options, raw);
+  if (!clean.ok) return clean;
+  const before = await parkedCount(supabase);
+  if (k.meaning === "years:total") {
+    const { error } = await supabase
+      .from("profile")
+      .update({ years_experience: clean.value })
+      .eq("id", 1);
+    if (error) return { ok: false, message: error.message };
+  } else {
+    const { error } = await asPerson((said) =>
+      supabase.from("answers").upsert(
+        {
+          q_key: engineQKey(item.question),
+          question: item.question.slice(0, 300),
+          answer: clean.value,
+          confirmed: true,
+          generated: false,
+          field_type: item.kind === "number" ? "number" : "text",
+          options: [],
+          ...said,
+        },
+        { onConflict: "user_id,q_key" },
+      ),
+    );
+    if (error) return { ok: false, message: error.message };
+  }
+  let saved = 1;
+  for (const g of k.groups) {
+    if (g.saveTo === "profile") continue; // the profile's own fact, saved above
+    for (const m of g.members) {
+      const v = answerFromGiven(m.question, clean.value, m.company ?? "");
+      if (v === null) continue;
+      const wording = savedWording(m);
+      const { error } =
+        m.waitingIds.length && wording === m.question
+          ? await asRule((said) =>
+              supabase
+                .from("answers")
+                .update({ answer: v, confirmed: true, generated: false, ...said })
+                .in("id", m.waitingIds),
+            )
+          : await asRule((said) =>
+              supabase.from("answers").upsert(
+                {
+                  q_key: engineQKey(wording),
+                  question: wording.slice(0, 300),
+                  answer: v,
+                  confirmed: true,
+                  generated: false,
+                  field_type: m.fieldType ?? "text",
+                  options: m.options,
+                  ...said,
+                },
+                { onConflict: "user_id,q_key" },
+              ),
+            );
+      if (error) return { ok: false, message: error.message };
+      saved++;
+    }
+  }
+  return { ok: true, saved, reconsidered: Math.max(0, before - (await parkedCount(supabase))) };
 }

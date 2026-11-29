@@ -2864,7 +2864,7 @@ quiet.hideJob({ company: "ZQ" });
   ]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("options: the applier reads the list's lines before the model, puts a page's list questions to it together, and parks what a spent allowance left", [
-    /chooseByMeaning\(\{ question: label, options: texts, profile: how\.profile/.test(src),
+    /chooseKnown\(\{ question: label, options: texts, profile: how\.profile/.test(src),
     /const deferred = \[\];[\s\S]{0,6000}answerManyFromResume\(deferred\.map/.test(src),
     /chooseOptions\(\{ items: part\.map/.test(src),
     /AI_SPENT_MARK\} \$\{left\} list question/.test(src),
@@ -3483,6 +3483,106 @@ quiet.hideJob({ company: "ZQ" });
     P.stopClass({ help_reason: "incomplete", last_error: "Filled 13 fields, then the portal refused to move past this screen over 1 question(s) with no answer on file (they are on the Answers page). Stopped on: Do you hold a licence" }),
   ], ["set out unopened: a system-wide human check met this week (on the by-hand list)", "held while one posting is opened to see whether the check stands", "in the queue", "skipped: place not read",
       "place not read", "place not read", "distance or place", "distance or place", "a person's answer"]);
+}
+
+{
+  // What the record knows about a candidate (knowledge.mjs): dates to the
+  // month with what a year alone leaves open, overlaps counted once, a
+  // lower bound never read as an upper one, the person's own word reused
+  // only for the same fact, a licence current only by a date still ahead,
+  // two conditions one at a time; and the applier asking it first.
+  const fs = await import("node:fs");
+  const K = await import("./knowledge.mjs");
+  const now = new Date("2026-11-29T12:00:00Z");
+  const resume = ["SUMMARY", "Retail supervisor with 6+ years of retail experience.", "EXPERIENCE",
+    "Store Supervisor | Example Outfitters | Jan 2019 - Present", "- Built weekly sales reports in SQL",
+    "Sales Associate | Sample Mart | Jun 2016 - Dec 2018", "EDUCATION", "B.S. in Business Administration, Example State University, 2016",
+    "CERTIFICATIONS", "CPR/AED Certified, expires 06/2027", "ServSafe Food Handler (2019 - 2022)"].join("\n");
+  const complete = { profile: { resume_text: resume, earliest_start: "2 weeks", date_of_birth: "1990-01-01", statements: { resume_complete: "Yes" } }, now };
+  const open = { profile: { resume_text: resume, earliest_start: "2 weeks" }, now };
+  const ans = (q, ctx, o = []) => K.knowledgeAnswer(q, o, ctx).answer;
+  check("knowledge: a point in time to the month, a year alone left open, Present as now", [
+    K.readPoint("Jan 2019", now), K.readPoint("2019", now), K.readPoint("06/2027", now), K.readPoint("Present", now).current, K.readPoint("someday", now),
+    K.stretch("2017", "2020", now), K.stretch("Jan 2020", "Dec 2019", now),
+  ], [{ min: 2019 * 12, max: 2019 * 12 }, { min: 2019 * 12, max: 2019 * 12 + 11 }, { min: 2027 * 12 + 5, max: 2027 * 12 + 5 }, true, null,
+      { lo: [2017 * 12 + 11, 2020 * 12], hi: [2017 * 12, 2020 * 12 + 12], current: false }, null]);
+  const kb = K.buildKnowledge({ profile: { resume_text: "", statements: { resume_complete: "Yes" } }, roles: [
+    { title: "Cook", company: "A", start_date: "01/2020", end_date: "12/2021" },
+    { title: "Line Cook", company: "B", start_date: "06/2021", end_date: "06/2022" },
+  ], now });
+  check("knowledge: overlapping jobs counted once, the bank's own dates", [kb.history.loMonths, kb.history.hiMonths, kb.history.complete], [29, 30, true]);
+  check("knowledge: years of all work from dated jobs; No only where the person said the resume lists every employer", [
+    ans("Do you have at least 5 years of experience?", open), ans("Do you have at least 11 years of experience?", complete), ans("Do you have at least 11 years of experience?", open),
+    ans("How many years of experience do you have?", complete), ans("How many years of experience do you have?", open),
+    K.knowledgeAnswer("How many years of experience do you have?", ["0-2 years", "3-5 years", "6-9 years", "10+ years"], open).pick,
+  ], ["Yes", "No", null, "10", null, "10+ years"]);
+  check("knowledge: years of one kind of work from a title that names it or the resume's own number, never from a line that only mentions it, never a manager from a title", [
+    ans("Do you have at least 3 years of experience as a supervisor?", open), ans("Do you have at least 3 years of retail experience?", open),
+    ans("Do you have 2+ years of SQL experience?", open), ans("Do you have at least 2 years of management experience?", open),
+    ans("Do you have at least 12 years of retail experience?", complete), ans("Do you have at least 3 years of relevant experience?", complete),
+    K.knowledgeAnswer("Do you have 2+ years of SQL experience?", [], open).ask?.question,
+  ], ["Yes", "Yes", null, null, "No", null, "About you: how many years of experience do you have with SQL?"]);
+  const said = { profile: { years_experience: "10" }, now, answers: [
+    { question: "About you: how many years of experience do you have with SQL?", answer: "4", confirmed: true, provenance: "person" },
+    { question: "How many years of Java experience do you have?", answer: "3", confirmed: true, provenance: "rule" },
+    { question: "Have you ever worked for Contoso?", answer: "No", confirmed: true, provenance: "person" },
+  ] };
+  check("knowledge: the person's own answer, once, for the same fact only: never a rule's, never another skill's, never another employer's", [
+    ans("Do you have at least 3 years of SQL experience?", said), ans("Do you have 5+ years of SQL experience?", said),
+    K.knowledgeAnswer("How many years of SQL experience do you have?", ["1-2 years", "3-5 years", "6+ years"], said).pick,
+    ans("Do you have at least 1 year of Java experience?", said), ans("Do you have at least 1 year of Python experience?", said),
+    K.knowledgeAnswer("Have you ever worked for this company?", [], { ...said, company: "Fabrikam" }).answer,
+    K.knowledgeAnswer("Have you ever worked for this company?", [], { ...said, company: "Contoso" }).answer,
+    K.knowledgeAnswer("Have you ever worked for this company?", [], { ...said, company: "Contoso" }).class,
+  ], ["Yes", "No", "3-5 years", null, null, null, "No", "employer-specific"]);
+  check("knowledge: a profile total and the jobs that disagree answer only what both allow", [
+    ans("Do you have at least 3 years of experience?", { profile: { years_experience: "2", resume_text: resume }, now }),
+    ans("Do you have at least 1 year of experience?", { profile: { years_experience: "2", resume_text: resume }, now }),
+  ], [null, "Yes"]);
+  check("knowledge: schooling from the resume, in a field only on the degree's own line, in progress never held", [
+    ans("Do you have a Bachelor's degree in Business Administration?", open), ans("Do you have a Bachelor's degree in Computer Science?", open),
+    ans("Do you have a Bachelor's degree?", { profile: { resume_text: "EDUCATION\nBachelor of Science in Biology, Example University (Expected May 2027)" }, now }),
+    ans("Are you currently pursuing a degree?", { profile: { resume_text: "EDUCATION\nBachelor of Science in Biology, Example University (Expected May 2027)" }, now }),
+    K.knowledgeAnswer("What is your highest level of education?", ["High School", "Bachelor's Degree", "Master's Degree"], open).pick,
+    ans("What is your highest level of education?", open), K.lineLevel("Sales Associate"), K.lineLevel("Master Electrician license"),
+  ], ["Yes", null, null, "Yes", "Bachelor's Degree", null, null, null]);
+  check("knowledge: a licence current only by an expiry still ahead; one shown expired holds the later rules back", [
+    ans("Do you have a current CPR certification?", open), ans("Do you have a valid ServSafe certification?", open),
+    K.knowledgeBlocks("Do you have a valid ServSafe certification?", open), ans("Do you have a valid driver's license?", open),
+    K.knowledgeBlocks("Do you have a valid driver's license?", open),
+  ], ["Yes", null, true, null, false]);
+  check("knowledge: two conditions in one, each from the record; the one it reads and cannot settle held back", [
+    ans("Do you have a bachelor's degree and at least 3 years of experience?", open), ans("Do you have a bachelor's degree and at least 15 years of experience?", complete),
+    ans("Do you have a bachelor's degree and 3+ years of SQL experience?", open), K.knowledgeBlocks("Do you have a bachelor's degree and 3+ years of SQL experience?", open),
+    ans("Are you 18 or older and do you have a bachelor's degree?", complete), ans("Do you have a bachelor's degree or 4 years of equivalent experience?", open),
+  ], ["Yes", "No", null, true, "Yes", null]);
+  check("knowledge: the start the person gave against the time asked; a date of birth read for an age, never returned", [
+    ans("Can you start within 30 days of an offer?", open), ans("Are you able to start within 1 week?", open),
+    ans("Are you available to start on or before January 5, 2027?", open), ans("Can you start within 2 weeks?", { profile: {}, now }),
+    ans("What is your date of birth?", complete), JSON.stringify(K.knowledgeSummary(K.buildKnowledge(complete))).includes("1990"),
+  ], ["Yes", "No", "Yes", null, null, false]);
+  const sum = K.knowledgeSummary(K.buildKnowledge({ ...open, now }), ["Do you have 3 years of Python experience?", "How many years of Python experience do you have?", "Do you have a valid driver's license?"]);
+  check("knowledge: the person's summary says what is verified, derived and unknown, and what one answer would settle", [
+    sum.verified.some((v) => v.id === "years:term:retail"), sum.derived.some((v) => v.id === "years:total"), sum.unknown.some((v) => v.id === "statement:resume_complete"),
+    sum.missing.map((m) => [m.id, m.asked]).slice(0, 2),
+  ], [true, true, true, [["years:term:python", 2], ["licence:driv", 1]]]);
+  const keys = JSON.parse(fs.readFileSync(new URL("./loadtest/knowledge-keys.json", import.meta.url), "utf8"));
+  check("knowledge: asked once, as the panel reads it (loadtest/knowledge-keys.json)",
+    keys.cases.filter((c) => JSON.stringify(K.askableOf(c.question, c.company)) !== JSON.stringify(c.askable) || K.answerFromGiven(c.question, c.given, c.company) !== c.answer).map((c) => c.question),
+    []);
+  const ev = await import("./optioneval.mjs");
+  const corpus = JSON.parse(fs.readFileSync(new URL("./loadtest/option-corpus.json", import.meta.url), "utf8"));
+  const kn = { ...corpus, cases: corpus.cases.filter((c) => c.id.startsWith("kn-")) };
+  const r = ev.evaluate(kn);
+  check("knowledge: the corpus's knowledge cases (years, schooling, two conditions, employers' own lines), none wrong", [r.cases >= 60, r.wrong, r.missed.map((m) => m.id), r.deterministic > 30, r.person > 15], [true, 0, [], true, true]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("knowledge: the applier asks the record first, holds later rules back where it speaks against them, and reads every list through it", [
+    /function answerQuestion\(label, p\) \{[\s\S]{0,1500}const known = knowledgeFirst\(label, p\);/.test(src),
+    /function defaultYesNo\(label, p\) \{\n[^\n]*\n[^\n]*\n  if \(knowledgeBlocks\(label, knowCtx\(p\)\)\) return null;/.test(src),
+    /function lastResort\(label, p, job\) \{\n  const l = String\(label \?\? ""\);\n[^\n]*\n  if \(knowledgeBlocks\(l, knowCtx\(p\)\)\) return null;/.test(src),
+    (src.match(/chooseKnown\(\{/g) ?? []).length, (src.match(/chooseByMeaning\(\{/g) ?? []).length,
+    /KNOW\.answers = everyAnswer;/.test(src) && /await allRoles\(\);\n  if \(LEADS_THE_ROUND\) await keepKnowledge\(p\)/.test(src),
+  ], [true, true, true, 6, 0, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

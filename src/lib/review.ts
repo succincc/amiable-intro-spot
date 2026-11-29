@@ -35,6 +35,12 @@
 //   3. unverified answers on file, one item per question (several writings
 //      and rows of one question are one item), most used first; a wording
 //      of a statement is asked as the statement instead.
+// Among the questions of 2, the wordings that come down to one fact about
+// the person (knowledge.ts askableOf: years of one kind of work, years in
+// all, a licence held now) are asked once, as that fact ("How many years of
+// experience do you have with SQL?"); saving it answers each waiting
+// wording from it (review.server.ts), and a rule's answer that agrees with
+// it is counted derived, never asked again.
 // A saved answer that comes from a profile fact is not asked apart: it is
 // settled with the fact. What the person said is never asked again.
 // Optional and sensitive items (self-identification, veteran, disability,
@@ -60,6 +66,7 @@ import {
 } from "./questionnaire.ts";
 import type { AnswerRow, Group, Kind, WaitingJob } from "./questionnaire.ts";
 import { ageFrom } from "./onboarding.ts";
+import { answerFromGiven, askableOf } from "./knowledge.ts";
 
 export type Provenance = "person" | "rule" | "assumed" | "legacy";
 export type ReviewClass = "verified" | "derived" | "unverified" | "missing";
@@ -442,8 +449,15 @@ export type ReviewItem = {
   wordings: number;
 };
 
-/** An item with what saving it needs: the questionnaire's group, or the answer rows. */
-export type ReviewEntry = ReviewItem & { group: Group | null; rowIds: string[] };
+/** One fact about the person that several waiting wordings come down to (knowledge.ts). */
+export type KnowledgeAsk = { meaning: string; groups: Group[] };
+
+/** An item with what saving it needs: the questionnaire's group, the answer rows, or the wordings one fact settles. */
+export type ReviewEntry = ReviewItem & {
+  group: Group | null;
+  rowIds: string[];
+  knowledge: KnowledgeAsk | null;
+};
 
 export type ReviewCounts = {
   facts: Record<ReviewClass, number>;
@@ -523,6 +537,17 @@ export function buildReview(input: {
   };
   for (const c of Object.values(facts)) counts.facts[c]++;
 
+  // What the person said to the one question several wordings come down to
+  // (knowledge.ts): their answer by meaning, and their total years on file.
+  const said = new Map<string, string>();
+  for (const a of answers) {
+    if (blank(a.answer) || a.confirmed !== true || provenanceOf(a) !== "person") continue;
+    const k = askableOf(String(a.question || a.q_key || ""));
+    if (k && !said.has(k.meaning)) said.set(k.meaning, String(a.answer).trim());
+  }
+  if (profile && !blank(profile["years_experience"]))
+    said.set("years:total", String(profile["years_experience"]).trim());
+
   // The answers on file.
   type Pending = {
     rows: ReviewAnswerRow[];
@@ -542,6 +567,16 @@ export function buildReview(input: {
     const key = questionKey(question);
     const prov = provenanceOf(a);
     const employer = employerOf(question, key);
+    // A wording answered from the person's one answer to the fact it comes
+    // down to, and still saying what that answer says: derived, not asked.
+    if (prov === "rule" && employer === null) {
+      const k = askableOf(question);
+      const given = k ? said.get(k.meaning) : undefined;
+      if (given !== undefined && answerFromGiven(question, given) === String(a.answer).trim()) {
+        counts.answers.derived++;
+        continue;
+      }
+    }
     if (employer !== null) {
       counts.answers.employerSpecific++;
       if (prov === "person") continue;
@@ -618,6 +653,7 @@ export function buildReview(input: {
       cut: false,
       wordings: g?.wordings ?? 1,
       group: null,
+      knowledge: null,
       rowIds: [],
     });
   }
@@ -647,13 +683,40 @@ export function buildReview(input: {
       cut: false,
       wordings: g?.wordings ?? 0,
       group: null,
+      knowledge: null,
       rowIds: [],
     });
   }
   // 2. What parked postings are waiting on. A question the record already
   //    answers (onFile) is the program's to fix, not the person's.
+  //    Wordings that come down to one fact the person has not given yet are
+  //    asked once, as that fact (knowledge.ts).
+  const asks = new Map<
+    string,
+    { ask: NonNullable<ReturnType<typeof askableOf>>; groups: Group[] }
+  >();
   for (const g of q.groups) {
     if (g.onFile || skipped.has(`q:${g.key}`)) continue;
+    if (g.key === "profile:years_experience" && !said.has("years:total")) {
+      // Years in all, asked as the profile's own fact: one item with the
+      // threshold wordings that come down to it.
+      const k = askableOf("How many years of experience do you have?");
+      if (k) {
+        const b = asks.get(k.meaning) ?? { ask: k, groups: [] };
+        b.groups.push(g);
+        asks.set(k.meaning, b);
+        continue;
+      }
+    }
+    if (g.saveTo === "answer" && !g.employer && !g.statement) {
+      const k = askableOf(g.question);
+      if (k && !said.has(k.meaning) && !skipped.has(`k:${k.meaning}`)) {
+        const b = asks.get(k.meaning) ?? { ask: k, groups: [] };
+        b.groups.push(g);
+        asks.set(k.meaning, b);
+        continue;
+      }
+    }
     // Asked above, as the fact or the statement it is.
     if (
       g.statement ||
@@ -682,6 +745,38 @@ export function buildReview(input: {
       cut: g.cut,
       wordings: g.wordings,
       group: g,
+      knowledge: null,
+      rowIds: [],
+    });
+  }
+  for (const [meaning, b] of asks) {
+    const jobs = new Set(b.groups.flatMap((g) => g.jobIds));
+    const total = meaning === "years:total";
+    entries.push({
+      key: `k:${meaning}`,
+      source: "question",
+      reason: "blocking",
+      provenance: "missing",
+      question: total
+        ? (PROFILE_FIELDS["years_experience"]?.label ?? b.ask.question)
+        : b.ask.question,
+      onFile: null,
+      conflicting: false,
+      kind: b.ask.kind,
+      options: b.ask.kind === "yesno" ? ["Yes", "No"] : [],
+      sensitive: false,
+      skippable: false,
+      blocks: jobs.size,
+      frees: b.groups.reduce((t, g) => t + g.frees, 0),
+      uses: 0,
+      employer: null,
+      saveTo: total ? "profile" : "answer",
+      profileField: total ? "years_experience" : null,
+      statement: null,
+      cut: false,
+      wordings: b.groups.reduce((t, g) => t + g.wordings, 0),
+      group: null,
+      knowledge: { meaning, groups: b.groups },
       rowIds: [],
     });
   }
@@ -721,6 +816,7 @@ export function buildReview(input: {
       cut: false,
       wordings: new Set(p.rows.map((r) => String(r.question ?? r.q_key))).size,
       group: null,
+      knowledge: null,
       rowIds: p.rows.map((r) => r.id),
     });
   }
@@ -756,7 +852,12 @@ export function buildReview(input: {
 }
 
 /** An item as the panel shows it: what saving needs stays on the server. */
-export const publicItem = ({ group: _g, rowIds: _r, ...item }: ReviewEntry): ReviewItem => item;
+export const publicItem = ({
+  group: _g,
+  rowIds: _r,
+  knowledge: _k,
+  ...item
+}: ReviewEntry): ReviewItem => item;
 
 /**
  * The value an item is saved with, or why it cannot be: what is on file,

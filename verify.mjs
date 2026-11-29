@@ -134,6 +134,7 @@ if (Array.isArray(assess)) {
     ["model picks, answer_picks (20261129140000)", "answer_picks?select=pick_key&limit=1"],
     ["outcomes, emails.reply_by (20261129150000)", "emails?select=reply_by&limit=1"],
     ["outcomes, job_events.detail (20261129150000)", "job_events?select=detail&limit=1"],
+    ["candidate knowledge, candidate_knowledge (20261130140000)", "candidate_knowledge?select=built_at&limit=1"],
   ]) {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers });
     console.log(`${what}: ${r.ok ? "applied" : `not applied (${r.status})`}`);
