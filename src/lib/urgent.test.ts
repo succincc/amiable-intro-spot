@@ -5,7 +5,11 @@ import { htmlLinks, LINKS_MARK, withLinks, withoutLinks } from "./maillinks";
 import { classifyEmail, matchJob } from "./classify.server";
 import { assessmentLink, bookingLink, momentOf } from "./moments";
 import { designedFor, SCHED_PROVIDERS, schedProviderOf, schedulingLink } from "./schedlink";
-import { cleanNoticePrefs, DEFAULT_NOTICE_PREFS, inQuietHours, MAX_REMINDERS, noticeEmail, noticeMeasures, reminderDue, standing, urgentOf } from "./urgent";
+import { cleanNoticePrefs, DEFAULT_NOTICE_PREFS, inQuietHours, MAX_REMINDERS, noticeEmail, reminderDue, standing, urgentOf } from "./urgent";
+
+// The measures are the reporters' (reporting.mjs), a plain script.
+// @ts-expect-error: a plain script, untyped
+const { noticeMeasures, noticeLines } = await import("../../reporting.mjs");
 
 // Every email here is made up: employers under .test, nobody's words.
 const ZONE = "America/New_York";
@@ -263,22 +267,37 @@ describe("the links of an HTML message", () => {
   });
 });
 
-describe("the measures the reporter prints", () => {
+describe("the measures the reporters print", () => {
+  const rows = [
+    { kind: "scheduling_link", mode: "live", state: "acted", received_at: ago(50), recorded_at: ago(49.6), noticed_at: ago(49.5), noticed_by: "email", acted_at: ago(45), acted_how: "booked", reminders: 0, email_state: "sent" },
+    { kind: "interview_request", mode: "live", state: "open", received_at: ago(30), recorded_at: ago(29.7), noticed_at: ago(29.7), noticed_by: "moment_email", acted_at: null, reminders: 2, email_state: "sent", due_at: ago(1) },
+    { kind: "deadline", mode: "recorded", state: "expired", received_at: ago(100), recorded_at: ago(99.5), noticed_at: null, acted_at: ago(10), acted_how: "deadline_passed", reminders: 0, email_state: "none" },
+  ];
   it("time to notice and time to action, with what was only recorded told apart", () => {
-    const m = noticeMeasures([
-      { kind: "scheduling_link", mode: "live", state: "acted", received_at: ago(50), recorded_at: ago(49.6), noticed_at: ago(49.5), acted_at: ago(45), acted_how: "booked", reminders: 0 },
-      { kind: "interview_request", mode: "live", state: "open", received_at: ago(30), recorded_at: ago(29.7), noticed_at: ago(29.7), acted_at: null, reminders: 2 },
-      { kind: "deadline", mode: "recorded", state: "expired", received_at: ago(100), recorded_at: ago(99.5), noticed_at: null, acted_at: ago(10), acted_how: "deadline_passed", reminders: 0 },
-    ]);
+    const m = noticeMeasures(rows, NOW.getTime());
     expect(m.total).toBe(3);
     expect(m.live).toBe(2);
     expect(m.byKind).toEqual({ scheduling_link: 1, interview_request: 1, deadline: 1 });
-    expect(m.toNotice.map((h) => Math.round(h * 10) / 10)).toEqual([0.5, 0.3]);
-    expect(m.wouldNotice.map((h) => Math.round(h * 10) / 10)).toEqual([0.5]);
+    expect(m.toNotice.map((h: number) => Math.round(h * 10) / 10)).toEqual([0.5, 0.3]);
+    expect(m.wouldNotice.map((h: number) => Math.round(h * 10) / 10)).toEqual([0.5]);
     expect(m.toAction).toEqual([5]);
     expect(m.noticeToAction).toEqual([4.5]);
     expect(m.actedBy).toEqual({ booked: 1 });
+    expect(m.toldBy).toEqual({ email: 1, moment_email: 1 });
     expect(m.reminders).toBe(2);
     expect(m.thirdReminders).toBe(0);
+    expect(m.openPastDue).toBe(1);
+    expect(Math.round(m.oldestOpenH)).toBe(30);
+  });
+  it("said in counts and durations only, and plainly when notices are not live or not there", () => {
+    const lines: string[] = noticeLines(rows, false, 30, NOW.getTime());
+    expect(lines[0]).toBe("  immediate notices, 30 days: 3 on record (told or shown 2, recorded only 1); notices are not live: recorded and measured only, nothing sent");
+    expect(lines[2]).toContain("time to notice (the message arriving to the person being told): median 24 min, p90 30 min, n=2 (small sample)");
+    expect(lines[3]).toContain("time to action (arriving to answered, booked or marked done): median 5.0 h, p90 5.0 h, n=1 (small sample); from told to action median 4.5 h");
+    expect(lines[4]).toContain("reminders sent 2; still open 1 (the oldest 30.0 h), of those past a stated time 1");
+    expect(lines[4]).toMatch(/more than two reminders for one message \(must be 0\) 0$/);
+    expect(noticeLines(null, null, 30)).toEqual(["  immediate notices: the database has none yet (migration 20261130220000 not applied)"]);
+    expect(noticeLines([], true, 30)[0]).toContain("0 on record (told or shown 0, recorded only 0); notices are live");
+    expect(lines.join("\n")).not.toMatch(/@|https?:/);
   });
 });

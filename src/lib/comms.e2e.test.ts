@@ -93,7 +93,8 @@ describe.skipIf(!REST)(`what cannot wait, for ${N} people at once`, () => {
   }, 600_000);
 
   afterAll(async () => {
-    if (!admin) return;
+    // E2E_KEEP leaves the rows for a look by hand (the reporters read them).
+    if (!admin || process.env["E2E_KEEP"]) return;
     for (const table of ["booking_requests", "urgent_notices", "emails"]) await admin.from(table).delete().like("message_id", "c%-%").then(() => undefined, () => undefined);
   });
 

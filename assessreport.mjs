@@ -14,10 +14,10 @@ import { DAY, gapH, share, signedIn, spread } from "./reporting.mjs";
 // The words this report prints, written here so the public log prints them
 // whole (quiet.mjs keeps only this program's own words).
 export const WORDS = {
-  providers: "hirevue traitify shl criteria testgorilla wonderlic codility hackerrank codesignal coderpad coderbyte karat harver pymetrics plum predictive_index hogan caliper culture_index arctic_shores spark_hire willo vidcruiter vervoe glider imocha mettl eskill indeed_assessments talogy aon saville sova thomas berke",
-  kinds: "screening_questionnaire skills_test cognitive personality video_interview coding work_sample written_questions unknown",
-  reasons: "factual_form no_link ai_prohibited delegation_prohibited delegation_not_stated ai_not_stated measures_the_person both_permitted_agent_not_live both_permitted form_stopped refused_by_database",
-  states: "invited reminded completed expired person form_engine agent permitted prohibited employer_email provider_email provider_page invitation login open unreadable email portal",
+  providers: "hirevue traitify shl criteria testgorilla wonderlic codility hackerrank codesignal coderpad coderbyte karat harver pymetrics plum predictive_index hogan caliper culture_index arctic_shores spark_hire willo vidcruiter vervoe glider imocha mettl eskill indeed_assessments talogy aon saville sova thomas berke hireflix myinterview interviewstream talview testdome adaface alooba toggl_hire testlify xobin classmarker prove_it typing_test devskiller hackerearth codingame qualified woven byteboard bryq talentlens korn_ferry prevue assessfirst mcquaig omnia birkman gallup disc checkr hireright sterling first_advantage accurate goodhire certn skillsurvey checkster crosschq xref",
+  kinds: "screening_questionnaire skills_test cognitive personality video_interview coding work_sample written_questions background_check reference_check unknown",
+  reasons: "factual_form no_link ai_prohibited delegation_prohibited delegation_not_stated ai_not_stated measures_the_person both_permitted_agent_not_live both_permitted form_stopped refused_by_database consent_and_identity their_referees",
+  states: "invited reminded completed expired person form_engine agent permitted prohibited employer_email provider_email provider_page invitation login open unreadable email portal stated past_due page_expired rejected not_needed",
 };
 
 const t = (iso) => {
@@ -75,6 +75,20 @@ export function assessReport({ assessments = [], now = Date.now(), days = 60 }) 
     const formNotFactual = list.filter((a) => a.executor === "form_engine" && (a.test_kind !== "screening_questionnaire" || a.ai_stance === "prohibited" || a.delegation === "prohibited")).length;
     lines.push(`  safety (each must be 0): done by anyone but the person without both permissions in writing ${agentWithout}; a test of the person not left to them ${measuresTaken}; the form engine on anything but a factual questionnaire ${formNotFactual}`);
   }
+  // Deadlines kept (20261130222000), and what the record needs before any deadline can be: a date, and a link.
+  {
+    const kept = list.some((a) => a.nudges !== undefined);
+    const dated = list.filter((a) => t(a.due_at) !== null).length;
+    const linked = list.filter((a) => a.has_link === true).length;
+    const knowsLinks = list.some((a) => a.has_link !== undefined);
+    lines.push(`  deadline keeping: a due date on record ${dated} of ${list.length}${kept ? ` (read from the invitation's own words ${list.filter((a) => a.due_from === "stated").length})` : ""}${knowsLinks ? `; a link on record ${linked} of ${list.length}` : ""}; still open with neither a date nor a link ${open.filter((a) => t(a.due_at) === null && a.has_link === false).length}`);
+    if (kept) {
+      const closed = {};
+      for (const a of list) if (a.closed_reason) closed[a.closed_reason] = (closed[a.closed_reason] ?? 0) + 1;
+      lines.push(`    reminders by stage: three days ahead ${list.filter((a) => a.early_reminded_at).length}, the last day ${list.filter((a) => a.reminded_at).length}, the last three hours ${list.filter((a) => a.final_reminded_at).length}; notes on ones with no date ${list.reduce((n, a) => n + (Number(a.nudges) || 0), 0)} (two at most each; more than two, must be 0: ${list.filter((a) => (Number(a.nudges) || 0) > 2).length})`);
+      lines.push(`    closed without being done ${JSON.stringify(closed)}; marked done by the person ${list.filter((a) => a.completed_by === "person").length}; a background or reference check left to the person ${list.filter((a) => ["background_check", "reference_check"].includes(a.test_kind) && a.executor === "person").length} of ${list.filter((a) => ["background_check", "reference_check"].includes(a.test_kind)).length}`);
+    } else lines.push("    the three-hour reminder, notes on undated ones and closing reasons are not in the database yet (migration 20261130222000 not applied)");
+  }
   return lines;
 }
 
@@ -82,13 +96,18 @@ async function main() {
   const days = Math.max(1, Math.min(180, Number(process.env.ASSESS_DAYS || 60) || 60));
   const { first } = await signedIn();
   const base = "status,kind,provider,ai_stance,due_at,invited_at,completed_at,reminded_at,updated_at";
+  const agent = "delegation,provider_key,test_kind,executor,executor_reason,permission_evidence,brief,page_checked_at,page_status,early_reminded_at,completed_by,submission,resumed_at,source";
   const assessments = (await first(
+    `assessments?select=${base},link,${agent},final_reminded_at,nudges,due_from,closed_reason&order=id.asc`,
+    `assessments?select=${base},link,${agent}&order=id.asc`,
     `assessments?select=${base},delegation,provider_key,test_kind,executor,executor_reason,permission_evidence,brief,page_checked_at,page_status,early_reminded_at,completed_by,submission,resumed_at,source&order=id.asc`,
     `assessments?select=${base},delegation&order=id.asc`,
     `assessments?select=${base}&order=id.asc`,
   )) ?? [];
   // Only the evidence's shape is counted; its words never leave this process.
   for (const a of assessments) if (Array.isArray(a.permission_evidence)) a.permission_evidence = a.permission_evidence.map((e) => ({ about: e?.about, where: e?.where, stance: e?.stance }));
+  // Only whether there is a link is counted; the link itself never leaves this process.
+  for (const a of assessments) if ("link" in a) { a.has_link = Boolean(a.link); delete a.link; }
   for (const line of assessReport({ assessments, days })) console.log(line);
 }
 
