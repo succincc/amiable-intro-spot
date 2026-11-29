@@ -15,7 +15,10 @@
 //
 // Reads only. Counts and portal names only; never an employer, title,
 // address or subject.
-import { hideNames } from "./quiet.mjs";
+import "./quiet.mjs";
+// attempts.mjs runs its own report unless told it is only being read from.
+process.env.ATTEMPTS_IMPORT_ONLY = "1";
+const { reasonShape } = await import("./attempts.mjs");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -124,7 +127,8 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
   for (let i = 0; i < linkedIds.length; i += 80) {
     for (const r of await all(`jobs?id=in.(${linkedIds.slice(i, i + 80).join(",")})&select=id,ats`, 1000)) linkedAts.set(r.id, r.ats ?? "none");
   }
-  hideNames([...companies.map((c) => c.name), ...jobs.map((j) => j.company)].filter(Boolean));
+  // Nothing of an employer is printed (no name, title or address; reasons
+  // only by their shape), so no name needs hiding here.
 
   const key = (a) => a || "none (own site or board)";
   console.log(`platforms, ${DAYS} days (postings by when found); the person's bar ${bar ?? "not set"}`);
@@ -160,6 +164,9 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     if (Object.keys(stops).length) console.log(`      not sent, why: ${JSON.stringify(stops)}`);
     console.log(`      posted -> found ${hrs(pf)}; found -> sent ${hrs(fs)}`);
   }
+  const otherShapes = {};
+  for (const j of jobs) if (setAsideClass(j.skip_reason) === "other") { const sh = reasonShape(j.skip_reason).slice(0, 60); otherShapes[sh] = (otherShapes[sh] ?? 0) + 1; }
+  console.log(`set aside as "other", by the shape of the reason: ${JSON.stringify(Object.fromEntries(Object.entries(otherShapes).sort((a, b) => b[1] - a[1]).slice(0, 12)))}`);
   console.log(`employers waiting to be resolved or not supported, by system and state: ${JSON.stringify(cand)}`);
   const fromVendor = {};
   for (const e of confirmations) { const v = `${vendorOf(e.from_addr)}${e.job_id ? "" : " (not linked)"}`; fromVendor[v] = (fromVendor[v] ?? 0) + 1; }

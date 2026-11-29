@@ -125,6 +125,19 @@ if (Array.isArray(assess)) {
   const qk = await fetch(`${SUPABASE_URL}/rest/v1/rpc/question_key`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ q: "Are you at least 18 years of age?", company: "" }) });
   console.log(`questionnaire helpers (migration 20261129050000): ${qk.ok ? "applied" : `not applied (${qk.status})`}`);
   const led = await fetch(`${SUPABASE_URL}/rest/v1/archive_ledger?select=id&limit=1`, { headers });
+  // 29 Nov afternoon: the five that came with the onboarding review.
+  for (const [what, path] of [
+    ["onboarding review, answers.provenance (20261129110000)", "answers?select=provenance&limit=1"],
+    ["onboarding review, review_marks (20261129110000)", "review_marks?select=item&limit=1"],
+    ["archive codec, archive_ledger.codec (20261129120000)", "archive_ledger?select=codec&limit=1"],
+    ["re-offers, jobs.reoffered_for (20261129130000)", "jobs?select=reoffered_for&limit=1"],
+    ["model picks, answer_picks (20261129140000)", "answer_picks?select=pick_key&limit=1"],
+    ["outcomes, emails.reply_by (20261129150000)", "emails?select=reply_by&limit=1"],
+    ["outcomes, job_events.detail (20261129150000)", "job_events?select=detail&limit=1"],
+  ]) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers });
+    console.log(`${what}: ${r.ok ? "applied" : `not applied (${r.status})`}`);
+  }
   console.log(`archive ledger (migration 20261129070000): ${led.ok ? `applied; ${(await led.json()).length ? "has" : "no"} archived years` : `not applied (${led.status})`}`);
 }
 console.log(`Workday postings saved without a description in the last day (the fresh reader saves none): ${await count(`jobs?source=eq.workday&description=is.null&found_at=gte.${since(24)}`)}`);
