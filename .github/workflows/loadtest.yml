@@ -201,6 +201,17 @@ jobs:
           psql -U postgres -d apn_audit -v ON_ERROR_STOP=1 -qtA -f loadtest/pastaudit.test.sql
           # The press guard's own checks, unchanged, with all three in place.
           psql -U postgres -d apn_pressed3 -v ON_ERROR_STOP=1 -qtA -f loadtest/pressed.test.sql
+      - name: Each job board posting's route is its person's own, and a hand-off always carries its record
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-boards.sql"
+          psql -U postgres -q -c "drop database if exists apn_boards" -c "create database apn_boards"
+          psql -U postgres -d apn_boards -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_boards -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-boards.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_boards -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_boards -v ON_ERROR_STOP=1 -qtA -f loadtest/board-routes.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

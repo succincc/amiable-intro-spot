@@ -417,12 +417,22 @@ async function fromJooble(titles, excludes, where, tally) {
 /**
  * ZipRecruiter, through the search it publishes for assistants: by title and
  * place, a few titles a run. Only the employers' names are kept.
+ *
+ * ZipRecruiter's own connector (docs/BOARDS.md): one read-only tool,
+ * search_jobs, with no account and no key; it has no apply tool, and
+ * applying is finished on ZipRecruiter by the person. So this only learns
+ * which employers are hiring, and the resolver finds each one's own
+ * application. Two switches, both off by default: the person's own
+ * (ziprecruiter among their search sources), and the owner's
+ * ZIPRECRUITER=on for the runner, since the endpoint refused this runner
+ * outright (403 at its front door) on both tries and a refusal is not
+ * knocked on twice a day.
  */
-async function fromZipRecruiter(titles, excludes, where, tally) {
-  // The endpoint refused this runner outright (403 at its front door) on
-  // both tries. A refusal is not knocked on twice a day: this stays off
-  // until ZipRecruiter grants access, and is switched on by a setting.
-  if (process.env.ZIPRECRUITER !== "on") return null;
+export function zipSearchOn(sources, env = process.env) {
+  return env.ZIPRECRUITER === "on" && Array.isArray(sources) && sources.map((s) => String(s).toLowerCase()).includes("ziprecruiter");
+}
+async function fromZipRecruiter(titles, excludes, where, tally, sources) {
+  if (!zipSearchOn(sources)) return null;
   const zip = await import("./zipmcp.mjs");
   let mcp;
   try {
@@ -478,7 +488,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   }
   await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password");
 
-  const [cfg] = (await db("search_config?id=eq.1&select=titles,exclude_titles")) ?? [{}];
+  const [cfg] = (await db("search_config?id=eq.1&select=titles,exclude_titles,sources")) ?? [{}];
   const titles = (cfg?.titles ?? []).filter(Boolean);
   const excludes = (cfg?.exclude_titles ?? []).filter(Boolean);
   // The town is the owner's; it is used in the request and not printed.
@@ -499,14 +509,14 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     ["workingnomads", () => fromWorkingNomads(titles, excludes, tally)],
     ["adzuna", () => fromAdzuna(titles, excludes, where, tally)],
     ["jooble", () => fromJooble(titles, excludes, where, tally)],
-    ["ziprecruiter", () => fromZipRecruiter(titles, excludes, where, tally)],
+    ["ziprecruiter", () => fromZipRecruiter(titles, excludes, where, tally, cfg?.sources)],
   ]) {
     const got = await run().catch((e) => {
       tally.errors.push(`${label}: ${String(e?.message ?? e).slice(0, 40)}`);
       return [];
     });
     if (got === null) {
-      console.log(`${label}: no key set, skipped`);
+      console.log(`${label}: no key set or switched off, skipped`);
       continue;
     }
     bySource[label] = got.length;

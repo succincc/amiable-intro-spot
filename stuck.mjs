@@ -34,6 +34,8 @@ export function waitingClass(job) {
   const again = /the same again after a retry/.test(n);
   const ats = String(job.ats ?? "none");
   const out = (group, detail, recover) => ({ group, detail, recover, again });
+  // A job board's own posting: the person applies there (docs/BOARDS.md).
+  if (r === "apply_yourself") return out("unsupported workflow: a job board takes this application only on its own site", "job board: the person applies themselves, resume and verified answers ready", "the person");
   if (r === "captcha") {
     const c = stopClass(r, n);
     if (c.startsWith("genuine")) return out("genuine human check", c, "never");

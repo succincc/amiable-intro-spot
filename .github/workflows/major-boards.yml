@@ -1,9 +1,12 @@
 name: major-boards
 
-# Job discovery for LinkedIn, Indeed, and ZipRecruiter.
-# Uses each user's configured sources, titles, exclusions, and optional saved
-# browser sessions in site_accounts. Runs on the free public-repo runner with
-# the same cached Playwright + Chromium setup as apply.yml.
+# Postings found on LinkedIn, Indeed, ZipRecruiter and Monster, routed
+# (boardpass.mjs, docs/BOARDS.md): to the employer's own application where
+# its address is on record, otherwise to the person's "apply yourself" list.
+# No board page is opened and no board account is signed in to: the board
+# search this workflow used to run, signed in to each person's board
+# account, was retired on 30 Nov 2026 because every one of these boards
+# forbids it. The schedule (watch.yml) is unchanged.
 
 on:
   repository_dispatch:
@@ -11,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: "Save discovered postings (true), or dry report (false)"
+        description: "Write the routes (true), or report only (false)"
         required: false
         default: "true"
       platforms:
-        description: "Comma-separated subset (linkedin,indeed,ziprecruiter). Blank for all enabled."
+        description: "Unused since the board search was retired; kept so earlier dispatches still start"
         required: false
         default: ""
 
@@ -33,37 +36,14 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Restore Playwright + Chromium
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/pw/node_modules
-          key: pw-1.49.0-${{ runner.os }}
-
-      - name: Install Playwright + Chromium
-        run: |
-          set -euo pipefail
-          PW_DIR="$HOME/pw"
-          mkdir -p "$PW_DIR"
-          cd "$PW_DIR"
-          if [ ! -d node_modules/playwright ]; then
-            npm init -y >/dev/null
-            npm install --no-audit --no-fund playwright@1.49.0
-          fi
-          npx playwright install --with-deps chromium
-          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
-
-      - name: Discover LinkedIn, Indeed, and ZipRecruiter postings
+      - name: Route board-found postings (no board page opened, no board account used)
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          SEAL_KEY: ${{ secrets.SEAL_KEY }}
           APPLY: ${{ github.event.inputs.apply || github.event.client_payload.apply || 'true' }}
-          PLATFORMS: ${{ github.event.inputs.platforms || github.event.client_payload.platforms || '' }}
-        run: node forusers.mjs major-boards.mjs
+        run: node forusers.mjs boardpass.mjs
 
       - name: Measure distances for new postings
         if: always()

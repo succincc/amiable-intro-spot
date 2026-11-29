@@ -3644,5 +3644,98 @@ quiet.hideJob({ company: "ZQ" });
     by: { feed: { sources: 0, listed: 6, listed_out: 0, fetched: 0, postings: 0, eligible: 0, merged: 0, held: 0, qualified: 2, saved: 1, out: { "too far": 4 } } }, systems: [["taleo", 3]], unfamiliar: [["novelhire.test", 1]] });
 }
 
+{
+  const fs = await import("node:fs");
+  const { withoutComments } = quiet;
+  const br = await import("./boardroute.mjs");
+  const fx = JSON.parse(fs.readFileSync(new URL("./loadtest/board-routes.json", import.meta.url), "utf8"));
+  const now = Date.parse(fx.now);
+  const known = new Set(fx.known);
+  for (const c of fx.cases) {
+    const r = br.routeFor(c.job, { others: fx.others, known, now });
+    const got = { route: r.route, ...(c.want.via ? { via: r.via } : {}), ...("ats" in c.want ? { ats: r.ats } : {}), ...(c.want.job_id ? { job_id: r.job_id } : {}) };
+    check(`boards: ${c.name}`, got, c.want);
+  }
+  const h = fx.handoff;
+  const rec = br.handoffRecord(h.job, h.profile, h.answers, h.marks, new Date(fx.now));
+  check("boards: the hand-off holds only what the person verified, and names what is left to them", {
+    board: rec.board, resume: rec.resume, open_url: rec.open_url, ready: rec.ready.map((x) => x.question), to_answer: rec.to_answer,
+  }, h.want);
+  check("boards: a hand-off answer says where it came from; a model's, a rule's, a self-identification, a history and a family question are never among them", [
+    rec.ready.find((x) => x.question === "Are you authorized to work in the United States?")?.from,
+    rec.ready.find((x) => x.question === "Are you willing to relocate?")?.from,
+    rec.ready.find((x) => /retail/.test(x.question))?.from,
+    rec.ready.some((x) => /gender|terminated|relatives|driver|why do you want/i.test(x.question)),
+  ], ["profile", "profile", "your saved answer", false]);
+  check("boards: a hand-off with nothing on file is empty, not invented", (() => { const e = br.handoffRecord({ id: "x", url: "https://www.linkedin.com/jobs/view/1000000077/", ats: "linkedin" }, {}, [], []); return [e.ready.length, e.to_answer.length, e.resume, e.board]; })(), [0, 5, "none", "linkedin"]);
+  check("boards: each board told by its host, a look-alike host not", [
+    br.boardOf("https://www.linkedin.com/jobs/view/1/"), br.boardOf("https://ca.indeed.com/viewjob?jk=1"), br.boardOf("https://www.indeed.co.uk/viewjob"), br.boardOf("https://www.ziprecruiter.com/jobs/x"),
+    br.boardOf("https://www.monster.com/job-openings/x"), br.boardOf("https://notlinkedin.com/jobs"), br.boardOf("https://linkedin.com.example.test/"), br.boardOf("https://boards.greenhouse.io/a/jobs/1"), br.boardOf("not an address"),
+  ], ["linkedin", "indeed", "indeed", "ziprecruiter", "monster", null, null, null, null]);
+  check("boards: every board says it is never signed in to and never applied on", br.BOARDS.every((b) => /^never/.test(br.BOARD_POLICY[b].account) && /^not permitted/.test(br.BOARD_POLICY[b].apply)), true);
+  check("boards: only ZipRecruiter's own read-only search is permitted, and only to learn employers", br.BOARDS.filter((b) => /^permitted/.test(br.BOARD_POLICY[b].search)), ["ziprecruiter"]);
+
+  process.env.BOARDPASS_IMPORT_ONLY = "1";
+  const bp = await import("./boardpass.mjs");
+  const qd = { id: "q", url: "https://www.indeed.com/viewjob?jk=1", ats: "indeed", status: "queued", company: "Example Foods", title: "Shift Lead" };
+  check("boards: what each route changes on the posting's record: the employer's address and system first; the same role set aside; the person's list only from the queue", [
+    bp.changesFor(qd, { route: "direct", via: "apply_url", url: "https://boards.greenhouse.io/x/jobs/1", ats: "greenhouse" }),
+    bp.changesFor(qd, { route: "direct", via: "redirect_param", url: "https://careers.example.test/1", ats: null }),
+    bp.changesFor(qd, { route: "direct", via: "employer_posting", job_id: "e" })?.status,
+    bp.changesFor(qd, { route: "handoff" })?.help_reason,
+    bp.changesFor({ ...qd, status: "new" }, { route: "handoff" }),
+    bp.changesFor(qd, { route: "pending" }),
+  ], [{ apply_url: "https://boards.greenhouse.io/x/jobs/1", ats: "greenhouse" }, { apply_url: "https://careers.example.test/1", ats: null }, "skipped", "apply_yourself", null, null]);
+  check("boards: a route's row: a hand-off only with its record, a direct route's system ('none' for the employer's own site)", [
+    bp.routeRow(qd, { route: "handoff" }, null),
+    bp.routeRow(qd, { route: "handoff" }, { ready: [] })?.handoff,
+    bp.routeRow(qd, { route: "direct", via: "redirect_param", url: "https://careers.example.test/1", ats: null })?.dest_ats,
+    bp.routeRow(qd, { route: "direct", via: "employer_posting", job_id: "e" })?.direct_job_id,
+    bp.routeRow({ ...qd, url: "https://jobs.lever.co/a/1", ats: "lever" }, { route: "not_board" }),
+  ], [null, { ready: [] }, "none", "e", null]);
+
+  process.env.BOARDREPORT_IMPORT_ONLY = "1";
+  const rp = await import("./boardreport.mjs");
+  const jobs = [
+    { id: "j1", url: "https://www.linkedin.com/jobs/view/1/", apply_url: "https://www.linkedin.com/jobs/view/1/", ats: "linkedin", status: "applied", applied_at: "2026-11-20T00:00:00Z", company: "A", title: "T" },
+    { id: "j2", url: "https://www.indeed.com/viewjob?jk=2", apply_url: "https://boards.greenhouse.io/x/jobs/2", ats: "indeed", status: "applied", applied_at: "2026-11-21T00:00:00Z", company: "B", title: "T" },
+    { id: "j3", url: "https://www.indeed.com/viewjob?jk=3", ats: "indeed", status: "needs_help", help_reason: "apply_yourself", company: "C", title: "T" },
+    { id: "j4", url: "https://www.indeed.com/viewjob?jk=4", ats: "indeed", status: "skipped", company: "D", title: "T" },
+    { id: "j5", url: "https://boards.greenhouse.io/d/jobs/5", ats: "greenhouse", status: "applied", applied_at: "2026-11-22T00:00:00Z", company: "D", title: "T" },
+    { id: "j6", url: "https://www.ziprecruiter.com/jobs/x/6", ats: "ziprecruiter", status: "queued", company: "E", title: "T" },
+  ];
+  const routes = [{ job_id: "j4", route: "direct", via: "employer_posting", direct_job_id: "j5" }, { job_id: "j3", route: "handoff", opened_at: "2026-11-23T00:00:00Z" }];
+  const counted = rp.boardCounts(jobs, routes);
+  check("boards: the reporter's counts: found, reached the employer, applied that way, handed off and opened, sent on the board's own page", [
+    counted.linkedin.found, counted.linkedin.sentOnBoard, counted.linkedin.direct,
+    counted.indeed.found, counted.indeed.direct, counted.indeed.directBy, counted.indeed.appliedDirect, counted.indeed.handoff, counted.indeed.handoffOpened,
+    counted.ziprecruiter.found, counted.ziprecruiter.neither, counted.monster.found,
+  ], [1, 1, 0, 3, 2, { apply_url: 1, employer_posting: 1 }, 2, 1, 1, 1, 1, 0]);
+  check("boards: the reporter reads the routes from the postings' own record where the table is not there: the employer's address on it, and the same role read from the employer's feed", rp.boardCounts(jobs, null).indeed.directBy, { apply_url: 1, employer_posting: 1 });
+
+  process.env.PLATFORMS_IMPORT_ONLY = "1";
+  const pl = await import("./platforms.mjs");
+  const st = await import("./stuck.mjs");
+  check("boards: the reporters name a hand-off for what it is, never a defect or an account", [
+    pl.stopClass({ help_reason: "apply_yourself", last_error: br.handoffNote({ ats: "indeed" }) }),
+    st.waitingClass({ help_reason: "apply_yourself", last_error: br.handoffNote({ ats: "linkedin" }), ats: "linkedin" }).recover,
+  ], ["job board: the person applies on it themselves", "the person"]);
+  check("boards: ZipRecruiter's search runs only with the person's switch and the owner's both on", [
+    feeds.zipSearchOn(["greenhouse"], { ZIPRECRUITER: "on" }), feeds.zipSearchOn(["ziprecruiter"], {}), feeds.zipSearchOn(["ZipRecruiter"], { ZIPRECRUITER: "on" }), feeds.zipSearchOn(null, { ZIPRECRUITER: "on" }),
+  ], [false, false, true, false]);
+
+  const ap = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const mb = fs.readFileSync(new URL("./major-boards.mjs", import.meta.url), "utf8");
+  const ext = fs.readFileSync(new URL("./extension/background.js", import.meta.url), "utf8");
+  const man = JSON.parse(fs.readFileSync(new URL("./extension/manifest.json", import.meta.url), "utf8"));
+  check("boards: the applier decides a board posting before any page is opened, stops on a board it is sent on to, and never uses a board's own form; the retired runner signs in to nothing; the extension fills no board page and reads no board cookie", [
+    /if \(isBlocked\(job\)\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*\{\n\s*const gate = boardGate\(job\);\n\s*if \(gate\.handoff\) return await handOff/.test(ap),
+    /timeout: 45000,\n\s*\}\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(boardOf\(page\.url\(\)\)\) return await handOff/.test(ap),
+    /^const BOARD_FORMS = false;$/m.test(ap) && /if \(BOARD_FORMS && boardPlatform && !FOLLOW_UP\)/.test(ap),
+    /ensureBoardAuth|restoreBoardSession|applyStealth|chromium|site_accounts/.test(withoutComments(mb)),
+    /if \(onBoard\(target\)\) return \{ status: "needs_help", help_reason: "apply_yourself"/.test(ext) && /if \(onBoard\(job\.apply_url \|\| job\.url\)\) \{/.test(ext),
+    /chrome\.cookies/.test(ext) || man.permissions.includes("cookies"),
+  ], [true, true, true, false, true, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
