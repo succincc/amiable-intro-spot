@@ -214,3 +214,19 @@ begin
 end $$;
 
 select 'dbsec: ok';
+
+-- Sent by the person themselves: never on the audit list (migration
+-- 20261130161000), and one already there leaves at the next look.
+do $$
+declare r jsonb; n int;
+begin
+  update public.jobs set apply_mode = 'by_hand' where url = 'b/1';
+  set local request.jwt.claim.sub = '00000000-0000-4000-8000-0000000000a3';
+  set local role authenticated;
+  r := public.audit_past_applications();
+  select count(*) into n from public.past_application_audit x join public.jobs j on j.id = x.job_id where j.url = 'b/1';
+  if n <> 0 then raise exception 'FAIL: an application the person sent by hand is on the audit list'; end if;
+  if (r ->> 'sent')::int <> 1 then raise exception 'FAIL: by-hand counted among the audited: %', r; end if;
+end $$;
+
+select 'dbsec: by hand ok';
