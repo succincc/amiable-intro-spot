@@ -501,14 +501,21 @@ SCENARIOS["backup-restore"] = async (n) => {
   const RESTORED = `${DB}_restored`;
   const file = `${TMP}/backup.dump`;
   const t0 = Date.now();
-  sh("pg_dump", ["-U", "postgres", "-d", DB, "-Fc", "-f", file]);
+  // On GitHub the database runs in a Postgres 16 container and the runner's
+  // own tools are newer (their dumps carry settings 16 refuses), so the dump
+  // and restore run inside that container, with the server's own tools.
+  const box = process.env.E2E_PG_CONTAINER;
+  const tool = (cmd, args, opts = {}) => (box ? spawnSync("docker", ["exec", "-i", box, cmd, ...args], opts) : spawnSync(cmd, args, opts));
+  const dumped = tool("pg_dump", ["-U", "postgres", "-d", DB, "-Fc"], { maxBuffer: 1024 * 1024 * 1024 });
+  if (dumped.status !== 0) throw new Error(`pg_dump: ${String(dumped.stderr).slice(0, 400)}`);
+  fs.writeFileSync(file, dumped.stdout);
   sh("psql", ["-U", "postgres", "-q", "-c", `drop database if exists ${RESTORED} with (force)`, "-c", `create database ${RESTORED}`]);
-  const restore = spawnSync("pg_restore", ["-U", "postgres", "-d", RESTORED, "--exit-on-error", file], { encoding: "utf8" });
+  const restore = tool("pg_restore", ["-U", "postgres", "-d", RESTORED, "--exit-on-error"], { input: fs.readFileSync(file), encoding: "utf8" });
   const seconds = Math.round((Date.now() - t0) / 1000);
   // A restore that stopped part way leaves tables missing, and counting them
   // would fail with an unrelated error; the restore's own words are the result.
   if (restore.status !== 0) {
-    const pgDump = sh("pg_dump", ["--version"]).trim();
+    const pgDump = String(tool("pg_dump", ["--version"], { encoding: "utf8" }).stdout).trim();
     const server = psql("show server_version");
     const restoreTail = String(restore.stderr ?? "").split("\n").filter((l) => /error/i.test(l)).slice(0, 4).join(" | ").slice(0, 600);
     await services(DB);

@@ -105,14 +105,11 @@ jobs:
         env:
           SCENARIOS: ${{ github.event.inputs.scenarios }}
           SCENARIO_PEOPLE: ${{ github.event.inputs.scenario_people }}
+          E2E_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -o pipefail
-          # The database is Postgres 16; the runner's own client is newer,
-          # and a newer pg_dump writes settings 16 refuses
-          # (transaction_timeout), so backup-restore uses 16's own tools.
-          # The runner's PostgreSQL package list is read first (the install
-          # found nothing without it), and a failed install is shown, not hidden.
-          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then sudo apt-get update -q >/dev/null 2>&1 || true; sudo apt-get install -y -q postgresql-client-16 2>&1 | tail -3 || true; fi
-          if [ -x /usr/lib/postgresql/16/bin/pg_dump ]; then export PATH="/usr/lib/postgresql/16/bin:$PATH"; fi
-          pg_dump --version
+          # The database is Postgres 16 in a container; the runner's own
+          # client is newer and no 16 client is offered for it, so
+          # backup-restore runs pg_dump and pg_restore inside the container.
+          docker exec "$E2E_PG_CONTAINER" pg_dump --version
           node loadtest/e2e/scenarios.mjs "$SCENARIOS" "$SCENARIO_PEOPLE" | tee "$RUNNER_TEMP/scenarios.txt"
