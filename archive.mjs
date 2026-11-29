@@ -691,9 +691,9 @@ export function shapeLines3(kind, period, part, entriesByTable, packs, madeAt = 
   return lines;
 }
 
-/** The secret packs are made with, when the database has them (migration 20261129200000) and ARCHIVE_PACKS is not "0". */
+/** The secret packs are made with, when the database has them (migration 20261129200000) and ARCHIVE_PACKS is "1" (off by default: a file that refers to a pack is not readable by the person from the panel without this program). */
 export async function loadPacks(rpc, env = process.env) {
-  if (String(env.ARCHIVE_PACKS ?? "1") === "0") return null;
+  if (String(env.ARCHIVE_PACKS ?? "0") !== "1") return null;
   try {
     const secret = await rpc("archive_pack_secret", {});
     return secret && Buffer.from(String(secret), "base64").length >= 32 ? { secret: String(secret) } : null;

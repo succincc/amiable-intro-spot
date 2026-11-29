@@ -250,7 +250,7 @@ async function weekly(e, { codec = "br", orphans = CODEC_MIGRATION } = {}) {
   try {
     policy = await e.rpc("archive_policy");
     // As main: packs only with brotli, and only when the database has them.
-    if (ar.chooseCodec(policy, { ARCHIVE_CODEC: codec }) === "br") packs = await ar.loadPacks(e.rpc, {});
+    if (ar.chooseCodec(policy, { ARCHIVE_CODEC: codec }) === "br") packs = await ar.loadPacks(e.rpc, { ARCHIVE_PACKS: "1" });
     if (PACKS_MIGRATION && codec === "br" && !packs) return 1;
   } catch {
     return 1;
@@ -838,7 +838,7 @@ if (want("packs") && PACKS_MIGRATION) {
   // The database refuses a file naming a pack not recorded, and acting on a file whose pack is gone.
   {
     const e = env(await newDb("packrefuse"));
-    const packs = await ar.loadPacks(e.rpc, {});
+    const packs = await ar.loadPacks(e.rpc, { ARCHIVE_PACKS: "1" });
     const pol = await e.rpc("archive_policy");
     const st = (await e.rpc("archive_plan", { p_user: A })).todo.find((t) => t.kind === "slim");
     const r = await ar.archivePart({ rpc: e.rpc, storage: e.storage, user: A, kind: st.kind, period: st.period, part: st.part, cut: pol.cut, act: false, codec: "br", packs });
@@ -891,7 +891,7 @@ if (want("packs") && PACKS_MIGRATION) {
   // Packs of nothing let go: stored never recorded, and recorded but named by no file for a week; packs a file names stay.
   {
     const e = env(await newDb("packorphans"));
-    const packs = await ar.loadPacks(e.rpc, {});
+    const packs = await ar.loadPacks(e.rpc, { ARCHIVE_PACKS: "1" });
     await weekly(e);
     const kept = (await endState(e)).objects.filter((n) => n.startsWith("packs/"));
     const fake = (text) => {

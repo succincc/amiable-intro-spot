@@ -31,8 +31,10 @@ name: storage
 # brotli once migration 20261129120000 is applied). Every step checks itself
 # against the database before it removes anything; the level decides how
 # soon (docs/STORAGE.md). usage.mjs prints what the free plan counts.
-# ARCHIVE_PACKS "0" keeps every description in its person's own files (default:
-# shared ones in encrypted packs once migration 20261129200000 is applied).
+# ARCHIVE_PACKS "1" puts descriptions three or more people hold in shared
+# encrypted packs (migration 20261129200000). Off by default: a file that
+# refers to a pack cannot be read from the panel without this program, and
+# the saving measured was 0-10%.
 
 on:
   schedule:
@@ -139,7 +141,7 @@ jobs:
           MODE: adaptive
           ARCHIVE_APPLY: ${{ (needs.safeguards.result == 'success' && (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY != '0'))) && '1' || '0' }}
           ARCHIVE_CODEC: ${{ vars.ARCHIVE_CODEC || 'br' }}
-          ARCHIVE_PACKS: ${{ vars.ARCHIVE_PACKS || '1' }}
+          ARCHIVE_PACKS: ${{ vars.ARCHIVE_PACKS || '0' }}
         run: node archive.mjs
       - name: What the free plan counts, measured (read only; counts and sizes)
         if: always()

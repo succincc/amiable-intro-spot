@@ -935,8 +935,8 @@ quiet.hideJob({ company: "ZQ" });
     (await ar.verifyPacks({ get: async () => { throw new Error("404"); } }, f3.gz))[0].startsWith("packs:"),
     JSON.stringify(got.tables) === JSON.stringify(ar.parseLines(plain.join("\n")).tables),
   ], [3, 2, [], null, true, true]);
-  check("packs: only with the database's secret, and ARCHIVE_PACKS=0 turns them off", [
-    (await ar.loadPacks(async () => secret, {}))?.secret === secret, await ar.loadPacks(async () => secret, { ARCHIVE_PACKS: "0" }), await ar.loadPacks(async () => { throw new Error("function not there"); }, {}), await ar.loadPacks(async () => "c2hvcnQ=", {}),
+  check("packs: only with the database's secret, and only when ARCHIVE_PACKS=1 (off by default)", [
+    (await ar.loadPacks(async () => secret, { ARCHIVE_PACKS: "1" }))?.secret === secret, await ar.loadPacks(async () => secret, {}), await ar.loadPacks(async () => { throw new Error("function not there"); }, { ARCHIVE_PACKS: "1" }), await ar.loadPacks(async () => "c2hvcnQ=", { ARCHIVE_PACKS: "1" }),
   ], [true, null, null, null]);
   process.env.USAGE_IMPORT_ONLY = "1";
   const { usageLines } = await import("./usage.mjs");
@@ -946,7 +946,7 @@ quiet.hideJob({ company: "ZQ" });
   ], ["  shared description packs: 2, 3 descriptions kept once, 1.0 MB; 4 archive files name them", false]);
   const wf2 = (await import("node:fs")).readFileSync(new URL("./.github/workflows/storage.yml", import.meta.url), "utf8");
   check("storage.yml: the safeguards run on every migration, without the packs migration and without the codec migration; ARCHIVE_PACKS reaches the run", [
-    /for v in all before_packs before_codec; do/.test(wf2), /before_packs \]; then upto=20261129200000/.test(wf2), /before_codec \]; then upto=20261129120000/.test(wf2), /ARCHIVE_PACKS: \$\{\{ vars\.ARCHIVE_PACKS \|\| '1' \}\}/.test(wf2),
+    /for v in all before_packs before_codec; do/.test(wf2), /before_packs \]; then upto=20261129200000/.test(wf2), /before_codec \]; then upto=20261129120000/.test(wf2), /ARCHIVE_PACKS: \$\{\{ vars\.ARCHIVE_PACKS \|\| '0' \}\}/.test(wf2),
   ], [true, true, true, true]);
 }
 
