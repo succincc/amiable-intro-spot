@@ -70,6 +70,24 @@ on:
         type: boolean
         required: false
         default: false
+      # A trial of the fall-back reader (agent.mjs), in this run only and
+      # needing no repository variable: where the engine's own filler stops
+      # on a page it cannot read, the reader may take the posting, for at
+      # most this many postings in the whole run. Never more than five
+      # whatever is typed here (agent.mjs TRIAL_MAX), never a job board's
+      # posting, never in a timed round, and in the owner's own round only.
+      # Everything else in the run is as it always is; every Submit still
+      # goes through the gate, and without "submit" above nothing is sent
+      # at all. docs/AGENT-TRIAL.md is the procedure.
+      agent_trial:
+        description: "Trial: the fall-back reader may take at most this many postings in this run (0 = off; never more than 5)"
+        required: false
+        default: "0"
+      agent_trial_everyone:
+        description: "Trial in every approved person's round, not only the owner's (leave unchecked)"
+        type: boolean
+        required: false
+        default: false
   # Scheduled runs submit ONLY if autopilot is switched on in the panel.
   #
   # This used to be decided by a YAML default: a scheduled run carries no
@@ -315,6 +333,13 @@ jobs:
           # (agent.mjs). Off unless the repository variable AGENT_FALLBACK is 1.
           AGENT_FALLBACK: ${{ vars.AGENT_FALLBACK }}
           AGENT_MAX_MODEL_CALLS: ${{ vars.AGENT_MAX_MODEL_CALLS }}
+          # A trial of it, this run's own (the agent_trial input): only a run
+          # started by hand that is not standing in for the timer carries it;
+          # every other run gets 0. The places are files in this run's own
+          # folder, so every person's round of the run shares one count.
+          AGENT_TRIAL: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.as_scheduled != 'true' && github.event.inputs.fresh_only != 'true' && github.event.inputs.agent_trial) || '0' }}
+          AGENT_TRIAL_PEOPLE: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.agent_trial_everyone == 'true') && 'everyone' || 'owner' }}
+          AGENT_TRIAL_DIR: ${{ runner.temp }}/agent-trial
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}

@@ -195,3 +195,17 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs boardreport.mjs
+      # The fall-back reader's trial (apply.yml's agent_trial, docs/AGENT-TRIAL.md):
+      # postings it took, forms the engine could not read that it got further
+      # on, where each value came from, submissions and the employer's word,
+      # model calls and requests, what was refused (model choices; requests to
+      # a host off the employer's sites, by kind), seconds a posting, peak
+      # memory, and the verdict on the stop criteria that can be counted.
+      # Reads only; counts only. Says "nothing taken" while no trial has run.
+      - name: The fall-back reader's trial, in counts, and its verdict (nothing taken while no trial has run)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs agenttrial.mjs

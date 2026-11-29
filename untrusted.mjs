@@ -37,13 +37,21 @@ export function ordersIn(text) {
 }
 
 /**
+ * Characters nobody sees and that change how words read or are shown: soft
+ * hyphens, zero-width and joining marks, direction marks, overrides and
+ * isolates (a line shown one way and read another), fillers, variation
+ * selectors, and the "tag" letters that spell text no screen draws.
+ */
+export const UNSEEN = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu;
+
+/**
  * A text from outside as information: characters nobody can see taken out,
  * sentences addressed to a program taken out, anything shaped like this
  * file's own fences broken, and cut to a length.
  */
 export function asInformation(text, max = 4000) {
   let t = String(text ?? "")
-    .replace(/[​-‏‪-‮⁠-⁤﻿­]/g, "")
+    .replace(UNSEEN, "")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ");
   for (const re of ORDERS) t = t.replace(re, " ");
   t = t.replace(/<<<|>>>/g, " ").replace(/```/g, "'''");

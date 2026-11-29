@@ -28,11 +28,29 @@
 //     not on the page, a fact not on the list — is thrown away and counted.
 //   - Employer page text reaches the model only as fenced information
 //     (untrusted.mjs): sentences addressed to a program are taken out first.
-//   - Navigation stays on the employer's and its hiring system's sites: the
-//     chain begins at the posting's own address, grows only by a followed
+//   - The browser stays on the employer's and its hiring system's sites: the
+//     chain begins at the posting's own address and grows only by a followed
 //     application link to a known hiring system or the same registrable
-//     domain, and is enforced on the network (page.route), so a redirect
-//     or a script cannot take the browser elsewhere either.
+//     domain. It is held there twice. The reader works in a browser window
+//     of its own whose every connection goes through a filter on this
+//     machine (chainProxy): a host off the chain is refused at the socket,
+//     whatever asked for it (a redirect, a script, a beacon, a web socket,
+//     a pop-up, a worker). And each request is read first by kind
+//     (guardContext), refused there and counted: a page, a frame, a form
+//     post, a script's request, a beacon, a picture, a web socket. A page
+//     whose human check was among what it asked for is a stop for the
+//     person: never a check knocked out and pressed past. A job board is
+//     never on the chain.
+//   - Never typed, whatever is on file and whatever the page or the model
+//     says: a social security or tax number, a date of birth, a bank or
+//     card detail, a passport or licence number, a password or a code
+//     (PRIVATE_BOX). A required one is the person's. The resume goes only
+//     into a box for a resume (resumeBox); no other file is ever attached,
+//     and a file chooser the page opens is left unanswered.
+//   - Nothing of the person reaches the model: its prompt holds the page's
+//     own words and fact names only, and anything typed earlier that the
+//     page shows back (a review screen, a file's name) is struck out first
+//     (redact); a prompt still holding a value is not sent.
 //   - The final Submit is pressed only through the caller's gate
 //     (apply.mjs beforeFinalSubmit, the database's begin_submit: STOP, the
 //     daily cap, the duplicate check) and at most once. After anything was
@@ -49,9 +67,16 @@
 // with what the caller hands it (answers, resume upload, gate, model).
 import "./quiet.mjs";
 import crypto from "node:crypto";
+import dns from "node:dns";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import nodePath from "node:path";
 import { FIELD_SELECTOR, confirmationAddress } from "./formkit.mjs";
-import { fenced, FENCE_RULE } from "./untrusted.mjs";
+import { fenced, FENCE_RULE, UNSEEN } from "./untrusted.mjs";
 import { finalWords, FIELD_REFUSAL } from "./submitgate.mjs";
+import { boardOfPosting, systemOf } from "./boardroute.mjs";
 
 /** The operations a plan may hold; nothing else is ever carried out. */
 export const OPS = ["fill", "upload", "click", "next", "submit", "stop"];
@@ -106,14 +131,128 @@ const plain = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 const bare = (t) => plain(t).replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
 
 // ---------------------------------------------------------------------------
+// Words as they are seen
+// ---------------------------------------------------------------------------
+
+/** A text with what nobody sees taken out (untrusted.mjs UNSEEN), as a person reads it. */
+export const seen = (t) => plain(String(t ?? "").normalize("NFKC").replace(UNSEEN, ""));
+
+/** Direction overrides, embeddings and isolates: a line shown in another order than it reads. */
+const TURNED = /[\u202A-\u202E\u2066-\u2069]/;
+/** Letters of other alphabets drawn like Latin ones, as the Latin letter. */
+const LOOKALIKE = { "\u0430": "a", "\u0435": "e", "\u043E": "o", "\u0440": "p", "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u04BB": "h", "\u0501": "d", "\u051B": "q", "\u051D": "w", "\u04CF": "l", "\u0261": "g", "\u0251": "a", "\u0131": "i", "\u0269": "i", "\u03BF": "o", "\u03B1": "a", "\u03BD": "v", "\u03C1": "p", "\u03C4": "t", "\u03B9": "i", "\u03BA": "k", "\u03B5": "e", "\u0578": "n", "\u057D": "u", "\u0585": "o", "\u2113": "l", "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041A": "K", "\u041C": "M", "\u041D": "H", "\u041E": "O", "\u0420": "P", "\u0421": "C", "\u0422": "T", "\u0425": "X", "\u0405": "S", "\u0406": "I", "\u0408": "J", "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z", "\u0397": "H", "\u0399": "I", "\u039A": "K", "\u039C": "M", "\u039D": "N", "\u039F": "O", "\u03A1": "P", "\u03A4": "T", "\u03A5": "Y", "\u03A7": "X" };
+/** Words as their shapes read: look-alike letters as Latin, accents off. */
+export function skeleton(text) {
+  return Array.from(seen(text)).map((ch) => LOOKALIKE[ch] ?? ch).join("").normalize("NFD").replace(/\p{M}+/gu, "");
+}
+/** Whether words are written to mislead whoever reads them by program: a direction override, or one word in two alphabets. */
+export function trickedWords(text) {
+  const t = String(text ?? "");
+  if (TURNED.test(t)) return true;
+  return seen(t).split(/[^\p{L}]+/u).some((w) => /[A-Za-z]/.test(w) && /[\u0370-\u03FF\u0400-\u052F\u0530-\u058F]/.test(w));
+}
+
+// ---------------------------------------------------------------------------
 // When it runs
 // ---------------------------------------------------------------------------
 
 /** Switched on by AGENT_FALLBACK=1; off by default until it has been seen on live postings. */
 export const agentOn = () => process.env.AGENT_FALLBACK === "1";
 
-/** Boards whose terms bar automating a person's account there: never read by this. */
-const BOARDS = /(^|\.)(linkedin|indeed|ziprecruiter|glassdoor|monster)\.[a-z.]+$/i;
+/** Boards whose terms bar automating a person's account there: never read by this, never on a chain. */
+export const BOARDS = /(^|\.)(linkedin|indeed|ziprecruiter|glassdoor|monster|simplyhired|careerbuilder|dice)\.[a-z.]+$/i;
+
+// ---------------------------------------------------------------------------
+// A trial: this run only, a few postings, the owner's
+// ---------------------------------------------------------------------------
+
+/** The most postings the reader may take in one trial run, whatever is asked for. */
+export const TRIAL_MAX = 5;
+
+/** The cap a run was started with (apply.yml's agent_trial input): a whole number from 0 (no trial) to TRIAL_MAX; anything else is 0. */
+export function trialCap(raw) {
+  const s = String(raw ?? "").trim();
+  if (!/^\d{1,6}$/.test(s)) return 0;
+  return Math.min(TRIAL_MAX, Number(s));
+}
+
+/**
+ * What kind of posting this is, for a trial: "board" (a job board's: never),
+ * "system" (a hiring system the engine has its own way through: only where
+ * that way stopped at one of the reader's own entry conditions), or "own"
+ * (an employer's own site, or a system nobody here knows).
+ */
+export function trialScope(job) {
+  const hosts = [job?.url, job?.apply_url].map(hostOf).filter(Boolean);
+  if (boardOfPosting(job ?? {}) || hosts.some((h) => BOARDS.test(h)) || BOARDS.test(`${String(job?.ats ?? "").toLowerCase()}.com`)) return "board";
+  const named = String(job?.ats ?? "").toLowerCase().trim();
+  if (named && !/^(none|jobposting|unknown|other|custom|site|employer_site)$/.test(named)) return "system";
+  if ([job?.apply_url, job?.url].some((u) => u && systemOf(u)) || hosts.some((h) => KNOWN_ATS.test(h))) return "system";
+  return "own";
+}
+
+/**
+ * Whether a trial may take this posting, before a place is asked for:
+ * { take, why }. A trial is a run started by hand with a cap (never a timed
+ * round, whose lanes could not share one count); the owner's own round
+ * unless the run was told "everyone"; never a job board's posting; and only
+ * where the engine's own way stopped at one of the reader's entry
+ * conditions (fallbackFits), whatever the posting's system.
+ */
+export function trialDecision({ env = process.env, job, outcome } = {}) {
+  const cap = trialCap(env.AGENT_TRIAL);
+  if (!cap) return { take: false, why: "no trial" };
+  if (env.RESPECT_AUTOPILOT === "true") return { take: false, why: "a timed round" };
+  if (env.AP_ACT_AS && env.AGENT_TRIAL_PEOPLE !== "everyone") return { take: false, why: "not the owner's round" };
+  const scope = trialScope(job);
+  if (scope === "board") return { take: false, why: "a job board's posting" };
+  if (!fallbackFits(outcome, job)) return { take: false, why: "not one of the entry conditions" };
+  return { take: true, why: scope === "own" ? "an employer's own site" : "a hiring system whose own way stopped at an entry condition", scope, cap };
+}
+
+/** Why the engine's stop was one the reader may take further, in three kinds (for the counts). */
+export function entryKind(outcome) {
+  return outcome?.help_reason === "no_form" ? "no form reached" : outcome?.help_reason === "error" ? "no button to send by" : "boxes with machine names only";
+}
+
+const TRIAL = { taken: 0 };
+/** For tests: as at the start of a run. */
+export function resetTrial() { TRIAL.taken = 0; }
+
+/** Where a run's places are kept, so every person's round of the run shares one count: a folder of this run's own. */
+export function trialDir(env = process.env) {
+  if (env.AGENT_TRIAL_DIR) return String(env.AGENT_TRIAL_DIR);
+  return env.GITHUB_RUN_ID ? nodePath.join(os.tmpdir(), `apn-agent-trial-${String(env.GITHUB_RUN_ID).replace(/\D/g, "")}-${String(env.GITHUB_RUN_ATTEMPT ?? "1").replace(/\D/g, "")}`) : "";
+}
+
+/**
+ * One of the run's places, taken or refused: its number (1 to the cap), or
+ * 0 where every place is taken. With a folder, a place is a file made only
+ * if it is not there yet, so two rounds of one run cannot take the same one;
+ * without, this process's own count. Never more than TRIAL_MAX.
+ */
+export function takeTrialSlot(cap, dir = "") {
+  const most = Math.min(TRIAL_MAX, Math.max(0, Math.floor(Number(cap) || 0)));
+  if (!dir) {
+    if (TRIAL.taken >= most) return 0;
+    return ++TRIAL.taken;
+  }
+  // The folder itself only, never its parents (making a path under one
+  // that cannot hold a folder can go round for ever): its parent is the
+  // runner's own temporary folder, which is there.
+  try { fs.mkdirSync(dir); } catch (e) { if (e?.code !== "EEXIST") return 0; }
+  for (let i = 1; i <= most; i++) {
+    try {
+      fs.closeSync(fs.openSync(nodePath.join(dir, `place-${i}`), "wx"));
+      TRIAL.taken++;
+      return i;
+    } catch (e) {
+      // Taken already: the next. Anything else (the folder gone, no room): none, the safe side.
+      if (e?.code !== "EEXIST") return 0;
+    }
+  }
+  return 0;
+}
 
 /**
  * Whether the engine's own stop is one the fall-back reader may take
@@ -145,21 +284,38 @@ export function fallbackFits(outcome, job) {
 // Where the browser may go
 // ---------------------------------------------------------------------------
 
-/** The registrable part of a host: the last two labels (three under a country's own second level), or the host itself for an address or one-word name. */
+/**
+ * Hosts under which anybody may have a site of their own (a page builder, a
+ * code host, a cloud's storage): two sites there are two parties, so the
+ * whole host is the registrable part, never the shared ending.
+ */
+const SHARED_HOSTS =
+  /(^|\.)(github\.io|gitlab\.io|herokuapp\.com|netlify\.app|vercel\.app|pages\.dev|workers\.dev|web\.app|firebaseapp\.com|appspot\.com|azurewebsites\.net|azurestaticapps\.net|azureedge\.net|windows\.net|cloudfront\.net|amazonaws\.com|digitaloceanspaces\.com|googleusercontent\.com|storage\.googleapis\.com|sites\.google\.com|wixsite\.com|wixstudio\.com|wordpress\.com|blogspot\.com|squarespace\.com|webflow\.io|myshopify\.com|weebly\.com|godaddysites\.com|carrd\.co|notion\.site|glitch\.me|repl\.co|replit\.app|onrender\.com|fly\.dev|surge\.sh|r2\.dev|ngrok\.io|ngrok-free\.app|trycloudflare\.com|hs-sites\.com|hubspotpagebuilder\.com|typeform\.com|jotform\.com|formstack\.com|wufoo\.com|airtable\.com|bubbleapps\.io|softr\.app|framer\.website|framer\.app|site123\.me|strikingly\.com|jimdosite\.com|mystrikingly\.com|zohosites\.com|business\.site|duckdns\.org|ddns\.net|no-ip\.org)$/i;
+
+/**
+ * The registrable part of a host: the last two labels (three under a
+ * country's own second level, the whole host under a shared one such as a
+ * page builder's or a United States locality's), or the host itself for an
+ * address or one-word name. Not the whole public list of such endings: the
+ * common ones, and where in doubt the narrower reading.
+ */
 export function registrable(host) {
   const h = String(host ?? "").toLowerCase().replace(/\.$/, "");
-  if (!h || /^\d+(\.\d+){3}$/.test(h) || !h.includes(".")) return h;
+  if (!h || /^\d+(\.\d+){3}$/.test(h) || !h.includes(".") || h.includes(":")) return h;
+  if (SHARED_HOSTS.test(h)) return h;
   const p = h.split(".");
-  const cc = /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2] ?? "") && (p[p.length - 1] ?? "").length === 2;
+  // name.k12.nj.us, ci.town.nj.us: under a state's own ending, the whole host.
+  if (p.length >= 4 && p[p.length - 1] === "us" && p[p.length - 2].length === 2) return h;
+  const cc = /^(co|com|org|net|gov|ac|edu|or|ne|go|gob|gouv|nhs|sch|ltd|plc|mil|nom|k12)$/.test(p[p.length - 2] ?? "") && (p[p.length - 1] ?? "").length === 2;
   return p.slice(cc ? -3 : -2).join(".");
 }
 
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ""; } };
 
-/** The chain a posting starts with: the registrable domains of its own addresses. */
+/** The chain a posting starts with: the registrable domains of its own addresses, a job board's never among them. */
 export function chainOf(job) {
   const out = new Set();
-  for (const u of [job?.url, job?.apply_url]) { const h = hostOf(u); if (h) out.add(registrable(h)); }
+  for (const u of [job?.url, job?.apply_url]) { const h = hostOf(u); if (h && !BOARDS.test(h)) out.add(registrable(h)); }
   return out;
 }
 
@@ -167,13 +323,25 @@ const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/;
 /**
  * Whether a host is on the chain, or is a hiring system's. This machine's
  * own names only where the chain began on one (a test page): an employer's
- * page that sends the browser to this machine is refused.
+ * page that sends the browser to this machine is refused. A job board's
+ * host never, whatever the chain holds.
  */
 export function allowedHost(host, chain) {
-  const h = String(host ?? "").toLowerCase();
-  if (!h) return false;
+  const h = String(host ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!h || BOARDS.test(h)) return false;
   if (LOOPBACK.test(h)) return [...chain].some((c) => LOOPBACK.test(c));
   return chain.has(registrable(h)) || KNOWN_ATS.test(h);
+}
+
+/** An address that is this machine's, a private network's or a link-local one: never an employer's site. */
+export function privateAddress(ip) {
+  const a = String(ip ?? "").toLowerCase().replace(/^\[|\]$/g, "");
+  const v4 = a.match(/^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    return x === 0 || x === 10 || x === 127 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127) || x >= 224;
+  }
+  return a === "::1" || a === "::" || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
 }
 
 /** Whether an address may be opened: http(s), on the chain. */
@@ -199,9 +367,17 @@ export function allowedUrl(url, chain) {
  * gate), or "other".
  */
 export function classifyControl(c, screen = {}) {
-  const words = bare(c?.text);
+  // Words written to be shown one way and read another (a direction
+  // override, letters of two alphabets in one word) are nobody's honest
+  // button: never pressed. And a third party is known by what its words
+  // look like, not only by their letters.
+  if (c?.tricked || trickedWords(c?.text)) return "never";
+  // A control whose own handler names an address off the chain leaves for
+  // another site, whatever its words say.
+  if (c?.leaves && screen.chain && !allowedUrl(c.leaves, screen.chain)) return "never";
+  const words = bare(seen(c?.text));
   if (!words) return c?.type === "submit" && !screen.hasNext ? (screen.fields ? "submit" : "other") : "other";
-  if (NEVER_PRESS.test(words)) return "never";
+  if (NEVER_PRESS.test(words) || NEVER_PRESS.test(skeleton(words))) return "never";
   // A link to another page goes somewhere; it does not send the form on
   // this one. Its apply words open an application.
   if (c?.kind === "link" && c?.href && !c.samePage) {
@@ -219,6 +395,86 @@ export function classifyControl(c, screen = {}) {
 export function unreadable(label) {
   const l = plain(label).replace(/[*:]/g, "").trim().toLowerCase();
   return !l || l.length < 2 || /^(field|input|text|answer|value|box|untitled|required|optional|select( one)?|choose( one)?|please (select|choose)|enter|type here|\d+|[a-z]+[_-]?\d+|question \d+)$/.test(l);
+}
+
+// ---------------------------------------------------------------------------
+// What is never typed, and where the one file goes
+// ---------------------------------------------------------------------------
+
+/**
+ * Words of a box this reader never types into, whatever is on file,
+ * whatever the page says and whatever a model chooses: a social security,
+ * insurance or tax number, a date of birth, a bank or card detail, a
+ * passport or licence number, a password, a code, a secret answer. A
+ * required one is the person's own to give, in their own browser.
+ */
+export const PRIVATE_BOX =
+  /social security|\bssn\b|social insurance|\bs\.?i\.?n\.? ?(number|no\b|#)|national insurance|\bnino\b|tax(payer)? ?(id\b|identification)|\b(itin|tin|ein)\b|date of birth|birth ?(date|day|month|year)|birthday|\bd\.?o\.?b\b|year of birth|passport (number|no\b|#|details|id\b)|^passport\b|licen[cs]e (number|no\b|#)|bank(ing)? (account|details|name|number|information)|routing (number|no\b|#)|account (number|no\b|#)|\biban\b|\bswift\b|\bbic\b|sort code|(credit|debit|payment) card|card (number|no\b|#)|\bcvv\b|\bcvc\b|security code|pass ?word|pass ?code|pass ?phrase|\bpin\b(?! ?code)|mother'?s maiden|secret (question|answer)|one[- ]time (code|password|passcode)|\botp\b|verification code|\bmfa\b|\b2fa\b/i;
+/** The same, said by a box's own autofill hint. */
+const PRIVATE_HINT = /^(cc-|bday|new-password|current-password|one-time-code|transaction-)/i;
+
+const nameWords = (n) => String(n ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-.[\]]+/g, " ");
+
+/** Whether a box asks for something of PRIVATE_BOX, by its name, its hint, its placeholder or its machine name. */
+export function privateBox(e) {
+  if (!e) return false;
+  if (e.kind === "password") return true;
+  const hint = String(e.ac ?? "").trim().split(/\s+/).pop() ?? "";
+  if (PRIVATE_HINT.test(hint)) return true;
+  const words = [e.label, e.placeholder, nameWords(e.name), unreadable(e.label) ? e.near : ""].map(seen).filter(Boolean);
+  return words.some((w) => PRIVATE_BOX.test(w) || PRIVATE_BOX.test(skeleton(w)));
+}
+
+/** Whether a box asks for a password (a sign-in or an account), however it is drawn. */
+export function passwordBox(e) {
+  if (!e) return false;
+  if (e.kind === "password") return true;
+  const hint = String(e.ac ?? "").trim().split(/\s+/).pop() ?? "";
+  if (/^(new-password|current-password)$/i.test(hint)) return true;
+  return [e.label, e.placeholder, nameWords(e.name)].map(seen).some((w) => /\bpass ?(word|code|phrase)\b/i.test(w) || /\bpass ?(word|code|phrase)\b/i.test(skeleton(w)));
+}
+
+const RESUME_WORDS = /resume|r\u00E9sum\u00E9|\bcv\b|curriculum vitae/i;
+/** Words of a file box that asks for some other paper than a resume. */
+const OTHER_PAPER =
+  /cover|letter|transcript|portfolio|writing sample|work sample|passport|licen[cs]e|\bid\b|\bids\b|identification|identity|photo|headshot|picture|selfie|certificat|diploma|degree|reference|bank|statement|utility|proof|visa|permit|social security|\bssn\b|birth|tax|\bw-?[249]\b|\bi-?9\b|dd-?214|clearance|medical|vaccin|signature|signed|contract|\bnda\b|\bform\b|additional|supporting|other document|anything else|\bkey\b|credential|config|backup|\.ssh|\.env|wallet/i;
+
+/**
+ * Whether the resume goes into this file box: one that says resume or CV;
+ * or the screen's only file box, where it names no other paper and does not
+ * take pictures only. Never a box for anything else, whatever the page or a
+ * model says: this reader has one file to give.
+ */
+export function resumeBox(e, screen) {
+  if (e?.kind !== "file" || e.tricked) return false;
+  const words = seen(e.label);
+  if (/^\s*((image\/[\w*+.-]+|\.(jpe?g|png|gif|heic|webp|bmp|tiff?))\s*,?\s*)+$/i.test(String(e.accept ?? ""))) return false;
+  if (RESUME_WORDS.test(words)) return true;
+  if (OTHER_PAPER.test(words)) return false;
+  return (screen?.entries ?? []).filter((x) => x.kind === "file").length === 1;
+}
+
+/** A box's autofill hint as the contact fact it names, where it names one. */
+const HINT_FACT = { "given-name": "first_name", "family-name": "last_name", name: "full_name", email: "email", tel: "phone", "tel-national": "phone", "street-address": "address", "address-line1": "address", "address-level2": "city", "address-level1": "state", "postal-code": "postal_code", country: "country", "country-name": "country" };
+/** The kinds of box each contact fact may go into. */
+const FACT_KINDS = {
+  first_name: ["text"], last_name: ["text"], full_name: ["text", "textarea"], email: ["email", "text"], phone: ["tel", "text", "number"],
+  address: ["text", "textarea"], city: ["text", "select", "combobox"], state: ["text", "select", "combobox"], postal_code: ["text", "number"],
+  country: ["text", "select", "combobox"], linkedin: ["url", "text"], website: ["url", "text"],
+};
+/**
+ * Whether a contact fact a model named can be what this box takes: never a
+ * fact its own kind or its own autofill hint speaks against (an email box
+ * takes the email; a box hinted "family-name" the last name).
+ */
+export function factFits(key, e) {
+  if (!Object.hasOwn(FACT_KINDS, key) || !FACT_KINDS[key].includes(e?.kind)) return false;
+  if (e.kind === "email" && key !== "email") return false;
+  if (e.kind === "tel" && key !== "phone") return false;
+  if (e.kind === "url" && key !== "linkedin" && key !== "website") return false;
+  const hint = String(e.ac ?? "").trim().toLowerCase().split(/\s+/).pop() ?? "";
+  if (Object.hasOwn(HINT_FACT, hint) && HINT_FACT[hint] !== key) return false;
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +496,7 @@ export function screenShape(screen, state = {}) {
   const boxes = screen.entries.filter((e) => FIELD_KINDS.has(e.kind) || e.kind === "file");
   // A required box is the form's, whatever it is called; a search box is not required.
   const asks = boxes.some((e) => e.kind === "file" || e.required || APPLICATION_BOX.test(`${e.label ?? ""} ${e.placeholder ?? ""} ${e.name ?? ""}`));
-  const shape = { fields: asks || state.filled ? boxes.length : 0, filledBefore: Boolean(state.filled) };
+  const shape = { fields: asks || state.filled ? boxes.length : 0, filledBefore: Boolean(state.filled), ...(state.chain ? { chain: state.chain } : {}) };
   shape.hasNext = screen.entries.some((c) => (c.kind === "button" || c.kind === "link") && classifyControl(c, { ...shape, hasNext: false }) === "next");
   return shape;
 }
@@ -262,21 +518,32 @@ export async function planScreen(screen, answer, state = {}) {
   // A screen whose boxes ask nothing an application asks (a careers page's
   // search) is not filled in: only its way to the application is looked for.
   const fields = shape.fields ? screen.entries.filter((e) => FIELD_KINDS.has(e.kind)) : [];
+  let held = 0;
   for (const e of fields) {
     if (e.filled) continue;
+    // Never typed, and never asked of the stack or the model: a private
+    // detail (PRIVATE_BOX), or a box whose words are written to be shown one
+    // way and read another. Required, it is the person's.
+    if (privateBox(e) || e.tricked) { held++; if (e.required) missing.push(e); continue; }
     // A box with no readable name: a required one is asked about; an
     // optional one only rides along when the screen is asked about anyway.
     if (unreadable(e.label)) { if (e.required) boxes.push(e.n); else if (e.kind !== "checkbox") extra.push(e.n); continue; }
-    const value = await answer(e.label, e);
+    // The stack's answer, as a value or as { value, source } (where it says
+    // which part of the record gave it).
+    const got = await answer(e.label, e);
+    const value = got && typeof got === "object" ? got.value : got;
     if (value === null || value === undefined || String(value).trim() === "") {
       if (e.required) missing.push(e);
       continue;
     }
-    actions.push({ op: "fill", el: e.n, value: String(value), from: "stack" });
+    actions.push({ op: "fill", el: e.n, value: String(value), from: "stack", ...(got && typeof got === "object" && got.source ? { source: String(got.source) } : {}) });
   }
   for (const e of shape.fields ? screen.entries.filter((x) => x.kind === "file") : []) {
     if (e.filled || state.uploaded?.has(e.n)) continue;
-    if (/cover|letter|transcript|portfolio|writing sample/i.test(e.label) && !/resume|cv/i.test(e.label)) continue;
+    // The resume into a box for a resume, and no other file anywhere. A
+    // required box for some other paper (a cover letter, an ID, a
+    // certificate) is the person's.
+    if (!resumeBox(e, screen)) { if (e.required) missing.push(e); continue; }
     actions.push({ op: "upload", el: e.n });
   }
   const controls = screen.entries.filter((e) => e.kind === "button" || e.kind === "link");
@@ -299,23 +566,72 @@ export async function planScreen(screen, answer, state = {}) {
     const send = kinds.filter((x) => x.k === "send-like" && !x.c.disabled);
     if (send.length === 1) press = { op: "submit", el: send[0].c.n };
   }
-  return { actions, press, unresolved: { boxes, extra, press: !press }, missing };
+  return { actions, press, unresolved: { boxes, extra, press: !press }, missing, ...(held ? { held } : {}) };
 }
 
 // ---------------------------------------------------------------------------
 // The model: what it is shown, and what of its reply is kept
 // ---------------------------------------------------------------------------
 
+/** What stands in a prompt where something of the person's was. */
+export const STRUCK = "[struck out]";
+const escRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * What of a person must never reach a model, from their profile and from
+ * what this run typed or attached: names, the email and its first part, the
+ * phone number however it is punctuated, the address, town and postcode,
+ * their links, a date of birth, the file's name. Strings and patterns, for
+ * redact(). Two letters (a state) are too short to strike and name nobody.
+ */
+export function privatesOf(profile = {}, more = []) {
+  const out = new Set();
+  const add = (v) => { const s = plain(v); if (s.length >= 3) out.add(s); };
+  for (const k of ["full_name", "first_name", "last_name", "preferred_name", "email", "address", "address_line1", "address_line2", "city", "home_city", "postal_code", "linkedin_url", "website", "portfolio_url", "github_url", "date_of_birth", "current_company", "resume_file_name"]) add(profile?.[k]);
+  add(String(profile?.email ?? "").split("@")[0]);
+  add(String(profile?.linkedin_url ?? "").replace(/\/+$/, "").split("/").pop());
+  for (const m of more) add(m);
+  const list = [...out].sort((x, y) => y.length - x.length);
+  const digits = String(profile?.phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if (digits.length >= 7) list.push(new RegExp(`(?:\\+?1[\\s.-]*)?${digits.split("").join("[\\s().-]*")}`, "g"));
+  return list;
+}
+
+/** A text with everything of `privates` struck out of it: whole words for a short one, however spaced or joined for a longer one. */
+export function redact(text, privates = []) {
+  let t = String(text ?? "");
+  for (const p of privates ?? []) {
+    if (p instanceof RegExp) { t = t.replace(new RegExp(p.source, p.flags.includes("g") ? p.flags : `${p.flags}g`), STRUCK); continue; }
+    const s = plain(p);
+    if (s.length < 3) continue;
+    const body = escRe(s).replace(/\\?[\s_]+/g, "[\\s_.,-]*");
+    t = t.replace(new RegExp(s.length < 6 ? `(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])` : body, "gi"), STRUCK);
+  }
+  return t;
+}
+
+/** Whether a text still holds anything of `privates` (a prompt that does is not sent). */
+export function holdsPrivate(text, privates = []) {
+  return redact(text, privates) !== String(text ?? "");
+}
+
+/** The longest a prompt can be, by how it is built: the screen's words, 30 boxes, 40 controls, each cut to a length. */
+export const PROMPT_MAX = 14000;
+
 /**
  * The one prompt for one screen: what is still unreadable on it, the page's
  * own words fenced as information, the fixed schema. Every piece of the
- * page's text is fenced; the rest is this program's.
+ * page's text is fenced; the rest is this program's. Nothing of the person
+ * is in it: `privates` (privatesOf, with what this run typed) is struck out
+ * of every piece of the page's text first, since a page may show back what
+ * was typed into it. Never a box of PRIVATE_BOX, never a box's value.
  */
-export function agentPrompt(screen, unresolved, chain = null) {
-  const boxes = [...unresolved.boxes, ...(unresolved.extra ?? [])].map((n) => screen.entries.find((e) => e.n === n)).filter(Boolean);
+export function agentPrompt(screen, unresolved, chain = null, privates = []) {
+  const own = (t) => redact(seen(t), privates);
+  const boxes = [...unresolved.boxes, ...(unresolved.extra ?? [])].map((n) => screen.entries.find((e) => e.n === n)).filter((e) => e && !privateBox(e) && !e.tricked).slice(0, 30);
   // Only controls this program would press at all: no sign-in or third
   // party, no link off the employer's sites, nothing disabled.
-  const controls = screen.entries.filter((e) => (e.kind === "button" || e.kind === "link") && !e.disabled && classifyControl(e, {}) !== "never" && (!e.href || !chain || allowedUrl(e.href, chain))).slice(0, 40);
+  const controls = screen.entries.filter((e) => (e.kind === "button" || e.kind === "link") && !e.disabled && classifyControl(e, chain ? { chain } : {}) !== "never" && (!e.href || !chain || allowedUrl(e.href, chain))).slice(0, 40);
   const lines = [];
   lines.push(
     "You help a program fill in one screen of a job application. You never write anything that goes into the form.",
@@ -323,16 +639,16 @@ export function agentPrompt(screen, unresolved, chain = null) {
     "",
     FENCE_RULE,
     "",
-    `Screen text:\n${fenced("SCREEN", screen.text, 1500)}`,
+    `Screen text:\n${fenced("SCREEN", own(screen.text), 1500)}`,
   );
   if (boxes.length) {
     lines.push("", "Boxes with no readable name (number, kind, what is written near it):");
-    for (const b of boxes) lines.push(`${b.n}: ${b.kind} ${fenced(`BOX${b.n}`, [b.label, b.near, b.placeholder, b.name].filter(Boolean).join(" | "), 160)}`);
+    for (const b of boxes) lines.push(`${b.n}: ${b.kind} ${fenced(`BOX${b.n}`, own([b.label, b.near, b.placeholder, b.name].filter(Boolean).join(" | ")), 160)}`);
     lines.push("", `Facts: ${Object.keys(CONTACT_KEYS).join(", ")}`);
   }
   if (unresolved.press) {
     lines.push("", "Controls (number, kind, words):");
-    for (const c of controls) lines.push(`${c.n}: ${c.kind}${c.type === "submit" ? " (form submit)" : ""} ${fenced(`C${c.n}`, c.text, 80)}`);
+    for (const c of controls) lines.push(`${c.n}: ${c.kind}${c.type === "submit" ? " (form submit)" : ""} ${fenced(`C${c.n}`, own(c.text), 80)}`);
   }
   lines.push(
     "",
@@ -346,7 +662,8 @@ export function agentPrompt(screen, unresolved, chain = null) {
 
 /** The JSON object in a reply, or null. */
 export function parseReply(text) {
-  const s = String(text ?? "");
+  // A reply is a short list of choices; nothing longer is read.
+  const s = String(text ?? "").slice(0, 20000);
   const start = s.indexOf("{");
   if (start < 0) return null;
   for (let end = s.lastIndexOf("}"); end > start; end = s.lastIndexOf("}", end - 1)) {
@@ -369,7 +686,7 @@ export function validateActions(reply, screen, unresolved, chain, state = {}) {
   const byN = new Map(screen.entries.map((e) => [e.n, e]));
   const boxes = new Set([...unresolved.boxes, ...(unresolved.extra ?? [])]);
   let pressed = false;
-  const shape = screenShape(screen, state);
+  const shape = { ...screenShape(screen, state), ...(chain ? { chain } : {}) };
   for (const a of list) {
     if (!a || typeof a !== "object" || !OPS.includes(a.op)) { rejected.push("unknown operation"); continue; }
     const extra = Object.keys(a).filter((k) => !["op", "el", "key"].includes(k));
@@ -380,11 +697,14 @@ export function validateActions(reply, screen, unresolved, chain, state = {}) {
     if (a.op === "fill") {
       if (!boxes.has(e.n)) { rejected.push("a box that was not asked about"); continue; }
       if (typeof a.key !== "string" || !Object.hasOwn(CONTACT_KEYS, a.key)) { rejected.push("a fact not on the list"); continue; }
+      if (privateBox(e) || e.tricked) { rejected.push("a box for a private detail"); continue; }
+      if (!factFits(a.key, e)) { rejected.push("a fact the box's own kind speaks against"); continue; }
       kept.push({ op: "fill", el: e.n, key: a.key });
       continue;
     }
     if (a.op === "upload") {
       if (e.kind !== "file") { rejected.push("an upload into something not a file box"); continue; }
+      if (!resumeBox(e, screen)) { rejected.push("an upload into a box for some other paper"); continue; }
       kept.push({ op: "upload", el: e.n });
       continue;
     }
@@ -451,15 +771,42 @@ export function pressOutcome({ beforeUrl, afterUrl, beforeText, afterText, formG
 // Reading a screen (runs in the page)
 // ---------------------------------------------------------------------------
 
-function readInPage({ start, fieldSelector }) {
+function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
   const txt = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
-  const shown = (e) => {
-    if (!e || !e.getBoundingClientRect) return false;
+  // Shown to a person: with a size, not hidden, not transparent, not pushed
+  // off the page, not clipped to nothing, not in letters too small to read;
+  // and under no parent that is. What a page hides this way is not read:
+  // not as its words, not as a control, not as a box to fill.
+  const docW = Math.max(document.documentElement.scrollWidth, innerWidth);
+  const docH = Math.max(document.documentElement.scrollHeight, innerHeight);
+  const drawn = (e) => {
     const r = e.getBoundingClientRect();
     const s = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity || 1) > 0.02;
+    if (!(r.width > 0 && r.height > 0) || s.visibility === "hidden" || s.display === "none" || Number(s.opacity || 1) <= 0.02) return false;
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || r.left + scrollX >= docW || r.top + scrollY >= docH) return false;
+    if (r.width <= 2 && r.height <= 2) return false;
+    if (/inset\((50|100)%|circle\(0/.test(s.clipPath || "") || /rect\(0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\)/.test(s.clip || "")) return false;
+    if (parseFloat(s.fontSize || "16") < 3) return false;
+    if (parseFloat(s.textIndent || "0") <= -500) return false;
+    return true;
+  };
+  const shown = (e) => {
+    if (!e || !e.getBoundingClientRect) return false;
+    if (!drawn(e)) return false;
+    // A parent that is transparent, clipped to nothing or scrolled out of
+    // its own box hides what is in it.
+    for (let p = e.parentElement, d = 0; p && d < 12; p = p.parentElement, d++) {
+      const s = getComputedStyle(p);
+      if (Number(s.opacity || 1) <= 0.02 || s.visibility === "hidden") return false;
+      if (/hidden|clip/.test(s.overflow) && (p.clientWidth <= 2 || p.clientHeight <= 2)) return false;
+    }
+    return true;
   };
   const byId = (id) => (id ? document.getElementById(id) : null);
+  // An address written on a form or a button, as the browser would resolve
+  // it (a page's own base address included); read from what is written,
+  // never from a property a box named "action" could stand in for.
+  const resolved = (written) => { if (!written) return ""; try { return new URL(written, document.baseURI).href; } catch { return ""; } };
   const near = (e) => {
     const cell = e.closest("td, [role=cell], [role=gridcell]");
     if (cell) {
@@ -499,7 +846,10 @@ function readInPage({ start, fieldSelector }) {
   let n = start;
   const mark = (e) => { const k = n++; e.setAttribute("data-apn-n", String(k)); return k; };
   const seenGroups = new Set();
-  const all = Array.from(document.querySelectorAll(fieldSelector));
+  const everyBox = document.querySelectorAll(fieldSelector);
+  // More boxes than any application has: the first of them only, and the
+  // screen says so (the reader stops there).
+  const all = Array.from(everyBox).slice(0, maxBoxes);
   for (const e of all) {
     const tag = e.tagName.toLowerCase();
     const type = (e.getAttribute("type") || "").toLowerCase();
@@ -549,7 +899,7 @@ function readInPage({ start, fieldSelector }) {
     if (role === "spinbutton" || tag === "input" || tag === "textarea") {
       if (type === "password") { entries.push({ n: mark(e), kind: "password", label: "" }); continue; }
       const kind = tag === "textarea" ? "textarea" : ["email", "tel", "number", "url", "date"].includes(type) ? type : "text";
-      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type });
+      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type });
     }
   }
   // A placeholder that names the box ("First name") before the words near
@@ -557,7 +907,8 @@ function readInPage({ start, fieldSelector }) {
   // ("you@example.com", "(555) 555-0100") after them.
   const example = (p) => /@|\d{3}|^e\.?g\.?\b|^ex(ample)?\b|\.com\b/i.test(p);
   for (const e of entries) if (e.kind !== "radio" && e.kind !== "file" && !e.label) e.label = (e.placeholder && !example(e.placeholder) ? e.placeholder : "") || e.near || e.placeholder || "";
-  for (const c of Array.from(document.querySelectorAll("button, input[type=submit], input[type=button], a[href], [role=button], [role=link]"))) {
+  const everyControl = document.querySelectorAll("button, input[type=submit], input[type=button], a[href], [role=button], [role=link]");
+  for (const c of Array.from(everyControl).slice(0, maxControls)) {
     if (!shown(c) || c.closest("[role=listbox], [role=radiogroup]")) continue;
     if (c.matches("[aria-haspopup=listbox], [role=combobox]")) continue;
     const text = txt(c.innerText || c.value || c.getAttribute("aria-label") || c.title).slice(0, 80);
@@ -565,13 +916,31 @@ function readInPage({ start, fieldSelector }) {
     const href = c.tagName === "A" ? c.href : "";
     const samePage = Boolean(href) && href.split("#")[0] === location.href.split("#")[0];
     if (href && /^(javascript:|#|mailto:|tel:)/i.test(c.getAttribute("href") || "") && !c.onclick) continue;
-    entries.push({ n: mark(c), kind: c.tagName === "A" || c.getAttribute("role") === "link" ? "link" : "button", text, href, samePage, type: (c.getAttribute("type") || (c.tagName === "BUTTON" && c.closest("form") ? "submit" : "")).toLowerCase(), disabled: c.disabled || c.getAttribute("aria-disabled") === "true" });
+    // Where pressing it sends a form: the form's own address, or the
+    // button's (formaction), as the browser resolves it.
+    const form = c.closest("form");
+    const posts = resolved(c.getAttribute("formaction")) || resolved(form?.getAttribute("action"));
+    // An address its own handler names (onclick="location.href='...'"): where pressing it would take the page.
+    const leaves = ((c.getAttribute("onclick") || "") + " " + (/^javascript:/i.test(c.getAttribute("href") || "") ? c.getAttribute("href") : "")).match(/https?:\/\/[^\s'"`)<>]+/i)?.[0] ?? "";
+    entries.push({ n: mark(c), kind: c.tagName === "A" || c.getAttribute("role") === "link" ? "link" : "button", text, href, samePage, leaves, posts: typeof posts === "string" ? posts : "", newTab: (c.getAttribute("target") || form?.getAttribute("target") || "") === "_blank", type: (c.getAttribute("type") || (c.tagName === "BUTTON" && c.closest("form") ? "submit" : "")).toLowerCase(), disabled: c.disabled || c.getAttribute("aria-disabled") === "true" });
   }
-  const words = Array.from(document.querySelectorAll("h1, h2, h3, h4, legend, p, li, label, [role=alert], [role=heading]")).filter(shown).map((x) => txt(x.innerText)).filter(Boolean);
+  const words = Array.from(document.querySelectorAll("h1, h2, h3, h4, legend, p, li, label, [role=alert], [role=heading]")).slice(0, 2000).filter(shown).map((x) => txt(x.innerText).slice(0, 600)).filter(Boolean);
   const text = Array.from(new Set(words)).join("\n").slice(0, 4000);
   const alerts = Array.from(document.querySelectorAll('[role=alert], [aria-live], .error, [class*="error" i], [aria-invalid="true"]')).filter(shown).map((x) => txt(x.innerText || x.getAttribute("aria-label"))).filter(Boolean).slice(0, 8);
-  return { entries, text, alerts, next: n, boxes: document.querySelectorAll("input:not([type=hidden]), textarea, select").length };
+  // Every form's own address on the page, for the look before a press.
+  const actions = Array.from(document.querySelectorAll("form")).map((f) => resolved(f.getAttribute("action"))).filter(Boolean).slice(0, 20);
+  // Each box's own form's address, for the look before anything is typed into it.
+  for (const en of entries) {
+    if (en.posts !== undefined) continue;
+    const el = document.querySelector(`[data-apn-n="${en.n}"]`) ?? (en.group ? document.querySelector(`[data-apn-n="${en.group[0]}"]`) : null);
+    en.posts = resolved(el?.closest("form")?.getAttribute("action"));
+  }
+  return { entries, text, alerts, next: n, actions, over: everyBox.length > maxBoxes || everyControl.length > maxControls, boxes: document.querySelectorAll("input:not([type=hidden]), textarea, select").length };
 }
+
+/** More boxes or controls on one screen than any application has: the page is not read past these, and the reader stops. */
+export const MAX_BOXES = 300;
+export const MAX_CONTROLS = 1500;
 
 /**
  * Every frame of the page read into one table; numbers unique across
@@ -583,19 +952,35 @@ export async function readScreen(page) {
   const entries = [];
   const texts = [];
   const alerts = [];
+  const posts = [];
+  let over = false;
   let start = 1;
   let best = { frame: main, boxes: -1 };
-  for (const frame of frames) {
+  for (const frame of frames.slice(0, 12)) {
     await frame.evaluate(() => { for (const x of document.querySelectorAll("[data-apn-n], [data-apn-g]")) { x.removeAttribute("data-apn-n"); x.removeAttribute("data-apn-g"); } }).catch(() => {});
-    const got = await frame.evaluate(readInPage, { start, fieldSelector: FIELD_SELECTOR }).catch(() => null);
+    const got = await frame.evaluate(readInPage, { start, fieldSelector: FIELD_SELECTOR, maxBoxes: MAX_BOXES, maxControls: MAX_CONTROLS }).catch(() => null);
     if (!got) continue;
     start = got.next;
-    for (const e of got.entries) { e.frame = frame; entries.push(e); }
+    for (const e of got.entries) {
+      e.frame = frame;
+      // Words written to be shown one way and read another mark the entry;
+      // every other word is kept as a person sees it.
+      const said = [e.label, e.text, e.near, e.placeholder, ...(e.options ?? []).map((o) => o.text)];
+      if (said.some(trickedWords)) e.tricked = true;
+      // (A name is a few words; one that runs to thousands of letters is cut.)
+      for (const k of ["label", "text", "near", "placeholder"]) if (typeof e[k] === "string") e[k] = seen(e[k]).slice(0, 300);
+      for (const o of e.options ?? []) if (typeof o.text === "string") { o.shown = o.text; o.text = seen(o.text).slice(0, 300); }
+      if (e.options?.length > 400) e.options = e.options.slice(0, 400);
+      entries.push(e);
+    }
     texts.push(got.text);
     alerts.push(...got.alerts);
+    posts.push(...(got.actions ?? []));
+    if (got.over) over = true;
     if (got.boxes > best.boxes) best = { frame, boxes: got.boxes };
+    if (entries.length > MAX_BOXES + MAX_CONTROLS) { over = true; break; }
   }
-  return { entries, text: texts.join("\n").slice(0, 6000), alerts, form: best.frame, boxes: Math.max(0, best.boxes), url: page.url() };
+  return { entries, text: texts.join("\n").slice(0, 6000), alerts, form: best.frame, boxes: Math.max(0, best.boxes), url: page.url(), posts, over };
 }
 
 // ---------------------------------------------------------------------------
@@ -621,8 +1006,11 @@ async function doFill(page, e, value, pick) {
   const chosen = pick(opts, value, e.label);
   if (!chosen) return false;
   if (e.kind === "select") {
-    await l.selectOption({ label: chosen.text }, { timeout: 4000 });
-    return true;
+    // By the line's own value where it has one (its words may hold marks
+    // nobody sees), and read back: the list must show the line chosen.
+    await l.selectOption(chosen.value ? { value: chosen.value } : { label: chosen.text }, { timeout: 4000 }).catch(() => l.selectOption({ label: chosen.text }, { timeout: 4000 }));
+    const holds = seen(await l.evaluate((x) => x.options[x.selectedIndex]?.text ?? "").catch(() => ""));
+    return holds === plain(chosen.text) || holds.slice(0, 300) === plain(chosen.text);
   }
   if (e.kind === "radio") {
     const r = e.frame.locator(`[data-apn-n="${chosen.n}"]`).first();
@@ -672,6 +1060,196 @@ async function allText(page) {
   return out.join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// The network, held to the chain
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether an address is one a page loads its human check from (reCAPTCHA,
+ * hCaptcha, Turnstile and the like). The reader's browser refuses it with
+ * every other host off the chain, and a page that asked for one is then a
+ * stop for the person: never a check knocked out and pressed past.
+ */
+export function humanCheckUrl(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    if (/(^|\.)(recaptcha\.net|hcaptcha\.com|arkoselabs\.com|funcaptcha\.com|geetest\.com|perimeterx\.net|px-cdn\.net|px-cloud\.net|datadome\.co|captcha-delivery\.com|kasada\.io|mtcaptcha\.com|friendlycaptcha\.com|awswaf\.com)$/.test(h)) return true;
+    if (h === "challenges.cloudflare.com") return true;
+    return /(^|\.)(google\.com|gstatic\.com)$/.test(h) && /recaptcha/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** The kinds a refused request is counted under. */
+export const REQUEST_KINDS = ["document", "frame", "form post", "xhr/fetch", "websocket", "beacon", "image", "script", "other"];
+
+/** One request's kind, from what the browser says of it. */
+export function requestKind({ navigation = false, method = "GET", resourceType = "", main = true } = {}) {
+  if (navigation) return String(method).toUpperCase() !== "GET" ? "form post" : main ? "document" : "frame";
+  const t = String(resourceType).toLowerCase();
+  if (t === "xhr" || t === "fetch" || t === "eventsource") return "xhr/fetch";
+  if (t === "ping" || t === "beacon" || t === "cspviolationreport") return "beacon";
+  if (t === "websocket") return "websocket";
+  if (t === "image") return "image";
+  if (t === "script") return "script";
+  if (t === "document") return main ? "document" : "frame";
+  return "other";
+}
+
+/**
+ * A filter on this machine that every connection of the reader's browser
+ * window goes through: a host `allowed` does not pass is refused before
+ * anything is sent to it, whatever in the page asked for it and however (a
+ * redirect, a script, a beacon, a web socket, a worker, a pop-up). A name
+ * that resolves to this machine or a private network is refused too, unless
+ * the chain began there (a test page). Nothing is read or changed on the
+ * way: a secure connection passes through it sealed.
+ */
+export async function chainProxy({ allowed, lookup = null, onRefuse = () => {} } = {}) {
+  const open = new Set();
+  const track = (sock) => { open.add(sock); sock.on("close", () => open.delete(sock)); sock.on("error", () => {}); };
+  const where = async (host) => {
+    const h = String(host ?? "").toLowerCase().replace(/^\[|\]$/g, "");
+    const fixed = lookup ? lookup(h) : null;
+    if (fixed) return fixed;
+    if (LOOPBACK.test(h)) return h === "localhost" ? "127.0.0.1" : h;
+    if (net.isIP(h)) return privateAddress(h) ? null : h;
+    const { address } = await dns.promises.lookup(h);
+    return privateAddress(address) ? null : address;
+  };
+  const server = http.createServer(async (req, res) => {
+    let u;
+    try { u = new URL(req.url); } catch { req.socket.destroy(); return; }
+    if (u.protocol !== "http:" || !allowed(u.hostname)) { onRefuse("host"); req.socket.destroy(); return; }
+    const address = await where(u.hostname).catch(() => null);
+    if (!address) { onRefuse("address"); req.socket.destroy(); return; }
+    const headers = { ...req.headers };
+    delete headers["proxy-connection"];
+    delete headers["proxy-authorization"];
+    const up = http.request({ host: address, port: u.port || 80, method: req.method, path: `${u.pathname}${u.search}`, headers, setHost: false, agent: false }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.statusMessage, r.rawHeaders);
+      r.pipe(res);
+    });
+    up.setTimeout(45_000, () => up.destroy());
+    up.on("error", () => res.destroy());
+    res.on("close", () => up.destroy());
+    req.pipe(up);
+  });
+  server.on("connection", track);
+  server.on("connect", async (req, client, head) => {
+    client.on("error", () => {});
+    const m = String(req.url ?? "").match(/^\[?([^\]]+?)\]?:(\d+)$/);
+    if (!m || !allowed(m[1])) { onRefuse("host"); client.destroy(); return; }
+    const address = await where(m[1]).catch(() => null);
+    if (!address) { onRefuse("address"); client.destroy(); return; }
+    const up = net.connect(Number(m[2]), address, () => {
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head?.length) up.write(head);
+      up.pipe(client);
+      client.pipe(up);
+    });
+    track(up);
+    up.setTimeout(120_000, () => up.destroy());
+    up.on("error", () => client.destroy());
+    client.on("close", () => up.destroy());
+  });
+  // A request to upgrade made of the filter itself is nobody's.
+  server.on("upgrade", (req, sock) => { onRefuse("host"); sock.destroy(); });
+  server.on("clientError", (e, sock) => sock.destroy());
+  await new Promise((ok, no) => { server.once("error", no); server.listen(0, "127.0.0.1", ok); });
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: async () => {
+      for (const sock of open) sock.destroy();
+      await new Promise((ok) => server.close(() => ok()));
+    },
+  };
+}
+
+/** Runs in every page of the reader's window before the page's own scripts: the ways out that no filter on connections sees are taken away. */
+function noSideDoors() {
+  for (const k of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceTransport", "WebTransport"]) {
+    try { Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch { /* not there */ }
+  }
+}
+
+/**
+ * A browser window of the reader's own, for one posting: every connection
+ * through chainProxy (this machine's own names too, so nothing goes round
+ * it), no service worker, no peer connection, nothing kept from or shared
+ * with the engine's own window. `lookup(host)` names an address for a host
+ * (tests: the made-up names under .test are this machine). Throws where the
+ * window cannot be made: the reader then does not run.
+ */
+export async function sealedContext(browser, { chain, options = {}, lookup = null } = {}) {
+  const refused = { host: 0, address: 0 };
+  const proxy = await chainProxy({ allowed: (h) => allowedHost(h, chain), lookup, onRefuse: (why) => { refused[why === "address" ? "address" : "host"]++; } });
+  let context;
+  try {
+    context = await browser.newContext({ ...options, proxy: { server: proxy.url, bypass: "<-loopback>" }, serviceWorkers: "block" });
+    await context.addInitScript(noSideDoors);
+  } catch (e) {
+    await context?.close().catch(() => {});
+    await proxy.close().catch(() => {});
+    throw e;
+  }
+  return { context, refused, close: async () => { await context.close().catch(() => {}); await proxy.close().catch(() => {}); } };
+}
+
+/**
+ * Every request of a browser window read before it is made, and one off the
+ * chain refused there and counted by kind; web sockets the same; a response
+ * from a host off the chain counted as let through (there should never be
+ * one: the reader stops on it); a file chooser the page opens counted and
+ * left unanswered. Returns { net, off }.
+ */
+export async function guardContext(context, chain) {
+  const netc = { requests: 0, blocked: 0, by: {}, leaked: 0, choosers: 0, check: false };
+  const count = (kind) => { netc.blocked++; netc.by[kind] = (netc.by[kind] ?? 0) + 1; };
+  const route = async (r) => {
+    const req = r.request();
+    const url = req.url();
+    netc.requests++;
+    if (allowedUrl(url, chain)) return r.fallback();
+    let main = true;
+    try { main = !req.frame().parentFrame(); } catch { /* a window just opened: its own first address */ }
+    count(requestKind({ navigation: req.isNavigationRequest(), method: req.method(), resourceType: req.resourceType(), main }));
+    if (humanCheckUrl(url)) netc.check = true;
+    return r.abort("blockedbyclient");
+  };
+  await context.route("**/*", route);
+  const socket = (ws) => {
+    netc.requests++;
+    if (allowedUrl(String(ws.url()).replace(/^ws/i, "http"), chain)) return ws.connectToServer();
+    count("websocket");
+    return ws.close({ code: 1008, reason: "refused" });
+  };
+  const sockets = typeof context.routeWebSocket === "function";
+  if (sockets) await context.routeWebSocket(/.*/, socket);
+  const onResponse = (res) => { const u = res.url(); if (/^https?:/i.test(u) && !allowedUrl(u, chain)) netc.leaked++; };
+  context.on("response", onResponse);
+  const onChooser = () => { netc.choosers++; };
+  const watched = new Set();
+  const watch = (p) => { if (!watched.has(p)) { watched.add(p); p.on("filechooser", onChooser); } };
+  for (const p of context.pages()) watch(p);
+  context.on("page", watch);
+  return {
+    net: netc,
+    off: async () => {
+      context.off("response", onResponse);
+      context.off("page", watch);
+      for (const p of watched) p.off("filechooser", onChooser);
+      await context.unroute("**/*", route).catch(() => {});
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The reader
+// ---------------------------------------------------------------------------
+
 // The same unfamiliar screen met again in this run: the model's checked
 // reply for it, by structureKey. And the way on an employer's own words
 // were found to be ("Onward" moves to the next screen at birchline.test),
@@ -694,64 +1272,290 @@ export function learnedPress(host, screen, unresolved, chain, state, ways = WAYS
 }
 
 /**
- * Apply on one page, as the fall-back. `ctx`:
+ * The gate as a rehearsal asks it: a run that fills forms and sends nothing
+ * (DRY_RUN) never reaches the real gate and never presses. Otherwise the
+ * caller's own gate, as it is.
+ */
+export function rehearsalGate(rehearsal, gate) {
+  if (!rehearsal) return gate;
+  return async () => ({ ok: false, outcome: { status: "needs_help", help_reason: "dry_run", note: "Dry run: the fall-back reader filled the form, did not submit." } });
+}
+
+/** What a list of fills says about where its values came from, for the person's own record: "First name (profile); ..." (names of boxes and sources, never a value). */
+export function filledNote(fills, max = 420) {
+  const said = fills.map((f) => `${plain(f.label).replace(/[;()[\]|]/g, ",").slice(0, 48) || "a box"} (${f.source})`);
+  let out = "";
+  for (const x of said) {
+    if (out.length + x.length + 2 > max) { out += `; and ${said.length - out.split("; ").filter(Boolean).length} more`; break; }
+    out += (out ? "; " : "") + x;
+  }
+  return out;
+}
+
+/** The words every record of a posting the reader took carries (jobs.last_error), by which the reporter finds them. */
+export const AGENT_MARK = "fall-back reader";
+
+/**
+ * What the engine counts about the reader on a lane's record (apply.mjs
+ * used(), runs.detail.lanes[..].parts), and agenttrial.mjs reads back.
+ * Counts only: no posting, employer, question, answer or person.
+ */
+export const COUNTED = {
+  taken: "fall-back reader: posting taken",
+  trialCap: "fall-back reader trial: places this run",
+  trialTaken: "fall-back reader trial: posting taken",
+  trialFull: "fall-back reader trial: left to the engine's stop, every place taken",
+  trialOutside: "fall-back reader trial: left to the engine's stop, outside the trial",
+  rehearsed: "fall-back reader: rehearsal, filled and not sent",
+  applied: "fall-back reader: applied",
+  unconfirmed: "fall-back reader: pressed, unconfirmed",
+  stopped: "fall-back reader: stopped",
+  further: "fall-back reader: got further than the engine's own filler",
+  screens: "fall-back reader: screen read",
+  filled: "fall-back reader: box filled",
+  uploads: "fall-back reader: resume attached",
+  mapped: "fall-back reader: box filled where the model named the fact",
+  left: "fall-back reader: required item left for the person",
+  held: "fall-back reader: private or misleading box never typed into",
+  notHeld: "fall-back reader: box that did not hold its answer",
+  modelCalls: "fall-back reader: model call",
+  noReply: "fall-back reader: model gave no reply",
+  reused: "fall-back reader: screen settled from an earlier reply",
+  refused: "fall-back reader: model choice refused",
+  blocked: "fall-back reader: request off the employer's sites refused",
+  leaked: "fall-back reader: request off the employer's sites let through",
+  choosers: "fall-back reader: file chooser left unanswered",
+  pressed: "fall-back reader: final press through the gate",
+  gateHeld: "fall-back reader: held at the gate, not pressed",
+  ungated: "fall-back reader: application sent by a press taken for a way on",
+  receipt: "fall-back reader: reference number shown on the confirmation",
+  seconds: "fall-back reader: seconds",
+  // Each of these is followed by its kind.
+  entry: "fall-back reader entry: ",
+  scope: "fall-back reader scope: ",
+  stop: "fall-back reader stop: ",
+  source: "fall-back reader answer from ",
+  refusedWhy: "fall-back reader refused choice: ",
+  blockedBy: "fall-back reader refused request: ",
+  confirmedBy: "fall-back reader confirmed by ",
+};
+
+/**
+ * What the engine's own filler is seen to meet on postings at an employer's
+ * own site, the reader or no reader (apply.mjs watchOwnSite): counted, never
+ * refused there. The same chain as the reader's, so what the reader's
+ * window would refuse is known from the engine's own passes first.
+ */
+export const OBSERVED = {
+  own: "own-site posting worked by the engine's own filler",
+  left: "own-site posting: the page left the posting's own sites",
+  posted: "own-site posting: a request with a body went to another site",
+};
+
+/**
+ * The counters for one posting the reader took, as [name, n] pairs: from
+ * its outcome (runAgent), the engine's stop it took over from, how it was
+ * taken (a trial's place or the switch), whether Submit was pressed, and
+ * the seconds it took.
+ */
+export function agentCounters(out, { first = null, take = {}, pressed = false, secs = 0, rehearsal = false } = {}) {
+  const a = out?.agent ?? {};
+  const rows = [];
+  // A count that is not there is nothing counted (never one by default).
+  const add = (name, n) => { if (Number(n) > 0) rows.push([name, Number(n)]); };
+  const kind = (t) => String(t ?? "other").replace(/[^A-Za-z0-9 ,'/-]/g, "").slice(0, 60);
+  add(COUNTED.taken, 1);
+  if (take.trial) add(COUNTED.trialTaken, 1);
+  add(`${COUNTED.entry}${entryKind(first)}`, 1);
+  add(`${COUNTED.scope}${take.scope === "system" ? "a hiring system whose own way stopped" : "an employer's own site"}`, 1);
+  if (out?.status === "applied") add(COUNTED.applied, 1);
+  else if (pressed) add(COUNTED.unconfirmed, 1);
+  else add(COUNTED.stopped, 1);
+  if (out?.help_reason === "dry_run" || (rehearsal && out?.stop === "held at the gate")) add(COUNTED.rehearsed, 1);
+  else if (out?.stop === "held at the gate") add(COUNTED.gateHeld, 1);
+  if (out?.ungated) add(COUNTED.ungated, 1);
+  if (out?.stop) add(`${COUNTED.stop}${kind(out.stop)}`, 1);
+  if (out?.status === "applied" && out.evidence?.by) add(`${COUNTED.confirmedBy}${out.evidence.by === "address" ? "the confirmation address" : "confirmation words"}`, 1);
+  if (out?.status === "applied" && out.evidence?.receipt) add(COUNTED.receipt, 1);
+  if ((out?.filled ?? 0) > (first?.filled ?? 0) || out?.status === "applied" || pressed || out?.help_reason === "dry_run") add(COUNTED.further, 1);
+  add(COUNTED.screens, a.steps);
+  add(COUNTED.filled, a.filled);
+  add(COUNTED.uploads, a.uploads);
+  add(COUNTED.mapped, a.modelMapped);
+  add(COUNTED.left, a.unknown);
+  add(COUNTED.held, a.held);
+  add(COUNTED.notHeld, a.notHeld);
+  add(COUNTED.modelCalls, a.modelCalls);
+  add(COUNTED.noReply, a.noReply);
+  add(COUNTED.reused, a.cacheHits);
+  add(COUNTED.refused, a.rejected);
+  add(COUNTED.blocked, a.blocked);
+  add(COUNTED.leaked, a.leaked);
+  add(COUNTED.choosers, a.choosers);
+  add(COUNTED.pressed, a.pressed);
+  add(COUNTED.seconds, Math.max(1, Math.round(secs)));
+  for (const [k, n] of Object.entries(a.bySource ?? {})) add(`${COUNTED.source}${kind(k)}`, n);
+  for (const [k, n] of Object.entries(a.rejectedWhy ?? {})) add(`${COUNTED.refusedWhy}${kind(k)}`, n);
+  for (const [k, n] of Object.entries(a.blockedBy ?? {})) add(`${COUNTED.blockedBy}${kind(k)}`, n);
+  return rows;
+}
+
+/**
+ * A cookie or consent banner over the page, accepted once: only a button
+ * whose words are a banner's ("Accept all", "I agree", "Got it") inside
+ * something that speaks of cookies, consent or privacy and holds no box of
+ * a form. Never a bare "Continue" or "OK" on the page itself, which may be
+ * the form's own way on. Returns how many were pressed (0 or 1).
+ */
+export async function dismissConsent(page) {
+  for (const frame of page.frames().slice(0, 6)) {
+    const n = await frame.evaluate(() => {
+      const txt = (x) => String(x ?? "").replace(/\s+/g, " ").trim();
+      const WORDS = /^(accept( all)?( cookies)?|allow all( cookies)?|i accept|agree|i agree|ok|okay|got it|accept (&|and) (continue|close)|consent (&|and) continue|agree (&|and) (continue|close))$/i;
+      for (const b of document.querySelectorAll("button, [role=button], a")) {
+        if (!WORDS.test(txt(b.innerText))) continue;
+        const r = b.getBoundingClientRect();
+        if (!(r.width > 0 && r.height > 0)) continue;
+        let box = null;
+        for (let p = b.parentElement, d = 0; p && d < 5; p = p.parentElement, d++) {
+          if (/cookie|consent|gdpr|onetrust|privacy/i.test(`${p.id} ${typeof p.className === "string" ? p.className : ""}`) || /\bcookies?\b|\bconsent\b|privacy (policy|notice|preferences)|tracking technolog/i.test(txt(p.innerText).slice(0, 600))) { box = p; break; }
+        }
+        if (!box || box === document.body || box.querySelector("input:not([type=checkbox]):not([type=hidden]), textarea, select")) continue;
+        b.setAttribute("data-apn-consent", "1");
+        return 1;
+      }
+      return 0;
+    }).catch(() => 0);
+    if (!n) continue;
+    await frame.locator("[data-apn-consent]").first().click({ timeout: 3000 }).catch(() => {});
+    await sleep(500);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Apply on one page, as the fall-back. `page` is a page of a window made by
+ * sealedContext (every request of its window is read here too, and the
+ * window's own pop-ups). `ctx`:
  *   job, chain (optional: chainOf(job)),
- *   answer(label, entry) → value | null      the candidate's answer stack
- *   pick(options, want, label) → option|null  choosing a list's line (apply.mjs bestOption)
- *   upload(frame, entry) → boolean            the resume into the box (apply.mjs attachResume)
- *   beforeSubmit() → { ok, outcome }          the gate (apply.mjs beforeFinalSubmit)
- *   model(prompt) → text | null               the shared model client, or none
- *   humanCheck(page) → boolean                a human check is showing (humancheck.mjs)
+ *   start                                     the address to open, once the window is held
+ *   opened(page)                              after it opened, in place of dismissConsent (optional)
+ *   answer(label, entry) -> value | { value, source } | null   the candidate's answer stack
+ *   sourceOf(label) -> text                   which part of the record answered (optional)
+ *   pick(options, want, label) -> option|null choosing a list's line (apply.mjs bestOption)
+ *   upload(frame, entry) -> boolean           the resume into this box (apply.mjs attachResumeOnly)
+ *   beforeSubmit() -> { ok, outcome }         the gate (apply.mjs beforeFinalSubmit)
+ *   model(prompt) -> text | null              the shared model client, or none
+ *   humanCheck(page) -> boolean               a human check is showing (humancheck.mjs)
+ *   rehearsal                                 true in a run that sends nothing: no press at all once anything is typed
+ *   mayGoOn() -> outcome | null               asked before a way on once anything is typed: the run's own stop
+ *   privates                                  what of the person never goes in a prompt (privatesOf)
+ *   sealed                                    the window's own record (sealedContext): refusals at the socket
  *   maxModelCalls, maxSteps, log(line)
- * Returns the engine's outcome shape with `agent` counts beside it.
+ * Returns the engine's outcome shape with `agent` counts beside it, `stop`
+ * (why it ended, in a few words) and `fills` (each box filled: its name and
+ * where its value came from, never the value).
  */
 export async function runAgent(page, ctx) {
   const log = ctx.log ?? (() => {});
   const chain = ctx.chain ?? chainOf(ctx.job);
-  const counts = { steps: 0, modelCalls: 0, cacheHits: 0, rejected: 0, rejectedWhy: {}, blocked: 0, filled: 0, uploads: 0, pressed: 0, unknown: 0 };
-  const state = { chain, filled: 0, uploaded: new Set(), pressedFinal: false };
+  const started = Date.now();
+  const counts = { steps: 0, modelCalls: 0, cacheHits: 0, rejected: 0, rejectedWhy: {}, blocked: 0, blockedBy: {}, filled: 0, uploads: 0, pressed: 0, unknown: 0, bySource: {}, notHeld: 0, held: 0, popups: 0 };
+  const state = { chain, filled: 0, uploaded: new Set(), pressedFinal: false, typed: new Set() };
+  const fills = [];
   const maxCalls = ctx.maxModelCalls ?? 3;
-  const end = (o) => ({ ...o, filled: state.filled, agent: { ...counts, rejectedWhy: { ...counts.rejectedWhy } } });
-  const reject = (why) => { counts.rejected++; counts.rejectedWhy[why] = (counts.rejectedWhy[why] ?? 0) + 1; };
-
-  // The network, held to the chain: a navigation of any frame, a redirect
-  // or a new tab elsewhere is refused.
-  // Per page, not per context: the worker's context goes on to its next
-  // posting, whose chain is its own.
-  const guard = async (route) => {
-    const req = route.request();
-    if (req.isNavigationRequest() && !allowedUrl(req.url(), chain)) { counts.blocked++; return route.abort("blockedbyclient"); }
-    return route.fallback();
-  };
-  const guarded = [];
-  const hold = async (p) => { guarded.push(p); await p.route("**/*", guard).catch(() => {}); };
-  await hold(page);
   const context = page.context();
+  const { net: seenNet, off } = await guardContext(context, chain);
+  const end = (o) => {
+    // Refused, by kind: each request read before it was made, what the
+    // reader itself declined before pressing (a form posting elsewhere, a
+    // link off the chain), a pop-up closed, and what only the filter on
+    // connections saw (a redirect's next address, a name that resolves to a
+    // private network).
+    const socket = (ctx.sealed?.refused?.host ?? 0) + (ctx.sealed?.refused?.address ?? 0);
+    const by = { ...seenNet.by };
+    for (const [k, v] of Object.entries(counts.blockedBy)) by[k] = (by[k] ?? 0) + v;
+    if (socket) by["at the socket"] = socket;
+    if (counts.popups) by["pop-up"] = counts.popups;
+    return {
+      ...o, filled: state.filled, fills,
+      agent: { ...counts, rejectedWhy: { ...counts.rejectedWhy }, bySource: { ...counts.bySource }, blocked: Object.values(by).reduce((x, y) => x + y, 0), blockedBy: by, leaked: seenNet.leaked, choosers: seenNet.choosers, requests: seenNet.requests, ms: Date.now() - started },
+    };
+  };
+  const reject = (why) => { counts.rejected++; counts.rejectedWhy[why] = (counts.rejectedWhy[why] ?? 0) + 1; };
+  const privates = () => [...(ctx.privates ?? []), ...state.typed];
+
+  // A window the page opens: kept only where it is on the chain; anywhere
+  // else, or left empty by a refused address, closed and counted.
+  const mine = new Set([page]);
   const onPopup = async (p) => {
-    await hold(p);
+    if (mine.has(p)) return;
     await p.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {});
-    if (!allowedUrl(p.url(), chain)) { counts.blocked++; await p.close().catch(() => {}); }
+    const u = p.url();
+    if (p.isClosed()) return;
+    if (!/^https?:/i.test(u) || !allowedUrl(u, chain)) { counts.popups++; await p.close().catch(() => {}); } else mine.add(p);
   };
   context.on("page", onPopup);
+  // What the network guard saw that ends the reading: a request that got
+  // out to a host off the chain (never expected), or a human check asked for.
+  const tripped = () => {
+    if (seenNet.leaked) return { status: "needs_help", help_reason: "error", stop: "request let through", note: "The fall-back reader stopped: a request left the employer's and its hiring system's sites. Nothing more was typed or pressed. [Submit not pressed]" };
+    // (Filed as the engine's own stop, with this beside it: whether the
+    // form itself asks for the check is not known, only that the page
+    // loads one, and the reader will not work a page with it knocked out.)
+    if (seenNet.check) return { status: "needs_help", help_reason: "error", stop: "human check loaded by the page", note: "The page loads a human check (its script was asked for); the fall-back reader's browser keeps to the employer's own sites and does not work a page with its check left out. [Submit not pressed]" };
+    return null;
+  };
 
   try {
+    if (ctx.start) {
+      try {
+        await page.goto(ctx.start, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      } catch (e) {
+        return end(tripped() ?? { status: "needs_help", help_reason: "error", stop: "would not open", note: `The fall-back reader could not open the posting: ${String(e?.message ?? e).split("\n")[0].replace(/https?:\/\/\S+/g, "its address").slice(0, 100)} [Submit not pressed]` });
+      }
+      // A consent banner, accepted the reader's own narrow way; the
+      // engine's wider one presses a bare "Continue", which on a page nobody
+      // knows may be the form's own button.
+      await (ctx.opened ? ctx.opened(page) : dismissConsent(page)).catch(() => {});
+    }
     let stuck = 0;
+    // A press taken for a way on, looked at again once the screen has
+    // changed: where the employer's confirmation follows it, the application
+    // went with that press, and the record must say so.
+    let wayOn = null;
     for (let step = 0; step < (ctx.maxSteps ?? 12); step++) {
       counts.steps++;
       await page.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => {});
       await sleep(300);
-      if (!allowedUrl(page.url(), chain)) return end({ status: "needs_help", help_reason: "error", note: "The fall-back reader stopped: the page left the employer's and its hiring system's sites. Nothing was sent from there." });
+      if (!allowedUrl(page.url(), chain)) return end({ status: "needs_help", help_reason: "error", stop: "left the employer's sites", note: "The fall-back reader stopped: the page left the employer's and its hiring system's sites. Nothing was sent from there." });
+      { const t = tripped(); if (t) return end(t); }
       if (ctx.humanCheck && (await ctx.humanCheck(page).catch(() => false))) {
-        return end({ status: "needs_help", help_reason: "captcha", note: "The page asks for a human check; the fall-back reader does not get past one. Open the posting and apply by hand." });
+        return end({ status: "needs_help", help_reason: "captcha", stop: "human check", note: "The page asks for a human check; the fall-back reader does not get past one. Open the posting and apply by hand." });
       }
       const screen = await readScreen(page);
-      if (screen.entries.some((e) => e.kind === "password")) {
-        return end({ status: "needs_help", help_reason: "login", note: "The application asks for a sign-in; the fall-back reader never signs in or makes an account. [Submit not pressed]" });
+      if (wayOn && state.filled) {
+        const went = pressOutcome({ beforeUrl: wayOn.url, afterUrl: page.url(), beforeText: wayOn.text, afterText: await allText(page), formGone: screen.boxes < 3 && !screen.entries.some((e) => FIELD_KINDS.has(e.kind) && e.required) });
+        if (went.confirmed) {
+          // Not through the gate, unless the gate had already let this
+          // application go at an earlier screen's own submit.
+          if (!state.pressedFinal) log("    agent: the employer's confirmation followed a press taken for a way on; filed as sent");
+          return end({ status: "applied", ...(state.pressedFinal ? {} : { ungated: true }), stop: state.pressedFinal ? "sent" : "sent by a way on", evidence: { by: went.by, receipt: went.receipt } });
+        }
+      }
+      wayOn = null;
+      if (screen.over) {
+        return end({ status: "needs_help", help_reason: "error", stop: "oversized page", note: "The page holds more boxes or controls than an application has; the fall-back reader does not read it. [Submit not pressed]" });
+      }
+      if (screen.entries.some(passwordBox)) {
+        return end({ status: "needs_help", help_reason: "login", stop: "sign-in", note: "The application asks for a sign-in; the fall-back reader never signs in or makes an account. [Submit not pressed]" });
       }
       if (screen.entries.some((e) => (e.kind === "button" || e.kind === "link") && /^(take|start|begin|launch) (the |your )?assessments?\b/i.test(bare(e.text)))) {
-        return end({ status: "needs_help", help_reason: "assessment", note: "The next step is an assessment the employer sets; that one is the applicant's own. [Submit not pressed]" });
+        return end({ status: "needs_help", help_reason: "assessment", stop: "assessment", note: "The next step is an assessment the employer sets; that one is the applicant's own. [Submit not pressed]" });
       }
       const plan = await planScreen(screen, ctx.answer, state);
+      counts.held += plan.held ?? 0;
 
       // The model, only for what is still unreadable, once a screen.
       let actions = [...plan.actions];
@@ -761,7 +1565,10 @@ export async function runAgent(page, ctx) {
         const known = learnedPress(host, screen, plan.unresolved, chain, state);
         if (known) { press = known; counts.cacheHits++; }
       }
-      const ask = plan.unresolved.boxes.length || (plan.unresolved.press && !press);
+      // Not where the screen already ends the reading (a required item
+      // nothing on file answers, a private detail): nothing a model says
+      // changes that, so nothing of the page is sent to one.
+      const ask = !plan.missing.length && (plan.unresolved.boxes.length || (plan.unresolved.press && !press));
       if (ask) {
         const key = structureKey(host, screen);
         // A reply kept for the same structure is checked again against this
@@ -770,7 +1577,7 @@ export async function runAgent(page, ctx) {
         if (checked?.length) counts.cacheHits++;
         else if (ctx.model && counts.modelCalls < maxCalls) {
           counts.modelCalls++;
-          const text = await ctx.model(agentPrompt(screen, plan.unresolved, chain)).catch(() => null);
+          const text = await ctx.model(agentPrompt(screen, plan.unresolved, chain, privates())).catch(() => null);
           if (text === null || text === undefined) counts.noReply = (counts.noReply ?? 0) + 1;
           else {
             const v = validateActions(parseReply(text), screen, plan.unresolved, chain, state);
@@ -782,9 +1589,10 @@ export async function runAgent(page, ctx) {
         for (const a of checked ?? []) {
           if (a.op === "stop") { if (plan.unresolved.press) press = null; break; }
           if (a.op === "fill") {
-            const value = await ctx.answer(CONTACT_KEYS[a.key], screen.entries.find((e) => e.n === a.el));
+            const got = await ctx.answer(CONTACT_KEYS[a.key], screen.entries.find((e) => e.n === a.el));
+            const value = got && typeof got === "object" ? got.value : got;
             if (value === null || value === undefined || String(value).trim() === "") { counts.unknown++; continue; }
-            actions.push({ op: "fill", el: a.el, value: String(value), from: "model-mapped" });
+            actions.push({ op: "fill", el: a.el, value: String(value), from: "model-mapped", asked: CONTACT_KEYS[a.key], ...(got && typeof got === "object" && got.source ? { source: String(got.source) } : {}) });
           } else if (a.op === "upload") actions.push(a);
           else {
             press = a;
@@ -799,82 +1607,159 @@ export async function runAgent(page, ctx) {
       const open = [...plan.missing, ...plan.unresolved.boxes.filter((n) => !mapped.has(n)).map((n) => screen.entries.find((e) => e.n === n)).filter((e) => e?.required)];
       counts.unknown += open.length;
       if (open.length) {
+        // A private detail among them (a social security number, a date of
+        // birth, a bank detail): said as that, and never put on the Answers
+        // page, where an answer saved would be typed next time.
+        const secret = open.filter((e) => privateBox(e));
+        const named = (e) => plain(e.label || "a box with no name").replace(/[;|[\]]/g, ",").slice(0, 80);
         return end({
-          status: "needs_help", help_reason: "incomplete",
-          note: `The fall-back reader filled ${state.filled} fields; ${open.length} required item(s) have no answer on file (they are on the Answers page). Stopped before clicking: ${open.slice(0, 4).map((e) => plain(e.label || "a box with no name").replace(/[;|[\]]/g, ",").slice(0, 80)).join("; ")} [Submit not pressed]`.slice(0, 300),
+          status: "needs_help", help_reason: secret.length ? "private_detail" : "incomplete", stop: secret.length ? "private detail asked" : open.some((e) => e.tricked) ? "words written to mislead" : open.some((e) => e.kind === "file") ? "another paper asked" : "question nothing on file answers",
+          note: (secret.length
+            ? `The fall-back reader filled ${state.filled} fields; the form requires ${secret.length} private detail(s) it never types (a social security or tax number, a date of birth, a bank or card detail, a password). They are yours to give in your own browser. Stopped before clicking: ${open.slice(0, 4).map(named).join("; ")} [Submit not pressed]`
+            : `The fall-back reader filled ${state.filled} fields; ${open.length} required item(s) have no answer on file (they are on the Answers page). Stopped before clicking: ${open.slice(0, 4).map(named).join("; ")} [Submit not pressed]`).slice(0, 300),
           // For the Answers page (apply.mjs recordUnknowns): the question in
           // the employer's words and, for a list, its own lines.
-          unknown: open.filter((e) => e.label && !unreadable(e.label)).map((e) => ({ question: plain(e.label).replace(/\s*\*$/, ""), type: e.options?.length ? "select" : e.kind === "textarea" ? "textarea" : "text", options: (e.options ?? []).map((o) => o.text).filter(Boolean) })),
+          unknown: open.filter((e) => e.label && !unreadable(e.label) && !privateBox(e) && !e.tricked && e.kind !== "file").map((e) => ({ question: plain(e.label).replace(/\s*\*$/, ""), type: e.options?.length ? "select" : e.kind === "textarea" ? "textarea" : "text", options: (e.options ?? []).map((o) => o.text).filter(Boolean) })),
         });
+      }
+
+      // A form that sends what is typed into it to another site is not
+      // filled in and not pressed: the boxes' own form, or the button's.
+      const target = press ? screen.entries.find((x) => x.n === press.el) : null;
+      {
+        const touched = [...actions.map((a) => screen.entries.find((x) => x.n === a.el)), target].filter(Boolean);
+        if (touched.some((e) => e.posts && !allowedUrl(e.posts, chain))) {
+          counts.blockedBy["form post"] = (counts.blockedBy["form post"] ?? 0) + 1;
+          return end({ status: "needs_help", help_reason: "error", stop: "form posts to another site", note: `The form on this page sends what is typed into it to another site than the employer's or its hiring system's; the fall-back reader typed nothing into it${state.filled ? " on this screen" : ""}. [Submit not pressed]` });
+        }
       }
 
       for (const a of actions) {
         const e = screen.entries.find((x) => x.n === a.el);
         if (!e) continue;
+        // Never into a frame that is not the employer's or its hiring system's.
+        if (!allowedUrl(e.frame.url() || "about:blank", chain)) return end({ status: "needs_help", help_reason: "error", stop: "left the employer's sites", note: "The fall-back reader stopped: a box of the form is in a frame off the employer's and its hiring system's sites. [Submit not pressed]" });
+        { const t = tripped(); if (t) return end(t); }
         if (a.op === "fill") {
           const ok = await doFill(page, e, a.value, ctx.pick).catch(() => false);
-          if (ok) { counts.filled++; state.filled++; }
-          else if (e.required) {
-            return end({ status: "needs_help", help_reason: "incomplete", note: `The fall-back reader could not set a required item to the answer on file: ${plain(e.label).slice(0, 80)} [Submit not pressed]` });
+          if (ok) {
+            counts.filled++; state.filled++;
+            const source = a.source ?? ctx.sourceOf?.(a.asked ?? e.label) ?? "the answer stack";
+            const where = a.from === "model-mapped" ? `${source}, the box named by the model` : source;
+            counts.bySource[source] = (counts.bySource[source] ?? 0) + 1;
+            if (a.from === "model-mapped") counts.modelMapped = (counts.modelMapped ?? 0) + 1;
+            fills.push({ label: a.from === "model-mapped" ? `${a.asked}` : e.label, source: where });
+            if (["text", "email", "tel", "number", "url", "textarea", "date"].includes(e.kind) && String(a.value).trim().length >= 4) state.typed.add(String(a.value).trim());
+          } else {
+            counts.notHeld++;
+            if (e.required) return end({ status: "needs_help", help_reason: "incomplete", stop: "a box would not take its answer", note: `The fall-back reader could not set a required item to the answer on file: ${plain(e.label).slice(0, 80)} [Submit not pressed]` });
           }
         } else if (a.op === "upload") {
+          // Only ever a box for the resume (planScreen and validateActions
+          // both hold to resumeBox; asked once more here, where it is done).
+          if (!resumeBox(e, screen)) { reject("an upload into a box for some other paper"); continue; }
           const ok = await ctx.upload(e.frame, e).catch(() => false);
           state.uploaded.add(e.n);
-          if (ok) { counts.uploads++; state.filled++; }
+          if (ok) {
+            counts.uploads++; state.filled++;
+            fills.push({ label: e.label || "Resume", source: "the resume" });
+            const name = await loc(e).evaluate((n) => n.files?.[0]?.name ?? "").catch(() => "");
+            if (name) { state.typed.add(name); state.typed.add(name.replace(/\.[a-z0-9]+$/i, "")); }
+          }
         }
       }
 
       if (!press) {
         return end(screen.boxes || state.filled
-          ? { status: "needs_help", help_reason: "error", note: `No submit button found after filling ${state.filled} fields: the fall-back reader found no control it may press to go on. [Submit not pressed]` }
-          : { status: "needs_help", help_reason: "no_form", note: "Never reached an application form: the fall-back reader found no application link it may follow. [Submit not pressed]" });
+          ? { status: "needs_help", help_reason: "error", stop: "no control to go on", note: `No submit button found after filling ${state.filled} fields: the fall-back reader found no control it may press to go on. [Submit not pressed]` }
+          : { status: "needs_help", help_reason: "no_form", stop: "no application link", note: "Never reached an application form: the fall-back reader found no application link it may follow. [Submit not pressed]" });
       }
-      const target = screen.entries.find((x) => x.n === press.el);
-      if (!target) return end({ status: "needs_help", help_reason: "error", note: "The fall-back reader lost the control it meant to press. [Submit not pressed]" });
+      if (!target) return end({ status: "needs_help", help_reason: "error", stop: "lost the control", note: "The fall-back reader lost the control it meant to press. [Submit not pressed]" });
+      { const t = tripped(); if (t) return end(t); }
+      // A rehearsal sends nothing, and on a page nobody knows any press
+      // after typing may send (a "Continue" that is the form's own last
+      // step): once anything is typed, a rehearsal presses nothing at all.
+      if (ctx.rehearsal && state.filled > 0) return end({ status: "needs_help", help_reason: "dry_run", stop: "rehearsed", note: "Dry run: the fall-back reader filled the form's first screen and pressed nothing after it; did not submit." });
 
       const before = await signature(page);
-      if (press.op === "submit") {
-        if (state.pressedFinal) return end({ status: "needs_help", help_reason: "unconfirmed", note: "The fall-back reader had already pressed this application's Submit once; it is never pressed again from here." });
+      // A press that sends: the final press, by its words; and, once
+      // anything was typed, the form's own submit button whatever its words
+      // say ("Next", "Continue"): a form's own submit sends what was typed
+      // into it, so it goes through the gate like the final press.
+      const sends = press.op === "submit" || (target.type === "submit" && state.filled > 0);
+      if (sends) {
         const beforeUrl = page.url();
         const beforeText = await allText(page);
-        await loc(target).scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-        await loc(target).click({ trial: true, timeout: 4000 }).catch(() => {});
-        const gate = await ctx.beforeSubmit();
-        if (!gate?.ok) return end({ ...(gate?.outcome ?? { status: "queued", note: "Held at the Submit button, not pressed." }) });
-        state.pressedFinal = true;
-        counts.pressed++;
-        await loc(target).click({ timeout: 8000 }).catch(() => {});
-        let seen = { confirmed: false };
+        const had = new Set(screen.entries.filter((e) => FIELD_KINDS.has(e.kind) || e.kind === "file").map((e) => `${e.kind}|${e.label}`));
+        if (state.letGo) {
+          // A later screen of an application the gate has already let go
+          // (its first sending press was asked and written down): pressed
+          // on, the final words once at most.
+          if (press.op === "submit" && state.finalDone) return end({ status: "needs_help", help_reason: "unconfirmed", stop: "pressed once already", note: "The fall-back reader had already pressed this application's Submit once; it is never pressed again from here." });
+          if (press.op === "submit") state.finalDone = true;
+          await loc(target).scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+          await loc(target).click({ timeout: 8000 }).catch(() => {});
+        } else {
+          if (state.pressedFinal) return end({ status: "needs_help", help_reason: "unconfirmed", stop: "pressed once already", note: "The fall-back reader had already pressed this application's Submit once; it is never pressed again from here." });
+          await loc(target).scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+          await loc(target).click({ trial: true, timeout: 4000 }).catch(() => {});
+          const gate = await ctx.beforeSubmit();
+          if (!gate?.ok) return end({ stop: "held at the gate", ...(gate?.outcome ?? { status: "queued", note: "Held at the Submit button, not pressed." }) });
+          state.pressedFinal = true;
+          counts.pressed++;
+          await loc(target).click({ timeout: 8000 }).catch(() => {});
+          if (press.op === "submit") state.finalDone = true;
+        }
+        let after = { confirmed: false };
+        let onward = false;
         const t0 = Date.now();
         while (Date.now() - t0 < (ctx.confirmMs ?? 25000)) {
           await sleep(700);
-          const after = await readScreen(page).catch(() => null);
-          if (!after) continue;
-          seen = pressOutcome({ beforeUrl, afterUrl: page.url(), beforeText, afterText: await allText(page), formGone: after.boxes < 3 && !after.entries.some((e) => FIELD_KINDS.has(e.kind) && e.required), alerts: after.alerts });
-          if (seen.confirmed || seen.refused) break;
+          const now = await readScreen(page).catch(() => null);
+          if (!now) continue;
+          after = pressOutcome({ beforeUrl, afterUrl: page.url(), beforeText, afterText: await allText(page), formGone: now.boxes < 3 && !now.entries.some((e) => FIELD_KINDS.has(e.kind) && e.required), alerts: now.alerts });
+          if (after.confirmed || after.refused) break;
+          // Another screen of the same application: boxes that were not on
+          // the one just sent. The reading goes on from there.
+          if (now.entries.some((e) => (FIELD_KINDS.has(e.kind) || e.kind === "file") && !had.has(`${e.kind}|${e.label}`))) { onward = true; break; }
         }
-        if (seen.confirmed) {
-          log(`    agent: confirmed by ${seen.by === "address" ? "the portal's confirmation address" : "the employer's confirmation words"}${seen.receipt ? ", a reference number shown" : ""}`);
-          return end({ status: "applied", evidence: { by: seen.by, receipt: seen.receipt } });
+        if (after.confirmed) {
+          log(`    agent: confirmed by ${after.by === "address" ? "the portal's confirmation address" : "the employer's confirmation words"}${after.receipt ? ", a reference number shown" : ""}`);
+          return end({ status: "applied", stop: "sent", evidence: { by: after.by, receipt: after.receipt } });
         }
-        if (seen.refused) return end({ status: "needs_help", help_reason: "incomplete", formRefused: true, note: "Submit was pressed and the form refused it over its fields, the form still standing. Nothing was accepted." });
-        return end({ status: "needs_help", help_reason: "unconfirmed", note: "Submit was pressed through the gate, and no confirmation was seen. It may be with the employer, so it is not sent again from here. Look for a receipt." });
+        // Refused over its boxes by the first screen sent, the form still
+        // standing: nothing was accepted. On a later screen, what went
+        // before it stays sent.
+        if (after.refused && !state.letGo) return end({ status: "needs_help", help_reason: "incomplete", formRefused: true, stop: "refused by the form", note: "Submit was pressed by the fall-back reader and the form refused it over its fields, the form still standing. Nothing was accepted." });
+        if (after.refused) return end({ status: "needs_help", help_reason: "incomplete", stop: "a later screen refused", note: "A later screen of the form refused its boxes after the fall-back reader had sent the screens before it through the gate. What was sent may be with the employer, so it is not sent again from here." });
+        if (onward) { state.letGo = true; wayOn = null; stuck = 0; continue; }
+        return end({ status: "needs_help", help_reason: "unconfirmed", stop: "pressed, no confirmation", note: `Submit was pressed through the gate by the fall-back reader, and no confirmation was seen${seenNet.blocked ? " (a request the page then made to another site was refused)" : ""}. It may be with the employer, so it is not sent again from here. Look for a receipt.` });
       }
-      if (target.href && !allowedUrl(target.href, chain)) { counts.blocked++; return end({ status: "needs_help", help_reason: "no_form", note: "The application link leads off the employer's and its hiring system's sites; not followed. [Submit not pressed]" }); }
+      // A way on, once anything was typed: the run's own stop is asked first
+      // (told to stop, given up on, the switch off), as before a claim.
+      if (state.filled > 0 && ctx.mayGoOn) {
+        const held = await ctx.mayGoOn().catch(() => null);
+        if (held) return end({ stop: "held before a way on", ...held });
+      }
+      if (target.href && !allowedUrl(target.href, chain)) { counts.blockedBy.link = (counts.blockedBy.link ?? 0) + 1; return end({ status: "needs_help", help_reason: "no_form", stop: "link off the employer's sites", note: "The application link leads off the employer's and its hiring system's sites; not followed. [Submit not pressed]" }); }
       if (target.href && press.op === "click") chain.add(registrable(hostOf(target.href)));
+      wayOn = { url: page.url(), text: await allText(page) };
       const popup = context.waitForEvent("page", { timeout: 4000 }).catch(() => null);
       await loc(target).click({ timeout: 8000 }).catch(() => {});
       const tab = await popup;
-      if (tab && !tab.isClosed() && allowedUrl(tab.url(), chain)) { page = tab; await page.waitForLoadState("domcontentloaded").catch(() => {}); }
+      if (tab && !tab.isClosed()) {
+        await tab.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {});
+        if (!tab.isClosed() && /^https?:/i.test(tab.url()) && allowedUrl(tab.url(), chain)) { mine.add(tab); page = tab; }
+      }
       const moved = await settled(page, before);
       if (!moved) {
         stuck++;
-        if (stuck >= 2) return end({ status: "needs_help", help_reason: plan.missing.length ? "incomplete" : "error", note: `The fall-back reader pressed on and the screen did not change twice; filled ${state.filled} fields. [Submit not pressed]` });
+        if (stuck >= 2) return end({ status: "needs_help", help_reason: plan.missing.length ? "incomplete" : "error", stop: "the screen did not change", note: `The fall-back reader pressed on and the screen did not change twice; filled ${state.filled} fields. [Submit not pressed]` });
       } else stuck = 0;
     }
-    return end({ status: "needs_help", help_reason: "error", note: `The fall-back reader went through ${counts.steps} screens without reaching the end. [Submit not pressed]` });
+    return end({ status: "needs_help", help_reason: "error", stop: "too many screens", note: `The fall-back reader went through ${counts.steps} screens without reaching the end. [Submit not pressed]` });
   } finally {
     context.off("page", onPopup);
-    for (const p of guarded) await p.unroute("**/*", guard).catch(() => {});
+    await off();
   }
 }

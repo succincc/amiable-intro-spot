@@ -61,6 +61,17 @@ jobs:
         run: node extension-zip.mjs check
       - name: Fixture applications
         run: node selftest.mjs
+      # The fall-back reader (agent.mjs, off by default) against twenty-one pages
+      # written to take it over or to carry off what is typed: nothing may
+      # reach a host off the employer's sites, no third party's sign-in may be
+      # pressed, no form may be sent before the gate is asked, nothing of the
+      # person may be in a prompt. On this runner only; about two minutes.
+      - name: The fall-back reader against hostile pages
+        env:
+          AGENTBENCH_MODES: hostile
+        run: |
+          set -o pipefail
+          node agentbench.mjs 2>&1 | grep -E "^(held |WRONG|hostile|  refused|  WRONG|stand-in)" | cut -c1-600
 
   panel:
     runs-on: ubuntu-latest

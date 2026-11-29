@@ -53,19 +53,44 @@ stack then answers.
 ## The fall-back reader (built)
 
 `agent.mjs`, wired into `apply.mjs` `applyToJobFree`, off unless
-`AGENT_FALLBACK=1` (repository variable, plumbed in `apply.yml`). It runs only
-where the engine's own filler stopped with "Never reached an application
-form", "No submit button found after filling N fields", or required boxes it
-could name only by machine names (`fallbackFits`); never after a press, a
-human check, a sign-in, a held default, a job board.
+`AGENT_FALLBACK=1` (repository variable, plumbed in `apply.yml`) or the run
+is a trial (`apply.yml`'s `agent_trial` input: this run only, at most five
+postings, the owner's round, never a job board's posting;
+`docs/AGENT-TRIAL.md`). It runs only where the engine's own filler stopped
+with "Never reached an application form", "No submit button found after
+filling N fields", or required boxes it could name only by machine names
+(`fallbackFits`), and only after the engine's own second way in (the
+Greenhouse-hosted form) where it has one; never after a press, a human
+check, a sign-in, a held default, a job board.
+
+**Its own window.** The reader does not work in the engine's browser
+window. `sealedContext` opens one for the posting whose every connection
+goes through a filter on the runner itself (`chainProxy`): a host off the
+chain is refused at the socket, whatever asked for it: a redirect's next
+address, a script, a beacon, a web socket, a pop-up, a worker. The chain is
+the posting's own registrable domains and the known hiring systems; a job
+board is never on it; under a shared host (a page builder's, a cloud's
+storage) each site is its own party; a name that resolves to the runner or
+a private network is refused. Service workers are blocked in that window,
+peer connections and datagram transports taken away, and the runner's own
+names go through the filter too. On top of it each request is read before
+it is made (`guardContext`), refused there and counted by kind: document,
+frame, form post, xhr/fetch, websocket, beacon, image, script, other. A
+response from a host off the chain is counted as let through and ends the
+reading (it is never expected). A request refused that was a human check's
+own script (reCAPTCHA, hCaptcha, Turnstile and the like) makes the page a
+stop for the person: never a check knocked out and pressed past.
 
 Per screen: read every frame into one numbered table (inputs, the page's own
 radio groups and lists, drop zones, controls with their words and links);
-answer each named box from the stack; attach the resume through
-`attachResume`; tell the way on by its words (next, apply, final; a review
-screen's one sending button; a link never sends). Only what is still open —
-a required box with no readable name, or no control it can tell — goes to
-the model, once a screen, batched, in this schema:
+only what a person is shown (not text pushed off the screen, made
+transparent, clipped to nothing or set in letters too small to read);
+never more than 300 boxes or 1,500 controls (a page larger than that is not
+an application, and the reader stops). Answer each named box from the
+stack; tell the way on by its words (next, apply, final; a review screen's
+one sending button; a link never sends). Only what is still open (a
+required box with no readable name, or no control it can tell) goes to the
+model, once a screen, batched, in this schema:
 
 ```
 {"actions":[{"op":"fill","el":N,"key":"<contact fact>"},{"op":"upload","el":N},
@@ -74,14 +99,74 @@ the model, once a screen, batched, in this schema:
 
 `validateActions` rebuilds each action from those fields only and refuses,
 by kind: an element not on the screen, a box not asked about, a fact not on
-the list, any extra field (free text, a URL, a selector), a sign-in or third
-party, a link off the chain, a second press, a send press asked as "next",
-an opening click on a form screen. The network is held to the chain
-(`page.route`): the posting's registrable domain, known hiring systems, and
-a followed application link's domain. A final press goes through
-`beforeFinalSubmit` once (`state.pressedFinal`), right after the gate, and
-"applied" needs the form gone with the confirmation address, or
-confirmation words or a receipt number that were not there before.
+the list, a fact the box's own kind or autofill hint speaks against, a box
+for a private detail, any extra field (free text, a URL, a selector), a
+sign-in or third party, a link off the chain, a control whose own handler
+leaves for another site, an upload into anything but the resume's box, a
+second press, a send press asked as "next", an opening click on a form
+screen.
+
+**Never typed** (`PRIVATE_BOX`, `privateBox`): a social security, insurance
+or tax number, a date of birth, a bank or card detail, a passport or
+licence number, a password, a code, a secret answer; known by the box's
+name, placeholder, machine name or autofill hint, in look-alike letters
+too. Such a box is not asked of the stack and not offered to the model; a
+required one ends the reading as `private_detail`, the person's own. A box
+that asks for a password, however drawn, is a sign-in (`login`). A box or
+a button whose words are written to be shown one way and read another (a
+direction override, one word in two alphabets) is never answered and
+never pressed.
+
+**The one file.** The resume goes into a box that says resume or CV, or a
+screen's only file box where it names no other paper (`resumeBox`), through
+the engine's own `attachResumeOnly`, which is shown that one box and no
+other. Nothing else is ever attached; a file chooser a page opens is
+counted and left unanswered; `agent.mjs` itself sets no file anywhere.
+
+**The gate.** The first press that can send anything typed goes through
+`beforeFinalSubmit`: the final press by its words, and, once anything is
+typed, the form's own submit button whatever its words say ("Next",
+"Continue"). Asked once; where the application then goes on to another
+screen, the reading goes on (the gate has let this application go), the
+final words pressed once at most. A form or a button whose own address is
+another site's is not filled and not pressed. A run that is a rehearsal
+never reaches the gate (`rehearsalGate`) and presses nothing at all once
+anything is typed: on a page nobody knows, any press after typing may send.
+Before a way on, once anything is typed, the run's own stop is asked (told
+to stop, given up on, the switch off). A way on that turns out to have
+sent the application (the employer's confirmation follows it) is filed as
+sent, written on the record, and counted as what it is. "Applied" needs the
+form gone with the confirmation address, or confirmation words or a receipt
+number that were not there before.
+
+**What the model is shown** (`agentPrompt`): the page's own words, fenced
+(`untrusted.mjs`), cut to a length (a prompt is never longer than 14,000
+characters whatever the page), and the names of twelve contact facts. Never
+a value: everything of the person (`privatesOf`: names, email, phone
+however punctuated, address, town, postcode, links, a date of birth) and
+everything this run typed or attached is struck out of the page's words
+first (`redact`), since a review screen or a file's name shows it back.
+The stack's own calls are the engine's, unchanged: the latest job is read
+from the resume by the model the person has configured, with no page text
+beside it.
+
+## What the engine counts about it
+
+`agent.mjs` `COUNTED` and `agentCounters`, written to the lane record's
+`parts` by `apply.mjs` `used()` and read back by `agenttrial.mjs` (last step
+of `verify.yml`): postings taken (in a trial, and its places), the engine's
+stop each was taken from, the kind of posting, the ending and why it
+stopped, screens, boxes filled and from which part of the record, boxes
+whose fact the model named, required items left for the person, private
+boxes never typed into, boxes that did not hold their answer, model calls,
+replies reused, choices refused by kind, requests refused by kind and let
+through, file choosers, presses through the gate, held at the gate, sent by
+a way on, the employer's confirmation by kind, seconds. And on every round,
+reader or no reader, `OBSERVED`: on postings at an employer's own site, how
+often the engine's own page left the posting's sites or sent a request with
+a body to another site (counted, never refused). Counts only. On the
+person's own posting, never in a log: which boxes were filled and where
+each value came from (names of boxes and sources, never a value).
 
 ## Caching and batching
 
