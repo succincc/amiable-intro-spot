@@ -1,0 +1,78 @@
+name: booklinks
+
+# Booking an interview time through an employer's plain public booking page,
+# for a person who has switched that on (booklink.mjs).
+#
+# NOT LIVE. This job does not even start unless the repository variable
+# BOOK_FROM_LINKS is 1, and then opens nothing unless the page's provider is
+# named in the repository variable BOOK_LINK_PROVIDERS (empty as shipped: no
+# provider is allowed). Each is the owner's decision alone (docs/COMMS.md).
+# Until then every scheduling link comes to the person, who picks, and this
+# workflow is here so that the flow has one place it would run from.
+#
+# What it would do, for each person whose two switches are on ("arrange
+# interview times" and "book from links") and who has a booking waiting:
+# open the page as anyone holding the link would, choose the earliest time
+# that is one of the acceptable ones the panel worked out from their
+# availability and free/busy, type their name, email and phone, and press
+# Confirm once. A human check, a sign-in, a verification code or any other
+# question stops it for the person; none is ever got round.
+#
+# By hand only. Free: a public-repo runner. Counts only in this log.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: applypilot-booklinks
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  booklinks:
+    if: ${{ vars.BOOK_FROM_LINKS == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The same isolated install and cache the applier uses.
+      - name: Restore Playwright + Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.49.0-${{ runner.os }}
+
+      - name: Install Playwright + Chromium
+        run: |
+          set -euo pipefail
+          PW_DIR="$HOME/pw"
+          mkdir -p "$PW_DIR"
+          cd "$PW_DIR"
+          if [ ! -d node_modules/playwright ]; then
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright@1.49.0
+          fi
+          npx playwright install --with-deps chromium
+          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+
+      # The flow is proved against made-up pages before it touches a real one.
+      - name: The booking flow against made-up booking pages
+        run: node booktest.mjs
+
+      - name: Book the waiting requests (only providers the owner has allowed)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          BOOK_FROM_LINKS: ${{ vars.BOOK_FROM_LINKS }}
+          BOOK_LINK_PROVIDERS: ${{ vars.BOOK_LINK_PROVIDERS }}
+        run: node forusers.mjs booklink.mjs
