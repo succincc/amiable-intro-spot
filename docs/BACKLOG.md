@@ -471,6 +471,31 @@ completed only where allowed, a notice to the person, for every person.
 Missing: completion seen and the application's state moved on (needs a
 place to record it), a reminder before the deadline, practice questions.
 
+## Sprint of 29 Nov (real-world effectiveness)
+
+**Stage 2 verified live:** sent applications keep their own text, 213 of 213
+and 9 of 9; postings without their own copy read the catalogue's (the owner's
+534 without either are Workday postings whose details were never read, as
+before). Postings table unchanged on disk, 36.9 MB (space reused, not
+returned); database 90.3 MB.
+
+**Failures by frequency** (stuck.mjs): 180 of the waiting postings (111 +
+69) are SmartRecruiters' system-wide human check (seen 27 Nov on 4 of 4
+employers): not a defect, never bypassed; they come back by themselves once
+an opened posting goes through. Open: the rule dates the sighting from the
+posting's updated_at, so any later write to that posting keeps it standing;
+record the sighting's own time before changing anything. Then: missing
+candidate information 29, possibly misclassified 20, programming defects 18,
+sign-in-only boards 17, authentication 17, unconfirmed 17 (never resent).
+
+**AI efficiency, read again:** Workday 18.7 to 10.3 model questions an
+application sent, but per attempt 2.7 to 3.8 (243 over 89 tried; 257 over
+68): the fall is mostly more attempts reaching submission (25 of 68 against
+13 of 89), not fewer questions a form. Saved answers met about 175 questions
+before (42%) and about 56 after (18%): the 177 reusable answers loaded are
+rarely matched. Next: log, per question put to the model, whether a loaded
+answer existed under another key, and why it was not taken.
+
 ## Sprint of 28 Nov, late night (completion and performance)
 
 **Verified live:** migrations 120000, 130000, 140000 (same SQL as reviewed);
