@@ -1276,7 +1276,10 @@ quiet.hideJob({ company: "ZQ" });
     /\.filter\(markedOfferable\)/.test(stale), /stale\.filter\(mayOfferAgain\)/.test(stale),
     /reoffered_for: f\.key, reoffered_at: now/.test(stale),
     /\.filter\(mayRetryMail\)/.test(mail), /submitted_at=is\.null/.test(mail),
-  ], [2, true, true, true, true, true]);
+    // The third: postings that waited on a spent free-model allowance,
+    // offered again after six hours under the same guards.
+    /last_error=like\.\*\$\{encodeURIComponent\(AI_SPENT_MARK\)\}\*` \+\s*`&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}`[\s\S]{0,400}\.filter\(\(r\) => !sentPerhaps\(r\)\)\.filter\(mayOfferAgain\)/.test(stale),
+  ], [3, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
