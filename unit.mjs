@@ -576,6 +576,113 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Archival (archive.mjs): which years, the file's shape and hash, and the
+  // order of the steps, on a store and a database that are made up here.
+  process.env.ARCHIVE_IMPORT_ONLY = "1";
+  const ar = await import("./archive.mjs");
+  const { createHash } = await import("node:crypto");
+  const md5 = (s) => createHash("md5").update(s).digest("hex");
+  const now = new Date("2026-11-29T12:00:00Z");
+  check("archive: a year is due three years after it ends, early one year after, else not yet", [
+    ar.periodState("2022", now), ar.periodState("2023", now), ar.periodState("2024", now), ar.periodState("2025", now), ar.periodState("2026", now), ar.periodState("20x2", now),
+    ar.periodState("2025", new Date("2027-01-01T00:00:00Z")), ar.periodState("2024", new Date("2027-12-31T23:59:59Z")), ar.periodState("2024", new Date("2028-01-01T00:00:00Z")),
+  ], ["due", "early", "early", "not yet", "not yet", "not yet", "early", "early", "due"]);
+  const periods = [
+    { period: "2021", rows: { jobs: 3 }, ledger: "removed" },
+    { period: "2022", rows: { jobs: 0, emails: 2 }, ledger: null },
+    { period: "2023", rows: { jobs: 5 }, ledger: "removing" },
+    { period: "2024", rows: { jobs: 4 }, ledger: null },
+    { period: "2025", rows: { jobs: 9 }, ledger: null },
+    { period: "2020", rows: { jobs: 0 }, ledger: null },
+  ];
+  check("archive: what is done with each year: a removed one left, one half removed finished, early only when asked, an empty one left", [
+    ar.plan(periods, { now }).map((p) => `${p.period} ${p.action}`), ar.plan(periods, { now, early: true }).map((p) => `${p.period} ${p.action}`),
+  ], [["2022 export", "2023 resume"], ["2022 export", "2023 resume", "2024 export"]]);
+  const u = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const d = ar.digestOf({ jobs: [{ id: u(11) }, { id: u(2) }, { id: "00000000-0000-4000-8000-00000000000A" }], job_events: [{ id: 10 }, { id: 9 }, { id: 100 }] });
+  check("archive: the keys hashed in the database's order (uuids as lowercase text, events by number), every table named, an empty one as the hash of nothing", [
+    d.jobs, d.job_events, d.emails, Object.keys(d),
+  ], [
+    { rows: 3, md5: md5(`${u(2)},00000000-0000-4000-8000-00000000000a,${u(11)}`) }, { rows: 3, md5: md5("9,10,100") }, { rows: 0, md5: "d41d8cd98f00b204e9800998ecf8427e" },
+    ["jobs", "emails", "job_events", "assessments", "outreach", "runs"],
+  ]);
+  const fixture = {
+    jobs: [{ id: u(1), url: "x/1", title: "café “Title”\n", description: null, ats_gaps: ["a", "b"] }, { id: u(2), url: "x/2", title: "t", status: "applied" }],
+    emails: [{ id: u(3), job_id: u(1), body: "line\nline" }],
+    job_events: [{ id: 7, job_id: u(1), kind: "sent" }, { id: 12, job_id: u(1), kind: "confirmed" }],
+    assessments: [], outreach: [], runs: [{ id: u(4), detail: { n: [1, 2.5, null] } }],
+  };
+  const lines = ar.shapeLines("2022", fixture, "2026-11-29T00:00:00.000Z");
+  const packed = ar.pack(lines);
+  const back = ar.unpack(packed.gz);
+  let torn = null;
+  try {
+    ar.unpack(ar.pack(lines.slice(0, -1)).gz);
+  } catch (e) {
+    torn = e.message;
+  }
+  check("archive: the file is a header and one line a row; it reads back to the same rows and the same hash; one with a line missing is refused", [
+    lines.length, JSON.parse(lines[0]).rows, JSON.parse(lines[1]).t, back.tables, back.sha256 === packed.sha256, back.rawBytes === packed.rawBytes, packed.sha256 === createHash("sha256").update(`${lines.join("\n")}\n`).digest("hex"), torn,
+  ], [7, { jobs: 2, emails: 1, job_events: 2, assessments: 0, outreach: 0, runs: 1 }, "jobs", fixture, true, true, true, "the file is not whole"]);
+  const refusedPath = (a, b) => { try { return ar.archivePath(a, b); } catch { return "refused"; } };
+  check("archive: a file's path is the person's own folder and the year; anything else is refused", [
+    ar.archivePath(u(5), "2022"), refusedPath("../x", "2022"), refusedPath(u(5), "2022/../a"),
+  ], [`${u(5)}/2022.jsonl.gz`, "refused", "refused"]);
+
+  // The steps, on a made-up database and store.
+  const fakeDb = () => {
+    const calls = [];
+    const rpc = async (name, body) => {
+      calls.push(name);
+      if (name === "archive_rows") {
+        const all = fixture[body.p_table];
+        const at = body.p_after == null ? 0 : all.findIndex((r) => String(r.id) === body.p_after) + 1;
+        return all.slice(at, at + body.p_limit);
+      }
+      if (name === "archive_record") { calls.record = body; return 1; }
+      if (name === "archive_remove") return { state: "removed", jobs: 2, emails: 1, job_events: 2, runs: 1, fingerprints: 2, left: 0 };
+      throw new Error(`unexpected ${name}`);
+    };
+    return { rpc, calls };
+  };
+  const store = (change = (b) => b) => {
+    const files = new Map();
+    return { files, put: async (p, b) => { files.set(p, b); }, get: async (p) => change(files.get(p)) };
+  };
+  const good = fakeDb();
+  const s1 = store();
+  const done = await ar.archivePeriod({ rpc: good.rpc, storage: s1, user: u(5), period: "2022", pageSize: 1 });
+  const rec = good.calls.record;
+  check("archive: written, read back, recorded with its hash, size and keys, and only then removed", [
+    done.state, done.rows, good.calls.filter((c) => c !== "archive_rows"), good.calls.filter((c) => c === "archive_rows").length,
+    rec.p_path, rec.p_sha256 === ar.unpack(s1.files.get(rec.p_path)).sha256, rec.p_bytes === s1.files.get(rec.p_path).length, JSON.stringify(rec.p_digest) === JSON.stringify(ar.digestOf(fixture)), rec.p_early,
+  ], ["removed", { jobs: 2, emails: 1, job_events: 2, assessments: 0, outreach: 0, runs: 1 }, ["archive_record", "archive_remove"], 12, `${u(5)}/2022.jsonl.gz`, true, true, true, false]);
+  // Read back: a store that hands back another file (a row short but whole), a torn one, or none at all.
+  const short = ar.pack(ar.shapeLines("2022", { ...fixture, emails: [] })).gz;
+  const results = [];
+  for (const change of [() => short, (b) => b.subarray(0, b.length - 20), () => Buffer.from("not gzip")]) {
+    const db = fakeDb();
+    const r = await ar.archivePeriod({ rpc: db.rpc, storage: store(change), user: u(5), period: "2022" });
+    results.push([r.state, db.calls.includes("archive_record"), db.calls.includes("archive_remove")]);
+  }
+  const roomless = fakeDb();
+  const s2 = store();
+  const nr = await ar.archivePeriod({ rpc: roomless.rpc, storage: s2, user: u(5), period: "2022", room: 10 });
+  check("archive: a file that does not read back as written is neither recorded nor removed; with no room in the store nothing is written", [
+    results, ar.sameFile({ bytes: 1, sha256: "a" }, { bytes: 2, sha256: "b", tables: {} }, ar.digestOf(fixture)), nr.state, s2.files.size, roomless.calls.includes("archive_record"),
+  ], [[["not verified", false, false], ["not verified", false, false], ["not verified", false, false]], ["size", "hash", "rows"], "no room", 0, false]);
+  const s3 = store();
+  await s3.put("p", packed.gz);
+  let wrong = null;
+  try {
+    await ar.retrieve(s3, { path: "p", sha256: "0".repeat(64) });
+  } catch (e) {
+    wrong = e.message;
+  }
+  check("archive: read back for the person, checked against the recorded hash", [(await ar.retrieve(s3, { path: "p", sha256: packed.sha256 })).tables.jobs.length, wrong], [2, "the file is not the one recorded"]);
+}
+
+{
   const fu = await import("./forusers.mjs");
   const sc = await import("./scale.mjs");
   {
