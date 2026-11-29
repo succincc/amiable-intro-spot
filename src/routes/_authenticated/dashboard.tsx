@@ -11,10 +11,12 @@ import { CallSheet } from "@/components/mission-control/call-sheet";
 import { AssessmentsCard } from "@/components/mission-control/assessments-card";
 import { QuestionnaireCard, questionnaireQueryOptions } from "@/components/mission-control/questionnaire-card";
 import { ReviewCard, reviewQueryOptions } from "@/components/mission-control/review-card";
+import { ReconsiderControl } from "@/components/mission-control/reconsider-control";
+import { PastApplicationsCard } from "@/components/mission-control/past-applications-card";
 import { supabase } from "@/integrations/supabase/client";
 import {
   relTime, clockTime,
-  confirmationGap, parseDailyCap, setJobStatus, useAutopilot, useEmailStats, useAgent, useJobsByStatus, useRealtimeInvalidate, useRuns, useStats,
+  confirmationGap, parseDailyCap, useAutopilot, useEmailStats, useAgent, useJobsByStatus, useRealtimeInvalidate, useRuns, useStats,
 } from "@/hooks/use-mission-control";
 import { runApplier, runDiscovery, runScoring, runSweep } from "@/lib/engine.functions";
 
@@ -123,6 +125,7 @@ function Dashboard() {
       <RecordCard />
 
       <ReviewCard />
+      <PastApplicationsCard />
 
       <QuestionnaireCard />
 
@@ -197,7 +200,7 @@ function Dashboard() {
                 </div>
                 <span className={`border px-1 ${tagColor(j.help_reason)}`}>{j.help_reason ?? "error"}</span>
                 <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="border border-border px-2 py-1 uppercase">open</a>
-                <Btn onClick={() => void setJobStatus(j.id, "queued", { attempts: 0 }).then(() => qc.invalidateQueries({ queryKey: ["jobs"] }))}>done</Btn>
+                <ReconsiderControl jobId={j.id} label="done" />
               </div>
             ))}
           </div>

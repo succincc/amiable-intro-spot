@@ -41,3 +41,10 @@
 - [x] Update answer provenance, inbox reply safeguards, and resume upload paths.
 - [x] Verify the extension package is version 1.3.0.
 - [x] Run tests, verify the main screens, commit, and publish.
+
+# Requested NEXT and 2.0 rollout
+- [ ] Apply NEXT's six migrations in order, regenerate types, build its five UI changes, verify, and publish first.
+- [ ] Apply 2.0's four migrations in order and regenerate types.
+- [ ] Build only 2.0's five UI changes, preserving all moved controls.
+- [ ] Run schema/wiring checks, tests, signed-in desktop/mobile verification, save and publish.
+- [ ] Include the exact audit-function security finding in the final summary; owner approved publishing with it.

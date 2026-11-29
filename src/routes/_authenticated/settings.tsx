@@ -22,6 +22,8 @@ import { listSiteAccounts, saveSiteAccount } from "@/lib/site-accounts.functions
 import { LargeEmployerImport } from "@/components/mission-control/large-employer-import";
 import { GmailSettings } from "@/components/mission-control/gmail-settings";
 import { InterviewCalendar } from "@/components/mission-control/interview-calendar";
+import { CommunicationCard } from "@/components/mission-control/communication-card";
+import { ArchiveCard } from "@/components/mission-control/archive-card";
 import { extractResumeText, looksScanned } from "@/lib/resume-parse";
 import bridgeCode from "../../../gmail-bridge/Code.gs?raw";
 
@@ -118,6 +120,7 @@ function Settings() {
       <SearchBlock key={`titles-${(q.data.search?.titles ?? []).length}`} initial={q.data.search} profile={q.data.profile} />
       <CompaniesBlock />
       <EmailBlock initial={q.data.profile} open={gmailBanner !== null} />
+      <ArchiveCard />
       <Block title="writing key (free, 3 minutes)">
         <AiKey />
       </Block>
@@ -947,7 +950,7 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
   return (
     <Block title="email" open={open}>
       <GmailSettings />
-      <div className="space-y-1">
+      <div className="space-y-1" id="email-switches">
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={autoReply} onChange={async (e) => {
             const v = e.target.checked;
@@ -961,6 +964,7 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
         {saveErr ? <ErrorLine error={saveErr} /> : null}
       </div>
 
+      <CommunicationCard />
       <div className="space-y-1">
         <div className="text-xs">interview calendar</div>
         <InterviewCalendar

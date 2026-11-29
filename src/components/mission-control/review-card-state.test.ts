@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { reviewItemDisabled } from "./review-card-state";
 
 describe("review availability", () => {
+  it("disables statements until the review is ready", () => {
+    expect(reviewItemDisabled("statement", false)).toBe(true);
+    expect(reviewItemDisabled("statement", true)).toBe(false);
+  });
   it("disables facts until the review is ready", () => {
     expect(reviewItemDisabled("fact", false)).toBe(true);
     expect(reviewItemDisabled("fact", true)).toBe(false);

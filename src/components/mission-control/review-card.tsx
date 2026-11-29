@@ -18,6 +18,7 @@ export const reviewQueryOptions = queryOptions({
 
 const GROUPS: Array<{ source: ReviewItem["source"]; title: string }> = [
   { source: "fact", title: "Assumed on your behalf: please confirm" },
+  { source: "statement", title: "One answer for every application: please answer" },
   { source: "question", title: "Applications waiting on you" },
   { source: "answer", title: "Saved answers we can't confirm you gave" },
 ];
@@ -99,7 +100,8 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
         <div className="space-y-2">
           {item.employer ? <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-1 text-xs text-cyan">{item.employer}</span> : null}
           <h4 id={`${id}-question`} className="break-words text-sm font-medium">{item.question}</h4>
-          {item.onFile !== null ? <p className="break-words text-sm text-muted-foreground">Currently sent: {item.onFile}</p> : null}
+          {item.onFile !== null ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
+          {(item.source === "fact" || item.source === "statement") && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
           {item.source === "question" ? <p className="text-xs text-muted-foreground">frees {item.frees} of {item.blocks}</p> : null}
         </div>
         {choices ? (
@@ -129,7 +131,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
               Keep: {item.onFile}
             </Button>
           ) : null}
-          {item.skippable ? (
+          {item.skippable && item.source !== "statement" ? (
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => void submit("", true)}>
               Skip (I prefer not to say)
             </Button>

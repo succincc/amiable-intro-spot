@@ -160,6 +160,7 @@ export type Database = {
           ids_digest: Json
           kept: number
           kind: string
+          packs: string[] | null
           part: number
           path: string
           period: string
@@ -180,6 +181,7 @@ export type Database = {
           ids_digest: Json
           kept?: number
           kind?: string
+          packs?: string[] | null
           part?: number
           path: string
           period: string
@@ -200,6 +202,7 @@ export type Database = {
           ids_digest?: Json
           kept?: number
           kind?: string
+          packs?: string[] | null
           part?: number
           path?: string
           period?: string
@@ -209,6 +212,77 @@ export type Database = {
           sha256?: string
           state?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      archive_pack_entries: {
+        Row: {
+          entry: string
+          pack_id: number
+        }
+        Insert: {
+          entry: string
+          pack_id: number
+        }
+        Update: {
+          entry?: string
+          pack_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "archive_pack_entries_pack_id_fkey"
+            columns: ["pack_id"]
+            isOneToOne: false
+            referencedRelation: "archive_packs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      archive_pack_secret: {
+        Row: {
+          created_at: string
+          id: number
+          secret: string
+        }
+        Insert: {
+          created_at?: string
+          id?: number
+          secret: string
+        }
+        Update: {
+          created_at?: string
+          id?: number
+          secret?: string
+        }
+        Relationships: []
+      }
+      archive_packs: {
+        Row: {
+          bytes: number
+          created_at: string
+          entries: number
+          id: number
+          path: string
+          raw_bytes: number
+          sha256: string
+        }
+        Insert: {
+          bytes: number
+          created_at?: string
+          entries: number
+          id?: never
+          path: string
+          raw_bytes: number
+          sha256: string
+        }
+        Update: {
+          bytes?: number
+          created_at?: string
+          entries?: number
+          id?: never
+          path?: string
+          raw_bytes?: number
+          sha256?: string
         }
         Relationships: []
       }
@@ -498,6 +572,75 @@ export type Database = {
         }
         Relationships: []
       }
+      discovery_sweeps: {
+        Row: {
+          by_system: Json
+          cold: boolean
+          conditional: number
+          created_at: string
+          deferred: number
+          due: number
+          employers: number
+          errors: number
+          id: number
+          limited: number
+          ms: number
+          not_modified: number
+          people: number
+          read: number
+          requests: number
+          samples: Json
+          saved: number
+          started_at: string
+          tiers: Json
+          user_id: string
+        }
+        Insert: {
+          by_system?: Json
+          cold?: boolean
+          conditional?: number
+          created_at?: string
+          deferred?: number
+          due?: number
+          employers?: number
+          errors?: number
+          id?: never
+          limited?: number
+          ms?: number
+          not_modified?: number
+          people?: number
+          read?: number
+          requests?: number
+          samples?: Json
+          saved?: number
+          started_at: string
+          tiers?: Json
+          user_id?: string
+        }
+        Update: {
+          by_system?: Json
+          cold?: boolean
+          conditional?: number
+          created_at?: string
+          deferred?: number
+          due?: number
+          employers?: number
+          errors?: number
+          id?: never
+          limited?: number
+          ms?: number
+          not_modified?: number
+          people?: number
+          read?: number
+          requests?: number
+          samples?: Json
+          saved?: number
+          started_at?: string
+          tiers?: Json
+          user_id?: string
+        }
+        Relationships: []
+      }
       email_sync: {
         Row: {
           gmail_history_id: string | null
@@ -556,6 +699,8 @@ export type Database = {
           reply_by: string | null
           reply_draft: string | null
           reply_error: string | null
+          reply_kind: string | null
+          reply_plan: Json | null
           reply_state: string | null
           snippet: string | null
           subject: string | null
@@ -584,6 +729,8 @@ export type Database = {
           reply_by?: string | null
           reply_draft?: string | null
           reply_error?: string | null
+          reply_kind?: string | null
+          reply_plan?: Json | null
           reply_state?: string | null
           snippet?: string | null
           subject?: string | null
@@ -612,6 +759,8 @@ export type Database = {
           reply_by?: string | null
           reply_draft?: string | null
           reply_error?: string | null
+          reply_kind?: string | null
+          reply_plan?: Json | null
           reply_state?: string | null
           snippet?: string | null
           subject?: string | null
@@ -818,6 +967,8 @@ export type Database = {
           score: number | null
           score_reason: string | null
           scored_at: string | null
+          send_hold: string | null
+          send_hold_at: string | null
           skip_reason: string | null
           source: string | null
           status: string
@@ -867,6 +1018,8 @@ export type Database = {
           score?: number | null
           score_reason?: string | null
           scored_at?: string | null
+          send_hold?: string | null
+          send_hold_at?: string | null
           skip_reason?: string | null
           source?: string | null
           status?: string
@@ -916,6 +1069,8 @@ export type Database = {
           score?: number | null
           score_reason?: string | null
           scored_at?: string | null
+          send_hold?: string | null
+          send_hold_at?: string | null
           skip_reason?: string | null
           source?: string | null
           status?: string
@@ -1016,6 +1171,93 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      past_application_audit: {
+        Row: {
+          answers: Json
+          basis: string[]
+          built_at: string
+          company: string | null
+          evidence: string
+          facts: string[]
+          job_id: string
+          reviewed_at: string | null
+          sent_at: string | null
+          sent_state: string
+          title: string | null
+          user_id: string
+        }
+        Insert: {
+          answers?: Json
+          basis?: string[]
+          built_at?: string
+          company?: string | null
+          evidence: string
+          facts?: string[]
+          job_id: string
+          reviewed_at?: string | null
+          sent_at?: string | null
+          sent_state: string
+          title?: string | null
+          user_id?: string
+        }
+        Update: {
+          answers?: Json
+          basis?: string[]
+          built_at?: string
+          company?: string | null
+          evidence?: string
+          facts?: string[]
+          job_id?: string
+          reviewed_at?: string | null
+          sent_at?: string | null
+          sent_state?: string
+          title?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      posting_reconsiderations: {
+        Row: {
+          at: string
+          before_help_reason: string | null
+          before_note: string | null
+          before_status: string | null
+          confirmations_for_posting: number
+          confirmations_from_employer: number
+          id: string
+          job_id: string
+          submitted_at: string | null
+          uncertain: boolean
+          user_id: string
+        }
+        Insert: {
+          at?: string
+          before_help_reason?: string | null
+          before_note?: string | null
+          before_status?: string | null
+          confirmations_for_posting?: number
+          confirmations_from_employer?: number
+          id?: string
+          job_id: string
+          submitted_at?: string | null
+          uncertain: boolean
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          before_help_reason?: string | null
+          before_note?: string | null
+          before_status?: string | null
+          confirmations_for_posting?: number
+          confirmations_from_employer?: number
+          id?: string
+          job_id?: string
+          submitted_at?: string | null
+          uncertain?: boolean
+          user_id?: string
+        }
+        Relationships: []
       }
       posting_seen: {
         Row: {
@@ -1242,6 +1484,39 @@ export type Database = {
           willing_to_relocate?: string | null
           work_authorized?: string | null
           years_experience?: string | null
+        }
+        Relationships: []
+      }
+      reply_switches: {
+        Row: {
+          acknowledge: boolean
+          follow_up: boolean
+          interview_details: boolean
+          offer_details: boolean
+          scheduling: boolean
+          updated_at: string
+          user_id: string
+          verified_facts: boolean
+        }
+        Insert: {
+          acknowledge?: boolean
+          follow_up?: boolean
+          interview_details?: boolean
+          offer_details?: boolean
+          scheduling?: boolean
+          updated_at?: string
+          user_id?: string
+          verified_facts?: boolean
+        }
+        Update: {
+          acknowledge?: boolean
+          follow_up?: boolean
+          interview_details?: boolean
+          offer_details?: boolean
+          scheduling?: boolean
+          updated_at?: string
+          user_id?: string
+          verified_facts?: boolean
         }
         Relationships: []
       }
@@ -1592,6 +1867,7 @@ export type Database = {
     Functions: {
       admin_overview: { Args: never; Returns: Json }
       admin_reset_workspace: { Args: { p_user: string }; Returns: string }
+      age_from: { Args: { dob: string }; Returns: number }
       app_uid: { Args: never; Returns: string }
       app_uid_or_owner: { Args: never; Returns: string }
       applications_today: { Args: never; Returns: number }
@@ -1651,6 +1927,26 @@ export type Database = {
         Args: { p_dry?: boolean; p_max?: number }
         Returns: Json
       }
+      archive_pack_lookup: { Args: { p_entries: string[] }; Returns: Json }
+      archive_pack_orphans: {
+        Args: { p_dry?: boolean; p_max?: number }
+        Returns: Json
+      }
+      archive_pack_record: {
+        Args: {
+          p_bytes: number
+          p_entries: string[]
+          p_raw_bytes: number
+          p_sha256: string
+        }
+        Returns: Json
+      }
+      archive_pack_secret: { Args: never; Returns: string }
+      archive_pack_shared: {
+        Args: { p_urls: string[]; p_user: string }
+        Returns: Json
+      }
+      archive_packs_check: { Args: { p_packs: string[] }; Returns: undefined }
       archive_path_locked: { Args: { p_path: string }; Returns: boolean }
       archive_period_bounds: {
         Args: { p_period: string }
@@ -1683,6 +1979,7 @@ export type Database = {
           p_cut: Json
           p_digest: Json
           p_kind: string
+          p_packs?: string[]
           p_path: string
           p_period: string
           p_raw_bytes: number
@@ -1751,6 +2048,7 @@ export type Database = {
         Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }
         Returns: boolean
       }
+      audit_past_applications: { Args: never; Returns: Json }
       begin_submit: {
         Args: { p_job: string; p_watched?: boolean }
         Returns: string
@@ -1811,8 +2109,14 @@ export type Database = {
       is_app_owner: { Args: never; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
       note_says_pressed: { Args: { note: string }; Returns: boolean }
+      person_statements: { Args: { uid: string }; Returns: Json }
       posting_texts_gc: {
         Args: { p_dry?: boolean; p_max?: number }
+        Returns: Json
+      }
+      profile_held_facts: { Args: { uid: string }; Returns: string[] }
+      profile_verified: {
+        Args: { held?: string[]; uid: string }
         Returns: Json
       }
       question_age: { Args: { k: string }; Returns: number }
@@ -1825,12 +2129,18 @@ export type Database = {
         Returns: boolean
       }
       question_other_country: { Args: { k: string }; Returns: boolean }
+      question_person_only: {
+        Args: { held: string[]; k: string }
+        Returns: boolean
+      }
+      question_person_topic: { Args: { k: string }; Returns: boolean }
       question_profile_field: { Args: { k: string }; Returns: string }
       question_profile_field_named: { Args: { k: string }; Returns: string }
       question_settled_on_file: {
         Args: { field: string; k: string; p: Json }
         Returns: boolean
       }
+      question_statement: { Args: { k: string }; Returns: string }
       question_stops: {
         Args: { note: string }
         Returns: {
@@ -1843,7 +2153,15 @@ export type Database = {
         Args: { fields: string[]; said: string[]; uid: string }
         Returns: number
       }
+      reconsider_posting: {
+        Args: { p_confirm?: boolean; p_job: string }
+        Returns: Json
+      }
       request_access: { Args: { p_full_name?: string }; Returns: string }
+      resume_names: {
+        Args: { company: string; resume: string }
+        Returns: boolean
+      }
       retention_apply: {
         Args: { max_rows?: number; step: string }
         Returns: Json
@@ -1855,10 +2173,15 @@ export type Database = {
       retention_unreferenced: { Args: { job: string }; Returns: boolean }
       schema_export: { Args: never; Returns: Json }
       schema_report: { Args: never; Returns: Json }
+      statement_settles: {
+        Args: { company: string; id: string; resume: string; said: string }
+        Returns: boolean
+      }
       storage_detail: { Args: never; Returns: Json }
       storage_report: { Args: never; Returns: Json }
       storage_usage: { Args: never; Returns: Json }
       url_fingerprint: { Args: { u: string }; Returns: number }
+      us_state: { Args: { s: string }; Returns: boolean }
       workspaces_ready: { Args: never; Returns: boolean }
     }
     Enums: {

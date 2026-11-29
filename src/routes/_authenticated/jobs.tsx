@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
+import { ReconsiderControl } from "@/components/mission-control/reconsider-control";
 import { supabase } from "@/integrations/supabase/client";
 import { distanceLabel, relTime, scoreClass, setJobStatus, useRealtimeInvalidate, type Job } from "@/hooks/use-mission-control";
 
@@ -62,7 +63,7 @@ function JobsPage() {
 
   async function act(job: Job, next: string) {
     try {
-      await setJobStatus(job.id, next, next === "queued" ? { attempts: 0 } : {});
+      await setJobStatus(job.id, next);
     } finally {
       void qc.invalidateQueries({ queryKey: ["jobs"] });
     }
@@ -123,7 +124,7 @@ function JobsPage() {
                     </details>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
-                    <Btn variant="primary" onClick={() => act(j, "queued")}>queue</Btn>
+                    <ReconsiderControl jobId={j.id} />
                     <Btn onClick={() => act(j, "skipped")}>skip</Btn>
                     <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="flex min-h-9 items-center border border-border px-3 uppercase tracking-widest">open</a>
                     <Btn variant="danger" onClick={() => block(j)}>block</Btn>
