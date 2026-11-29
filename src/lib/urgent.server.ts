@@ -6,10 +6,12 @@
 // after the mail is filed and moments.server.ts has told what it tells, for
 // one person at a time (forUser).
 //
-// Each pass, for the person's mail of the last fourteen days:
+// Each pass:
 //
 //   1. records each urgent message once (urgent_notices, one row a message):
-//      what is asked, by when, the one thing to do
+//      what is asked, by when, the one thing to do. A message is judged
+//      while it is under three days old; an open notice is followed for
+//      fourteen
 //   2. settles each open one against the conversation as it now stands:
 //      answered (from here, in the thread, or as Gmail itself reports),
 //      an interview settled since, its assessment done, overtaken by a newer
@@ -52,8 +54,12 @@ import {
 const HOUR = 3_600_000;
 /** No more than this many emails to the person in one pass. */
 const MOST = 6;
-/** Conversations Gmail is asked about in one pass, besides those about to be reminded. */
+/** Conversations Gmail is asked about in one pass, besides those about to be reminded (fewer while only recording). */
 const GMAIL_ASKS = 4;
+/** A message is judged while it is this new; by then it has been read many times over. */
+const JUDGE_WITHIN_H = 72;
+/** Messages judged in one pass, at most. */
+const JUDGE_MOST = 60;
 /** moments.server.ts tells what it tells within this long of a message arriving. */
 const MOMENTS_WINDOW_H = 36;
 
@@ -88,7 +94,11 @@ export async function noticesLive(supabase: any): Promise<boolean> {
   }
 }
 
-const MAIL_COLS = "message_id, thread_id, from_addr, subject, body, category, confidence, job_id, received_at, reply_state, replied_at, notified_at, moment, direction";
+// Read light: no subject and no text. Those are fetched only for the few
+// messages being judged or written about, so a mailbox of hundreds costs a
+// reading of hundreds of short rows, not of their bodies.
+const MAIL_COLS = "message_id, thread_id, from_addr, category, job_id, received_at, reply_state, replied_at, notified_at, moment, direction";
+const FULL_COLS = `${MAIL_COLS}, subject, body, confidence`;
 
 /** The employer as the person would know it: the posting's, or else the sender's domain. */
 function employerOf(job: any, from: string | null | undefined): string | null {
@@ -124,23 +134,30 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   }
 
   const since = new Date(now.getTime() - STALE_DAYS * 24 * HOUR).toISOString();
-  const read = (cols: string) =>
-    supabase.from("emails").select(cols).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", since).order("received_at", { ascending: false }).limit(200);
-  let { data: mail, error: mailError } = await read(`${MAIL_COLS}, kind`);
-  // The finer kind is a newer column; without it the rest still reads.
-  if (mailError) ({ data: mail, error: mailError } = await read(MAIL_COLS));
+  const { data: light, error: mailError } = await supabase.from("emails").select(MAIL_COLS).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", since).order("received_at", { ascending: false }).limit(300);
   if (mailError) return out;
-  mail = mail ?? [];
+  const mail: any[] = light ?? [];
   out.looked = mail.length;
   const mailOf = new Map<string, any>(mail.map((e: any) => [String(e.message_id), e]));
+  /** Whole messages, by id: asked for only as each is needed, and once. */
+  const whole = async (ids: string[]): Promise<void> => {
+    const want = ids.filter((id) => mailOf.get(id) && mailOf.get(id).body === undefined);
+    if (!want.length) return;
+    const { data } = await supabase.from("emails").select(FULL_COLS).in("message_id", want).limit(want.length);
+    for (const e of data ?? []) mailOf.set(String(e.message_id), { ...mailOf.get(String(e.message_id)), ...e, body: e.body ?? "" });
+  };
 
   const { data: kept } = await supabase.from("urgent_notices").select("*").gte("received_at", new Date(now.getTime() - (STALE_DAYS + 2) * 24 * HOUR).toISOString()).limit(500);
   const noticeOf = new Map<string, any>((kept ?? []).map((n: any) => [String(n.message_id), n]));
 
-  // 1. Each urgent message recorded, once.
+  // 1. Each urgent message recorded, once: judged while it is new.
   const fresh: any[] = [];
-  for (const e of mail) {
-    if (noticeOf.has(String(e.message_id)) || fresh.length >= 40) continue;
+  const newSince = now.getTime() - JUDGE_WITHIN_H * HOUR;
+  const toJudge = mail.filter((e) => !noticeOf.has(String(e.message_id)) && Date.parse(e.received_at) >= newSince).slice(0, JUDGE_MOST);
+  await whole(toJudge.map((e) => String(e.message_id)));
+  for (const light_ of toJudge) {
+    const e = mailOf.get(String(light_.message_id));
+    if (!e || e.body === undefined) continue;
     const u = urgentOf(e, zone, now, own);
     if (!u) continue;
     const told = e.notified_at && TOLD_BY_MOMENTS[String(e.moment ?? "")] === u.kind && speak;
@@ -235,7 +252,8 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   // from the person's own mail is seen within a few readings.
   const askable = open.filter((n) => n.thread_id && n.kind !== "assessment").sort((a, b) => String(a.received_at).localeCompare(String(b.received_at)));
   const turn = askable.length ? Math.floor(now.getTime() / (25 * 60_000)) % askable.length : 0;
-  const askNow = new Set(askable.slice(turn, turn + GMAIL_ASKS).concat(askable.slice(0, Math.max(0, turn + GMAIL_ASKS - askable.length))).map((n) => n.id));
+  const asks = out.live ? GMAIL_ASKS : 2;
+  const askNow = new Set(askable.slice(turn, turn + asks).concat(askable.slice(0, Math.max(0, turn + asks - askable.length))).map((n) => n.id));
   for (const n of open) {
     let gmail: boolean | null = null;
     if (askNow.has(n.id)) gmail = await answered(n.thread_id, n.received_at).catch(() => null);
@@ -271,6 +289,7 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   const { data: bookings } = await supabase.from("booking_requests").select("message_id, state").in("message_id", still.map((n) => n.message_id)).limit(100).then((r: any) => r, () => ({ data: [] }));
   const bookingOf = new Map<string, string>((bookings ?? []).map((b: any) => [String(b.message_id), String(b.state)]));
   const letter = async (n: any, reminder: 0 | 1 | 2) => {
+    await whole([String(n.message_id)]);
     const e = mailOf.get(String(n.message_id));
     const job = n.job_id ? jobOf.get(String(n.job_id)) : null;
     const u: Pick<Urgent, "kind" | "asked" | "action" | "link" | "dueText"> & { dueAt: string | null } = { kind: n.kind, asked: n.asked, action: n.action, link: n.link ?? null, dueText: n.due_text ?? null, dueAt: n.due_at ?? null };
@@ -361,7 +380,9 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   // 5. A booking request, where the person switched it on (booking.server.ts decides; the database refuses the rest).
   try {
     const { requestBookings, tellBookings } = await import("@/lib/booking.server");
-    out.booking = await requestBookings(supabase, still.filter((n) => n.state === "open" && n.kind === "scheduling_link"), { profile, sched, zone, now, mailOf });
+    const links = still.filter((n) => n.state === "open" && n.kind === "scheduling_link");
+    if (links.length && sched?.book_from_links === true) await whole(links.map((n) => String(n.message_id)));
+    out.booking = await requestBookings(supabase, links, { profile, sched, zone, now, mailOf });
     // What became of each booking the runner worked on, told once.
     if (speak) await tellBookings(supabase, { zone, now, send });
   } catch {
