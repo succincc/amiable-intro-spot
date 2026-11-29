@@ -127,8 +127,9 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
   for (let i = 0; i < linkedIds.length; i += 80) {
     for (const r of await all(`jobs?id=in.(${linkedIds.slice(i, i + 80).join(",")})&select=id,ats`, 1000)) linkedAts.set(r.id, r.ats ?? "none");
   }
-  // Nothing of an employer is printed (no name, title or address; reasons
-  // only by their shape), so no name needs hiding here.
+  // Nothing of an employer is printed (no name, title or address), and a
+  // reason is shown only by its shape, with any capitalised word after the
+  // first (a place, an employer) taken out.
 
   const key = (a) => a || "none (own site or board)";
   console.log(`platforms, ${DAYS} days (postings by when found); the person's bar ${bar ?? "not set"}`);
@@ -165,7 +166,7 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     console.log(`      posted -> found ${hrs(pf)}; found -> sent ${hrs(fs)}`);
   }
   const otherShapes = {};
-  for (const j of jobs) if (setAsideClass(j.skip_reason) === "other") { const sh = reasonShape(j.skip_reason).slice(0, 60); otherShapes[sh] = (otherShapes[sh] ?? 0) + 1; }
+  for (const j of jobs) if (setAsideClass(j.skip_reason) === "other") { const sh = reasonShape(String(j.skip_reason).replace(/(?<=\S\s+)\b[A-Z][\w.-]*/g, "<name>")).slice(0, 60); otherShapes[sh] = (otherShapes[sh] ?? 0) + 1; }
   console.log(`set aside as "other", by the shape of the reason: ${JSON.stringify(Object.fromEntries(Object.entries(otherShapes).sort((a, b) => b[1] - a[1]).slice(0, 12)))}`);
   console.log(`employers waiting to be resolved or not supported, by system and state: ${JSON.stringify(cand)}`);
   const fromVendor = {};
