@@ -40,4 +40,4 @@
 - [x] Add the dashboard review card and refetch it with the questionnaire card.
 - [x] Update answer provenance, inbox reply safeguards, and resume upload paths.
 - [x] Verify the extension package is version 1.3.0.
-- [ ] Run tests, verify the main screens, commit, and publish.
+- [x] Run tests, verify the main screens, commit, and publish.
