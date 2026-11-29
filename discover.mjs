@@ -411,7 +411,7 @@ function lister(ctx, store, { again = false } = {}) {
     if (!again && (r.status === 404 || r.status === 410)) { store[url] = { at: ctx.now, missing: true }; return { status: r.status, missing: true }; }
     if (r.status !== 200 || !r.buf) { ctx.tally.errors++; return { status: r.status ?? 0 }; }
     const text = bodyText(r.buf);
-    store[url] = { at: ctx.now, val: valOf(r), ...(keep ? { text: text.slice(0, 8192) } : {}) };
+    store[url] = { at: ctx.now, val: valOf(r), ...(keep ? { text: text.slice(0, 32768) } : {}) };
     return { status: 200, text };
   };
 }
