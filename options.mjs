@@ -276,7 +276,7 @@ export function topicOf(question, company = "") {
   if (TERMINATION.test(k)) return "termination";
   if (RESTRICTIVE.test(k)) return "restrictive";
   if (CONFLICT.test(k)) return "conflict";
-  if (PRIOR.test(k) || /\bhave you (ever |previously )?(worked|been employed)( full time| part time)? (for|at|by) [A-Z]/.test(String(question ?? ""))) return "prior";
+  if (PRIOR.test(k) || /\b[Hh]ave you (ever |previously )?(worked|been employed)( full time| part time)? (for|at|by) [A-Z]/.test(String(question ?? ""))) return "prior";
   if (AGE.test(k)) return "age";
   if (SOURCE_QUESTION.test(k) && !/\b(name|who|which employee)\b/.test(k)) return "source";
   if (GENERAL_YEARS.test(k) && !/\brelevant\b/.test(k)) return "years";

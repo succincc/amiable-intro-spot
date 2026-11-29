@@ -212,6 +212,17 @@ jobs:
             psql -U postgres -d apn_boards -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_boards -v ON_ERROR_STOP=1 -qtA -f loadtest/board-routes.test.sql
+      - name: Each person's knowledge summary is their own; one answer to a fact sends back only the postings its wordings held
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          psql -U postgres -q -c "drop database if exists apn_know" -c "create database apn_know"
+          psql -U postgres -d apn_know -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_know -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_know -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_know -v ON_ERROR_STOP=1 -qtA -f loadtest/knowledge.test.sql
       - name: Many workers on one queue, each posting taken once; a stopped worker's set out
         run: |
           set -euo pipefail

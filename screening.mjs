@@ -198,7 +198,7 @@ export function sponsorshipAnswer(question, p) {
  * qualifying answer is No ("will you require sponsorship", "are you under
  * 18"), which a single Yes or No to the whole cannot carry.
  */
-function conditionAnswer(part, p, whole) {
+export function conditionAnswer(part, p, whole) {
   const age = ageThreshold(part);
   if (age) return age.under ? { answer: null, against: true } : { answer: ageAnswer(part, p), against: false };
   if (/legal working age|age of majority/.test(part)) {

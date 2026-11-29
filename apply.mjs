@@ -40,6 +40,7 @@ import { chromium } from "playwright";
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox } from "./answers.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
+import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary } from "./knowledge.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -808,12 +809,42 @@ function ageSays(p) {
   return age === null ? null : age >= 18 ? "Yes" : "No";
 }
 
+/**
+ * The person's own record for knowledge.mjs: the profile as it may be
+ * answered from (held facts blank), the experience bank, and the answers the
+ * person said (KNOW.answers, set in main()).
+ */
+const KNOW = { answers: [], search: null };
+function knowCtx(p) {
+  return { profile: p ?? {}, roles: ROLE_ROWS, answers: KNOW.answers, search: KNOW.search, company: p?.posting_company ?? "" };
+}
+/** The record's answer to a question where it settles it (verified, derived or this employer's own); null otherwise. */
+function knowledgeFirst(label, p) {
+  try {
+    const k = knowledgeAnswer(label, [], knowCtx(p));
+    if (k.defer || k.answer === null || k.answer === undefined) return null;
+    if (k.class !== "verified" && k.class !== "derived" && k.class !== "employer-specific") return null;
+    return k.answer;
+  } catch {
+    return null;
+  }
+}
+
 /** Questions the form is ASKING. Checked before field-name matching. */
 function answerQuestion(label, p) {
   // "Veteran employment support agency" asks which agency sent a veteran, not
   // whether the applicant is one. The saved veteran answer is not an answer
   // to it, and no agency sent anyone.
   if (/veteran[^?]{0,40}\b(agency|organi[sz]ation|representative|program)\b/i.test(String(label))) return null;
+  // What the record knows, first, where it settles the question (knowledge.mjs):
+  // years over the dated jobs on file, a degree, a licence still in date, the
+  // start the person gave against a deadline, two conditions one at a time.
+  // The person's own answer to these very words still stands; anything the
+  // record does not settle goes on to the rules below, as before.
+  {
+    const known = knowledgeFirst(label, p);
+    if (known !== null) return known;
+  }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the
   // record happens to hold (screening.mjs). Yes only where the record says
@@ -7107,6 +7138,9 @@ function yearsAnswer(need, subject, shown, p) {
 const STUDENT_STATUS = /\b[fj]-?1\b[^?]{0,60}\bstatus\b|\bstatus\b[^?]{0,30}\b[fj]-?1\b|\b(student|exchange visitor) visa\b|\b[fj]-?1 (visa|student)\b/i;
 
 function defaultYesNo(label, p) {
+  // The record speaks against a weaker answer here (knowledge.mjs): a licence
+  // the resume shows expired, two conditions in one it cannot settle.
+  if (knowledgeBlocks(label, knowCtx(p))) return null;
   const l = String(label ?? "").toLowerCase().replace(/\s+/g, " ");
   const resume = String(p?.resume_text ?? "").toLowerCase();
   // Two notices are worded as statements and still want a Yes or a No.
@@ -7406,6 +7440,8 @@ function defaultYesNo(label, p) {
  */
 function lastResort(label, p, job) {
   const l = String(label ?? "");
+  // As defaultYesNo: where the record speaks against it, the person answers.
+  if (knowledgeBlocks(l, knowCtx(p))) return null;
   // Two questions in one, which answerQuestion weighed one condition at a
   // time and found the record does not settle: nothing below answers it
   // from one of the two (screening.mjs).
@@ -9010,7 +9046,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   // nor is work authorisation, sponsorship, citizenship or a question of
   // two conditions answered from anything but the record and the person.
   if (how?.profile) {
-    const read = chooseByMeaning({ question: label, options: texts, profile: how.profile, posting: how.job ?? {}, want, wantFrom: how.from === "assumed" ? "rules" : how.from, facts: { degree: highestDegree(how.profile?.resume_text ?? "") } });
+    const read = chooseKnown({ question: label, options: texts, profile: how.profile, posting: how.job ?? {}, want, wantFrom: how.from === "assumed" ? "rules" : how.from, facts: { degree: highestDegree(how.profile?.resume_text ?? "") }, know: knowCtx(how.profile) });
     how.route = read.route;
     if (read.pick) idx = texts.indexOf(read.pick);
     const authoritative = ["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label));
@@ -10137,6 +10173,30 @@ async function applyToJobFree(context, job, profile, answers) {
   return stillNothing ? first : second;
 }
 
+/**
+ * The person's own summary of what the record knows about them
+ * (knowledge.mjs knowledgeSummary): verified, derived, unknown, and the few
+ * missing items worth one answer, counted against the questions forms asked
+ * that nothing settled. Kept in candidate_knowledge (migration
+ * 20261130140000), their own row, for the onboarding review to show them.
+ * Counts only are printed.
+ */
+async function keepKnowledge(p) {
+  const asked = ((await allRows(db, "answers?answer=eq.&select=question&order=q_key.asc", 2000).catch(() => [])) ?? []).map((r) => r.question).filter(Boolean);
+  const [search] = (await db("search_config?id=eq.1&select=titles,radius_miles,include_remote,remote_ok,salary_floor").catch(() => null)) ?? [];
+  const kb = buildKnowledge({ profile: p, roles: ROLE_ROWS, answers: KNOW.answers, statements: p.statements, search: search ?? null });
+  const summary = knowledgeSummary(kb, asked);
+  const ok = await db("candidate_knowledge?on_conflict=user_id", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify([{ summary, version: summary.version, built_at: new Date().toISOString() }]),
+  }).then(() => true, () => false);
+  const c = summary.counts;
+  console.log(ok
+    ? `candidate knowledge kept: ${c.verified} verified, ${c.derived} derived, ${c.unknown} unknown, ${c.missing} worth one answer; ${c.datedRoles} of ${c.roles} job(s) dated`
+    : "candidate knowledge: not kept (the table from migration 20261130140000 is not in this database yet)");
+}
+
 // Every role the owner has entered in settings, read once a run.
 let ROLES;
 let ROLE_ROWS = [];
@@ -10558,7 +10618,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         // The line of the board's own list that the record settles; a
         // saved answer only where a line means it (options.mjs).
         const from = ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : direct != null ? "rules" : null;
-        const read = chooseByMeaning({ question: label, options: list, profile, posting: job, want: direct, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") } });
+        const read = chooseKnown({ question: label, options: list, profile, posting: job, want: direct, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") }, know: knowCtx(profile) });
         const typed = !read.pick && read.route !== "person" && direct != null && from !== "generated" && String(direct).trim() !== "" ? String(direct).trim() : null;
         return { read, typed, forModel: !read.pick && read.route !== "person" && typed === null };
       };
@@ -11521,7 +11581,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             // sponsorship, citizenship and two-part questions only from the
             // record or the person.
             const lines = (await el.evaluate((sel) => Array.from(sel.options).map((o) => o.text)).catch(() => [])).map((t) => String(t ?? "").trim()).filter(Boolean);
-            const read = lines.length >= 2 ? chooseByMeaning({ question: label, options: lines, profile, posting: job, want, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") } }) : null;
+            const read = lines.length >= 2 ? chooseKnown({ question: label, options: lines, profile, posting: job, want, wantFrom: from, facts: { degree: highestDegree(profile?.resume_text ?? "") }, know: knowCtx(profile) }) : null;
             if (read?.pick) want = read.pick;
             else if (read && want != null && (from === "generated" || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
               console.log(`    select "${label.slice(0, 28)}": no line of this list means the answer in hand (${read.rule})`);
@@ -12842,7 +12902,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
             if (picked !== true && offered.length) {
               // Only the person can say: never put to the model (options.mjs).
-              const route = chooseByMeaning({ question: label, options: offered, profile, posting: job, facts: { degree: highestDegree(profile?.resume_text ?? "") } }).route;
+              const route = chooseKnown({ question: label, options: offered, profile, posting: job, facts: { degree: highestDegree(profile?.resume_text ?? "") }, know: knowCtx(profile) }).route;
               if (route !== "person") { deferred.push({ btn, label, autoId, offered }); continue; }
             }
 
@@ -12929,7 +12989,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             for (const b of buttons) lines.push(((await b.innerText().catch(() => "")) || (await b.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim());
             const wantFrom = want == null ? null : ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : "rules";
             const read = lines.filter(Boolean).length >= 2
-              ? chooseByMeaning({ question: label, options: lines, profile, posting: job, want, wantFrom })
+              ? chooseKnown({ question: label, options: lines, profile, posting: job, want, wantFrom, know: knowCtx(profile) })
               : null;
             if (read && !read.pick && ((wantFrom === "generated") || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
               console.log(`    yes/no "${(label || gid || "?").slice(0, 34)}": the record does not settle it against these lines (${read.rule})`);
@@ -14905,7 +14965,7 @@ async function refreshAnswers(profile) {
       // range, the level of education, how the posting was found, the
       // United States' work rights in this list's words (options.mjs).
       if (!want && options.length) {
-        const read = chooseByMeaning({ question: plain, options, profile, facts: { degree: highestDegree(profile?.resume_text ?? "") } });
+        const read = chooseKnown({ question: plain, options, profile, facts: { degree: highestDegree(profile?.resume_text ?? "") }, know: knowCtx(profile) });
         if (read.pick) { want = read.pick; tallyHow.meaning = (tallyHow.meaning ?? 0) + 1; }
         else if (read.route === "person") onlyThem = true;
       }
@@ -15570,6 +15630,13 @@ const main = async () => {
     .filter((a) => !(machineAssumed(a) && personOnly(a.question || a.q_key)))
     .filter((a) => { const drop = notTheirsNow(a); if (drop) used("saved answer not used: not said by the person, to a question only they answer"); return !drop; });
   CONFIRMED_QUALS = confirmedQualifications(everyAnswer);
+  // What the record knows (knowledge.mjs) answers from the person's own
+  // answers, their experience bank and search settings; once a round, the
+  // person's own summary of it is kept for their review.
+  KNOW.answers = everyAnswer;
+  KNOW.search = cfgRow ?? null;
+  await allRoles();
+  if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
   // into a box that wanted Yes or No.
