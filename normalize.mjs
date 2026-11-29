@@ -186,6 +186,8 @@ const SPELLINGS = [
   ["authorised", "authorized"], ["authorisation", "authorization"], ["organisation", "organization"], ["licence", "license"], ["licences", "licenses"],
   ["labour", "labor"], ["centre", "center"], ["programme", "program"], ["behaviour", "behavior"], ["favour", "favor"], ["honour", "honor"], ["e mail", "email"],
 ];
+const SPELLING_RES = SPELLINGS.map(([from, to]) => [new RegExp(`\\b${from}\\b`, "g"), to]);
+const NUMBER_RES = NUMBER_WORDS.map(([from, to]) => [new RegExp(`\\b${from}\\b`, "g"), to]);
 export function questionKey(question, company = "") {
   let t = String(question ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
   // What a form adds around a question, before its punctuation goes.
@@ -200,9 +202,9 @@ export function questionKey(question, company = "") {
   t = t.replace(/^please /, "").replace(/ (yes or no|yes no|y n)$/, "");
   if (firm.length >= 3) t = t.replace(new RegExp(`\\b${firm}s?\\b`, "g"), "this employer");
   t = t.replace(/\b(this|our) (company|organization|organisation|firm|business)\b/g, "this employer").replace(/this employer( (inc|llc|ltd|corp|corporation|co|company|group|holdings))+\b/g, "this employer");
-  for (const [from, to] of SPELLINGS) t = t.replace(new RegExp(`\\b${from}\\b`, "g"), to);
+  for (const [re, to] of SPELLING_RES) t = t.replace(re, to);
   t = t.replace(/\b(the )?(united states of america|united states|u s a|u s|usa)\b/g, "us");
-  for (const [from, to] of NUMBER_WORDS) t = t.replace(new RegExp(`\\b${from}\\b`, "g"), to);
+  for (const [re, to] of NUMBER_RES) t = t.replace(re, to);
   return t.replace(/\s+/g, " ").trim();
 }
 
@@ -218,7 +220,9 @@ const FILLER = new Set(["please", "kindly", "answer", "below", "here", "usd"]);
  * pounds", and no number is another.
  */
 export function sameQuestion(a, b, company = "") {
-  const ka = questionKey(a, company), kb = questionKey(b, company);
+  return sameKeys(questionKey(a, company), questionKey(b, company));
+}
+function sameKeys(ka, kb) {
   if (ka.length < 12 || kb.length < 12) return false;
   if (ka === kb) return true;
   const [s, l] = ka.length <= kb.length ? [ka.split(" "), kb.split(" ")] : [kb.split(" "), ka.split(" ")];
@@ -268,8 +272,9 @@ export function answerIndex(rows, company = "") {
     near(question) {
       const same = this.find(question);
       if (same !== null) return same;
+      const kq = questionKey(question, company);
       const said = new Map();
-      for (const [k, a] of byKey) if (sameQuestion(k, question, company)) said.set(norm(a), a);
+      for (const [k, a] of byKey) if (sameKeys(k, kq)) said.set(norm(a), a);
       return said.size === 1 ? [...said.values()][0] : null;
     },
   };
