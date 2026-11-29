@@ -399,7 +399,7 @@ Unchanged in what it does; restyled for mobile.
 | "This may already have been sent; check your Gmail Sent folder" | `emails.reply_state === 'failed'` and `reply_error === 'sending'` | No send button in this state |
 | "Reply failed: …" | `reply_state === 'failed'` with any other `reply_error` | |
 | Reply draft (textarea) | `emails.reply_draft` | Shown when there is a draft and it is not sent |
-| "Send" | `emails` update: `reply_draft`, `reply_state = 'approved'`, `reply_error = null`, `reply_by = 'person'` | busy: disabled; error: `ErrorLine`. Label under an approved draft: "Queued. It is sent by the next mail round, usually within ten minutes." (replace the wording about a "Gmail bridge") |
+| "Send" | `emails` update: `reply_draft`, `reply_state = 'approved'`, `reply_error = null`, `reply_by = 'person'` | busy: disabled; error: `ErrorLine`. Label under an approved draft: "Queued. It is sent by the next mail round, within about half an hour." (replace the wording about a "Gmail bridge" and "5 minutes": the mail round runs about every 25 minutes) |
 | "Discard" | `reply_state = 'none'`, `reply_draft = null`, `reply_error = 'discarded'` | |
 | "Rewrite" | `reply_draft = null` (the next mail round drafts again) | |
 | Reply state chip | `emails.reply_state`: draft → "drafted", approved → "queued", sent → "sent {time}", failed → "failed" | |
@@ -559,8 +559,11 @@ list).
    "Remove" beside each saved account: confirm dialog, then
    `removeSiteAccount({ host })` (`@/lib/site-accounts.functions`), then
    invalidate `["site-accounts"]`.
-5. **"Coming soon".** `CommunicationCard`'s not-ready line becomes "Automatic
-   replies are not set up on this account yet."
+5. **"Coming soon", and "five minutes".** `CommunicationCard`'s not-ready
+   line becomes "Automatic replies are not set up on this account yet." The
+   auto-reply note in `EmailBlock` ("goes out within five minutes") and the
+   inbox's queued label become "within about half an hour": the mail round
+   runs about every 25 minutes.
 6. **Portal passwords in clear.** In Advanced → Applying, show each password
    as dots with a "Show" button (per row, off again on leaving the page).
 7. **Disconnect without asking.** `GmailSettings`' DISCONNECT gets a confirm
