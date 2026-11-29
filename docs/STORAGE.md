@@ -615,11 +615,13 @@ alerts a day), three people, node 22:
   `storage.objects`, a few hundred bytes of the 500 MB database. At 150,000
   applications a year that is tens of MB of database a year, to save file
   bytes.
-- **Shared description packs (measured, not built; the owner's call):** keep
-  each public posting's text once for everybody, in a monthly pack, with
-  each person's file pointing at it by SHA-256. Nine people of three trades,
-  in brotli: 18% smaller in one metro (77% of kept postings shared), 12% in
-  three metros (32%). Two costs:
+- **Shared description packs:** *built since, in a form each person's own
+  retrieval keeps working with; see "Shared description packs" below
+  (migration 20261129200000). The 12 to 18% measured here was a plaintext
+  pool readable only by the owner; re-measured below with each shared
+  posting applied to by its real number of people.* The first evaluation
+  kept each public posting's text once for everybody, in a monthly pack,
+  with each person's file pointing at it by SHA-256. Its two costs:
   - the pack can be readable only by the owner, because which postings it
     holds says what other people applied to;
   - a person's own retrieval would then lack those descriptions; only the
@@ -734,11 +736,14 @@ conservative / brotli expected):
      after the copy is read back from there and matched to its ledger hash.
      That needs a new ledger state ("offloaded") and a change to the rule
      that an archived file is never removed. It is not built: it changes
-     where evidence is kept.
+     where evidence is kept. *Designed below ("The person's own Google
+     Drive"); still not built: it needs a new Google scope, the owner's.*
   2. **A second free Supabase project** used only as a store. Two active
      free projects are allowed, so this doubles the file store with nothing
-     paid, at the cost of a second set of keys.
-  3. **Shared description packs.** 12 to 18% of the store; costs above.
+     paid, at the cost of a second set of keys. *Ruled out by the owner (29
+     Nov): no additional free Supabase projects.*
+  3. **Shared description packs.** *Built (below): about 8% of the store in
+     one metro, nothing in three.*
   4. **Leaving out the posting's text** from the files of applications
      closed long ago with no answer. The posting is about half of an
      application's text. This lets go of evidence of what was applied to,
@@ -759,3 +764,285 @@ Tests:
 - `unit.mjs`: codecs, names, the codec choice, the stored-file check, the
   workflow's gate and off switch, and usage lines.
 - The adaptive and yearly archive tests still pass on the new migration.
+
+## Shared description packs, duplicates, and the person's own Drive (29 Nov, migration 20261129200000)
+
+### Shared description packs (built)
+
+A job description is the employer's public posting text, and the same
+posting's text sits in the archive file of everyone who applied to it. A
+pack keeps such a text once, while each person's own retrieval, with their
+own sign-in, still gets every row back byte for byte.
+
+How it works:
+
+- **What may be packed.** Job descriptions only: the posting as sent and
+  the catalogue's text, in slim and rows files (`PACK_FIELDS`), each at
+  least 1 KB. Resumes, mail, answers, notes, outreach and everything else
+  stay in the person's own files.
+- **When a text is packed.** Either an entry of it is in a recorded pack
+  already (anybody's copy, found by content), or at least two other people
+  hold the same posting address (a posting row, or an archived posting's
+  fingerprint). The two-other-people rule is measured (below): with only
+  two holders in all, an entry costs about what the two in-file copies do.
+  `ARCHIVE_PACK_MIN_OTHERS` sets it. `archive_pack_shared` returns counts
+  only, never who.
+- **The pack.** `packs/<sha256 of its text>.jsonl.br` in the private
+  `archive` bucket: a header (format, number of entries; nothing about who
+  or when), then one line an entry. The name is the checksum, so any
+  reader can check a pack whole. Each entry is sealed on its own:
+  - brotli, then AES-256-GCM;
+  - the key is HMAC-SHA256(secret, text), so it seals exactly one text, and
+    the same text always seals to the same bytes (two people's copies are
+    one entry);
+  - the entry's name is the first 16 bytes of another HMAC of the text,
+    bound into the seal;
+  - the secret is made in the database by the migration, from its strong
+    random source. Only the owner's functions read it
+    (`archive_pack_secret`). If it were ever lost, nothing is lost: each
+    reference carries its own key, and only new texts would stop matching
+    old entries.
+- **The person's file** (format 3; format 2 with references). In each
+  packed text's place it holds `{pack hash, entry name, key, SHA-256 of the
+  text}`, and its header names the packs it needs. Files with no reference
+  are written as format 2, exactly as before.
+- **Who reads what.** Every approved member may read every pack (a new
+  storage policy, `members read archive packs`). Each person can open only
+  the entries whose keys are in their own files, which are texts their own
+  rows held. Without a key, an entry is opaque, and its name cannot be
+  made without the secret. So a pack does not say which postings other
+  people applied to, and no member can check a guessed posting against it.
+  What a pack does show any member is how many entries it holds and their
+  sizes. The records (`archive_packs`, `archive_pack_entries`) and the
+  secret are the owner's only.
+- **Retrieval.** `MODE=retrieve` (and `retrieveAll`) reads each file and
+  checks it against its ledger hash. It then reads each pack the file
+  names, checks it against its name, opens each entry with its key, checks
+  the text against the SHA-256 the file holds, and puts it back in the
+  database's own key order. The JSONL written is the format 2 file entry
+  for entry. A pack gone or altered stops the retrieval with an error. It
+  never gives back a file with a text missing.
+
+Order of checks, each before the next step:
+
+1. A new pack is stored, read back as the very bytes written, and recorded
+   (`archive_pack_record` checks the stored size).
+2. The person's file is written and read back. Every reference is opened,
+   from the packs as stored, to exactly its text.
+3. `archive_record2` (now with `p_packs`) refuses a file naming a pack that
+   is not recorded, or not stored at its recorded size.
+4. After recording, and before the first removal, the file and every pack
+   it names are read back and opened again.
+5. A trigger on the ledger refuses to start acting on a file whose packs
+   are not all still stored (`a pack the file needs is not stored`).
+6. A file left half done is finished only after its packs are checked
+   again.
+
+A recorded pack cannot be replaced or removed (`archive_path_locked`), not
+even by the owner. Its record is let go only when no ledger row names it,
+after a week (`archive_pack_orphans`). A pack stored but never recorded goes
+after a day. Neither case has had anything removed against it.
+
+Off switches: `ARCHIVE_PACKS=0`. Packs are also off with `ARCHIVE_CODEC=gzip`
+and before the migration is applied.
+
+Measured (`node archivebench.mjs --only packs`). Nine made-up people, three
+of each of three trades, a month at the light rate, slim files in brotli
+q10. People are archived one after another, as the weekly run does,
+through archive.mjs's own `packTexts`, `withRefs` and `packLines`:
+
+| sharing | per-person files (before) | encrypted packs (built) | plaintext pool, owner-only (not built) | plaintext pool of the shared ones, members-readable (not built) |
+|---|---|---|---|---|
+| one metro: 78% of applications to a posting the two others of the trade also applied to | 1,736 KB | 1,563 KB (10.0% less; 205 entries) | 1,229 KB (29.2% less) | 1,313 KB (24.4% less) |
+| three metros: 32%, each shared posting applied to by two | 1,720 KB | 1,720 KB (0%; nothing packed) | 1,441 KB (16.2% less) | 1,627 KB (5.4% less) |
+
+What this says:
+
+- Most of what a pooled pack saves comes from compressing everyone's
+  descriptions together, not from removing copies. The same employer's
+  paragraphs recur across people. That needs one reader who can see every
+  text, which is what makes a pooled pack either owner-only (and a person's
+  own retrieval would lose the texts) or a disclosure of what others
+  applied to.
+- Entries sealed one by one keep retrieval private and per-person. They
+  give up that pooled compression: an entry costs about 2 KB where an
+  in-file copy costs about 1 KB, because the copy shares its month's
+  context. Hence the three-holder rule. With it, a text two people hold
+  stays in their files (0%, rather than the 2.4% larger measured without
+  the rule).
+- Slim files are about four fifths of the archive's bytes, so in one metro
+  this is about 8% of the file store; in three metros, nothing. At 30
+  people at measured rates, that stretches the store by about two months
+  (2.3 years becomes about 2.5).
+- These are made-up months. Their in-file context is generous: one
+  employer's paragraphs repeat word for word. On real text, a copy in a file
+  gains less from its neighbours, so an entry of its own gains more. That
+  is not verified until real packs exist; `usage.mjs` prints packs,
+  entries and bytes weekly.
+- Cost in the database: about 103 bytes an entry (measured, index
+  included). At 30 people in one metro at measured rates that is about
+  39,000 entries, or about 4 MB a year.
+
+Tests (`loadtest/safeguards.mjs`, section 8, and the round trip):
+
+- The round trip goes through the packs. 10 references in 4 of 8 files,
+  each person reading with their own sign-in and the store's own policies:
+  167 of 167 rows byte for byte.
+- No pack holds any of the made-up text in the clear.
+- Every member reads every pack, including members with no archive. A
+  person's keys open exactly the entries their own files name and no
+  other.
+- A member cannot read the records, the entries or the secret, and is
+  refused every pack function.
+- A recorded pack cannot be removed or replaced.
+- A pack gone or altered makes retrieval stop with an error.
+- The database refuses a file naming a pack not recorded or not stored, and
+  refuses to act on one whose pack is gone.
+- A pack that reads back wrong, or is altered after it was recorded, stops
+  each person before anything is recorded or removed.
+- Packs of nothing are let go, and only those.
+- Interrupted before and after each of 106 calls, the three pack calls
+  included, the next run ends exactly as an uninterrupted one.
+
+The suite runs on three structures (`storage.yml`): all migrations; without
+20261129200000 (production today: no packs, format 2 as before); and
+without 20261129120000 (gzip). `unit.mjs` covers the pure parts: keys,
+sealing, pack names, the choice of texts, putting back, refusals, format 3
+and the off switch.
+
+### Identical blobs within a person's files (measured, not built)
+
+Keying a person's repeated texts by SHA-256 was measured
+(`node archivebench.mjs --only dedupe`). The texts were tailored resumes,
+cover letters and mail quoting earlier mail, each repeat replaced by a
+reference. The test was a person-month at the measured rate (14
+applications, 18 alerts a day), brotli q10:
+
+| case | exact duplicates | as written | duplicates as references | saved |
+|---|---|---|---|---|
+| the month as made (68 identical receipt bodies: one template, the same role and employer) | 68 | 622 KB | 624 KB | -0.3% |
+| 3 in 10 resumes repeated, 2 in 10 mails quoting the last whole (one file) | 169 | 604 KB | 605 KB | -0.3% |
+| the next month's file, half its resumes the same as this month's (two files) | 347 | 1,214 KB | 1,203 KB | 0.8% |
+
+Brotli with a 16 MB window already stores a repeat anywhere in the same
+file as a few bytes. A reference (64 hex characters) costs more than that.
+Across files, the saving is under 1% even when half of a month's resumes
+repeat, and in practice they do not repeat: apply.mjs writes each tailored
+resume for its posting, and an arranged one is never saved. Not built: no
+saving, and a new format to get wrong.
+
+Cover letters are not stored as their own field, so there is nothing to
+key. Uploaded resume files (`artifacts` bucket) are the one place exact
+copies are real. Keying them by content in the person's own folder is the
+panel's (below).
+
+### The person's own Google Drive (investigated, not built)
+
+This is the one free store that grows with the number of people: 15 GB a
+person, shared by their Gmail, Drive and Photos
+(https://support.google.com/drive/answer/9312312, read 29 Nov 2026). It
+needs a Google scope the app does not have. The app's scopes are fixed:
+`gmail.readonly`, `gmail.send`, `userinfo.email`, `calendar.freebusy`.
+Nothing here requests a scope.
+
+- **Scope.** `drive.file` gives access only to files the app created (or
+  that the person opens with it). It is Google's recommended, non-sensitive
+  Drive scope, with a lighter verification than sensitive or restricted
+  scopes (https://developers.google.com/workspace/drive/api/guides/api-specific-auth,
+  read 29 Nov 2026).
+  - Not `drive.appdata`: that hidden folder is deleted when the person
+    removes the app from their Drive
+    (https://developers.google.com/workspace/drive/api/guides/appdata),
+    which would lose the only copy.
+  - Not `drive`: it reads everything.
+- **Consent.** A separate, optional step in the panel: "Keep my archive in
+  my own Google Drive". This is incremental authorization, asking for
+  `drive.file` alone after the person chooses it, never at sign-up. The
+  refresh token is sealed as the Gmail one is (sealed.mjs). A person who
+  never opts in keeps today's archive unchanged.
+- **Copy, then verify, then "offloaded".**
+  1. The weekly run, as the owner's runner holding the person's sealed
+     token, uploads each removed file to a folder "ApplyNow archive" in the
+     person's Drive. Packs are not uploaded: they are shared.
+  2. It reads the copy back and checks size and SHA-256 against the ledger
+     row.
+  3. It records the Drive file id on the ledger row (new columns
+     `offload_state`, `drive_file_id`, `offloaded_at`, `verified_at`).
+  4. Only then, and only after a second read-back on a later run (two
+     verified reads, a week apart), may the file in the 1 GB store be let
+     go.
+  This changes the rule that a file rows were removed against is never
+  removed, so it needs a migration and the owner's approval. The fingerprints,
+  stubs and ledger rows stay in the database for good. A file that holds
+  references needs its packs, which stay here, or is offloaded with its
+  texts put back (the format 2 file) so that the Drive copy stands on its
+  own.
+- **Retrieval.** From Drive by the runner, through the person's token, checked
+  against the ledger hash. The person can also open the folder in Drive
+  themselves; `brotli -d` reads the files.
+- **Revoked, or the file gone.** If the person revokes access, deletes the
+  folder, or their Drive is full, the next verification fails. The runner
+  then stops offloading for that person and tells the owner and the
+  person. It never removes anything more here. The files already let go
+  here exist only in their Drive:
+  - after revocation, files the app created stay in the person's Drive (they
+    own them), but the app can no longer read them. Retrieval is then the
+    person's own, from Drive;
+  - if the person deleted them, they are gone. For that reason, the owner
+    may choose to offload only the oldest files, or only rows files whose
+    evidence the person also holds in Gmail (receipts are mail in their
+    own inbox).
+  Two verified reads before release, and a weekly re-verification of a
+  sample, keep the window small. Whether revocation keeps the files as
+  described should be confirmed on a test account before building.
+- **Costs.** Nothing: the Drive API has no charge within its quota, and
+  each person's storage is their own 15 GB. Egress here: one upload and
+  two reads a file, about 4 MB a person-month.
+- **Risks.** A new scope on the consent screen, and another verification
+  for the Google project. A Drive copy can be deleted by its owner, which a
+  copy here cannot. A person near their 15 GB quota. The Drive API's rate
+  limits (low at 30 people).
+- **Owner approval needed:**
+  1. adding `drive.file` to the Google project, and its verification;
+  2. letting a verified Drive copy replace the copy here, which changes the
+     "never removed" rule;
+  3. which files may leave (all, or only older ones);
+  4. the panel's consent step, which is Lovable's.
+
+### Free allowances, rechecked (29 Nov 2026)
+
+supabase.com still does not resolve from this session (its network allows
+no such host). These are from a web search of Supabase's own pages on 29
+Nov 2026. Two figures now read differently from the table above.
+
+| what | free plan | source |
+|---|---|---|
+| database size | 500 MB a project; read-only past it on one page; a quota with Fair Use restrictions (402) on another. Unchanged. | https://supabase.com/docs/guides/database/database-size, https://supabase.com/docs/guides/platform/billing-on-supabase |
+| disk | **1 GB on one page, a fixed 2 GB on another** (read-only at 95% of the disk). The 500 MB line holds either way. | https://supabase.com/docs/guides/platform/database-size |
+| file storage | 1 GB | https://supabase.com/pricing |
+| largest file | 50 MB (global limit; Free cannot raise it) | https://supabase.com/docs/guides/storage/uploads/file-limits |
+| egress | 5 GB, and 5 GB cached, a month, for the organization; past it a notice, and Fair Use restrictions if exceeded continually | https://supabase.com/pricing, https://supabase.com/docs/guides/platform/manage-your-usage/egress |
+| pausing | after 7 days of low activity; **restorable for 90 days (changelog) or 1 year (another docs page)** | https://supabase.com/docs/guides/platform/free-project-pausing, https://supabase.com/changelog/27497-paused-free-plan-projects-are-restorable-for-90-days |
+| projects | 2 active free projects (the owner uses one, and no more) | https://supabase.com/docs/guides/platform/billing-on-supabase |
+
+No figure the engine relies on changed. The disk and restore figures are
+noted, not used. `usage.mjs` (`ALLOWANCES`) keeps the same figures.
+
+Measured on production: `usage.mjs` runs in `storage.yml` and, now that
+migration 20261129120000 is applied, prints each bucket's usage. Since
+20261129200000 it also prints packs. Its first such run is the next weekly
+run (or a dispatch). This sandbox cannot reach production, so no figure
+above is from it yet. The last live figures: database 96 MB of 500, file
+store 0.5 MB of 1 GB, level calm.
+
+### Run order
+
+1. Lovable applies `20261129200000_archive_packs.sql`. It changes no row
+   and writes no file. It creates the secret, two owner-only tables, a
+   ledger column, functions, a trigger and storage policies.
+2. Until then, archive.mjs writes as before; the safeguards prove that path
+   too (`before_packs`).
+3. Once applied, the weekly run (after the safeguards pass on all three
+   structures) packs shared descriptions as files are written. Nothing is
+   archived at today's level (calm), so the first packs come when records
+   are old enough.

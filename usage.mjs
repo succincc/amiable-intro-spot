@@ -48,6 +48,7 @@ export function usageLines(u, a = ALLOWANCES) {
   const twice = u.same_file_twice ?? {};
   out.push(`uploads stored twice in one person's folder: ${twice.copies ?? 0} copies, ${mb(twice.bytes ?? 0)} (what keying uploads by their content would save)`);
   for (const r of u.archive ?? []) out.push(`  archive ${r.kind} files ${r.state}, ${r.codec}: ${r.files}, ${mb(r.bytes)} (${mb(r.raw_bytes)} of text inside, ${(Number(r.raw_bytes) / Math.max(1, Number(r.bytes))).toFixed(1)} times)`);
+  if (u.packs) out.push(`  shared description packs: ${u.packs.packs ?? 0}, ${u.packs.entries ?? 0} descriptions kept once, ${mb(u.packs.bytes ?? 0)}; ${u.packs.files_naming_packs ?? 0} archive files name them`);
   out.push(`people with archives: ${u.people_with_archives ?? 0}; application stubs ${u.stubs ?? 0}; archived fingerprints ${u.fingerprints ?? 0}`);
   out.push(`allowances as read ${a.read_on}: database ${mb(a.database_bytes.value)}, disk ${mb(a.disk_bytes.value)}, file store ${mb(a.store_bytes.value)}, largest file ${mb(a.file_bytes.value)}, egress ${mb(a.egress_bytes.value)} a month (sources in usage.mjs and docs/STORAGE.md)`);
   return out;

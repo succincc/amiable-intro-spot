@@ -840,6 +840,117 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
+  // Shared description packs (migration 20261129200000): an entry's name and
+  // key come from the text and the owner's secret; it opens only with its own
+  // key; a pack is named by its hash; only descriptions of postings another
+  // person holds (or already packed) leave a file, and they come back byte
+  // for byte in the database's key order; a reference to anything but a
+  // description, a missing entry or a wrong key is refused.
+  process.env.ARCHIVE_IMPORT_ONLY = "1";
+  const ar = await import("./archive.mjs");
+  const secret = Buffer.alloc(32, 7).toString("base64");
+  const other = Buffer.alloc(32, 9).toString("base64");
+  const text = "A public posting. ".repeat(100);
+  const k1 = ar.packKeys(secret, text);
+  const k2 = ar.packKeys(secret, text);
+  const k3 = ar.packKeys(other, text);
+  const sealed = ar.sealEntry(text, k1.key, k1.entry);
+  const refusedOpen = (key, entry, buf = sealed) => { try { ar.openEntry(buf, key, entry); return "opened"; } catch { return "refused"; } };
+  let noSecret = "";
+  try { ar.packKeys("", text); } catch (e) { noSecret = e.message; }
+  check("packs: the same text gives the same entry under one secret, another under another; it opens only with its own key and name", [
+    k1.entry === k2.entry, k1.key.equals(k2.key), k1.entry === k3.entry, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(k1.entry),
+    ar.sealEntry(text, k1.key, k1.entry).equals(sealed), ar.openEntry(sealed, k1.key, k1.entry) === text, refusedOpen(k3.key, k1.entry), refusedOpen(k1.key, k3.entry),
+    sealed.includes(Buffer.from("public posting")), noSecret,
+  ], [true, true, false, true, true, true, "refused", "refused", false, "no pack secret"]);
+  const pl = ar.packLines(new Map([[k1.entry, sealed]]));
+  const pw = ar.pack(pl, "br");
+  let wrongName = "";
+  try { ar.readPack(pw.gz, "0".repeat(64)); } catch (e) { wrongName = e.message; }
+  let badPath = "";
+  try { ar.packPath("../x"); } catch (e) { badPath = e.message; }
+  check("packs: a pack is named by the hash of its text, says nothing of who or when, and reads back only under its own name", [
+    ar.packPath(pw.sha256), ar.readPack(pw.gz, pw.sha256).entries.get(k1.entry).equals(sealed), wrongName, badPath, Object.keys(JSON.parse(pl[0])).sort().join(","), ar.pack(pl, "br").sha256 === pw.sha256,
+  ], [`packs/${pw.sha256}.jsonl.br`, true, "the pack is not the one named", "not an archive pack", "archive,entries,format", true]);
+  // A slim file: which texts go, and back.
+  const user = "00000000-0000-4000-8000-0000000000aa";
+  const shared = "https://jobs.example.test/shared";
+  const desc = "The employer's own words about the role. ".repeat(60);
+  const cat = "The employer's later words about the role. ".repeat(60);
+  const resume = "Resume, private. ".repeat(200);
+  const slim = { jobs: [
+    { v: "1", id: "00000000-0000-4000-8000-000000000001", k: { url: shared, title: "Role" }, f: { ats_gaps: ["x"], description: desc, score_reason: "why", catalogue_text: cat, tailored_resume: resume } },
+    { v: "2", id: "00000000-0000-4000-8000-000000000002", k: { url: "https://jobs.example.test/mine" }, f: { description: desc.replace("own", "other") } },
+    { v: "3", id: "00000000-0000-4000-8000-000000000003", k: { url: "https://jobs.example.test/known" }, f: { description: cat } },
+    { v: "4", id: "00000000-0000-4000-8000-000000000004", k: { url: shared }, f: { description: "short" } },
+  ], emails: [{ v: "5", id: "00000000-0000-4000-8000-000000000005", f: { body: desc } }] };
+  const known = ar.packKeys(secret, cat).entry;
+  const calls = [];
+  const rpc = async (name, body) => {
+    calls.push(name);
+    if (name === "archive_pack_lookup") return Object.fromEntries(body.p_entries.filter((e) => e === known).map((e) => [e, "a".repeat(64)]));
+    // Two other people hold the shared address; one holds "mine" too: not enough for an entry of its own.
+    if (name === "archive_pack_shared") return Object.fromEntries(body.p_urls.filter((u) => u === shared || /mine$/.test(u)).map((u) => [u, u === shared ? 2 : 1]));
+    throw new Error(name);
+  };
+  const pt = await ar.packTexts({ rpc, user, entries: slim, secret });
+  const wr = ar.withRefs(slim, pt.chosen, pt.found, "b".repeat(64));
+  const newPack = ar.pack(ar.packLines(pt.newEntries), "br");
+  check("packs: only long enough descriptions of a posting another person holds, or packed already, leave the file; resumes and mail never; the entries read are untouched", [
+    pt.chosen.map((c) => `${c.i}:${c.field}`).sort().join(" "), pt.newEntries.size, wr.packs, Object.keys(wr.entries.jobs[0].f).sort().join(","), Object.keys(wr.entries.jobs[0].p).sort().join(","),
+    wr.entries.jobs[1] === slim.jobs[1], wr.entries.emails[0] === slim.emails[0], typeof slim.jobs[0].f.description, calls.join(","),
+  ], ["0:catalogue_text 0:description 2:description", 1, ["a".repeat(64), "b".repeat(64)], "ats_gaps,score_reason,tailored_resume", "f.catalogue_text,f.description", true, true, "string", "archive_pack_lookup,archive_pack_shared"]);
+  // Put back: the known text from its pack, the new one from this file's pack.
+  const knownSealed = ar.sealEntry(cat, ar.packKeys(secret, cat).key, known);
+  const aPack = ar.pack(ar.packLines(new Map([[known, knownSealed]])), "br");
+  const fixed = JSON.parse(JSON.stringify(wr.entries).replaceAll("a".repeat(64), aPack.sha256).replaceAll("b".repeat(64), newPack.sha256));
+  const packFiles = new Map([[ar.packPath(aPack.sha256), aPack.gz], [ar.packPath(newPack.sha256), newPack.gz]]);
+  const getPack = async (p) => { if (!packFiles.has(p)) throw new Error("404"); return packFiles.get(p); };
+  const back = await ar.resolveRefs(fixed, getPack);
+  const asDb = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1))));
+  const tampered = JSON.parse(JSON.stringify(fixed));
+  tampered.jobs[0].p["f.description"].h = "0".repeat(64);
+  const wrongKey = JSON.parse(JSON.stringify(fixed));
+  wrongKey.jobs[0].p["f.description"].k = Buffer.alloc(32).toString("base64url");
+  const notDesc = JSON.parse(JSON.stringify(fixed));
+  notDesc.jobs[0].p["f.tailored_resume"] = notDesc.jobs[0].p["f.description"];
+  const why = async (t, g = getPack) => { try { await ar.resolveRefs(t, g); return "resolved"; } catch (e) { return e.message; } };
+  check("packs: every reference comes back as the text archived, in the database's key order; a wrong hash, a wrong key, a field never packed or a missing pack is refused", [
+    back.resolved, JSON.stringify(back.tables.jobs[0].f) === asDb(slim.jobs[0].f), back.tables.jobs[2].f.description === cat, back.tables.jobs.every((e) => !e.p),
+    await why(tampered), await why(wrongKey), await why(notDesc), await why(fixed, async () => { throw new Error("404"); }),
+  ], [3, true, true, true, "an entry is not the text archived", "an entry does not open with its key", "a reference to a field that is never packed", "404"]);
+  // A format 3 file: written, read, checked, retrieved whole.
+  const lines3 = ar.shapeLines3("slim", "2026-03", 1, fixed, [aPack.sha256, newPack.sha256], "2026-11-29T00:00:00Z");
+  const f3 = ar.pack(lines3, "br");
+  const store = { get: async (p) => (p === "f" ? f3.gz : getPack(p)) };
+  const nfs = await import("node:fs");
+  const nos = await import("node:os");
+  const dir = nfs.mkdtempSync(`${nos.tmpdir()}/unit-packs-`);
+  const out = await ar.retrieveAll({ ledger: [{ path: "f", sha256: f3.sha256, bytes: f3.bytes, period: "2026-03", kind: "slim", part: 1 }], storage: store, out: dir, log: () => {} });
+  const got = ar.parseLines(nfs.readFileSync(out[0], "utf8"));
+  const plain = ar.shapeLines2("slim", "2026-03", 1, slim, "2026-11-29T00:00:00Z");
+  nfs.rmSync(dir, { recursive: true, force: true });
+  check("packs: a format 3 file names its packs, is checked with them, and is retrieved with every description put back, entry for entry the format 2 file", [
+    ar.unpack(f3.gz).header.format, ar.unpack(f3.gz).header.packs.length, await ar.verifyPacks(store, f3.gz), await ar.verifyPacks(store, ar.pack(plain, "br").gz),
+    (await ar.verifyPacks({ get: async () => { throw new Error("404"); } }, f3.gz))[0].startsWith("packs:"),
+    JSON.stringify(got.tables) === JSON.stringify(ar.parseLines(plain.join("\n")).tables),
+  ], [3, 2, [], null, true, true]);
+  check("packs: only with the database's secret, and ARCHIVE_PACKS=0 turns them off", [
+    (await ar.loadPacks(async () => secret, {}))?.secret === secret, await ar.loadPacks(async () => secret, { ARCHIVE_PACKS: "0" }), await ar.loadPacks(async () => { throw new Error("function not there"); }, {}), await ar.loadPacks(async () => "c2hvcnQ=", {}),
+  ], [true, null, null, null]);
+  process.env.USAGE_IMPORT_ONLY = "1";
+  const { usageLines } = await import("./usage.mjs");
+  const withPacks = usageLines({ database_bytes: 1, buckets: [], packs: { packs: 2, entries: 3, bytes: 1048576, files_naming_packs: 4 } });
+  check("usage: the packs counted (counts and sizes only), and nothing said of them before the migration", [
+    withPacks.find((l) => /shared description packs/.test(l)), usageLines({ database_bytes: 1, buckets: [] }).some((l) => /packs/.test(l)),
+  ], ["  shared description packs: 2, 3 descriptions kept once, 1.0 MB; 4 archive files name them", false]);
+  const wf2 = (await import("node:fs")).readFileSync(new URL("./.github/workflows/storage.yml", import.meta.url), "utf8");
+  check("storage.yml: the safeguards run on every migration, without the packs migration and without the codec migration; ARCHIVE_PACKS reaches the run", [
+    /for v in all before_packs before_codec; do/.test(wf2), /before_packs \]; then upto=20261129200000/.test(wf2), /before_codec \]; then upto=20261129120000/.test(wf2), /ARCHIVE_PACKS: \$\{\{ vars\.ARCHIVE_PACKS \|\| '1' \}\}/.test(wf2),
+  ], [true, true, true, true]);
+}
+
+{
   const fu = await import("./forusers.mjs");
   const sc = await import("./scale.mjs");
   {
