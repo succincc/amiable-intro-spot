@@ -19,6 +19,8 @@
 //                 went must never be called not sent.
 //   "pass"      — the check lets the visit through: sent, and Ashby's
 //                 confirmation is drawn in place of the form.
+//   "done"      — as "pass", the confirmation box in words of the
+//                 employer's own that say nothing of thanks or receipt.
 //   "questions" — as "pass", with a required Yes/No question drawn as
 //                 Ashby draws them: two plain buttons and a hidden tick box
 //                 (29 Nov: "Missing entry for required field: Do you have
@@ -95,7 +97,9 @@ ${mode === "asks" ? `    <div class="ashby-application-form-field-entry"><label 
     await sendIt(got);
     if (MODE === "sentcheck") { challenge(); return; }
     setTimeout(() => {
-      document.getElementById("root").innerHTML = '<div class="ashby-application-form-success-container"><h2>Thank you for applying</h2><p>Your application was successfully submitted. We will contact you if there are next steps.</p></div>';
+      document.getElementById("root").innerHTML = MODE === "done"
+        ? '<div class="ashby-application-form-success-container"><h2>All set</h2><p>Your details are with the hiring team.</p></div>'
+        : '<div class="ashby-application-form-success-container"><h2>Thank you for applying</h2><p>Your application was successfully submitted. We will contact you if there are next steps.</p></div>';
     }, 1200);
   });
 </script>

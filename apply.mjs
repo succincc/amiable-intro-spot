@@ -14617,6 +14617,9 @@ async function applyToJobOnce(context, job, profile, answers) {
       const formGone = await form.$$("input:not([type=hidden]), textarea, select").then((e) => e.length < 3).catch(() => true);
       const nowForm = (() => { try { return form.url(); } catch { return ""; } })();
       if (formGone && (confirmationAddress(urlBefore, page.url()) || (nowForm && confirmationAddress(formUrlBefore, nowForm)))) return "the portal's confirmation address";
+      // Ashby draws its confirmation in a box of its own class in place of
+      // the form, whatever words its employer put in it.
+      if (formGone && (await form.evaluate(() => { const c = document.querySelector(".ashby-application-form-success-container"); return Boolean(c && c.getBoundingClientRect().height > 0); }).catch(() => false))) return "Ashby's own confirmation";
       const home = hostOf(formUrlBefore) ?? "";
       for (const f of page.frames()) {
         if (f === form || f === page.mainFrame()) continue;

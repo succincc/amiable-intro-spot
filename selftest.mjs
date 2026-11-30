@@ -1371,6 +1371,14 @@ const cases = [
       : null,
   },
   {
+    name: "ashby: its confirmation box, worded by the employer without thanks or receipt, is read as the confirmation",
+    job: { id: "selftest-ashby-done", url: `${base}${ASHBY_PATH}/done`, apply_url: `${base}${ASHBY_PATH}/done`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "done");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)` : (gateAsked["selftest-ashby-done"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-done"] ?? 0} time(s)` : null;
+    },
+  },
+  {
     // The six of 30 Nov: Submit answered by reCAPTCHA's picture challenge,
     // the page holding the application until a person passes it. Filed as
     // "pressed, nothing confirmed" they were held as perhaps with the
