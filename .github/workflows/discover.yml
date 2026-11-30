@@ -79,6 +79,13 @@ jobs:
           DISCOVER_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
           # Every two hours (watch.yml): one turn of the rotation a run.
           DISCOVER_RUNS_A_DAY: "12"
+          # Sites a run reads in its turn (was 40, the code's default): the
+          # near-home rotation comes round 1.5 times as often. 30 Nov 18:00:
+          # 40 sites took 185 s and 165 s, 176 and 161 of 1200 requests,
+          # 37861 and 11079 of 80000 KB; sites with nothing on them rest two
+          # weeks (discofocus.mjs), so the extra slots go to sites not yet read.
+          # Runs a day unchanged (12); about 1.5 more minutes a run.
+          DISCOVER_SITES: "60"
           DISCOVER_OUT: ${{ runner.temp }}/discover-out.txt
         run: |
           mkdir -p .discover

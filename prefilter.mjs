@@ -77,6 +77,8 @@ export function placeTest(person, place, remote) {
   if (read.onlyAbroad) return out("abroad", "place");
   if (read.places?.length && person.home) {
     const n = nearest(read, person.home);
+    // "Town, ST +2 more": the places not named may be nearer; its page says.
+    if (n && n.miles > person.radius && (read.unread ?? []).some((u) => /^\d+ more$/.test(u))) return KEEP;
     return n && n.miles <= person.radius ? KEEP : out("too far", "place");
   }
   // Only a state, or a town the list of towns does not hold: a state that is

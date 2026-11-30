@@ -12,8 +12,11 @@
 //   headers: Host: data.usajobs.gov, User-Agent: <the email the key was
 //            issued to>, Authorization-Key: <the key>
 //
-// Runs only when both are set as repository secrets (USAJOBS_KEY,
-// USAJOBS_EMAIL). Free: a public-repo runner and a public service.
+// Runs once the key is set as the repository secret USAJOBS_KEY. The email
+// it goes with is USAJOBS_EMAIL where that is set, otherwise the owner's own
+// sign-in email (APPLYPILOT_EMAIL, already a secret): a key requested with
+// that address needs nothing else. Free: a public-repo runner and a public
+// service.
 
 import { guardLogs, hideNames, shape } from "./quiet.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
@@ -28,7 +31,10 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
 const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
 const KEY = String(process.env.USAJOBS_KEY || "").trim();
-const KEY_EMAIL = String(process.env.USAJOBS_EMAIL || "").trim();
+// The address the key was issued to: its own secret where the key was asked
+// for with another address, else the owner's sign-in email.
+export const keyEmail = (env = process.env) => String(env.USAJOBS_EMAIL || "").trim() || String(env.APPLYPILOT_EMAIL || "").trim();
+const KEY_EMAIL = keyEmail();
 const APPLY = process.env.APPLY === "true"; // off: look and report, write nothing
 const TITLES_PER_RUN = Number(process.env.TITLES_PER_RUN || 12);
 // The search service. Only a test on this machine (USAJOBS_TEST=1) may point
@@ -91,7 +97,7 @@ export function readSearch(json) {
 
 if (process.env.USAJOBS_IMPORT_ONLY !== "1") {
   if (!KEY || !KEY_EMAIL) {
-    console.log("No USAJOBS key is set (USAJOBS_KEY and USAJOBS_EMAIL); nothing read. The key is free: developer.usajobs.gov, 'request an API key'.");
+    console.log("No USAJOBS key is set (the secret USAJOBS_KEY; USAJOBS_EMAIL only where the key was requested with another address than the sign-in email); nothing read. The key is free: developer.usajobs.gov, 'request an API key'.");
     process.exit(0);
   }
   if (!SUPABASE_URL || !ANON_KEY || !AP_EMAIL || !AP_PASSWORD) {

@@ -6269,7 +6269,7 @@ quiet.hideJob({ company: "ZQ" });
     p.stderr.on("data", (c) => { out += c; });
     p.on("close", (code) => { clearTimeout(timer); resolve({ code, out }); });
   });
-  let saving, first, rows, reportOnly, savedAfterReport, askedBefore, noKey, refused;
+  let saving, first, rows, reportOnly, savedAfterReport, askedBefore, noKey, refused, oneSecret, oneAsk, afterRefused;
   try {
     saving = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
     first = seen.search[0] ?? { q: {} };
@@ -6279,9 +6279,18 @@ quiet.hideJob({ company: "ZQ" });
     askedBefore = seen.search.length;
     noKey = await run({ USAJOBS_KEY: "", USAJOBS_EMAIL: "", APPLY: "true" });
     refused = await run({ USAJOBS_KEY: "wrong-key", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
+    // The owner's one step: the key alone, requested with the sign-in email.
+    afterRefused = seen.search.length;
+    const before = seen.search.length;
+    oneSecret = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "", APPLY: "false" });
+    oneAsk = seen.search[before] ?? {};
   } finally {
     srv.close();
   }
+  check("usajobs: the key alone is enough: its email is the owner's sign-in email unless USAJOBS_EMAIL names another; nothing secret printed", [
+    oneSecret.code, oneAsk.key, oneAsk.ua, /report only/.test(oneSecret.out), /fixture-key-0123|owner\.fixture|fixture-pass/.test(oneSecret.out),
+    usajobs.keyEmail({ USAJOBS_EMAIL: " a@x.test ", APPLYPILOT_EMAIL: "b@x.test" }), usajobs.keyEmail({ APPLYPILOT_EMAIL: "b@x.test" }), usajobs.keyEmail({}),
+  ], [0, "fixture-key-0123", "owner.fixture@mail.test", true, false, "a@x.test", "b@x.test", ""]);
   const printed = [saving.out, reportOnly.out, noKey.out, refused.out].join("\n");
   check("usajobs: with a key, the documented headers, the person's place and radius; saved as the person's own, source and ats usajobs; report-only writes nothing; no key asks nothing; a refused key is asked once; nothing secret printed", [
     saving.code, first.key, first.ua, first.q.LocationName, first.q.Radius, first.q.Keyword, first.q.ResultsPerPage,
@@ -6290,7 +6299,7 @@ quiet.hideJob({ company: "ZQ" });
     /result: \{"asked":2,"answered":2,"read":6,"wanted":1,"saved":1,"errors":\{\}\}; saved/.test(saving.out),
     reportOnly.code, savedAfterReport, /report only/.test(reportOnly.out),
     noKey.code, /No USAJOBS key is set/.test(noKey.out),
-    refused.code, seen.search.length - askedBefore, /"errors":\{"HTTP 401":1\}/.test(refused.out),
+    refused.code, afterRefused - askedBefore, /"errors":\{"HTTP 401":1\}/.test(refused.out),
     /fixture-key-0123|keyholder\.fixture|owner\.fixture|Fixtureville|Fixture Depot|fixture-pass/.test(printed),
     usajobs.searchBase({ USAJOBS_TEST: "1", USAJOBS_API: "https://elsewhere.test/api/search" }), usajobs.searchBase({}), usajobs.searchBase({ USAJOBS_API: "http://127.0.0.1:9/api/search" }),
   ], [
@@ -6575,6 +6584,79 @@ quiet.hideJob({ company: "ZQ" });
     C.shouldAsk(a, [a, b]), C.shouldAsk(a, [b]), C.shouldAsk(undefined, [a]), C.shouldAsk("x", ["x"]),
     C.verdict([401, 401, 401]).startsWith("refused"), C.verdict([401, 200, 401]).startsWith("NOT"), C.verdict([401, 401]).startsWith("NOT"),
   ], [true, false, false, false, true, true, true]);
+}
+{
+  // Precision before cost: what a list or a map says of a posting (title,
+  // date, type, place) sets it aside before its page is fetched, and never
+  // an eligible one. Real-shaped entries: ten wanted (a town in reach, a
+  // hybrid, "US-ST-Town", remote in the US, no place given, a state alone
+  // that is the person's, a closing date ahead, several places one of them
+  // near, the person's type) and fifteen not (excluded and other titles,
+  // far, abroad, stale, closed, another type, another state, remote only
+  // for another state's residents). 30 Nov production, 14 days of employer
+  // sites: 3065 of 3398 (owner) and 1478 of 1755 (person 2) postings were
+  // set aside by these tests before a page was fetched.
+  const PF = await import("./prefilter.mjs");
+  const { readLocation } = await import("./geo.mjs");
+  const now = Date.UTC(2026, 10, 30, 12);
+  const D = 86_400_000;
+  const person = PF.personFrom({ home_lat: 40.35, home_lon: -74.66, state: "NJ" }, { titles: ["Supply Technician", "Inventory Specialist"], exclude_titles: ["Supervisory"], radius_miles: 25, include_remote: true, employment_types: ["full_time"], employment_unknown: true });
+  const L = (words, location, extra = {}) => ({ words, location, place: location == null ? null : readLocation(location), posted: now - 2 * D, ...extra });
+  const wanted = [
+    L("Supply Technician", "Trenton, NJ"), L("Inventory Specialist", "Hybrid - New Brunswick, NJ"), L("Supply Technician II", "US-NJ-Princeton"),
+    L("Inventory Specialist", "Remote - US", { remote: true }), L("Supply Technician", null), L("Inventory Specialist", "Princeton, New Jersey, United States"),
+    L("Supply Technician", "NJ"), L("Inventory Specialist", "Trenton, NJ", { closes: now + 5 * D }), L("Supply Technician", "Ewing Township, NJ; Miami, FL"),
+    L("Supply Technician", "Lawrenceville, NJ", { types: ["full_time"] }), L("Inventory Specialist", "Miami, FL +2 more"),
+  ];
+  const unwanted = [
+    L("Supervisory Supply Technician", "Trenton, NJ"), L("Registered Nurse", "Trenton, NJ"), L("Software Engineer", "Remote - US", { remote: true }),
+    L("Line Cook", "Princeton, NJ"), L("Supply Technician", "Miami, FL"), L("Inventory Specialist", "Bangalore, India"),
+    L("Supply Technician", "Trenton, NJ", { posted: now - 45 * D }), L("Supply Technician", "Trenton, NJ", { closes: now - D }),
+    L("Inventory Specialist", "Trenton, NJ", { types: ["part_time"] }), L("Supply Technician", "TX"), L("Inventory Specialist", "London, UK"),
+    L("Supply Technician", "Trenton, NJ", { posted: undefined, lastmod: now - 60 * D }), L("Inventory Specialist", "Remote (must reside in TX)", { remote: true }),
+    L("Accounts Payable Clerk", "New Brunswick, NJ"), L("Supply Technician", "Seattle, WA"),
+  ];
+  const kept = wanted.filter((x) => PF.listing(person, x, now).keep).length;
+  const aside = unwanted.map((x) => PF.listing(person, x, now)).filter((r) => !r.keep);
+  const why = {};
+  for (const r of aside) why[r.why] = (why[r.why] ?? 0) + 1;
+  check("precision: a list's own words set aside 15 of 26 real-shaped postings before a page is fetched (58% of the fetches), and none of the 11 that may be eligible", [kept, aside.length, why], [11, 15, { "title not wanted": 5, "too far": 2, abroad: 2, "older than the window": 1, closed: 1, "employment type not chosen": 1, "another state": 1, "unchanged for longer than the window": 1, "remote, not open to the person's state": 1 }]);
+
+  // The postings held for a place not read: what the current reading of
+  // places makes of them, by the person's own radius (placeleft.mjs).
+  process.env.PLACELEFT_IMPORT_ONLY = "1";
+  const PL = await import("./placeleft.mjs");
+  const who = { home: { lat: 40.35, lon: -74.66 }, radius: 25, state: "NJ" };
+  const held = [
+    { location: "Trenton, NJ", skip_reason: "location not placed yet: kept, and tried again when the map is read better [map 1.a]", score: 7 },
+    { location: "Miami, FL", skip_reason: "location could not be placed", score: 8 },
+    { location: "London, UK", skip_reason: "no usable location" },
+    { location: "Remote - US", skip_reason: "no usable location", score: 6 },
+    { location: "NJ", skip_reason: "no state given: NJ", score: 9 },
+    { location: "Q7 Bldg 4", skip_reason: "location not placed yet", score: 2 },
+    { location: "Trenton, NJ", skip_reason: "40 mi away (limit 25)", score: 9 },
+  ];
+  const t = PL.tallyHeld(held, who, 5);
+  const senses = [PL.townSense("0456 Trenton", "NJ"), PL.townSense("Trenton", "CA"), PL.townSense("Plainsboro", "TX"), PL.townSense("Q7 Bldg 4", "NJ")];
+  // Two shapes the reading of places did not take: a town and its state's
+  // whole name with no comma, only where the list holds that town there; and
+  // "+2 more" after a place, the places not named kept as unread so a far
+  // one named is never the whole answer.
+  const G = (x) => { const r = readLocation(x); return [r.places.map((p) => p.name), r.states, r.unread]; };
+  check("place reading: \"Town Statename\" placed only where the list holds the town there; \"+N more\" kept as unread", [
+    G("Princeton New Jersey"), G("Charleston West Virginia"), G("Nowhereville New Jersey"), G("Trenton, NJ +2 more"), G("Trenton, NJ and 3 other locations"), G("Trenton, NJ"),
+  ], [
+    [["Princeton, NJ"], [], []], [["Charleston, WV"], [], []], [[], [], ["Nowhereville New Jersey"]], [["Trenton, NJ"], [], ["2 more"]], [["Trenton, NJ"], [], ["3 more"]], [["Trenton, NJ"], [], []],
+  ]);
+  // A store's number before a town ("0456 Plainsboro") read as the town,
+  // only where nothing else in the piece is a name and one state alone has
+  // the town (an ambiguous one stays unread); a street number beside a town
+  // still passed over; another country's postal code is abroad.
+  const A = (x) => { const r = readLocation(x); return [r.places.map((p) => p.name), r.unread.length, r.onlyAbroad]; };
+  check("place reading: a store number before a town; ambiguous towns stay unread; a street number beside a town passed over; foreign postal codes abroad", [
+    A("0456 Plainsboro"), A("Store 0456 Plainsboro"), A("0456 - Plainsboro"), A("0456 Trenton"), A("500 Lincoln, Trenton, NJ"), A("Reading, Berkshire RG1 1AA"), A("Hamilton ON L8P 4R5"),
+  ], [[["Plainsboro, NJ"], 0, false], [["Plainsboro, NJ"], 0, false], [["Plainsboro, NJ"], 0, false], [[], 1, false], [["Trenton, NJ"], 0, false], [[], 0, true], [[], 0, true]]);
+  check("place not read: the held postings judged by the current reading and the person's own radius; shapes carry no name", [t.held, t.over_bar, t.by, t.by_over_bar, t.own_state_alone, t.shapes, PL.shapeOf("Hybrid - Trenton, NJ 08608"), t.unread_sense, senses], [6, 4, { "in reach": 1, "too far": 1, abroad: 1, remote: 1, "a state alone": 1, "still unread": 1 }, { "in reach": 1, "too far": 1, remote: 1, "a state alone": 1 }, 1, { ST: 1, "a9 a 9": 1 }, "a - a, ST 9", { "names no town": 1 }, ["a town in several states, the person's among them", "a town in several states, not the person's", "a town in one state, another", "names no town"]]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
