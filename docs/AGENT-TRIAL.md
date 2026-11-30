@@ -218,6 +218,11 @@ What this does and does not show:
   with a body leave for another site on every one of its 13 attempts. What
   those bodies carried is not recorded. See "Owner decisions".
 
+A third rehearsal after those two fixes (run 46343108850, the same inputs)
+opened each of the two postings once, took both places, ended at the same
+human check with nothing typed (16 off-site requests refused, 0 let
+through), and sent nothing.
+
 The reader stays off (`AGENT_FALLBACK` unset). No step that sends is run
 until a rehearsal has filled a real form and the owner has held its
 "Filled: ..." note against the page.
