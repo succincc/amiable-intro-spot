@@ -30,6 +30,13 @@
 // often as it posts what somebody here wants; ETag/Last-Modified; 429s
 // waited for), which this leaves as it is.
 //
+// A third way in, the cold tier (natcold.py, natcold.yml or natcat.yml
+// bulk=true): public records of business locations in bulk (Overture
+// places, FDIC branches, IPEDS, NCUA, CMS) as Parquet by state, one
+// employer many locations, licence on every record. Cold records are
+// candidates; with CATALOGUE_COLD_IN (natcat.yml cold_in=true) the most
+// promising with a website join the lists above, within the same budget.
+//
 //   node natcat.mjs           report: what would be added (APPLY=true adds)
 //
 // Counts only are printed: never an employer, a title or a place below a state.
@@ -70,9 +77,9 @@ export const SOURCES = {
 
 /** Looked at and not read, and why (so nobody looks again without a reason). */
 export const NOT_READ = {
-  cms: "CMS Provider Data (hospitals): public domain, but no web address field; matching a site to each would be guessing",
+  cms: "CMS Provider Data (hospitals): public domain, but no web address field; matching a site to each would be guessing. Read into the cold tier (natcold.py) as locations without a website",
   sec: "SEC EDGAR company list: public, but no web address, and SEC asks automated clients for a contact email in the user agent",
-  ncua: "NCUA credit-union call report: public, quarterly zip; web address not in the main file. Next to add",
+  ncua: "NCUA credit-union call report: public, quarterly zip; web address not in the main file. Read into the cold tier (natcold.py), branches as locations",
   usajobs: "federal agencies: their postings are already read through USAJOBS (usajobs.mjs)",
 };
 
@@ -82,7 +89,7 @@ export const NOT_READ = {
  * not reach the page. None is read yet.
  */
 export const WEIGHED = {
-  overture_places: "Overture Maps places: GeoParquet on public cloud storage, read anonymously (DuckDB over HTTPS, a state's bounding box); names, categories, websites, addresses; small and independent businesses included. Licence CDLA-Permissive-2.0 for places (to confirm per release; other themes ODbL). Best next source for NJ-first breadth",
+  overture_places: "READ by natcold.py into the cold tier (East Coast first), licence checked on Overture's attribution page each run. Overture Maps places: GeoParquet on public cloud storage, read anonymously (DuckDB over HTTPS, a state's bounding box); names, categories, websites, addresses; small and independent businesses included. Licence CDLA-Permissive-2.0 for places (to confirm per release; other themes ODbL). Best next source for NJ-first breadth",
   osm: "OpenStreetMap (nearby.mjs reads it around home): ODbL 1.0. Attribution always; share-alike if a derived database is made public, so OSM-derived records stay in their own partition and are published only under ODbL with attribution (an artifact of a public repository counts as published), never mixed into a file published otherwise",
   common_crawl: "Common Crawl: free, terms of use allow research and services; heavy. Only targeted index lookups (crawl.mjs already: a few index pages a day), never bulk WARC reading",
   nj_open_data: "New Jersey open data (Socrata) and the business registry: bulk registry records are not offered free as far as known; to confirm. NJ breadth comes first from Overture places, FDIC, IPEDS and discovery's finds",
@@ -536,6 +543,76 @@ export function funnel({ candidates = [], companies = [], jobs = [], bar = null 
   return { records: candidates.length + companies.length, unique_employers: employers.size, verified_careers_pages: verified, actively_hiring: hiring.size, vacancies, eligible: eligibleN };
 }
 
+/**
+ * The cold tier's shortlist (natcold.py, public records only) as list
+ * employers: each with its own website, the source it came from kept in
+ * the origin ("list: cold-overture NJ"), and a size from its locations
+ * where the record has none. Candidates only: the resolver decides
+ * whether a careers page and a hiring system are there.
+ *   lines  NDJSON lines { name, domain, state, source, class, locations, size, promise }
+ */
+export function coldEmployers(lines, { max = 25000 } = {}) {
+  const out = [];
+  for (const line of lines ?? []) {
+    if (out.length >= max) break;
+    let r;
+    try { r = typeof line === "string" ? JSON.parse(line) : line; } catch { continue; }
+    const name = String(r?.name ?? "").trim();
+    const domain = domainOf(r?.domain);
+    if (!name || !domain || SYSTEM_DOMAIN.test(domain) || LISTING_HOST.test(domain)) continue;
+    const size = Number(r.size) > 0 ? Number(r.size) : Math.max(0, Number(r.locations) || 0) * 25;
+    out.push({ name, domain, site: careersFrom(domain), state: stateCode(r.state), source: `cold-${String(r.source ?? "list").replace(/[^a-z]/gi, "").toLowerCase() || "list"}`, industry: String(r.class ?? r.category ?? "").slice(0, 40), size, promise: Number(r.promise) || 0 });
+  }
+  return out;
+}
+
+/** A record's state from its origin words ("list: fdic NJ", "found: feeds NY"). */
+export function originState(note) {
+  return stateCode(String(originOf(note) ?? "").match(/\b([A-Z]{2})$/)?.[1]);
+}
+
+/**
+ * NJ, NY, PA and the East Coast counted apart, five ways never one for
+ * another: business locations, unique employers and those with a website
+ * (the cold tier's public records: candidates), verified careers pages
+ * (the resolver found the system and its own list answered; state from
+ * the record's origin), and actively hiring (a verified careers page AND a
+ * posting found in the window placed in that state). Pure.
+ *   cold   natcold.py's manifest.regions { NJ: { locations, employers, employers_with_website }, ... }
+ */
+export const EAST_COAST = ["NJ", "NY", "PA", "CT", "MA", "RI", "NH", "VT", "ME", "DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL"];
+export function byRegionReport({ cold = {}, candidates = [], companies = [], jobs = [] } = {}) {
+  const groups = { NJ: ["NJ"], NY: ["NY"], PA: ["PA"], east_coast: EAST_COAST };
+  const verifiedAt = new Map();
+  for (const c of candidates) {
+    if (c.status !== "ok") continue;
+    const k = employerKey(c.name);
+    const st = originState(c.note);
+    if (k && st && !verifiedAt.has(k)) verifiedAt.set(k, st);
+  }
+  const verifiedKeys = new Set([...verifiedAt.keys(), ...companies.filter((c) => c.enabled !== false && c.ats && c.token).map((c) => employerKey(c.name)).filter(Boolean)]);
+  const hiringAt = new Map();
+  for (const j of jobs) {
+    const k = employerKey(j.company);
+    if (!k || !verifiedKeys.has(k)) continue;
+    const st = stateCode(String(j.location ?? "").match(/,\s*([A-Z]{2})\b/)?.[1]);
+    if (!st) continue;
+    if (!hiringAt.has(st)) hiringAt.set(st, new Set());
+    hiringAt.get(st).add(k);
+  }
+  const out = {};
+  for (const [g, sts] of Object.entries(groups)) {
+    const c = cold[g] ?? null;
+    const hiring = new Set();
+    for (const s of sts) for (const k of hiringAt.get(s) ?? []) hiring.add(k);
+    out[g] = {
+      business_locations: c?.locations ?? null, unique_employers: c?.employers ?? null, with_website: c?.employers_with_website ?? null,
+      verified_careers_pages: [...verifiedAt.values()].filter((s) => sts.includes(s)).length, actively_hiring: hiring.size,
+    };
+  }
+  return out;
+}
+
 async function getBody(urls, { json = true } = {}) {
   let last = "";
   for (const url of urls) {
@@ -579,6 +656,12 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     return text ? JSON.parse(text) : null;
   };
 
+  const fs = await import("node:fs");
+  const COLD_IN = process.env.CATALOGUE_COLD_IN || "";
+  function coldManifest() {
+    try { return COLD_IN ? JSON.parse(fs.readFileSync(`${COLD_IN}/manifest.json`, "utf8")) : null; } catch { return null; }
+  }
+
   // What is held, and where people live.
   const candidates = await allRows(db, "company_candidates?select=name,careers_url,resolved_url,status,ats,note");
   const companies = await allRows(db, "companies?select=name,ats,token,careers_url,enabled");
@@ -598,13 +681,17 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     const { rowsFromHere } = await import("./coverage.mjs");
     const paths = Object.fromEntries(rowsFromHere().rows.map((r) => [r.system, { tier: r.tier, own: r.path?.own ?? 0 }]));
     const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const jobs30 = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at&order=id.asc`).catch(() => []);
+    const jobs30 = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at,location&order=id.asc`).catch(() => []);
     const heldSystems = new Set(String(process.env.HOLD_SYSTEMS || "ashby,bamboohr,jazzhr").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
     const f = funnel({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null });
     console.log(`catalogue, counted apart: records ${f.records}; unique employers ${f.unique_employers}; verified careers pages ${f.verified_careers_pages}; actively hiring (a posting in 30 d) ${f.actively_hiring}; vacancies ${f.vacancies}, eligible ${f.eligible}`);
     for (const r of measure({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems })) {
       console.log(`by origin ${r.origin}: added ${r.added}, verified ${r.verified}, failed ${r.failed}, waiting ${r.pending}, read ${r.read}; paths ${JSON.stringify(r.paths)}; eligible postings 30 d ${r.eligible} at ${r.employers_with_eligible} employer(s), sent ${r.sent}; eligible per 1,000 added ${r.eligible_per_1000}`);
     }
+    // NJ, NY, PA and the East Coast apart: the cold tier's public records (candidates) beside what is verified and hiring.
+    const manifest = coldManifest();
+    const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30 });
+    for (const [g, r] of Object.entries(rep)) console.log(`by region ${g}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}`);
   } catch (e) {
     console.log(`measure: not read (${String(e?.message ?? e).slice(0, 60)})`);
   }
@@ -640,6 +727,23 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     }
   }
 
+  // 2b. The cold tier (natcold.py's shortlist of public records with a website), when given: candidates for the resolver, the most promising first.
+  if (COLD_IN) {
+    try {
+      const text = zlib.gunzipSync(fs.readFileSync(`${COLD_IN}/shortlist.ndjson.gz`), { maxOutputLength: 64 * 1024 * 1024 }).toString("utf8");
+      const list = coldEmployers(text.split("\n"), { max: Number(process.env.CATALOGUE_COLD_MAX || 25000) });
+      const tally = {};
+      const rows = freshFromList(list, held, tally);
+      const inHome = rows.filter((r) => ctx.states.has(r.state)).length;
+      const around = rows.filter((r) => ctx.near.has(r.state)).length;
+      const m = coldManifest();
+      console.log(`cold tier: ${m?.totals?.locations ?? "?"} location(s), ${m?.totals?.employers ?? "?"} employer(s) held cold; shortlist ${list.length}; already catalogued ${tally.held ?? 0}; new ${rows.length} (home state ${inHome}, around it ${around}, elsewhere ${rows.length - inHome - around})`);
+      fresh.push(...rows);
+    } catch (e) {
+      console.log(`cold tier: not read (${String(e?.message ?? e).slice(0, 60)})`);
+    }
+  }
+
   // 3. Topped up, the most useful first.
   const queue = queueOrder(fresh, ctx);
   // The regions' shares: the owner's starting split, moved by the people's own places and where eligible postings were found.
@@ -650,7 +754,7 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   console.log(`regions' shares ${JSON.stringify(shares)}; this run by region ${JSON.stringify(byRegion)}`);
   const tiers = { hot: 0, warm: 0, dormant: 0 };
   for (const r of queue) tiers[r.prio.tier]++;
-  console.log(`new employers ${queue.length}: hot ${tiers.hot}, warm ${tiers.warm}, dormant ${tiers.dormant}; room in the resolver's queue ${room}; this run ${now.length} (found by discovery ${now.filter((r) => r.source === "found").length}, fdic ${now.filter((r) => r.source === "fdic").length}, ipeds ${now.filter((r) => r.source === "ipeds").length})`);
+  console.log(`new employers ${queue.length}: hot ${tiers.hot}, warm ${tiers.warm}, dormant ${tiers.dormant}; room in the resolver's queue ${room}; this run ${now.length} (found by discovery ${now.filter((r) => r.source === "found").length}, fdic ${now.filter((r) => r.source === "fdic").length}, ipeds ${now.filter((r) => r.source === "ipeds").length}, cold tier ${now.filter((r) => String(r.source).startsWith("cold-")).length})`);
   const b = budget(candidates.length + queue.length);
   console.log(`at ${b.employers} employers: about ${b.rows} rows, ${b.mb} MB; ${b.reads_per_day} reads a day (${b.mb_per_day} MB); ${b.days_to_resolve} day(s) for the resolver to look at all`);
   const twenty = budget(20000);
