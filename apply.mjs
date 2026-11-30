@@ -41,7 +41,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { chromium } from "playwright";
 
-import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey } from "./answers.mjs";
+import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey, usePersonalFacts } from "./answers.mjs";
 import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { protectContext, beforePress, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
@@ -63,6 +63,7 @@ import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry,
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { useOwnKey } from "./ownkey.mjs";
+import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { jobKey } from "./samejob.mjs";
@@ -16295,6 +16296,13 @@ const main = async () => {
   // Once a round, in the lane that always runs.
   // The person's own key to the writing model, where they have saved one.
   if (await useOwnKey(db)) console.log("writing on this person's own key.");
+  // provision.mjs / deident.mjs: the person's fair share of the shared free
+  // models for the day, and their identifiers kept back from every provider.
+  {
+    const share = await provisionRound(db).catch(() => null);
+    const kept = usePersonalFacts(HOLD.full);
+    if (share) console.log(`model allowance: ${share.perDay === Infinity ? "no shared limit set" : `a share of ${share.perDay} request(s) today`} across ${share.people} person(s), ${share.usedToday} used; ${kept} identifier kind(s) kept back from the providers.`);
+  }
   if (LEADS_THE_ROUND || process.env.ANSWERS_ONLY === "true") await refreshAnswers(p).catch(() => {});
   // Started because the profile was saved: the questions are gone through
   // with it and nothing else is done.

@@ -177,6 +177,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     const env = { ...process.env };
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
+    // provision.mjs: how many people share the free models today.
+    env.AP_PEOPLE = String(rest.length + 1);
     if (script === "apply.mjs" && rest.length) env.RUN_BUDGET_MIN = String(share);
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
@@ -214,6 +216,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
+      env.AP_PEOPLE = String(people.length);
       const child = spawn(process.execPath, ["--import", QUIET, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];
       child.stdout.on("data", (d) => held.push(d));
