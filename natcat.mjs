@@ -739,6 +739,8 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
       const inHome = rows.filter((r) => ctx.states.has(r.state)).length;
       const around = rows.filter((r) => ctx.near.has(r.state)).length;
       const m = coldManifest();
+      const ov = m?.licences?.overture;
+      if (ov) console.log(`cold tier licence: Overture places release ${ov.release ?? "?"}, ${ov.licence}; on Overture's attribution page this run: ${ov.confirmed_on_attribution_page === true ? "confirmed" : ov.confirmed_on_attribution_page === false ? "NOT found" : "page not read"}`);
       console.log(`cold tier: ${m?.totals?.locations ?? "?"} location(s), ${m?.totals?.employers ?? "?"} employer(s) held cold; shortlist ${list.length}; already catalogued ${tally.held ?? 0}; new ${rows.length} (home state ${inHome}, around it ${around}, elsewhere ${rows.length - inHome - around})`);
       fresh.push(...rows);
     } catch (e) {

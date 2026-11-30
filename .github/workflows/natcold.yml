@@ -112,7 +112,7 @@ jobs:
         run: |
           R="$GITHUB_REPOSITORY"
           if ! gh release view catalogue-cold -R "$R" >/dev/null 2>&1; then
-            gh release create catalogue-cold -R "$R" --title "Employer catalogue, cold tier (public records)" --notes "Public business-location records, candidates only (not verified, not hiring). Each record carries its source, licence and attribution. Overture Maps places: CDLA-Permissive-2.0, (c) Overture Maps Foundation. FDIC, NCES IPEDS, NCUA, CMS: U.S. government works. No OpenStreetMap-derived data. No personal data."
+            gh release create catalogue-cold -R "$R" --title "Employer catalogue, cold tier (public records)" --notes "Public business-location records, candidates only (not verified, not hiring). Each record carries its source, licence and attribution. Overture Maps places: CDLA-Permissive-2.0 (https://cdla.dev/permissive-2-0/), Overture Maps Foundation (overturemaps.org). FDIC, NCES IPEDS, NCUA, CMS: U.S. government works. No OpenStreetMap-derived data. No personal data."
           fi
           mkdir -p old
           gh release download catalogue-cold -R "$R" -p manifest.json -D old 2>/dev/null || echo '{}' > old/manifest.json

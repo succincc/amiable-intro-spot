@@ -506,6 +506,7 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     with open(os.path.join(a.out, "manifest.json"), "w") as f:
         json.dump(man, f, indent=1)
+    print(f"licences: {json.dumps(man['licences'])}")
     print(json.dumps({k: man[k] for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes", "duplicate_ids_dropped")}), flush=True)
     for so, sts in by_src.items():
         print(f"by source {so}: {sum(sts.values())} location(s); NJ {sts.get('NJ', 0)}, NY {sts.get('NY', 0)}, PA {sts.get('PA', 0)}")
