@@ -76,3 +76,17 @@ The documented figures are the providers' published ceilings for the model class
 1. Set the repository variable `MODEL_POOL_PER_DAY` (suggested: 60, from the measured 63 answered a day) so shares bind fairly before the 429s do. Without it the documented ceiling is used, and the owner's round, which runs first, can spend the pool.
 2. Whether to offer OpenRouter OAuth PKCE as a one-click optional key. It needs a migration, its free tier is 50 a day, and its free endpoints may train on inputs.
 3. Optional: a self-hosted runner with `LOCAL_AI_URL`. It costs nothing on the owner's own machine, has no quota and keeps everything private.
+
+## Review
+
+The `security-review` skill could not run here: it needs `origin/HEAD`, which this worktree lacks. The diff was reviewed by hand instead:
+- The new log lines are counts only.
+- Keys only go to their own provider's no-cost check, in headers.
+- The owner report is guarded by `is_app_owner` and returns states and counts.
+- The verify reporter asks whether a key is saved without reading the sealed key.
+- The cache key is a hash that includes the person, and there is one process per person.
+- The regexes are linear (bounded quantifiers only).
+
+## Lovable prompt
+
+In the hand-back.
