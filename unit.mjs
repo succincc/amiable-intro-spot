@@ -3829,7 +3829,7 @@ quiet.hideJob({ company: "ZQ" });
     verdict([rd(1, "save", { employer_site: ok(0, { mode: "save", failed: 30 }) }), rd(7, "save", { employer_site: ok(0, { mode: "save" }) })]),
     (() => { const g = G.gateFor([rd(1, "report", { employer_site: ok(2), staffing: ok(0) }), rd(7, "report", { employer_site: ok(1), staffing: ok(0, { unreadable: 30 }) })], { now }); return [g.kinds.employer_site.pass, g.kinds.staffing.pass]; })(),
   ], [
-    [false, false, ["a round without the run's own audit (written before the gate)", "1 report round(s), 2 needed", "no eligible posting in its report rounds"]],
+    [false, false, ["only rounds without the run's own audit (written before the gate): not counted", "0 report round(s), 2 needed", "no eligible posting in its report rounds"]],
     [true, false, []],
     [false, false, ["1 report round(s), 2 needed"]],
     [false, false, ["no eligible posting in its report rounds"]],
@@ -3930,10 +3930,13 @@ quiet.hideJob({ company: "ZQ" });
     pick((t) => t.postings), pick((t) => t.additional), pick((t) => t.additional_eligible), pick((t) => t.dup_source), pick((t) => t.dup_own),
     one.r.by.employer_site.out["on a board already read"], one.r.by.employer_system.held, pick((t) => t.failed), pick((t) => t.crashed), one.r.by.employer_site.sites,
     Object.values(one.r.by).reduce((a, t) => a + t.asked, 0) === one.client.counts.requests,
-  ], [{ employer_site: 4, education: 2, employer_system: 4, staffing: 2, government: 2 }, { employer_site: 3, education: 2, employer_system: 3, staffing: 2, government: 2 }, { employer_site: 3, education: 1, employer_system: 3, staffing: 1, government: 1 },
+    // The staffing firm's contract-to-hire posting (the person chose full and
+    // part time) is set aside on what its list says, before it is read.
+    one.r.by.staffing.out["employment type not chosen"],
+  ], [{ employer_site: 4, education: 2, employer_system: 4, staffing: 1, government: 2 }, { employer_site: 3, education: 2, employer_system: 3, staffing: 1, government: 2 }, { employer_site: 3, education: 1, employer_system: 3, staffing: 1, government: 1 },
       { employer_site: 1, education: 0, employer_system: 0, staffing: 0, government: 0 }, { employer_site: 0, education: 0, employer_system: 1, staffing: 0, government: 0 },
       1, 1, { employer_site: 0, education: 0, employer_system: 0, staffing: 0, government: 0 }, { employer_site: 0, education: 0, employer_system: 0, staffing: 0, government: 0 },
-      { "its system's own list read": 6, "its robots file forbids the page": 1, "postings read": 4 }, true]);
+      { "its system's own list read": 6, "its robots file forbids the page": 1, "postings read": 4 }, true, 1]);
   check("discover: the second round asks robots of nobody, every list, feed and map with its validator, counts nothing additional twice, and finds nothing new", [
     asked2.filter((a) => a.url.endsWith("/robots.txt")).length, asked2.filter((a) => a.inm).length, two.client.counts.notModified, two.r.postings.length,
     Object.values(two.r.by).reduce((a, t) => a + t.additional, 0), asked2.length < asked1.length / 2, two.r.by.employer_site.sites["not changed since read"],
@@ -5438,6 +5441,83 @@ quiet.hideJob({ company: "ZQ" });
   const own = src.indexOf('if (/the portal refused to move past this screen/.test(note)) return /no answer on file/.test(note) ? "a question nothing on file answers" : "a required answer missing or not taken";');
   const provider = src.indexOf('return "the provider refused";');
   check("apply: a form that would not go past a screen over its own questions is never counted as a provider's refusal", [own > 0, provider > own], [true, true]);
+}
+
+// Discovery's focus (discofocus.mjs): sites that showed something wanted read
+// again on their own cadence, sites all out of reach rested, one turn a run,
+// and a site on a system another job reads handed to that job.
+{
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  const D = await import("./discover.mjs");
+  const FO = await import("./discofocus.mjs");
+  const P = await import("./prefilter.mjs");
+  const cd = await import("./cadence.mjs");
+  const AD = await import("./additional.mjs");
+  const W = await import("./loadtest/discover/world.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 10, 30, 15);
+  const st = { s: {
+    busy: { site: { name: "Example Diner", url: "https://www.example-diner.test/careers", domain: "example-diner.test" }, hits: [now - 2 * H, now - 30 * H, now - 50 * H], first: now - 10 * 24 * H, read: now - 3 * H },
+    quiet: { site: { name: "Example Florist", url: "https://www.example-florist.test/jobs", domain: "example-florist.test" }, hits: [now - 20 * 24 * H], first: now - 25 * 24 * H, read: now - 3 * H },
+    never: { site: { name: "Example Movers", url: "https://careers.example-movers.test/", domain: "example-movers.test" }, read: now - 3 * H },
+    sys: { site: { name: "Example Hospital", url: "https://x.test/", domain: "x.test" }, sys: { name: "taleo", where: { list: "https://x.test/rss" } }, hits: [now - H], read: now - 3 * H },
+    far: { site: { name: "Example Abroad", url: "https://www.example-abroad.test/", domain: "example-abroad.test" }, far: 2, read: now - 24 * H },
+  } };
+  const mine = { read: now };
+  FO.noteRound(mine, { now, read: 4, far: 4 });
+  const far1 = mine.far;
+  FO.noteRound(mine, { now: now + 1, read: 3, far: 3 });
+  const far2 = [mine.far, FO.resting(mine, now + 2 * H)];
+  FO.noteRound(mine, { now: now + 2, read: 2, far: 1, eligible: 1 });
+  check("discover focus: a site that showed a wanted posting is read again on its own cadence (two to twelve hours, as often as it shows them), one that never did waits for its turn, one read through its system's list is not counted twice; a site whose postings were all out of reach, twice, rests two weeks and is back once one is in reach; one turn of the rotation a run", [
+    FO.hotSites(st, [], { now }).map((x) => x.key), FO.siteEvery(st.s.busy, now), FO.siteEvery(st.s.quiet, now), FO.siteEvery(st.s.never, now),
+    FO.hotSites(st, [{ key: "busy" }], { now }).length, FO.hotSites(st, [], { now, max: 0 }).length,
+    far1, far2, mine.far, mine.hits.length, FO.resting(st.s.far, now), FO.resting(st.s.far, now + 15 * 24 * H),
+    FO.turnOf(Date.UTC(2026, 10, 30, 13), 12) !== FO.turnOf(Date.UTC(2026, 10, 30, 15), 12), FO.turnOf(Date.UTC(2026, 10, 30, 13), 4) === FO.turnOf(Date.UTC(2026, 10, 30, 15), 4),
+    FO.hotSites(st, [], { now })[0].hot,
+  ], [["busy"], 2, 4, null, 0, 0, 1, [2, true], 0, 1, true, false, true, true, true]);
+  check("discover focus: a site on a system another job reads is handed to that job in the form it reads (a board row for quick.mjs, the resolver's note for adp.mjs, ukg.mjs, boards.mjs and the rest), only where the page gives the system's address and a board's name looks like the employer's; one already read there is left; a system nothing reads is named as such", [
+    FO.handOn({ name: "greenhouse", urls: ["https://job-boards.greenhouse.io/exampleoutfitters/jobs/12"] }, { name: "Example Outfitters" }),
+    FO.handOn({ name: "greenhouse", urls: ["https://boards.greenhouse.io/webagency"] }, { name: "Example Outfitters" }).how,
+    FO.handOn({ name: "greenhouse", urls: ["https://boards.greenhouse.io/examplecorp"] }, { name: "Example Corp" }, AD.readBoards([{ ats: "greenhouse", token: "examplecorp" }], [])).how,
+    FO.handOn({ name: "workday", urls: ["https://exco.wd5.myworkdayjobs.com/en-US/External"] }, { name: "Example Co" }).row,
+    FO.handOn({ name: "adp", urls: ["https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-1111&ccId=19000101_000001"] }, { name: "Example Diner", note: "browser: nothing recognised" }),
+    FO.handOn({ name: "adp", urls: ["https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-1111"] }, { name: "Example Diner", note: "browser: runs on adp at workforcenow.adp.com, which the applier does not handle yet" }).how,
+    FO.handOn({ name: "bamboohr", urls: [] }, { name: "Example Diner" }).how,
+    FO.handOn({ name: "dayforce", urls: ["https://jobs.dayforcehcm.com/en-US/exampleco/CANDIDATEPORTAL"] }, { name: "Example Co" }).how,
+    FO.plausibleBoard("Example Outfitters", "lever", "exampleoutfitters"), FO.plausibleBoard("Example Outfitters", "lever", "acme"),
+    FO.postingLinks('<a href="/careers/">Careers</a><a href="/jobs/search">Search</a><a href="/jobs/12345-line-cook">Line cook</a><a href="/careers/apply?jobId=77">Dishwasher</a><a href="/about">About</a>', "https://www.example-diner.test/careers"),
+  ], [{ how: "board", reader: "quick.mjs", row: { ats: "greenhouse", token: "exampleoutfitters", pod: null, site: null } }, "not_theirs", "read",
+      { ats: "workday", token: "exco", pod: "wd5", site: "External" },
+      { how: "note", reader: "adp.mjs", note: "discover: runs on adp at workforcenow.adp.com; way in https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-1111&ccId=19000101_000001" },
+      "read", "no_address", "unread", true, false, 2]);
+
+  // Through a whole round: a careers page that names Greenhouse and links its board.
+  const pages = {
+    "https://www.example-outfitters2.test/robots.txt": [404, "", "text/html"],
+    "https://www.example-outfitters2.test/careers": [200, '<html><body><h1>Join us</h1><script src="https://boards.greenhouse.io/embed/job_board/js?for=exampleoutfitters"></script><div id="grnhse_app"></div></body></html>', "text/html"],
+    "https://www.example-outfitters2.test/sitemap.xml": [404, "", "text/html"],
+    "https://www.example-cafe.test/robots.txt": [404, "", "text/html"],
+    "https://www.example-cafe.test/jobs": [200, '<html><body><a href="/jobs/4411-barista-lead">Barista lead</a><a href="/jobs/4412-pastry-chef">Pastry chef</a></body></html>', "text/html"],
+    "https://www.example-cafe.test/sitemap.xml": [404, "", "text/html"],
+  };
+  const log = [];
+  const client = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(log, pages), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+  const state = {};
+  const gate = D.robotsGate(client, state, { now: () => now, sleep: async () => {}, limits: D.LIMITS });
+  const person = P.personFrom({ home_lat: 39.74, home_lon: -104.99, home_state: "CO" }, { titles: ["store manager", "cashier"], radius_miles: 40 });
+  const sites = [
+    { key: "o2", name: "Example Outfitters", url: "https://www.example-outfitters2.test/careers", domain: "example-outfitters2.test", id: "c-1", note: "browser: refused" },
+    { key: "cafe", name: "Example Cafe", url: "https://www.example-cafe.test/jobs", domain: "example-cafe.test", id: "c-2" },
+  ];
+  const r = await D.discoverRound({ sites, feeds: [], person, gate, state, now, heldIndex: AD.emptyHeld(), boards: new Set(), limits: D.LIMITS });
+  check("discover focus, a round: the Greenhouse site is handed on as a board for quick.mjs (in a saving round), the cafe with postings for other titles is told apart from a page with nothing, each site is kept with who it is for its own cadence, and an employment type the person did not choose is set aside on the list's word", [
+    r.handons.map((h) => [h.how, h.system, h.id, h.row?.token]), r.by.employer_site.sites,
+    [state.s.o2.site.id, state.s.cafe.site.url, Number.isFinite(state.s.cafe.read)],
+    P.listing(P.personFrom({}, { titles: ["cashier"], employment_types: ["full_time"] }), { words: "Cashier", types: ["contract"] }).why,
+    P.listing(P.personFrom({}, { titles: ["cashier"], employment_types: ["full_time"] }), { words: "Cashier", types: ["full_time"] }).keep,
+  ], [[["board", "greenhouse", "c-1", "exampleoutfitters"]], { "on a system another job reads: handed on": 1, "links to postings, none for a wanted title": 1 }, ["c-1", "https://www.example-cafe.test/jobs", true],
+      "employment type not chosen", true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

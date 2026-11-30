@@ -85,7 +85,8 @@ export const modeOf = (round, kind) => round?.by_source?.[kind]?.mode ?? round?.
  *
  *   rounds  discovery_rounds rows of one person: { started_at, mode, by_source }
  *
- * Answers { kinds: { kind: { pass, saving, why: [what failed], rounds,
+ * Answers { kinds: { kind: { pass, saving, why: [what failed], rounds
+ * (audited, judged), unaudited (written before the gate, not counted),
  * eligible, asked, fail_share } }, rounds: how many were looked at }.
  */
 export function gateFor(rounds, { now = Date.now(), gate = GATE } = {}) {
@@ -97,15 +98,23 @@ export function gateFor(rounds, { now = Date.now(), gate = GATE } = {}) {
   const stopped = recent.slice(0, gate.rounds).some((r) => n(r.by_source?.stopped?.crashed) > 0);
   const kinds = {};
   for (const kind of new Set(recent.flatMap(kindsOf))) {
-    const mine = recent.filter((r) => n(r.by_source?.[kind]?.sources) > 0).slice(0, gate.rounds);
+    // A round written before the gate carries no audit of its own: it is
+    // evidence of nothing, either way, so it is not counted (30 Nov: the
+    // round of 29 Nov 21:00, unaudited, failed every kind as "a round
+    // without the run's own audit" for as long as it stayed among the four
+    // newest, whatever the audited rounds after it showed: 5 eligible at
+    // 12:30 on the 30th). Only audited rounds are judged; two are needed.
+    const withKind = recent.filter((r) => n(r.by_source?.[kind]?.sources) > 0);
+    const mine = withKind.filter((r) => auditOf(r, kind)).slice(0, gate.rounds);
+    const unaudited = withKind.slice(0, gate.rounds).filter((r) => !auditOf(r, kind)).length;
     const reports = mine.filter((r) => modeOf(r, kind) === "report");
     const saving = mine.length > 0 && modeOf(mine[0], kind) === "save";
     const why = [];
     const sum = (list, f) => list.reduce((a, r) => a + n(f(r.by_source[kind], auditOf(r, kind))), 0);
-    if (!mine.length || now - at(mine[0]) > gate.newestWithinH * HOUR) why.push(`no round within ${gate.newestWithinH} h`);
-    // Sound: judged on every recent round, saving or not.
-    const audited = mine.filter((r) => auditOf(r, kind));
-    if (audited.length < mine.length) why.push("a round without the run's own audit (written before the gate)");
+    if (!mine.length && unaudited) why.push("only rounds without the run's own audit (written before the gate): not counted");
+    else if (!mine.length || now - at(mine[0]) > gate.newestWithinH * HOUR) why.push(`no round within ${gate.newestWithinH} h`);
+    // Sound: judged on every audited recent round, saving or not.
+    const audited = mine;
     if (stopped || sum(mine, (t) => t.crashed)) why.push("a reader or a run stopped by an error");
     if (sum(mine, (t, run) => run?.violations)) why.push("an address asked that a robots file forbade");
     if (audited.some((r) => n(auditOf(r, kind).robots_asked) === 0 && n(auditOf(r, kind).requests) > 0)) why.push("requests made with no robots file consulted");
@@ -122,7 +131,7 @@ export function gateFor(rounds, { now = Date.now(), gate = GATE } = {}) {
       if (reports.length < gate.minRounds) why.push(`${reports.length} report round(s), ${gate.minRounds} needed`);
       if (eligible < gate.minEligible) why.push("no eligible posting in its report rounds");
     }
-    kinds[kind] = { pass: why.length === 0, saving, why, rounds: mine.length, eligible, asked, fail_share: Math.round(failShare * 1000) / 1000 };
+    kinds[kind] = { pass: why.length === 0, saving, why, rounds: mine.length, unaudited, eligible, asked, fail_share: Math.round(failShare * 1000) / 1000 };
   }
   return { kinds, rounds: Math.min(recent.length, gate.rounds), stopped };
 }

@@ -24,7 +24,7 @@ name: discover
 # Each run's counts go to discovery_rounds; discoreport.mjs reports them
 # (a step of verify.yml).
 #
-# Started by watch.yml every six hours. What it knows between runs is kept
+# Started by watch.yml every two hours (every six until 30 Nov). What it knows between runs is kept
 # in this repository's cache, sealed with a key from its secrets; what one
 # person's round was told by a site is kept for the next person's for the
 # length of the run only (the runner's own temporary folder, sealed too).
@@ -76,7 +76,8 @@ jobs:
           DISCOVER_STATE_DIR: .discover
           DISCOVER_SHARE_DIR: ${{ runner.temp }}
           DISCOVER_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
-          DISCOVER_RUNS_A_DAY: "4"
+          # Every two hours (watch.yml): one turn of the rotation a run.
+          DISCOVER_RUNS_A_DAY: "12"
         run: |
           mkdir -p .discover
           echo "asked: ${DISCOVER_MODE}; off switch: ${DISCOVER_SAVE:-not set}"

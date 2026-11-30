@@ -32,7 +32,7 @@ const ROOT = path.resolve(HERE, "../..");
 const TEMPLATE = process.argv[2] || "v3d_x";
 const DB = process.env.DISCOVER_E2E_DB || "v3d_e2e";
 const SECRET = "e2e-only-secret-not-a-real-one-0123456789abcdef";
-const PORTS = { rest: 3411, gate: 54411, sites: 4411 };
+const PORTS = { rest: Number(process.env.E2E_PGRST_PORT || 3411), gate: Number(process.env.E2E_GATEWAY_PORT || 54411), sites: Number(process.env.E2E_PORTAL_PORT || 4411) };
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "discover-e2e-"));
 const OWNER = "00000000-0000-4000-8000-000000000001";
 const MEMBER = "00000000-0000-4000-8000-000000000002";
@@ -139,7 +139,8 @@ async function main() {
   check("round 1: the owner's round finds what the synthetic web holds, kind by kind, and what of it is additional; the second person's sites are the same and their feeds none", [
     kinds(r1.o[0].by, (t) => [t.postings, t.additional, t.additional_eligible, t.dup_source ?? 0, t.dup_own ?? 0]),
     Object.keys(r1.m[0].by).sort(), r1.o[0].qualified, r1.m[0].qualified,
-  ], [{ education: [2, 2, 1, 0, 0], employer_site: [4, 3, 3, 1, 0], employer_system: [4, 3, 3, 0, 1], government: [2, 2, 1, 0, 0], staffing: [2, 2, 1, 0, 0] },
+    // (The staffing firm's contract-to-hire posting is set aside on its list's own type, before it is read: 30 Nov.)
+  ], [{ education: [2, 2, 1, 0, 0], employer_site: [4, 3, 3, 1, 0], employer_system: [4, 3, 3, 0, 1], government: [2, 2, 1, 0, 0], staffing: [1, 1, 1, 0, 0] },
       ["education", "employer_site", "employer_system", "staffing"], 9, 8]);
   check("round 1: each site asked once for both people (the second person's round answered from the first's), never a host whose terms forbid programs, and the rules kept", [
     one.asked.filter((u) => /governmentjobs/.test(u)).length, Math.max(...Object.values(hosts1)) <= 30, one.asked.filter((u) => u.endsWith("/robots.txt")).length === Object.keys(hosts1).length,
