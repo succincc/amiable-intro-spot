@@ -6210,5 +6210,23 @@ quiet.hideJob({ company: "ZQ" });
     /jobs\?id=eq\.\$\{r\.id\}&status=eq\.needs_help&help_reason=eq\.captcha\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
   ], [true, true, true]);
 }
+{
+  // The script-sent rule (outbound.mjs) never takes a sign-in, an account
+  // being made or a code being checked for an application, and only watches
+  // an employer's own site or a system nobody here knows (30 Nov: every
+  // refused sign-in had been filed as perhaps sent).
+  const fs = await import("node:fs");
+  const O = await import("./outbound.mjs");
+  const src = fs.readFileSync(new URL("./outbound.mjs", import.meta.url), "utf8");
+  check("outbound: a sign-in, an account or a code is never taken for an application sent early; the rule watches own sites only", [
+    O.credentialPost("http://127.0.0.1:4010/signin/3?signin", "email=a%40b.test&password=x"),
+    O.credentialPost("https://x.wd5.myworkdayjobs.com/wday/authgwy/x/createAccount", '{"email":"a","password":"b"}'),
+    O.credentialPost("https://careers.example.test/apply", '{"email":"a@b.test","verification_code":"123456"}'),
+    O.credentialPost("http://apply.yarrowintake.test/yarrow/save", '{"first_name":"A","email":"a@b.test"}'),
+    O.credentialPost("https://jobs.example.test/apply/submit", "first=A&last=B&email=c"),
+    /if \(withBody && job\.own && !gateAsked\(job\.id\) && !credentialPost\(url, body\) && job\.needles\.count\(/.test(src),
+  ], [true, true, true, false, false, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

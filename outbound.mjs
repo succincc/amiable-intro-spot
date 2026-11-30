@@ -53,7 +53,7 @@
 // hold.
 import "./quiet.mjs";
 import dns from "node:dns";
-import { allowedUrl, chainOf, humanCheckUrl, requestKind } from "./agent.mjs";
+import { allowedUrl, chainOf, humanCheckUrl, requestKind, trialScope } from "./agent.mjs";
 import { RETRYABLE_PARKED } from "./refixed.mjs";
 
 // ---------------------------------------------------------------------------
@@ -309,6 +309,14 @@ function sideDoorsShut() {
   } catch { /* not there */ }
 }
 
+/** A request that signs in, makes an account or checks a code, by its address or its fields' names. */
+export function credentialPost(url, body = "") {
+  let path = "";
+  try { const u = new URL(url); path = `${u.pathname}${u.search}`; } catch { path = String(url ?? ""); }
+  return /(log-?in|sign-?in|sign-?up|register|registration|account|session|oauth|\bauth|password|passcode|verif|otp\b|mfa|2fa)/i.test(path)
+    || /(^|[\s"'&?{,])(password|passwd|pwd|passcode|otp|verification_?code|confirm_?password|new_?password)(["'\s]*[=:])/i.test(String(body ?? "").slice(0, 20000));
+}
+
 const GUARDS = new WeakMap();
 const PAGE = new WeakMap(); // page -> { job, typed, offChain }
 const KEYBOARD = new WeakMap(); // page.keyboard -> page
@@ -318,7 +326,13 @@ const JOBS = new Map(); // job id -> state
 function jobState(job, profile, answers) {
   const chain = chainOf(job);
   const needles = new Needles().addProfile(profile).addAnswers(answers);
-  return { id: job?.id ?? null, chain, needles, typed: false, stop: null, held: null, by: {}, pages: new Set(), refusedWithData: 0, ungatedSends: 0 };
+  // A known hiring system saves each step of its own application as a draft
+  // (Workday's "Save and Continue", an account made before the form): only
+  // on an employer's own site or a system nobody here knows is a "Continue"
+  // that sends taken as an application that may already be with the employer.
+  let own = true;
+  try { own = trialScope(job) === "own"; } catch { /* the safe side: watched */ }
+  return { id: job?.id ?? null, chain, needles, own, typed: false, stop: null, held: null, by: {}, pages: new Set(), refusedWithData: 0, ungatedSends: 0 };
 }
 
 function bindPage(guard, page, job) {
@@ -441,7 +455,10 @@ async function decide(guard, route) {
       // that sends). Counted; the posting is then never tried again from here.
       // Two of the person's values at least (a name and an email, say): an
       // application's details, not one value looked up as it is typed.
-      if (withBody && !gateAsked(job.id) && job.needles.count(`${url}\n${body}`) >= 2) { job.ungatedSends++; onCount("outbound: the person's details sent to the employer's own site before the final Submit's gate"); }
+      // Never a sign-in, an account being made or a code being checked: those
+      // carry the email and a password by design and send no application
+      // (30 Nov: every refused sign-in was filed as perhaps sent).
+      if (withBody && job.own && !gateAsked(job.id) && !credentialPost(url, body) && job.needles.count(`${url}\n${body}`) >= 2) { job.ungatedSends++; onCount("outbound: the person's details sent to the employer's own site before the final Submit's gate"); }
       return await hopByHop(route, job, { method, navigation, main });
     }
     return route.fallback();
