@@ -654,7 +654,7 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   console.log(`at 20000 employers: about ${twenty.rows} rows, ${twenty.mb} MB; ${twenty.reads_per_day} reads a day (${twenty.mb_per_day} MB); ${twenty.days_to_resolve} day(s) to resolve`);
 
   if (process.env.CATALOGUE_COLD_OUT) {
-    for (const r of fresh.filter((x) => x.source === "found")) cold.push({ name: r.name, domain: r.domain, careers_url: r.careers_url, state: r.state, source: "found", industry: null, size: null });
+    // The public lists only: which employers discovery found for somebody says something about their search, and an artifact of a public repository is public.
     if (cold.length) (await import("node:fs")).writeFileSync(process.env.CATALOGUE_COLD_OUT, cold.map((r) => JSON.stringify({ ...r, state: r.state ?? "XX", seen: new Date().toISOString().slice(0, 10) })).join("\n") + "\n");
     console.log(`cold tier: ${cold.length} record(s) written for the columnar step`);
   }
