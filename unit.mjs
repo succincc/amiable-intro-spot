@@ -6750,7 +6750,9 @@ quiet.hideJob({ company: "ZQ" });
   const page = [...words(T.renderResume(arranged.data, {}))].filter((w) => !own.has(w));
   check("tailor: the arranged page uses only the person's words (and the fixed opening words)", page.every((w) => ["experience", "role", "calls", "with", "hands"].includes(w)), true);
 }
-{
+if (process.features?.typescript) {
+  // (It reads the panel's own TypeScript, as Node does from 22.18; the checks'
+  // and the gate's Node 20 skip it. vitest covers receiptmatch.ts there.)
   // receiptgap.mjs: four states never mixed (the person's own apart, a held
   // one never "evidenced"), and a receipt on file that the matchers now place
   // counted as matching that failed, not as an employer that sends none.
@@ -7167,7 +7169,7 @@ quiet.hideJob({ company: "ZQ" });
     refixedStop({ ...marked("workday", 0), reoffered_for: "workday-account-step" })?.key ?? null,
   ], ["workday-account-step", null, null, null, null]);
 }
-if ((([a, b]) => a > 22 || (a === 22 && b >= 18))(process.versions.node.split(".").map(Number))) {
+if (process.features?.typescript) {
   // assessexec.mjs: the assessment lane's rules (it reads the panel's own TypeScript, as Node does from 22.18; the gate's Node 20 skips this block). A provider's test link is opened only with both
   // permissions on record; sensitive questions are the person's; facts are never forced into options;
   // walls (sign-in, human check, webcam, video) hand over whatever is permitted; off by default.
