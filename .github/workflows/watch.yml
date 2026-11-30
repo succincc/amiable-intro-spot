@@ -69,7 +69,8 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The look takes minutes; keeping the time takes twenty-five.
+    timeout-minutes: 40
     steps:
       # For quiet.mjs, which makes the panel's answers safe to print.
       - uses: actions/checkout@v4
@@ -121,16 +122,26 @@ jobs:
               fi
             fi
           fi
+          date -u +%s > "$RUNNER_TEMP/started"
+          # Another clock: a run of this job queued or running (not this one).
+          # A run the chain started for itself (link) gives way only to one
+          # younger than twenty minutes: its own predecessor, still finishing
+          # its hand-on, is about twenty-five minutes old.
+          busy='.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested"'
           if [ "${LINK}" != "true" ]; then
-            others=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?status=in_progress&per_page=10" \
-              --jq "[.workflow_runs[] | select(.id != ${RUN_ID})] | length" 2>/dev/null || echo 0)
-            if [ "${others:-0}" -gt 0 ]; then
-              echo "the clock is already running (${others} other run); nothing to do."
-              echo "The clock is already running; this run did nothing." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            echo "no clock was running; this run becomes it."
+            others=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?per_page=20" \
+              --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and (${busy}))] | length" 2>/dev/null || echo 0)
+          else
+            others=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?per_page=20" \
+              --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and (${busy}) and ((now - (.created_at | fromdateiso8601)) < 1200))] | length" 2>/dev/null || echo 0)
           fi
+          if [ "${others:-0}" -gt 0 ]; then
+            echo "the clock is already running (${others} other run); nothing to do."
+            echo "The clock is already running; this run did nothing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ "${LINK}" = "true" ] && echo "started by the run before it; this run is the clock." || echo "no clock was running; this run becomes it."
+          touch "$RUNNER_TEMP/is-clock"
           now=$(date -u +%s)
           # workflow file | hours between runs | what to give it when started
           # here, so that it runs as its timer would have ("-" for nothing) |
@@ -349,7 +360,34 @@ jobs:
               done
             fi
           fi
-
-          # No waiting here and no handing on: a runner held asleep to keep
-          # time is a runner taken from somebody else. This run looks, starts
-          # what is due, and ends.
+      # Keep the time (30 Nov 2026). The run used to look, start what was due
+      # and end, and the next one was woken by the panel's clock route when an
+      # outside timer asked it every half hour. That route now answers only
+      # the engine's key, which the outside timer does not hold, and GitHub's
+      # own timer starts this job rarely (3 times in 23.5 hours on 30 Nov).
+      # So the clock keeps its own time again: the run that is the clock waits
+      # until twenty-five minutes after it began and starts the next run of
+      # itself (link). One runner of the twenty a public repository may use,
+      # free; any other run finds the clock running and ends at once.
+      - name: Keep the time, then hand on
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          if [ ! -f "$RUNNER_TEMP/is-clock" ]; then
+            echo "this run was not the clock; nothing to hand on"
+            exit 0
+          fi
+          started=$(cat "$RUNNER_TEMP/started" 2>/dev/null || date -u +%s)
+          left=$(( started + 25 * 60 - $(date -u +%s) ))
+          if [ "$left" -gt 0 ]; then
+            echo "waiting ${left} s, then starting the next run"
+            sleep "$left"
+          fi
+          if gh workflow run watch.yml --repo "$REPO" -f link=true; then
+            echo "handed on: the next run is started"
+          else
+            echo "the next run could not be started; GitHub's own timer and the panel are the way back in"
+          fi
