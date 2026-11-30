@@ -38,6 +38,10 @@ on:
         description: "Also replace the changed files on the release catalogue-cold (true), or keep the artifact only (false)"
         required: false
         default: "false"
+      restore:
+        description: "Only the restore test: download the release (else the last artifact), check every file and rebuild the counts (no read, no write)"
+        required: false
+        default: "false"
 
 concurrency:
   group: applypilot-natcold-${{ github.ref }}-${{ github.event.inputs.states }}
@@ -48,6 +52,7 @@ permissions:
 
 jobs:
   cold:
+    if: github.event.inputs.restore != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -93,15 +98,23 @@ jobs:
           if-no-files-found: error
 
   # The permanent home: release assets of this public repository (no expiry,
-  # no billing). Only files whose content hash changed are replaced.
+  # no billing; 2 GB a file, the largest state file is far below). Only
+  # files whose content hash changed are replaced; files a state no longer
+  # has are removed; the checksums of the files left as they were are kept.
+  # The attribution and licence files go with every publish. Then the
+  # release is downloaded again and checked (the restore test).
   publish:
     needs: cold
-    if: github.event.inputs.publish == 'true'
+    if: github.event.inputs.publish == 'true' && github.event.inputs.restore != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
           name: catalogue-coldtier
@@ -111,19 +124,75 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           R="$GITHUB_REPOSITORY"
+          # Never publish files that were not minimised (no NOTICE, or a personal column): stop here.
+          test -s cold/NOTICE.txt && test -s cold/SHA256SUMS || { echo "not minimised by this natcold.py: not published"; exit 1; }
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          python3 -I natcold.py --verify cold
           if ! gh release view catalogue-cold -R "$R" >/dev/null 2>&1; then
-            gh release create catalogue-cold -R "$R" --title "Employer catalogue, cold tier (public records)" --notes "Public business-location records, candidates only (not verified, not hiring). Each record carries its source, licence and attribution. Overture Maps places: CDLA-Permissive-2.0 (https://cdla.dev/permissive-2-0/), Overture Maps Foundation (overturemaps.org). FDIC, NCES IPEDS, NCUA, CMS: U.S. government works. No OpenStreetMap-derived data. No personal data."
+            gh release create catalogue-cold -R "$R" --title "Employer catalogue, cold tier (public records)" --notes-file cold/NOTICE.txt
+          else
+            gh release edit catalogue-cold -R "$R" --notes-file cold/NOTICE.txt
           fi
           mkdir -p old
-          gh release download catalogue-cold -R "$R" -p manifest.json -D old 2>/dev/null || echo '{}' > old/manifest.json
-          changed=0; same=0
+          gh release download catalogue-cold -R "$R" -p manifest.json -p SHA256SUMS -D old 2>/dev/null || true
+          [ -s old/manifest.json ] || echo '{}' > old/manifest.json
+          touch old/SHA256SUMS
+          changed=0; same=0; : > sums
           for f in cold/*.parquet; do
             b=$(basename "$f")
+            case "$b" in delta-*) continue ;; esac
             new=$(jq -r --arg b "$b" '.files[$b] // ""' cold/manifest.json)
             old=$(jq -r --arg b "$b" '.files[$b] // ""' old/manifest.json)
-            case "$b" in delta-*) continue ;; esac
-            if [ -n "$new" ] && [ "$new" = "$old" ]; then same=$((same+1)); continue; fi
+            oldsum=$(awk -v b="$b" '$2 == b {print $1}' old/SHA256SUMS)
+            if [ -n "$new" ] && [ "$new" = "$old" ] && [ -n "$oldsum" ]; then same=$((same+1)); echo "$oldsum  $b" >> sums; continue; fi
             gh release upload catalogue-cold "$f" -R "$R" --clobber && changed=$((changed+1))
+            awk -v b="$b" '$2 == b' cold/SHA256SUMS >> sums
           done
-          gh release upload catalogue-cold cold/manifest.json cold/shortlist.ndjson.gz -R "$R" --clobber
-          echo "release files replaced: $changed; unchanged (not uploaded): $same"
+          # Files of states no longer written are removed, so the release is exactly one snapshot.
+          gone=0
+          for b in $(gh release view catalogue-cold -R "$R" --json assets --jq '.assets[].name' | grep -E '^(loc|emp|delta)-.*\.parquet$' || true); do
+            if [ ! -e "cold/$b" ] || [ "${b#delta-}" != "$b" ]; then gh release delete-asset catalogue-cold "$b" -R "$R" -y && gone=$((gone+1)); fi
+          done
+          for b in manifest.json shortlist.ndjson.gz NOTICE.txt LICENSE-CDLA-Permissive-2.0.txt; do awk -v b="$b" '$2 == b' cold/SHA256SUMS >> sums; done
+          sort -k2 sums > cold/SHA256SUMS.release
+          cp cold/SHA256SUMS.release SHA256SUMS
+          gh release upload catalogue-cold cold/manifest.json cold/shortlist.ndjson.gz cold/NOTICE.txt cold/LICENSE-CDLA-Permissive-2.0.txt SHA256SUMS -R "$R" --clobber
+          echo "release files replaced: $changed; unchanged (not uploaded): $same; removed: $gone"
+      - name: Restore test (the release downloaded again and checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p back
+          gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back
+          du -sh back
+          python3 -I natcold.py --verify back
+
+  # The restore test alone: what a rebuild would start from.
+  restore:
+    if: github.event.inputs.restore == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          mkdir -p back
+          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
+          else
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
+            [ -n "$id" ] || { echo "nothing to restore from"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > back.zip && (cd back && unzip -q -o ../back.zip) && echo "from artifact $id"
+          fi
+          du -sh back
+          start=$(date +%s)
+          python3 -I natcold.py --verify back
+          echo "restore test took $(( $(date +%s) - start )) s"
