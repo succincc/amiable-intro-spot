@@ -7414,5 +7414,26 @@ if (process.features?.typescript) {
     check("wdplaces: same-state rule kept: nearest in another state -> no distance written", [out.other_state, out.within, writes.some((p) => "distance_miles" in p)], [1, 0, false]);
   }
 }
+
+// ---------------------------------------------------------------------------
+// The fit adjustment written for the claim's order (fitwrite.mjs): queued and
+// unpressed only, bounded as the database bounds it, unchanged values skipped.
+// ---------------------------------------------------------------------------
+{
+  process.env.FITWRITE_IMPORT_ONLY = "1";
+  const fw = await import("./fitwrite.mjs");
+  const desc = "Requirements: 3+ years of experience in inventory management. Proficiency in SQL. Preferred: Experience with Tableau.";
+  const person = { profile: { resume_text: "Analyst. SQL, Excel, inventory." }, roles: [], search: null };
+  const jobs = [
+    { id: "q1", status: "queued", score: 8, title: "Analyst", description: desc },
+    { id: "pressed", status: "queued", score: 8, title: "Analyst", description: desc, submitted_at: "2026-11-30T10:00:00Z" },
+    { id: "rev", status: "review", score: 8, title: "Analyst", description: desc },
+  ];
+  const p = fw.fitPatches(jobs, person, Date.parse("2026-11-30T12:00:00Z"));
+  check("fitwrite: only queued, unpressed postings; within the bound", [p.map((x) => x.id), p.every((x) => Math.abs(x.fit_rank) <= fw.FIT_BOUND)], [["q1"], true]);
+  const again = fw.fitPatches([{ ...jobs[0], fit_rank: p[0].fit_rank }], person, Date.parse("2026-11-30T12:00:00Z"));
+  check("fitwrite: an unchanged value is not written again", again.length, 0);
+  check("fitwrite: the column feature-detected (absent: nothing written)", [await fw.hasFitColumn(async () => { throw new Error("DB 400"); }), await fw.hasFitColumn(async () => [])], [false, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
