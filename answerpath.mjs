@@ -44,6 +44,7 @@ import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
 import { fitAnswer } from "./options.mjs";
+import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer } from "./ats.mjs";
 import fs from "node:fs";
@@ -151,20 +152,35 @@ export function namesEmployer(k, company) {
 export function workHistory(roles = [], resume = "", now = new Date()) {
   const out = [];
   const seen = new Set();
-  const add = (name, end) => {
+  const add = (name, end, line = false) => {
     const w = firmWords(name);
     if (!w.length || seen.has(joined(w))) return;
     seen.add(joined(w));
-    out.push({ name: String(name), words: w, current: /^(present|current|currently|now|today|ongoing|to date|till date)$/i.test(String(end ?? "").trim()) || end === null || end === "" });
+    out.push({ name: String(name), words: w, line, current: /^(present|current|currently|now|today|ongoing|to date|till date)$/i.test(String(end ?? "").trim()) || end === null || end === "" });
   };
   for (const r of roles ?? []) if (r?.company) add(r.company, r.end_date);
   let read = [];
   try { read = resumeRoles(resume, now); } catch { read = []; }
   for (const r of read) {
     if (r.company) add(r.company, r.end_date);
-    else if (r.line) add(r.line.replace(/\b(19|20)\d\d\b.*$/, ""), r.end_date);
+    // A dated line with no employer read apart: its words, title and all.
+    else if (r.line) add(r.line.replace(/\b(19|20)\d\d\b.*$/, ""), r.end_date, true);
   }
   return out;
+}
+
+/**
+ * Whether a work-history entry is this employer under one of its names:
+ * the same words; a name of two words or more inside the entry's (or the
+ * entry's inside it); and, for a line whose employer was not read apart
+ * from its title, only a name of two words or more that the line starts
+ * with. A one-word name ("Delta") is never read inside a longer one
+ * ("Delta Air Lines"), nor inside a job title.
+ */
+export function historyNames(h, n) {
+  if (joined(h.words) === joined(n)) return true;
+  if (h.line) return n.length >= 2 && n.every((w, i) => h.words[i] === w);
+  return (n.length >= 2 && hasWords(h.words, n)) || (h.words.length >= 2 && hasWords(n, h.words));
 }
 
 // ---------------------------------------------------------------------------
@@ -252,7 +268,7 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   const names = namesOf(q.names);
   if (names.some((n) => joined(n).length < 2)) return null;
   const history = workHistory(roles, p?.resume_text ?? "");
-  const there = history.filter((h) => names.some((n) => hasWords(h.words, n) || hasWords(n, h.words) && h.words.length >= 2));
+  const there = history.filter((h) => names.some((n) => historyNames(h, n)));
   if (there.length) {
     if (q.variant === "any") return { answer: "Yes", why: "the person's own work history names this employer" };
     if (q.variant === "current" && there.some((h) => h.current)) return { answer: "Yes", why: "the person's work history shows them there now" };
@@ -275,7 +291,7 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
 export function asksRelatives(question, company = "") {
   const k = employmentKey(question, company);
   if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
-  if (/\b(explain|describe|details?|name|names|relationship|who|which|what|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(k)) return false;
+  if (/\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(k)) return false;
   if (!/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(k)) return false;
   if (!/\b(works?|working|employed|employee|employees)\b/.test(k)) return false;
   return namesEmployer(k, company);
@@ -426,6 +442,16 @@ export function planAnswer(question, options = [], ctx = {}) {
   if (fact) {
     const v = String(p[fact] ?? "").trim();
     return v ? { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed profile fact" } : { source: "person", answer: null, ask: `fact:${fact}`, modelCalls: 0, why: null };
+  }
+  // Another wording of one of those facts, about the United States and
+  // asking nothing else: the applier's rules answer it from the fact on
+  // file (apply.mjs answerQuestion); held, it waits on the fact.
+  const said = factOfQuestion(question);
+  if (said && !isCompound(question) && aboutUS(question, p)) {
+    const v = String(p[said] ?? "").trim();
+    if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: null };
+    if (lines.length && !fits(v)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
+    if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
   }
   // 3: the statements the person answered, and the deductions above.
   const st = statementAnswer(question, p);

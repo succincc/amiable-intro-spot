@@ -795,14 +795,19 @@ export function buildQuestionnaire(input: {
       ];
       const key = fullKeys.length === 1 && fullKeys[0] ? fullKeys[0] : stopKey;
       const cut = s.cut && !(fullKeys.length === 1);
-      const field = profileFieldFor(key);
+      const onField = profileFieldFor(key);
       const age = ageThreshold(key);
-      const narrow = field ? null : statementFor(key);
+      const narrow = onField ? null : statementFor(key);
       // Every other wording one answer of the person's settles (answerpath.ts):
       // prior employment however a form puts it, a relative here, a
-      // citizenship of the countries listed. Never from a stop cut short.
+      // citizenship of countries other than the one on file (which the
+      // citizenship alone does not settle: a person may hold two). Never
+      // from a stop cut short.
       const more =
-        field || narrow || cut ? null : moreStatementFor(s.item, company ?? "", profile);
+        narrow || cut || (onField && onField !== "citizenship")
+          ? null
+          : moreStatementFor(s.item, company ?? "", profile);
+      const field = more ? null : onField;
       const st = narrow ?? more;
       // Settled by the person's answer to the statement it is one wording of.
       if (narrow && statementSettles(narrow, statements[narrow], profile?.["resume_text"], company))

@@ -237,7 +237,7 @@ export function asksRelatives(question: string, company = ""): boolean {
   const k = employmentKey(question, company);
   if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
   if (
-    /\b(explain|describe|details?|name|names|relationship|who|which|what|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(
+    /\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(
       k,
     )
   )
@@ -252,7 +252,7 @@ export function asksRelatives(question: string, company = ""): boolean {
   return namesEmployer(k, company);
 }
 
-const COUNTRY: Record<string, string> = {
+export const COUNTRY: Record<string, string> = {
   us: "us", america: "us", "united states": "us",
   cuba: "cuba", iran: "iran", "north korea": "north korea", dprk: "north korea", syria: "syria",
   russia: "russia", "russian federation": "russia", belarus: "belarus", venezuela: "venezuela",

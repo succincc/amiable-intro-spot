@@ -5440,5 +5440,70 @@ quiet.hideJob({ company: "ZQ" });
   check("apply: a form that would not go past a screen over its own questions is never counted as a provider's refusal", [own > 0, provider > own], [true, true]);
 }
 
+{
+  // The answer path (answerpath.mjs): one order for every question, and one
+  // item for the person where one answer settles every wording.
+  const fs = await import("node:fs");
+  const P = await import("./answerpath.mjs");
+  const ex = JSON.parse(fs.readFileSync(new URL("./loadtest/answer-path.json", import.meta.url), "utf8"));
+  check("answer path: what a prior-employment question asks, in every wording the forms use; never a follow-up, another organisation, a time limit or a competitor", ex.prior.map((e) => { const r = P.priorEmployment(e.q, e.company); return [e.q, r ? { group: r.group, variant: r.variant } : null]; }), ex.prior.map((e) => [e.q, e.prior]));
+  check("answer path: a relative at this employer, as one yes or no; never a follow-up, a conflict of interest or another organisation", ex.relatives.map((e) => [e.q, P.asksRelatives(e.q, e.company)]), ex.relatives.map((e) => [e.q, e.relatives]));
+  check("answer path: the countries a citizenship question lists, read whole or not at all", ex.citizenship.map((e) => [e.q, P.citizenshipAsked(e.q)]), ex.citizenship.map((e) => [e.q, e.countries]));
+  check("answer path: prior employment Yes from the person's own work history, No only from resume_complete (the larger company only in its widened wording), a relative or another citizenship only from the person's statement", ex.deduce.map((e) => [e.q, e.statements, P.deduce(e.q, { posting_company: e.company, resume_text: e.resume, citizenship: e.citizenship ?? "", statements: e.statements }, [], { resume_complete: e.at })?.answer ?? null]), ex.deduce.map((e) => [e.q, e.statements, e.answer]));
+  // The experience rows on file count as the work history too; a one-word name is never read inside a longer one.
+  check("answer path: the experience rows on file are the person's work history", [
+    P.deducePrior("Have you ever been employed by Acme Parts or any of its companies?", { posting_company: "Acme Parts", resume_text: "", statements: {} }, [{ company: "Acme Parts, Inc.", end_date: "2020-01" }])?.answer,
+    P.deducePrior("Have you ever worked for Delta?", { posting_company: "Delta", resume_text: "", statements: {} }, [{ company: "Delta Air Lines", end_date: "2020-01" }])?.answer ?? null,
+    P.deducePrior("Have you ever worked for Delta Air Lines?", { posting_company: "Delta Air Lines", resume_text: "", statements: {} }, [{ company: "Delta", end_date: "2020-01" }])?.answer ?? null,
+  ], ["Yes", null, null]);
+  // One item for the person, the same for every wording and every employer.
+  check("answer path: one item for the person where one answer settles every wording", [
+    P.askOf("Have you ever been employed by Acme Parts or any of its companies?", "Acme Parts"),
+    P.askOf("Were you previously employed with us as a Former Employee, Contingent Worker, Temporary Worker, and/ or Consultant?", "Beta Foods"),
+    P.askOf("Do you have relatives working at Acme Parts?", "Acme Parts"),
+    P.askOf("Do you have a family member that is currently employed by Beta Foods?", "Beta Foods"),
+    P.askOf("Are you a citizen of Cuba, Iran, North Korea or Syria?", "Acme Parts", { citizenship: "United States" }),
+    P.askOf("Are you a citizen of Cuba, Iran, North Korea or Syria?", "Acme Parts", {}),
+    P.askOf("Have you ever been terminated from a job?", ""),
+    P.askOf("Are you 18 or older?", ""),
+    P.askOf("What is your gender?", ""),
+  ], ["statement:resume_complete", "statement:resume_complete", "statement:relatives", "statement:relatives", "statement:other_citizenship", "profile:citizenship", "statement:terminated", "fact:over_18", "selfid:gender"]);
+  // A parked posting: answerable only where every question is; never one pressed, held, receipted, or cut short.
+  const resume = "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n";
+  const job = (o = {}) => ({ id: "j", company: "Acme Parts", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Acme Parts or any of its companies?", applied_at: null, confirm_state: null, confirmed_at: null, submitted_at: null, send_hold: null, ...o });
+  const ctx = { profile: { resume_text: resume, statements: {} } };
+  check("answer path: a parked posting goes back only where every question it stopped on is now answered, and never one pressed, held, receipted, marked twice (unless written once on it) or waiting on the free models", [
+    P.answerableNow(job(), ctx),
+    P.answerableNow(job({ last_error: `${job().last_error}; Do you have relatives working at Acme Parts?` }), ctx),
+    P.answerableNow(job({ submitted_at: "2026-11-30T00:00:00Z" }), ctx),
+    P.answerableNow(job({ send_hold: "uncertain" }), ctx),
+    P.answerableNow(job({ confirm_state: "pending" }), ctx),
+    P.answerableNow(job({ applied_at: "2026-11-30T00:00:00Z" }), ctx),
+    P.answerableNow(job({ help_reason: "captcha" }), ctx),
+    P.answerableNow(job({ last_error: `${job().last_error} [the same again after a retry: not retried again]` }), ctx),
+    P.answerableNow(job({ last_error: `${job().last_error} [the same again after a retry: not retried again]` }), { ...ctx, reoffer: true }),
+    P.answerableNow(job({ last_error: `${job().last_error} [the same again after a retry: not retried again]`, reoffered_for: P.BACK_KEY }), { ...ctx, reoffer: true }),
+    P.answerableNow(job({ last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Acme Parts or any of" }), ctx),
+    P.answerableNow(job({ last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Delta Corp or any of its companies?", company: "Delta Corp" }), ctx),
+  ], [true, false, false, false, false, false, false, false, true, false, false, false]);
+  // The applier asks the path inside answerQuestion and puts back what it settles once a round.
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("answer path: the applier asks it after the statements, for Workday's previous-worker box, and puts parked postings back once a round with the guards of every other offer", [
+    /const st = statementAnswer\(label, p\);\n    if \(st\) return st;\n  \}\n[\s\S]{0,400}const d = deduce\(label, /.test(src),
+    /\? previousWorker\(profile, question\)/.test(src) && /\? previousWorker\(profile, label\)/.test(src),
+    /if \(!DRY_RUN && LEADS_THE_ROUND\) await answerableBack\(\{ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer,[^\n]*sentPerhaps, mayOfferAgain/.test(src),
+    /"answerpath\.mjs", "answerback\.mjs"\];/.test(src),
+    /help_reason=eq\.incomplete&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null&send_hold=is\.null/.test(fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8")),
+  ], [true, true, true, true, true]);
+  // The counts reporter: counts and kinds, never words.
+  process.env.ANSWERREACH_IMPORT_ONLY = "1";
+  const R = await import("./answerreach.mjs");
+  const r = R.reach([job(), job({ id: "k", company: "Delta Corp", last_error: "Stopped on: Have you ever worked for Delta Corp?; Do you have relatives working at Delta Corp?; Why are you interested in this role?" })], ctx);
+  check("answer path: the reporter counts postings answered by the furthest step, the items left by kind, and prints no question or employer", [
+    r.postings, r.answerable, r.byStep.deduced, [...r.asks.keys()].sort(), R.askKind("q:have you ever worked for this employer @delta"), R.askKind("k:years:term:retail"), R.reachLines("now", r).some((l) => /delta|acme|relatives working/i.test(l)),
+  ], [2, 1, 1, ["statement:relatives", "statement:resume_complete"], "a question about one employer", "one fact several wordings come down to (knowledge)", false]);
+  check("answer path: verify.yml runs the reporter as its last step", [/run: node forusers\.mjs answerreach\.mjs\s*$/.test(fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8"))], [true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
