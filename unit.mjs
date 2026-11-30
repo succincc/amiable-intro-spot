@@ -6566,5 +6566,15 @@ quiet.hideJob({ company: "ZQ" });
     routes.length,
   ], [true, true, true, false, false, true, 11]);
 }
+{
+  // clockcheck.mjs asks the live clock route without the key only when the
+  // live build is one stamped with the key check; the verdict needs all 401.
+  const C = await import("./clockcheck.mjs");
+  const a = "a".repeat(64), b = "b".repeat(64);
+  check("clockcheck: asks only a keyed live build; refused only when every answer is 401", [
+    C.shouldAsk(a, [a, b]), C.shouldAsk(a, [b]), C.shouldAsk(undefined, [a]), C.shouldAsk("x", ["x"]),
+    C.verdict([401, 401, 401]).startsWith("refused"), C.verdict([401, 200, 401]).startsWith("NOT"), C.verdict([401, 401]).startsWith("NOT"),
+  ], [true, false, false, false, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

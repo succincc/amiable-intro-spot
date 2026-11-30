@@ -112,6 +112,12 @@ jobs:
           echo "people with UKG account recovery on: $(grep -c 'UKG account recovery switch for this person: on' "$RUNNER_TEMP/recovered.txt" || true) of $(grep -c 'UKG account recovery switch for this person:' "$RUNNER_TEMP/recovered.txt" || true)"
       - name: The published panel, as anyone fetches it (build markers, zod)
         run: node panelcheck.mjs https://applynow.lol
+      # Asked only once the live build carries the key check (clockcheck.mjs):
+      # a GET, a POST and a POST with a wrong key, all without the engine's key.
+      - name: The clock route refuses a request without the engine's key
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node clockcheck.mjs https://applynow.lol
       - name: Whether the scheduler kept time, from GitHub's own record
         env:
           GH_TOKEN: ${{ github.token }}
