@@ -68,7 +68,7 @@ import { neverRead } from "./terms.mjs";
 import { READERS, locate } from "./sysread.mjs";
 import { countedBefore, emptyHeld, heldFromSets, holderOf, pruneCounted, readBoards, remember, HELD_DAYS } from "./additional.mjs";
 import { decideMode, gateFor, savesKind } from "./discogate.mjs";
-import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteRound, phenomJobs, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
+import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteOutcome, noteRound, phenomJobs, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
 
 process.env.JOBPOSTING_IMPORT_ONLY = "1";
 const { postingsIn, jobLinks, listLink } = await import("./jobposting.mjs");
@@ -469,6 +469,7 @@ export async function readSite(site, ctx) {
     tally.sites[outcome] = (tally.sites[outcome] ?? 0) + 1;
     if (site.hot) tally.hot = (tally.hot ?? 0) + 1;
     mine.read = now;
+    noteOutcome(mine, outcome);
     return { raws, system, feeds, outcome, handon };
   };
   const late = () => Date.now() > (ctx.deadline ?? Infinity);
@@ -1063,13 +1064,28 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   // One turn a run (discofocus.mjs turnOf), however many runs a day.
   const turn = turnOf(started, RUNS_A_DAY);
   const rows = [];
+  let rested = 0;
+  // A site resting (discofocus.mjs resting: nothing on it, or nothing in
+  // reach, twice) is passed over, and the sites after the turn's slice take
+  // its place, at most as many again as the slice.
+  const restsNow = (r) => { const s = siteOf(r); return !!s.domain && resting(state.s?.[s.key], started); };
   const part = async (q, take) => {
     const n = await count(q).catch(() => 0);
     const s = turnSlice(n, take, turn);
     if (!s.limit) return;
-    for (const r of (await db(`${q}&${cols}&offset=${s.offset}&limit=${s.limit}`).catch(() => [])) ?? []) if (!rows.some((x) => x.id === r.id)) rows.push(r);
+    const ask = Math.min(n, s.limit * 2);
+    const got = [];
+    for (const r of (await db(`${q}&${cols}&offset=${s.offset}&limit=${ask}`).catch(() => [])) ?? []) got.push(r);
     // Past the end of the list: the rest from its start.
-    if (s.offset + s.limit > n) for (const r of (await db(`${q}&${cols}&offset=0&limit=${s.offset + s.limit - n}`).catch(() => [])) ?? []) if (!rows.some((x) => x.id === r.id)) rows.push(r);
+    if (s.offset + ask > n) for (const r of (await db(`${q}&${cols}&offset=0&limit=${s.offset + ask - n}`).catch(() => [])) ?? []) got.push(r);
+    let kept = 0;
+    for (const r of got) {
+      if (kept >= s.limit) break;
+      if (rows.some((x) => x.id === r.id)) continue;
+      if (restsNow(r)) { rested++; continue; }
+      rows.push(r);
+      kept++;
+    }
   };
   // Near home first: three in four of a run's sites from those found near
   // somebody (DISCOVER_NEAR_SHARE), the rest from the whole list.
@@ -1079,6 +1095,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   // A site whose postings, read twice, were all out of reach rests two weeks.
   const turnAll = rows.slice(0, LIMITS.sites).map(siteOf).filter((s) => s.domain);
   const turnSites = turnAll.filter((x) => !resting(state.s?.[x.key], started));
+  rested += turnAll.length - turnSites.length;
   // And every run, the list of each site already known to be on a system that publishes one.
   const lists = knownLists(state, turnSites, LIMITS.systemSites);
   // And each site that has shown something wanted, on its own cadence.
@@ -1179,7 +1196,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   // What the round gave, in the terms that matter: additional and eligible, saved, and how old.
   for (const [k, t] of Object.entries(found.by)) console.log(`  result, ${k}: listed ${t.listed}, postings read ${t.postings}, eligible ${t.eligible}, additional ${t.additional}, additional and eligible ${t.additional_eligible}, saved ${t.saved}, median age of the eligible when met ${t.age_h ?? "-"} h`);
   const tiers = hotTiers(state, started);
-  console.log(`  sites read again for what they showed: ${hot.length} this run; sites on each cadence ${JSON.stringify(tiers.every)}; resting (postings all out of reach) ${tiers.resting}, left out this run ${turnAll.length - turnSites.length}`);
+  console.log(`  sites read again for what they showed: ${hot.length} this run; sites on each cadence ${JSON.stringify(tiers.every)}; resting (nothing in reach, or nothing on the page, twice) ${tiers.resting}, passed over this run ${rested}`);
   console.log(`  handed to the job that reads their system: ${handing ? `${handed.board} board(s) added, ${handed.note} note(s) written, ${handed.there} already there, ${handed.owners} left to the owner's round, ${handed.refused} refused` : `none (${savesKind(decision, "employer_site") ? "switched off: DISCOVER_HANDON=false" : "report only for employer sites"}); would hand on ${handed.would}`}; by what was found ${JSON.stringify(found.handons.reduce((a, h) => ({ ...a, [h.how]: (a[h.how] ?? 0) + 1 }), {}))}`);
   console.log(`  budgets: requests ${client.counts.requests} of ${LIMITS.requests}, to one host at most ${LIMITS.perHost} and ${client.counts.maxPerHost} at once (limit 2); from sites ${run.kb} KB of ${LIMITS.kb}; from the database ${run.db_kb} KB; left unasked over a budget ${gate.counts.over_budget}; answered from another person's round ${gate.counts.shared}`);
   console.log(`  systems named on employers' pages: ${JSON.stringify(Object.values(found.systems).length)} kinds, ${Object.values(found.systems).reduce((a, b) => a + b, 0)} sites; hosts of systems not known here: ${Object.keys(found.unfamiliar).length}`);

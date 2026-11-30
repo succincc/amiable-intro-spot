@@ -6228,5 +6228,101 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, false, false, true]);
 }
 
+{
+  // USAJOBS with the owner's key (usajobs.mjs as usajobs.yml starts it),
+  // against a stand-in for the search service and the database on this
+  // machine: the key and the address go only in the two headers the service
+  // documents, the person's place and radius in the query, the postings are
+  // saved as the person's own with source/ats usajobs, a report-only run
+  // writes nothing, no key asks nothing, and nothing printed carries the key,
+  // the address, a town or an employer.
+  const http = await import("node:http");
+  const { spawn } = await import("node:child_process");
+  const seen = { search: [], saved: [] };
+  const item = (n, title, org) => ({ MatchedObjectDescriptor: { PositionTitle: title, PositionURI: `https://www.usajobs.gov/job/${n}`, ApplyURI: [`https://www.usajobs.gov/job/${n}?apply`], OrganizationName: org, PositionLocation: [{ CityName: "Fixtureville, New Jersey", CountrySubDivisionCode: "New Jersey", Latitude: 40.2, Longitude: -74.7 }], PositionRemuneration: [{ MinimumRange: "45000", MaximumRange: "58000", Description: "Per Year" }], PublicationStartDate: "2026-11-25T00:00:00", ApplicationCloseDate: "2026-12-09T00:00:00", UserArea: { Details: { JobSummary: "Keep the stock." } } } });
+  const srv = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      const u = new URL(req.url, "http://x");
+      const json = (code, v) => res.writeHead(code, { "Content-Type": "application/json" }).end(JSON.stringify(v));
+      if (u.pathname === "/auth/v1/token") return json(200, { access_token: "fixture-session" });
+      if (u.pathname === "/rest/v1/search_config") return json(200, [{ titles: ["Supply Technician", "Inventory Specialist"], exclude_titles: ["Supervisory"], radius_miles: 25 }]);
+      if (u.pathname === "/rest/v1/profile") return json(200, [{ city: "Fixtureville", state: "NJ", home_state: "NJ" }]);
+      if (u.pathname === "/rest/v1/jobs" && req.method === "POST") { const rows = JSON.parse(body); seen.saved.push({ q: u.search, rows, auth: req.headers.authorization }); return json(201, rows.map((r, i) => ({ id: i, url: r.url }))); }
+      if (u.pathname === "/api/search") {
+        seen.search.push({ key: req.headers["authorization-key"], ua: req.headers["user-agent"], q: Object.fromEntries(u.searchParams) });
+        if (req.headers["authorization-key"] !== "fixture-key-0123") return json(401, {});
+        return json(200, { SearchResult: { SearchResultItems: [item(1, "Supply Technician", "Fixture Depot Agency"), item(2, "Supervisory Supply Technician", "Fixture Depot Agency"), item(3, "Park Ranger", "Fixture Lands Agency")] } });
+      }
+      return json(404, {});
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const run = (env) => new Promise((resolve) => {
+    const p = spawn(process.execPath, ["forusers.mjs", "usajobs.mjs"], { cwd: new URL(".", import.meta.url), env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_ACTIONS: "true", SUPABASE_URL: base, SUPABASE_ANON_KEY: "fixture-anon", APPLYPILOT_EMAIL: "owner.fixture@mail.test", APPLYPILOT_PASSWORD: "fixture-pass-9", USAJOBS_API: `${base}/api/search`, TITLES_PER_RUN: "2", ...env } });
+    let out = "";
+    p.stdout.on("data", (c) => { out += c; });
+    p.stderr.on("data", (c) => { out += c; });
+    p.on("close", (code) => resolve({ code, out }));
+  });
+  const saving = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
+  const first = seen.search[0] ?? {};
+  const rows = seen.saved[0]?.rows ?? [];
+  const reportOnly = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "false" });
+  const savedAfterReport = seen.saved.length;
+  const askedBefore = seen.search.length;
+  const noKey = await run({ USAJOBS_KEY: "", USAJOBS_EMAIL: "", APPLY: "true" });
+  const refused = await run({ USAJOBS_KEY: "wrong-key", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
+  srv.close();
+  const printed = [saving.out, reportOnly.out, noKey.out, refused.out].join("\n");
+  check("usajobs: with a key, the documented headers, the person's place and radius; saved as the person's own, source and ats usajobs; report-only writes nothing; no key asks nothing; a refused key is asked once; nothing secret printed", [
+    saving.code, first.key, first.ua, first.q.LocationName, first.q.Radius, first.q.Keyword, first.q.ResultsPerPage,
+    rows.map((r) => [r.url, r.source, r.ats, r.status, "closes" in r, /Applications close 2026-12-09/.test(r.description), r.lat]),
+    seen.saved[0]?.q, seen.saved[0]?.auth,
+    /result: \{"asked":2,"answered":2,"read":6,"wanted":1,"saved":1,"errors":\{\}\}; saved/.test(saving.out),
+    reportOnly.code, savedAfterReport, /report only/.test(reportOnly.out),
+    noKey.code, /No USAJOBS key is set/.test(noKey.out),
+    refused.code, seen.search.length - askedBefore, /"errors":\{"HTTP 401":1\}/.test(refused.out),
+    /fixture-key-0123|keyholder\.fixture|owner\.fixture|Fixtureville|Fixture Depot|fixture-pass/.test(printed),
+    usajobs.searchBase({ USAJOBS_API: "https://elsewhere.test/api/search" }), usajobs.searchBase({}),
+  ], [
+    0, "fixture-key-0123", "keyholder.fixture@mail.test", "Fixtureville, New Jersey", "28", "Supply Technician", "100",
+    [["https://www.usajobs.gov/job/1", "usajobs", "usajobs", "new", false, true, 40.2]],
+    "?on_conflict=user_id,url", "Bearer fixture-session",
+    true,
+    0, 1, true,
+    0, true,
+    0, 1, true,
+    false,
+    "https://data.usajobs.gov/api/search", "https://data.usajobs.gov/api/search",
+  ]);
+}
+{
+  // Discovery's rotation passes over a site whose page, read twice, held
+  // nothing at all (no map, no links, no data, or the page gone), for two
+  // weeks, as it does one whose postings were all out of reach; an error,
+  // a refusal or "not changed" says nothing and leaves the count; a site
+  // that has shown something wanted never rests (30 Nov: 98 of 240 site
+  // reads for the owner ended "nothing listed", 7 read postings).
+  const FO = await import("./discofocus.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 10, 30, 16);
+  const empty = { read: now };
+  FO.noteOutcome(empty, "nothing listed: no map of postings, no links, no data");
+  const once = FO.resting(empty, now + H);
+  FO.noteOutcome(empty, "no answer, or an error");
+  FO.noteOutcome(empty, "not changed since read");
+  const stillOne = empty.empty;
+  FO.noteOutcome(empty, "its page is not there");
+  const twice = [empty.empty, FO.resting(empty, now + H), FO.resting(empty, now + 15 * 24 * H)];
+  const shown = { ...empty };
+  FO.noteOutcome(shown, "links to postings, none for a wanted title");
+  const wanted = { read: now, empty: 3, hits: [now - 5 * 24 * H] };
+  check("discover focus: a site whose page held nothing at all, twice, rests two weeks; an error or 'not changed' leaves the count; something shown starts it over; a site that showed a wanted posting never rests", [
+    once, stillOne, twice, shown.empty, FO.resting(shown, now + H), FO.resting(wanted, now + H), FO.resting({ read: now, far: 2 }, now + H), FO.noteOutcome(null, "its page is not there"),
+  ], [false, 1, [2, true, false], 0, false, false, true, null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
