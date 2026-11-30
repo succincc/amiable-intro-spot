@@ -5457,7 +5457,7 @@ quiet.hideJob({ company: "ZQ" });
     /const OWN_SITE_HOLD = process\.env\.OWN_SITE_HOLD === "1";/.test(src),
     /if \(OWN_SITE_HOLD && trialScope\(row\) === "own"\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src),
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+OWN_SITE_HOLD: "1"\n/.test(wf),
+    /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
   ], [true, true, true, true, true, true]);
@@ -6078,7 +6078,7 @@ quiet.hideJob({ company: "ZQ" });
     /const OWN_SITE_HOLD = process\.env\.OWN_SITE_HOLD === "1";/.test(src),
     /if \(OWN_SITE_HOLD && trialScope\(row\) === "own"\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src),
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+OWN_SITE_HOLD: "1"\n/.test(wf),
+    /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
   ], [true, true, true, true, true, true]);

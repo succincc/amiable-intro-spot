@@ -437,10 +437,16 @@ jobs:
           # employer's own site or an unknown system are not opened until the
           # engine's own pages have outbound protection. Lifted by removing
           # this line once that protection is merged and verified.
-          OWN_SITE_HOLD: "1"
+          # From 30 Nov (outbound.mjs) a run started by hand without "submit"
+          # (a rehearsal: nothing is sent for anybody) may open them, so the
+          # protection can be watched on real pages before the hold is lifted.
+          OWN_SITE_HOLD: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.submit != 'true' && github.event.inputs.as_scheduled != 'true') && '0' || '1' }}
           # Held by name (apply.mjs HOLD_SYSTEMS): Ashby answers Submit with a
           # picture challenge, leaving each attempt's fate unknown (30 Nov 2026).
           HOLD_SYSTEMS: "ashby"
+          # And handed to the person unopened (syshandoff.mjs): the person can
+          # apply on their own device, where the check is theirs to answer.
+          HANDOFF_SYSTEMS: "ashby"
           # The fast lane alone (fastlane.mjs): a round the hand-on after
           # scoring started for fresh qualified postings.
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
