@@ -13407,6 +13407,60 @@ async function applyToJobOnce(context, job, profile, answers) {
           }
         }
 
+        // Ashby's Yes/No questions: two plain buttons under the question's
+        // title, the answer kept in a hidden tick box beside them. Nothing
+        // here looked at them, so a required one stopped a form with the
+        // rest filled ("Missing entry for required field: Do you have
+        // experience …", 29 Nov). Answered from the same chain as any yes/no
+        // group; with no answer on file, set out as the person's question.
+        for (const entry of (await form.$$(".ashby-application-form-field-entry").catch(() => [])).slice(0, 40)) {
+          try {
+            const pair = await entry
+              .evaluate((n) => {
+                const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+                const bs = Array.from(n.querySelectorAll("button")).filter(shown);
+                const words = bs.map((b) => (b.innerText || "").replace(/\s+/g, " ").trim());
+                if (bs.length !== 2 || !/^yes$/i.test(words[0]) || !/^no$/i.test(words[1])) return null;
+                const on = (b) => b.getAttribute("aria-pressed") === "true" || /(^|[_\s-])(active|selected|checked)/i.test(String(b.className || ""));
+                const title = (n.querySelector(".ashby-application-form-question-title, label")?.innerText ?? "").replace(/\s+/g, " ").replace(/\*\s*$/, "").trim();
+                return { title: title.slice(0, 240), answered: bs.some(on) };
+              })
+              .catch(() => null);
+            if (!pair || pair.answered || !pair.title) continue;
+            const label = pair.title;
+            const ruled = answerQuestion(label, profile);
+            const savedHere = ruled == null ? lookupSaved(label) : null;
+            const want = ruled ?? savedHere ?? lastResort(label, profile, job);
+            const wantFrom = want == null ? null : ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : "rules";
+            const read = chooseKnown({ question: label, options: ["Yes", "No"], profile, posting: job, want, wantFrom, know: knowCtx(profile) });
+            if (read && !read.pick && (wantFrom === "generated" || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
+              console.log(`    yes/no buttons "${label.slice(0, 34)}": the record does not settle it (${read.rule})`);
+              unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
+              continue;
+            }
+            const target = String(read?.pick ?? want ?? "").trim().toLowerCase();
+            if (target !== "yes" && target !== "no") {
+              console.log(`    yes/no buttons "${label.slice(0, 34)}" has no answer on file`);
+              unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
+              continue;
+            }
+            let button = null;
+            for (const b of await entry.$$("button").catch(() => [])) {
+              if (((await b.innerText().catch(() => "")) || "").trim().toLowerCase() === target) { button = b; break; }
+            }
+            if (!button) continue;
+            await button.click({ timeout: 4000 }).catch(() => button.click({ force: true, timeout: 4000 }).catch(() => {}));
+            await page.waitForTimeout(250);
+            const took = await button
+              .evaluate((b) => b.getAttribute("aria-pressed") === "true" || /(^|[_\s-])(active|selected|checked)/i.test(String(b.className || "")))
+              .catch(() => false);
+            console.log(`    yes/no buttons "${label.slice(0, 30)}" -> "${target}"${took ? "" : " (did not take)"}`);
+            if (took) { filled++; used(read?.route === "saved" ? Q_SAVED : Q_RULES); }
+          } catch {
+            /* one widget must not end the application */
+          }
+        }
+
         // Nothing new was answered, so nothing new will be. Re-scanning a
         // screen that has already given up everything it has costs a minute
         // of a job's budget and changes nothing.
@@ -15122,6 +15176,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       }))
       .catch(() => null);
     console.log(`    what was clicked: ${JSON.stringify(clicked)}`);
+    // What left the browser after the press, by kind (leftafter.mjs): the
+    // evidence that settles a held posting later — a request that went out,
+    // or none. Said only; the posting stays sent and unconfirmed either way.
+    const leftCounts = SUBMIT.pressedAt.get(job.id) ? LEAVING.get(job.id)?.since(SUBMIT.pressedAt.get(job.id)) : null;
+    if (leftCounts) console.log(`    what left the browser after the press, by kind: ${JSON.stringify(leftCounts)}`);
 
     return {
       status: "needs_help",
@@ -15129,6 +15188,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       filled,
       note:
         `Clicked submit after filling ${filled} fields, but nothing confirmed it. ` +
+        (leftCounts ? (nothingLeft(leftCounts) ? "Nothing that could carry it left the browser after the press. " : `${leftCounts.out + leftCounts.sockets} request(s) left the browser after the press. `) : "") +
         `${stillOnForm ? "The form is still on screen" : "The form is gone"}; ` +
         `${page.url() === urlBefore ? "the page did not navigate" : "the page navigated"}. ` +
         // What the page itself showed at that moment, as counts and yes/no:

@@ -1350,6 +1350,27 @@ const cases = [
     },
   },
   {
+    name: "ashby: a required Yes/No drawn as two plain buttons is answered from the record and the form sent",
+    job: { id: "selftest-ashby-questions", url: `${base}${ASHBY_PATH}/questions`, apply_url: `${base}${ASHBY_PATH}/questions`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "questions");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)`
+        : got[0].auth !== "Yes" ? `the work authorisation question holds ${JSON.stringify(got[0].auth)}`
+        : (gateAsked["selftest-ashby-questions"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-questions"] ?? 0} time(s)`
+        : null;
+    },
+  },
+  {
+    name: "ashby: a required Yes/No that nothing on file answers is set out as the person's question, by its own words; nothing sent",
+    job: { id: "selftest-ashby-asks", url: `${base}${ASHBY_PATH}/asks`, apply_url: `${base}${ASHBY_PATH}/asks`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : ashbyGot.some((g) => g.mode === "asks") ? "the form was sent"
+      : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 140)}`
+      : !/leading distributed compliance teams/i.test(String(o.note ?? "")) ? `the note does not name the question: ${String(o.note ?? "").slice(0, 140)}`
+      : null,
+  },
+  {
     // The six of 30 Nov: Submit answered by reCAPTCHA's picture challenge,
     // the page holding the application until a person passes it. Filed as
     // "pressed, nothing confirmed" they were held as perhaps with the

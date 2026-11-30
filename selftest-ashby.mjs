@@ -19,6 +19,10 @@
 //                 went must never be called not sent.
 //   "pass"      — the check lets the visit through: sent, and Ashby's
 //                 confirmation is drawn in place of the form.
+//   "questions" — as "pass", with a required Yes/No question drawn as
+//                 Ashby draws them: two plain buttons and a hidden tick box
+//                 (29 Nov: "Missing entry for required field: Do you have
+//                 experience …").
 //
 // Made-up employer and person. Nothing leaves the machine.
 
@@ -45,7 +49,13 @@ export function ashbyPage(mode = "check") {
       <input id="_systemfield_email" name="_systemfield_email" type="email" placeholder="hello@example.com..." required></div>
     <div class="ashby-application-form-field-entry"><label for="69b84b61-6c7b-4e2d-9a1f-0c1d2e3f4a5b" class="ashby-application-form-question-title">LinkedIn</label>
       <input id="69b84b61-6c7b-4e2d-9a1f-0c1d2e3f4a5b" name="69b84b61-6c7b-4e2d-9a1f-0c1d2e3f4a5b" type="url" placeholder="linkedin.com/in/..."></div>
-    <div class="ashby-application-form-field-entry"><label for="_systemfield_resume" class="ashby-application-form-question-title">Resume<span>*</span></label>
+${mode === "asks" ? `    <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title">Do you have experience leading distributed compliance teams across time zones?<span>*</span></label>
+      <div class="_yesno_f1"><button type="button" class="_option_f1" data-q="lead" data-v="Yes">Yes</button><button type="button" class="_option_f1" data-q="lead" data-v="No">No</button></div>
+      <input type="checkbox" name="b1d2c3e4-lead" tabindex="-1" style="display:none"></div>
+` : ""}${mode === "questions" ? `    <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title">Are you legally authorized to work in the United States?<span>*</span></label>
+      <div class="_yesno_f1"><button type="button" class="_option_f1" data-q="auth" data-v="Yes">Yes</button><button type="button" class="_option_f1" data-q="auth" data-v="No">No</button></div>
+      <input type="checkbox" name="b1d2c3e4-auth" tabindex="-1" style="display:none"></div>
+` : ""}    <div class="ashby-application-form-field-entry"><label for="_systemfield_resume" class="ashby-application-form-question-title">Resume<span>*</span></label>
       <input id="_systemfield_resume" name="_systemfield_resume" type="file" accept=".pdf,.doc,.docx" required></div>
     <div style="position:absolute;left:-9999px"><input type="checkbox" tabindex="-1" aria-hidden="true"></div>
     <div id="err" role="alert" style="display:none;color:#b00;margin:12px 16px"></div>
@@ -61,6 +71,12 @@ export function ashbyPage(mode = "check") {
 <script>
   const MODE = ${JSON.stringify(mode)};
   const v = (id) => document.getElementById(id).value.trim();
+  const yesno = {};
+  for (const b of document.querySelectorAll("button[data-q]")) b.addEventListener("click", () => {
+    yesno[b.dataset.q] = b.dataset.v;
+    for (const o of b.parentElement.querySelectorAll("button")) o.className = o === b ? "_option_f1 _active_f1" : "_option_f1";
+    b.parentElement.parentElement.querySelector("input[type=checkbox]").checked = b.dataset.v === "Yes";
+  });
   const sendIt = (got) => fetch("/ashby/got", { method: "POST", body: JSON.stringify(got) }).catch(() => {});
   const challenge = () => {
     const h = document.getElementById("rc-holder");
@@ -71,7 +87,9 @@ export function ashbyPage(mode = "check") {
     e.preventDefault();
     const got = { mode: MODE, name: v("_systemfield_name"), email: v("_systemfield_email"), linkedin: v("69b84b61-6c7b-4e2d-9a1f-0c1d2e3f4a5b"),
       resume: document.getElementById("_systemfield_resume").files[0]?.name ?? null, autofill: document.getElementById("autofill-resume").files[0]?.name ?? null };
-    const empty = [["Name", got.name], ["Email", got.email], ["Resume", got.resume]].filter(([, x]) => !x).map(([k]) => k);
+    got.auth = yesno.auth ?? null;
+    got.lead = yesno.lead ?? null;
+    const empty = [["Name", got.name], ["Email", got.email], ["Resume", got.resume], ...(MODE === "questions" ? [["Are you legally authorized to work in the United States?", got.auth]] : []), ...(MODE === "asks" ? [["Do you have experience leading distributed compliance teams across time zones?", got.lead]] : [])].filter(([, x]) => !x).map(([k]) => k);
     if (empty.length) { const er = document.getElementById("err"); er.textContent = empty.map((k) => "Missing entry for required field: " + k).join(" | "); er.style.display = "block"; return; }
     if (MODE === "check") { challenge(); return; }
     await sendIt(got);
