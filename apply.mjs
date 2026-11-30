@@ -15106,7 +15106,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         filled,
         note:
           `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${seenCheck}).` +
-          (counts ? (nothingLeft(counts) ? " Nothing that could carry the application left the browser after the press." : ` ${counts.out + counts.sockets} request(s) left the browser after the press.`) : ""),
+          (counts ? (nothingLeft(counts) ? " Nothing that could carry the application left the browser after the press." : counts.out + counts.sockets > 0 ? ` ${counts.out + counts.sockets} request(s) left the browser after the press.` : "") : ""),
       };
     }
 
@@ -15238,7 +15238,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       filled,
       note:
         `Clicked submit after filling ${filled} fields, but nothing confirmed it. ` +
-        (leftCounts ? (nothingLeft(leftCounts) ? "Nothing that could carry it left the browser after the press. " : `${leftCounts.out + leftCounts.sockets} request(s) left the browser after the press. `) : "") +
+        (leftCounts ? (nothingLeft(leftCounts) ? "Nothing that could carry it left the browser after the press. " : leftCounts.out + leftCounts.sockets > 0 ? `${leftCounts.out + leftCounts.sockets} request(s) left the browser after the press. ` : "") : "") +
         `${stillOnForm ? "The form is still on screen" : "The form is gone"}; ` +
         `${page.url() === urlBefore ? "the page did not navigate" : "the page navigated"}. ` +
         // What the page itself showed at that moment, as counts and yes/no:
