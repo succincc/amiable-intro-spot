@@ -10,7 +10,7 @@ import { signedIn } from "./reporting.mjs";
 import { beforeOpening, THEIRS, ABILITY } from "./assessexec.mjs";
 
 export const WORDS = {
-  outcomes: "execute_if_facts_verified open_and_read handoff_unopened completed_by_applynow",
+  outcomes: "execute_if_facts_verified open_and_read handoff_unopened completed_by_applynow queued applying applied needs_help skipped failed own system board unconfirmed submitting",
   reasons: "questionnaire read_the_page both_permitted no_link measures_the_person delegation_not_stated ai_not_stated delegation_prohibited ai_prohibited video_interview_by_provider personality_by_provider background_check_by_provider reference_check_by_provider",
 };
 
@@ -35,6 +35,16 @@ export function coverage(assessments = []) {
   return { open: open.length, totals, by, done, theirs: open.filter((a) => THEIRS.has(a.test_kind)).length, ability: open.filter((a) => ABILITY.has(a.test_kind)).length };
 }
 
+/** The questionnaires' own job rows, in counts: status/why, and whether a timed round may open them (OWN_SITE_HOLD holds "own"). */
+export function questionnaireJobs(jobs = [], scopeOf = () => "unknown") {
+  const o = {};
+  for (const j of jobs) {
+    const k = `${j.status}${j.help_reason ? `/${j.help_reason}` : ""} ${scopeOf(j)}`;
+    o[k] = (o[k] ?? 0) + 1;
+  }
+  return o;
+}
+
 export function coverageLines(c) {
   return [
     `assessment lane coverage (from the record; nothing opened): open ${c.open}; would be completed if the page's questions are all answered by verified facts ${c.totals.execute_if_facts_verified}; would be opened and read (kind decided by the page) ${c.totals.open_and_read}; handed to the person unopened ${c.totals.handoff_unopened}`,
@@ -46,9 +56,14 @@ export function coverageLines(c) {
 async function main() {
   const { first } = await signedIn();
   const rows = (await first(
-    "assessments?select=status,test_kind,provider_key,ai_stance,delegation,source,link,submission&order=id.asc",
+    "assessments?select=status,test_kind,provider_key,ai_stance,delegation,source,link,submission,queued_job_id&order=id.asc",
     "assessments?select=status,test_kind,provider_key,ai_stance,delegation,source,link&order=id.asc",
   )) ?? [];
+  const ids = rows.filter((a) => (a.status === "invited" || a.status === "reminded") && a.queued_job_id).map((a) => a.queued_job_id);
+  let jobs = [];
+  if (ids.length) jobs = (await first(`jobs?select=id,status,help_reason,ats,url,apply_url&id=in.(${ids.join(",")})&order=id.asc`)) ?? [];
+  const { trialScope } = await import("./agent.mjs");
+  const held = questionnaireJobs(jobs, (j) => trialScope(j));
   for (const a of rows) {
     // Only whether there is a link, and the provider's host where it is one, leave this process.
     let host = null;
@@ -59,6 +74,8 @@ async function main() {
     if (a.submission) a.submission = { by: a.submission.by ?? null };
   }
   for (const line of coverageLines(coverage(rows))) console.log(line);
+  // "own": an employer's own site or an unknown system, which a timed round does not open while OWN_SITE_HOLD is set.
+  console.log(`  open questionnaires' job rows (the form engine's way, and the lane's gate) ${ids.length}: ${JSON.stringify(held)}`);
 }
 
 if (process.argv[1]?.endsWith("assesscover.mjs")) main().catch((e) => { console.error(`assesscover: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
