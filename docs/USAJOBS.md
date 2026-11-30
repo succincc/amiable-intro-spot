@@ -2,13 +2,21 @@
 
 ## The owner's one step
 
-1. Request the free key at https://developer.usajobs.gov/apirequest/ (the form asks for your email; the key arrives by email).
-2. In GitHub: the repository's Settings, Secrets and variables, Actions, New repository secret: `USAJOBS_KEY` = the key from that email.
-3. A second secret, `USAJOBS_EMAIL` = the email address you requested the key with (USAJOBS checks the two together).
+Request the free key at https://developer.usajobs.gov/apirequest/ **with the
+same email you sign in to ApplyNow with**; when it arrives by email, paste it
+into GitHub: the repository's Settings, Secrets and variables, Actions, New
+repository secret, name `USAJOBS_KEY`, value the key. That is all.
+
+(USAJOBS checks the key together with the address it was issued to. That
+address is taken from the sign-in email secret already there,
+`APPLYPILOT_EMAIL`. Only if the key was requested with a different address,
+add a second secret `USAJOBS_EMAIL` with that address.)
 
 Nothing else changes. `watch.yml` already starts `usajobs.yml` every 12 hours
-with `apply=true`; until both secrets are set, each run prints "No USAJOBS key
-is set (USAJOBS_KEY and USAJOBS_EMAIL); nothing read" and reads nothing.
+with `apply=true`; until the key is set, each run prints "No USAJOBS key is
+set" and reads nothing. The first run after it is set reads and saves (the
+next 12-hour turn; or the coordinator can start `usajobs.yml` by hand with
+`apply=true`).
 
 ## What it then does
 

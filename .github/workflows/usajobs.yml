@@ -1,8 +1,9 @@
 name: usajobs
 
 # Federal postings from USAJOBS's own search service: see usajobs.mjs.
-# Does nothing until the owner's free key is set as two repository secrets,
-# USAJOBS_KEY and USAJOBS_EMAIL (the address the key was issued to).
+# Does nothing until the owner's free key is set as the repository secret
+# USAJOBS_KEY. The address it was issued to is USAJOBS_EMAIL where set, else
+# the sign-in email (APPLYPILOT_EMAIL): see docs/USAJOBS.md.
 
 on:
   workflow_dispatch:
