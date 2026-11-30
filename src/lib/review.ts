@@ -78,6 +78,7 @@ import {
 import type { AnswerRow, Group, Kind, WaitingJob } from "./questionnaire.ts";
 import { ageFrom } from "./onboarding.ts";
 import { answerFromGiven, askableOf } from "./knowledge.ts";
+import { MORE_STATEMENT_LABELS } from "./answerpath.ts";
 import {
   SELFID,
   SELFID_ASK,
@@ -382,7 +383,18 @@ export function statementsFrom(marks: Mark[]): Record<string, string> {
     if (m.state !== "confirmed" || !m.item.startsWith("statement:")) continue;
     const id = m.item.slice("statement:".length);
     const v = String(m.value ?? "").trim();
-    if (STATEMENT_LABELS[id] && /^(yes|no)$/i.test(v)) out[id] = /^y/i.test(v) ? "Yes" : "No";
+    if ((STATEMENT_LABELS[id] || MORE_STATEMENT_LABELS[id]) && /^(yes|no)$/i.test(v))
+      out[id] = /^y/i.test(v) ? "Yes" : "No";
+  }
+  return out;
+}
+
+/** When the person answered each statement (answerpath.ts reads a "No" to a group's question only from the wording that asks it). */
+export function statementTimesFrom(marks: Mark[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of marks) {
+    if (m.state !== "confirmed" || !m.item.startsWith("statement:")) continue;
+    if (m.at) out[m.item.slice("statement:".length)] = String(m.at);
   }
   return out;
 }
@@ -396,11 +408,21 @@ export function forQuestionnaire(
   p: Record<string, unknown> | null,
   marks: Mark[],
   now = new Date(),
-): { profile: Record<string, unknown> | null; held: string[]; statements: Record<string, string> } {
+): {
+  profile: Record<string, unknown> | null;
+  held: string[];
+  statements: Record<string, string>;
+  statementTimes: Record<string, string>;
+} {
   const held = heldFacts(p, marks, now);
   const profile = p ? { ...p } : null;
   if (profile) for (const f of held) profile[f] = null;
-  return { profile, held, statements: statementsFrom(marks) };
+  return {
+    profile,
+    held,
+    statements: statementsFrom(marks),
+    statementTimes: statementTimesFrom(marks),
+  };
 }
 
 /** Whether a saved answer says what the fact says. */
@@ -561,6 +583,7 @@ export function buildReview(input: {
     profile: qi.profile,
     statements: qi.statements,
     held: qi.held,
+    statementTimes: qi.statementTimes,
   });
   const groupOf = new Map(q.groups.map((g) => [g.key, g]));
   const employerOf = employerIndex([
@@ -771,6 +794,39 @@ export function buildReview(input: {
       statement: id,
       cut: false,
       wordings: g?.wordings ?? 0,
+      group: null,
+      knowledge: null,
+      rowIds: [],
+    });
+  }
+  // 1c. The statements the answer path adds (answerpath.ts: a relative at
+  //     the employer, a citizenship of the countries a form lists): asked
+  //     only while a posting waits on one, once for every employer.
+  for (const [id, label] of Object.entries(MORE_STATEMENT_LABELS)) {
+    if (qi.statements[id] || skipped.has(`statement:${id}`)) continue;
+    const g = groupOf.get(`statement:${id}`);
+    if (!g?.blocks) continue;
+    entries.push({
+      key: `statement:${id}`,
+      source: "statement",
+      reason: "statement",
+      provenance: "missing",
+      question: label,
+      onFile: null,
+      conflicting: false,
+      kind: "yesno",
+      options: ["No", "Yes"],
+      sensitive: id === "other_citizenship",
+      skippable: false,
+      blocks: g.blocks,
+      frees: g.frees,
+      uses: 0,
+      employer: null,
+      saveTo: "statement",
+      profileField: null,
+      statement: id,
+      cut: false,
+      wordings: g.wordings,
       group: null,
       knowledge: null,
       rowIds: [],

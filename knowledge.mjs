@@ -809,6 +809,13 @@ function answerLicence(kb, query) {
   if (live) return out("Yes", "derived", [`On your resume: ${live.line} (expires ${live.expires}, still ahead)`], "a licence whose written expiry is still ahead");
   const gone = hits.find((c) => c.current === false);
   if (gone) return unknown("the resume shows it expired: only the person can say it was renewed", { ask, blocks: true, evidence: [`On your resume: ${gone.line}`] });
+  // Not on the resume at all, and the person said it lists every licence,
+  // registration and certification they hold (the answer path's statement,
+  // answerpath.mjs licences_complete): not held. Never a driving licence,
+  // which no resume is expected to list.
+  if (!hits.length && kb.statements?.licences_complete === "Yes" && !/\b(driv\w*|cdl|vehicle|motor)\b/.test(query.key) && need.length > 0 && !need.some((w) => ` ${questionKey(kb.resume)} `.includes(` ${w}`))) {
+    return out("No", "derived", ["Your statement that your resume lists every licence and certification you hold; it names none like this"], "a licence the resume does not name, which the person said lists every one", { ask });
+  }
   return unknown(hits.length ? "the resume names it without an expiry: whether it is current is the person's to say" : "nothing on file names it", { ask });
 }
 

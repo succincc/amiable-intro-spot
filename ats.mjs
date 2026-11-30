@@ -19,6 +19,8 @@
  * cost the candidate the interview, the employer's time and the reference.
  */
 
+import { resumeRoles } from "./knowledge.mjs";
+
 /** Terms worth matching, with the spellings a posting might use. */
 const EVIDENCE = [
   { term: "de-escalation", proof: /\b(upset|angry|irate|difficult) (customers?|clients?|guests?)|escalat|complaint|conflict resolution/i },
@@ -339,6 +341,13 @@ export function composeAnswer({ question, job, resume, profile, maxLength }) {
 
   // The most recent job, named plainly.
   const roleLine = (() => {
+    // The resume's own dated jobs, read apart into title and employer
+    // (knowledge.mjs resumeRoles); the first is the latest on a resume.
+    try {
+      const r = resumeRoles(text).find((x) => x.title && x.company);
+      const firmish = /\b(inc|llc|ltd|co|corp|corporation|company|group|bank|stores?|services|university|hospital)\b/i;
+      if (r) return firmish.test(r.title) && !firmish.test(r.company) ? { title: r.company, where: r.title } : { title: r.title, where: r.company };
+    } catch { /* read as before, below */ }
     const m = text.match(
       /^(.{3,60}?)[,|•·–—]\s*(.{3,60}?)\s*[,|•·–—]?\s*(?:\b(?:19|20)\d{2})/m,
     );

@@ -69,6 +69,8 @@ import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } fr
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
+import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
+import { answerableBack } from "./answerback.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -195,7 +197,7 @@ const SUBMIT = {
  * (factgate.mjs; set up in main()): which, the statements they answered,
  * the profile as it is (full) and as the applier answers from it (masked).
  */
-const HOLD = { marksRead: false, held: [], statements: {}, full: null, masked: null };
+const HOLD = { marksRead: false, held: [], statements: {}, full: null, masked: null, more: { said: {}, at: {} }, marks: [] };
 
 /**
  * Three questions that were answered for everybody (docs/DEFAULTS.md): "do
@@ -583,7 +585,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1237,6 +1239,14 @@ function answerQuestion(label, p) {
   {
     const st = statementAnswer(label, p);
     if (st) return st;
+  }
+  // The answer path's deductions (answerpath.mjs): prior employment "Yes"
+  // where the person's own work history names this employer, "No" only from
+  // their resume_complete; a relative here, a citizenship of the countries
+  // listed, from their one-time statements. Otherwise on, as before.
+  {
+    const d = deduce(label, { ...p, statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } }, ROLE_ROWS, HOLD.more.at);
+    if (d) { used("answered by the answer path's deduction"); return d.answer; }
   }
   // Asked a dozen ways, each naming the employer: "have you ever worked for
   // Airbnb", "have you ever been employed full-time at Block or its
@@ -10828,8 +10838,20 @@ function forPosting(profile, job) {
  * not name this one (factgate.mjs resume_complete); otherwise the person's.
  * Answered "No" for everybody until 29 Nov.
  */
-function previousWorker(profile) {
-  return statementAnswer("Have you ever worked for this employer?", profile);
+function previousWorker(profile, label = "") {
+  // The box's own words where they read as a prior-employment question;
+  // otherwise as Workday usually writes it, of the employer's other
+  // companies too: "Yes" where the work history names it, "No" only from
+  // resume_complete in the wording that asks of the larger company
+  // (answerpath.mjs).
+  const p = { ...profile, statements: { ...HOLD.more.said, ...(profile?.statements ?? {}) } };
+  const at = HOLD.more.at.resume_complete ?? null;
+  const own = deducePrior(label, p, ROLE_ROWS, at);
+  if (own) return own.answer;
+  // A label that does not read (a time limit, a capacity): only the "No"
+  // of never having worked there at all answers it, never a "Yes".
+  const wide = deducePrior("Have you ever been employed by this employer or any of its companies?", p, ROLE_ROWS, at)?.answer ?? null;
+  return wide === "No" || !String(label ?? "").trim() ? wide : null;
 }
 
 /**
@@ -11831,7 +11853,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const want =
               answerQuestion(question, profile) ??
               (/previousworker|previouslyworked|formeremployee|rehire/i.test(String(groupId ?? ""))
-                ? previousWorker(profile)
+                ? previousWorker(profile, question)
                 : null) ??
               lookupSaved(question) ??
               lastResort(question, profile, job);
@@ -13086,7 +13108,17 @@ async function applyToJobOnce(context, job, profile, answers) {
               console.log(`    wrote an answer for "${label.slice(0, 30)}" without the model`);
             }
 
-            const answer = written?.answer ?? fallback;
+            // Checked before it is typed (answerpath.mjs writtenSound): its
+            // length, no figure the resume and the posting do not hold, no
+            // commitment, nothing only the person discloses. The model's
+            // refused, the one composed from the resume in its place.
+            let answer = written?.answer ?? fallback;
+            const checkOf = { resume: job.tailored_resume || profile.resume_text, job, maxLength: maxLen };
+            if (answer && !writtenSound(answer, checkOf)) {
+              used("written answer refused by the check before typing");
+              const alt = written?.answer ? composeAnswer({ question: label, job, resume: job.tailored_resume || profile.resume_text, profile, maxLength: maxLen }) : null;
+              answer = alt && writtenSound(alt, checkOf) ? alt : null;
+            }
             if (answer) {
               if (await fillField(el, answer, label)) filled++;
 
@@ -13096,7 +13128,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // fields, because a human reads it and it is unmistakable.
               // The composed one names this employer and this posting's
               // requirements, so it is never reusable.
-              if (written?.cacheable) {
+              if (written?.cacheable && answer === written.answer) {
                 await saveGeneratedAnswer(label, written.answer, tag === "TEXTAREA" ? "longtext" : "text");
               }
               continue;
@@ -13309,7 +13341,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const ruled =
               answerQuestion(label, profile) ??
               (/previousworker|previouslyworked|formeremployee|rehire/i.test(String(gid ?? ""))
-                ? previousWorker(profile)
+                ? previousWorker(profile, label)
                 : null);
             const savedHere = ruled == null ? lookupSaved(label) : null;
             const want =
@@ -15947,9 +15979,12 @@ const main = async () => {
       const c = Object.entries(SELF.prefs).filter(([k]) => k !== "hispanic").reduce((t, [, v]) => { t[v?.choice ?? "none"] = (t[v?.choice ?? "none"] ?? 0) + 1; return t; }, {});
       console.log(`self-identification, the person's standing choices: ${c.own ?? 0} their own words, ${c.decline ?? 0} decline, ${c.ask ?? 0} ask each time, ${c.none ?? 0} not chosen; ${INTEL ? "nothing is chosen for them where none is made" : "the form's own way of declining still stands in for a choice not made (CANDIDATE_INTEL is not 1)"}`);
     }
-    HOLD.statements = statementsFrom(marks ?? []);
+    // And the answer path's own statements, with when each was said (answerpath.mjs).
+    HOLD.more = statementsWithTimes(marks ?? []);
+    HOLD.statements = { ...HOLD.more.said, ...statementsFrom(marks ?? []) };
+    HOLD.marks = marks ?? [];
     if (!HOLD.marksRead && gateReady) console.log("default facts: the review's record is not in this database yet, so nothing is held for confirmation");
-    else console.log(`default facts held for the person's confirmation: ${HOLD.held.length}${HOLD.held.length ? ` (${HOLD.held.join(", ")})` : ""}; statements answered: ${Object.keys(HOLD.statements).length} of 4`);
+    else console.log(`default facts held for the person's confirmation: ${HOLD.held.length}${HOLD.held.length ? ` (${HOLD.held.join(", ")})` : ""}; statements answered: ${Object.keys(statementsFrom(HOLD.marks)).length} of 4${Object.keys(HOLD.statements).length > Object.keys(statementsFrom(HOLD.marks)).length ? ` (and ${Object.keys(HOLD.statements).length - Object.keys(statementsFrom(HOLD.marks)).length} of the answer path's)` : ""}`);
     if (HOLD.held.length) used("default fact held for the person's confirmation", HOLD.held.length);
   }
   // With CANDIDATE_INTEL on, each self-identification column holds what the
@@ -16031,6 +16066,8 @@ const main = async () => {
   KNOW.search = cfgRow ?? null;
   await allRoles();
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
+  // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
+  if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
   // into a box that wanted Yes or No.

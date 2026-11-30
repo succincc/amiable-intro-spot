@@ -1,0 +1,308 @@
+{
+ "about": "The answer path's (answerpath.mjs, src/lib/answerpath.ts) data, kept out of the program's source so none of it becomes a word the logs may print (quiet.mjs reads the source's words). families: employers known under more than one name (the same employer, its parent, a company it owns), national firms from public record, never anybody's own employers. countries: the names a form uses for a country (or a region of one), as questionKey writes them. aliases: names of one and the same employer (a 'Yes' to working for it is read from these alone); families: the employer that heads each list and the companies it owns (read only for a question about the employer 'or any of its companies', and, for a 'No', every one of them must be absent from the resume).",
+ "families": [
+  [
+   "pricewaterhousecoopers",
+   "pwc"
+  ],
+  [
+   "ernst and young",
+   "ey"
+  ],
+  [
+   "kpmg"
+  ],
+  [
+   "deloitte"
+  ],
+  [
+   "m and t bank",
+   "m and t",
+   "manufacturers and traders trust",
+   "wilmington trust"
+  ],
+  [
+   "elevance health",
+   "anthem",
+   "carelon",
+   "wellpoint"
+  ],
+  [
+   "meta platforms",
+   "meta",
+   "facebook",
+   "instagram",
+   "whatsapp"
+  ],
+  [
+   "alphabet",
+   "google",
+   "youtube",
+   "waymo"
+  ],
+  [
+   "jpmorgan chase",
+   "jpmorgan",
+   "jp morgan",
+   "chase bank",
+   "jp morgan chase"
+  ],
+  [
+   "bank of america",
+   "merrill lynch",
+   "merrill"
+  ],
+  [
+   "unitedhealth group",
+   "unitedhealthcare",
+   "united healthcare",
+   "optum"
+  ],
+  [
+   "cvs health",
+   "cvs pharmacy",
+   "cvs",
+   "aetna",
+   "caremark"
+  ],
+  [
+   "cigna",
+   "the cigna group",
+   "evernorth",
+   "express scripts"
+  ],
+  [
+   "amazon",
+   "amazon web services",
+   "aws",
+   "whole foods market",
+   "whole foods",
+   "zappos"
+  ],
+  [
+   "walmart",
+   "sams club",
+   "sam s club"
+  ],
+  [
+   "kroger",
+   "ralphs",
+   "fred meyer",
+   "harris teeter",
+   "king soopers",
+   "smiths food and drug"
+  ],
+  [
+   "albertsons",
+   "safeway",
+   "vons",
+   "jewel osco",
+   "acme markets",
+   "shaws"
+  ],
+  [
+   "ahold delhaize",
+   "stop and shop",
+   "food lion",
+   "giant food",
+   "hannaford"
+  ],
+  [
+   "marriott",
+   "marriott international",
+   "starwood",
+   "sheraton",
+   "westin",
+   "ritz carlton"
+  ],
+  [
+   "yum brands",
+   "taco bell",
+   "kfc",
+   "pizza hut"
+  ],
+  [
+   "pepsico",
+   "frito lay",
+   "quaker oats",
+   "gatorade"
+  ],
+  [
+   "microsoft",
+   "linkedin",
+   "github"
+  ],
+  [
+   "oracle",
+   "cerner"
+  ],
+  [
+   "salesforce",
+   "slack technologies",
+   "tableau"
+  ],
+  [
+   "ibm",
+   "red hat"
+  ],
+  [
+   "citigroup",
+   "citi",
+   "citibank"
+  ],
+  [
+   "morgan stanley",
+   "e trade",
+   "etrade"
+  ],
+  [
+   "raytheon",
+   "rtx",
+   "pratt and whitney",
+   "collins aerospace"
+  ],
+  [
+   "booz allen hamilton",
+   "booz allen"
+  ],
+  [
+   "lockheed martin"
+  ],
+  [
+   "wells fargo"
+  ],
+  [
+   "capital one"
+  ],
+  [
+   "humana"
+  ],
+  [
+   "hca healthcare",
+   "hca"
+  ],
+  [
+   "state farm"
+  ],
+  [
+   "allstate"
+  ]
+ ],
+ "countries": {
+  "us": "us",
+  "america": "us",
+  "united states": "us",
+  "cuba": "cuba",
+  "iran": "iran",
+  "north korea": "north korea",
+  "dprk": "north korea",
+  "syria": "syria",
+  "russia": "russia",
+  "russian federation": "russia",
+  "belarus": "belarus",
+  "venezuela": "venezuela",
+  "china": "china",
+  "peoples republic of china": "china",
+  "prc": "china",
+  "sudan": "sudan",
+  "myanmar": "myanmar",
+  "burma": "myanmar",
+  "ukraine": "ukraine",
+  "crimea": "ukraine",
+  "crimea region of ukraine": "ukraine",
+  "donetsk": "ukraine",
+  "luhansk": "ukraine",
+  "the crimea region of ukraine": "ukraine",
+  "canada": "canada",
+  "mexico": "mexico",
+  "india": "india",
+  "united kingdom": "united kingdom",
+  "uk": "united kingdom",
+  "germany": "germany",
+  "france": "france",
+  "israel": "israel",
+  "afghanistan": "afghanistan",
+  "iraq": "iraq",
+  "libya": "libya",
+  "somalia": "somalia",
+  "yemen": "yemen",
+  "lebanon": "lebanon",
+  "eritrea": "eritrea",
+  "nicaragua": "nicaragua",
+  "macau": "macau",
+  "hong kong": "hong kong",
+  "american": "us",
+  "us national": "us",
+  "canadian": "canada",
+  "mexican": "mexico",
+  "british": "united kingdom"
+ },
+ "aliases": [
+  [
+   "pricewaterhousecoopers",
+   "pwc"
+  ],
+  [
+   "ernst and young",
+   "ey"
+  ],
+  [
+   "m and t bank",
+   "m and t",
+   "manufacturers and traders trust"
+  ],
+  [
+   "elevance health",
+   "elevance"
+  ],
+  [
+   "meta platforms",
+   "meta"
+  ],
+  [
+   "jpmorgan chase",
+   "jpmorgan",
+   "jp morgan",
+   "jp morgan chase",
+   "chase bank"
+  ],
+  [
+   "unitedhealth group",
+   "unitedhealth"
+  ],
+  [
+   "cvs health",
+   "cvs pharmacy",
+   "cvs"
+  ],
+  [
+   "the cigna group",
+   "cigna"
+  ],
+  [
+   "marriott",
+   "marriott international"
+  ],
+  [
+   "ibm",
+   "international business machines"
+  ],
+  [
+   "citigroup",
+   "citi",
+   "citibank"
+  ],
+  [
+   "raytheon",
+   "rtx"
+  ],
+  [
+   "booz allen hamilton",
+   "booz allen"
+  ],
+  [
+   "hca healthcare",
+   "hca"
+  ]
+ ]
+}

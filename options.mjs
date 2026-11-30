@@ -49,6 +49,7 @@ import { createHash } from "node:crypto";
 import { questionKey, optionMeaning, readings } from "./normalize.mjs";
 import { OTHER_COUNTRY, WORK_AUTH, SPONSOR, GENERAL_YEARS, aboutUS, sponsorshipAnswer, compoundAnswer, conditionsOf, personOnly, postingCountry, machineAssumed } from "./screening.mjs";
 import { ageThreshold } from "./eligibility.mjs";
+import { noOtherCitizenship } from "./countries.mjs";
 
 const key = (t) => questionKey(t);
 const words = (t) => key(t).split(" ").filter(Boolean);
@@ -452,6 +453,10 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
   }
 
   if (topic === "citizenship") {
+    // "Are you a citizen of <countries>", none of them the one on file, and
+    // the person said they hold no other (countries.mjs; answerpath.mjs).
+    const other = noOtherCitizenship(q, p);
+    if (other) return det(fitAnswer(other, lines, q), "no citizenship but the one on file, as the person said") ?? person("no other citizenship, against a list that does not say it plainly");
     const c = String(p.citizenship ?? "").trim();
     if (!c || !aboutUS(q, p)) return person("citizenship not on file, or another country's");
     if (/^\s*(are|is) you (a )?(us|american) citizen\b|\bare you a citizen of (the )?us\b/.test(k)) {

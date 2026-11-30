@@ -1,0 +1,654 @@
+{
+ "about": "One list of examples for the answer path (answerpath.mjs, the engine; src/lib/answerpath.ts, the panel's review), held to it by unit.mjs and src/lib/answerpath.test.ts. Made-up employers and people only. prior: what a prior-employment question asks (null where it is not one read with certainty: a follow-up, another organisation, a time limit, a competitor). relatives: whether a question asks if a relative works for this employer. citizenship: the countries a question lists (null where it is not one read whole). deduce: what the record answers, from the work history and the person's statements, and null where the person is asked.",
+ "prior": [
+  {
+   "q": "Have you ever been employed by Acme Parts or any of its companies?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Were you previously employed with us as a Former Employee, Contingent Worker, Temporary Worker, and/ or Consultant?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever been employed by, worked as a contingent worker, contractor, intern, temporary worker, or otherwise provided services to Acme Parts or any of its companies?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for Acme Parts?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you previously done work for A&Z, its subsidiaries or affiliates?",
+   "company": "A&Z Bank",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Are you a current or former employee of Acme Parts?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked at Acme Parts in any capacity?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Are you currently employed by this company?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "current"
+   }
+  },
+  {
+   "q": "Have you ever worked as a contractor for Acme Parts?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "capacity"
+   }
+  },
+  {
+   "q": "Have you ever been employed by Acme Parts or any of its subsidiaries or affiliates?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for Beta Foods?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you ever worked for a competitor of Acme Parts?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you ever worked for this company? If so, when?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you ever applied to Acme Parts?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you worked in retail for 2 years?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you ever worked for the federal government?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you worked for Acme Parts in the last 12 months?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you ever worked for one of our clients?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Please provide the dates you worked for Acme Parts.",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Are you a former employee (including as a co-op/intern but not including as a contingent worker) of Acme Parts, the General Example Company, or one of either company’s subsidiaries or affiliates?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "capacity"
+   }
+  },
+  {
+   "q": "Have you ever been employed by Acme Parts Bank (including its subsidiaries), Zeta Trust or Omega Card?",
+   "company": "Acme Parts Bank",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you previously worked for Acme Parts as a team member?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for the company?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for the company's competitors?",
+   "company": "Acme Parts",
+   "prior": null
+  }
+ ],
+ "relatives": [
+  {
+   "q": "Do you have a relative or significant other that works for A&Z or any of its subsidiaries?",
+   "company": "A&Z Bank",
+   "relatives": true
+  },
+  {
+   "q": "Do you have a family member that is currently employed by Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Is any member of your household employed by this company?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts? If yes, name them.",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have relatives working for any government agency?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have a conflict of interest, such as a family member at Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have relatives working at Beta Foods?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "What is the name of your relative who works here?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have a family member who currently works for Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Do you have a family member who works for one of our competitors?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Who is your relative at Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have any relatives currently employed by the company?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Do you know anyone who has been or is still employed with Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
+  }
+ ],
+ "citizenship": [
+  {
+   "q": "Are you a citizen of Cuba, Iran, North Korea or Syria?",
+   "countries": [
+    "cuba",
+    "iran",
+    "north korea",
+    "syria"
+   ]
+  },
+  {
+   "q": "are you a citizen of cuba, iran, north korea, syria, or the crimea region of ukraine?",
+   "countries": [
+    "cuba",
+    "iran",
+    "north korea",
+    "syria",
+    "ukraine"
+   ]
+  },
+  {
+   "q": "Are you a citizen of the United States?",
+   "countries": [
+    "us"
+   ]
+  },
+  {
+   "q": "Are you a citizen of any country other than the US?",
+   "countries": null
+  },
+  {
+   "q": "Which countries are you a citizen of?",
+   "countries": null
+  },
+  {
+   "q": "Are you a citizen or permanent resident of Canada?",
+   "countries": null
+  },
+  {
+   "q": "Are you a citizen of Atlantis?",
+   "countries": null
+  }
+ ],
+ "deduce": [
+  {
+   "q": "Have you ever been employed by Acme Parts or any of its companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n- sold parts\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Have you ever worked as a contractor for Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
+   "answer": null
+  },
+  {
+   "q": "Are you currently employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Are you currently employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Are you currently employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever worked for Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever been employed by Delta Corp or any of its companies?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-11-29T00:00:00Z",
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed by Delta Corp or any of its companies?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever worked for Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n- handled Delta Corp deliveries\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "No"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked at Pricewaterhousecoopers LLP (PwC)?",
+   "company": "PwC",
+   "resume": "EXPERIENCE\nAuditor, PwC   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Have you ever worked for Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nDelta Corporation Field Tech  2018 - 2020\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "",
+   "statements": {
+    "relatives": "No"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "",
+   "statements": {
+    "relatives": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Do you have relatives working at Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Are you a citizen of Cuba, Iran, North Korea or Syria?",
+   "company": "Acme Parts",
+   "resume": "",
+   "citizenship": "United States",
+   "statements": {
+    "other_citizenship": "No"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Are you a citizen of Cuba, Iran, North Korea or Syria?",
+   "company": "Acme Parts",
+   "resume": "",
+   "citizenship": "United States",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Are you a citizen of Cuba, Iran, North Korea or Syria?",
+   "company": "Acme Parts",
+   "resume": "",
+   "citizenship": "",
+   "statements": {
+    "other_citizenship": "No"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Are you a citizen of Cuba, Iran, North Korea or Syria?",
+   "company": "Acme Parts",
+   "resume": "",
+   "citizenship": "Cuba",
+   "statements": {
+    "other_citizenship": "No"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Are you a citizen of the United States or Canada?",
+   "company": "Acme Parts",
+   "resume": "",
+   "citizenship": "United States",
+   "statements": {
+    "other_citizenship": "No"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for Target?",
+   "company": "Target",
+   "resume": "EXPERIENCE\nTarget Marketing Specialist   2018 - 2020\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for Delta?",
+   "company": "Delta",
+   "resume": "EXPERIENCE\nRamp Agent, Delta Air Lines   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for Acme Parts or any of its companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nAcme Parts Warehouse Lead   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Are you a former employee (including as a co-op/intern but not including as a contingent worker) of Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Are you a former employee (including as a co-op/intern but not including as a contingent worker) of Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed by Delta Corp (including its subsidiaries), Zeta Trust or Omega Card?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nTeller, Zeta Trust   2015 - 2017\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
+   "answer": "Yes"
+  },
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\nCERTIFICATIONS\nCPR certified\n",
+   "statements": {
+    "licences_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nInsurance Agent | Gamma Mutual | 2021 - Present\n",
+   "statements": {
+    "licences_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Do you hold any professional licenses?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\nCERTIFICATIONS\nCPR certified\n",
+   "statements": {
+    "licences_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for Food Lion?",
+   "company": "Food Lion",
+   "resume": "EXPERIENCE\nCashier, Giant Food   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed by Ahold Delhaize or any of its companies?",
+   "company": "Ahold Delhaize",
+   "resume": "EXPERIENCE\nCashier, Giant Food   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Have you ever worked for Ahold Delhaize?",
+   "company": "Ahold Delhaize",
+   "resume": "EXPERIENCE\nCashier, Giant Food   2018 - 2020\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for PwC?",
+   "company": "PwC",
+   "resume": "EXPERIENCE\nAuditor, PricewaterhouseCoopers   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  }
+ ],
+ "licences": [
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "terms": [
+    "finra",
+    "insurance",
+    "nmls"
+   ]
+  },
+  {
+   "q": "Do you hold an active RN license?",
+   "terms": [
+    "rn"
+   ]
+  },
+  {
+   "q": "Do you have a valid driver's license?",
+   "terms": null
+  },
+  {
+   "q": "Are you willing to obtain a state insurance license within 90 days of hire?",
+   "terms": null
+  },
+  {
+   "q": "Do you have a CPR certification? If yes, provide the expiration date.",
+   "terms": null
+  },
+  {
+   "q": "Do you have at least 2 years of experience and a forklift certification?",
+   "terms": null
+  },
+  {
+   "q": "Do you hold any professional licenses?",
+   "terms": []
+  }
+ ]
+}

@@ -256,3 +256,17 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs agenttrial.mjs
+      # The answer path (answerpath.mjs) over each person's parked postings
+      # and review: postings every question of which the record answers now,
+      # by the furthest step needed (verified, derived, deduced, written);
+      # the same after the one-time statements and the held facts are
+      # answered the way that settles (an upper bound); the distinct items
+      # left for the person, by kind; the model calls the written answers
+      # would take. Reads only; counts and kinds only.
+      - name: The answer path over the parked postings and the review, in counts (now, and after the one-time statements)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs answerreach.mjs

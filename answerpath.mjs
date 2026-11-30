@@ -1,0 +1,746 @@
+/**
+ * The answer path: the one order every form question is answered in, and
+ * the one item the person is asked where nothing on the record settles it.
+ *
+ * For each question, in this order:
+ *  1. the person's own answer to it (provenance "person"), where it fits
+ *     this question and this list;
+ *  2. what the record settles (knowledge.mjs: years from dated jobs, a
+ *     degree, a licence, a start date, two conditions one at a time, pay
+ *     and self-identification from the person's standing choices), with
+ *     its derivation;
+ *  3. a safe deduction (this file and factgate.mjs): prior employment with
+ *     this employer is "Yes" where the person's own work history names it
+ *     (or a known other name of it); "No" only where the person said their
+ *     resume lists every employer (statement resume_complete) and it names
+ *     none of them; a relative at this employer "No" only where the person
+ *     said none works for an employer they apply to (statement relatives);
+ *     a citizenship of the countries a form lists "No" only where the
+ *     person said they hold none but the one on file (statement
+ *     other_citizenship) where the list does not name the one on file;
+ *  4. a written answer from the resume and the posting (ats.mjs
+ *     composeAnswer without a model; the applier asks a free model first);
+ *  5. validated against the question and the form's own list: an answer no
+ *     line of the list says is no answer;
+ *  6. filled (the applier);
+ *  7. otherwise the person is asked ONE thing, the same for every wording
+ *     and employer where one answer settles them all (askOf): a statement,
+ *     a profile fact, a knowledge item, a self-identification choice, and
+ *     only then the question itself.
+ *
+ * Never a guess about who the person is: self-identification, citizenship,
+ * sponsorship, clearance, disability, veteran status, criminal history,
+ * prior employment without the statement, dismissal, a conflict of interest
+ * or a non-compete come only from the person's own words, here as there.
+ *
+ * Pure: nothing printed, read or written. The applier (apply.mjs) asks
+ * deduce() inside its answerQuestion and answerableNow() once a round; the
+ * reporter (answerreach.mjs) asks planPosting() of production's parked
+ * postings, in counts. The panel's review groups the same wordings into the
+ * same one item (src/lib/answerpath.ts), held to the same examples
+ * (loadtest/answer-path.json).
+ */
+import { questionKey } from "./normalize.mjs";
+import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
+import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
+import { fitAnswer, topicOf, sponsorshipNowOrLater } from "./options.mjs";
+import { isCompound, aboutUS } from "./screening.mjs";
+import { selfIdCategory } from "./selfid.mjs";
+import { composeAnswer } from "./ats.mjs";
+import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
+import { soundAnswer } from "./untrusted.mjs";
+import fs from "node:fs";
+
+// The data (employers known by several names; the names of countries are
+// read by countries.mjs), kept out of the source so none of it becomes a
+// word the logs may print.
+const DATA = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("./data/answer-path.json", import.meta.url), "utf8")); } catch { return { families: [], countries: {} }; }
+})();
+
+/**
+ * When resume_complete's wording came to name the larger company an
+ * employer belonged to (30 Nov 2026). A "No" to "employed by X or any of its
+ * companies" rests on that wording: an answer given before it was not
+ * asked that, and settles only the questions about the employer itself.
+ */
+export const GROUP_WORDING_AT = "2026-11-30T14:00:00Z";
+
+/** The statements this file adds to factgate.mjs's four: asked once, each settling every wording. */
+export const MORE_STATEMENTS = {
+  relatives: "Does a relative or a member of your household work for any employer you apply to through ApplyNow? (Answer Yes if you are not sure: each employer's question then comes to you.)",
+  other_citizenship: "Do you hold the citizenship of any country other than the one in your profile?",
+  licences_complete: "Does your resume list every professional licence, registration and certification you hold (for example a state insurance licence or a FINRA registration)?",
+};
+
+// ---------------------------------------------------------------------------
+// Employers, by name
+// ---------------------------------------------------------------------------
+
+/**
+ * Employers known under more than one name: the same employer, its parent,
+ * or a company it owns. National firms only, from public record; used to
+ * read "have you worked for X" against a work history that names X another
+ * way. Never a list of anybody's own employers.
+ */
+export const EMPLOYER_FAMILIES = DATA.families;
+export { citizenshipAsked };
+
+const FIRM_NOISE = new Set(["the", "and", "of", "inc", "incorporated", "llc", "llp", "lp", "ltd", "limited", "plc", "corp", "corporation", "company", "co", "group", "holdings", "this", "employer"]);
+
+/** An employer's name as words, without what a name adds round it ("Inc.", "The", "LLP"). */
+export function firmWords(name) {
+  return questionKey(name).split(" ").filter((w) => w && !FIRM_NOISE.has(w));
+}
+const joined = (words) => words.join(" ");
+
+/** Whether `words` occur, whole and in order, in `text` (both as firmWords / questionKey read them). */
+function hasWords(textWords, words) {
+  if (!words.length) return false;
+  for (let i = 0; i + words.length <= textWords.length; i++) if (words.every((w, j) => textWords[i + j] === w)) return true;
+  return false;
+}
+
+/** Every name an employer is known by: its own, and its family's (EMPLOYER_FAMILIES), as word lists. */
+export function namesOf(names) {
+  const out = [];
+  const add = (w) => {
+    if (w.length && !out.some((o) => joined(o) === joined(w))) out.push(w);
+  };
+  for (const n of names) {
+    const w = firmWords(n);
+    add(w);
+    for (const fam of EMPLOYER_FAMILIES) {
+      const fw = fam.map(firmWords);
+      if (fw.some((f) => joined(f) === joined(w) || (f.length >= 2 && hasWords(w, f)) || (w.length >= 2 && joined(f).length >= 4 && hasWords(f, w)))) fw.forEach(add);
+    }
+  }
+  return out;
+}
+
+/** The names of one and the same employer (data aliases), for each name given: never a company it owns or one it belongs to. */
+export function aliasesOf(names) {
+  const out = [];
+  const add = (w) => { if (w.length && !out.some((o) => joined(o) === joined(w))) out.push(w); };
+  for (const n of names) {
+    const w = firmWords(n);
+    add(w);
+    for (const group of DATA.aliases ?? []) {
+      const gw = group.map(firmWords);
+      if (gw.some((g) => joined(g) === joined(w))) gw.forEach(add);
+    }
+  }
+  return out;
+}
+
+/** The companies an employer owns, where a name given is the one heading its family (or another name of it): for a question about "X or any of its companies". */
+export function ownedBy(names) {
+  const own = aliasesOf(names).map(joined);
+  const out = [];
+  for (const fam of EMPLOYER_FAMILIES) {
+    const fw = fam.map(firmWords);
+    if (fw.length && own.includes(joined(fw[0]))) for (const w of fw) if (!out.some((o) => joined(o) === joined(w))) out.push(w);
+  }
+  return out;
+}
+
+/** Whether two writings of an employer are one: the same words, one the other's start, or one family. */
+export function sameFirm(a, b) {
+  const wa = firmWords(a);
+  const wb = firmWords(b);
+  if (!wa.length || !wb.length) return false;
+  if (joined(wa) === joined(wb)) return true;
+  const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  if (s.every((w, i) => l[i] === w) && joined(s).length >= 2) return true;
+  const fa = namesOf([a]).map(joined);
+  return namesOf([b]).some((n) => fa.includes(joined(n)));
+}
+
+const GENERIC_TAIL = new Set(["bank", "health", "healthcare", "financial", "services", "us", "usa", "america", "international", "global", "corporate", "worldwide", "enterprises", "systems", "technologies", "solutions"]);
+
+/** Every writing of the posting's employer a question may use: its names, its family's, and its name without a generic last word ("M&T" for "M&T Bank"). */
+export function employerNames(company) {
+  const own = firmWords(company);
+  const out = namesOf([company]);
+  const t = own.slice();
+  while (t.length > 1 && GENERIC_TAIL.has(t[t.length - 1])) t.pop();
+  if (t.length && t.join(" ") !== own.join(" ") && t.join("").length >= 2) out.push(t);
+  return out;
+}
+
+/** Whether a question (as a questionKey) names the posting's employer, as "this employer" or another of its writings. */
+export function namesEmployer(k, company) {
+  if (/\bthis employer\b/.test(k)) return true;
+  if (!firmWords(company).length) return false;
+  const words = firmWords(k);
+  return employerNames(company).some((n) => hasWords(words, n));
+}
+
+/**
+ * The employers on the person's own work history: the experience rows on
+ * file, and the jobs their resume dates. Each { name, current }.
+ */
+export function workHistory(roles = [], resume = "", now = new Date()) {
+  const out = [];
+  const seen = new Set();
+  const add = (name, end, line = false) => {
+    const w = firmWords(name);
+    if (!w.length || seen.has(joined(w))) return;
+    seen.add(joined(w));
+    out.push({ name: String(name), words: w, line, current: /^(present|current|currently|now|today|ongoing|to date|till date)$/i.test(String(end ?? "").trim()) || end === null || end === "" });
+  };
+  for (const r of roles ?? []) if (r?.company) add(r.company, r.end_date);
+  let read = [];
+  try { read = resumeRoles(resume, now); } catch { read = []; }
+  for (const r of read) {
+    if (r.company) add(r.company, r.end_date);
+    // A dated line with no employer read apart: its words, title and all.
+    else if (r.line) add(r.line.replace(/\b(19|20)\d\d\b.*$/, ""), r.end_date, true);
+  }
+  return out;
+}
+
+/**
+ * Whether a work-history entry is this employer under one of its names:
+ * the same words; a name of two words or more inside the entry's (or the
+ * entry's inside it); and, for a line whose employer was not read apart
+ * from its title, only a name of two words or more that the line starts
+ * with. A one-word name ("Delta") is never read inside a longer one
+ * ("Delta Air Lines"), nor inside a job title.
+ */
+export function historyNames(h, n) {
+  if (joined(h.words) === joined(n)) return true;
+  if (h.line) return n.length >= 2 && n.every((w, i) => h.words[i] === w);
+  return (n.length >= 2 && hasWords(h.words, n)) || (h.words.length >= 2 && hasWords(n, h.words));
+}
+
+// ---------------------------------------------------------------------------
+// Prior employment with this employer
+// ---------------------------------------------------------------------------
+
+/** Whom a prior-employment question names, read with its employer; "us" and "we" are the employer. */
+function employmentKey(question, company) {
+  return questionKey(question, company)
+    .replace(/\b(with|for|by|at|to|of) us\b/g, "$1 this employer")
+    .replace(/\b(our|the) (bank|organization|organisation|group|firm|company)\b/g, "this employer")
+    .replace(/\bthis employer s\b/g, "this employer");
+}
+
+const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
+const NOT_EMPLOYMENT = /\b(applied|interview\w*|referred|relatives?|family|household|related to|spouse|partner|competitor|client|customer|vendor|supplier|agency|government|federal|state of|public|military|union|board|director|officer|shareholder|stock|investor|volunteer\w*|student|school|university|college)\b/;
+const CAPACITY_WORDS = new Set(["a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal", "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers", "contractor", "contractors", "consultant", "consultants", "intern", "interns", "co", "op", "coop", "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before", "previously", "past", "the", "ever", "now", "currently", "of", "either", "including"]);
+const NOT_A_NAME = new Set(["in", "last", "past", "months", "month", "years", "year", "since", "during", "within", "before", "after", "as", "when", "while", "capacity", "previously", "ever", "currently", "now", "time", "any", "your", "you", "if", "who", "which", "where"]);
+const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
+
+/**
+ * What a prior-employment question asks, or null where it is not one this
+ * reads with certainty: { names, group, variant } — the employer's names,
+ * whether it also asks of the employer's other companies, and which way:
+ * "any" (employed or engaged there in any capacity, ever or before),
+ * "current" (works there now), "capacity" (only as a contractor, an
+ * intern, a contingent worker: what a work history does not say).
+ */
+export function priorEmployment(question, company = "") {
+  const k = employmentKey(question, company);
+  if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
+  if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) return null;
+  if (!/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(k)) return null;
+  // The employer: after the last "for / at / by / with / to", up to what
+  // the form says of its other companies and of the capacity.
+  let body = k;
+  let group = false;
+  const g = body.match(GROUP_TAIL);
+  if (g) {
+    group = true;
+    body = `${body.slice(0, g.index)}${body.slice(g.index + g[0].length)}`.replace(/\s+/g, " ").trim();
+  }
+  const m = body.match(/^(.*)\b(?:for|at|by|with|to|of)\s+(.+?)$/);
+  if (!m) return null;
+  let entity = m[2];
+  let tail = "";
+  const asAt = entity.search(/\s(as|in any capacity|in the past|before|previously|ever|now|currently)\b/);
+  if (asAt >= 0) {
+    tail = entity.slice(asAt).trim();
+    entity = entity.slice(0, asAt).trim();
+  }
+  if (tail && !tail.split(" ").every((w) => CAPACITY_WORDS.has(w))) return null;
+  const head = m[1];
+  // The lead words, before the employer, say only how and when.
+  const leadWords = head.replace(/^(have|had|were|are|did|do|has|is) you\b/, "").replace(/,/g, " ").split(" ").filter(Boolean);
+  const LEAD_OK = new Set([...CAPACITY_WORDS, "but", "not", "excluding", "except", "been", "employed", "worked", "work", "working", "interned", "done", "provided", "performed", "services", "service", "contract", "engaged", "by", "for", "at", "with", "to", "anytime", "at", "time", "also", "still", "presently", "recently", "within", "last", "years", "year", "months", "12", "24", "5", "3", "2", "1"]);
+  if (!leadWords.every((w) => LEAD_OK.has(w))) return null;
+  // Whom it names: this employer, or another writing of it.
+  const residue = entity.replace(/\bthis employer\b/g, " ").replace(/\s+/g, " ").trim();
+  const isThis = /\bthis employer\b/.test(entity);
+  if (!isThis && !residue) return null;
+  // The other names the question gives the employer ("X Bank, Y or Z"):
+  // each a name, never a time or a condition.
+  const parts = residue ? residue.split(/\s+(?:and or|or)\s+/).map((x) => x.trim()).filter(Boolean) : [];
+  if (parts.length > 4 || parts.some((x) => x.split(" ").length > 5 || x.split(" ").some((w) => NOT_A_NAME.has(w)))) return null;
+  if (!isThis && !(company && parts.length === 1 && sameFirm(parts[0], company))) return null;
+  const names = [company, ...parts].filter((n) => firmWords(n).length);
+  if (!names.length) return null;
+  const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
+  const current = /\b(currently|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
+  // Only as a contractor, an intern, a contingent worker: a work history
+  // does not say in which capacity a job was held.
+  const plain = all.replace(/\b(worked|work|working) as an? (contractor|consultant|intern|temp|temporary worker|contingent worker|seasonal worker)\b/g, " ").replace(/\bas an? (contractor|consultant|intern|temp|temporary worker|contingent worker)\b/g, " ");
+  const generic = /\b(employed|employee|worked|work|working|done (any )?work|provided (any )?services|performed (any )?services|been engaged)\b/.test(plain);
+  // "but not including as a contingent worker": which capacity counts is
+  // not what a work history says.
+  const excludes = /\b(not including|excluding|except)\b/.test(all);
+  const variant = current ? "current" : generic && !excludes ? "any" : "capacity";
+  return { names, group, variant, key: k };
+}
+
+/**
+ * Prior employment from the record: { answer, why } or null (the person,
+ * or the statement, is asked). `p` is the profile as the applier reads it,
+ * with `posting_company`, `resume_text` and `statements`; `roles` the
+ * experience rows on file; `statementAt` when resume_complete was said.
+ */
+export function deducePrior(question, p = {}, roles = [], statementAt = null) {
+  const company = String(p?.posting_company ?? "");
+  const q = priorEmployment(question, company);
+  if (!q) return null;
+  // For a "No", every name the employer's family goes by must be absent;
+  // for a "Yes", only the employer itself under another name, or a company
+  // it owns where the question asks of its companies too (never a sister
+  // company, nor its parent).
+  const names = namesOf(q.names);
+  if (names.some((n) => joined(n).length < 2)) return null;
+  const yesNames = [...aliasesOf(q.names), ...(q.group ? ownedBy(q.names) : [])];
+  const history = workHistory(roles, p?.resume_text ?? "");
+  const there = history.filter((h) => yesNames.some((n) => historyNames(h, n)));
+  // Named on the work history only as a related company: theirs to say.
+  if (!there.length && history.some((h) => names.some((n) => historyNames(h, n)))) return null;
+  if (there.length) {
+    if (q.variant === "any") return { answer: "Yes", why: "the person's own work history names this employer" };
+    if (q.variant === "current" && there.some((h) => h.current)) return { answer: "Yes", why: "the person's work history shows them there now" };
+    if (q.variant === "current" && p?.statements?.resume_complete === "Yes") return { answer: "No", why: "the work history shows the job there ended, and the person said it is complete" };
+    return null;
+  }
+  // Named anywhere else on the resume (a client, a project): theirs to say.
+  const words = questionKey(p?.resume_text ?? "").split(" ");
+  if (names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+  if (p?.statements?.resume_complete !== "Yes") return null;
+  if (q.group && !(statementAt && Date.parse(statementAt) >= Date.parse(GROUP_WORDING_AT))) return null;
+  return { answer: "No", why: "the person said their resume lists every employer, and it names none of this employer's" };
+}
+
+// ---------------------------------------------------------------------------
+// A relative at this employer; a citizenship of the countries a form lists
+// ---------------------------------------------------------------------------
+
+/** Whether a question asks if a relative or household member works for this employer (one yes or no). */
+export function asksRelatives(question, company = "") {
+  const k = employmentKey(question, company);
+  if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
+  if (/\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(k)) return false;
+  if (!/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(k)) return false;
+  if (!/\b(works?|working|employed|employee|employees)\b/.test(k)) return false;
+  return namesEmployer(k, company);
+}
+
+const LICENCE_WORDS = /\b(licen[cs]es?|licensed|registrations?|registered|certifications?|certified|certificates?|credentials?)\b/;
+const LICENCE_PLAIN = new Set(["do", "you", "are", "have", "has", "hold", "possess", "carry", "maintain", "any", "a", "an", "active", "current", "currently", "valid", "the", "and", "or", "i", "e", "g", "ie", "eg", "such", "as", "license", "licenses", "licence", "licences", "licensed", "registration", "registrations", "registered", "certification", "certifications", "certified", "certificate", "certificates", "credential", "credentials", "state", "states", "in", "of", "with", "for", "professional", "other", "following", "us", "your", "been", "issued", "good", "standing", "unexpired", "up", "to", "date", "type", "types", "kind", "kinds"]);
+
+/**
+ * Whether a question asks if the person holds a professional licence,
+ * registration or certification (one, or a list), and the words naming it:
+ * { terms } or null. Never a driving licence, a follow-up, one to obtain
+ * later, or one with another condition.
+ */
+export function licenceAsked(question) {
+  const k = questionKey(question);
+  if (!/^(do|are|have) you\b/.test(k) || !LICENCE_WORDS.test(k)) return null;
+  if (/\b(driv\w*|cdl|vehicle|motor|explain|which|what|list|provide|if so|if yes|number|expir\w*|willing|able to obtain|obtain|eligible|pursu\w*|process|within|prior to|before|upon|after|start|hire|plan|intend|years?|experience)\b/.test(k)) return null;
+  if (isCompound(question)) return null;
+  const terms = k.split(" ").filter((w) => w.length >= 2 && !LICENCE_PLAIN.has(w));
+  return { terms };
+}
+
+/**
+ * "No" to a licence the resume does not name, where the person said their
+ * resume lists every licence, registration and certification they hold;
+ * null otherwise (a licence the resume names is the record's to answer:
+ * knowledge.mjs).
+ */
+export function licenceNo(question, p = {}) {
+  const asked = licenceAsked(question);
+  if (!asked || p?.statements?.licences_complete !== "Yes") return null;
+  const words = new Set(questionKey(p?.resume_text ?? "").split(" "));
+  if (asked.terms.some((t) => words.has(t))) return null;
+  if (!asked.terms.length && [...words].some((w) => LICENCE_WORDS.test(w))) return null;
+  return { answer: "No", why: "the person said their resume lists every licence they hold, and it names none of these" };
+}
+
+/**
+ * The person's answer to one of MORE_STATEMENTS's questions, or null. "No"
+ * (nothing adverse) answers every wording; "Yes" none of them.
+ */
+export function moreStatementAnswer(question, p = {}) {
+  const company = String(p?.posting_company ?? "");
+  if (asksRelatives(question, company)) return p?.statements?.relatives === "No" ? { answer: "No", why: "the person said no relative works for an employer they apply to" } : null;
+  if (licenceAsked(question)) return licenceNo(question, p);
+  const listed = citizenshipAsked(question);
+  if (listed) {
+    const own = citizenshipOnFile(p);
+    if (!own) return null;
+    // A list that names the person's own country is the rules' to read as before.
+    if (listed.includes(own)) return null;
+    return p?.statements?.other_citizenship === "No" ? { answer: "No", why: "the person said they hold no citizenship but the one on file" } : null;
+  }
+  return null;
+}
+
+/**
+ * The applier's one call (apply.mjs answerQuestion): a deduction from the
+ * record and the person's statements, or null. `roles` the experience rows,
+ * `at` when the person answered each statement ({ id: iso }).
+ */
+export function deduce(question, p = {}, roles = [], at = {}) {
+  const prior = deducePrior(question, p, roles, at?.resume_complete ?? null);
+  if (prior) return prior;
+  return moreStatementAnswer(question, p);
+}
+
+/** The person's statements and when each was said, from review_marks (factgate.mjs statementsFrom, with MORE_STATEMENTS). */
+export function statementsWithTimes(marks = []) {
+  const said = {};
+  const at = {};
+  for (const m of marks ?? []) {
+    if (m?.state !== "confirmed" || !/^statement:/.test(String(m.item ?? ""))) continue;
+    const id = String(m.item).slice("statement:".length);
+    const v = String(m.value ?? "").trim();
+    if (!/^(yes|no)$/i.test(v)) continue;
+    said[id] = /^y/i.test(v) ? "Yes" : "No";
+    if (m.at) at[id] = String(m.at);
+  }
+  return { said, at };
+}
+
+// ---------------------------------------------------------------------------
+// The one thing the person is asked
+// ---------------------------------------------------------------------------
+
+/**
+ * The one item a question comes down to, for the person: the same for every
+ * wording and every employer where one answer settles them all.
+ */
+export function askOf(question, company = "", p = {}) {
+  const st = statementFor(question, company);
+  if (st) return `statement:${st}`;
+  if (priorEmployment(question, company)) return "statement:resume_complete";
+  if (asksRelatives(question, company)) return "statement:relatives";
+  if (citizenshipAsked(question)) return citizenshipOnFile(p) ? "statement:other_citizenship" : "profile:citizenship";
+  if (licenceAsked(question)) return "statement:licences_complete";
+  const fact = factOfQuestion(question);
+  if (fact) return `fact:${fact}`;
+  const cat = selfIdCategory(question);
+  if (cat) return `selfid:${cat}`;
+  try {
+    const a = askableOf(question, company);
+    if (a?.meaning) return `k:${a.meaning}`;
+  } catch { /* the question itself, below */ }
+  const k = questionKey(question, company);
+  return /\bthis employer\b/.test(k) ? `q:${k} @${firmWords(company).join(" ")}` : `q:${k}`;
+}
+
+// ---------------------------------------------------------------------------
+// The whole path, for one question and for one parked posting
+// ---------------------------------------------------------------------------
+
+const WRITTEN = /\b(why (are you|do you|this|our|would you|did you)|what (interests|excites|attracts|draws|motivates) you|tell us (about|why)|describe (your|a time|how|an?)|cover letter|statement of interest|summary of (your )?(experience|qualifications)|in a few sentences|briefly explain|what makes you|how (has|have|would|will) your (experience|background|skills))\b/;
+
+/** Whether a question wants prose written from the resume and the posting (step 4), not a fact about the person. */
+export function writtenQuestion(question) {
+  const t = questionKey(question);
+  return WRITTEN.test(t) && !/\b(salary|pay|compensation|date|phone|email|address|linkedin|url|website|name|ssn|social security|birth)\b/.test(t);
+}
+
+// What a written answer never says for the person: a commitment or a
+// promise (to relocate, travel, start on a date, work any shift, a figure of
+// pay), or anything about who they are that only they disclose.
+const COMMITS = /\b(i (will|would|can|am able to|am willing to|guarantee|promise|commit to) (relocate|travel|start|begin|work (any|all|every|weekends?|nights?|overtime|holidays?))|i (guarantee|promise)|available to start|start (immediately|right away|on)|willing to (relocate|travel|work (any|all|weekends?|nights?|overtime))|my (salary|pay|compensation|rate) (expectation|requirement|is)|\$\s?\d)/i;
+const DISCLOSES = /\b(citizen(ship)?|visa|sponsor\w*|green card|immigra\w*|disabilit\w*|veteran|pregnan\w*|religio\w*|my (age|race|gender|ethnicity|sexual|health|diagnosis)|years old|born in|criminal|convict\w*|arrest\w*|social security|date of birth)\b/i;
+
+/**
+ * Whether a written answer may be typed (step 4's check, for the model's
+ * and the template's alike): within the box's length, and saying nothing
+ * the resume and the posting do not: no number neither holds, no
+ * commitment or promise, nothing only the person discloses, and nothing a
+ * page or a model put there for a program (untrusted.mjs soundAnswer: an
+ * address, a link, a phone number or a code that is not the person's own).
+ */
+export function writtenSound(text, { resume = "", job = null, maxLength = null } = {}) {
+  const a = String(text ?? "").trim();
+  if (a.length < 20) return false;
+  if (maxLength && a.length > maxLength) return false;
+  if (COMMITS.test(a) || DISCLOSES.test(a)) return false;
+  const known = `${resume ?? ""} ${job?.title ?? ""} ${job?.company ?? ""} ${job?.description ?? ""}`;
+  if (!soundAnswer(a, known)) return false;
+  const numbers = new Set(known.match(/\d+(?:\.\d+)?/g) ?? []);
+  for (const n of a.match(/\d+(?:\.\d+)?/g) ?? []) if (!numbers.has(n)) return false;
+  return true;
+}
+
+const PERSON_ONLY = /^(statement:|fact:|selfid:|profile:)/;
+const SPONSOR_WORDS = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/;
+const FACT_KEYS = new Map(Object.entries(FACT_ITEM).map(([f, q]) => [questionKey(q), f]));
+
+/**
+ * One question through the path, without the applier's browser: { source,
+ * answer, ask, modelCalls, why }. source: "verified" | "derived" |
+ * "deduced" | "generated" | "person". `ctx`: { profile (as the applier
+ * reads it: held facts blank, posting_company, statements), roles, answers,
+ * search, posting, at, model (a free model is configured) }.
+ */
+export function planAnswer(question, options = [], ctx = {}) {
+  const p = ctx.profile ?? {};
+  const company = String(p.posting_company ?? ctx.posting?.company ?? "");
+  const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const fits = (a) => (lines.length ? fitAnswer(a, lines, question) ?? null : a);
+  const ask = askOf(question, company, p);
+  // 1 and 2: the person's own answer, and what the record settles.
+  try {
+    const k = knowledgeAnswer(question, lines, { profile: p, roles: ctx.roles ?? [], answers: ctx.answers ?? [], search: ctx.search ?? null, company, posting: ctx.posting ?? null, ...(ctx.intel ? { intel: true, selfid: p.selfid ?? {} } : {}) });
+    if (k && k.answer !== null && k.answer !== undefined) {
+      const v = lines.length ? k.pick : k.answer;
+      if (v) return { source: k.class === "verified" || k.class === "employer-specific" ? "verified" : "derived", answer: v, ask: null, modelCalls: 0, why: k.rule ?? null };
+    }
+  } catch { /* on to what follows */ }
+  // A held default fact, named on a parked posting as its own question
+  // (factgate.mjs FACT_ITEM): answered from the fact once the person has
+  // confirmed it (it is then on file as theirs).
+  const fact = FACT_KEYS.get(questionKey(question));
+  if (fact) {
+    const v = String(p[fact] ?? "").trim();
+    return v ? { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed profile fact" } : { source: "person", answer: null, ask: `fact:${fact}`, modelCalls: 0, why: null };
+  }
+  // Another wording of one of those facts, about the United States and
+  // asking nothing else: the applier's rules answer it from the fact on
+  // file (apply.mjs answerQuestion); held, it waits on the fact.
+  const said = factOfQuestion(question);
+  if (said && !isCompound(question) && aboutUS(question, p)) {
+    const v = String(p[said] ?? "").trim();
+    if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: null };
+    if (lines.length && !fits(v)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
+    if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
+  }
+  // Sponsorship and work rights for the United States, asking nothing else:
+  // the applier's rules answer them from the facts on file (apply.mjs
+  // answerQuestion, options.mjs sponsorshipNowOrLater); held, they wait on
+  // the fact.
+  {
+    let t = "other";
+    try { t = topicOf(question, company); } catch { t = "other"; }
+    if ((t === "sponsorship" || t === "workauth") && aboutUS(question, p) && !isCompound(question)) {
+      const f = t === "sponsorship" || SPONSOR_WORDS.test(questionKey(question)) ? "needs_sponsorship" : "work_authorized";
+      if (!String(p[f] ?? "").trim()) return { source: "person", answer: null, ask: `fact:${f}`, modelCalls: 0, why: null };
+      const v = t === "sponsorship" ? sponsorshipNowOrLater(question, p) : SPONSOR_WORDS.test(questionKey(question)) ? null : String(p.work_authorized);
+      if (v && (!lines.length || fits(v))) return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
+    }
+  }
+  // 3: the statements the person answered, and the deductions above.
+  const st = statementAnswer(question, p);
+  if (st && fits(st)) return { source: "deduced", answer: fits(st), ask: null, modelCalls: 0, why: "one of the person's statements" };
+  const d = deduce(question, p, ctx.roles ?? [], ctx.at ?? {});
+  if (d) {
+    const v = fits(d.answer);
+    // 5: a list with no line for it is no answer to this list.
+    if (v) return { source: "deduced", answer: v, ask: null, modelCalls: 0, why: d.why };
+    return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the record answers it, but no line of this list says so" };
+  }
+  // 4: written from the resume and the posting.
+  if (!PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
+    const composed = composeAnswer({ question, job: ctx.posting ?? { company, title: "" }, resume: p.resume_text ?? "", profile: p, maxLength: null });
+    const text = composed && writtenSound(composed, { resume: p.resume_text ?? "", job: ctx.posting ?? { company } }) ? composed : null;
+    if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
+  }
+  // 7: one item for the person.
+  return { source: "person", answer: null, ask, modelCalls: 0, why: null };
+}
+
+// The questions a parked posting's note names: as src/lib/questionnaire.ts
+// stopItems and forPerson, word for word.
+const NOT_FOR_PERSON = /^a list would not take the answer|\bresume\b|\bcv\b|cover letter|no file input|\bupload|\battach|password|passcode|verification code|\bpin\b|social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|^unnamed (field|choice)$|^(prefix|suffix|title|salutation)\b|^((first|last|middle|full|legal|preferred|given|family) )?name$|^(e-?mail|phone|mobile|telephone|cell)( number| address)?$|^((street|home|mailing) )?address( line \d)?$|^(city|state|province|zip|zip code|postal code|country|county)$|^primaryquestionnaire--|^select one required [0-9a-f]{16,}|datesection|^(month|year)\b|^(company|role description|degree|overall result|phone device type)$|^if (yes|no|so|applicable),? |^other agency\b|^please (select as appropriate|of the below options)|^note to california residents|^[a-z]*[0-9_-][a-z0-9_-]*$|^(text|select|textarea|checkbox|radio|tel|number|date|combobox|search)$/i;
+
+/** The questions a parked posting's note says stopped it, each { item, cut }, the person's only. */
+export function stopsOf(note) {
+  const whole = String(note ?? "").replace(/\s*\[the same again after a retry[^\]]*\]\s*$/i, "");
+  const m = whole.match(/(?:stopped before clicking|refused to move past this screen over|stopped on):\s*(.*)$/is);
+  if (!m) return [];
+  const parts = String(m[1] ?? "").split(";").map((s) => s.trim()).filter(Boolean);
+  return parts
+    .map((raw, i) => {
+      const bare = raw.replace(/ \[[^\][]*\]?$/, "");
+      const item = bare.replace(/^error-\s*/i, "").replace(/\s+the field .+ is required\b.*$/i, "").trim();
+      const cut = [59, 60, 69, 70].includes(bare.length) || (i === parts.length - 1 && whole.length >= 299);
+      return { item, cut };
+    })
+    .filter((s) => s.item.length > 0 && !NOT_FOR_PERSON.test(s.item));
+}
+
+/**
+ * What kind of question is left for the person, for the reports: never its
+ * words. A topic the option chooser knows, or what the question is about.
+ */
+export function leftKind(question, company = "", cut = false) {
+  if (cut) return "cut short, no whole writing on record";
+  if (writtenQuestion(question)) return "written answer";
+  if (priorEmployment(question, company)) return "prior employment";
+  if (asksRelatives(question, company)) return "relative at the employer";
+  if (citizenshipAsked(question)) return "citizenship of listed countries";
+  let t = "other";
+  try { t = topicOf(question, company); } catch { t = "other"; }
+  if (t !== "other") return `topic ${t}`;
+  const k = questionKey(question, company);
+  const kinds = [
+    [/\b(licen[cs]es?|registrations?|certifi\w*|credential)\b/, "licence, registration or certificate"],
+    [/\b(weekends?|shifts?|schedule|availab\w*|hours|days|overnight|nights?|evenings?|holidays?)\b/, "availability or schedule"],
+    [/\b(salary|pay|compensation|wage|rate|hourly)\b/, "pay"],
+    [/\b(start date|when can you start|notice period|start work)\b/, "start"],
+    [/\b(know anyone|personal relationship|relationship with|acquaint\w*|friends?)\b/, "people the person knows at the employer"],
+    [/\b(acknowledge|understand|verification|consent|agree|attest|certify)\b/, "acknowledgement"],
+    [/\b(relocat\w*|travel\w*|commut\w*)\b/, "relocation, travel or commute"],
+    [/\b(driv\w*|vehicle|transportation)\b/, "driving or transport"],
+    [/\b(lift|pounds|lbs|physical|stand|standing|walk)\b/, "physical"],
+    [/\b(language|speak|bilingual|fluent)\b/, "language"],
+    [/\b(experience|years|skilled|proficien\w*|familiar)\b/, "experience or skill"],
+    [/\b(degree|education|school|gpa|graduat\w*)\b/, "education"],
+    [/\b(non ?compete|agreement|restrict\w*)\b/, "agreements"],
+  ];
+  for (const [re, name] of kinds) if (re.test(k)) return name;
+  if (/\bthis employer\b/.test(k)) return "other, about this employer";
+  if (/^(are|do|does|did|have|has|had|will|would|can|could|is|were|was) you\b/.test(k)) return "other yes or no";
+  return "other";
+}
+
+/**
+ * A stop named by Workday's own box id for "have you worked here before"
+ * ("candidateIsPreviousWorker", sometimes before the start of its label):
+ * the question that box always asks, in its widest wording (apply.mjs
+ * previousWorker reads the box the same where its label does not read).
+ */
+export const PREVIOUS_WORKER = "Have you ever been employed by this employer or any of its companies?";
+export function machineStop(item) {
+  const t = String(item ?? "").trim();
+  if (!/^candidate\s*is\s*previous\s*worker\b/i.test(t)) return t;
+  return PREVIOUS_WORKER;
+}
+
+const PRIOR_STEM = /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
+const RELATIVE_STEM = /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|family members?|immediate family|household|related to|spouse|domestic partner|significant other)\b/;
+
+/**
+ * What the applier, reading a question whole on the live form, would answer
+ * of a stop the note kept only the start of: only the answer path's
+ * statement-based "No" (prior employment, read in its widest wording; a
+ * relative at the employer), and only where the start says which question
+ * it is. A guess about the end is never typed: the applier answers the
+ * whole question as it reads it, so this decides only whether the posting
+ * is worth offering again.
+ */
+export function stemPlan(stem, company = "", p = {}, at = {}) {
+  const k = employmentKey(stem, company).replace(/ ?\S*$/, "");
+  if (k.length < 20 || FOLLOW_UP.test(k)) return null;
+  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) {
+    if (p?.statements?.resume_complete !== "Yes") return null;
+    if (!(at?.resume_complete && Date.parse(at.resume_complete) >= Date.parse(GROUP_WORDING_AT))) return null;
+    const words = questionKey(p?.resume_text ?? "").split(" ");
+    const names = employerNames(company);
+    if (!names.length || names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+    return { answer: "No", why: "the person said their resume lists every employer; the applier reads the whole question on the form" };
+  }
+  // "Will you now or in the future require visa sponsorship ...": the fact
+  // on file, which the applier's rules read against the whole question.
+  if (/^will you (now or in the future |now or in future |now or at any time in the future )?(require|need)\b/.test(k) || /^will you now or in the\b/.test(k)) {
+    const v = String(p?.needs_sponsorship ?? "").trim();
+    return v && /^(yes|no)$/i.test(v) ? { answer: v, why: "the sponsorship fact on file; the applier reads the whole question on the form" } : null;
+  }
+  if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k)) {
+    if (p?.statements?.relatives !== "No") return null;
+    if (!(namesEmployer(k, company) || /\b(employed|works?|working|employees?)\b/.test(k))) return null;
+    return { answer: "No", why: "the person said no relative works for an employer they apply to; the applier reads the whole question on the form" };
+  }
+  return null;
+}
+
+/** Whether a stop's question is this one: as src/lib/questionnaire.ts keyMatches (a stop cut short, as far as it goes). */
+function keyMatches(stopKey, cut, key) {
+  if (!stopKey || !key) return false;
+  if (stopKey === key) return true;
+  if (!cut) return false;
+  const stem = stopKey.replace(/ ?\S*$/, "");
+  return stem.length >= 30 && key.startsWith(`${stem} `);
+}
+
+/**
+ * A stop as the form wrote it: where the applier recorded the question
+ * whole when it met it (an answers row still waiting for its answer, with
+ * the form's own lines), that one writing and its lines; otherwise the
+ * stop's own words, cut short or not. As the review reads it
+ * (questionnaire.ts buildQuestionnaire).
+ */
+export function fullWording(stop, company = "", waiting = []) {
+  const stopKey = questionKey(stop.item, company);
+  const keyOf = (a) => questionKey(a?.question || a?.q_key || "", company);
+  let rows = (waiting ?? []).filter((a) => [a?.question, a?.q_key].some((t) => t && keyMatches(stopKey, stop.cut, questionKey(t, company))));
+  // A portal's own error cuts a long label at a length of its own ("The
+  // field Have you ever worked a... is required"): the one waiting writing
+  // that starts with all of it, its broken last word aside, where only one does.
+  if (!rows.length && !stop.cut) rows = (waiting ?? []).filter((a) => [a?.question, a?.q_key].some((t) => t && keyMatches(stopKey, true, questionKey(t, company)) && questionKey(t, company) !== stopKey));
+  const keys = [...new Set(rows.map(keyOf))];
+  if (keys.length !== 1) return { question: stop.item, options: [], cut: stop.cut };
+  const lines = (r) => (Array.isArray(r?.options) ? r.options.map((o) => String(o?.text ?? o ?? "").trim()).filter(Boolean) : []);
+  const best = rows.reduce((b, r) => (lines(r).length > lines(b).length ? r : b), rows[0]);
+  return { question: String(best.question || best.q_key), options: lines(best).slice(0, 60), cut: false };
+}
+
+/**
+ * One parked posting through the path: { answerable, items: [{ source,
+ * ask, cut }], asks, modelCalls }. `ctx.waiting`: the answers rows still
+ * waiting for an answer, which hold each question whole as the applier met
+ * it. A stop cut short with no whole writing on record is never taken as
+ * answered (its words are not all there); the person is asked it as before.
+ */
+export function planPosting(job, ctx = {}) {
+  const p = { ...(ctx.profile ?? {}), posting_company: job?.company ?? "" };
+  const items = [];
+  const company = job?.company ?? "";
+  for (const st0 of stopsOf(job?.last_error)) {
+    const item = machineStop(st0.item);
+    const st = item === st0.item ? st0 : { item, cut: item === PREVIOUS_WORKER ? false : st0.cut };
+    const s = fullWording(st, company, ctx.waiting ?? []);
+    if (s.cut) {
+      // Only the start of it on record: what the applier would answer reading it whole, from the statements alone.
+      const d = stemPlan(s.question, company, p, ctx.at ?? {});
+      if (d) items.push({ source: "deduced", ask: null, cut: true, stem: true, modelCalls: 0, kind: null });
+      else items.push({ source: "person", ask: askOf(s.question, company, p), cut: true, modelCalls: 0, kind: leftKind(s.question, company, true) });
+      continue;
+    }
+    const r = planAnswer(s.question, s.options, { ...ctx, profile: p, posting: job });
+    items.push({ source: r.source, ask: r.ask, cut: false, modelCalls: r.modelCalls, kind: r.source === "person" ? leftKind(s.question, company, false) : null });
+  }
+  const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
+  return { answerable: items.length > 0 && asks.length === 0, onStems: items.some((i) => i.stem), items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
+}
+
+/**
+ * Whether a parked posting may go back to the queue because every question
+ * it stopped on is now answered on the record: parked "incomplete", never
+ * pressed, sent, held or receipted, not marked as stopping the same way
+ * twice (refixed.mjs offers those once per fix), and every stop answered.
+ */
+export const BACK_KEY = "answer-path";
+export function answerableNow(job, ctx = {}) {
+  if (!job || job.status !== "needs_help" || job.help_reason !== "incomplete") return false;
+  if (job.applied_at || job.confirm_state || job.confirmed_at || job.submitted_at || job.send_hold) return false;
+  const note = String(job.last_error ?? "");
+  if (/Submit was pressed|was pressed|\[waiting on the free model allowance\]/i.test(note)) return false;
+  // Marked as stopping the same way twice: offered by this path once, and
+  // only where the offer can be written on the posting (jobs.reoffered_for).
+  if (note.includes("the same again after a retry") && !(ctx.reoffer && job.reoffered_for !== BACK_KEY)) return false;
+  return planPosting(job, ctx).answerable;
+}

@@ -80,7 +80,23 @@ two conditions is never answered from a statement.
 | `terminated`: Have you ever been terminated, fired, dismissed, discharged or asked to resign from a job? | every wording of "have you been terminated..." (not military discharge, not criminal) |
 | `restrictive_agreement`: Are you bound by a non-compete, non-solicitation or any other agreement that could restrict your work for a new employer? | non-compete, non-solicitation, restrictive covenant, "any agreement that would restrict you" |
 | `debarment`: Have you ever been debarred, excluded, suspended, sanctioned or disqualified by a government agency or a licensing board, or are you the subject of a pending inquiry or investigation? | debarment, exclusion lists, sanctions, OFAC, licence revoked or suspended, pending investigation (not school, not a driving licence) |
-| `resume_complete`: Does your resume list every employer you have ever worked for (as an employee, a contractor or an intern), up to today? | "have you worked for / been employed by / done contract work for this employer": "No" where the resume does not name the employer at all; one it names stays the person's |
+| `resume_complete`: Does your resume list every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), up to today, including the larger company any of them belonged to? | every prior-employment wording (answerpath.mjs: "employed by X or any of its companies", "with us as a Former Employee, Contingent Worker...", "otherwise provided services to X", "a former employee ... of X or one of either company's subsidiaries", "X Bank (including its subsidiaries), Y or Z"): "No" where the resume names none of the employer's names (its own, those the question gives, and a known other name of it); a question about the employer's other companies only from an answer given in this wording (from 30 Nov 2026, 14:00 UTC); one the resume names stays the person's, unless the work history answers it (below) |
+
+Added by the answer path (answerpath.mjs, 30 Nov), asked only while a posting waits on one. The database's own copy of the statements (question_statement) reads only the four above in their narrower wordings, so a posting these settle goes back to the queue on the applier's next round (answerback.mjs), not the moment the person answers:
+
+| Statement | Settles |
+|---|---|
+| `relatives`: Does a relative or a member of your household work for any employer you apply to through ApplyNow? | "do you have a relative / family member / household member who works for this employer (or its subsidiaries)": "No" (never a follow-up, a name, a conflict of interest, or another organisation) |
+| `other_citizenship`: Do you hold the citizenship of any country other than the one in your profile? | "are you a citizen of <countries>" where none of them is the citizenship on file: "No" (never a list that names the person's own country, a resident or green-card question, or with no citizenship on file) |
+| `licences_complete`: Does your resume list every professional licence, registration and certification you hold? | "do you hold <a licence, registration or certification>" (one, or a list: "FINRA registrations, state insurance licenses and/or NMLS"): "No" where the resume names none of them (never a driving licence, one to obtain later, a follow-up or a second condition); one the resume names is the record's (knowledge.mjs) |
+
+## Deduced from the person's own work history (answerpath.mjs, 30 Nov)
+
+| Question | Answer | Why |
+|---|---|---|
+| Prior employment with this employer, in any capacity (every wording above) | Yes | the experience bank or the resume's dated jobs name this employer as an employer (its own name, a name the question gives it, or a known other name: data/answer-path.json); a one-word name is never read inside a longer one or inside a job title |
+| Currently employed by this employer | Yes where that job is current; No where it ended and the person said the resume is complete | the same |
+| Only as a contractor, intern or contingent worker; "not including as a contingent worker" | never from the work history (it does not say in which capacity) | the statement, or the person |
 
 ## Kept, with the reason
 
