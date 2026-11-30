@@ -54,6 +54,8 @@ export const SOURCES = {
     urls: [
       "https://api.fdic.gov/banks/institutions?filters=ACTIVE%3A1&fields=NAME%2CWEBADDR%2CSTALP%2CCITY%2CCERT%2CASSET%2CNUMEMP&sort_by=ASSET&sort_order=DESC&limit=10000&offset=0&format=json",
       "https://banks.data.fdic.gov/api/institutions?filters=ACTIVE%3A1&fields=NAME%2CWEBADDR%2CSTALP%2CCITY%2CCERT%2CASSET%2CNUMEMP&sort_by=ASSET&sort_order=DESC&limit=10000&offset=0&format=json",
+      // Without the employee count, should a field name be refused.
+      "https://api.fdic.gov/banks/institutions?filters=ACTIVE%3A1&fields=NAME%2CWEBADDR%2CSTALP%2CCITY%2CASSET&limit=10000&offset=0&format=json",
     ],
     terms: "U.S. government work (FDIC); public open API, no key; free reuse",
     industry: "banking",
