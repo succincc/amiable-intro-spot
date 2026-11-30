@@ -6566,5 +6566,29 @@ quiet.hideJob({ company: "ZQ" });
     routes.length,
   ], [true, true, true, false, false, true, 11]);
 }
+{
+  // receiptgap.mjs: four states never mixed (the person's own apart, a held
+  // one never "evidenced"), and a receipt on file that the matchers now place
+  // counted as matching that failed, not as an employer that sends none.
+  const { stateOf, receiptGap } = await import("./receiptgap.mjs");
+  const lib = { ...(await import("./src/lib/classify.server.ts")), ...(await import("./src/lib/receiptmatch.ts")) };
+  const T = "2026-11-20T10:00:00Z";
+  const jobs = [
+    { id: "a", company: "Acmecorp", title: "Sales Manager", ats: "greenhouse", status: "applied", applied_at: T },
+    { id: "b", company: "Beta", title: "Analyst", ats: "workday", status: "applied", applied_at: T, confirm_state: "confirmed" },
+    { id: "c", company: "Gamma", title: "Clerk", ats: "ashby", status: "needs_help", help_reason: "unconfirmed", submitted_at: T },
+    { id: "d", company: "Delta", title: "Clerk", ats: "workday", status: "applied", apply_mode: "by_hand", applied_at: T },
+  ];
+  const mail = [{ message_id: "1", job_id: null, category: "confirmation", from_addr: "no-reply@us.greenhouse-mail.io", subject: "Thank you for applying to Acme Corp", body: "Received.", received_at: "2026-11-20T10:04:00Z" }];
+  const out = receiptGap({ jobs, mail, lib }).join("\n");
+  check("receiptgap: four states, a receipt on file the matcher now places, an employer that sends none", [
+    jobs.map((j) => stateOf(j)).join(","),
+    stateOf({ status: "applied", send_hold: "uncertain" }),
+    /"placed by name_joined":1/.test(out),
+    /greenhouse: 1 sent .*after placing 1 of 1/.test(out),
+    /ashby: [^\n]*\n\s+not confirmed, why: [^\n]*nothing on file from this employer/.test(out),
+    /by you/.test(out) && !/delta/i.test(out),
+  ], ["evidenced,confirmed,uncertain,by you", "uncertain", true, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

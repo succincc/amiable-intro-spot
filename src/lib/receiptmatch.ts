@@ -99,9 +99,12 @@ function sameName(a: string, b: string): boolean {
 
 /**
  * The application a receipt answers, where matchJob found none and exactly
- * one fits; null otherwise. The caller has read the mail as a receipt.
+ * one fits; null otherwise. The caller has read the mail as a receipt; with
+ * `byNameOnly`, any employer mail (a rejection, an invitation), placed only
+ * by the employer's name written another way, never by the clock.
  */
-export function placeReceipt(mail: ReceiptMail, sent: SentApp[]): ReceiptPlace | null {
+export function placeReceipt(mail: ReceiptMail, sent: SentApp[], opts: { byNameOnly?: boolean; withinDays?: number } = {}): ReceiptPlace | null {
+  const withinMs = (opts.withinDays ?? 14) * 24 * 3_600_000;
   const from = String(mail.from_addr ?? "").toLowerCase();
   const [box = "", domain = ""] = from.match(/[a-z0-9._%+-]+@[a-z0-9.-]+/)?.[0]?.split("@") ?? [];
   if (!domain || WEBMAIL.test(domain) || BOARDS.test(domain)) return null;
@@ -110,7 +113,7 @@ export function placeReceipt(mail: ReceiptMail, sent: SentApp[]): ReceiptPlace |
   // Only applications sent before it arrived (a little clock slack), and not long before.
   const before = sent.filter((a) => {
     const t = sentAt(a);
-    return Number.isFinite(t) && arrived - t >= -CLOCK_SLACK_MS && arrived - t <= 14 * 24 * 3_600_000;
+    return Number.isFinite(t) && arrived - t >= -CLOCK_SLACK_MS && arrived - t <= withinMs;
   });
   if (!before.length) return null;
   const words = `${mail.subject ?? ""}\n${withoutLinks(mail.body).slice(0, 4000)}`;
@@ -152,9 +155,9 @@ export function placeReceipt(mail: ReceiptMail, sent: SentApp[]): ReceiptPlace |
       if (pick) return { id: pick.id, how: "sender_mailbox" };
     }
   }
-  // 3. Sent by the hiring system minutes after the one application sent through it.
+  // 3. Sent by the hiring system minutes after the one application sent through it (a receipt only: anything later names its employer or is left alone).
   const sys = systemOfSender(from);
-  if (sys) {
+  if (sys && !opts.byNameOnly) {
     const timed = before.filter((a) => {
       const d = arrived - sentAt(a);
       return d >= -CLOCK_SLACK_MS && d <= RECEIPT_WINDOW_MS;

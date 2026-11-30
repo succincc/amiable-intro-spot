@@ -112,6 +112,20 @@ export function receiptGap({ jobs = [], mail = [], days = 90, lib }) {
     lines.push(`    ${sys}: ${list.length} sent ${JSON.stringify(st)}; confirmed ${share(conf, list.length, 20)}; where the employer sends receipts ${share(sendingConf, sending.length, 20)}; after placing ${share(after, list.length, 20)} (where it sends ${share(sendingAfter, sending.length, 20)})`);
     if (Object.keys(whyNot).length) lines.push(`      not confirmed, why: ${JSON.stringify(whyNot)}`);
   }
+  // The employer's other mail: put with its application, or not, and what the name matchers place now (never by the clock).
+  {
+    const kinds = {};
+    for (const m of mail) {
+      if (m.category === "confirmation") continue;
+      const k = (kinds[m.category] ??= { n: 0, matched: 0, now: 0, byName: 0, ours: 0 });
+      k.n++;
+      if (m.job_id) { k.matched++; continue; }
+      if (lib.matchJob(m, sentApps)) { k.now++; continue; }
+      if (lib.placeReceipt(m, sentApps, { byNameOnly: true, withinDays: 60 })) k.byName++;
+    }
+    const said = Object.entries(kinds).map(([c, k]) => `${c} ${k.n}: with its application ${k.matched}, the name matcher places now ${k.now}, placed by the name written another way ${k.byName}, left ${k.n - k.matched - k.now - k.byName}`);
+    lines.push(`  the employer's other mail on file: ${said.length ? said.join("; ") : "none"}`);
+  }
   lines.push(`  all systems: confirmed ${share(total.conf, total.n, 20)}; where the employer sends receipts ${share(total.sendsConf, total.sends, 20)} (target 90%); after placing the receipts on file ${share(total.after, total.n, 20)} (where it sends ${share(total.sendsAfter, total.sends, 20)})`);
   return lines;
 }
@@ -127,8 +141,8 @@ async function main() {
     `jobs?select=${cols}&applied_at=gte.${from}&order=id.asc`,
   )) ?? [];
   const mail = (await first(`emails?select=message_id,job_id,category,from_addr,subject,snippet,received_at&direction=eq.in&received_at=gte.${from}&category=in.(confirmation,rejection,interview,offer,action_needed)&order=id.asc`)) ?? [];
-  // The whole words only of the receipts no application holds (the matchers read them; nothing of them is printed).
-  const loose = mail.filter((m) => !m.job_id && m.category === "confirmation").map((m) => String(m.message_id));
+  // The whole words only of the mail no application holds (the matchers read them; nothing of them is printed).
+  const loose = mail.filter((m) => !m.job_id).map((m) => String(m.message_id));
   for (let i = 0; i < loose.length && i < 600; i += 40) {
     const ids = loose.slice(i, i + 40).map((m) => `"${m.replace(/"/g, "")}"`).join(",");
     const got = (await first(`emails?select=message_id,body&message_id=in.(${encodeURIComponent(ids)})&order=id.asc`)) ?? [];

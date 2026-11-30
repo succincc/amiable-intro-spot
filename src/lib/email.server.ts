@@ -33,6 +33,7 @@ const HAS_REPLY_BY = { no: false };
 // Whether it has reply_kind and reply_plan (20261129160000), learned once.
 const HAS_REPLY_KIND = { no: false };
 import { momentOf } from "@/lib/moments";
+import { placeReceipt, type SentApp } from "@/lib/receiptmatch";
 
 export type InboundMessage = {
   message_id: string;
@@ -67,6 +68,22 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
       .order("applied_at", { ascending: false, nullsFirst: false })
       .limit(1000);
+    // For a receipt the name matcher cannot place (receiptmatch.ts): each
+    // application's hiring system, and when its Submit was pressed (a held,
+    // uncertain one has no applied_at). Read apart, so that a database
+    // without either column still matches by name as before.
+    let receiptApps: SentApp[] = [];
+    try {
+      const recent = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+      const { data: timed, error: timedError } = await (supabase.from("jobs") as any)
+        .select("id, company, title, ats, applied_at, submitted_at")
+        .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
+        .or(`applied_at.gte.${recent},submitted_at.gte.${recent}`)
+        .limit(1000);
+      if (!timedError && Array.isArray(timed)) receiptApps = timed as SentApp[];
+    } catch {
+      /* matched by name only, as before */
+    }
 
     // Their own key where they saved one; the shared one only while their
     // autopilot is on (allowance.ts). With neither, an interview request is
@@ -174,6 +191,15 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       }
 
       let jobId = selfSent ? null : matchJob(m, jobs ?? []);
+      // A receipt the name matcher missed, placed only where exactly one
+      // application fits (receiptmatch.ts). It confirms; it never resends.
+      if (!jobId && !selfSent && verdict.category === "confirmation" && receiptApps.length) {
+        const placed = placeReceipt({ ...m, received_at: m.received_at ?? null }, receiptApps);
+        if (placed) {
+          jobId = placed.id;
+          (stats as any).receipts_placed = ((stats as any).receipts_placed ?? 0) + 1;
+        }
+      }
       // A message already filed under one application at an employer stays
       // there when read again. The same few days are re-read on every sync,
       // and matchJob knows only the employer: without this, a receipt set
