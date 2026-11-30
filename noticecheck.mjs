@@ -179,6 +179,32 @@ export function noticeCheck({ notices, emails = [], profile = {}, sched = null, 
   }
   lines.push(`  missed: urgent by the rules since the pass began, over an hour old, with no row (must be 0) ${missed} of ${urgentNow} ${JSON.stringify(missedKinds)}`);
 
+  // The switch-on gate, on what this pass decides. A newer message from one
+  // sender overtakes an older one, except an assessment (each is its own,
+  // urgent.ts standing): so two OPEN from one sender in one conversation is
+  // a duplicate for every other kind; for an assessment, two told or open
+  // for the very same address (its query, a tracking code, set aside). The
+  // older notices of moments.server.ts are live already and are not changed
+  // by the switch: what they told is said apart, above.
+  {
+    const path = (u) => { try { const x = new URL(String(u)); return `${x.host}${x.pathname}`.toLowerCase(); } catch { return null; } };
+    const bySender = (g) => {
+      const m = new Map();
+      for (const n of g) { const k = addr(mailOf.get(String(n.message_id))?.from_addr) || "unknown"; (m.get(k) ?? m.set(k, []).get(k)).push(n); }
+      return [...m.values()];
+    };
+    let openTwice = 0, sameAssessment = 0, byPassTwice = 0;
+    for (const g of threads) for (const s of bySender(g)) {
+      if (s.filter((n) => n.state === "open" && n.kind !== "assessment").length > 1) openTwice++;
+      const paths = {};
+      for (const n of s.filter((x) => x.kind === "assessment" && told(x))) { const p = path(n.link); if (p) inc(paths, p); }
+      if (Object.values(paths).some((k) => k > 1)) sameAssessment++;
+      if (s.filter((n) => n.noticed_by && n.noticed_by !== "moment_email").length > 1) byPassTwice++;
+    }
+    const pass = sure === 0 && missed === 0 && dupMessages === 0 && openTwice === 0 && sameAssessment === 0 && byPassTwice === 0;
+    lines.push(`  gate before switching on: wrong ${sure}, missed ${missed}, rows for one message ${dupMessages}, two open from one sender in a conversation (not an assessment) ${openTwice}, one assessment told or open twice (the same address) ${sameAssessment}, told twice by this pass ${byPassTwice}: ${rows.length ? (pass ? "passes" : "holds") : "nothing recorded yet"}${rows.length && rows.length < 20 ? " (small sample)" : ""}`);
+  }
+
   // How fast.
   const stored = [], storedToRec = [], toRec = [];
   const toRecKind = {};
