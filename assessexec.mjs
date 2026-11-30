@@ -151,7 +151,9 @@ export function topicOf(question) {
 export function factsFrom(p, marks = [], now = new Date()) {
   if (!p) return {};
   const ok = (field) => ["verified", "derived"].includes(factClass(field, p, marks, now));
-  const val = (v) => (v === null || v === undefined || String(v).trim() === "" ? undefined : v);
+  // Only plain values (a word, a number, yes/no, a list of words): a structured value is never typed as text.
+  const plain = (v) => ["string", "number", "boolean"].includes(typeof v) || (Array.isArray(v) && v.every((x) => typeof x === "string"));
+  const val = (v) => (v === null || v === undefined || !plain(v) || String(v).trim() === "" ? undefined : v);
   const f = {
     first_name: val(p.first_name ?? String(p.full_name ?? "").trim().split(/\s+/)[0]),
     last_name: val(p.last_name ?? String(p.full_name ?? "").trim().split(/\s+/).slice(1).join(" ")),
