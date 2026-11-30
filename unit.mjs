@@ -6576,8 +6576,8 @@ quiet.hideJob({ company: "ZQ" });
     C.verdict([401, 401, 401]).startsWith("refused"), C.verdict([401, 200, 401]).startsWith("NOT"), C.verdict([401, 401]).startsWith("NOT"),
   ], [true, false, false, false, true, true, true]);
 }
-{
-  // assessexec.mjs: the assessment lane's rules. A provider's test link is opened only with both
+if ((([a, b]) => a > 22 || (a === 22 && b >= 18))(process.versions.node.split(".").map(Number))) {
+  // assessexec.mjs: the assessment lane's rules (it reads the panel's own TypeScript, as Node does from 22.18; the gate's Node 20 skips this block). A provider's test link is opened only with both
   // permissions on record; sensitive questions are the person's; facts are never forced into options;
   // walls (sign-in, human check, webcam, video) hand over whatever is permitted; off by default.
   const X = await import("./assessexec.mjs");
