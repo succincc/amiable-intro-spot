@@ -6611,6 +6611,18 @@ quiet.hideJob({ company: "ZQ" });
     null,
     "stopped the same way twice after the answer path's own offer",
   ]);
+  // A written answer naming a skill the resume does not carry is not typed, where tailor.mjs's check is there (a stand-in for it here).
+  const keep = { ...P.SKILL_CHECK };
+  const job2 = { title: "Data Analyst", company: "Zeta", description: "Requirements: 3+ years of SQL and Tableau experience. Python preferred." };
+  const resume2 = "Analyst at Gamma 2019-2024. Built SQL reports and dashboards in Excel.";
+  P.SKILL_CHECK.unsupported = (line, source, terms) => terms.filter((t) => line.toLowerCase().includes(t) && !source.toLowerCase().includes(t));
+  P.SKILL_CHECK.generic = new Set();
+  const guarded = [
+    P.writtenSound("I have built SQL reports at Gamma. I also created Tableau dashboards for the sales team.", { resume: resume2, job: job2 }),
+    P.writtenSound("I have built SQL reports at Gamma for several years now.", { resume: resume2, job: job2 }),
+  ];
+  Object.assign(P.SKILL_CHECK, keep);
+  check("answers (mx): a written answer naming a skill the person's resume does not carry is not typed", guarded, [false, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

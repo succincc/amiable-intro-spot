@@ -46,7 +46,7 @@ import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./fact
 import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning } from "./options.mjs";
 import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
-import { composeAnswer } from "./ats.mjs";
+import { composeAnswer, requirementTerms } from "./ats.mjs";
 import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
 import { soundAnswer } from "./untrusted.mjs";
 import fs from "node:fs";
@@ -233,7 +233,7 @@ function employmentKey(question, company) {
     .replace(/^have you ever been worked\b/, "have you ever worked")
     // "any of the X Family of Companies" (Workday): X and its companies, as
     // "X or any of its companies" reads (mx/answers, 30 Nov 2026).
-    .replace(/\b(?:any (?:of )?)?(?:the )?this employer (?:family of (?:companies|brands|businesses)|family)\b/g, "this employer or any of its family of companies");
+    .replace(/\b(?:any (?:of )?)?(?:the )?this employer family of (?:companies|brands|businesses)\b/g, "this employer or any of its family of companies");
 }
 
 const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
@@ -511,6 +511,23 @@ const DISCLOSES = /\b(citizen(ship)?|visa|sponsor\w*|green card|immigra\w*|disab
  * page or a model put there for a program (untrusted.mjs soundAnswer: an
  * address, a link, a phone number or a code that is not the person's own).
  */
+// A written answer names no skill, tool or credential the posting screens
+// for that the person's own resume does not carry (tailor.mjs
+// unsupportedTerms with fitrank.mjs GENERIC, the tailored resume's own
+// check): read where those exports are there, and not otherwise (they come
+// with another branch). mx/answers, 30 Nov 2026.
+export const SKILL_CHECK = { unsupported: null, generic: null };
+import("./tailor.mjs").then((m) => { if (typeof m.unsupportedTerms === "function") SKILL_CHECK.unsupported = m.unsupportedTerms; }).catch(() => {});
+import("./fitrank.mjs").then((m) => { if (m.GENERIC instanceof Set) SKILL_CHECK.generic = m.GENERIC; }).catch(() => {});
+function namesUnsupportedSkill(a, resume, job) {
+  const { unsupported, generic } = SKILL_CHECK;
+  if (!unsupported || !generic || !String(job?.description ?? job?.full_description ?? "").trim() || !String(resume ?? "").trim()) return false;
+  let terms = [];
+  try { terms = [...new Set(requirementTerms(String(job?.description ?? job?.full_description ?? ""), 60, String(job?.company ?? "")).filter((t) => t.weight >= 3).map((t) => String(t.term).toLowerCase()).filter((t) => !generic.has(t)))]; } catch { terms = []; }
+  if (!terms.length) return false;
+  try { return a.split(/(?<=[.!?])\s+/).some((line) => unsupported(line, String(resume), terms).length > 0); } catch { return true; }
+}
+
 export function writtenSound(text, { resume = "", job = null, maxLength = null } = {}) {
   const a = String(text ?? "").trim();
   if (a.length < 20) return false;
@@ -520,6 +537,8 @@ export function writtenSound(text, { resume = "", job = null, maxLength = null }
   if (!soundAnswer(a, known)) return false;
   const numbers = new Set(known.match(/\d+(?:\.\d+)?/g) ?? []);
   for (const n of a.match(/\d+(?:\.\d+)?/g) ?? []) if (!numbers.has(n)) return false;
+  // A sentence naming a skill the person never claimed: not typed (the template, or the person, instead).
+  if (namesUnsupportedSkill(a, resume, job)) return false;
   return true;
 }
 

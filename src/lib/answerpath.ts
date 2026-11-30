@@ -161,7 +161,7 @@ function employmentKey(question: string, company: string): string {
     .replace(/^have you ever been worked\b/, "have you ever worked")
     // "any of the X Family of Companies" (Workday): X and its companies, as
     // "X or any of its companies" reads (mx/answers, 30 Nov 2026).
-    .replace(/\b(?:any (?:of )?)?(?:the )?this employer (?:family of (?:companies|brands|businesses)|family)\b/g, "this employer or any of its family of companies");
+    .replace(/\b(?:any (?:of )?)?(?:the )?this employer family of (?:companies|brands|businesses)\b/g, "this employer or any of its family of companies");
 }
 
 const FOLLOW_UP =
