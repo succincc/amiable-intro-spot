@@ -13,8 +13,10 @@
  * the public "cxs" record of each posting (placing.mjs workdayDetailUrl),
  * one host at a time, a few seconds apart, waiting out every 429 as the host
  * asks (Retry-After, or a doubling wait), slowing that host further after
- * each refusal and leaving it for the next run after a few in a row. A read
- * is kept for three days (WDPLACES_CACHE), so a posting is asked once.
+ * each refusal and leaving it for the next run after a few in a row. What a
+ * record says is kept for the run (and in a file only where WDPLACES_CACHE
+ * names one), and its places are written back as the posting's location, so
+ * a posting read once is never asked again.
  * Budgeted: WDPLACES_MAX_READS reads and WDPLACES_BUDGET_MS per run.
  *
  * Then the person's geography exactly as today: the places the posting
@@ -204,10 +206,10 @@ export async function resolvePass({ jobs, home, cfg, homeState, reader, cache, w
     if (v.verdict === "within" && job.status === "queued") out.withinQueued++;
     if (!write) continue;
     if (v.verdict === "within" || v.verdict === "beyond") {
-      if (await write(job, { location: v.location, lat: v.best.lat, lon: v.best.lon, distance_miles: v.best.miles })) out.written++;
+      if (await write(job, { location: v.location.slice(0, 300), lat: v.best.lat, lon: v.best.lon, distance_miles: v.best.miles })) out.written++;
     } else if (v.location && (v.verdict === "abroad" || v.verdict === "unplaced" || v.verdict === "other_state")) {
       // The posting's own places, written as its location: measure.mjs reads them next.
-      if (await write(job, { location: v.location })) out.written++;
+      if (await write(job, { location: v.location.slice(0, 300) })) out.written++;
     }
   }
   return out;
@@ -244,7 +246,10 @@ if (isMain && env.WDPLACES_IMPORT_ONLY !== "1") {
     if (rows.length < 1000) break;
   }
   const reader = pacedReader({ gapMs: Number(env.WDPLACES_GAP_MS ?? 3000), maxReads: Number(env.WDPLACES_MAX_READS ?? 120), budgetMs: Number(env.WDPLACES_BUDGET_MS ?? 6 * 60_000) });
-  const cache = placeCache(env.WDPLACES_CACHE ?? ".cache/wdplaces.json");
+  // Kept between runs by the posting itself: its places are written back as its
+  // location, so it is never asked again. A file cache only where asked for
+  // (WDPLACES_CACHE), never on a runner of this public repository.
+  const cache = placeCache(env.WDPLACES_CACHE || null);
   const write = APPLY
     ? async (job, patch) => {
       // Only while it is still waiting and still unmeasured: nothing claimed, pressed or held is touched.

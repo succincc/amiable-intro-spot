@@ -68,13 +68,9 @@ jobs:
       # public record read, paced and 429-aware, queued first, with its own
       # budget, before measure.mjs spends its reads on the held ones
       # (wdplaces.mjs). Writes only the places and the distance; the claim
-      # decides by the radius. Never holds the measuring back.
-      - name: Postings in several places, placed from their own record
-        uses: actions/cache@v4
-        with:
-          path: .cache/wdplaces.json
-          key: wdplaces-${{ github.run_id }}
-          restore-keys: wdplaces-
+      # decides by the radius. Never holds the measuring back. No file cache
+      # here (a cache of a public repository can be read by others): the
+      # places written back to each posting are what is kept.
       - name: Postings in several places, measured
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -82,7 +78,7 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
-        run: node forusers.mjs wdplaces.mjs || echo "postings in several places: not placed this time; measure.mjs tries them as before"
+        run: node forusers.mjs wdplaces.mjs || echo "postings in several places not placed this time; measure.mjs tries them as before"
       - name: Measure
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -159,7 +155,7 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           FIT_RANK_WRITE: ${{ vars.FIT_RANK_WRITE || '0' }}
-        run: node forusers.mjs fitwrite.mjs || echo "fit order: not written this time; the claim orders by the rating as before"
+        run: node forusers.mjs fitwrite.mjs || echo "fit order not written this time; the claim orders by the rating as before"
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:

@@ -22,7 +22,8 @@ export const removeMember = createServerFn({ method: "POST" })
     const admin = supabaseAdmin as any;
     // Only someone on the list of requests, and never an owner: never a login that is not there.
     const { data: row } = await admin.from("members").select("user_id").eq("user_id", id).maybeSingle();
-    const { data: isOwner } = await admin.from("app_owner").select("user_id").eq("user_id", id).maybeSingle();
+    const { data: isOwner, error: ownerUnread } = await admin.from("app_owner").select("user_id").eq("user_id", id).maybeSingle();
+    if (ownerUnread) return { ok: false as const, message: "Could not check who the owner is; nothing was removed." };
     const refused = removalRefusal(context.userId, id, !!isOwner, !!row);
     if (refused) return { ok: false as const, message: refused };
     const gone = await supabaseAdmin.auth.admin.deleteUser(id);
