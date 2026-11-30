@@ -5459,7 +5459,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
   ], [true, true, true, true, true, true]);
 }
 
@@ -6080,7 +6080,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
   ], [true, true, true, true, true, true]);
 }
 {
@@ -6258,6 +6258,25 @@ quiet.hideJob({ company: "ZQ" });
   ]);
   check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1 });
   check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["breezy", 1, 0]]);
+}
+
+// ---------------------------------------------------------------------------
+// BambooHR and JazzHR held and handed to the person unopened (30 Nov)
+// ---------------------------------------------------------------------------
+{
+  const fs = await import("node:fs");
+  const H = await import("./syshandoff.mjs");
+  const wf = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const held = (wf.match(/\n\s+HOLD_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
+  const handed = (wf.match(/\n\s+HANDOFF_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
+  check("apply.yml: BambooHR and JazzHR are held by name and handed to the person unopened, as Ashby is", [H.handoffSystems(held), H.handoffSystems(handed)], [["ashby", "bamboohr", "jazzhr"], ["ashby", "bamboohr", "jazzhr"]]);
+  const notes = ["bamboohr", "jazzhr"].map((s) => H.handoffNote(s));
+  check("syshandoff: BambooHR's and JazzHR's notes name the system, say nothing was typed or sent, and only one never opened counts as handed over", [
+    /^BambooHR: handed to you unopened\./.test(notes[0]), /^JazzHR: handed to you unopened\./.test(notes[1]), notes.every((n) => /Nothing was typed or sent/.test(n)),
+    H.handedOver({ last_error: notes[0] }, "bamboohr"), H.handedOver({ last_error: notes[1] }, "jazzhr"), H.handedOver({ last_error: notes[1], applied_at: "2026-11-30T04:00:00Z" }, "jazzhr"), H.handedOver({ last_error: notes[0] }, "jazzhr"),
+  ], [true, true, true, true, true, false, false]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

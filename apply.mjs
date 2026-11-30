@@ -24,7 +24,7 @@ import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
-import { handoffSystems, handoffNote as systemHandoffNote } from "./syshandoff.mjs";
+import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -15946,7 +15946,7 @@ const main = async () => {
         if (out?.length) { console.log(`handed to the person unopened, its Submit meeting a human check for this browser (${sys}, HANDOFF_SYSTEMS): ${out.length}`); used("posting handed to the person unopened: its system's Submit meets a human check", out.length); }
       } catch { /* the queue is as it was */ }
     }
-    for (const sys of ["ashby"].filter((s) => !handing.includes(s) && !HOLD_SYSTEMS.has(s))) {
+    for (const sys of HANDED_BEFORE.filter((s) => !handing.includes(s) && !HOLD_SYSTEMS.has(s))) {
       try {
         const prefix = systemHandoffNote(sys).split(".")[0];
         const back = await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&ats=eq.${sys}&last_error=like.${encodeURIComponent(prefix)}*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,submitted_at,applied_at`, {
