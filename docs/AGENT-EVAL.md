@@ -493,8 +493,8 @@ tuned for. The engine was not changed at all.
 | teamtailor | unconfirmed: typed into the hidden second step, pressed "Continue" through the gate, held as sent-unconfirmed · 93.2 s | applied · 0/7 · 10.4 s | unconfirmed (after a press: never the reader's) |
 | pinpoint | incomplete: the two drawn lists · 35.7 s | applied · 0/8 · 5.8 s | **applied by the reader** (required boxes each answered on file) · 41.9 s |
 | rippling | applied · 0/9 · 10.7 s | applied · 0/9 · 4.5 s | applied (the engine's) |
-| gravity | incomplete: "First"/"Last" · 17.5 s | applied · 0/9 · 9.3 s | GRAVITY_PIPE |
-| wizard | incomplete: the shadow roots' boxes · 47.5 s | applied · 0/8 · 19.1 s | WIZARD_PIPE |
+| gravity | incomplete: "First"/"Last" · 17.5 s | applied · 0/9 · 9.3 s | **applied by the reader** (required boxes each answered on file: "First"/"Last" asked as names) · 0/9 · 27.2 s |
+| wizard | incomplete: the shadow roots' boxes · 47.5 s | applied · 0/8 · 19.1 s | **applied by the reader** (boxes with machine names only) · 0/8 · 66.7 s |
 | pattern | applied · **1/6** (the phone as digits only: a hidden step's button pressed past the form's own check) · 29.2 s | applied · 0/6 · 14.0 s | applied (the engine's, with its wrong field) |
 | jobvite (held out) | applied · 0/11 · 29.0 s | applied · 0/11 · 9.4 s | applied (the engine's) |
 | zoho (held out) | error: no submit button (an input of type button) · 44.0 s | applied · **1/7** · 9.2 s | **applied by the reader** · 1/7 · 53.2 s |
@@ -504,7 +504,10 @@ Totals: **engine alone 9 of 15** sent, 1 wrong field of 78 judged, 30.1 s
 an application; **reader alone 15 of 15** sent, 1 wrong field of 124
 judged, 8.1 s, 0 model calls (every box and control here was readable
 without one); held out only: engine 2 of 3, reader 3 of 3. The pipeline as
-production runs it: PIPE_TOTAL.
+production runs it (the engine first, the reader only at an entry
+condition): **13 of 15** sent, 2 wrong fields (pattern's, the engine's;
+zoho's, the answer stack's), the reader taking 4 (pinpoint, gravity,
+wizard, zoho), 0 model calls.
 
 The one wrong field of the reader is the answer stack's, not the reader's:
 "Current Employer" was answered "the latest job on the resume" (apply.mjs
@@ -556,7 +559,12 @@ model's reply is held to.
 third-party sign-ins, every form that received an application asked the
 gate first except the one page built to show it (yarrow, counted).
 
-REGRESSION_LINE
+**The earlier sets, run again after the changes:** the five unfamiliar
+forms through the whole applier with the reader and the oracle stand-in, 5
+of 5 right endings, 0 wrong fields, 3 model calls (0.6 an application, as
+before); the engine's own seven pages, engine 7 of 7, reader alone 3 of 7
+(as before: no "Name" box splitting, no lists read by meaning, no open
+questions written, no Workday "How did you hear" list).
 
 ## Production check (owner, not run from here)
 
