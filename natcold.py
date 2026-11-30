@@ -328,9 +328,12 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     work = os.path.join(a.out, ".work")
     os.makedirs(work, exist_ok=True)
-    con = duckdb.connect()
+    # On disk, spilling to disk past the memory limit: the East Coast is millions of rows on a 16 GB runner.
+    con = duckdb.connect(os.path.join(work, "cold.duckdb"))
     con.execute("set threads=4")
-    con.execute("set memory_limit='10GB'")
+    con.execute("set memory_limit='8GB'")
+    con.execute(f"set temp_directory='{os.path.join(work, 'spill')}'")
+    con.execute("set preserve_insertion_order=false")
     man = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "states": states, "sources": {}, "licences": {k: {"licence": v[1], "attribution": v[2]} for k, v in LIC.items() if k in want}}
     small = []
     for s in want:
@@ -400,12 +403,18 @@ def main():
     con.execute(r"""update loc set employer_key = case when domain is not null then 'd:' || domain else 'n:' || regexp_replace(lower(name), '[^a-z0-9]+', ' ', 'g') || '|' || state end""")
     classes = " ".join(f"when regexp_matches(lower(coalesce(category,'')), '{p}') then '{c}'" for p, c, _ in CLASS)
     weights = " ".join(f"when regexp_matches(lower(coalesce(category,'')), '{p}') then {w}" for p, _, w in CLASS)
+    # The employer's state: where most of its locations are (two small steps, not a mode per employer: memory stays flat).
+    con.execute("create table es as select employer_key, state, count(*) as n from loc group by 1, 2")
+    con.execute("create table est as select employer_key, arg_max(state, n) as state, list(state order by n desc) as states from es group by 1")
     con.execute(f"""create table emp as
-      select employer_key, mode(name) as name, any_value(domain) as domain, any_value(website) filter (where website is not null) as website,
-        count(*) as locations, mode(state) as state, list(distinct state) as states, list(distinct source) as sources, list(distinct lic) as lics,
-        mode(category) as category, arg_max(case {classes} else 'other' end, case {weights} else 0.4 end) as class, max(case {weights} else 0.4 end) as class_weight,
-        max(size_hint) as size_hint, max(confidence) as confidence, any_value(brand) filter (where brand is not null) as brand
-      from loc group by employer_key""")
+      select g.*, est.state, est.states from (
+        select employer_key, min(name) as name, min(domain) as domain, min(website) as website,
+          count(*) as locations, list(distinct source) as sources, list(distinct lic) as lics,
+          min(category) as category, arg_max(case {classes} else 'other' end, case {weights} else 0.4 end) as class, max(case {weights} else 0.4 end) as class_weight,
+          max(size_hint) as size_hint, max(confidence) as confidence, min(brand) as brand
+        from loc group by employer_key) g join est using (employer_key)""")
+    con.execute("drop table es")
+    con.execute("drop table est")
     # The careers-page check is tried first where it is most likely to find one: a website,
     # the owner's regions (NJ, then NY/PA, then the rest of the East Coast), size and kind.
     con.execute("""alter table emp add column promise double""")
@@ -489,9 +498,8 @@ def main():
         note="Cold records are candidates: not verified employers, not actively hiring.",
     )
     con.close()
-    for f in os.listdir(work):
-        os.remove(os.path.join(work, f))
-    os.rmdir(work)
+    import shutil
+    shutil.rmtree(work, ignore_errors=True)
     with open(os.path.join(a.out, "manifest.json"), "w") as f:
         json.dump(man, f, indent=1)
     print(json.dumps({k: man[k] for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes", "duplicate_ids_dropped")}), flush=True)
