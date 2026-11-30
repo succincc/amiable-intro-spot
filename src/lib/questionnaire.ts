@@ -37,7 +37,13 @@
 // One question under its several writings: the engine's normalize.mjs
 // questionKey, word for word.
 // --------------------------------------------------------------------------
-import { MORE_STATEMENT_LABELS, moreSettles, moreStatementFor } from "./answerpath.ts";
+import {
+  MORE_STATEMENT_LABELS,
+  machineStop,
+  moreSettles,
+  moreStatementFor,
+  stemStatement,
+} from "./answerpath.ts";
 
 const NUMBER_WORDS: Array<[string, string]> = [
   ["twenty one", "21"],
@@ -776,7 +782,10 @@ export function buildQuestionnaire(input: {
     waitingPostings++;
     const company = j.company ?? null;
     const blocking = new Set<string>();
-    for (const s of stops) {
+    for (const s0 of stops) {
+      // Workday's box id for "have you worked here before" is that question (answerpath.ts).
+      const machine = machineStop(s0.item);
+      const s = machine === s0.item ? s0 : { item: machine, cut: false };
       const stopKey = questionKey(s.item, company ?? "");
       if (!stopKey) continue;
       // Answered already, in any writing: not asked again.
@@ -808,7 +817,14 @@ export function buildQuestionnaire(input: {
           ? null
           : moreStatementFor(s.item, company ?? "", profile);
       const field = more ? null : onField;
-      const st = narrow ?? more;
+      // A stop the note kept only the start of, with no whole writing on
+      // record: the statement its start says it is (answerpath.ts).
+      const stem =
+        !narrow && !more && cut && !onField
+          ? stemStatement(s.item, company ?? "", profile, statements, statementTimes)
+          : null;
+      if (stem?.settled) continue;
+      const st = narrow ?? more ?? stem?.id ?? null;
       // Settled by the person's answer to the statement it is one wording of.
       if (narrow && statementSettles(narrow, statements[narrow], profile?.["resume_text"], company))
         continue;

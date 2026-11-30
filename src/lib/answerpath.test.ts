@@ -135,3 +135,40 @@ describe("the review asks one item for every wording and employer one answer set
     expect(said.entries.some((e) => e.key === "statement:relatives")).toBe(false);
   });
 });
+
+describe("a stop the note kept only the start of, and Workday's box id", () => {
+  const cutJob = (id: string, company: string, item: string) => ({
+    id,
+    company,
+    last_error: `Filled 9 fields. refused to move past this screen over: ${item}`,
+    status: "needs_help",
+    help_reason: "incomplete",
+    applied_at: null,
+    confirm_state: null,
+  });
+  // 60 characters: the note's own cut.
+  const stem = "Are you a former employee (including as a co-op/intern but n";
+  const jobs = [cutJob("a", "Delta Corp", stem), cutJob("b", "Echo Co", "candidateispreviousworker")];
+  const profile = { resume_text: "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n" };
+  it("is asked as the statement, once, and settled by it as the engine offers it again", () => {
+    expect(stem.length).toBe(60);
+    const q = Q.buildQuestionnaire({ jobs, answers: [], profile });
+    expect(q.groups.map((g) => [g.key, g.blocks])).toEqual([["statement:resume_complete", 2]]);
+    const said = Q.buildQuestionnaire({
+      jobs,
+      answers: [],
+      profile,
+      statements: { resume_complete: "Yes" },
+      statementTimes: { resume_complete: A.GROUP_WORDING_AT },
+    });
+    expect(said.groups).toEqual([]);
+    for (const j of jobs)
+      expect(
+        engine.planPosting(j, {
+          profile: { ...profile, statements: { resume_complete: "Yes" } },
+          at: { resume_complete: A.GROUP_WORDING_AT },
+        }).answerable,
+      ).toBe(true);
+  });
+});
+

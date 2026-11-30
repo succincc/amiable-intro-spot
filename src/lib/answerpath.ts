@@ -372,3 +372,50 @@ export function moreSettles(
   }
   return said === "No";
 }
+
+/** As answerpath.mjs machineStop: Workday's box id for "have you worked here before" is that question, in its widest wording. */
+export const PREVIOUS_WORKER = "Have you ever been employed by this employer or any of its companies?";
+export function machineStop(item: string): string {
+  const t = String(item ?? "").trim();
+  return /^candidate\s*is\s*previous\s*worker\b/i.test(t) ? PREVIOUS_WORKER : t;
+}
+
+const PRIOR_STEM =
+  /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
+const RELATIVE_STEM =
+  /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|family members?|immediate family|household|related to|spouse|domestic partner|significant other)\b/;
+
+/**
+ * As answerpath.mjs stemPlan, for a stop the note kept only the start of:
+ * the statement it is one wording of ("resume_complete", "relatives"), and
+ * whether the person's answer settles it, or null.
+ */
+export function stemStatement(
+  stem: string,
+  company: string,
+  profile: Record<string, unknown> | null,
+  statements: Record<string, string>,
+  times: Record<string, string>,
+): { id: string; settled: boolean } | null {
+  const k = employmentKey(stem, company).replace(/ ?\S*$/, "");
+  if (k.length < 20 || FOLLOW_UP.test(k)) return null;
+  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) {
+    const at = times["resume_complete"];
+    const words = questionKey(profile?.["resume_text"]).split(" ");
+    const names = employerNames(company);
+    const settled =
+      statements["resume_complete"] === "Yes" &&
+      !!at &&
+      Date.parse(at) >= Date.parse(GROUP_WORDING_AT) &&
+      names.length > 0 &&
+      !names.some((n) => joined(n).length < 3 || hasWords(words, n));
+    return { id: "resume_complete", settled };
+  }
+  if (
+    RELATIVE_STEM.test(k) &&
+    !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k) &&
+    (namesEmployer(k, company) || /\b(employed|works?|working|employees?)\b/.test(k))
+  )
+    return { id: "relatives", settled: statements["relatives"] === "No" };
+  return null;
+}

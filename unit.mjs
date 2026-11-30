@@ -5519,6 +5519,21 @@ quiet.hideJob({ company: "ZQ" });
       /if \(answer && !writtenSound\(answer, checkOf\)\) \{/.test(src),
     ], [true, true, false, false, false, false, false, true, true]);
   }
+  // A stop the note kept only the start of: offered again only where the person's statement answers the whole question whatever its end, and the applier reads it whole.
+  {
+    const p = { resume_text: "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n", statements: { resume_complete: "Yes", relatives: "No" } };
+    const late = { resume_complete: P.GROUP_WORDING_AT };
+    check("answer path: a stop cut short is read from its start only for the statement-based No, and Workday's box id is its own question", [
+      P.stemPlan("Are you a former employee (including as a co-op/intern but not including as a", "Delta Corp", p, late)?.answer ?? null,
+      P.stemPlan("Are you a former employee (including as a co-op/intern but not including as a", "Delta Corp", p, {})?.answer ?? null,
+      P.stemPlan("Have you ever been employed by Gamma Retail or any of its", "Gamma Retail", p, late)?.answer ?? null,
+      P.stemPlan("do you have a relative or significant other that works for", "Delta Corp", p, {})?.answer ?? null,
+      P.stemPlan("do you have a relative or significant other that works for", "Delta Corp", { ...p, statements: {} }, {})?.answer ?? null,
+      P.stemPlan("Do you have a conflict of interest with any relative who wo", "Delta Corp", p, late)?.answer ?? null,
+      P.stemPlan("Have you ever work", "Delta Corp", p, late)?.answer ?? null,
+      P.machineStop("candidateispreviousworker candidateispreviousworker have you previous"), P.machineStop("Are you 18 or older?"),
+    ], ["No", null, null, "No", null, null, null, P.PREVIOUS_WORKER, "Are you 18 or older?"]);
+  }
   check("answer path: verify.yml runs the reporter as its last step", [/run: node forusers\.mjs answerreach\.mjs\s*$/.test(fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8"))], [true]);
 }
 

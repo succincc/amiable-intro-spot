@@ -10828,7 +10828,12 @@ function previousWorker(profile, label = "") {
   // (answerpath.mjs).
   const p = { ...profile, statements: { ...HOLD.more.said, ...(profile?.statements ?? {}) } };
   const at = HOLD.more.at.resume_complete ?? null;
-  return (deducePrior(label, p, ROLE_ROWS, at) ?? deducePrior("Have you ever been employed by this employer or any of its companies?", p, ROLE_ROWS, at))?.answer ?? null;
+  const own = deducePrior(label, p, ROLE_ROWS, at);
+  if (own) return own.answer;
+  // A label that does not read (a time limit, a capacity): only the "No"
+  // of never having worked there at all answers it, never a "Yes".
+  const wide = deducePrior("Have you ever been employed by this employer or any of its companies?", p, ROLE_ROWS, at)?.answer ?? null;
+  return wide === "No" || !String(label ?? "").trim() ? wide : null;
 }
 
 /**

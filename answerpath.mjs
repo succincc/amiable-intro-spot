@@ -43,7 +43,7 @@
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
-import { fitAnswer, topicOf } from "./options.mjs";
+import { fitAnswer, topicOf, sponsorshipNowOrLater } from "./options.mjs";
 import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer } from "./ats.mjs";
@@ -417,6 +417,7 @@ export function writtenSound(text, { resume = "", job = null, maxLength = null }
 }
 
 const PERSON_ONLY = /^(statement:|fact:|selfid:|profile:)/;
+const SPONSOR_WORDS = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/;
 const FACT_KEYS = new Map(Object.entries(FACT_ITEM).map(([f, q]) => [questionKey(q), f]));
 
 /**
@@ -457,6 +458,20 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: null };
     if (lines.length && !fits(v)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
     if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
+  }
+  // Sponsorship and work rights for the United States, asking nothing else:
+  // the applier's rules answer them from the facts on file (apply.mjs
+  // answerQuestion, options.mjs sponsorshipNowOrLater); held, they wait on
+  // the fact.
+  {
+    let t = "other";
+    try { t = topicOf(question, company); } catch { t = "other"; }
+    if ((t === "sponsorship" || t === "workauth") && aboutUS(question, p) && !isCompound(question)) {
+      const f = t === "sponsorship" || SPONSOR_WORDS.test(questionKey(question)) ? "needs_sponsorship" : "work_authorized";
+      if (!String(p[f] ?? "").trim()) return { source: "person", answer: null, ask: `fact:${f}`, modelCalls: 0, why: null };
+      const v = t === "sponsorship" ? sponsorshipNowOrLater(question, p) : SPONSOR_WORDS.test(questionKey(question)) ? null : String(p.work_authorized);
+      if (v && (!lines.length || fits(v))) return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
+    }
   }
   // 3: the statements the person answered, and the deductions above.
   const st = statementAnswer(question, p);
@@ -533,6 +548,50 @@ export function leftKind(question, company = "", cut = false) {
   return "other";
 }
 
+/**
+ * A stop named by Workday's own box id for "have you worked here before"
+ * ("candidateIsPreviousWorker", sometimes before the start of its label):
+ * the question that box always asks, in its widest wording (apply.mjs
+ * previousWorker reads the box the same where its label does not read).
+ */
+export const PREVIOUS_WORKER = "Have you ever been employed by this employer or any of its companies?";
+export function machineStop(item) {
+  const t = String(item ?? "").trim();
+  if (!/^candidate\s*is\s*previous\s*worker\b/i.test(t)) return t;
+  return PREVIOUS_WORKER;
+}
+
+const PRIOR_STEM = /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
+const RELATIVE_STEM = /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|family members?|immediate family|household|related to|spouse|domestic partner|significant other)\b/;
+
+/**
+ * What the applier, reading a question whole on the live form, would answer
+ * of a stop the note kept only the start of: only the answer path's
+ * statement-based "No" (prior employment, read in its widest wording; a
+ * relative at the employer), and only where the start says which question
+ * it is. A guess about the end is never typed: the applier answers the
+ * whole question as it reads it, so this decides only whether the posting
+ * is worth offering again.
+ */
+export function stemPlan(stem, company = "", p = {}, at = {}) {
+  const k = employmentKey(stem, company).replace(/ ?\S*$/, "");
+  if (k.length < 20 || FOLLOW_UP.test(k)) return null;
+  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) {
+    if (p?.statements?.resume_complete !== "Yes") return null;
+    if (!(at?.resume_complete && Date.parse(at.resume_complete) >= Date.parse(GROUP_WORDING_AT))) return null;
+    const words = questionKey(p?.resume_text ?? "").split(" ");
+    const names = employerNames(company);
+    if (!names.length || names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+    return { answer: "No", why: "the person said their resume lists every employer; the applier reads the whole question on the form" };
+  }
+  if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k)) {
+    if (p?.statements?.relatives !== "No") return null;
+    if (!(namesEmployer(k, company) || /\b(employed|works?|working|employees?)\b/.test(k))) return null;
+    return { answer: "No", why: "the person said no relative works for an employer they apply to; the applier reads the whole question on the form" };
+  }
+  return null;
+}
+
 /** Whether a stop's question is this one: as src/lib/questionnaire.ts keyMatches (a stop cut short, as far as it goes). */
 function keyMatches(stopKey, cut, key) {
   if (!stopKey || !key) return false;
@@ -570,14 +629,23 @@ export function fullWording(stop, company = "", waiting = []) {
 export function planPosting(job, ctx = {}) {
   const p = { ...(ctx.profile ?? {}), posting_company: job?.company ?? "" };
   const items = [];
-  for (const st of stopsOf(job?.last_error)) {
-    const s = fullWording(st, job?.company ?? "", ctx.waiting ?? []);
+  const company = job?.company ?? "";
+  for (const st0 of stopsOf(job?.last_error)) {
+    const item = machineStop(st0.item);
+    const st = item === st0.item ? st0 : { item, cut: item === PREVIOUS_WORKER ? false : st0.cut };
+    const s = fullWording(st, company, ctx.waiting ?? []);
+    if (s.cut) {
+      // Only the start of it on record: what the applier would answer reading it whole, from the statements alone.
+      const d = stemPlan(s.question, company, p, ctx.at ?? {});
+      if (d) items.push({ source: "deduced", ask: null, cut: true, stem: true, modelCalls: 0, kind: null });
+      else items.push({ source: "person", ask: askOf(s.question, company, p), cut: true, modelCalls: 0, kind: leftKind(s.question, company, true) });
+      continue;
+    }
     const r = planAnswer(s.question, s.options, { ...ctx, profile: p, posting: job });
-    if (s.cut && r.source !== "person") items.push({ source: "person", ask: askOf(s.question, job?.company ?? "", p), cut: true, modelCalls: 0, kind: leftKind(s.question, job?.company ?? "", true) });
-    else items.push({ source: r.source, ask: r.ask, cut: s.cut, modelCalls: r.modelCalls, kind: r.source === "person" ? leftKind(s.question, job?.company ?? "", s.cut) : null });
+    items.push({ source: r.source, ask: r.ask, cut: false, modelCalls: r.modelCalls, kind: r.source === "person" ? leftKind(s.question, company, false) : null });
   }
   const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
-  return { answerable: items.length > 0 && asks.length === 0, items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
+  return { answerable: items.length > 0 && asks.length === 0, onStems: items.some((i) => i.stem), items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
 }
 
 /**
