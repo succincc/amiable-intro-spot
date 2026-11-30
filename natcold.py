@@ -46,6 +46,9 @@ LIC = {
 }
 # ZIP3 to state, for a record whose region is missing or spelled out.
 Z3 = [(5, 5, "NY"), (10, 27, "MA"), (28, 29, "RI"), (30, 38, "NH"), (39, 49, "ME"), (50, 54, "VT"), (55, 55, "MA"), (56, 59, "VT"), (60, 69, "CT"), (70, 89, "NJ"), (100, 149, "NY"), (150, 196, "PA"), (197, 199, "DE"), (200, 200, "DC"), (201, 201, "VA"), (202, 205, "DC"), (206, 219, "MD"), (220, 246, "VA"), (247, 268, "WV"), (270, 289, "NC"), (290, 299, "SC"), (300, 319, "GA"), (320, 339, "FL"), (341, 349, "FL"), (350, 369, "AL"), (370, 385, "TN"), (386, 397, "MS"), (398, 399, "GA"), (400, 427, "KY"), (430, 458, "OH"), (460, 479, "IN"), (480, 499, "MI"), (500, 528, "IA"), (530, 549, "WI"), (550, 567, "MN"), (569, 569, "DC"), (570, 577, "SD"), (580, 588, "ND"), (590, 599, "MT"), (600, 629, "IL"), (630, 658, "MO"), (660, 679, "KS"), (680, 693, "NE"), (700, 714, "LA"), (716, 729, "AR"), (730, 749, "OK"), (750, 799, "TX"), (800, 816, "CO"), (820, 831, "WY"), (832, 838, "ID"), (840, 847, "UT"), (850, 865, "AZ"), (870, 884, "NM"), (885, 885, "TX"), (889, 898, "NV"), (900, 961, "CA"), (967, 968, "HI"), (970, 979, "OR"), (980, 994, "WA"), (995, 999, "AK")]
+# Each East Coast state's box (lon/lat, rounded outward): a run for a few states reads only their row groups.
+BOX = {"NJ": (-75.6, 38.9, -73.9, 41.4), "NY": (-79.8, 40.5, -71.8, 45.1), "PA": (-80.6, 39.7, -74.7, 42.3), "CT": (-73.8, 40.9, -71.8, 42.1), "MA": (-73.6, 41.2, -69.9, 42.9), "RI": (-71.9, 41.1, -71.1, 42.1), "NH": (-72.6, 42.7, -70.6, 45.4), "VT": (-73.5, 42.7, -71.4, 45.1), "ME": (-71.1, 43.0, -66.9, 47.5), "DE": (-75.8, 38.4, -75.0, 39.9), "MD": (-79.5, 37.9, -75.0, 39.8), "DC": (-77.2, 38.8, -76.9, 39.0), "VA": (-83.7, 36.5, -75.2, 39.5), "WV": (-82.7, 37.2, -77.7, 40.7), "NC": (-84.4, 33.8, -75.4, 36.6), "SC": (-83.4, 32.0, -78.5, 35.3), "GA": (-85.7, 30.3, -80.8, 35.1), "FL": (-87.7, 24.4, -79.9, 31.1)}
+US48 = (-125.0, 24.3, -66.8, 49.5)
 NAMES = {"new jersey": "NJ", "new york": "NY", "pennsylvania": "PA", "connecticut": "CT", "massachusetts": "MA", "rhode island": "RI", "new hampshire": "NH", "vermont": "VT", "maine": "ME", "delaware": "DE", "maryland": "MD", "district of columbia": "DC", "virginia": "VA", "west virginia": "WV", "north carolina": "NC", "south carolina": "SC", "georgia": "GA", "florida": "FL"}
 # Places that are not employers (nature, transport stops, homes, people's pages).
 NOT_EMPLOYER = r"(^|_)(park|parks|beach|lake|river|mountain|forest|trail|campground|playground|monument|statue|fountain|bridge|structure_and_geography|natural|scenic|lookout|island|waterfall|cemetery|bus_stop|parking|atm|atms|ev_charging|charging_station|public_toilet|post_box|mailbox|residential|apartments?|condominium|neighborhood|city|town|village|street|road|highway|public_figure|musician|band|artist|actor|writer|blog|fan|politician|topic|interest|event|festival|landmark|historical|place_of_worship|church|mosque|synagogue|temple|religious|garden|dog_park|picnic|swimming_pool|hiking|nature|island|bay|harbor|marina|lighthouse|ski_area|golf_course|sports_field|field|stadium_arena|home|house|personal|community_group|club|organization)($|_)"
@@ -285,9 +288,10 @@ def read_overture(con, states, seconds, out_path):
     brand = "brand.names.primary" if "brand" in cols else "null"
     ds = "sources[1].dataset" if "sources" in cols else "null"
     st_list = ",".join(f"'{s}'" for s in states)
-    # The East Coast's box (Florida's panhandle to Maine), US addresses only; the state from the address, else ZIP3.
-    xs = (-87.7, -66.8)
-    ys = (24.3, 47.6)
+    # The states' box (the lower 48's for a state with none listed), US addresses only; the state from the address, else ZIP3.
+    boxes = [BOX.get(s, US48) for s in states]
+    xs = (min(b[0] for b in boxes), max(b[2] for b in boxes))
+    ys = (min(b[1] for b in boxes), max(b[3] for b in boxes))
     q = f"""
       copy (
         select id, names.primary as name, websites[1] as website, {cat_expr} as category,
@@ -319,8 +323,8 @@ def main():
     ap.add_argument("--shortlist", type=int, default=25000)
     a = ap.parse_args()
     import duckdb
-    states = [s.strip().upper() for s in a.states.split(",") if s.strip()]
-    want = [s.strip() for s in a.sources.split(",") if s.strip()]
+    states = [s.strip().upper() for s in a.states.split(",") if re.match(r"^\s*[A-Za-z]{2}\s*$", s)]
+    want = [s.strip() for s in a.sources.split(",") if s.strip() in LIC]
     os.makedirs(a.out, exist_ok=True)
     work = os.path.join(a.out, ".work")
     os.makedirs(work, exist_ok=True)
