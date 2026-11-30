@@ -147,7 +147,8 @@ jobs:
         if: ${{ !cancelled() && github.event.inputs.bench != 'none' && github.event.inputs.bench != '' }}
         env:
           E2E_PARALLEL: ${{ github.event.inputs.parallel }}
-        run: node loadtest/e2e/bench.mjs "${{ github.event.inputs.bench }}" 6 | tee "$RUNNER_TEMP/bench.txt"
+          BENCH_SIZES: ${{ github.event.inputs.bench }}
+        run: node loadtest/e2e/bench.mjs "$BENCH_SIZES" 6 | tee "$RUNNER_TEMP/bench.txt"
       # SYNTHETIC form families: the engine's own filler against the fall-back
       # reader on forms neither was tuned on (benchforms.mjs), and on the
       # system-shaped forms (agentforms.mjs); then the hostile pages.
