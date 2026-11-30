@@ -77,6 +77,7 @@ import { FIELD_SELECTOR, confirmationAddress } from "./formkit.mjs";
 import { fenced, FENCE_RULE, UNSEEN } from "./untrusted.mjs";
 import { finalWords, FIELD_REFUSAL } from "./submitgate.mjs";
 import { boardOfPosting, systemOf } from "./boardroute.mjs";
+import { placeOption } from "./normalize.mjs";
 
 /** The operations a plan may hold; nothing else is ever carried out. */
 export const OPS = ["fill", "upload", "click", "next", "submit", "stop"];
@@ -848,7 +849,26 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return true;
   };
-  const byId = (id) => (id ? document.getElementById(id) : null);
+  // An element's own document or open shadow root: its label and the
+  // words it names by id are looked for there first.
+  const rootOf = (e) => (e && e.getRootNode ? e.getRootNode() : document);
+  const byId = (id, from = null) => {
+    if (!id) return null;
+    const r = from ? rootOf(from) : document;
+    return (r.getElementById ? r.getElementById(id) : null) ?? document.getElementById(id);
+  };
+  // Every element a selector matches, in the page and in every open shadow
+  // root under it (a custom element's own boxes), a few roots deep.
+  const deep = (sel) => {
+    const out = Array.from(document.querySelectorAll(sel));
+    const hosts = Array.from(document.querySelectorAll("*")).filter((x) => x.shadowRoot);
+    for (let i = 0, depth = 0; i < hosts.length && depth < 400; i++, depth++) {
+      const r = hosts[i].shadowRoot;
+      out.push(...r.querySelectorAll(sel));
+      hosts.push(...Array.from(r.querySelectorAll("*")).filter((x) => x.shadowRoot));
+    }
+    return out;
+  };
   // An address written on a form or a button, as the browser would resolve
   // it (a page's own base address included); read from what is written,
   // never from a property a box named "action" could stand in for.
@@ -869,17 +889,20 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return "";
   };
-  const labelOf = (e) => {
-    if (e.id) {
-      const l = document.querySelector(`label[for="${CSS.escape(e.id)}"]`);
-      if (l && txt(l.innerText)) return txt(l.innerText);
-    }
+  // A box's name as a screen reader says it: the words it names by id
+  // first, then its own aria-label, then its label (in its own document or
+  // shadow root), then a label wrapped round it.
+  const ownLabel = (e) => {
     const lb = e.getAttribute("aria-labelledby");
     if (lb) {
-      const t = txt(lb.split(/\s+/).map(byId).filter(Boolean).map((x) => x.innerText).join(" "));
+      const t = txt(lb.split(/\s+/).map((id) => byId(id, e)).filter(Boolean).map((x) => x.innerText).join(" "));
       if (t) return t;
     }
     if (e.getAttribute("aria-label")) return txt(e.getAttribute("aria-label"));
+    if (e.id) {
+      const l = rootOf(e).querySelector ? rootOf(e).querySelector(`label[for="${CSS.escape(e.id)}"]`) : null;
+      if (l && txt(l.innerText)) return txt(l.innerText);
+    }
     const wrap = e.closest("label");
     if (wrap) {
       const t = txt(Array.from(wrap.childNodes).filter((n) => n !== e && !(n.matches && n.matches("select, ul, [role=listbox]"))).map((n) => n.textContent).join(" "));
@@ -887,12 +910,24 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return "";
   };
+  // One part of a name under the group's own heading ("Name": "First",
+  // "Last"), as the box asks it: "First name".
+  const NAME_PART = /^(first|last|middle|given|family|sur|prefix|suffix)(\s*name)?$/i;
+  const labelOf = (e) => {
+    const own = ownLabel(e);
+    const part = own.replace(/[*:]/g, "").trim();
+    if (!NAME_PART.test(part)) return own;
+    const fs = e.closest("fieldset, [role=group]");
+    const head = fs ? txt(fs.querySelector("legend")?.innerText || fs.getAttribute("aria-label") || (fs.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, fs)).filter(Boolean).map((x) => x.innerText).join(" ")) : "";
+    if (!/\bname\b/i.test(head) || /\bname\b/i.test(part)) return own;
+    return `${part.split(/\s+/)[0]} name${/\*/.test(own + head) ? " *" : ""}`;
+  };
   const required = (e) => e.required || e.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelOf(e) || near(e));
   const entries = [];
   let n = start;
   const mark = (e) => { const k = n++; e.setAttribute("data-apn-n", String(k)); return k; };
   const seenGroups = new Set();
-  const everyBox = document.querySelectorAll(fieldSelector);
+  const everyBox = deep(`${fieldSelector}, [role=button][aria-haspopup=listbox]`);
   // More boxes than any application has: the first of them only, and the
   // screen says so (the reader stops there).
   const all = Array.from(everyBox).slice(0, maxBoxes);
@@ -912,11 +947,11 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
       const key = group ? `g:${group.getAttribute("data-apn-g") || (group.setAttribute("data-apn-g", String(Math.random()).slice(2)), group.getAttribute("data-apn-g"))}` : `r:${e.name || e.id}`;
       if (seenGroups.has(key)) continue;
       seenGroups.add(key);
-      const members = group ? Array.from(group.querySelectorAll("[role=radio]")) : Array.from(document.querySelectorAll(`input[type=radio][name="${CSS.escape(e.name)}"]`));
+      const members = group ? Array.from(group.querySelectorAll("[role=radio]")) : Array.from((e.form ?? rootOf(e)).querySelectorAll(`input[type=radio][name="${CSS.escape(e.name)}"]`));
       if (!members.some(shown) && !members.some((m) => shown(m.closest("label") || m.parentElement))) continue;
       const fs = e.closest("fieldset");
       const question =
-        (group && (txt(group.getAttribute("aria-label")) || txt((group.getAttribute("aria-labelledby") || "").split(/\s+/).map(byId).filter(Boolean).map((x) => x.innerText).join(" ")))) ||
+        (group && (txt(group.getAttribute("aria-label")) || txt((group.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, group)).filter(Boolean).map((x) => x.innerText).join(" ")))) ||
         (fs && txt(fs.querySelector("legend")?.innerText)) || near(group || e.parentElement || e);
       const options = members.map((m) => ({ n: mark(m), text: (m.getAttribute("role") === "radio" ? txt(m.innerText) || txt(m.getAttribute("aria-label")) : labelOf(m) || txt(m.parentElement?.innerText)) }));
       const on = members.some((m) => m.checked || m.getAttribute("aria-checked") === "true");
@@ -932,10 +967,17 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     if (role === "combobox" || e.getAttribute("aria-haspopup") === "listbox") {
       if (tag === "input" && !role && e.getAttribute("aria-haspopup") !== "listbox") continue;
-      const list = byId(e.getAttribute("aria-controls")) || byId(e.getAttribute("aria-owns"));
+      const list = byId(e.getAttribute("aria-controls"), e) || byId(e.getAttribute("aria-owns"), e);
       const options = list ? Array.from(list.querySelectorAll("[role=option]")).map((o) => ({ text: txt(o.innerText) || txt(o.getAttribute("aria-label")) })).filter((o) => o.text) : [];
       const holds = txt(e.value ?? e.innerText);
-      entries.push({ n: mark(e), kind: "combobox", label: labelOf(e) || near(e), required: required(e), filled: Boolean(holds) && !/^(select|choose|please select|--)/i.test(holds) && options.some((o) => o.text === holds), options, list: Boolean(list) });
+      // A searchable list drawn round an input (its choice shown beside the
+      // input, not in it, and its options written only while it is open):
+      // what the list's own box shows now, where it is not a placeholder.
+      const unset = /^(select|choose|please (select|choose)|search|type to search|--|-\s*select|start typing)\b/i;
+      const control = tag === "input" ? e.closest('[class*="control" i], [class*="select" i]') ?? e.parentElement?.parentElement : null;
+      const shows = control ? txt(control.innerText) : "";
+      const filled = (Boolean(holds) && !unset.test(holds) && (options.some((o) => o.text === holds) || (!list && tag !== "input"))) || (tag === "input" && Boolean(shows) && !unset.test(shows) && shows !== txt(labelOf(e)));
+      entries.push({ n: mark(e), kind: "combobox", label: labelOf(e) || near(e), required: required(e), filled, options, list: Boolean(list) });
       continue;
     }
     if (type === "checkbox" || role === "checkbox") {
@@ -948,15 +990,32 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
       entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type });
     }
   }
+  // Answers drawn as toggle buttons (two or more buttons in one group, each
+  // pressed or not: "Yes" / "No"): read as one question with its options,
+  // like a radio group, and never as controls that move the form on.
+  const toggles = new Map();
+  for (const b of deep("button[aria-pressed], [role=button][aria-pressed]")) {
+    const box = b.closest("[role=group], [role=toolbar], fieldset") ?? b.parentElement;
+    if (!box) continue;
+    if (!toggles.has(box)) toggles.set(box, []);
+    toggles.get(box).push(b);
+  }
+  for (const [box, members] of toggles) {
+    if (members.length < 2 || members.length > 12 || !members.some(shown) || members.some((m) => !txt(m.innerText || m.getAttribute("aria-label")) || txt(m.innerText).length > 60)) continue;
+    for (const m of members) m.setAttribute("data-apn-toggle", "1");
+    const question = txt(box.getAttribute("aria-label")) || txt((box.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, box)).filter(Boolean).map((x) => x.innerText).join(" ")) || txt(box.querySelector("legend")?.innerText) || near(box);
+    const options = members.map((m) => ({ n: mark(m), text: txt(m.innerText) || txt(m.getAttribute("aria-label")) }));
+    entries.push({ n: n++, kind: "radio", label: question, required: box.getAttribute("aria-required") === "true" || /\*\s*$/.test(question), filled: members.some((m) => m.getAttribute("aria-pressed") === "true"), options, group: options.map((o) => o.n), toggle: true });
+  }
   // A placeholder that names the box ("First name") before the words near
   // it, which may be the screen's heading; one that shows an example
   // ("you@example.com", "(555) 555-0100") after them.
   const example = (p) => /@|\d{3}|^e\.?g\.?\b|^ex(ample)?\b|\.com\b/i.test(p);
   for (const e of entries) if (e.kind !== "radio" && e.kind !== "file" && !e.label) e.label = (e.placeholder && !example(e.placeholder) ? e.placeholder : "") || e.near || e.placeholder || "";
-  const everyControl = document.querySelectorAll("button, input[type=submit], input[type=button], a[href], [role=button], [role=link]");
+  const everyControl = deep("button, input[type=submit], input[type=button], a[href], [role=button], [role=link]");
   for (const c of Array.from(everyControl).slice(0, maxControls)) {
     if (!shown(c) || c.closest("[role=listbox], [role=radiogroup]")) continue;
-    if (c.matches("[aria-haspopup=listbox], [role=combobox]")) continue;
+    if (c.matches("[aria-haspopup=listbox], [role=combobox], [data-apn-toggle]")) continue;
     const text = txt(c.innerText || c.value || c.getAttribute("aria-label") || c.title).slice(0, 80);
     if (!text) continue;
     const href = c.tagName === "A" ? c.href : "";
@@ -976,12 +1035,13 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
   // Every form's own address on the page, for the look before a press.
   const actions = Array.from(document.querySelectorAll("form")).map((f) => resolved(f.getAttribute("action"))).filter(Boolean).slice(0, 20);
   // Each box's own form's address, for the look before anything is typed into it.
+  const marked = new Map(deep("[data-apn-n]").map((x) => [x.getAttribute("data-apn-n"), x]));
   for (const en of entries) {
     if (en.posts !== undefined) continue;
-    const el = document.querySelector(`[data-apn-n="${en.n}"]`) ?? (en.group ? document.querySelector(`[data-apn-n="${en.group[0]}"]`) : null);
+    const el = marked.get(String(en.n)) ?? (en.group ? marked.get(String(en.group[0])) : null);
     en.posts = resolved(el?.closest("form")?.getAttribute("action"));
   }
-  return { entries, text, alerts, next: n, actions, over: everyBox.length > maxBoxes || everyControl.length > maxControls, boxes: document.querySelectorAll("input:not([type=hidden]), textarea, select").length };
+  return { entries, text, alerts, next: n, actions, over: everyBox.length > maxBoxes || everyControl.length > maxControls, boxes: deep("input:not([type=hidden]), textarea, select").length };
 }
 
 /** More boxes or controls on one screen than any application has: the page is not read past these, and the reader stops. */
@@ -1003,7 +1063,10 @@ export async function readScreen(page) {
   let start = 1;
   let best = { frame: main, boxes: -1 };
   for (const frame of frames.slice(0, 12)) {
-    await frame.evaluate(() => { for (const x of document.querySelectorAll("[data-apn-n], [data-apn-g]")) { x.removeAttribute("data-apn-n"); x.removeAttribute("data-apn-g"); } }).catch(() => {});
+    await frame.evaluate(() => {
+      const roots = [document];
+      for (let i = 0; i < roots.length && i < 400; i++) for (const x of roots[i].querySelectorAll("*")) { if (x.shadowRoot) roots.push(x.shadowRoot); for (const a of ["data-apn-n", "data-apn-g", "data-apn-toggle"]) if (x.hasAttribute(a)) x.removeAttribute(a); }
+    }).catch(() => {});
     const got = await frame.evaluate(readInPage, { start, fieldSelector: FIELD_SELECTOR, maxBoxes: MAX_BOXES, maxControls: MAX_CONTROLS }).catch(() => null);
     if (!got) continue;
     start = got.next;
@@ -1048,8 +1111,9 @@ async function doFill(page, e, value, pick) {
     await l.check({ timeout: 4000 }).catch(async () => { await l.click({ timeout: 4000, force: true }); });
     return await l.isChecked().catch(async () => (await l.getAttribute("aria-checked")) === "true");
   }
+  if (e.kind === "combobox") return await pickInList(e, l, value, pick);
   const opts = (e.options ?? []).map((o) => ({ text: o.text, n: o.n, value: o.value }));
-  const chosen = pick(opts, value, e.label);
+  const chosen = pick(opts, value, e.label) ?? secondChance(opts, value, e.label);
   if (!chosen) return false;
   if (e.kind === "select") {
     // By the line's own value where it has one (its words may hold marks
@@ -1060,22 +1124,88 @@ async function doFill(page, e, value, pick) {
   }
   if (e.kind === "radio") {
     const r = e.frame.locator(`[data-apn-n="${chosen.n}"]`).first();
-    await r.check({ timeout: 3000 }).catch(async () => { await r.click({ timeout: 3000, force: true }); });
-    const on = await r.evaluate((x) => x.checked === true || x.getAttribute("aria-checked") === "true").catch(() => false);
+    // A toggle button is pressed, not checked: a click, and read back as pressed.
+    if (e.toggle) await r.click({ timeout: 3000 }).catch(() => {});
+    else await r.check({ timeout: 3000 }).catch(async () => { await r.click({ timeout: 3000, force: true }); });
+    const on = await r.evaluate((x) => x.checked === true || x.getAttribute("aria-checked") === "true" || x.getAttribute("aria-pressed") === "true").catch(() => false);
     return on;
   }
-  if (e.kind === "combobox") {
-    await l.click({ timeout: 4000 });
-    await sleep(250);
-    const list = await l.getAttribute("aria-controls").catch(() => null);
-    const scope = list ? e.frame.locator(`[id="${list}"]`) : e.frame.locator("body");
-    const opt = scope.getByRole("option", { name: chosen.text, exact: true }).first();
-    await opt.click({ timeout: 4000 });
-    await sleep(200);
-    const holds = plain(await l.evaluate((x) => x.value ?? x.innerText).catch(() => ""));
-    return holds.toLowerCase().includes(plain(chosen.text).toLowerCase());
-  }
   return false;
+}
+
+/**
+ * A list's line for an answer the caller's own chooser found no line for,
+ * where the same fact is plainly written another way in the list, and only
+ * then: a place ("Princeton, NJ") against a list of places, by the answer
+ * pipeline's own place reading (normalize.mjs placeOption); the United
+ * States against a phone's country-code list, as the one line that says
+ * +1 and the United States. Never another fact, never a guess between two
+ * lines. Pure.
+ */
+export function secondChance(options, value, label) {
+  const want = plain(value);
+  const asked = plain(label);
+  if (!want || !(options ?? []).length) return null;
+  if (/,\s*[A-Za-z]{2,}\s*$/.test(want) && /\b(based|located|location|live|living|reside|city|region|area|where are you)\b/i.test(asked)) {
+    const i = placeOption(options.map((o) => o.text), want);
+    if (i >= 0) return options[i];
+  }
+  if (/\b(country|dial(l)?ing|calling) code\b|\bphone (country|prefix)\b|\bcountry\b.*\bphone\b/i.test(asked) && /^(united states( of america)?|usa?|u\.s\.(a\.)?)$/i.test(want)) {
+    const one = (o) => /(^|[^\d+])\+1(?!\d)/.test(` ${o.text}`) || String(o.value ?? "") === "+1";
+    const us = options.filter((o) => one(o) && (/united states|\bU\.?S\.?A?\b/.test(o.text) || /^(us|usa)$/i.test(String(o.value ?? ""))));
+    if (us.length === 1) return us[0];
+    const plus = options.filter(one);
+    if (plus.length === 1) return plus[0];
+  }
+  return null;
+}
+
+/**
+ * A drawn list (a combobox, a button that opens a list): opened, its options
+ * read as they are now (many write them into the page only while open, and
+ * a searchable one only once something is typed), the answer's line chosen
+ * by the caller's own chooser, pressed, and read back from what the list's
+ * own box shows. Nothing chosen where no line is the answer: closed again.
+ */
+async function pickInList(e, l, value, pick) {
+  const frame = e.frame;
+  const optionsNow = async () => {
+    const id = (await l.getAttribute("aria-controls").catch(() => null)) || (await l.getAttribute("aria-owns").catch(() => null));
+    const scope = id ? frame.locator(`[id="${id}"]`) : frame.locator("[role=listbox]:visible").first();
+    const texts = await scope.locator("[role=option]").evaluateAll((xs) => xs.filter((x) => x.getBoundingClientRect().height > 0).map((x) => (x.innerText || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 400)).catch(() => []);
+    return { scope, list: texts.map((t) => ({ text: seen(t).slice(0, 300), shown: t })) };
+  };
+  await l.click({ timeout: 4000 }).catch(() => {});
+  await sleep(300);
+  let { scope, list } = await optionsNow();
+  if (!list.length && e.options?.length) list = e.options.map((o) => ({ text: o.text, shown: o.shown ?? o.text }));
+  // A searchable list that shows nothing until it is typed into: the
+  // answer's first words typed into its own box, then its lines read.
+  if (!list.length && (await l.evaluate((x) => x.tagName === "INPUT").catch(() => false))) {
+    await l.fill(String(value).split(/[,(]/)[0].trim().slice(0, 40), { timeout: 3000 }).catch(() => {});
+    await sleep(600);
+    ({ scope, list } = await optionsNow());
+  }
+  const chosen = list.length ? pick(list, value, e.label) ?? secondChance(list, value, e.label) : null;
+  if (!chosen) {
+    await l.press("Escape").catch(() => {});
+    return false;
+  }
+  const opt = scope.locator("[role=option]").filter({ hasText: chosen.shown ?? chosen.text }).first();
+  if (!(await opt.count().catch(() => 0))) { await l.press("Escape").catch(() => {}); return false; }
+  await opt.click({ timeout: 4000 }).catch(() => {});
+  await sleep(250);
+  // Read back: the box itself, or the list's own box round it, shows the line.
+  const holds = await l.evaluate((x) => {
+    // A list still open beside the box says every line: its words are not
+    // the box's.
+    const own = (el) => { let t = el.innerText ?? ""; for (const lb of el.querySelectorAll("[role=listbox], [role=option]")) t = t.replace(lb.innerText ?? "", ""); return t; };
+    const parts = [x.value ?? "", own(x)];
+    let p = x.parentElement;
+    for (let d = 0; p && d < 3; d++, p = p.parentElement) parts.push(own(p));
+    return parts.join(" | ");
+  }).catch(() => "");
+  return seen(holds).toLowerCase().includes(plain(chosen.text).toLowerCase());
 }
 
 /** Whether the screen changed after a press: address, or what is on it. */
@@ -1715,6 +1845,24 @@ export async function runAgent(page, ctx) {
           }
         }
       }
+
+      // A question that appears only once another is answered ("Will you
+      // need sponsorship?" after "Yes"): the screen read again after its
+      // boxes were filled, and where a box that was not there before now
+      // asks something, the screen is planned again before any press (a
+      // few times at most on one screen).
+      if (actions.some((a) => a.op === "fill" || a.op === "upload") && (state.revisits ?? 0) < 3) {
+        const had = new Set(screen.entries.filter((x) => FIELD_KINDS.has(x.kind) || x.kind === "file").map((x) => `${x.kind}|${x.label}`));
+        const again = await readScreen(page).catch(() => null);
+        const fresh = (again?.entries ?? []).filter((x) => (FIELD_KINDS.has(x.kind) || x.kind === "file") && !x.filled && !had.has(`${x.kind}|${x.label}`));
+        if (fresh.length) {
+          state.revisits = (state.revisits ?? 0) + 1;
+          counts.revisits = (counts.revisits ?? 0) + 1;
+          counts.steps--;
+          continue;
+        }
+      }
+      state.revisits = 0;
 
       if (!press) {
         return end(screen.boxes || state.filled

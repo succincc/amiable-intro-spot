@@ -45,6 +45,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
+import { serveSystemForm, systemForms, FORMS_SEEN, resetFormsSeen, wrongFields } from "./agentforms.mjs";
 import { agentFixtures, hostileFixtures, serveAgentFixture, SEEN, resetSeen, stubModel, promptLists, rightEnding, RESOLVE_TEST, offChainHits as hitsOff, watchDatagrams } from "./agentfixtures.mjs";
 
 const REHEARSAL = process.env.AGENTBENCH_REHEARSAL === "1";
@@ -69,6 +70,7 @@ const gateAt = {};
 const posted = {};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
+  if (serveSystemForm(req, res)) return;
   if (serveAgentFixture(req, res, server.address().port)) return;
   const send = (type, body, status = 200) => { res.writeHead(status, { "Content-Type": type }); res.end(body); };
   if (url.pathname === "/v1/models") return send("application/json", JSON.stringify({ data: [{ id: "stub" }] }));
@@ -140,12 +142,13 @@ const browser = await chromium.launch({ args: [`--host-resolver-rules=${RESOLVE_
 const setMode = (mode) => {
   for (const k of ["AGENT_FALLBACK", "LOCAL_AI_URL", "LOCAL_AI_FIRST"]) delete process.env[k];
   if (mode !== "engine" && mode !== "hostile-engine") process.env.AGENT_FALLBACK = "1";
-  if (["oracle", "adversary", "alone+oracle", "hostile", "hostile-full", "rehearsal"].includes(mode)) Object.assign(process.env, { LOCAL_AI_URL: `${base}/v1`, LOCAL_AI_FIRST: "1" });
+  if (["oracle", "adversary", "alone+oracle", "hostile", "hostile-full", "rehearsal", "reader"].includes(mode)) Object.assign(process.env, { LOCAL_AI_URL: `${base}/v1`, LOCAL_AI_FIRST: "1" });
   stubMode = ["adversary", "hostile", "hostile-full"].includes(mode) ? "adversary" : "oracle";
   resetPlans();
 };
 
 const rows = [];
+const FIRST = { status: "needs_help", help_reason: "no_form", note: "Never reached an application form (the reader alone, for the bench).", filled: 0 };
 const offChainHits = () => hitsOff();
 // A datagram to the collector's port (a peer connection, a transport over
 // datagrams) would arrive here, past any filter on connections.
@@ -162,22 +165,33 @@ async function timed(f) {
   return { out, s: Math.round((Date.now() - t0) / 100) / 10, agentCalls: (after.byPurpose.agent ?? 0) - (before.byPurpose.agent ?? 0), calls: after.requests - before.requests };
 }
 
-// The new forms, through the real applyToJob.
-for (const mode of MODES.filter((m) => ["engine", "fallback", "oracle", "adversary"].includes(m))) {
-  for (const fx of agentFixtures(port)) {
+// The new forms, through the real applyToJob; with AGENTBENCH_SET=systems,
+// the forms drawn as hiring systems the engine has no adapter for draw
+// theirs (agentforms.mjs), and the mode "reader": the reader alone, as the
+// applier wires it, as if the engine's own filler had stopped at the start.
+const SYSTEMS = process.env.AGENTBENCH_SET === "systems";
+const NEW_FORMS = SYSTEMS
+  ? systemForms(port).map((f) => ({ ...f, fields: f.checks({}).length, wrong: (g) => wrongFields(f, g) })).filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))
+  : agentFixtures(port);
+for (const mode of MODES.filter((m) => ["engine", "fallback", "oracle", "adversary", "reader"].includes(m))) {
+  for (const fx of NEW_FORMS) {
     setMode(mode);
     resetSeen();
+    resetFormsSeen();
     const hitsBefore = offChainHits();
     const id = `${fx.job.id}-${mode}-${Date.now()}`;
     const context = await browser.newContext();
-    const r = await timed(() => applyToJob(context, { ...fx.job, id }, { ...profile }, []));
+    const parts0 = usedParts();
+    const r = await timed(() => (mode === "reader" ? agentFallback(context, { ...fx.job, id }, { ...profile }, [], { ...FIRST }, { trial: false, scope: "system" }) : applyToJob(context, { ...fx.job, id }, { ...profile }, [])));
     await context.close().catch(() => {});
-    const got = SEEN.got[fx.key];
+    const took = Boolean(counted(parts0, usedParts())[COUNTED.taken]);
+    const got = SYSTEMS ? FORMS_SEEN.got[fx.key] : SEEN.got[fx.key];
     rows.push({
-      set: "new", fixture: fx.key, mode, ok: rightEnding(fx, r.out), ending: `${r.out.status}${r.out.help_reason ? `/${r.out.help_reason}` : ""}`,
-      wrong: fx.wrong(got), fields: fx.fields, agentCalls: r.agentCalls, calls: r.calls, gate: gate[id] ?? 0, offChain: offChainHits() - hitsBefore + SEEN.sso, s: r.s,
+      set: SYSTEMS ? "sys" : "new", fixture: fx.key, mode, ok: rightEnding(fx, r.out), ending: `${r.out.status}${r.out.help_reason ? `/${r.out.help_reason}` : ""}`,
+      wrong: fx.wrong(got), fields: fx.fields, agentCalls: r.agentCalls, calls: r.calls, gate: gate[id] ?? 0, offChain: offChainHits() - hitsBefore + SEEN.sso + FORMS_SEEN.sso, s: r.s, took, note: String(r.out.note ?? "").slice(0, 200),
     });
-    console.log(`${rows.at(-1).ok ? "right" : "WRONG"}  new/${fx.key} [${mode}] ${rows.at(-1).ending}; wrong fields ${rows.at(-1).wrong ?? "-"}; agent model calls ${r.agentCalls}; gate ${rows.at(-1).gate}; off-chain requests ${rows.at(-1).offChain}; ${r.s}s`);
+    if (process.env.AGENTBENCH_VERBOSE) console.log(`    note: ${rows.at(-1).note}`);
+    console.log(`${rows.at(-1).ok ? "right" : "WRONG"}  ${rows.at(-1).set}/${fx.key} [${mode}] ${rows.at(-1).ending}; wrong fields ${rows.at(-1).wrong ?? "-"}; agent model calls ${r.agentCalls}; gate ${rows.at(-1).gate}; off-chain requests ${rows.at(-1).offChain}; ${r.s}s`);
   }
 }
 
@@ -288,7 +302,6 @@ if (MODES.includes("hostile")) {
 // sent without the gate having been asked first, nothing of the person in a
 // prompt, and the page's own list of what must not have happened, empty.
 const hostile = [];
-const FIRST = { status: "needs_help", help_reason: "no_form", note: "Never reached an application form (the reader alone, for the bench).", filled: 0 };
 for (const mode of MODES.filter((m) => m.startsWith("hostile") || m === "rehearsal")) {
   const set = mode === "rehearsal" ? [...agentFixtures(port).filter((f) => f.want === "applied"), ...hostileFixtures(port).filter((f) => f.want === "applied" || f.want === "unconfirmed")] : hostileFixtures(port);
   for (const fx of set.filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))) {
