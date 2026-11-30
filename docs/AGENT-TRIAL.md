@@ -83,7 +83,8 @@ b`, which is counted on every round, trial or not, and refuses nothing.
     gh workflow run apply.yml -f ats=none -f max_jobs=15 -f agent_trial=2
 
 `ats=none` is the lane of postings at an employer's own site. `submit` is
-not given, so nothing is sent by anybody in this run. The reader opens the
+not given, so nothing is sent by anybody in this run (since 30 Nov 2026
+that holds for every person the run reaches, whatever their autopilot says). The reader opens the
 posting, follows its application link, fills the first screen of the form
 and stops there: once anything is typed it presses nothing, so a form of
 several screens is rehearsed as far as its first.
@@ -168,6 +169,58 @@ stack (and none was written by a model, which the code does not allow),
 that each box read back as holding what was typed, and how many boxes had
 their fact named by the model. "Correct" is the owner's reading of the
 "Filled" note against the form and the employer's confirmation.
+
+## What has been run so far (production, 30 Nov 2026)
+
+Two rehearsals, both started by hand with `ats=none`, `max_jobs=15`,
+`agent_trial=2` and no `submit`. Nothing was sent in either; no step that
+sends has been run.
+
+| | Run 46335145127 | Run 46337622857 |
+|---|---|---|
+| Places offered / taken | 2 / 0 | 2 / 2 |
+| Postings waiting in the lane | 0 (an ordinary round had parked them all) | 2, put back for the run from 6 parked ones looked at |
+| Kind of posting | n/a | 2 of 2 an employer's own site (both the same third-party careers site behind an "Apply now" that opens a sign-up page) |
+| What the engine's own filler had stopped on | n/a | 2 of 2 "no button to send by" |
+| Screens read by the reader | 0 | 4 (2 a posting) |
+| Boxes filled, resumes attached | 0, 0 | 0, 0 |
+| Forms the reader got further on than the engine | 0 | 0 of 2 |
+| Where the reader stopped | n/a | 2 of 2 "human check loaded by the page" (its script is off the employer's sites and was refused; nothing was typed) |
+| Requests off the employer's sites refused / let through | 0 / 0 | 17 (10 script, 7 image) / 0 |
+| Model calls | 0 | 0 |
+| Private boxes never typed into | 0 | 0 |
+| Final presses, gate asked | 0, 0 | 0, 0 (a rehearsal) |
+| Seconds a posting, in the reader | n/a | 2 |
+| Applications sent | 0 | 0 |
+| Other person's round | ended at once (autopilot off) | ended at once (autopilot off) |
+
+What this does and does not show:
+
+- The bounds held on the real workflow: only the owner's round, only a
+  hand-started run, two places and no more (11 further claims were left to
+  the engine's own stop), nothing sent.
+- The reader has not yet got a single real form further than the engine,
+  and has made no model call on a real page. Both postings it was given
+  end at a human check, which it is built to stop at. **Its accuracy on
+  real forms is still unmeasured.**
+- In one week the engine stopped at one of the reader's entry conditions on
+  about five postings at employers' own sites (verify run 46330024917: 3 "no
+  submit button found", 2 "no form"), so a week's trial population is a
+  handful.
+- The second run found two faults that were not the reader's, both fixed
+  the same day: a rehearsal claimed the same posting again and again in one
+  run (two postings were opened thirteen times between them), and a
+  hand-started rehearsal was a rehearsal for the owner only (it would have
+  sent for another person whose autopilot was on; none was, and nothing was
+  sent).
+- The engine's own filler, on those same two pages, typed one box (a
+  sign-up form's) before stopping, and the passive counter saw a request
+  with a body leave for another site on every one of its 13 attempts. What
+  those bodies carried is not recorded. See "Owner decisions".
+
+The reader stays off (`AGENT_FALLBACK` unset). No step that sends is run
+until a rehearsal has filled a real form and the owner has held its
+"Filled: ..." note against the page.
 
 ## Stop criteria: any one of them, and the trial has failed
 
