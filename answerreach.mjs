@@ -126,7 +126,7 @@ async function main() {
   }
   const provenance = await has("answers?select=provenance&limit=1");
   const marks = (await has("review_marks?select=item&limit=1")) ? await allRows(get, "review_marks?select=item,state,value,at&order=item.asc", 5000) : [];
-  const cols = ["id", "company", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at"];
+  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at"];
   for (const c of ["submitted_at", "send_hold", "reoffered_for"]) if (await has(`jobs?select=${c}&limit=1`)) cols.push(c);
   const jobs = await allRows(get, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}`, 20000);
   const answers = await allRows(get, `answers?select=id,q_key,question,answer,confirmed,options,field_type,generated${provenance ? ",provenance" : ""}`, 20000);

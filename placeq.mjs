@@ -20,7 +20,7 @@
 import { readLocation, townAt, milesBetween } from "./geo.mjs";
 import { questionKey } from "./normalize.mjs";
 
-const HERE = /^(?:this|the|our|this employer s|the employer s)(?: (?:job|work|position|role|store|office|branch|facility|site|hospital|clinic|center|centre|plant|warehouse|distribution center|worksite|work site|job site|posted|listed|assigned|primary|physical))* (?:location|site|office|store|branch|facility|address|worksite|workplace)(?: (?:listed|posted|above|below|of (?:this|the) (?:job|position|role|posting|opening)|for (?:this|the) (?:job|position|role|posting|opening)|in (?:the|this) (?:posting|job description)))?$|^(?:this|the) (?:job|position|role|posting|opening)(?: s)?(?: location)?$/;
+const HERE = /^(?:this|the|our|this employer s|the employer s)(?: (?:job|work|position|role|store|office|branch|facility|site|hospital|clinic|center|centre|plant|warehouse|distribution center|worksite|work site|job site|posted|listed|assigned|primary|physical))* (?:locations?|location s|site|office|store|branch|facility|address|worksite|workplace)(?: (?:listed|posted|specified|stated|indicated|shown|named|above|below))?(?: (?:(?:of|for|in|on) (?:this|the) (?:job |position |role )?(?:posting|opening|job|position|role|description|advertisement|ad)|for which you are applying|you are applying (?:for|to)|you applied (?:for|to)|of this employer))?$|^(?:this|the) (?:job|position|role|posting|opening)(?: s)?(?: location)?$/;
 const NOT_PLACE = /\b(relocat\w*|travel\w*|remote\w*|hybrid|any|other|another|multiple|different|various|all|several|shifts?|weekends?|nights?|evenings?|overtime|holidays?|days?|weeks?|hours?|per|if|when|required|necessary|needed|occasional\w*|rotat\w*|minutes?|drive|driving|commut\w* time|move|moving|future|later|eventually|interstate|abroad|international\w*)\b/;
 
 /** The places a question's words name: the posting's own ("this location") or one town with its state; null where neither reads whole. */
@@ -62,7 +62,7 @@ export function residenceAsked(question) {
 /** "Willing to work at / commute to <place>": the reading, or null. */
 export function workPlaceAsked(question) {
   const k = questionKey(question);
-  const m = k.match(/^(?:are you|would you be|will you be) (?:willing|able|comfortable|open) to (?:work|report|commute)(?: (?:onsite|on site|in person|in office|in the office))? (?:at|in|to|from|out of) (.+)$/);
+  const m = k.match(/^(?:are you|would you be|will you be) (?:willing|able|comfortable|open)(?: and (?:able|willing))? to (?:work|report|commute)(?: (?:onsite|on site|in person|in office|in the office))? (?:at|in|to|from|out of) (.+)$/);
   if (!m) return null;
   return { target: m[1] };
 }
