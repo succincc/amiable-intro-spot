@@ -59,3 +59,28 @@ brassring 10, jobvite 10, paylocity 8, cornerstone 7, paycom 5; not named:
 failed 2214, pending 518. Underserved within 50 mi (eligible not sent):
 smartrecruiters 29 of 29 (DataDome), oracle 16 of 28, successfactors 9 of
 11, own site 9 of 9, adp 5 of 5, icims 4 of 4, ukg 3 of 3.
+
+## Why 0 were sent in 24 h (coordinator's question, 16:20)
+
+Timed and fresh rounds 13:00-15:06 UTC (46424084263, 46425278666,
+46434029243, 46435279919, 46445326958, 46446371556), every lane log:
+
+- Ready within 28 mi and fresh ("standing:" line): 13:00 {workday 7, none
+  2}; 14:00 {workday 15, ukg 11, adp 1, none 2}; 15:00 {none 2} (own site,
+  OWN_SITE_HOLD on timed rounds). The 16:18 set (workday 36, greenhouse 3,
+  icims 1, adp 6, none 4) arrived after 15:06; 46456873943 (16:00) is the
+  first round to have it.
+- Workday, 22 claims, 0 sent: 15 stopped on questions only the person
+  answers (prior employment with the employer ~11; sponsorship / "prior to
+  hire date" 3-question pages), 1 on the free model allowance, 4 "no submit
+  button after 0 fields" on a page of Sign In / View All Jobs / Back to Job
+  Posting, and the same employers "signed in at a wall that had rendered no
+  fields, requeued" round after round (employer-2204a 3 rounds, e3b0d and
+  e867b 2 each): a requeue loop until attempts run out (Workday, agent B).
+- Other lane 14:00: 12 claims, 11 UKG signed-in-account boards, 1 ADP
+  account exists: account requirements.
+- Greenhouse (19 lane runs), oracle (11), none (10): nothing waiting.
+- Person-side: 5 default facts held for confirmation (needs_sponsorship,
+  over_18, can_background_check, veteran_status, willing_to_relocate); the
+  Answers page's top stoppers are sponsorship (6 stops each, several
+  wordings), willing to work at the location (5), reside within distance (3).
