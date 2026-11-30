@@ -1,0 +1,225 @@
+// How each person's resumes are made: four modes, one free default, and
+// nothing paid without the person's own authorisation and limit.
+//
+//   A  original   the person's own resume, as uploaded (profile.tailor_resumes = false)
+//   B  smart      Smart Tailoring, free, the default: the free model pool
+//                 where it has allowance (tailor.mjs), the record-based
+//                 arrangement where it does not (resumerecord.mjs) — never blocked
+//   C  connected  Advanced AI through an officially supported connected
+//                 subscription. Built behind a configuration that is OFF:
+//                 no officially documented route has been confirmed for a
+//                 hosted multi-person service (docs/completion/st-resume.md),
+//                 so C always falls back to B and says why.
+//   D  premium    the person's OWN OpenAI API key (sealed, user_keys.openai_key),
+//                 the model they chose, a monthly spending limit they set,
+//                 and a choice of every job or only the strongest. Off unless
+//                 all of key, limit and prices are set; strict limit checked
+//                 before every call against the person's usage ledger
+//                 (public.resume_usage); any doubt falls back to B.
+//
+// Every page, whichever mode wrote it, passes the same checks
+// (tailor.mjs checkAgainstSource, resumeverify.mjs) before it is sent.
+
+import { TAILOR_PROMPT, extractObject, checkAgainstSource, renderResume } from "./tailor.mjs";
+import { FENCE_RULE, fenced, asInformation } from "./untrusted.mjs";
+import { resumeVersion, qualificationCoverage, analyzePosting } from "./resumerecord.mjs";
+
+export const MODES = { original: "A", smart: "B", connected: "C", premium: "D" };
+
+/** Per run: what each application's resume was (kept in the run's detail for cohorts.mjs). */
+export const RESUME_RECORDS = new Map();
+/** Per run: how the read-back went. */
+export const RESUME_CHECK = { passed: 0, failed: 0, unchecked: 0, repaired: 0, own: 0 };
+
+/**
+ * The person's resume settings, from the rows the database has (newer
+ * columns may be missing: everything missing means the free default).
+ */
+export function readSettings(profile = {}, keys = {}) {
+  const mode = profile?.tailor_resumes === false ? "original" : (["smart", "connected", "premium"].includes(profile?.resume_mode) ? profile.resume_mode : "smart");
+  const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
+  return {
+    mode,
+    scope: profile?.premium_scope === "strongest" ? "strongest" : "every",
+    capUsd: Math.min(500, num(profile?.premium_cap_usd)),
+    model: String(profile?.premium_model ?? "").trim().slice(0, 64),
+    // Prices are the person's (or owner's) own entry, per million tokens:
+    // without them a cap cannot be enforced, so nothing is spent.
+    priceIn: num(profile?.premium_price_in),
+    priceOut: num(profile?.premium_price_out),
+    hasKey: Boolean(keys?.openai),
+  };
+}
+
+/** The strongest opportunities: a score at least one above the person's bar. */
+export const isStrongest = (job, bar) => bar != null && Number(job?.score) >= Number(bar) + 1;
+
+/** The most one call can cost, in dollars, before it is made. */
+export function maxCallCost({ inputChars = 0, maxOutputTokens = 0, priceIn = 0, priceOut = 0 }) {
+  // A token is about four characters of English; a quarter more is allowed for safety.
+  const tin = Math.ceil((inputChars / 4) * 1.25);
+  return (tin * priceIn + maxOutputTokens * priceOut) / 1_000_000;
+}
+
+/** What a finished call cost, from the usage the provider reported. */
+export const callCost = ({ inputTokens = 0, outputTokens = 0 }, { priceIn = 0, priceOut = 0 }) => (inputTokens * priceIn + outputTokens * priceOut) / 1_000_000;
+
+/** Spent this calendar month (UTC), from the ledger's rows. */
+export function spentThisMonth(rows = [], now = Date.now()) {
+  const d = new Date(now);
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  return (rows ?? []).filter((r) => Date.parse(r?.at ?? "") >= start).reduce((n, r) => n + (Number(r?.cost_usd) || 0), 0);
+}
+
+/**
+ * Which mode makes this resume, and why — with the free fallback whenever
+ * an optional one cannot be used. Pure.
+ *   connected: { enabled, token } — the Sign in with ChatGPT link (off)
+ *   spent:     dollars already spent this month on the person's own key
+ *   estimate:  the most this call can cost
+ */
+export function chooseMode({ settings, job = {}, bar = null, spent = 0, estimate = 0, connected = { enabled: false }, ledger = true }) {
+  const s = settings ?? readSettings();
+  if (s.mode === "original") return { mode: "original", why: "the person sends their own resume" };
+  if (s.mode === "connected") {
+    if (!connected?.enabled) return { mode: "smart", from: "connected", why: "a connected subscription is not enabled for this service" };
+    if (!connected?.token) return { mode: "smart", from: "connected", why: "no subscription connected" };
+    return { mode: "connected", why: "the person's connected subscription" };
+  }
+  if (s.mode === "premium") {
+    const down = (why) => ({ mode: "smart", from: "premium", why });
+    if (!s.hasKey) return down("no key of the person's own saved");
+    if (!s.model) return down("no model chosen");
+    if (!(s.capUsd > 0)) return down("no spending limit set");
+    if (!(s.priceIn > 0 && s.priceOut > 0)) return down("no prices entered, so the limit could not be enforced");
+    if (!ledger) return down("the usage ledger cannot be read, so the limit could not be enforced");
+    if (s.scope === "strongest" && !isStrongest(job, bar)) return down("kept for the strongest opportunities");
+    if (spent + estimate > s.capUsd) return down("this month's limit is reached");
+    return { mode: "premium", why: "the person's own key, within their limit" };
+  }
+  return { mode: "smart", why: "the free default" };
+}
+
+/**
+ * One call to the OpenAI Responses API on the person's own key. Returns
+ * { text, usage: { inputTokens, outputTokens } }; throws on any failure.
+ * The key is sent only to api.openai.com and never printed.
+ */
+export async function openaiResponse({ key, model, input, maxOutputTokens = 4000, fetchImpl = fetch, timeoutMs = 60_000 }) {
+  const res = await fetchImpl("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, input, max_output_tokens: maxOutputTokens, store: false }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`openai ${res.status}`);
+  const j = await res.json();
+  const text = typeof j?.output_text === "string" ? j.output_text
+    : (j?.output ?? []).flatMap((o) => o?.content ?? []).filter((c) => c?.type === "output_text").map((c) => c.text).join("");
+  return { text, usage: { inputTokens: Number(j?.usage?.input_tokens) || 0, outputTokens: Number(j?.usage?.output_tokens) || 0 } };
+}
+
+/** The prompt the premium writer gets: the same rules as the free writer. */
+export function premiumPrompt(job, source) {
+  return `${TAILOR_PROMPT}\n\n${FENCE_RULE}\n\nJOB: ${asInformation(job?.title ?? "", 120)} at ${asInformation(job?.company ?? "", 80)}\nPOSTING:\n${fenced("POSTING", job?.description ?? "", 4000)}\n\nCANDIDATE RESUME:\n${source}`;
+}
+
+/**
+ * Mode D: write on the person's own key, within their limit, and hold what
+ * comes back to the same check as the free writer. `db` is the engine's
+ * database call (the person's own rows); `key` the opened key. Returns
+ * { text, mode, usage, cost } or { text: null, mode: "smart", why }.
+ */
+export async function premiumTailor({ job, profile, roles = "", key, settings, bar = null, db, fetchImpl = fetch, now = Date.now() }) {
+  const base = String(profile?.resume_text ?? "").trim();
+  if (!base || String(job?.description ?? "").trim().length < 200) return { text: null, mode: "smart", why: "nothing to write from" };
+  const source = base.slice(0, 8000) + (roles ? `\n\nALL ROLES HELD:\n${roles}` : "");
+  const input = premiumPrompt(job, source);
+  const maxOutputTokens = 4000;
+  let rows = null;
+  try { rows = await db(`resume_usage?select=at,cost_usd&at=gte.${encodeURIComponent(new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString())}&limit=5000`); } catch { rows = null; }
+  const spent = spentThisMonth(rows ?? [], now);
+  const estimate = maxCallCost({ inputChars: input.length, maxOutputTokens, priceIn: settings.priceIn, priceOut: settings.priceOut });
+  const pick = chooseMode({ settings: { ...settings, hasKey: Boolean(key) }, job, bar, spent, estimate, ledger: Array.isArray(rows) });
+  if (pick.mode !== "premium") return { text: null, mode: pick.mode, why: pick.why };
+  let got;
+  try {
+    got = await openaiResponse({ key, model: settings.model, input, maxOutputTokens, fetchImpl });
+  } catch (e) {
+    return { text: null, mode: "smart", why: `the premium writer failed: ${String(e?.message ?? e).slice(0, 30)}` };
+  }
+  const cost = callCost(got.usage, settings);
+  // Recorded whatever came back: it was spent.
+  await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ job_id: job.id ?? null, provider: "openai", model: settings.model, input_tokens: got.usage.inputTokens, output_tokens: got.usage.outputTokens, cost_usd: Math.round(cost * 1e6) / 1e6 }) }).catch(() => {});
+  const checked = checkAgainstSource(extractObject(got.text), source, job.description ?? "");
+  if (!checked) return { text: null, mode: "smart", why: "what the premium writer returned could not be used", usage: got.usage, cost };
+  const bullets = checked.data.experience.reduce((n, e) => n + e.bullets.length, 0);
+  if (bullets < 3) return { text: null, mode: "smart", why: "too little survived the check against the source", usage: got.usage, cost };
+  return { text: renderResume(checked.data, profile), mode: "premium", usage: got.usage, cost, removed: checked.removed, unsupported: checked.unsupported };
+}
+
+/**
+ * What one application's resume was, for the outcome comparison: its exact
+ * version (a hash of the text, never the text), mode, provider, tokens,
+ * cost, coverage and how it read back. Counts and labels only.
+ */
+export function resumeRecordOf({ text, outcome = "", verification = {}, job = {}, record = null, mode = null, provider = null, tokens = null, cost = null }) {
+  const cov = verification?.coverage ?? (job?.description ? qualificationCoverage(text, analyzePosting(job), record) : null);
+  return {
+    v: resumeVersion(text),
+    mode: mode ?? job?.resume_mode ?? (job?.resume_arranged ? "smart-arranged" : job?.tailored_resume ? "smart-written" : "original"),
+    provider: provider ?? job?.resume_provider ?? null,
+    tokens: tokens ?? null,
+    cost: cost ?? null,
+    sent: outcome || null,
+    ess: cov?.essential?.total ? [cov.essential.shown, cov.essential.total] : null,
+    all: cov?.all?.total ? [cov.all.shown, cov.all.total] : null,
+    read: verification?.checked ? { ok: verification.ok, words: verification.extraction?.wordShare ?? null, claims: verification.claims?.length ?? 0, reader: verification.extraction?.reader ?? null } : null,
+    family: analyzePosting(job ?? {}).family,
+  };
+}
+
+/** The run's records, bounded, for runs.detail.resumes. */
+export function recordsForRun(limit = 300) {
+  return Object.fromEntries([...RESUME_RECORDS.entries()].slice(-limit));
+}
+
+/** The person's bar and own key for this run, set once by the runner. */
+export const PERSON = { bar: null };
+
+let OPENAI_KEY;
+/**
+ * The person's own OpenAI key, opened from user_keys.openai_key (sealed).
+ * Held here only — never put in the environment, never printed. Null where
+ * the column is not there yet or nothing is saved.
+ */
+export async function ownOpenAiKey(db) {
+  if (OPENAI_KEY !== undefined) return OPENAI_KEY;
+  try {
+    const { openOrNull } = await import("./sealed.mjs");
+    const rows = await db("user_keys?select=openai_key&limit=1");
+    const key = String((await openOrNull(rows?.[0]?.openai_key, "user_keys.openai_key")) ?? "").trim();
+    OPENAI_KEY = /^sk-[A-Za-z0-9_-]{20,200}$/.test(key) ? key : null;
+  } catch {
+    OPENAI_KEY = null;
+  }
+  return OPENAI_KEY;
+}
+
+/**
+ * Mode D for one job, when the person has chosen it; null otherwise (and
+ * then the free method runs exactly as before). Never throws.
+ */
+export async function premiumIfChosen({ job, profile, roles = "", db, log = () => {} }) {
+  if (profile?.tailor_resumes === false || profile?.resume_mode !== "premium" || process.env.PREMIUM_RESUMES === "off") return null;
+  try {
+    const key = await ownOpenAiKey(db);
+    const settings = readSettings(profile, { openai: Boolean(key) });
+    const made = await premiumTailor({ job, profile, roles, key, settings, bar: PERSON.bar, db });
+    if (!made.text) log(`    resume: the premium writer was not used (${made.why}); the free method instead`);
+    return made.text ? made : null;
+  } catch (e) {
+    log(`    resume: the premium writer was not used (${String(e?.message ?? e).slice(0, 40)}); the free method instead`);
+    return null;
+  }
+}

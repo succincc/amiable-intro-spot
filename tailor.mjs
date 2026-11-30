@@ -345,7 +345,9 @@ export function structureResume(text, profile = {}) {
     if (DATE_LINE.test(l)) dates.push(i);
   });
   // A group needs its three lines above it, each short and not a sentence.
-  const short = (l) => l && l.length <= 90 && !/[.!?]$/.test(l);
+  // "Fictional Freight Co." and "Example Apps Inc." are employers, not
+  // sentences: read as sentences, the whole role was left off the page.
+  const short = (l) => l && l.length <= 90 && (!/[.!?]$/.test(l) || /\b(inc|co|corp|ltd|llc|plc|lp|llp|pc|pa|jr|sr|st|bros|dept|assn|intl|u\.s|n\.a)\.$/i.test(l));
   const groups = dates.filter((d) => d >= 3 && short(lines[d - 1]) && short(lines[d - 2]) && short(lines[d - 3]));
   if (!groups.length) return null;
 
@@ -442,8 +444,9 @@ export function strengthsFor(job, data, bankRows = [], limit = 5) {
   for (const name of NAMED_TERMS) {
     const w = weightOf.get(name.toLowerCase());
     if (!w) continue;
-    const words = name.toLowerCase().split(/[^a-z0-9&+#]+/).filter((x) => x.length > 1 && x !== "and" && x !== "of");
-    const said = words.length > 0 && words.every((x) => (x.length <= 4 ? new RegExp(`(^|[^a-z0-9])${esc(x)}([^a-z0-9]|$)`).test(source) : source.includes(x.slice(0, 5))));
+    // Every word by its stem (sourceCarries): a bare five-letter prefix let
+    // "compliance" be carried by "completed" (resumebench.mjs, bank-1).
+    const said = sourceCarries(source, name);
     if (said) add(name, w);
   }
   for (const v of Object.values(data?.skills ?? {})) {

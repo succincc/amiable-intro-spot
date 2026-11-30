@@ -7321,5 +7321,92 @@ if (process.features?.typescript) {
   ], ["hot", "dormant", true, true, false, true,
       { employers: 20000, boards: 7000, rows: 230000, mb: 80.6, reads_per_day: 14350, mb_per_day: 84, days_to_resolve: 10 }, true, true]);
 }
+{
+  // Resume intelligence (resumerecord.mjs, resumeverify.mjs, resumemode.mjs): the master record, the read-back, the modes.
+  const R = await import("./resumerecord.mjs");
+  const V = await import("./resumeverify.mjs");
+  const M = await import("./resumemode.mjs");
+  const T = await import("./tailor.mjs");
+  R.resetRecordCaches();
+  const L = (...x) => x.join("\n");
+  const prof = {
+    full_name: "Avery Example", email: "person2@example.test", phone: "555-010-0102", city: "Edison", state: "NJ",
+    resume_text: L("Avery Example", "person2@example.test | 555-010-0102 | Edison, NJ",
+      "Operations leader with nine years running distribution floors, scheduling crews and controlling inventory for on-time shipments.",
+      "Operations Manager", "Edison, NJ", "Fictional Freight Co.", "Mar 2019 - Present",
+      "Ran daily operations for a 40-person distribution floor across two shifts.",
+      "Cut late shipments by a third by rebuilding the dock schedule and pick sequence.",
+      "Managed vendor relationships with 12 carriers and negotiated quarterly rate reviews.",
+      "Assistant Operations Manager", "New Brunswick, NJ", "Sample Supply LLC", "Jun 2015 - Feb 2019",
+      "Scheduled three shifts of warehouse associates and covered call-outs.",
+      "Ran cycle counts and inventory control for a 9,000-item stockroom.",
+      "Bachelor of Science in Business Administration", "Example City, NJ", "Example State University", "2011 - 2015"),
+  };
+  const bank = [{ company: "Fictional Freight Co.", title: "Operations Manager", start_date: "Mar 2019", end_date: "", details: "Containerised the label service with Docker for the site team." }];
+  const rec = R.buildRecord(prof, bank, [{ term: "Forklift certification" }]);
+  check("resume record: an employer ending in 'Co.' is a role, not a sentence (it was left off the page); titles and dates kept exactly; the person's own notes on a role join it; the JSON Resume shape", [
+    rec.work.map((w) => [w.name, w.position, w.x_dates, w.startDate, w.endDate, w.x_source, w.highlights.length]), rec.education.map((e) => [e.institution, e.x_dates]), rec.$schema.includes("jsonresume"), rec.skills.find((s) => s.x_source === "confirmed")?.keywords, typeof rec.meta.version,
+  ], [[["Fictional Freight Co.", "Operations Manager", "Mar 2019 - Present", "2019-03", null, "resume+settings", 4], ["Sample Supply LLC", "Assistant Operations Manager", "Jun 2015 - Feb 2019", "2015-06", "2019-02", "resume", 2]], [["Example State University", "2011 - 2015"]], true, ["Forklift certification"], "string"]);
+  const headed = R.headedParts(L("SUMMARY", "Banker with six years.", "EXPERIENCE", "Example Bank - Teller (2018 - 2020)", "- Balanced a drawer daily.", "EDUCATION", "Example College - B.S. Finance (2014 - 2018)", "CERTIFICATIONS", "Notary Public (2019)"));
+  check("resume record: a resume already under headings keeps its summary, schools and certifications (they were dropped from the record)", headed, { summary: "Banker with six years.", education: [{ school: "Example College", degree: "B.S. Finance", dates: "2014 - 2018" }], certifications: [{ name: "Notary Public", dates: "2019" }] });
+  const job = { id: "j1", title: "Operations Manager", company: "Example Logistics Group", description: L("Example Logistics Group needs an Operations Manager.", "Requirements", "- 5+ years of operations management", "- Scheduling and inventory control", "- Vendor management", "Preferred", "- Docker", "- Kubernetes", "- Six Sigma") };
+  const an = R.analyzePosting(job);
+  const ev = R.evidenceFor(rec, an);
+  const st = R.smartTailor(rec, job, prof, { bankRows: bank });
+  const again = R.smartTailor(rec, job, prof, { bankRows: bank });
+  check("smart tailoring: essential and preferred apart; a skill only the person's own notes evidence (Docker) is supported and one nobody evidences (Kubernetes) is not; only supported terms are ever added; the same posting reuses the arrangement", [
+    an.split, an.terms.find((t) => t.term === "docker")?.section, ev.supported.some((t) => t.term === "docker"), ev.unsupported.some((t) => t.term === "kubernetes"),
+    st.added.every((t) => ev.supported.some((s) => s.term === t)), /kubernetes/i.test(st.text), again.cached, R.resumeVersion("a  b") === R.resumeVersion("a b"),
+  ], [true, "preferred", true, true, true, false, true, true]);
+  // The read-back, on text as a reader returned it.
+  const page = T.renderResume({ headline: "Operations Manager", summary: "Operations leader running distribution floors.", skills: { Tools: "Excel" }, experience: [{ company: "Fictional Freight Co.", title: "Operations Manager", dates: "Mar 2019 - Present", bullets: ["Ran daily operations for a 40-person distribution floor across two shifts."] }], education: [] }, prof);
+  const got = (text) => ({ reader: "pdfjs", pages: 1, lines: text.split("\n").filter(Boolean), text });
+  const good = V.verifyExtracted({ got: got(page), expected: page, record: rec, job, profile: prof });
+  const inflated = page.replace("40-person", "45-person").replace("Excel", "Excel, Kubernetes");
+  const bad = V.verifyExtracted({ got: got(inflated), expected: inflated, record: rec, job, profile: prof });
+  const spaced = V.verifyExtracted({ got: got(page.replace(/^EXPERIENCE$/m, "E X P E R I E N C E").replace(/^SUMMARY$/m, "S U M M A RY")), expected: page, record: rec, job, profile: prof });
+  const invented = page.replace("Fictional Freight Co. - Operations Manager (Mar 2019 - Present)", "Fictional Freight Co. - Operations Manager (Jan 2017 - Present)");
+  const moved = V.verifyExtracted({ got: got(invented), expected: invented, record: rec, job, profile: prof });
+  check("resume read-back: a page of the record's own passes; a figure or skill the record does not hold is a claim; letter-spaced headings lose words; a changed date range is a claim; nothing passes with a claim", [
+    good.ok, good.claims, bad.ok, bad.claims, spaced.ok, spaced.problems.some((p) => /words read back/.test(p)), moved.claims,
+  ], [true, [], false, ["figure or credential: 45", "term: kubernetes"], false, true, ["dates changed: employer-ficti"]]);
+  const fixed = V.repairText(inflated, rec, job);
+  check("resume repair: only lines carrying an unsupported claim are taken out; nothing is added", [fixed.cut, /45-person|Kubernetes/.test(fixed.text), fixed.text.split("\n").length < inflated.split("\n").length], [2, false, true]);
+  const ver = (ok, shown) => ({ ok, checked: true, claims: ok ? [] : ["x"], problems: [], coverage: { essential: { shown }, all: { shown } }, readability: { flesch: 50 } });
+  check("strongest validated: of the versions that pass, the one showing most of what is required; none passing, none chosen", [
+    V.strongestValidated([{ label: "a", verification: ver(true, 2) }, { label: "b", verification: ver(true, 4) }, { label: "c", verification: ver(false, 9) }]).label, V.strongestValidated([{ label: "c", verification: ver(false, 9) }]),
+  ], ["b", null]);
+  const built = [];
+  const out = await V.verifiedResume({
+    text: inflated, pdf: "f0", record: rec, job, profile: prof, ownText: "own",
+    build: async (t, n) => { built.push(n); return `f${n}`; },
+    verify: async ({ pdf }) => (pdf === "f0" ? { ...ver(false, 3), claims: ["figure or credential: 45"] } : ver(true, 3)),
+  });
+  const none = await V.verifiedResume({ text: "t", pdf: "f0", record: rec, ownText: "own", build: async (t, n) => `f${n}`, verify: async () => ver(false, 1) });
+  check("verified resume: a page with a claim is repaired and verified again (bounded); with nothing passing, the person's own resume goes and the application is never held", [out.outcome, out.pdf, built, none.outcome, none.text, none.tried <= 4], ["repaired", "f1", [1], "own, none passed", "own", true]);
+  // The four modes and the strict limit.
+  const s0 = M.readSettings({});
+  const sP = M.readSettings({ resume_mode: "premium", premium_cap_usd: 5, premium_model: "chosen-model", premium_price_in: 1, premium_price_out: 4, premium_scope: "strongest" }, { openai: true });
+  check("resume modes: the free default; the person's own resume where chosen; a connected subscription off for this service; premium only with key, model, limit and prices, within the limit, and for the strongest when so chosen", [
+    s0.mode, M.readSettings({ tailor_resumes: false, resume_mode: "premium" }).mode,
+    M.chooseMode({ settings: { ...s0, mode: "connected" } }).why,
+    M.chooseMode({ settings: { ...sP, hasKey: false } }).mode, M.chooseMode({ settings: { ...sP, priceIn: 0 } }).why,
+    M.chooseMode({ settings: sP, job: { score: 6 }, bar: 6 }).why, M.chooseMode({ settings: sP, job: { score: 8 }, bar: 6, spent: 4.99, estimate: 0.02 }).why,
+    M.chooseMode({ settings: sP, job: { score: 8 }, bar: 6, spent: 1, estimate: 0.02 }).mode, M.chooseMode({ settings: sP, job: { score: 8 }, bar: 6, ledger: false }).mode,
+  ], ["smart", "original", "a connected subscription is not enabled for this service", "smart", "no prices entered, so the limit could not be enforced", "kept for the strongest opportunities", "this month's limit is reached", "premium", "smart"]);
+  const now = Date.UTC(2026, 10, 30);
+  check("premium spend: the most a call can cost before it is made, and this month's spend from the ledger", [M.maxCallCost({ inputChars: 4000, maxOutputTokens: 1000, priceIn: 1, priceOut: 4 }), M.spentThisMonth([{ at: "2026-11-02T00:00:00Z", cost_usd: 0.5 }, { at: "2026-10-30T00:00:00Z", cost_usd: 9 }], now)], [0.00525, 0.5]);
+  const writes = [];
+  const fakeDb = async (path, init) => { if (init?.method === "POST") { writes.push(JSON.parse(init.body)); return null; } return [{ at: "2026-11-02T00:00:00Z", cost_usd: 0.1 }]; };
+  const body = JSON.stringify({ headline: "Operations Manager", summary: "Operations leader running distribution floors.", skills: { Tools: "Excel" }, experience: [{ company: "Fictional Freight Co.", title: "Operations Manager", dates: "Mar 2019 - Present", bullets: ["Ran daily operations for a 40-person distribution floor across two shifts.", "Cut late shipments by a third by rebuilding the dock schedule.", "Managed vendor relationships with 12 carriers."] }], education: [] });
+  const fakeFetch = async (url, init) => ({ ok: true, json: async () => ({ output_text: body, usage: { input_tokens: 1000, output_tokens: 500 }, _url: url, _auth: Boolean(init.headers.Authorization) }) });
+  const pjob = { ...job, score: 9, description: job.description + "\n" + "x".repeat(200) };
+  const prem = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: fakeDb, fetchImpl: fakeFetch, now });
+  const capped = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: { ...sP, capUsd: 0.1 }, bar: 6, db: fakeDb, fetchImpl: async () => { throw new Error("must not be called"); }, now });
+  check("premium writer: on the person's own key within their limit, held to the same check as the free writer, its usage put on the ledger; at the limit nothing is called and the free method goes instead", [prem.mode, Boolean(prem.text), writes.length, writes[0]?.input_tokens, writes[0]?.cost_usd, capped.mode, capped.why], ["premium", true, 1, 1000, 0.003, "smart", "this month's limit is reached"]);
+  check("strengths: a named skill only where the person's own words carry it whole ('completed' does not carry 'compliance')", T.strengthsFor({ description: "Requirements: compliance, customer service, account opening" }, { experience: [{ title: "Banker", bullets: ["Completed account opening for customers and provided customer service daily."] }] }).includes("compliance"), false);
+  const recOne = M.resumeRecordOf({ text: page, outcome: "chosen", verification: good, job: { ...job, tailored_resume: page }, record: rec });
+  check("conversion record: the exact version, mode and read-back of the resume sent, counts and labels only", [typeof recOne.v, recOne.mode, recOne.read.ok, recOne.family, Object.keys(recOne).includes("text")], ["string", "smart-written", true, recOne.family, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
