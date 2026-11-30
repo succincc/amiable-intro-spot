@@ -6627,5 +6627,34 @@ quiet.hideJob({ company: "ZQ" });
   const lines = (await import("./cohorts.mjs")).rankingLines({ queued: jobs, person, now });
   check("fitrank: the measurement says nothing was excluded, in counts", [/same postings before and after yes/.test(lines[0]), lines.some((l) => /essential requirement unmet or not on the record: 1 postings: moved down 1/.test(l))], [true, true]);
 }
+{
+  // Resume for the posting (tailor.mjs): no keyword the person's own words do not carry, and coverage spread.
+  const T = await import("./tailor.mjs");
+  const C = await import("./cohorts.mjs");
+  const source = "Acme Retail - Inventory Analyst\nReconciled weekly inventory counts\nWrote SQL queries for stock reports\nSkills: Excel, SQL";
+  const posting = "Requirements:\n• Kubernetes required\n• Must have SQL and Tableau\n• Inventory control\n";
+  const r = T.checkAgainstSource({
+    headline: "Inventory Analyst | Kubernetes",
+    summary: "Analyst with Tableau dashboards.",
+    skills: { Tools: "Excel, SQL, Kubernetes, Tableau", Cloud: "Kubernetes" },
+    experience: [{ company: "Acme Retail", title: "Inventory Analyst", dates: "2020 - Present", bullets: ["Reconciled weekly inventory counts", "Wrote SQL queries for stock reports", "Built Tableau dashboards for buyers", "Ran Kubernetes clusters"] }],
+  }, source, posting);
+  check("tailor: a skill, bullet, summary or headline naming a posting term the source lacks is taken out and counted", [
+    r.data.skills, r.data.experience[0].bullets, r.data.summary, r.data.headline, r.unsupported, r.removed,
+  ], [{ Tools: "Excel, SQL" }, ["Reconciled weekly inventory counts", "Wrote SQL queries for stock reports"], "", "", { skills: 3, bullets: 2, summary: 1, headline: 1 }, { roles: 0, bullets: 0, schools: 0 }]);
+  const kept = T.checkAgainstSource({ headline: "Inventory Analyst", summary: "Inventory analyst who writes SQL.", skills: { Tools: "Excel, SQL" }, experience: [{ company: "Acme Retail", title: "Inventory Analyst", bullets: ["Reconciled weekly inventory counts"] }] }, source, posting);
+  check("tailor: what the source carries stays, and without the posting nothing more is removed", [kept.data.headline, kept.data.summary, kept.data.skills, kept.unsupported, T.checkAgainstSource({ skills: { T: "Excel" }, experience: [{ company: "Acme Retail", bullets: ["Built Tableau dashboards"] }] }, source).data.experience[0].bullets.length], ["Inventory Analyst", "Inventory analyst who writes SQL.", { Tools: "Excel, SQL" }, { skills: 0, bullets: 0, summary: 0, headline: 0 }, 1]);
+  check("tailor: a near word of the person's own supports a term, a lookalike does not", [
+    T.supportedBy("table service for 40 guests", "tableau"), T.supportedBy("built Tableau reports", "tableau"), T.sourceCarries("reconciled counts", "reconciliation"), T.sourceCarries("managed a team", "management"), T.sourceCarries("ran kubectl", "kubernetes"),
+  ], [false, true, true, true, false]);
+  const profile = { resume_text: "Pat Example\nEXPERIENCE\nAcme Retail - Inventory Analyst (Jan 2020 - Present)\n- Reconciled weekly inventory counts and inventory variances across stores\n- Reconciled monthly inventory counts and inventory audits\n- Reconciled daily inventory adjustments and inventory transfers\n- Led quarterly inventory cycle counts and inventory write-offs\n- Reported inventory shrink and inventory accuracy to managers\n- Wrote SQL queries for stock reports\n- Built Tableau dashboards for buyers\n- Kept purchase order records in Excel\n" };
+  const job = { title: "Inventory Analyst", company: "Shop", description: "Requirements:\n• Inventory reconciliation and inventory control required\n• Must have SQL\n• Tableau required\n• Kubernetes\n• Excel\n" };
+  check("tailor: bullets chosen to cover more of what the record carries; nothing the record lacks appears", C.resumeCoverage(profile, job, []), { terms: 7, supported: 5, before: 3, after: 5, invented: 0 });
+  const arranged = T.arrangeForPosting(C.laidOut(profile.resume_text), job, []);
+  const words = (t) => new Set(String(t).toLowerCase().match(/[a-z]{4,}/g) ?? []);
+  const own = words(profile.resume_text + " " + job.title + " " + job.company);
+  const page = [...words(T.renderResume(arranged.data, {}))].filter((w) => !own.has(w));
+  check("tailor: the arranged page uses only the person's words (and the fixed opening words)", page.every((w) => ["experience", "role", "calls", "with", "hands"].includes(w)), true);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

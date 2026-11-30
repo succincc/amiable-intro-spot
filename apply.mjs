@@ -10913,7 +10913,8 @@ async function ensureTailored(job, profile) {
   const cut = made.removed.roles + made.removed.bullets + made.removed.schools;
   console.log(
     `    resume: written for this posting — ${made.roles} role(s), ${made.bullets} bullet(s)` +
-      (cut ? `; ${cut} line(s) the source did not support were taken out` : ""),
+      (cut ? `; ${cut} line(s) the source did not support were taken out` : "") +
+      (Object.values(made.unsupported ?? {}).some(Boolean) ? `; ${Object.values(made.unsupported).reduce((a, n) => a + n, 0)} skill(s) or line(s) naming a posting keyword the person's own words do not carry were taken out` : ""),
   );
   // Kept, so the email that follows an application carries the same page.
   await db(`jobs?id=eq.${job.id}`, {

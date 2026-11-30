@@ -47,7 +47,7 @@ export const WEIGHTS = {
 };
 
 // Words a requirement line uses that say nothing about a skill.
-const GENERIC = new Set(["experience", "years", "year", "ability", "skills", "skill", "management", "knowledge", "strong", "excellent", "work", "working", "team", "communication", "related", "field", "degree", "preferred", "required", "plus", "bonus", "minimum", "must", "including", "proficiency", "understanding", "environment"]);
+export const GENERIC = new Set(["experience", "years", "year", "ability", "skills", "skill", "management", "knowledge", "strong", "excellent", "work", "working", "team", "communication", "related", "field", "degree", "preferred", "required", "plus", "bonus", "minimum", "must", "including", "proficiency", "understanding", "environment"]);
 
 const clean = (description) =>
   String(description ?? "")

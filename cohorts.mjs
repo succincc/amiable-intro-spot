@@ -27,7 +27,9 @@ import { familyOf } from "./outcomes.mjs";
 import { asSent, outcomeOf } from "./effectiveness.mjs";
 import { DAY, ours, since, signedIn } from "./reporting.mjs";
 import { payPreference, postingPay } from "./pay.mjs";
-import { fitOrder, orderChange, personContext, postingLevel } from "./fitrank.mjs";
+import { GENERIC, fitOrder, orderChange, personContext, postingLevel } from "./fitrank.mjs";
+import { requirementTerms } from "./ats.mjs";
+import { arrangeForPosting, renderResume, sourceCarries, structureResume, supportedBy } from "./tailor.mjs";
 
 /** The fewest applications old enough to judge before a cohort's rate is printed. */
 export const FLOOR = 30;
@@ -204,6 +206,70 @@ export function rankingLines({ queued = [], person = {}, now = Date.now() }) {
   return lines;
 }
 
+/**
+ * A resume already under headings, read into the arrangement's shape for
+ * measuring only: under EXPERIENCE a plain line starts a role and a marked
+ * line ("- ", "• ") is one of its bullets; under SKILLS "Kind: a, b".
+ */
+export function laidOut(text) {
+  const lines = String(text ?? "").replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const experience = [], skills = {};
+  let section = "";
+  for (const l of lines) {
+    if (/^[A-Z][A-Z &/]{2,40}$/.test(l)) { section = /EXPERIENCE|EMPLOYMENT|WORK/.test(l) ? "x" : /SKILL/.test(l) ? "s" : "o"; continue; }
+    if (section === "x") {
+      if (/^[-•*·–]\s*/.test(l)) { experience[experience.length - 1]?.bullets.push(l.replace(/^[-•*·–]\s*/, "")); continue; }
+      const dates = (l.match(/\(([^)]*\d{4}[^)]*)\)/) ?? [])[1] ?? (l.match(/((19|20)\d{2}.*?(present|current|(19|20)\d{2}))/i) ?? [])[1] ?? "";
+      const head = l.replace(/\([^)]*\)/, "").trim();
+      const [company, ...rest] = head.split(/\s[-–|]\s/);
+      experience.push({ company: company.trim(), title: rest.join(" - ").trim(), dates, bullets: [] });
+    } else if (section === "s") {
+      const m = l.match(/^([^:]{2,30}):\s*(.+)$/);
+      if (m) skills[m[1].trim()] = m[2].trim();
+      else skills.Skills = [skills.Skills, l].filter(Boolean).join(", ");
+    }
+  }
+  const roles = experience.filter((e) => e.bullets.length);
+  return roles.length ? { headline: "", summary: "", skills, experience: roles, education: [], certifications: [] } : null;
+}
+
+/**
+ * Keyword coverage of one posting by the resume arranged for it: of the
+ * posting's main skill terms the person's own record carries (resume and
+ * experience bank), how many the page shows, with the old arrangement and
+ * the new. Terms the record does not carry are never counted as missing:
+ * they cannot honestly be on the page. Null where nothing can be arranged.
+ */
+export function resumeCoverage(profile, job, bankRows = []) {
+  const base = structureResume(profile?.resume_text, profile ?? {}) ?? laidOut(profile?.resume_text);
+  if (!base) return null;
+  const record = [profile?.resume_text, ...(bankRows ?? []).flatMap((r) => [r?.title, r?.details])].map((x) => String(x ?? "")).join(" \n ");
+  const terms = [...new Set(requirementTerms(job?.description ?? "", 30, job?.company ?? "").map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t)))];
+  const supported = terms.filter((t) => supportedBy(record, t));
+  if (!supported.length) return null;
+  const shown = (spread) => {
+    const a = arrangeForPosting(base, job, bankRows, { spread });
+    if (!a) return null;
+    const text = renderResume(a.data, {});
+    return { covered: supported.filter((t) => sourceCarries(text, t)).length, invented: terms.filter((t) => !supported.includes(t) && sourceCarries(text, t)).length };
+  };
+  const before = shown(false), after = shown(true);
+  if (!before || !after) return null;
+  return { terms: terms.length, supported: supported.length, before: before.covered, after: after.covered, invented: after.invented };
+}
+
+/** The coverage measurement's lines, over postings. Pure, so it is tested. */
+export function coverageLines({ queued = [], profile = {}, roles = [] }) {
+  const got = queued.map((j) => resumeCoverage(profile, j, roles)).filter(Boolean);
+  if (!got.length) return [`resume keyword coverage: nothing to measure (${queued.length} postings; no structured resume or no supported terms)`];
+  const sum = (f) => got.reduce((a, x) => a + f(x), 0);
+  const share = (a, b) => (b ? `${Math.round((1000 * a) / b) / 10}%` : "n/a");
+  return [
+    `resume keyword coverage of the posting's terms the person's record carries (arranged resume, no model), ${got.length} postings: before ${sum((x) => x.before)}/${sum((x) => x.supported)} (${share(sum((x) => x.before), sum((x) => x.supported))}), after ${sum((x) => x.after)}/${sum((x) => x.supported)} (${share(sum((x) => x.after), sum((x) => x.supported))}); postings better ${got.filter((x) => x.after > x.before).length}, worse ${got.filter((x) => x.after < x.before).length}, same ${got.filter((x) => x.after === x.before).length}`,
+    `  terms the record does not carry that the page names: ${sum((x) => x.invented)} (the arrangement adds no words; this must stay 0)`,
+  ];
+}
+
 async function main() {
   const days = Math.max(30, Math.min(730, Number(process.env.COHORT_DAYS || 365) || 365));
   const { all, rows, first } = await signedIn();
@@ -230,6 +296,7 @@ async function main() {
   )) ?? [];
   const roles = (await rows("experience?select=company,title,start_date,end_date,details&order=created_at.desc&limit=40")) ?? [];
   for (const line of rankingLines({ queued, person: { profile: profile ?? {}, roles, search: search ?? null } })) console.log(line);
+  for (const line of coverageLines({ queued: queued.slice(0, 400), profile: profile ?? {}, roles })) console.log(line);
 }
 
 if (process.argv[1]?.endsWith("cohorts.mjs")) main().catch((e) => { console.error(`cohorts: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
