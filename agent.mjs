@@ -371,7 +371,12 @@ export function stoppedItems(note) {
   const items = (t.match(/Stopped before clicking:\s*(.*)$/) ?? [])[1];
   const list = String(items ?? "").split(/\s*;\s*/).map((x) => x.trim()).filter(Boolean);
   const counted = Number((t.match(/\bbut (\d+) required items? (is|are) still empty\b/) ?? [])[1] ?? list.length);
-  return list.length && counted === list.length ? list : null;
+  if (!list.length) return null;
+  if (counted === list.length) return list;
+  // The engine lists each item once (the same name twice is said once) and
+  // at most five, in a note of at most 300 letters: a shorter list in a
+  // shorter note was not cut, its other items are the same names again.
+  return counted > list.length && list.length < 5 && t.length < 290 ? list : null;
 }
 
 /** An item of the engine's list as the question it asks: its words before the box's machine names, without a trailing mark. Pure. */
@@ -398,8 +403,10 @@ export async function stackAnswersAll(note, answer) {
   for (const it of items) {
     if (unreadable(it) || LIST_REFUSED.test(it)) continue;
     if (PRIVATE_BOX.test(it) || /\b(resume|r\u00e9sum\u00e9|\bcv\b|cover letter|upload|attach|password)\b/i.test(it)) return false;
-    const q = questionOf(it);
+    let q = questionOf(it);
     if (!q || unreadable(q)) return false;
+    // A part of a name under its group's heading, as the engine lists it ("first").
+    if (/^(first|last|middle|given|family)$/i.test(q)) q = `${q} name`;
     const got = await Promise.resolve(answer(q)).catch(() => null);
     const v = got && typeof got === "object" ? got.value : got;
     if (v === null || v === undefined || String(v).trim() === "") return false;

@@ -5475,9 +5475,11 @@ quiet.hideJob({ company: "ZQ" });
     await A.stackAnswersAll(note(["where are you based?  react-select-2-input", "Do you hold a CDL?"]), answer),
     await A.stackAnswersAll(note(["Social security number"]), async () => "123"),
     await A.stackAnswersAll(note(["Resume upload"]), async () => "yes"),
-    await A.stackAnswersAll("Filled 1 fields, but 3 required items are still empty. Stopped before clicking: where are you based?", answer),
+    await A.stackAnswersAll("Filled 1 fields, but 7 required items are still empty. Stopped before clicking: where are you based?; a1; a2; a3; a4", answer),
     await A.stackAnswersAll(note(["a1", "field_2"]), async () => null),
-  ], ["where are you based?", "Phone", "first", true, false, false, false, false, true]);
+    await A.stackAnswersAll("Filled 1 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: i", async () => null),
+    await A.stackAnswersAll(note(["first input_1.3 input_3_1_3", "last input_1.6 input_3_1_6"]), async (q) => ({ "first name": "Sam", "last name": "Fixture" })[q.toLowerCase()] ?? null),
+  ], ["where are you based?", "Phone", "first", true, false, false, false, false, true, true, true]);
 
   const env = { AGENT_TRIAL: "2" };
   const mayOffer = () => true;

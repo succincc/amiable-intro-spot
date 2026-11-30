@@ -279,11 +279,20 @@ The other approved person's round: a trial takes nothing there (queued:
 other 290 including workable 19, bamboohr 14, pinpoint 8, jazzhr 7; it is
 `agent_trial_everyone`, an owner decision, recommended no).
 
-So the only lane where a rehearsal can reach a form today is `none`, with
-four parked postings: the two small first screens (never yet given to the
-reader) and two "no button to send by" (most likely the two sign-up pages
-of the earlier rehearsals: a later ordinary round's own note wrote over the
-reader's mark, so the re-offer cannot tell them apart).
+Read again with the narrower re-offer (verify run 46427922709 on this
+branch, 13:23 UTC): **lane none, 2 parked postings a trial would put back,
+both "a small first screen, no resume box"**, and 2 postings of lane none
+queued already (the engine works those first in any run of the lane; the
+two "no button to send by" postings of the earlier read are no longer
+parked, most likely these two, the third-party sign-up pages of the
+earlier rehearsals). Every other lane: 0 (workday 3 and oracle 2 "no
+button to send by" are behind an account or an emailed code, excluded;
+everything else is a human check, a sign-in, a press, or a question for
+the person). The reporter's own line for the last 7 days: 4 postings taken
+by the reader in trials, all "no button to send by" at an employer's own
+site, 2.0 s each, verdict "no stop criterion met".
+
+So the only lane where a rehearsal can reach a form today is `none`.
 
 ### The next rehearsal: exact dispatch (after this branch is on main)
 
@@ -291,8 +300,9 @@ reader's mark, so the re-offer cannot tell them apart).
     gh workflow run apply.yml -f ats=none -f max_jobs=15 -f agent_trial=4
 
 `agent_trial=4` so that the two small first screens are reached even if
-the two sign-up pages are worked first (each ends in about two seconds at
-its human check, nothing typed). `submit` not given: nothing is sent. Read
+the two queued postings of the lane (most likely the sign-up pages) are
+worked first and taken (each ends in about two seconds at its human check,
+nothing typed). Four is within the bound of five. `submit` not given: nothing is sent. Read
 the lines of Step 1 below; a success is a posting whose note says `Dry
 run: the fall-back reader filled N fields on the form's first screen ...
 Filled: ...` with N above 0, which the owner then holds against the page.
