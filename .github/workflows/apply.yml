@@ -433,6 +433,14 @@ jobs:
           # Only a scheduled run defers to the stored autopilot setting. A
           # button press means a person is present and said what they wanted.
           RESPECT_AUTOPILOT: ${{ github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true' }}
+          # Contained 30 Nov 2026 (apply.mjs OWN_SITE_HOLD): postings on an
+          # employer's own site or an unknown system are not opened until the
+          # engine's own pages have outbound protection. Lifted by removing
+          # this line once that protection is merged and verified.
+          OWN_SITE_HOLD: "1"
+          # Held by name (apply.mjs HOLD_SYSTEMS): Ashby answers Submit with a
+          # picture challenge, leaving each attempt's fate unknown (30 Nov 2026).
+          HOLD_SYSTEMS: "ashby"
           # The fast lane alone (fastlane.mjs): a round the hand-on after
           # scoring started for fresh qualified postings.
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
