@@ -55,6 +55,10 @@ how many the file shows (this system's estimate, never an employer's score).
 | enhanced free (B, record) | 0 | 35/35 | 49/49 | 14/17 | 100% | 10/10 | 44 | 11 | 2.7 | 0 / 0 / $0 |
 | premium (D) | not run: no key authorised by the owner; nothing spent | | | | | | | | | |
 
+False positives of the read-back on the page as the applier attaches it
+(each version through `alignToPosting` + `tidyWriting`, which adds the
+"CORE COMPETENCIES" line in the employer's words): 26 of 26 pass.
+
 Before the three fixes (same fixtures, first pdfjs run): original 8/10
 passed (96% words), the ops fixture's current role missing from original
 and existing; enhanced had 1 unsupported claim ("compliance"). Honest
