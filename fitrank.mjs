@@ -47,7 +47,9 @@ export const WEIGHTS = {
 };
 
 // Words a requirement line uses that say nothing about a skill.
-export const GENERIC = new Set(["experience", "years", "year", "ability", "skills", "skill", "management", "knowledge", "strong", "excellent", "work", "working", "team", "communication", "related", "field", "degree", "preferred", "required", "plus", "bonus", "minimum", "must", "including", "proficiency", "understanding", "environment"]);
+// "customer" and "service" alone are generic words (an answer may say "customers");
+// the two-word skill "customer service" is still screened (integration, 30 Nov 2026).
+export const GENERIC = new Set(["customer", "customers", "service", "services", "experience", "years", "year", "ability", "skills", "skill", "management", "knowledge", "strong", "excellent", "work", "working", "team", "communication", "related", "field", "degree", "preferred", "required", "plus", "bonus", "minimum", "must", "including", "proficiency", "understanding", "environment"]);
 
 const clean = (description) =>
   String(description ?? "")

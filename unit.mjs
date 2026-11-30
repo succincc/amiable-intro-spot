@@ -7087,5 +7087,21 @@ quiet.hideJob({ company: "ZQ" });
   Object.assign(P.SKILL_CHECK, keep);
   check("answers (mx): a written answer naming a skill the person's resume does not carry is not typed", guarded, [false, true]);
 }
+{
+  // Integration (30 Nov 2026): the grounding check on written answers (answerpath
+  // writtenSound with tailor.mjs/fitrank.mjs) lets a generic word through and
+  // still refuses a screened two-word skill the resume does not carry.
+  const P = await import("./answerpath.mjs");
+  await import("./tailor.mjs");
+  await import("./fitrank.mjs");
+  await new Promise((r) => setTimeout(r, 50));
+  const res = "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n- sold parts\n";
+  const j = { company: "Acme Parts", title: "Clerk", description: "Requirements: sales and customer service." };
+  check("written answers: \"customers\" alone is not a skill claim; an unsupported \"customer service\" claim is still refused", [
+    P.writtenSound("I worked at Acme Parts from 2019 to 2021 selling parts to customers.", { resume: res, job: j }),
+    P.writtenSound("I worked at Acme Parts from 2019 to 2021 providing customer service.", { resume: res, job: j }),
+    P.writtenSound("I worked at Acme Parts from 2019 to 2021 providing customer service.", { resume: res + "- customer service at the counter\n", job: j }),
+  ], [true, false, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
