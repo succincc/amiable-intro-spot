@@ -96,6 +96,9 @@ export const LISTING_HOST = /(^|\.)(usajobs\.gov|indeed\.com|linkedin\.com|glass
 // Hiring systems many employers share one host on: the employer is in the path or query, not the host.
 const SHARED_SYSTEM_HOST = /(^|\.)(workforcenow\.adp\.com|recruiting\.adp\.com|recruiting\.paylocity\.com|recruiting2\.ultipro\.com|jobs\.jobvite\.com|jobs\.smartrecruiters\.com|apply\.workable\.com|jobs\.dayforcehcm\.com|careers\.successfactors\.com|career\d*\.successfactors\.com|jobs\.sap\.com|applytojob\.com|jobs\.icims\.com)$/i;
 
+// A hiring system's own domain: an address there is the system's, not one employer's own domain.
+const SYSTEM_DOMAIN = /(^|\.)(adp\.com|paylocity\.com|ultipro\.com|ukg\.(com|net)|jobvite\.com|smartrecruiters\.com|workable\.com|dayforcehcm\.com|successfactors\.(com|eu)|sap\.com|applytojob\.com|icims\.com|myworkdayjobs\.com|myworkdaysite\.com|greenhouse\.io|lever\.co|ashbyhq\.com|taleo\.net|oraclecloud\.com|bamboohr\.com|brassring\.com|eightfold\.ai|recruitee\.com|teamtailor\.com|pinpointhq\.com)$/i;
+
 /** An address as the employer's own domain: www., careers., jobs. set aside. Null for one not its own. */
 export function domainOf(raw) {
   const t = String(raw ?? "").trim().split(/[\s;,]/)[0];
@@ -220,7 +223,7 @@ export function heldFrom({ candidates = [], companies = [] } = {}) {
       if (b) held.boards.add(`${b.ats}:${String(b.token).toLowerCase()}`);
       else {
         const d = domainOf(u);
-        if (d && !SHARED_SYSTEM_HOST.test(new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname)) held.domains.add(d);
+        if (d && !SYSTEM_DOMAIN.test(d)) held.domains.add(d);
       }
     }
     if (r.ats && r.token) held.boards.add(`${String(r.ats).toLowerCase()}:${String(r.token).toLowerCase()}`);
@@ -282,7 +285,7 @@ export function fromPostings(jobs, held, { bar = null, now = Date.now() } = {}) 
       let host;
       try { host = new URL(u).hostname.toLowerCase(); } catch { continue; }
       if (LISTING_HOST.test(host)) continue;
-      if (SHARED_SYSTEM_HOST.test(host)) { e.where = { careers_url: String(u).slice(0, 500), board: null, domain: null }; break; }
+      if (SHARED_SYSTEM_HOST.test(host) || SYSTEM_DOMAIN.test(host)) { e.where = { careers_url: String(u).slice(0, 500), board: null, domain: null }; break; }
       const d = domainOf(host);
       // A board's own address is not the employer's site: only a domain that could be theirs.
       if (d && plausibleSite(key, d)) { e.where = { careers_url: careersFrom(host), board: null, domain: d }; break; }
@@ -517,7 +520,7 @@ export function funnel({ candidates = [], companies = [], jobs = [], bar = null 
     catalogued.add(key);
     const u = String(r.careers_url ?? r.resolved_url ?? "");
     const d = domainOf(u);
-    employers.add(d && !boardFrom(u) && !SHARED_SYSTEM_HOST.test(d) ? `d:${d}` : `k:${key}`);
+    employers.add(d && !boardFrom(u) && !SYSTEM_DOMAIN.test(d) ? `d:${d}` : `k:${key}`);
   }
   const verified = candidates.filter((c) => c.status === "ok").length + new Set(companies.filter((c) => c.enabled !== false && c.ats && c.token).map((c) => `${c.ats}:${String(c.token).toLowerCase()}`)).size;
   const hiring = new Set();
