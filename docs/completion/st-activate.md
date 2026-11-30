@@ -16,3 +16,6 @@ Roll back: run the `claim_next_job` definition from `20261130170000_sent_by.sql`
 
 ## e2e with the fit migration applied (E2E_MIGRATIONS=1 E2E_FIT_RANK=1, 3 people, local)
 start-stop pass (sentTwice 0, sentToStoppedAfterStop 0); stop-at-submit pass (pressedAfterStop 0, sentTwice 0); cap-at-submit: first run failed only "heldLogged" (the cap was lowered with no worker waiting at the button: logHeldByCap 0; the cap itself held: sent 2 = cap 2, overCap 0, sentTwice 0); rerun with the migration and fit spread: pass (logHeldByCap 1); with the migration, no fit: pass; control without the migration: pass.
+
+## Production, verify 46521682048 at b8b24ea (counts only, report mode, owner)
+Location resolution: candidates 69 (queued 66, review 1, new 2); 10 asks: 27 x 429 waited out (240 s), 8 refused after every wait, 2 read, 59 left for the next run (6-min budget). Read but not placed, by shape: "a-a a a" 1, "a-ST" 1 (a town or country joined to a state code by a hyphen: geo.mjs does not read that form; follow-up). BLOCKER (external): Workday's hosts refuse about 80% of asks from the runner even 3 s apart with Retry-After/doubling back-off (verify #1: 30 waits/6 refusals in 16 asks; #2: 27 waits/8 refusals in 10 asks). Not worked around (no proxies, no evasion).
