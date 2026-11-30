@@ -7605,5 +7605,19 @@ if (process.features?.typescript) {
     [s.byRecover, s.onlyPersonKinds, s.availabilityAlone, s.kindHolds["prior employment"]],
     [{ "the person's answer": 2, "this program (measuring)": 1, "the next round": 1, "never resent": 1 }, 1, 1, 1]);
 }
+{
+  // fc-thru: a Workday place written "Town-ST-ZIP" reads as the town; why a queued posting has no distance, by kind (unsent.mjs placeWhy).
+  const geo = await import("./geo.mjs");
+  process.env.UNSENT_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  const a = geo.readLocation("Princeton-NJ-08540");
+  const b = geo.readLocation("Princeton-NJ");
+  check("geo: Town-ST-ZIP reads as Town-ST; a state alone, a count of places and a bare common town name stay unread",
+    [a.places.length === 1 && a.places[0].lat === b.places[0]?.lat, geo.readLocation("US-NJ").places.length, geo.readLocation("Springfield").places.length],
+    [true, 0, 0]);
+  check("unsent: placeWhy names the kind only",
+    [un.placeWhy("3 Locations"), un.placeWhy("Princeton-NJ"), un.placeWhy("US-NJ"), un.placeWhy("Springfield"), un.placeWhy("")],
+    ["a count of places, the posting's record not read yet", "readable now (a town the list holds): measuring's next turn", "a state alone", "a town's name the list holds in 5 or more states, no state written", "no location on record"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

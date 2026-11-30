@@ -16,6 +16,35 @@ import path from "node:path";
 process.env.STUCK_IMPORT_ONLY = "1";
 const { waitingClass } = await import("./stuck.mjs");
 const { stopsOf, leftKind, machineStop } = await import("./answerpath.mjs");
+const { readLocation, townAt, STATE_CODE } = await import("./geo.mjs");
+const { vague } = await import("./placing.mjs");
+
+const STATES = [...new Set(Object.values(STATE_CODE))];
+/**
+ * Why a queued posting's location gives no distance, by kind only (never
+ * the words): what geo.mjs reads of it, and for a piece it cannot read,
+ * whether the town list holds its words in one state, several or none. Pure
+ * but for the town list.
+ */
+export function placeWhy(location, title = "") {
+  const loc = String(location ?? "").trim();
+  if (!loc) return "no location on record";
+  if (vague(loc)) return "a count of places, the posting's record not read yet";
+  const r = readLocation(loc, { title });
+  if (r.places.length) return "readable now (a town the list holds): measuring's next turn";
+  if (r.onlyAbroad) return "abroad only";
+  if (r.mode === "remote" && !r.unread.length) return "remote words only";
+  if (r.towns.length) return "a town with its state the list does not hold (the geocoder's to find)";
+  if (r.states.length && !r.unread.length) return "a state alone";
+  const piece = String(r.unread[0] ?? loc);
+  const words = piece.replace(/\([^)]*\)/g, " ").split(/\s*(?:,|-|:|\s[-–—]\s)\s*/).map((w) => w.trim()).filter((w) => w.length >= 3 && !/^(us|usa|united states)$/i.test(w));
+  let inStates = 0;
+  for (const w of words) { const n = STATES.filter((st) => townAt(w, st)).length; inStates = Math.max(inStates, n); }
+  const named = r.states.length ? " (a state named too)" : "";
+  if (inStates > 1) return `a town's name the list holds in ${inStates > 4 ? "5 or more" : inStates} states, no state written${named}`;
+  if (inStates === 1) return `a town's name the list holds in one state, not read as it is written${named}`;
+  return `no town the list holds${named}`;
+}
 
 /** Where one unsent posting stands: { cls, recover, kinds } (kinds: the person's question kinds, for a parked one). Pure. */
 export function unsentClass(j) {
@@ -86,17 +115,23 @@ async function main() {
     }
     return rows;
   };
-  const base = "select=id,ats,company,status,help_reason,last_error,distance_miles,remote,attempts,applied_at";
+  const base = "select=id,ats,company,title,location,status,help_reason,last_error,distance_miles,remote,attempts,applied_at";
   // send_hold and submitted_at where the database has them (migrations 20261129171000, 20261129090000).
   const rows = await get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base},send_hold,submitted_at`).catch(() => get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base}`));
   hideNames(rows.map((r) => r.company).filter(Boolean));
   const s = summarize(rows.filter((r) => r.help_reason !== "apply_yourself"));
+  const unmeasured = rows.filter((r) => r.status === "queued" && r.remote !== true && r.distance_miles == null);
   console.log(`unsent and otherwise qualified (queued or set out, never sent; job-board postings the person applies to themselves left out): ${s.total}`);
   console.log(`  by who can move them on: ${JSON.stringify(sorted(s.byRecover))}`);
   console.log(`  by what holds them: ${JSON.stringify(sorted(s.byClass))}`);
   console.log(`  by hiring system and who: ${JSON.stringify(sorted(s.byAts, 30))}`);
   console.log(`  parked on questions, postings each kind holds: ${JSON.stringify(sorted(s.kindHolds, 20))}`);
   console.log(`  parked on questions, by the kinds together (most first): ${JSON.stringify(sorted(s.combos, 12))}`);
+  {
+    const why = {};
+    for (const r of unmeasured) { const w = placeWhy(r.location, r.title); why[w] = (why[w] ?? 0) + 1; }
+    console.log(`  queued with no distance measured (${unmeasured.length}), why, by the location's kind: ${JSON.stringify(sorted(why))}`);
+  }
   console.log(`  parked only on kinds that are the person's alone (prior employment, sponsorship, self-identification…; never answered here): ${s.onlyPersonKinds}; with an availability or schedule question ${s.withAvailability}, of those held by it alone ${s.availabilityAlone}`);
 }
 
