@@ -11,8 +11,10 @@
 // not supported) or one a posting was found for in the window. Its system
 // is the one most of its postings were found on, else the catalogue's.
 // Its band is the nearest of its postings found in the window, against the
-// person's radius (within, up to twice, up to 100 mi, beyond, not placed),
-// or "no posting in the window". A reader runs for it when a board of its
+// person's radius (within, up to twice, up to 100 mi, beyond), "remote"
+// where none is placed and one is open to remote work, "not placed", or
+// "no posting in the window". Within twice the radius and remote count as
+// within reach for the underserved line. A reader runs for it when a board of its
 // is watched (companies, enabled) or its system is one discovery reads from
 // a careers page (sysread.mjs); otherwise its postings came only from a
 // feed, a board or a sweep, or not at all.
@@ -50,6 +52,7 @@ export function bandOf(miles, radius = 25) {
 export function bandRank(b) {
   if (/^within /.test(b)) return 0;
   if (/^\d+-\d+ mi$/.test(b)) return Number(b.split("-")[0]) < 60 ? 1 : 2;
+  if (b === "remote") return 1;
   if (/^beyond /.test(b)) return 3;
   if (b === "not placed") return 4;
   return 5;
@@ -68,7 +71,7 @@ export function eligible(j, bar) {
  *
  * companies    [{ name, ats, enabled }]
  * candidates   [{ name, ats, status }]
- * jobs         [{ company, ats, distance_miles, score, skip_reason, applied_at, apply_mode, attempts }]
+ * jobs         [{ company, ats, remote, distance_miles, score, skip_reason, applied_at, apply_mode, attempts }]
  * readSystems  systems discovery reads from a careers page (sysread READ_HERE)
  * isSent       (job) => whether ApplyNow sent it (reporting.mjs ours)
  *
@@ -107,7 +110,8 @@ export function catalogueRows({ companies = [], candidates = [], jobs = [], radi
     const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
     const system = top ?? e.watchedAts ?? e.candAts ?? "none";
     const miles = e.jobs.map((j) => j.distance_miles).filter((m) => m != null && Number.isFinite(Number(m))).map(Number);
-    const band = !e.jobs.length ? "no posting in the window" : bandOf(miles.length ? Math.min(...miles) : null, radius);
+    // Nearest placed posting; none placed but one open to remote work: "remote".
+    const band = !e.jobs.length ? "no posting in the window" : !miles.length && e.jobs.some((j) => j.remote === true) ? "remote" : bandOf(miles.length ? Math.min(...miles) : null, radius);
     const reader = e.watched ? "board watched" : reads.has(system) ? "careers page read" : e.jobs.length ? "found elsewhere only" : "nothing reads it";
     const key = `${system}|${band}|${reader}`;
     if (!rows.has(key)) rows.set(key, { system, band, reader, employers: 0, found: 0, eligible: 0, tried: 0, sent: 0 });
@@ -193,7 +197,7 @@ if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("cata
   const radius = Number(cfg?.radius_miles) > 0 ? Number(cfg.radius_miles) : 25;
   const companies = await all("companies?select=name,ats,enabled&order=id.asc");
   const candidates = await all("company_candidates?select=name,ats,status,note&order=id.asc");
-  const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,distance_miles,score,skip_reason,applied_at,apply_mode,attempts&order=id.asc`);
+  const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,remote,distance_miles,score,skip_reason,applied_at,apply_mode,attempts&order=id.asc`);
   const { rows, candidates: cands } = catalogueRows({ companies, candidates, jobs, radius, bar, readSystems: READ_HERE, isSent: (j) => ours(j) });
 
   console.log(`catalogue, ${DAYS} days: employers ${rows.reduce((n, r) => n + r.employers, 0)} (boards watched ${companies.filter((c) => c.enabled !== false).length}, careers pages on the shared list ${candidates.length}); postings found ${jobs.length}; radius ${radius} mi; the person's bar ${bar ?? "not set"}`);

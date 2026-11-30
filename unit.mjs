@@ -6246,19 +6246,21 @@ quiet.hideJob({ company: "ZQ" });
       { company: "Regional Hospital", ats: "oracle", distance_miles: 12, score: 8 },
       { company: "Regional Hospital", ats: "oracle", distance_miles: null, score: 6, attempts: 1 },
       { company: "Breezy Shop", ats: "breezy", distance_miles: 30, score: 9 },
+      { company: "Faraway Remote", ats: "eightfold", distance_miles: null, remote: true, score: 6, attempts: 1 },
     ],
     radius: 25, bar: 5, readSystems: ["breezy"], isSent: (j) => Boolean(j.applied_at),
   });
   const line = (r) => `${r.system}|${r.band}|${r.reader}:${r.employers},${r.found},${r.eligible},${r.tried},${r.sent}`;
   check("catalogue: one row per system, band and reader, nearest posting decides the band", rows.map(line), [
     "breezy|25-50 mi|careers page read:1,1,1,0,0",
+    "eightfold|remote|found elsewhere only:1,1,1,1,0",
     "greenhouse|within 25 mi|board watched:1,2,1,1,1",
     "lever|no posting in the window|board watched:1,0,0,0,0",
     "oracle|within 25 mi|found elsewhere only:1,2,2,1,0",
   ]);
   check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1 });
   check("catalogue: a careers page's system from its resolver note, known names only", [cat.namedSystem({ note: "browser: runs on icims at careers-x.icims.com, read by its own job" }, ["icims", "taleo"]), cat.namedSystem({ note: "browser: runs on taleo (enterprise) at x" }, ["taleo"]), cat.namedSystem({ note: "runs on Acme Secret Portal" }, ["icims"]), cat.namedSystem({ ats: "workday", note: "" }, []), cat.namedSystem({ note: "" }, [])], ["icims", "taleo", null, "workday", null]);
-  check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["breezy", 1, 0]]);
+  check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["eightfold", 1, 1], ["breezy", 1, 0]]);
 }
 
 // ---------------------------------------------------------------------------
