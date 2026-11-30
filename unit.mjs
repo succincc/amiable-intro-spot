@@ -5517,6 +5517,32 @@ quiet.hideJob({ company: "ZQ" });
   pages["https://www.example-grocer.test/job/101/store-manager-denver-co"] = [200, "<html><body>x</body></html>", "text/html"];
   sites.push({ key: "grocer", name: "Example Grocer", url: "https://www.example-grocer.test/careers", domain: "example-grocer.test", id: "c-3" });
   const r = await D.discoverRound({ sites, feeds: [], person, gate, state, now, heldIndex: AD.emptyHeld(), boards: new Set(), limits: D.LIMITS });
+  // A Phenom career site: its openings in its own page's data, and its own search asked for the person's titles.
+  {
+    const ddo = (jobs) => `<html><head><script>var phApp = phApp || {"x":1};\nphApp.ddo = {"siteConfig":{"a":"}"},"eagerLoadRefineSearch":{"status":200,"hits":${jobs.length},"data":{"jobs":${JSON.stringify(jobs)}}}};\n</script></head><body><script src="https://cdn.phenompeople.com/x.js"></script></body></html>`;
+    const job = (id, title, where, extra = {}) => ({ jobSeqNo: id, title, cityStateCountry: where, postedDate: "2026-11-29T00:00:00.000+0000", type: "Full time", descriptionTeaser: "Runs the store.", applyUrl: `https://example-retail2.wd5.myworkdayjobs.com/en-US/ext/job/${id}`, ...extra });
+    const web = {
+      "https://careers.example-retail2.test/robots.txt": [200, "User-agent: *\nAllow: /\n", "text/plain"],
+      "https://careers.example-retail2.test/us/en": [200, '<html><head><script src="https://cdn.phenompeople.com/x.js"></script><script>var phApp = phApp || {};</script></head><body><a href="/us/en/search-results">Search all jobs</a></body></html>', "text/html"],
+      "https://careers.example-retail2.test/us/en/search-results": [200, ddo([job("ER1", "Store Manager", "Denver, Colorado, United States"), job("ER2", "Store Manager", "Miami, Florida, United States")]), "text/html"],
+      "https://careers.example-retail2.test/us/en/search-results?keywords=store+manager": [200, ddo([job("ER1", "Store Manager", "Denver, Colorado, United States"), job("ER3", "Assistant Store Manager", "Aurora, Colorado, United States")]), "text/html"],
+      "https://careers.example-retail2.test/us/en/search-results?keywords=cashier": [200, ddo([]), "text/html"],
+      "https://careers.example-retail2.test/sitemap.xml": [404, "", "text/html"],
+    };
+    const plog = [];
+    const pc = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(plog, web), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+    const pstate = {};
+    const pg = D.robotsGate(pc, pstate, { now: () => now, sleep: async () => {}, limits: D.LIMITS });
+    const pr = await D.discoverRound({ sites: [{ key: "ret", name: "Example Retail", url: "https://careers.example-retail2.test/us/en", domain: "example-retail2.test" }], feeds: [], person, gate: pg, state: pstate, now, heldIndex: AD.emptyHeld(), boards: new Set(), limits: D.LIMITS });
+    const items = FO.phenomJobs(web["https://careers.example-retail2.test/us/en/search-results"][1], "https://careers.example-retail2.test/us/en/search-results");
+    check("discover focus: a Phenom career site is read from its own page's data (the search's first page) and its own search asked for the person's titles; each opening's own page on the employer's site, its application address, place and date; one out of reach is set aside before its page is fetched", [
+      items.map((x) => [x.id, x.url, x.apply_url.startsWith("https://example-retail2.wd5"), x.location, x.posted, x.employment]),
+      pr.by.employer_site.sites, pr.by.employer_site.listed, pr.by.employer_site.out["too far"], plog.filter((a) => /\/job\//.test(a.url)).map((a) => a.url.split("/job/")[1]).sort(),
+      FO.jsonAfter('x = {"a":"}{","b":[1,{"c":2}]}; y', "x ="), FO.jsonAfter("no data here", "phApp.ddo ="), FO.phenomJobs("<html></html>", "https://x.test/"),
+    ], [[["ER1", "https://careers.example-retail2.test/us/en/job/ER1/Store-Manager", true, "Denver, Colorado, United States", "2026-11-29T00:00:00.000+0000", "Full time"],
+         ["ER2", "https://careers.example-retail2.test/us/en/job/ER2/Store-Manager", true, "Miami, Florida, United States", "2026-11-29T00:00:00.000+0000", "Full time"]],
+        { "postings read": 1 }, 3, 1, ["ER1/Store-Manager", "ER3/Assistant-Store-Manager"], { a: "}{", b: [1, { c: 2 }] }, null, []]);
+  }
   check("discover focus: a place named in a posting's own address is read before its page is fetched — a town only where the list of towns has it in the state after it, a country only where it is abroad — and a posting out of reach is never fetched", [
     ["https://careers.x.test/job/12345/store-manager-denver-co", "https://x.test/jobs/fort-collins-colorado/cashier/77", "https://x.test/job/R1/Manager-in-Training", "https://x.test/us/en/job/R2/Cashier-Bengaluru-India",
       "https://x.test/job/new-york-ny-store-manager", "https://x.test/careers/acme-co-cashier-123", "https://x.test/job?location=Aurora%2C%20CO&id=4", "https://x.test/job/shift-lead-12345", "not an address"].map(FO.slugPlace),

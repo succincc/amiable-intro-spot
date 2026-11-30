@@ -68,7 +68,7 @@ import { neverRead } from "./terms.mjs";
 import { READERS, locate } from "./sysread.mjs";
 import { countedBefore, emptyHeld, heldFromSets, holderOf, pruneCounted, readBoards, remember, HELD_DAYS } from "./additional.mjs";
 import { decideMode, gateFor, savesKind } from "./discogate.mjs";
-import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteRound, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
+import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteRound, phenomJobs, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
 
 process.env.JOBPOSTING_IMPORT_ONLY = "1";
 const { postingsIn, jobLinks, listLink } = await import("./jobposting.mjs");
@@ -533,6 +533,44 @@ export async function readSite(site, ctx) {
   // to the list. Not where a known system is named: its list is its own.
   let listed = 0;
   let same = first.notModified ? 1 : 0;
+
+  // 2b. A Phenom career site (the employer's own site, which no reader
+  // here asks for its list): its openings are written into its own page's
+  // data, the search's first page; the person's titles are asked of the
+  // site's own search, two at most (discofocus.mjs phenomJobs).
+  if (!stop && !late() && ((html !== null && (system?.best?.name === "phenom" || /phApp\.ddo\s*=/.test(html))) || (html === null && mine.phenom))) {
+    let items = html !== null ? phenomJobs(html, base) : [];
+    let listAt = items.length ? base : mine.phenom ?? null;
+    if (!items.length && html !== null && !listAt) {
+      const list = listLink(html, base);
+      if (list && list !== base && !neverRead(list)) listAt = list;
+    }
+    if (!items.length && listAt) {
+      const r = await get(listAt, { headers: pageHeaders, tally });
+      if (r.status === 200 && typeof r.text === "string") {
+        tally.fetched++;
+        listAt = r.url ?? listAt;
+        items = phenomJobs(r.text.slice(0, limits.pageBytes), listAt);
+      } else if (!blocked(r) && r.status !== 404 && r.status !== 410) tally.errors++;
+    }
+    if (items.length || listAt) {
+      let u = null;
+      try { u = new URL(listAt ?? base); } catch { /* not an address */ }
+      for (const t of u && /search/i.test(u.pathname) ? person.titles.slice(0, 2) : []) {
+        if (late()) break;
+        u.searchParams.set("keywords", t);
+        const r = await get(u.href, { headers: pageHeaders, tally });
+        if (r.status !== 200 || typeof r.text !== "string") continue;
+        tally.fetched++;
+        for (const it of phenomJobs(r.text.slice(0, limits.pageBytes), u.href)) if (!items.some((x) => x.id === it.id)) items.push(it);
+      }
+    }
+    if (items.length) {
+      mine.phenom = listAt ?? base;
+      raws.push(...(await takeItems(items, { source_kind: "employer_site", source: "phenom", company: site.name ?? null, employer_domain: site.domain ?? null, site_key: site.key ?? null }, ctx, { seen: mine.seen })));
+      return end(raws.length ? "postings read" : "listed, none could be wanted or none read", system, feeds);
+    }
+  }
   if (html !== null && !raws.length && !links.length && !system?.best) {
     const list = listLink(html, base);
     if (list && list !== base && !neverRead(list) && !late()) {

@@ -378,3 +378,75 @@ export function placeOfUrl(raw) {
   const t = slugPlace(raw);
   return t ? readLocation(t, {}) : null;
 }
+
+// ---------------------------------------------------------------------------
+// Phenom career sites: the employer's own site, its first page of openings in the page's own data
+
+/** The JSON object written after `marker` in a page's script (balanced braces, strings respected), or null. */
+export function jsonAfter(html, marker) {
+  const page = String(html ?? "");
+  const at = page.indexOf(marker);
+  if (at < 0) return null;
+  const start = page.indexOf("{", at + marker.length);
+  if (start < 0 || start - (at + marker.length) > 8) return null;
+  let depth = 0;
+  let inStr = false;
+  for (let i = start; i < page.length && i - start < 4_000_000; i++) {
+    const c = page[i];
+    if (inStr) {
+      if (c === "\\") i++;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) {
+      try { return JSON.parse(page.slice(start, i + 1)); } catch { return null; }
+    }
+  }
+  return null;
+}
+
+/**
+ * The openings a Phenom career site writes into its own page (`phApp.ddo`,
+ * the search's first page: "eagerLoadRefineSearch"), as list entries for
+ * takeItems: title, the posting's own page on the employer's site, the
+ * application address it names, place, date, type, a teaser. Nothing is
+ * asked of Phenom itself: this is the employer's page, as its robots file
+ * allows. Empty where the page carries none.
+ */
+export function phenomJobs(html, base) {
+  const ddo = jsonAfter(html, "phApp.ddo =") ?? jsonAfter(html, "phApp.ddo=");
+  if (!ddo || typeof ddo !== "object") return [];
+  let origin, prefix = "";
+  try {
+    const u = new URL(base);
+    origin = u.origin;
+    const m = u.pathname.match(/^\/([a-z]{2})\/([a-z]{2})(\/|$)/i);
+    if (m) prefix = `/${m[1]}/${m[2]}`;
+  } catch { return []; }
+  const lists = [];
+  const walk = (x, depth) => {
+    if (!x || typeof x !== "object" || depth > 6) return;
+    if (Array.isArray(x.jobs)) lists.push(x.jobs);
+    for (const v of Object.values(x)) if (v && typeof v === "object" && !Array.isArray(v)) walk(v, depth + 1);
+  };
+  walk(ddo.eagerLoadRefineSearch ?? ddo, 0);
+  const out = [];
+  const seen = new Set();
+  for (const j of lists.flat()) {
+    const id = String(j?.jobSeqNo ?? j?.jobId ?? j?.reqId ?? "").trim();
+    const title = String(j?.title ?? "").trim();
+    if (!id || !title || seen.has(id) || !/^[A-Za-z0-9_.-]{2,80}$/.test(id)) continue;
+    seen.add(id);
+    const slug = title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+    const apply = /^https?:\/\//i.test(String(j?.applyUrl ?? "")) ? String(j.applyUrl) : null;
+    const where = String(j?.cityStateCountry ?? j?.location ?? [j?.city, j?.state, j?.country].filter(Boolean).join(", ")).trim() || null;
+    out.push({
+      id, title, url: `${origin}${prefix}/job/${encodeURIComponent(id)}/${slug}`, ...(apply ? { apply_url: apply } : {}),
+      location: where, remote: /\bremote\b/i.test(`${where ?? ""} ${j?.workplaceType ?? ""}`) || undefined,
+      posted: j?.postedDate ?? j?.dateCreated ?? null, employment: j?.type ?? null, description: String(j?.descriptionTeaser ?? "").slice(0, 2000),
+    });
+  }
+  return out;
+}

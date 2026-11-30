@@ -73,7 +73,7 @@ export const NOT_READ = {
   cornerstone: "its list is behind a token the page mints for the visit",
   infor: "its list is a form posted back inside a session",
   healthcaresource: "its list is the page's own request; no published feed",
-  phenom: "read as the employer's own site: its map and JobPosting data",
+  phenom: "read as the employer's own site: its map, its JobPosting data and the openings its own page carries (discofocus.mjs)",
   radancy: "read as the employer's own site: its map and JobPosting data",
   "symphony talent": "read as the employer's own site: its map and JobPosting data",
   clinch: "read as the employer's own site: its map and JobPosting data",
