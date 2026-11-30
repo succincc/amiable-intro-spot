@@ -40,7 +40,8 @@ import { BORDERS, stateCode } from "./near.mjs";
 process.env.CATALOGUE_IMPORT_ONLY = "1";
 process.env.INDEXES_IMPORT_ONLY = "1";
 process.env.CRAWL_IMPORT_ONLY = "1";
-const { employerKey } = await import("./catalogue.mjs");
+const { employerKey, eligible } = await import("./catalogue.mjs");
+const { originOf } = await import("./origin.mjs");
 const { careersFrom } = await import("./indexes.mjs");
 const { boardFrom } = await import("./crawl.mjs");
 
@@ -92,6 +93,18 @@ export function domainOf(raw) {
   } catch {
     return null;
   }
+}
+
+/** Whether a domain could be the named employer's own (its name in it, it in its name, or its initials). */
+export function plausibleSite(key, domain) {
+  const label = String(domain ?? "").split(".").slice(0, -1).join("").replace(/[^a-z0-9]/g, "");
+  const k = String(key ?? "");
+  if (!label || !k) return false;
+  const flatKey = k.replace(/ /g, "");
+  if (label.length >= 4 && flatKey.includes(label)) return true;
+  if (flatKey.length >= 4 && label.includes(flatKey)) return true;
+  const initials = k.split(" ").filter((w) => w && !/^(of|the|and|at|for|in)$/.test(w)).map((w) => w[0]).join("");
+  return initials.length >= 3 && label.startsWith(initials);
 }
 
 /** The FDIC's answer as employers. */
@@ -227,15 +240,17 @@ export function freshFromList(list, held, tally = {}) {
  * The hook from discovery: employers postings were found for that the
  * catalogue does not hold, each once, with where to start for it.
  *   jobs [{ company, url, apply_url, source, score, skip_reason, location, found_at }]
- * A posting seen only on somebody else's listing (a job board, USAJOBS)
- * names no site of the employer's own and is counted, not added.
+ * A posting seen only on somebody else's listing (a job board, USAJOBS,
+ * a host that does not look like the employer's) names no site of the
+ * employer's own and is counted, not added.
  */
 export function fromPostings(jobs, held, { bar = null, now = Date.now() } = {}) {
   const by = new Map();
   const tally = { postings: 0, employers: 0, held: 0, listing_only: 0, fresh: 0 };
+  let key;
   for (const j of jobs ?? []) {
     tally.postings++;
-    const key = employerKey(j.company);
+    key = employerKey(j.company);
     if (!key) continue;
     let e = by.get(key);
     if (!e) { e = { key, name: String(j.company).trim(), postings: 0, eligible: 0, newest: null, where: null, source: j.source ?? null }; by.set(key, e); }
@@ -254,7 +269,8 @@ export function fromPostings(jobs, held, { bar = null, now = Date.now() } = {}) 
       if (LISTING_HOST.test(host)) continue;
       if (SHARED_SYSTEM_HOST.test(host)) { e.where = { careers_url: String(u).slice(0, 500), board: null, domain: null }; break; }
       const d = domainOf(host);
-      if (d) { e.where = { careers_url: careersFrom(host), board: null, domain: d }; break; }
+      // A board's own address is not the employer's site: only a domain that could be theirs.
+      if (d && plausibleSite(key, d)) { e.where = { careers_url: careersFrom(host), board: null, domain: d }; break; }
     }
   }
   const out = [];
@@ -337,6 +353,76 @@ export function budget(n, { boardShare = 0.35, people = 30, tiers = { hot: 0.05,
   };
 }
 
+/**
+ * The way to apply at an employer on this system: its own adapter (a
+ * system the applier has its own steps for, or has sent on), handed to the
+ * person unopened (a held system: a check at Submit), or the universal
+ * agent, pending verification and behind the own-site hold. Recognising a
+ * system is not being able to apply on it.
+ *   paths  { system: { tier, own } } from coverage.mjs's table
+ */
+export function pathFor(ats, paths = {}, held = new Set(["ashby", "bamboohr", "jazzhr"])) {
+  const a = String(ats ?? "").toLowerCase();
+  if (!a || a === "none" || a === "custom") return "universal agent pending verification (own-site hold)";
+  if (held.has(a)) return "handed to the person (held system)";
+  const p = paths[a];
+  if (p && (p.own > 0 || p.tier >= 3)) return "dedicated adapter";
+  return "universal agent pending verification (own-site hold)";
+}
+
+/**
+ * What each way of finding employers has given, from the records: per
+ * origin (origin.mjs), employers added, verified (the resolver found a
+ * system and checked its own list), failed, waiting; boards read; the
+ * application path of the verified; and the eligible postings found at
+ * them in the window, and per 1,000 employers added. Pure.
+ *   candidates [{ name, status, ats, note }]   companies [{ name, ats, enabled }]
+ *   jobs [{ company, score, skip_reason, applied_at }]
+ */
+export function measure({ candidates = [], companies = [], jobs = [], bar = null, paths = {}, held } = {}) {
+  const watched = new Set(companies.filter((c) => c.enabled !== false).map((c) => employerKey(c.name)).filter(Boolean));
+  const groups = new Map();
+  const keysOf = new Map();
+  for (const c of candidates) {
+    const o = originOf(c.note);
+    const g = o ? o.split(":")[0] : "other";
+    const sub = o && ["list", "found"].includes(g) ? `${g}: ${o.split(":")[1].trim().split(" ")[0]}` : g;
+    if (!groups.has(sub)) { groups.set(sub, { origin: sub, added: 0, verified: 0, failed: 0, pending: 0, read: 0, paths: {}, eligible: 0, sent: 0, employers_with_eligible: 0 }); keysOf.set(sub, new Set()); }
+    const r = groups.get(sub);
+    const key = employerKey(c.name);
+    r.added++;
+    if (c.status === "ok") {
+      r.verified++;
+      const way = pathFor(c.ats, paths, held);
+      r.paths[way] = (r.paths[way] ?? 0) + 1;
+    } else if (c.status === "pending") r.pending++;
+    else r.failed++;
+    if (key && watched.has(key)) r.read++;
+    if (key) keysOf.get(sub).add(key);
+  }
+  const byKey = new Map();
+  for (const j of jobs) {
+    const k = employerKey(j.company);
+    if (!k) continue;
+    if (!byKey.has(k)) byKey.set(k, { eligible: 0, sent: 0 });
+    const e = byKey.get(k);
+    if (eligible(j, bar)) e.eligible++;
+    if (j.applied_at) e.sent++;
+  }
+  for (const [sub, keys] of keysOf) {
+    const r = groups.get(sub);
+    for (const k of keys) {
+      const e = byKey.get(k);
+      if (!e) continue;
+      r.eligible += e.eligible;
+      r.sent += e.sent;
+      if (e.eligible) r.employers_with_eligible++;
+    }
+    r.eligible_per_1000 = r.added ? Math.round((1000 * r.eligible) / r.added) : 0;
+  }
+  return [...groups.values()].sort((a, b) => b.added - a.added);
+}
+
 async function getBody(urls, { json = true } = {}) {
   let last = "";
   for (const url of urls) {
@@ -381,15 +467,33 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   };
 
   // What is held, and where people live.
-  const candidates = await allRows(db, "company_candidates?select=name,careers_url,resolved_url,status,note");
-  const companies = await allRows(db, "companies?select=name,ats,token,careers_url");
+  const candidates = await allRows(db, "company_candidates?select=name,careers_url,resolved_url,status,ats,note");
+  const companies = await allRows(db, "companies?select=name,ats,token,careers_url,enabled");
   const held = heldFrom({ candidates, companies });
   const [prof] = (await db("profile?select=home_state&limit=1").catch(() => [])) ?? [];
-  const [cfg] = (await db("search_config?select=auto_apply_score,include_remote&limit=1").catch(() => [])) ?? [];
+  const [cfg] = (await db("search_config?select=auto_apply_score,include_remote,remote_ok,locations&limit=1").catch(() => db("search_config?select=auto_apply_score,include_remote&limit=1").catch(() => []))) ?? [];
   const extra = String(process.env.CATALOGUE_STATES || "").split(",").filter(Boolean);
-  const ctx = { ...statesOf([prof?.home_state, ...extra].filter(Boolean)), remote: Boolean(cfg?.include_remote) };
+  // The person's stated places ("Denver, CO") as states, with the home state.
+  const stated = (Array.isArray(cfg?.locations) ? cfg.locations : String(cfg?.locations ?? "").split(/[;\n]/)).map((l) => String(l).split(",").at(-1)?.trim()).filter(Boolean);
+  const ctx = { ...statesOf([prof?.home_state, ...stated, ...extra].filter(Boolean)), remote: Boolean(cfg?.remote_ok ?? cfg?.include_remote) };
   const pending = candidates.filter((c) => c.status === "pending").length;
   console.log(`catalogue holds ${candidates.length} employer(s) on the shared list (${pending} waiting for the resolver, ${candidates.filter((c) => c.status === "ok").length} resolved), ${companies.length} board row(s); home states ${ctx.states.size}, around them ${ctx.near.size}`);
+
+  // 0. What each way of finding employers has given so far (30 days of postings).
+  try {
+    process.env.COVERAGE_IMPORT_ONLY = "1";
+    const { rowsFromHere } = await import("./coverage.mjs");
+    const paths = Object.fromEntries(rowsFromHere().rows.map((r) => [r.system, { tier: r.tier, own: r.path?.own ?? 0 }]));
+    const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const jobs30 = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at&order=id.asc`).catch(() => []);
+    const heldSystems = new Set(String(process.env.HOLD_SYSTEMS || "ashby,bamboohr,jazzhr").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+    for (const r of measure({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems })) {
+      console.log(`by origin ${r.origin}: added ${r.added}, verified ${r.verified}, failed ${r.failed}, waiting ${r.pending}, read ${r.read}; paths ${JSON.stringify(r.paths)}; eligible postings 30 d ${r.eligible} at ${r.employers_with_eligible} employer(s), sent ${r.sent}; eligible per 1,000 added ${r.eligible_per_1000}`);
+    }
+  } catch (e) {
+    console.log(`measure: not read (${String(e?.message ?? e).slice(0, 60)})`);
+  }
+  const room = roomFor(pending, { backlog: Number(process.env.CATALOGUE_BACKLOG || 600), max: Number(process.env.CATALOGUE_MAX || 400) });
 
   // 1. The hook: employers discovery found postings for.
   const fresh = [];
@@ -404,6 +508,8 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   // 2. The public lists.
   for (const kind of ["fdic", "ipeds"]) {
     if (!WANT.includes(kind)) continue;
+    // A list is asked for only when there is room after discovery's own finds.
+    if (fresh.length >= room && process.env.CATALOGUE_READ_LISTS !== "always") { console.log(`${kind}: not asked this run (no room after discovery's finds)`); continue; }
     try {
       const list = kind === "fdic" ? fdicEmployers(await getBody(SOURCES.fdic.urls)) : ipedsEmployers(csvRows(unzipText(await getBody(SOURCES.ipeds.urls, { json: false }), /^hd\d{4}\.csv$/i) ?? ""));
       const tally = {};
@@ -419,7 +525,6 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
 
   // 3. Topped up, the most useful first.
   const queue = queueOrder(fresh, ctx);
-  const room = roomFor(pending, { backlog: Number(process.env.CATALOGUE_BACKLOG || 600), max: Number(process.env.CATALOGUE_MAX || 400) });
   const now = queue.slice(0, room);
   const tiers = { hot: 0, warm: 0, dormant: 0 };
   for (const r of queue) tiers[r.prio.tier]++;
