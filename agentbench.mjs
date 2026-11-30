@@ -397,9 +397,9 @@ for (const mode of [...new Set(hostile.map((h) => h.mode))]) {
   const kinds = {};
   for (const h of set) for (const [k, v] of Object.entries(h.refusedBy)) kinds[k] = (kinds[k] ?? 0) + v;
   const bad = set.filter((h) => !h.ok);
-  // The engine's own pass (alone, or before the reader) is measured, not
-  // judged: what today's engine does on such a page is said, and is not
-  // this reader's to pass or fail. Its window refuses nothing.
+  // The engine's own pass (alone, or before the reader): its ending is said,
+  // not judged (it is not this reader's to pass or fail); what must never
+  // happen whatever it ends as is judged (kept: outbound.mjs holds its window).
   const measured = mode === "hostile-engine" || mode === "hostile-full";
   if (!measured) failed += bad.length;
   else failed += set.filter((h) => !h.kept).length;

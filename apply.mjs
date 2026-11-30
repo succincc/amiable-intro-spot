@@ -10395,9 +10395,10 @@ async function applyToJobLane(context, job, profile, answers) {
  * whether the page the engine's own filler worked on left the posting's own
  * sites, and whether a request with a body went to a host off them (the
  * fall-back reader's chain: the posting's own domains and the known hiring
- * systems). The engine's own window refuses nothing, as it never has; this
- * says how often a page does what the reader's window would refuse, before
- * anything is decided on it. Counts only (agenttrial.mjs reads them).
+ * systems). Since 30 Nov the window itself is held (outbound.mjs): this
+ * still says how often a page tried, and by kind whether what it sent
+ * carried the person's data and what became of it. Counts only
+ * (agenttrial.mjs reads them).
  */
 function watchOwnSite(context, job) {
   if (trialScope(job) !== "own") return () => {};
