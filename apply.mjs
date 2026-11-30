@@ -55,7 +55,7 @@ import { readRequirements } from "./requirements.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
-import { verifiedResume } from "./resumeverify.mjs";
+import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
 import { guardLogs, hideJob, secret, secretsIn, STATES } from "./quiet.mjs";
@@ -9831,7 +9831,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // the strongest version that passes. Never holds the application back.
   try {
     const record = buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS);
-    const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
+    const own = withContact(standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? ""), profile);
     const out = await verifiedResume({
       text: finalText, pdf, record, job, profile, ownText: own,
       build: (t, n) => (COST.pdfs++, buildResumePdf)(context, t, profile, `${job.id}-v${n}`),

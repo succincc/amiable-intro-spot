@@ -314,6 +314,28 @@ export async function verifiedResume({ text, pdf, build, printed = () => null, o
   }
   const best = strongestValidated(tried);
   if (best) return { ...best, outcome: best.label, tried: tried.length, repairs };
-  const own = tried.find((c) => c.label === "own");
-  return { ...(own ?? tried[0]), outcome: own ? "own, none passed" : "chosen, none passed", tried: tried.length, repairs };
+  // None passed. A version with no claim against the record goes before one
+  // with a claim, and of those the one with fewest read-back problems (the
+  // person's own on a tie); with a claim in every one, the person's own.
+  const clean = tried.filter((c) => !c.verification.claims?.length).sort((a, b) => a.verification.problems.length - b.verification.problems.length || (b.label === "own") - (a.label === "own"));
+  const pick = clean[0] ?? tried.find((c) => c.label === "own") ?? tried[0];
+  return { ...pick, outcome: `${pick.label}, none passed`, tried: tried.length, repairs };
+}
+
+/**
+ * The text with the email and phone number on file put under the name
+ * where it carries neither — the same rule the applier applies to the
+ * chosen page, for the person's own resume when it is the fallback.
+ */
+export function withContact(text, profile = {}) {
+  const t = String(text ?? "");
+  const hasMail = profile?.email && t.toLowerCase().includes(String(profile.email).toLowerCase());
+  const tail = String(profile?.phone ?? "").replace(/\D/g, "").slice(-10);
+  const hasPhone = tail.length === 10 && t.replace(/\D/g, "").includes(tail);
+  const missing = [!hasMail && profile?.email, !hasPhone && tail.length === 10 && profile?.phone].filter(Boolean);
+  if (!missing.length || !t.trim()) return t;
+  const lines = t.split("\n");
+  const at = Math.max(0, lines.findIndex((l) => l.trim())) + 1;
+  lines.splice(at, 0, missing.join(" | "));
+  return lines.join("\n");
 }

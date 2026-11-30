@@ -7383,7 +7383,8 @@ if (process.features?.typescript) {
     verify: async ({ pdf }) => (pdf === "f0" ? { ...ver(false, 3), claims: ["figure or credential: 45"] } : ver(true, 3)),
   });
   const none = await V.verifiedResume({ text: "t", pdf: "f0", record: rec, ownText: "own", build: async (t, n) => `f${n}`, verify: async () => ver(false, 1) });
-  check("verified resume: a page with a claim is repaired and verified again (bounded); with nothing passing, the person's own resume goes and the application is never held", [out.outcome, out.pdf, built, none.outcome, none.text, none.tried <= 4], ["repaired", "f1", [1], "own, none passed", "own", true]);
+  const readOnly = await V.verifiedResume({ text: "t", pdf: "f0", record: rec, ownText: "own", build: async (t, n) => `f${n}`, verify: async ({ pdf }) => ({ ...ver(false, 1), claims: [], problems: pdf === "f9" ? ["the email does not read back", "x"] : ["x"] }) });
+  check("verified resume: a page with a claim is repaired and verified again (bounded); with nothing passing, a version with no claim and fewest problems goes, else the person's own; the application is never held", [out.outcome, out.pdf, built, none.outcome, none.text, none.tried <= 4, readOnly.outcome, V.withContact("Avery Example\nSUMMARY", prof).split("\n")[1]], ["repaired", "f1", [1], "own, none passed", "own", true, "chosen, none passed", "person2@example.test | 555-010-0102"]);
   // The four modes and the strict limit.
   const s0 = M.readSettings({});
   const sP = M.readSettings({ resume_mode: "premium", premium_cap_usd: 5, premium_model: "chosen-model", premium_price_in: 1, premium_price_out: 4, premium_scope: "strongest" }, { openai: true });
