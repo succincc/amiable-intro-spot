@@ -14,6 +14,8 @@ Lovable's Part 2 and Part 3 interface commits).
 | # | Task | Acceptance | Owner | Status |
 |---|---|---|---|---|
 | 1a | Contain outbound exposure of the engine's own pages | No production round opens a page the engine cannot protect | coordinator | **live** 30 Nov ~8:10 AM ET: own-site and unknown-system postings held (apply.mjs `OWN_SITE_HOLD`, set in apply.yml); known hiring systems go on |
+| 1a' | Stop creating uncertain Ashby sends | No Ashby posting pressed while its form answers Submit with a picture challenge | coordinator | **live** ~8:40 AM ET: `HOLD_SYSTEMS=ashby` (production evidence: run 46424084263, "the portal answered with a captcha challenge" after the press; uncertain sends 29 → 37 overnight, 9 of them Ashby) |
+| 1a'' | Own-site hold verified | The hold leaves own-site postings queued in a real round | coordinator | **verified (production)**: 8 AM ET round, lane none: "held, not opened: 2" |
 | 1b | Outbound data protection on every application path | Engine on 21+ hostile pages: 0 typed values off-chain, 0 ungated presses; 38/38 fixtures still pass | sec | in progress |
 | 1c | Evidence about past transmissions | What can and cannot be known, from counts | sec | in progress |
 | 1d | Playwright to a patched version (≥ 1.55.1) | Workflows, cache keys, self-test proof key; fixtures pass | sec | in progress |
