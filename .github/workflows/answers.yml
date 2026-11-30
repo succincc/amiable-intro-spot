@@ -47,7 +47,7 @@ jobs:
           ANSWERS_ONLY: "true"
           # As the applier itself is switched (intel.mjs): a self-identification
           # nobody chose is declined here only while it still is there.
-          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Opens secrets stored sealed (sealed.mjs); empty until the owner sets it, which changes nothing.
           SEAL_KEY: ${{ secrets.SEAL_KEY }}

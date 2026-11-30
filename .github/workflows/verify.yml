@@ -240,7 +240,7 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
         run: node forusers.mjs intelcount.mjs
       # The fall-back reader's trial (apply.yml's agent_trial, docs/AGENT-TRIAL.md):
       # postings it took, forms the engine could not read that it got further

@@ -5062,7 +5062,7 @@ quiet.hideJob({ company: "ZQ" });
     /const drop = INTEL && notUsedNow\(a, SELF\.prefs\);/.test(src),
     /if \(INTEL\) HOLD\.held = HOLD\.held\.filter\(\(f\) => f !== "veteran_status"\);/.test(src),
     /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n    return "Yes";/.test(src),
-    [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \}\}/g) ?? []).length),
+    [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}/g) ?? []).length),
     /^\s*run: node forusers\.mjs intelcount\.mjs\s*$/m.test(wf("verify.yml")),
   ], [true, 13, true, true, true, true, true, true, true, true, [2, 1], true]);
 }

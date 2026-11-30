@@ -198,14 +198,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/selftest-proved
-          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
+          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL || '1' }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
       - name: Self-test
         id: selftest
         if: ${{ steps.proved.outputs.cache-hit != 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
         env:
           # The gate runs the way the round will (intel.mjs): its cases on the
           # three former defaults set the switch by hand and run either way.
-          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
         run: |
           node selftest.mjs
           mkdir -p ~/selftest-proved
@@ -216,7 +216,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/selftest-proved
-          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
+          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL || '1' }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
       - name: Self-test, in short
         run: |
           if [ "${{ steps.proved.outputs.cache-hit }}" = "true" ]; then echo "self-test: this version of the scripts was proved earlier this week ($(cat ~/selftest-proved/at 2>/dev/null)); not run again";
@@ -380,9 +380,9 @@ jobs:
           # qualifications", "is this pay acceptable", voluntary
           # self-identification): from the posting's own words, the person's
           # record and their standing choices (intel.mjs, docs/DEFAULTS.md) only
-          # while the repository variable CANDIDATE_INTEL is 1. Otherwise as
+          # on since 30 Nov 2026 (the repository variable CANDIDATE_INTEL=0 turns it off). Otherwise as
           # before, and what would have been done is counted in this log.
-          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
           # A trial of it, this run's own (the agent_trial input): only a run
           # started by hand that is not standing in for the timer carries it;
           # every other run gets 0. The places are files in this run's own
