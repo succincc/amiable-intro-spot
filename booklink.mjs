@@ -45,6 +45,7 @@
 import "./quiet.mjs";
 import { captchaSeen } from "./humancheck.mjs";
 import { FIELD_SELECTOR } from "./formkit.mjs";
+import { protectContext } from "./outbound.mjs";
 
 /** Whether booking from links runs at all here: only on the owner's word. */
 export const enabled = (env = process.env) => String(env.BOOK_FROM_LINKS ?? "") === "1";
@@ -219,6 +220,16 @@ export async function bookOne({ page, request, person, db, now = new Date(), all
     return stop("not a link");
   }
   if (start.protocol !== "https:" && !(local && start.protocol === "http:" && start.hostname === "127.0.0.1")) return stop("not an https link");
+
+  // The window held to the booking page's own site before it is opened
+  // (outbound.mjs): nothing of the person to another site, nothing typed
+  // into another site's frame. A window that cannot be held is not used.
+  try {
+    const guard = await protectContext(page.context());
+    guard.begin({ id: `booking-${request.id ?? start.href}`, url: start.href, apply_url: start.href }, person, []);
+  } catch {
+    return stop("the booking window could not be held to the booking site");
+  }
 
   let pressed = false;
   try {

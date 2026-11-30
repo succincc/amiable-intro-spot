@@ -313,9 +313,12 @@ function bindPage(guard, page, job) {
       const u = frame.url();
       if (!/^https?:/i.test(u) || !ps.job) return;
       const off = !onChain(u, ps.job.chain);
+      const byEngine = ps.engineOff === true;
+      ps.engineOff = false;
       if (off && !ps.offChain) {
         OUTBOUND.landedOff++;
         onCount("outbound: a page landed off the posting's sites");
+        if (!byEngine && !(ps.typed || ps.job.typed)) ps.job.held ??= "The application link went on to a site that is not the employer's or its hiring system's; nothing was typed there and Submit was not pressed.";
         if (ps.typed || ps.job.typed) {
           ps.job.stop ??= "After details were typed, the application page went on to a site that is not the employer's or its hiring system's. Stopped there; nothing more was typed and Submit was not pressed.";
           OUTBOUND.stops++;
@@ -371,6 +374,8 @@ export async function protectContext(context, { count = null } = {}) {
     const st = jobState(job, profile, answers);
     if (st.id != null) JOBS.set(st.id, st);
     guard.current = st;
+    // A page already open and nobody's (opened before the window was held) is this posting's.
+    for (const p of context.pages()) { const ps = PAGE.get(p); if (ps && !ps.job) { ps.job = st; st.pages.add(p); } }
     return st;
   };
   guard.end = (job) => {
@@ -426,7 +431,7 @@ async function decide(guard, route) {
   // A page of the posting's own leaving the chain: refused before it is made,
   // unless the engine itself asked for that address.
   if (navigation && main) {
-    if (ps.engineGoto && ps.engineGoto === url) { ps.engineGoto = null; tally("document (the engine's own navigation)", false, "let through", job); return route.fallback(); }
+    if (ps.engineGoto && ps.engineGoto === url) { ps.engineGoto = null; ps.engineOff = true; tally("document (the engine's own navigation)", false, "let through", job); return route.fallback(); }
     return refuse();
   }
   if (withBody && !BODY_OK.has(category)) return refuse();

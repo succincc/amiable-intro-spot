@@ -256,3 +256,14 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs agenttrial.mjs
+      # The postings the engine's own window worked on in the last 30 days,
+      # per person, by where they are (own site or unknown system, known
+      # hiring system) and how they ended: counts only (outboundreport.mjs).
+      # What their requests carried was never recorded before outbound.mjs.
+      - name: Postings the engine's own window worked on before outbound protection, in counts
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs outboundreport.mjs
