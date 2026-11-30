@@ -1,11 +1,78 @@
-# mx-provision — zero technical configuration (agent G)
+# mx-provision: zero technical configuration (agent G)
+
+No one is asked for a key. Every approved person (up to 30) goes through six onboarding steps: account, resume, email, preferences, confirm, START. The engine's shared free keys (Actions secrets) form one pool, and each active person gets a fair share of it. A person's optional key in Advanced Settings is used first, and only for that person. When the pool is spent, the engine carries on without a model.
 
 | # | Task | Acceptance | Status | Tests / evidence |
 |---|------|-----------|--------|------------------|
-| 1 | Provider research | official links, quota/data terms per provider | in progress | doc hosts unreachable from this sandbox (ENOTFOUND ai.google.dev, openrouter.ai, console.groq.com) |
-| 2 | Resource manager | pool, fair share, health, cache, fallback | in progress | |
-| 3 | START without a personal key | no aikey precondition; key optional | in progress | |
-| 4 | De-identification at the model boundary | round trip, sensitive never sent | in progress | |
-| 5 | Owner visibility | owner-only read + verify reporter | in progress | |
-| 6 | Capacity evaluation 1/5/10/20/30 | from documented limits + measured calls | in progress | |
-| 7 | Tests | listed scenarios | in progress | |
+| 1 | Provider research | Official links, quota and data terms per provider | research only | The documentation hosts are unreachable from this sandbox (`ENOTFOUND ai.google.dev`, `openrouter.ai`, `console.groq.com`). The statements below come from the providers' documentation as known, with links, and were not re-fetched today. |
+| 2 | Resource manager | Pool, fair share, health from real answers, cool-downs, automatic choice, cache, deterministic fallback, isolation | implemented, tested-synthetic | `provision.mjs`, wired at `answers.mjs` `gemini()` (the one boundary every engine model request passes), `ownkey.mjs` (`markOwn`), `apply.mjs` (`provisionRound` once a round), `forusers.mjs` (`AP_PEOPLE`). unit: 10 provision checks |
+| 3 | START without a personal key | No `aikey` precondition for anyone; key optional | implemented, tested-synthetic | `journey.ts` `startPreconditions`, `journey.server.ts` (`mustHaveOwnKey: false`), `start.ts` (key step optional and done), `autonomy.mjs` lifecycle, docs. vitest: journey-server and start tests |
+| 4 | De-identification at the model boundary | Identifiers become placeholders and are put back locally; sensitive values cut; sensitive questions never sent | implemented, tested-synthetic | `deident.mjs` (engine), `src/lib/deident.ts` (server copy; a parity test checks both give the same text); engine `gemini()`; server `callGemini`/`callSecond` wrappers; `personal` passed by `draftReply`, scoring and `pretailor`. unit: 4 deident checks + 4 boundary checks; vitest `deident.test.ts` |
+| 5 | Owner visibility | Owner-only read; verify reporter with counts only | implemented, tested-synthetic; verify dispatched | `src/lib/provision.functions.ts` `provisionReport` (guarded by `is_app_owner` like `removeMember`), `src/lib/provision.ts`, `provisionreport.mjs`, verify.yml step |
+| 6 | Capacity 1/5/10/20/30 | Documented limits and measured calls, plus what degrades | done (below) | Production lane records, 7 days (verify 46487607109) |
+| 7 | Tests | Provisioning (n/a: not implemented), quota exhaustion, outage, revoked, isolation, fallback, de-identification round trip, START without a key | tested-synthetic | unit 717 passed (baseline 698); full vitest 860 passed / 32 skipped (baseline 842); tsc clean; eslint clean; selftest "plain form" PASS |
+
+## 1. Provider research (official documentation; not re-fetched today, hosts blocked here)
+
+| Provider | Programmatic key provisioning | Do more keys raise quota? | Free-tier data terms |
+|---|---|---|---|
+| Gemini API (AI Studio) | Keys are made by hand in AI Studio (https://aistudio.google.com/apikey). The programmatic route is the Cloud API Keys API (https://cloud.google.com/api-keys/docs/reference/rest, `projects.locations.keys.create`). It needs a Google Cloud project, the Generative Language API enabled in it, and OAuth scope `https://www.googleapis.com/auth/cloud-platform`. That scope covers the whole Cloud account, and an app asking for it must pass Google's OAuth verification. | **No.** "Rate limits are applied per project, not per API key" (https://ai.google.dev/gemini-api/docs/rate-limits). Making extra projects to get more quota would be circumvention, which we never do. | "Unpaid Services" (https://ai.google.dev/gemini-api/terms): Google may use what is sent, and the responses, to improve its products. Human reviewers may read inputs and outputs. "Do not submit sensitive, confidential, or personal information to the Unpaid Services." The terms also give users in the EEA, Switzerland and the UK the paid-services data terms. |
+| Groq | Keys are made in the console (https://console.groq.com/keys). No public key-provisioning API is documented. | **No.** Limits apply per organization, not per key or user (https://console.groq.com/docs/rate-limits). A 429 comes with `retry-after`. | https://console.groq.com/docs/your-data: inference inputs and outputs are not kept by default and are not used for training. Some features keep data. |
+| OpenRouter | A provisioning (management) key creates, lists and deletes API keys under **one account** (https://openrouter.ai/docs/features/provisioning-api-keys). Those keys share the account's credits and limits. OAuth PKCE (https://openrouter.ai/docs/use-cases/oauth-pkce) is a one-click flow: the person signs in on OpenRouter and the app receives a key on **their own** account. | **No.** For `:free` models: 20 requests a minute; 50 a day on an account that has bought less than 10 credits, 1000 a day with 10 or more. "Making additional accounts or API keys will not affect your rate limits" (https://openrouter.ai/docs/api-reference/limits). Buying credits is paid, so it is never done. | https://openrouter.ai/docs/features/privacy-and-logging: OpenRouter keeps no prompts unless logging is switched on. Many free endpoints' providers may log or train on inputs, and the account's privacy settings decide whether those endpoints are used. |
+| Local model (`LOCAL_AI_URL`, already supported) | None needed. | No outside limit. | Nothing leaves the machine. Only works on a self-hosted runner. |
+
+Per-person consent provisioning:
+- **Gemini:** not simple or safe. A one-click flow would ask each person for the `cloud-platform` scope over their whole Google Cloud account (verification plus a security assessment). Then it would create a project, enable the API and make a key in it. **Not implemented.** It stays a documented optional path.
+- **OpenRouter:** OAuth PKCE is official and simple. It would need a callback route, a sealed `user_keys.openrouter_key` column (a migration) and `ownkey.mjs` support. A no-credit account gets only 50 free requests a day, and free endpoints may train on inputs. **Not implemented today.** It is documented as the optional path if the owner wants it. Even then, all candidate data goes through the de-identification boundary.
+- A person's **own** key on their **own** account (Advanced Settings, optional) legitimately adds to that person's own allowance. It is never shared with anyone else.
+
+## 2. Resource manager (`provision.mjs`)
+
+- **Pool:** the shared keys present (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, as Actions secrets), plus the person's optional own keys (sealed `user_keys`, opened by `ownkey.mjs` in that person's process only).
+- **Fair share:** a per-person daily share = 90% of the pool's requests a day (10% kept for the panel) ÷ active people (`AP_PEOPLE` from `forusers.mjs`). The pool comes from `MODEL_POOL_PER_DAY` (apply.yml reads `vars.MODEL_POOL_PER_DAY`; it is empty until the owner sets it) or else the documented limits. Use today is read back from the person's own `runs.detail.lanes[*].parts["model request"]` under their RLS, so the share holds across hourly rounds. Own keys and the local model are never held to the share. The owner's 300/day application cap is untouched.
+- **Health:** recorded from real answers. 401/403 = revoked: that provider is not asked again this round. 429 = quota: Retry-After or 60 s; Gemini's own move to another model and its 5-minute pause are kept as they were. 5xx or no answer = outage from the third failure in a row: 30 s, doubling. A good answer clears the state.
+- **Selection:** own key → shared Gemini (within share, not revoked or in outage) → next free provider (Groq, OpenRouter; healthy and within share) → none. With none, the request is refused with `RATE_LIMIT`, and the existing deterministic paths take over: the record, saved answers, the meaning of the list's own lines (`options.mjs`), one-fact boxes, the model-free resume writer, the word scorer. Written answers wait for the person and are never guessed.
+- **Cache:** identical requests (same person, prompt, settings, temperature ≤ 0.3: picks, facts, agent) are answered once per round. The key is a sha256 that includes the person. Employer-specific written answers (temperature 0.6) are never cached, so the "Target answer on a JPMorgan form" trap stays closed.
+- **Batching:** this already exists. `chooseOptions` puts a page's list questions in one request (modeluse shows 1.6 questions per request on Workday). Nothing new was needed.
+- **Credentials:** only in the existing secrets and sealed `user_keys`. Nothing new is stored, and keys are never printed.
+
+## 4. Privacy audit of every model call
+
+| Call (where) | Fields sent | De-identification |
+|---|---|---|
+| `generateAnswer` (answers.mjs, "answer") | company, role, posting text, resume, question, length rule | name, first and last name, email, phone, street address, postcode and profile links become `[[…]]` placeholders; any other email, phone or link too; SSN and DOB values cut; a question of a sensitive kind is refused before sending |
+| `chooseOption(s)` ("pick") | question(s), option lists, resume | same |
+| `resumeFacts` ("facts") | resume | same |
+| `geminiForTitles` ("writing": tailor.mjs, pretailor.mjs, outreach.mjs, suggest-titles.mjs) | posting, resume, job title, company | same (pretailor now registers the person's identifiers) |
+| `askForAgent` ("agent", agent.mjs) | the screen's words and controls | agent.mjs already redacts the person's values and refuses a prompt that still holds one; the boundary applies on top |
+| `draftReply` (classify.server.ts) | thread (fenced, links removed), resume (2500 chars) | server `callGemini`/`callSecond` wrapper, with the person's profile passed |
+| scoring (score.server.ts) | resume (8000), all roles held, posting list | wrapper, profile passed |
+| moments.server.ts | mailbox moments text | wrapper (regex identifiers: email, phone, links, SSN, DOB) |
+| Never sent | self-identification, health or disability, veteran, criminal record, immigration specifics, SSN, DOB | selfid.mjs and factgate.mjs route these deterministically; the boundary refuses any QUESTION of these kinds (`SENSITIVE`) |
+
+Still sent, because the task needs them: employer names, job titles, dates, skills, education and city/state. Together these can be identifying. That is the residual risk on free tiers whose terms allow human review.
+
+## 6. Capacity (production evidence vs documented limits)
+
+Production, 7 days of lane records (verify run 46487607109, 30 Nov):
+- 1,213 model requests and 774 refused at the free limit (64%), so about **63 answered requests a day** in practice, almost all for the owner.
+- 65 applications sent, so about 18.7 requests per application sent overall. Workday: 12.6 per sent (an earlier measurement gave 16.5).
+- Today's six apply runs (16:00–19:00 UTC) logged 45 "every free model is at its limit" pauses across 39 job logs. Groq answered instead 9 times.
+
+Shares are 90% of the pool, split evenly; "applications helped" is the share divided by 16.5 requests per application.
+
+| People | Measured pool (≈63/day): share each / applications helped | Documented pool (Gemini + Groq + OpenRouter ≈ 1550/day): share each / applications helped | What runs without a model |
+|---|---|---|---|
+| 1 | 56 / 3 | 1395 / 84 | list questions by the record first; the model writes open answers |
+| 5 | 11 / 0 | 279 / 16 | measured: all list questions deterministic; the model only for a few written answers |
+| 10 | 5 / 0 | 139 / 8 | written answers mostly wait for the person; resumes go untailored (model-free writer) |
+| 20 | 2 / 0 | 69 / 4 | almost everything deterministic; scoring by the word scorer |
+| 30 | 1 / 0 | 46 / 2 | everything deterministic except a few requests per person per day |
+
+The documented figures are the providers' published ceilings for the model class used; they were not re-checked today. The 64% refusal rate shows the real figure is far lower, so the measured column is the planning number.
+
+## Owner decisions
+
+1. Set the repository variable `MODEL_POOL_PER_DAY` (suggested: 60, from the measured 63 answered a day) so shares bind fairly before the 429s do. Without it the documented ceiling is used, and the owner's round, which runs first, can spend the pool.
+2. Whether to offer OpenRouter OAuth PKCE as a one-click optional key. It needs a migration, its free tier is 50 a day, and its free endpoints may train on inputs.
+3. Optional: a self-hosted runner with `LOCAL_AI_URL`. It costs nothing on the owner's own machine, has no quota and keeps everything private.

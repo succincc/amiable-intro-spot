@@ -233,8 +233,10 @@ The group "Applications waiting on you" (`"question"`) and the "What we know
 about you" summary belong to the Questions page (section 5); they do not hold
 START.
 
-**4c. Your free writing key** (only when `preconditions` contains an entry
-with `key: "aikey"`, that is, for everyone but the owner). The existing
+**4c. Your free writing key** (no longer a step: `preconditions` never
+contains `key: "aikey"` now, for anyone; the shared free pool serves
+everyone (provision.mjs). The key part lives in Advanced Settings,
+optional.) The existing
 `<AiKey />` (`ai-key.tsx`), primary key part only (the backup key stays in
 Advanced).
 
@@ -700,6 +702,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `callingStatus`, `saveCallingKeys`, `clearCallingKeys` | `@/lib/calling.functions` | none; the five keys and `call_jurisdiction`; none | `{ ok, voice, voiceId, phone, number, jurisdiction }`; `{ ok, saved }`; `{ ok }` |
 | `searchTowns`, `zipsFor` | `@/lib/places.functions` | `{ q }`; `{ city, state }` | lists of places and postal codes |
 | `removeMember` | `@/lib/members.functions` | `{ user_id }` (owner only) | `{ ok, message? }` |
+| `provisionReport` | `@/lib/provision.functions` | none (owner only) | `{ ok: true, report: { providers: [{ name, state, perDay, docs }], poolPerDay, activePeople, sharePerPerson, peopleWithOwnKey, capacity, estimatedCostUsd: 0 } }` or `{ ok: false, message }`; never a key |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
 

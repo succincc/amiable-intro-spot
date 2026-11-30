@@ -29,7 +29,7 @@ browser.
 | onboarding | connect the mailbox | `gmailAuthUrl`, `/api/public/google/callback.ts`, `gmailStatus` | once: consents on Google's own page (read, send, address, calendar free/busy); nobody can consent for them |
 | onboarding | preferences: titles, place, radius, employment types | `src/lib/journey.server.ts` | once: says what they want; nothing is assumed |
 | onboarding | confirm what is said on their behalf | `listReview`, `saveReview` | once: confirms each fact once (work authorisation, sponsorship and the like are never guessed) |
-| onboarding | a free writing key of their own (everyone but the owner) | `saveAiKey` | once: creates a free key on the provider's site and pastes it (three minutes, no card) |
+| onboarding | the free models, shared fairly: no key asked of anyone (a key of their own optional, in Advanced Settings) | `provision.mjs`, `deident.mjs`, `saveAiKey` | not needed |
 | onboarding | START and STOP | `getJourney`, `setAutopilotRunning` | once: presses START (and STOP whenever they like) |
 | discovery | read employers' own hiring systems for new postings | `quick.yml`, `sweep.yml`, `/api/public/cron/sweep.ts`, `oracle.yml`, `successfactors.yml`, `icims.yml`, `adp.yml`, `ukg.yml`, `smartrecruiters.yml`, `usajobs.yml` | not needed |
 | discovery | find employers that are hiring (public feeds, structured postings, employers' own sites) | `feeds.yml`, `jobposting.yml`, `discover.yml`, `crawl.yml`, `nearby.yml`, `resolve.yml` | not needed |
@@ -57,7 +57,7 @@ browser.
 | the clock | notice when something has stopped, and say so by email | `clock turn health`, `src/lib/moments.server.ts` | not needed |
 <!-- lifecycle:end -->
 
-32 steps in 9 stages: 17 need nobody, 10 are the person's once, 5 are theirs
+32 steps in 9 stages: 18 need nobody, 9 are the person's once, 5 are theirs
 each time (a question nothing on file answers, a send that may already have
 gone, a human check or sign-in wall, a reply they have not delegated, an
 assessment).
