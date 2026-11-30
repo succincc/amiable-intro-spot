@@ -6667,5 +6667,25 @@ quiet.hideJob({ company: "ZQ" });
     '    postings set out as an error in the window, by what was said: {"a page or wait timed out":1,"the page, window or browser closed under it":1,"the day\'s time budget or a form\'s own budget":1}',
     false, "the address would not open", "a frame went away mid-step", "nothing said", "something else"]);
 }
+{
+  // phases.mjs: where an application's minutes go, in the round's own log; counts and seconds only.
+  const P = await import("./phases.mjs");
+  const fs = await import("node:fs");
+  const recs = [
+    { start: 0, system: "workday", marks: { opened: 3000, "resume ready": 9000, "form filled": 60000, "Submit returned": 61000, ended: 70000 }, status: "applied" },
+    { start: 0, system: "own site", marks: { opened: 2000, ended: 30000 }, status: "needs_help" },
+    { start: 0, system: "lever", marks: { opened: 1000 } },
+  ];
+  const out = P.phaseSummary(recs);
+  P.phaseStart("t1", "Some Employer Inc", 0); P.phase("t1", "opened", 5); P.phase("t1", "opened", 9); P.phase("t1", "made up", 9); P.phaseEnd("t1", "applied", 20); P.phaseEnd("t1", "threw", 30);
+  const mine = P.phaseSummary().join("\n");
+  check("phases: each phase from the last mark reached, unfinished applications left out, the first mark kept, the first ending kept, a system's own word only", [
+    P.phaseGaps(recs[0]), P.phaseGaps(recs[1]),
+    out[0].startsWith("phases of the 2 application(s) this round (1 sent): opened median 3s"), out[1].includes("workday median 70s") && out[1].includes("own site median 30s"),
+    out[2], mine.includes("other median 0s"), /Some Employer/.test(mine),
+    /import \{ phaseStart, phase, phaseEnd, phaseSummary \} from "\.\/phases\.mjs"/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [{ opened: 3, "resume ready": 6, "form filled": 51, "Submit returned": 1, ended: 9, whole: 70 }, { opened: 2, ended: 28, whole: 30 }, true, true,
+    "  of those sent: form filled median 51s, p90 51s, n=1*; whole median 70s, p90 70s, n=1*", true, false, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

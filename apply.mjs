@@ -37,6 +37,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import crypto from "node:crypto";
 import { execSync } from "node:child_process";
+import { phaseStart, phase, phaseEnd, phaseSummary } from "./phases.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { chromium } from "playwright";
@@ -558,6 +559,9 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
  * killed a moment later has left them. Nothing else, and nothing without it.
  */
 function traceSubmit(id, step) {
+  // The phases (phases.mjs): the form done once the press is on the record; the press itself once it returns.
+  if (step === "marked") phase(id, "form filled");
+  else if (step === "clicked") phase(id, "Submit returned");
   if (!process.env.SUBMIT_TRACE || !id) return;
   try { fs.appendFileSync(process.env.SUBMIT_TRACE, `${JSON.stringify({ id, step, at: Date.now() })}\n`); } catch { /* a trace is never a reason to stop */ }
 }
@@ -10457,13 +10461,18 @@ async function applyToJob(context, job, profile, answers) {
   // loads (outbound.mjs): nothing of the person to another site, no typing
   // into another site's frame, no press of a form that would leave them. A
   // window that cannot be held is not used: the error parks the posting.
+  // Where this application's minutes go (phases.mjs): counted, nothing changed.
+  phaseStart(job?.id, job?.ats);
   const guard = await protectContext(context, { count: used, gated: (id) => SUBMIT.pressedAt.has(id) || SUBMIT.abandoned.has(id) });
   // The chain of the address that will be opened: a job board's posting
   // goes to the employer's own address it carries (boardGate), never the board.
   guard.begin(boardGate(job).job ?? job, profile, answers);
   try {
-    return outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));
+    const out = outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));
+    phaseEnd(job?.id, out?.status);
+    return out;
   } finally {
+    phaseEnd(job?.id, "threw");
     guard.end(job);
     outboundForget(job);
   }
@@ -11151,6 +11160,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // An employer's link that went on to a job board: nothing on the board
     // is read, filled or pressed.
     if (boardOf(page.url())) return await handOff(job, profile, answers, boardOf(page.url()));
+    phase(job.id, "opened");
 
     // --- blockers, before touching anything ---
     const body = (await page.innerText("body").catch(() => "")).toLowerCase();
@@ -11217,6 +11227,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (!FOLLOW_UP) {
       await readPosting(page, job);
       await ensureTailored(job, profile);
+      phase(job.id, "resume ready");
     }
 
     // A SuccessFactors posting's Apply button opens a small menu first —
@@ -17196,6 +17207,7 @@ const main = async () => {
       const secs = Math.round((Date.now() - COST.started) / 1000);
       const tried = tally.applied + (tally.needs_help ?? 0) + (tally.errors ?? 0);
       console.log(`what this run spent: ${secs}s in all; ${COST.dbCalls} database call(s) taking ${Math.round(COST.dbMs / 1000)}s together (most: ${top}); ${COST.pdfs} PDF(s) written; ${COST.contexts} browser window(s) opened; ${USED["model asked for an answer"] ?? 0} + ${USED["model asked to pick from a list"] ?? 0} question(s) put to the model; ${tried ? `${Math.round(secs / tried)}s per application tried (${tried})` : "no application tried"}`);
+      for (const l of phaseSummary()) console.log(l);
     }
     {
       // A run that ends green has only shown that the program ran. This is
