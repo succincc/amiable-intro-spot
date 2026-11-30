@@ -41,7 +41,8 @@ export function robotsRules(text) {
       continue;
     }
     if (!cur) continue;
-    if (k === "disallow" || k === "allow") cur.rules.push({ allow: k === "allow", path: v });
+    // A hostile robots.txt cannot make the matcher slow: short rules, few wildcards, a bounded list.
+    if ((k === "disallow" || k === "allow") && v.length <= 200 && (v.match(/\*/g) ?? []).length <= 6 && cur.rules.length < 500) cur.rules.push({ allow: k === "allow", path: v });
   }
   const mine = groups.find((g) => g.agents.some((a) => a.includes("applynow"))) ?? groups.find((g) => g.agents.includes("*"));
   return { rules: mine?.rules ?? [], sitemaps };
