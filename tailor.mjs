@@ -149,8 +149,10 @@ const stemsOf = (text) => {
  */
 export function supportedBy(source, term) {
   if (!isNamedTerm(term)) return sourceCarries(source, term);
-  const t = String(term ?? "").toLowerCase().trim();
-  return new RegExp(`(^|[^a-z0-9])${escRe(t)}([^a-z0-9]|$)`).test(String(source ?? "").toLowerCase()) || showsTerm(source, term);
+  // "point-of-sale" is "point of sale".
+  const flat = (x) => String(x ?? "").toLowerCase().replace(/[-_/]+/g, " ").replace(/\s+/g, " ").trim();
+  const t = flat(term);
+  return new RegExp(`(^|[^a-z0-9])${escRe(t)}([^a-z0-9]|$)`).test(flat(source)) || showsTerm(source, term);
 }
 
 /**

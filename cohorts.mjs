@@ -257,11 +257,17 @@ export function resumeCoverage(profile, job, bankRows = []) {
   const terms = [...new Set(requirementTerms(job?.description ?? "", 30, job?.company ?? "").map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t)))];
   const supported = terms.filter((t) => supportedBy(record, t));
   if (!supported.length) return null;
+  // A term counts as put on the page without support only where not even a near form of it is the person's.
+  const near = new Set(terms.filter((t) => supportedBy(record, t) || sourceCarries(record, t)));
   const shown = (spread) => {
     const a = arrangeForPosting(base, job, bankRows, { spread });
     if (!a) return null;
     const text = renderResume(a.data, {});
-    return { covered: supported.filter((t) => sourceCarries(text, t)).length, invented: terms.filter((t) => !supported.includes(t) && sourceCarries(text, t)).length };
+    // The opening names the role applied for and the employer ("... the
+    // Operations Coordinator role at Acme"): that is the target, not a claim.
+    const role = String(job?.title ?? "").split(/\s[-–—|]\s|\s*\(|\s*,\s/)[0].trim();
+    const claims = [role, String(job?.company ?? "").trim()].filter((x) => x.length > 1).reduce((t, x) => t.split(x).join(" "), text);
+    return { covered: supported.filter((t) => sourceCarries(text, t)).length, invented: terms.filter((t) => !near.has(t) && sourceCarries(claims, t)).length };
   };
   const before = shown(false), after = shown(true);
   if (!before || !after) return null;
