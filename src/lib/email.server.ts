@@ -64,26 +64,32 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // applied to twice resolves to the recent one.
     const { data: jobs } = await supabase
       .from("jobs")
-      .select("id, company, title, status, applied_at, url")
+      .select("id, company, title, status, applied_at")
       .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
       .order("applied_at", { ascending: false, nullsFirst: false })
       .limit(1000);
     // For a receipt the name matcher cannot place (receiptmatch.ts): each
-    // application's hiring system, and when its Submit was pressed (a held,
-    // uncertain one has no applied_at). Read apart, so that a database
-    // without either column still matches by name as before.
-    let receiptApps: SentApp[] = [];
-    try {
-      const recent = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
-      const { data: timed, error: timedError } = await (supabase.from("jobs") as any)
-        .select("id, company, title, ats, applied_at, submitted_at")
-        .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
-        .or(`applied_at.gte.${recent},submitted_at.gte.${recent}`)
-        .limit(1000);
-      if (!timedError && Array.isArray(timed)) receiptApps = timed as SentApp[];
-    } catch {
-      /* matched by name only, as before */
-    }
+    // recent application's hiring system, and when its Submit was pressed (a
+    // held, uncertain one has no applied_at). Read only when such a receipt
+    // is there, and apart, so a database without either column still
+    // matches by name as before; the free plan's egress is shared by all.
+    let receiptApps: SentApp[] | null = null;
+    const appsForReceipts = async (): Promise<SentApp[]> => {
+      if (receiptApps) return receiptApps;
+      receiptApps = [];
+      try {
+        const recent = new Date(Date.now() - 21 * 24 * 3_600_000).toISOString();
+        const { data: timed, error: timedError } = await (supabase.from("jobs") as any)
+          .select("id, company, title, ats, applied_at, submitted_at")
+          .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
+          .or(`applied_at.gte.${recent},submitted_at.gte.${recent}`)
+          .limit(1000);
+        if (!timedError && Array.isArray(timed)) receiptApps = timed as SentApp[];
+      } catch {
+        /* matched by name only, as before */
+      }
+      return receiptApps;
+    };
 
     // Their own key where they saved one; the shared one only while their
     // autopilot is on (allowance.ts). With neither, an interview request is
@@ -193,8 +199,8 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       let jobId = selfSent ? null : matchJob(m, jobs ?? []);
       // A receipt the name matcher missed, placed only where exactly one
       // application fits (receiptmatch.ts). It confirms; it never resends.
-      if (!jobId && !selfSent && verdict.category === "confirmation" && receiptApps.length) {
-        const placed = placeReceipt({ ...m, received_at: m.received_at ?? null }, receiptApps);
+      if (!jobId && !selfSent && verdict.category === "confirmation") {
+        const placed = placeReceipt({ ...m, received_at: m.received_at ?? null }, await appsForReceipts());
         if (placed) {
           jobId = placed.id;
           (stats as any).receipts_placed = ((stats as any).receipts_placed ?? 0) + 1;
@@ -357,24 +363,27 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       /* the next sync tries again */
     }
 
-    // Receipts filed before the matchers could place them, read again by the
-    // same matchers as a new one (its subject and first words; never the
-    // person's own mail). Production, 30 Nov: 17 receipts held by no
-    // application, 15 of which the matchers place now (receiptgap.mjs).
-    // Only one still held by none is given one; a receipt confirms, it never
-    // resends.
+    // Receipts and requests for action filed before the matchers could place
+    // them, read again by the same matchers as a new one (its subject and
+    // first words; never the person's own mail), at the first reading of
+    // each hour. Production, 30 Nov: 17 receipts held by no application, 15
+    // of which the matchers place now; 9 requests for action, 8 of which the
+    // name matcher places now (receiptgap.mjs). Only one still held by none
+    // is given one; a receipt confirms, it never resends.
     try {
-      const recent = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+      if (new Date().getUTCMinutes() >= 10) throw new Error("not this reading");
+      const recent = new Date(Date.now() - 21 * 24 * 3_600_000).toISOString();
       const { data: loose } = await (supabase.from("emails") as any)
-        .select("message_id, from_addr, to_addr, subject, snippet, received_at")
-        .eq("direction", "in").eq("category", "confirmation").is("job_id", null)
+        .select("message_id, from_addr, to_addr, subject, snippet, received_at, category")
+        .eq("direction", "in").in("category", ["confirmation", "action_needed"]).is("job_id", null)
         .gte("received_at", recent).order("received_at", { ascending: false }).limit(200);
       let placedLoose = 0;
       for (const r of (loose ?? []) as any[]) {
         const sender = String(r.from_addr ?? "").trim().toLowerCase();
         if (!sender || sender === ownAddress || sender === String(r.to_addr ?? "").trim().toLowerCase()) continue;
         const mail = { from_addr: r.from_addr, subject: r.subject, body: r.snippet ?? "", received_at: r.received_at };
-        const to = matchJob(mail, jobs ?? []) ?? placeReceipt(mail, receiptApps)?.id ?? null;
+        // A request for action by the name matcher only; a receipt also as receiptmatch.ts places one.
+        const to = matchJob(mail, jobs ?? []) ?? (r.category === "confirmation" ? placeReceipt(mail, await appsForReceipts())?.id ?? null : null);
         if (!to) continue;
         const { data: put } = await supabase.from("emails").update({ job_id: to }).eq("message_id", r.message_id).is("job_id", null).select("message_id");
         if (put?.length) placedLoose++;
