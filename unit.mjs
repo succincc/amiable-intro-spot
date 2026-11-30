@@ -6678,6 +6678,21 @@ quiet.hideJob({ company: "ZQ" });
        ["index", 1, 1, 0, 0, 1, { "dedicated adapter": 1 }, 0, 0, 0],
        ["other", 1, 1, 0, 0, 0, { "universal agent pending verification (own-site hold)": 1 }, 0, 0, 0]],
       "dedicated adapter", "universal agent pending verification (own-site hold)", "handed to the person (held system)", "universal agent pending verification (own-site hold)", "universal agent pending verification (own-site hold)"]);
+  // The owner's starting split by region, moved by evidence; the lists allocated by it after discovery's finds.
+  const regionRow = (source, state, score) => ({ source, state, prio: { score } });
+  const qq = [regionRow("found", "TX", 90), ...["NJ", "NJ", "NJ", "NJ", "NY", "PA", "MA", "VA", "FL", "CA", "CA", "CA", "CA", "CA"].map((st, i) => regionRow("fdic", st, 50 - i))];
+  const pick = N.allocate(qq, 10);
+  const moved = N.sharesFrom([{ state: "CA", weight: 20 }]);
+  const fr = N.funnel({
+    candidates: [{ name: "Example Bank", careers_url: "https://examplebank.test/careers", status: "ok" }, { name: "Example Bank Branch", careers_url: "https://www.examplebank.test/careers", status: "pending" }, { name: "Example College", careers_url: "https://college.test/careers", status: "failed" }],
+    companies: [{ name: "Example Bank", ats: "workday", token: "exbank", enabled: true }],
+    jobs: [{ company: "Example Bank", score: 9 }, { company: "Example Bank", score: 3 }, { company: "Uncatalogued Co", score: 9 }], bar: 7,
+  });
+  check("natcat: discovery's effort by region — the owner's starting split (NJ 35%, NY+PA 25%, rest of the Northeast 15%, Mid-Atlantic and Southeast 15%, the rest 10%) after discovery's own finds, room a region cannot fill going to the best left; the split moved by the people's places and eligible supply, half at most; the catalogue counted five ways apart", [
+    pick.map((r) => r.state), N.sharesFrom([]), moved, N.regionOf("nj"), N.regionOf("Pennsylvania"), N.regionOf(null), fr,
+  ], [["TX", "NJ", "NJ", "NJ", "NY", "PA", "MA", "VA", "NJ", "FL"], N.INITIAL_SHARE,
+      { nj: 0.175, ny_pa: 0.125, northeast: 0.075, midatlantic_southeast: 0.075, other: 0.55 }, "nj", "ny_pa", "other",
+      { records: 4, unique_employers: 2, verified_careers_pages: 2, actively_hiring: 1, vacancies: 2, eligible: 1 }]);
   const twenty = N.budget(20000);
   check("natcat: priority only orders reading — an employer far away is read rarely, not dropped; one answering 429s or failing is read less; 20,000 employers fit the free plans", [
     N.priorityOf({ state: "CO", eligible: 2, postings: 3, days: 1, size: 500 }, ctx).tier, N.priorityOf({ state: "ME", source: "fdic", size: 30 }, ctx).tier,

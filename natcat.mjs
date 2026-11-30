@@ -326,6 +326,69 @@ export function queueOrder(rows, ctx) {
     .sort((a, b) => (a.source === "found") !== (b.source === "found") ? (a.source === "found" ? -1 : 1) : b.prio.score - a.prio.score || (b.size || 0) - (a.size || 0));
 }
 
+/**
+ * Where discovery's effort goes first, by region (the owner's initial
+ * allocation, 30 Nov 2026), before what the people here and the postings
+ * found say otherwise.
+ */
+export const REGIONS = {
+  nj: ["NJ"],
+  ny_pa: ["NY", "PA"],
+  northeast: ["CT", "MA", "RI", "NH", "VT", "ME"],
+  midatlantic_southeast: ["DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY"],
+  other: [],
+};
+export const INITIAL_SHARE = { nj: 0.35, ny_pa: 0.25, northeast: 0.15, midatlantic_southeast: 0.15, other: 0.1 };
+export function regionOf(state) {
+  const s = stateCode(state);
+  for (const [r, list] of Object.entries(REGIONS)) if (s && list.includes(s)) return r;
+  return "other";
+}
+
+/**
+ * The shares, adjusted from evidence: the people's stated places (their
+ * states) and where eligible postings have been found. The more evidence,
+ * the more it counts (half at most), so one person cannot swing it all.
+ *   evidence [{ state, weight }]
+ */
+export function sharesFrom(evidence = [], initial = INITIAL_SHARE) {
+  const seen = Object.fromEntries(Object.keys(initial).map((r) => [r, 0]));
+  let total = 0;
+  for (const e of evidence) {
+    const w = Number(e.weight ?? 1);
+    if (!(w > 0)) continue;
+    seen[regionOf(e.state)] += w;
+    total += w;
+  }
+  const alpha = total ? Math.min(0.5, total / 40) : 0;
+  const out = {};
+  for (const r of Object.keys(initial)) out[r] = Math.round(1000 * ((1 - alpha) * initial[r] + alpha * (total ? seen[r] / total : 0))) / 1000;
+  return out;
+}
+
+/**
+ * This run's share of the queue: employers discovery found (actively
+ * hiring) first, then the lists by region in the shares given, each
+ * region's own best first; room a region cannot fill goes to the best left.
+ */
+export function allocate(queue, room, shares = INITIAL_SHARE) {
+  const found = queue.filter((r) => r.source === "found").slice(0, room);
+  const left = room - found.length;
+  const rest = queue.filter((r) => r.source !== "found");
+  const by = {};
+  for (const r of rest) (by[regionOf(r.state)] ??= []).push(r);
+  const out = [...found];
+  const taken = new Set();
+  for (const [region, share] of Object.entries(shares)) {
+    for (const r of (by[region] ?? []).slice(0, Math.floor(left * share))) { out.push(r); taken.add(r); }
+  }
+  for (const r of rest) {
+    if (out.length >= room) break;
+    if (!taken.has(r)) { out.push(r); taken.add(r); }
+  }
+  return out.slice(0, room);
+}
+
 /** How many to hand on this run: the backlog is topped up, never flooded. */
 export function roomFor(pending, { backlog = 600, max = 400 } = {}) {
   return Math.max(0, Math.min(max, backlog - Math.max(0, Number(pending) || 0)));
@@ -425,6 +488,38 @@ export function measure({ candidates = [], companies = [], jobs = [], bar = null
   return [...groups.values()].sort((a, b) => b.added - a.added);
 }
 
+/**
+ * The catalogue counted five ways, never one for another: records (a
+ * branch, a campus, a listing each), unique employers (one per domain, else
+ * per name), verified careers pages (the resolver found the system and its
+ * own list answered), employers actively hiring (a posting in 30 days), and
+ * the vacancies themselves, with the eligible among them. Pure.
+ */
+export function funnel({ candidates = [], companies = [], jobs = [], bar = null } = {}) {
+  const employers = new Set();
+  const catalogued = new Set();
+  for (const r of [...candidates, ...companies]) {
+    const key = employerKey(r.name);
+    if (!key || catalogued.has(key)) continue;
+    catalogued.add(key);
+    const u = String(r.careers_url ?? r.resolved_url ?? "");
+    const d = domainOf(u);
+    employers.add(d && !boardFrom(u) && !SHARED_SYSTEM_HOST.test(d) ? `d:${d}` : `k:${key}`);
+  }
+  const verified = candidates.filter((c) => c.status === "ok").length + new Set(companies.filter((c) => c.enabled !== false && c.ats && c.token).map((c) => `${c.ats}:${String(c.token).toLowerCase()}`)).size;
+  const hiring = new Set();
+  let vacancies = 0;
+  let eligibleN = 0;
+  for (const j of jobs) {
+    const k = employerKey(j.company);
+    if (!k || !catalogued.has(k)) continue;
+    hiring.add(k);
+    vacancies++;
+    if (eligible(j, bar)) eligibleN++;
+  }
+  return { records: candidates.length + companies.length, unique_employers: employers.size, verified_careers_pages: verified, actively_hiring: hiring.size, vacancies, eligible: eligibleN };
+}
+
 async function getBody(urls, { json = true } = {}) {
   let last = "";
   for (const url of urls) {
@@ -489,6 +584,8 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const jobs30 = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at&order=id.asc`).catch(() => []);
     const heldSystems = new Set(String(process.env.HOLD_SYSTEMS || "ashby,bamboohr,jazzhr").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+    const f = funnel({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null });
+    console.log(`catalogue, counted apart: records ${f.records}; unique employers ${f.unique_employers}; verified careers pages ${f.verified_careers_pages}; actively hiring (a posting in 30 d) ${f.actively_hiring}; vacancies ${f.vacancies}, eligible ${f.eligible}`);
     for (const r of measure({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems })) {
       console.log(`by origin ${r.origin}: added ${r.added}, verified ${r.verified}, failed ${r.failed}, waiting ${r.pending}, read ${r.read}; paths ${JSON.stringify(r.paths)}; eligible postings 30 d ${r.eligible} at ${r.employers_with_eligible} employer(s), sent ${r.sent}; eligible per 1,000 added ${r.eligible_per_1000}`);
     }
@@ -527,7 +624,12 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
 
   // 3. Topped up, the most useful first.
   const queue = queueOrder(fresh, ctx);
-  const now = queue.slice(0, room);
+  // The regions' shares: the owner's starting split, moved by the people's own places and where eligible postings were found.
+  const shares = sharesFrom([...[...ctx.states].map((st) => ({ state: st, weight: 5 })), ...fresh.filter((r) => r.source === "found" && r.eligible > 0).map((r) => ({ state: r.state, weight: r.eligible }))]);
+  const now = allocate(queue, room, shares);
+  const byRegion = {};
+  for (const r of now) byRegion[regionOf(r.state)] = (byRegion[regionOf(r.state)] ?? 0) + 1;
+  console.log(`regions' shares ${JSON.stringify(shares)}; this run by region ${JSON.stringify(byRegion)}`);
   const tiers = { hot: 0, warm: 0, dormant: 0 };
   for (const r of queue) tiers[r.prio.tier]++;
   console.log(`new employers ${queue.length}: hot ${tiers.hot}, warm ${tiers.warm}, dormant ${tiers.dormant}; room in the resolver's queue ${room}; this run ${now.length} (found by discovery ${now.filter((r) => r.source === "found").length}, fdic ${now.filter((r) => r.source === "fdic").length}, ipeds ${now.filter((r) => r.source === "ipeds").length})`);
