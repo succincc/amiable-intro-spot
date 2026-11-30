@@ -279,6 +279,29 @@ document.getElementById("application-form").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h3>Application submitted!</h3><p>Thank you for applying.</p>"; });
 });
 </script></body></html>`;
+// A legacy careers page laid out as a table (benchmark, 30 Nov): each label
+// the cell before its box with no `for`, boxes named f1..f4, and a yes/no
+// group whose FIRST button alone carries `required` (enough in HTML for the
+// whole group). Read by name alone the boxes were sent empty; the group,
+// answered "No", was called unanswered because "No" is not marked required.
+const TABLE_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Oldtown Freight - Employment Application</title></head><body>
+<h2>Employment Application: Stock Clerk</h2>
+<form id="tf"><table>
+<tr><td>First Name:</td><td><input name="f1" required></td></tr>
+<tr><td>Last Name:</td><td><input name="f2" required></td></tr>
+<tr><td>E-mail:</td><td><input name="f3" required></td></tr>
+<tr><td>Telephone:</td><td><input name="f4" required></td></tr>
+<tr><td>Will you now or in the future require sponsorship for employment visa status?</td><td><label><input type="radio" name="f5" value="Yes" required> Yes</label> <label><input type="radio" name="f5" value="No"> No</label></td></tr>
+<tr><td>Resume:</td><td><input type="file" name="f6"></td></tr>
+</table><input type="submit" value="Apply Now"></form>
+<script>
+document.getElementById("tf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.querySelector('[name="' + n + '"]').value;
+  fetch("/tableform/got", { method: "POST", body: JSON.stringify({ first: v("f1"), last: v("f2"), email: v("f3"), phone: v("f4"), sponsor: document.querySelector('[name="f5"]:checked')?.value ?? null }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
 // Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
 // (lane logs, by shape): the page keeps the posting's title, a language
 // picker (a button that opens a list) is its one control, and the boxes are
@@ -917,6 +940,7 @@ let wdsiThirdParty = 0;
 let wdsiEmail = 0;
 let leverGot = null;
 let leverChoiceGot = null;
+let tableGot = null;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
@@ -1026,6 +1050,12 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/tableform/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { tableGot = JSON.parse(body); } catch { tableGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/leverchoice/got") {
@@ -1164,6 +1194,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
+  if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
@@ -1692,6 +1723,17 @@ const cases = [
       : leverChoiceGot.sponsor !== "No, I will not require sponsorship" ? `the sponsorship card holds ${JSON.stringify(leverChoiceGot.sponsor)}`
       : !leverChoiceGot.ack ? "the acknowledgement card was left unticked"
       : leverChoiceGot.name !== "Sam Fixture" ? `the name box holds ${JSON.stringify(leverChoiceGot.name)}`
+      : null,
+  },
+  {
+    name: "table form: labels in the cell before each box are read, and a yes/no group with only its first button marked required counts as answered when the other is chosen",
+    job: { id: "selftest-tableform", url: `${base}/tableform/job`, apply_url: `${base}/tableform/job`, title: "Stock Clerk", company: "Oldtown Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { tableGot = null; },
+    check: () =>
+      !tableGot ? "the application never reached the employer's form handler"
+      : tableGot.first !== "Sam" || tableGot.last !== "Fixture" ? `the name boxes hold ${JSON.stringify([tableGot.first, tableGot.last])}`
+      : tableGot.email !== "sam.fixture@example.com" ? `the email box holds ${JSON.stringify(tableGot.email)}`
+      : tableGot.sponsor !== "No" ? `the sponsorship group holds ${JSON.stringify(tableGot.sponsor)}`
       : null,
   },
   {

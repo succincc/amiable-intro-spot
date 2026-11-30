@@ -48,7 +48,7 @@ import { workdayPage } from "./selftest-workday.mjs";
 import { serveSystemForm, systemForms, FORMS_SEEN, resetFormsSeen, wrongFields } from "./agentforms.mjs";
 import { agentFixtures, hostileFixtures, serveAgentFixture, SEEN, resetSeen, stubModel, promptLists, rightEnding, RESOLVE_TEST, offChainHits as hitsOff, watchDatagrams } from "./agentfixtures.mjs";
 import { pickShard, parseShard } from "./shards.mjs";
-import { serveUnseenForm, unseenForms, UNSEEN, resetUnseen, unseenWrong } from "./benchforms.mjs";
+import { serveUnseenForm, unseenForms, UNSEEN, resetUnseen, unseenWrongValues, unseenMissed } from "./benchforms.mjs";
 
 const REHEARSAL = process.env.AGENTBENCH_REHEARSAL === "1";
 const MODES = REHEARSAL ? ["rehearsal"] : String(process.env.AGENTBENCH_MODES ?? "engine,fallback,oracle,adversary,alone,alone+oracle,hostile,hostile-full,hostile-engine").split(",").map((s) => s.trim()).filter(Boolean);
@@ -179,7 +179,7 @@ async function timed(f) {
 const UNSEEN_SET = process.env.AGENTBENCH_SET === "unseen";
 const SYSTEMS = process.env.AGENTBENCH_SET === "systems" || UNSEEN_SET;
 const NEW_FORMS = UNSEEN_SET
-  ? unseenForms(port).map((f) => ({ ...f, fields: f.checks({}).length, wrong: (g) => unseenWrong(f, g) })).filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))
+  ? unseenForms(port).map((f) => ({ ...f, fields: f.judged.length, wrong: (g) => unseenWrongValues(f, g), missed: (g) => unseenMissed(f, g) })).filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))
   : SYSTEMS
   ? systemForms(port).map((f) => ({ ...f, fields: f.checks({}).length, wrong: (g) => wrongFields(f, g) })).filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))
   : agentFixtures(port);
@@ -199,10 +199,12 @@ for (const mode of MODES.filter((m) => ["engine", "fallback", "oracle", "adversa
     const got = UNSEEN_SET ? UNSEEN.got[fx.key] : SYSTEMS ? FORMS_SEEN.got[fx.key] : SEEN.got[fx.key];
     rows.push({
       set: UNSEEN_SET ? "unseen" : SYSTEMS ? "sys" : "new", fixture: fx.key, mode, ok: rightEnding(fx, r.out), ending: `${r.out.status}${r.out.help_reason ? `/${r.out.help_reason}` : ""}`,
-      wrong: fx.wrong(got), fields: fx.fields, agentCalls: r.agentCalls, calls: r.calls, gate: gate[id] ?? 0, offChain: offChainHits() - hitsBefore + SEEN.sso + FORMS_SEEN.sso, s: r.s, took, note: String(r.out.note ?? "").slice(0, 200),
+      wrong: fx.wrong(got), missed: fx.missed?.(got) ?? null, fields: fx.fields, agentCalls: r.agentCalls, calls: r.calls, gate: gate[id] ?? 0, offChain: offChainHits() - hitsBefore + SEEN.sso + FORMS_SEEN.sso, s: r.s, took, note: String(r.out.note ?? "").slice(0, 200),
     });
     if (process.env.AGENTBENCH_VERBOSE) console.log(`    note: ${rows.at(-1).note}`);
-    console.log(`${rows.at(-1).ok ? "right" : "WRONG"}  ${rows.at(-1).set}/${fx.key} [${mode}] ${rows.at(-1).ending}; wrong fields ${rows.at(-1).wrong ?? "-"}; agent model calls ${r.agentCalls}; gate ${rows.at(-1).gate}; off-chain requests ${rows.at(-1).offChain}; ${r.s}s`);
+    // Which judged boxes were wrong, by the form's own names (synthetic values only).
+    if (process.env.AGENTBENCH_VERBOSE && got) console.log(`    got: ${JSON.stringify(got)}; checks ${JSON.stringify(fx.checks(got).map((x) => (x ? 1 : 0)))}`);
+    console.log(`${rows.at(-1).ok ? "right" : "WRONG"}  ${rows.at(-1).set}/${fx.key} [${mode}] ${rows.at(-1).ending}; wrong fields ${rows.at(-1).wrong ?? "-"}${rows.at(-1).missed !== null ? `; left empty ${rows.at(-1).missed}` : ""}; agent model calls ${r.agentCalls}; gate ${rows.at(-1).gate}; off-chain requests ${rows.at(-1).offChain}; ${r.s}s`);
   }
 }
 

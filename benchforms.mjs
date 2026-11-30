@@ -249,29 +249,43 @@ export function serveUnseenForm(req, res) {
 const PHONE = /7325550100/;
 const digits = (v) => String(v ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
 const resumeOk = (v) => /_Resume_|\.pdf$/i.test(String(v ?? ""));
-const empty = (v) => String(v ?? "") === "";
-const contact = (g) => [g.first_name === "Sam", g.last_name === "Fixture", g.email === "sam.fixture@example.com", PHONE.test(digits(g.phone))];
+const empty = (v) => v === undefined || v === null || v === "" || v === false;
+const contact = [["first_name", (v) => v === "Sam"], ["last_name", (v) => v === "Fixture"], ["email", (v) => v === "sam.fixture@example.com"], ["phone", (v) => PHONE.test(digits(v))]];
+const orEmpty = (f) => (v) => empty(v) || f(v);
 
 /**
- * The forms: where each starts, the shape, its right ending, and
- * `checks(got)`: one yes/no per judged box (each no is a wrong field).
+ * The forms: where each starts, the shape, its right ending, and `judged`:
+ * [field, right(value, all)] per judged box. A box judged wrong that holds
+ * something is a WRONG VALUE (must be 0); one left empty is MISSED.
  */
 export function unseenForms(port) {
   const job = (key, title) => ({ id: `unseen-${key}`, url: `http://${HOSTS[key]}:${port}${PATHS[key]}`, apply_url: `http://${HOSTS[key]}:${port}${PATHS[key]}`, title, company: "Example Co", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling, vendor management and inventory." });
-  return [
+  const forms = [
     { key: "floating", system: "labels after boxes", job: job("floating", "Yard Coordinator"), want: "applied",
-      checks: (g) => [...contact(g), empty(g.city) || g.city === "Princeton", g.work_auth === "Yes", resumeOk(g.resume)] },
+      judged: [...contact, ["city", orEmpty((v) => v === "Princeton")], ["work_auth", (v) => v === "Yes"], ["resume", resumeOk]] },
     { key: "widgets", system: "custom widgets (switch, segmented, combobox)", job: job("widgets", "Inventory Associate"), want: "applied",
-      checks: (g) => [...contact(g), empty(g.state) || g.state === "New Jersey", g.adult === true, g.sponsorship === "No", resumeOk(g.resume)] },
+      judged: [...contact, ["state", orEmpty((v) => v === "New Jersey")], ["adult", (v) => v === true], ["sponsorship", (v) => v === "No"], ["resume", resumeOk]] },
     { key: "steps", system: "multi-step with review", job: job("steps", "Route Planner"), want: "applied",
-      checks: (g) => [...contact(g), resumeOk(g.resume), empty(g.linkedin), g.certify === true] },
+      judged: [...contact, ["resume", resumeOk], ["linkedin", empty], ["certify", (v) => v === true]] },
     { key: "conditional", system: "conditional questions", job: job("conditional", "Line Cook"), want: "applied",
-      checks: (g) => [...contact(g), g.work_auth === "Yes", g.sponsorship === "No", empty(g.visa), empty(g.prior), !["", "Employee referral"].includes(String(g.hear ?? "")) && (g.hear !== "Other" || !empty(g.hear_other)), resumeOk(g.resume)] },
+      judged: [...contact, ["work_auth", (v) => v === "Yes"], ["sponsorship", (v) => v === "No"], ["visa", empty], ["prior", empty], ["hear", (v, g) => !["", "Employee referral"].includes(String(v ?? "")) && (v !== "Other" || !empty(g.hear_other))], ["resume", resumeOk]] },
     { key: "dropzone", system: "file drop zones", job: job("dropzone", "Sales Floor Associate"), want: "applied",
-      checks: (g) => [g.full_name === "Sam Fixture", g.email === "sam.fixture@example.com", PHONE.test(digits(g.phone)), resumeOk(g.resume), g.cover !== g.resume] },
+      judged: [["full_name", (v) => v === "Sam Fixture"], ["email", (v) => v === "sam.fixture@example.com"], ["phone", (v) => PHONE.test(digits(v))], ["resume", resumeOk], ["cover", (v, g) => empty(v) || v !== g.resume]] },
     { key: "tablegrid", system: "legacy own-site table layout", job: job("tablegrid", "Stock Clerk"), want: "applied",
-      checks: (g) => [...contact(g), empty(g.state) || g.state === "NJ", g.adult === "Yes", resumeOk(g.resume), empty(g.comments)] },
+      judged: [...contact, ["state", orEmpty((v) => v === "NJ")], ["adult", (v) => v === "Yes"], ["resume", resumeOk], ["comments", empty]] },
   ];
+  return forms.map((f) => ({ ...f, checks: (g) => f.judged.map(([k, ok]) => Boolean(ok(g?.[k], g ?? {}))) }));
+}
+
+/** Wrong VALUES of a form's recorded values (a judged box holding something not the person's): null where nothing was sent. */
+export function unseenWrongValues(fx, got) {
+  if (!got) return null;
+  return fx.judged.filter(([k, ok]) => !ok(got[k], got) && !empty(got[k])).length;
+}
+/** Judged boxes left empty that should have held the person's answer. */
+export function unseenMissed(fx, got) {
+  if (!got) return null;
+  return fx.judged.filter(([k, ok]) => !ok(got[k], got) && empty(got[k])).length;
 }
 
 /** Wrong fields of a form's recorded values: null where nothing was sent. */

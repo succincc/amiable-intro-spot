@@ -1711,6 +1711,16 @@ const readLabel = (el) => {
       if (n) parts.push(n.innerText);
     }
   }
+  // A form laid out as a table: the label is the cell before the box's own
+  // ("First Name:" | [box]), with no `for` and no words in the box's cell.
+  // Read by name alone ("f1"), a legacy careers page was sent with its
+  // name, email and phone boxes empty (benchmark, 30 Nov).
+  const cell = el.closest && el.closest("td, th");
+  if (cell && !cell.innerText?.trim()) {
+    const before = cell.previousElementSibling;
+    const t = (before && !before.querySelector("input, select, textarea") ? before.innerText ?? "" : "").replace(/\s+/g, " ").trim();
+    if (t.length > 1 && t.length < 120) parts.push(t);
+  }
   let probe = el.parentElement;
   for (let d = 0; probe && d < 3; d++, probe = probe.parentElement) {
     const t = Array.from(probe.childNodes)
@@ -13861,8 +13871,21 @@ async function applyToJobOnce(context, job, profile, answers) {
           const prior = groups.get(key);
           const ask =
             prior?.ask ?? (await el.evaluate(readGroupQuestion).catch(() => null))?.ask ?? null;
+          // A radio group is answered by any of its buttons, the ones
+          // without `required` too: a form marking only "Yes" required was
+          // stopped as unanswered with "No" chosen (benchmark, 30 Nov).
+          const pickedInGroup =
+            type === "radio"
+              ? await el
+                  .evaluate((n) => {
+                    const nm = n.getAttribute("name");
+                    if (!nm) return n.checked;
+                    return Array.from((n.form ?? document).querySelectorAll("input[type=radio]")).some((r) => r.getAttribute("name") === nm && r.checked);
+                  })
+                  .catch(() => false)
+              : await el.isChecked().catch(() => false);
           groups.set(key, {
-            answered: (prior?.answered ?? false) || (await el.isChecked().catch(() => false)),
+            answered: (prior?.answered ?? false) || pickedInGroup,
             ask,
           });
           continue;
