@@ -10368,7 +10368,9 @@ async function applyToJob(context, job, profile, answers) {
   // into another site's frame, no press of a form that would leave them. A
   // window that cannot be held is not used: the error parks the posting.
   const guard = await protectContext(context, { count: used, gated: (id) => SUBMIT.pressedAt.has(id) || SUBMIT.abandoned.has(id) });
-  guard.begin(job, profile, answers);
+  // The chain of the address that will be opened: a job board's posting
+  // goes to the employer's own address it carries (boardGate), never the board.
+  guard.begin(boardGate(job).job ?? job, profile, answers);
   try {
     return outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));
   } finally {

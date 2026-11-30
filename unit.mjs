@@ -5498,7 +5498,7 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("outbound: apply.mjs holds every posting's window before its first page (applyToJob), asks before the final press, keeps the banner step off a form's send control and blocks service workers", [
-    /const guard = await protectContext\(context, \{ count: used, gated: [^\n]+\}\);\n  guard\.begin\(job, profile, answers\);/.test(src),
+    /const guard = await protectContext\(context, \{ count: used, gated: [^\n]+\}\);\n(?:\s*\/\/[^\n]*\n)*\s*guard\.begin\(boardGate\(job\)\.job \?\? job, profile, answers\);/.test(src),
     /const why = await beforePress\(job\)/.test(src), /bannerMayPress\(await el\.evaluate\(bannerFacts\)/.test(src), /serviceWorkers: "block"/.test(src),
   ], [true, true, true, true]);
 }
