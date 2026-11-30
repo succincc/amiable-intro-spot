@@ -76,3 +76,33 @@ export const saveReview = createServerFn({ method: "POST" })
     const { saveReviewItem } = await import("@/lib/review.server");
     return saveReviewItem(context.supabase as unknown as Db, data);
   });
+
+/**
+ * The one-time confirmation of the facts assumed on the person's behalf, in
+ * one action: each item the person was shown, at the value they were shown
+ * (or the one they changed it to), saved exactly as confirming it alone
+ * would (review.server.ts saveReviewItem), in order. Only "fact:" and
+ * "statement:" items, at most 12; the first refusal stops the rest and is
+ * returned with what was saved before it. `reconsidered` sums the postings
+ * the database sent back to the queue on each.
+ */
+export const confirmShownFacts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { items: { key: string; answer: string }[] }) => ({
+    items: (Array.isArray(d?.items) ? d.items : [])
+      .map((i) => ({ key: String(i?.key ?? "").slice(0, 120), answer: String(i?.answer ?? "").slice(0, 200) }))
+      .filter((i) => /^(fact|statement):[a-z_0-9]+$/.test(i.key) && i.answer.trim() !== "")
+      .slice(0, 12),
+  }))
+  .handler(async ({ context, data }): Promise<SaveResult> => {
+    const { saveReviewItem } = await import("@/lib/review.server");
+    let saved = 0;
+    let reconsidered = 0;
+    for (const i of data.items) {
+      const r = await saveReviewItem(context.supabase as unknown as Db, { key: i.key, answer: i.answer, skip: false });
+      if (!r.ok) return saved ? { ok: false, message: `${saved} confirmed; then: ${r.message}` } : r;
+      saved += r.saved;
+      reconsidered += r.reconsidered;
+    }
+    return { ok: true, saved, reconsidered };
+  });

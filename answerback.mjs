@@ -18,6 +18,7 @@ import "./quiet.mjs";
 import { answerableNow, statementsWithTimes, wordingOffer, stopsOf, BACK_KEY, WORDING_KEY } from "./answerpath.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
+import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
 
 /**
  * { db, profile, roles, answers, search, marks, submitColumn, reofferColumn, model,
@@ -28,13 +29,30 @@ export async function answerableBack(o) {
   if (!db || o.dryRun) return 0;
   const { said, at } = statementsWithTimes(o.marks ?? []);
   const profile = { ...(o.profile ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
-  const select = `id,company,title,location,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
+  const select = `id,company,title,location,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold,url,apply_url,ats${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
   const rows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&select=${select}&order=score.desc.nullslast`, 2000).catch(() => null)) ?? [];
   // The questions whole, as the applier met them, with the form's own lines.
   const waiting = (await allRows(db, "answers?or=(answer.is.null,answer.eq.)&select=q_key,question,options", 4000).catch(() => [])) ?? [];
   // Every writing of the person's own record a question cut short may be completed from (wording.mjs): wording only.
   const everyRow = (await allRows(db, "answers?select=q_key,question,options", 6000).catch(() => [])) ?? [];
   const wordings = wordingRows({ answers: everyRow, notes: rows.map((r) => r.last_error) }, stopsOf);
+  // Questions cut short on Greenhouse: read whole from the system's own
+  // public data and recorded as waiting for the person (ghwording.mjs), as
+  // the applier records one it reads whole on the page. Wording only.
+  if (o.greenhouse !== false) {
+    const gh = await greenhouseWholeWordings(rows.filter((r) => !(o.sentPerhaps?.(r) ?? false)), { known: [...waiting, ...wordings], fetchJson: o.fetchJson ?? readJson, limit: Number(o.greenhouseLimit ?? 12) }).catch(() => null);
+    let recorded = 0;
+    for (const c of gh?.completes ?? []) {
+      const row = waitingRow(c);
+      if (!row) continue;
+      const post = (body) => db("answers", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify([body]) }).then(() => true).catch(() => false);
+      const ok = (await post(row)) || (row.options ? await post({ q_key: row.q_key, question: row.question, answer: row.answer, field_type: row.field_type, confirmed: row.confirmed }) : false);
+      if (ok) recorded++;
+      waiting.push(row);
+    }
+    if (gh?.eligible) console.log(`answer path: parked on Greenhouse with a question cut short ${gh.eligible}; postings read from the system's public data ${gh.fetched} (unread ${gh.failed}); questions read whole ${gh.completes.length}, recorded ${recorded}`);
+    if (recorded) o.used?.("cut-short questions read whole from the hiring system's public data", recorded);
+  }
   const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
