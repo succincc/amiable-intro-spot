@@ -29,6 +29,20 @@ hand-started run.
 
 A trial ends with its run. There is nothing to switch off afterwards.
 
+**What a trial run reads.** The reader takes a posting only after the
+engine's own filler has stopped on it at an entry condition, and by then an
+ordinary round has usually parked every such posting: the first rehearsal
+(30 Nov 2026, run 46335145127) had two places and nothing waiting in its
+lane. So a trial run first puts back in the queue, for itself, a few of the
+owner's own parked postings of its lane (`apply.mjs` `requeueForTrial`,
+`agent.mjs` `trialReoffer`): at most two for each place, the best match
+first, each one a stop at an entry condition, and none whose record says
+Submit was or may have been pressed, a send, or a receipt. The log says how
+many: `fall-back reader trial: N parked posting(s) of this lane put back in
+the queue for this run`. A rehearsal leaves them queued when it ends (a dry
+run leaves the queue as it found it), so the next ordinary round tries each
+once more with the engine alone.
+
 ## Before the first trial
 
 1. The corrective migration (20261130160000) is published. Until then no

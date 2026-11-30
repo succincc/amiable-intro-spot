@@ -38,7 +38,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { chromium } from "playwright";
 
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey } from "./answers.mjs";
-import { runAgent, fallbackFits, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
+import { runAgent, fallbackFits, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
@@ -591,6 +591,54 @@ function profileShape(p) {
     postal_code: kind(p.postal_code),
     phone: kind(p.phone),
   };
+}
+
+/**
+ * A trial of the fall-back reader takes only a posting the engine's own
+ * filler stops on at one of the reader's entry conditions, and after a
+ * round those are parked: the first rehearsal (30 Nov 2026, run
+ * 46335145127) had two places and nothing waiting in its lane. So a trial
+ * run puts back in the queue, for itself, a few of the owner's own parked
+ * postings of its lane whose record is such a stop, the best match first
+ * (agent.mjs trialReoffer: at most two for each place). The engine still
+ * goes first on each; the reader takes one only where the engine stops
+ * there again and a place is left.
+ *
+ * Never in a timed round, never another person's round, never a job
+ * board's posting, never without a lane asked for, and never a posting
+ * whose record says Submit was or may have been pressed, a send, or a
+ * receipt (the conditions of every other offer: sentPerhaps, mayOfferAgain,
+ * and the database's own submitted_at).
+ */
+async function requeueForTrial() {
+  const cap = trialCap(process.env.AGENT_TRIAL);
+  const lane = String(process.env.ATS_ONLY ?? "").toLowerCase().trim();
+  if (!cap || !lane || FRESH_ONLY) return;
+  const ofLane =
+    lane === "none"
+      ? "ats=is.null"
+      : lane === "other"
+        ? "ats=not.in.(workday,greenhouse,oracle,successfactors,ashby,lever,linkedin,indeed,ziprecruiter)&ats=not.is.null"
+        : `ats=eq.${encodeURIComponent(lane)}`;
+  const parked =
+    (await db(
+      `jobs?status=eq.needs_help&help_reason=in.(no_form,error,incomplete)&${ofLane}` +
+        `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+        `&select=id,ats,url,apply_url,source,status,help_reason,last_error,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=200`,
+    ).catch(() => null)) ?? [];
+  const again = trialReoffer(parked, { mayOffer: (r) => !sentPerhaps(r) && mayOfferAgain(r) });
+  if (!again.length) {
+    console.log(`fall-back reader trial: of ${parked.length} parked posting(s) in this lane none is a stop the reader may take further with its Submit never pressed; nothing put back`);
+    return;
+  }
+  const ok = await db(`jobs?id=in.(${again.map((r) => r.id).join(",")})&status=eq.needs_help${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: new Date().toISOString() }),
+  }).then(() => true).catch(() => false);
+  if (!ok) { console.log("fall-back reader trial: the parked postings could not be put back; nothing changed"); return; }
+  used(COUNTED.trialPutBack, again.length);
+  console.log(`fall-back reader trial: ${again.length} parked posting(s) of this lane put back in the queue for this run (each stopped at one of the reader's entry conditions, Submit never pressed; ${parked.length} looked at)`);
 }
 
 async function requeueStaleParked() {
@@ -16032,6 +16080,7 @@ const main = async () => {
   try {
     await requeueStaleParked();
     await requeueAwaitingMail();
+    await requeueForTrial();
 
     // What is actually in the queue, by portal and by status.
     //

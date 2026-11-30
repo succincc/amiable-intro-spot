@@ -5394,5 +5394,34 @@ quiet.hideJob({ company: "ZQ" });
     JSON.parse(F.stubModel("You help a program fill in one screen of a job application\n1: button <<<C1\nHand in\nC1>>>", "adversary").replace(/^[^{]*/, "")).actions.length <= 20,
   ], [21, 21, true, true]);
 }
+{
+  // A trial run puts back a few parked postings for itself: only what a
+  // trial would take, only with the caller's word that Submit was never
+  // pressed, and never more than two for each place.
+  const fs = await import("node:fs");
+  const A = await import("./agent.mjs");
+  const G = await import("./submitgate.mjs");
+  const stop = (id, o = {}) => ({ id, status: "needs_help", ats: null, url: `https://careers.example-${id}.test/jobs/1`, apply_url: null, source: "jobposting", help_reason: "error", last_error: "No submit button found after filling 6 fields. The page offered: a | b; 2 box(es) [Submit not pressed]", applied_at: null, confirm_state: null, confirmed_at: null, submitted_at: null, ...o });
+  const rows = [
+    stop("a"),
+    stop("b", { help_reason: "no_form", last_error: "Never reached an application form after 3 tries." }),
+    stop("c", { url: "https://www.linkedin.com/jobs/view/1" }),
+    stop("d", { help_reason: "login", last_error: "Could not get past the sign-in wall." }),
+    stop("e", { last_error: "Clicked submit after filling 6 fields, but nothing confirmed it." }),
+    stop("f", { submitted_at: "2026-11-29T00:00:00Z" }),
+    stop("g", { help_reason: "incomplete", last_error: "Filled 4 fields. Stopped before clicking: Are you authorized to work here?" }),
+    stop("h"), stop("i"), stop("j"), stop("k"),
+  ];
+  const mayOffer = (r) => !G.sentPerhaps(r) && G.mayOfferAgain(r);
+  const ids = (env, o = { mayOffer }) => A.trialReoffer(rows, { env, ...o }).map((r) => r.id);
+  check("fall-back reader trial: what a run puts back for itself — nothing without a trial, in a timed round or in another person's round; never a job board's posting, a sign-in, a question for the person, or anything whose Submit was or may have been pressed; nothing without the caller's check; at most two for each place, in the order given", [
+    ids({}), ids({ AGENT_TRIAL: "0" }), ids({ AGENT_TRIAL: "2", RESPECT_AUTOPILOT: "true" }), ids({ AGENT_TRIAL: "2", AP_ACT_AS: "someone" }),
+    ids({ AGENT_TRIAL: "1" }), ids({ AGENT_TRIAL: "2" }), ids({ AGENT_TRIAL: "50" }),
+    ids({ AGENT_TRIAL: "2" }, {}), ids({ AGENT_TRIAL: "2" }, { mayOffer: () => "yes" }),
+    A.TRIAL_REOFFER_EACH, typeof A.COUNTED.trialPutBack,
+    /await requeueForTrial\(\);/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [[], [], [], [], ["a", "b"], ["a", "b", "h", "i"], ["a", "b", "h", "i", "j", "k"], [], [], 2, "string", true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

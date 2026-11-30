@@ -210,6 +210,27 @@ export function trialDecision({ env = process.env, job, outcome } = {}) {
   return { take: true, why: scope === "own" ? "an employer's own site" : "a hiring system whose own way stopped at an entry condition", scope, cap };
 }
 
+/** How many parked postings a trial run may put back in the queue for each of its places. */
+export const TRIAL_REOFFER_EACH = 2;
+
+/**
+ * Of a person's parked postings, the ones a trial run may put back in the
+ * queue for itself, in the order given, at most TRIAL_REOFFER_EACH for each
+ * of the run's places. A posting is one of them only where a trial would
+ * take it (trialDecision: a run started by hand with a cap, the owner's own
+ * round, never a job board's posting, its record one of the reader's entry
+ * conditions) and where the caller's own check says its Submit was never
+ * pressed (`mayOffer`; without one, nothing is put back). Pure.
+ */
+export function trialReoffer(rows, { env = process.env, mayOffer = () => false } = {}) {
+  const cap = trialCap(env.AGENT_TRIAL);
+  if (!cap) return [];
+  return (rows ?? [])
+    .filter((r) => r && r.status === "needs_help" && mayOffer(r) === true)
+    .filter((r) => trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take)
+    .slice(0, cap * TRIAL_REOFFER_EACH);
+}
+
 /** Why the engine's stop was one the reader may take further, in three kinds (for the counts). */
 export function entryKind(outcome) {
   return outcome?.help_reason === "no_form" ? "no form reached" : outcome?.help_reason === "error" ? "no button to send by" : "boxes with machine names only";
@@ -1306,6 +1327,7 @@ export const COUNTED = {
   trialTaken: "fall-back reader trial: posting taken",
   trialFull: "fall-back reader trial: left to the engine's stop, every place taken",
   trialOutside: "fall-back reader trial: left to the engine's stop, outside the trial",
+  trialPutBack: "fall-back reader trial: parked posting put back in the queue for this run",
   rehearsed: "fall-back reader: rehearsal, filled and not sent",
   applied: "fall-back reader: applied",
   unconfirmed: "fall-back reader: pressed, unconfirmed",
