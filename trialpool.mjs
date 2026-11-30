@@ -11,7 +11,9 @@
 // filled: the line "a trial on lane L would put back N" names the input
 // (`-f ats=L`). Counts only: no posting, employer, question or person.
 import "./quiet.mjs";
-import { trialDecision, trialScope, fallbackFits, SMALL_FIRST, LIST_REFUSED, unreadable, TRIAL_MAX, TRIAL_REOFFER_EACH } from "./agent.mjs";
+import nodePath from "node:path";
+import { fileURLToPath } from "node:url";
+import { reofferable, trialScope, fallbackFits, SMALL_FIRST, LIST_REFUSED, ACCOUNT_FIRST, AGENT_MARK, unreadable, TRIAL_MAX, TRIAL_REOFFER_EACH } from "./agent.mjs";
 import { mayOfferAgain, sentPerhaps } from "./submitgate.mjs";
 
 /** The lanes of apply.yml a hand-started run takes by name (its `ats` input); anything else with a system named is "other". */
@@ -33,6 +35,8 @@ export function stopShape(row) {
   const note = String(row?.last_error ?? "");
   if (trialScope(row ?? {}) === "board") return "a job board's posting";
   if (row?.submitted_at || row?.applied_at || row?.confirmed_at || row?.confirm_state || ["unconfirmed", "interrupted"].includes(why)) return "pressed, or may have been";
+  if (new RegExp(`\\[${AGENT_MARK}: `).test(note) && /^(no_form|error|incomplete)$/.test(why)) return `the reader's stop: ${(note.match(/\[fall-back reader: ([^\]]{1,60})\]/) ?? [])[1] ?? "kept"}`;
+  if (ACCOUNT_FIRST.test(String(row?.ats ?? "")) && /^(no_form|error)$/.test(why) && /^(Never reached|No submit button)/.test(note)) return "entry, on a system behind an account: no button to send by";
   if (why === "no_form") return /^Never reached an application form/.test(note) ? "entry: no form reached" : SMALL_FIRST.test(note) ? "entry: a small first screen, no resume box" : "no form, another shape";
   if (why === "error") {
     if (/^No submit button found after filling/.test(note)) return "entry: no button to send by";
@@ -79,8 +83,7 @@ export function trialPool(rows, { owner = true } = {}) {
     // incomplete; nothing of a send on the record), then trialReoffer
     // (trialDecision, Submit never pressed).
     const pre = ["no_form", "error", "incomplete"].includes(r.help_reason) && !r.applied_at && !r.confirm_state && !r.confirmed_at && !r.submitted_at;
-    const may = pre && !sentPerhaps(r) && mayOfferAgain(r);
-    const takes = owner && may && trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take;
+    const takes = owner && pre && reofferable(r, { env, mayOffer: (x) => !sentPerhaps(x) && mayOfferAgain(x) });
     if (takes) { L.eligible++; L.eligibleBy[key] = (L.eligibleBy[key] ?? 0) + 1; }
   }
   return lanes;
@@ -140,4 +143,6 @@ async function main() {
   console.log(`  parked at an entry condition, by kind of posting (before the record's own checks on a press): ${listed(scopes)}`);
 }
 
-if (process.env.TRIALPOOL_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`trialpool: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
+// Run as a script (node trialpool.mjs, or through forusers.mjs); imported, it only lends its pure parts.
+const asScript = (() => { try { return nodePath.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url); } catch { return false; } })();
+if (asScript && process.env.TRIALPOOL_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`trialpool: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

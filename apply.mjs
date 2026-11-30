@@ -38,7 +38,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { chromium } from "playwright";
 
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey } from "./answers.mjs";
-import { runAgent, fallbackFits, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
+import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
@@ -10394,9 +10394,23 @@ async function applyToJobFree(context, job, profile, answers) {
   // A page the engine's own filler could not read (no form, no button it
   // knows): the fall-back reader, where it is switched on (agent.mjs), or
   // where this run is a trial with a place left for this posting.
+  await markAnsweredOnFile(job, profile, answers, engine);
   const take = fallbackTakes(job, engine);
   if (take) return await agentFallback(context, job, profile, answers, engine, take);
   return engine;
+}
+
+/**
+ * Required boxes the engine left empty before any press, each of which the
+ * person's own answer stack answers: the page's widget or label stopped the
+ * engine, not a missing answer (agent.mjs stackAnswersAll), and the reader
+ * may take it. Asked only where the reader could take the page at all;
+ * marked on the outcome (not enumerable: never stored), never otherwise.
+ */
+async function markAnsweredOnFile(job, profile, answers, engine) {
+  if (engine?.help_reason !== "incomplete" || !(trialCap(process.env.AGENT_TRIAL) || agentOn()) || fallbackFits(engine, job)) return;
+  const all = await stackAnswersAll(engine.note, (await agentAnswerer(profile, job, answers)).answer).catch(() => false);
+  if (all) Object.defineProperty(engine, "answeredOnFile", { value: true, enumerable: false });
 }
 
 /** The most memory this process held, and its control group's peak where the machine keeps one (megabytes; null where it does not). */

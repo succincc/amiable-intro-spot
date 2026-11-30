@@ -109,7 +109,7 @@ export const KNOWN_ATS =
 
 /** Words of a control that hands the application to a third party or a sign-in: never pressed. */
 export const NEVER_PRESS =
-  /\b(sign ?in|log ?in|sign ?up with|continue with|apply with (linkedin|indeed|google|seek)|linkedin|indeed|google|facebook|apple|microsoft|github|sso|single sign|create (an )?account|register|forgot|password|share|tweet|email (this|a friend)|print|save (this )?job|job alert|talent (community|network)|unsubscribe|cookie|privacy|terms|back|previous|cancel|withdraw|delete|remove)\b/i;
+  /\b(sign ?in|log ?in|sign ?up|subscribe|newsletter|notify me|keep me (posted|updated|informed)|stay (in touch|connected|updated)|get (job )?(alerts|updates)|continue with|apply with (linkedin|indeed|google|seek)|linkedin|indeed|google|facebook|apple|microsoft|github|sso|single sign|create (an )?account|register|forgot|password|share|tweet|email (this|a friend)|print|save (this )?job|job alert|talent (community|network)|unsubscribe|cookie|privacy|terms|back|previous|cancel|withdraw|delete|remove)\b/i;
 
 /** Words of the control that opens an application from a posting. */
 export const APPLY_WORDS =
@@ -226,10 +226,27 @@ export const TRIAL_REOFFER_EACH = 2;
 export function trialReoffer(rows, { env = process.env, mayOffer = () => false } = {}) {
   const cap = trialCap(env.AGENT_TRIAL);
   if (!cap) return [];
-  return (rows ?? [])
-    .filter((r) => r && r.status === "needs_help" && mayOffer(r) === true)
-    .filter((r) => trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take)
-    .slice(0, cap * TRIAL_REOFFER_EACH);
+  return (rows ?? []).filter((r) => reofferable(r, { env, mayOffer })).slice(0, cap * TRIAL_REOFFER_EACH);
+}
+
+/**
+ * Where the reader has already met, on this posting, something it never
+ * goes past (the note the applier kept: "[fall-back reader: human check
+ * loaded by the page]"): a place of a trial is not spent on it again.
+ */
+const READER_WALL = /\[fall-back reader: (human check|sign-in|private detail asked|left the employer's sites|form posts to another site|link off the employer's sites|request let through|assessment)\b/;
+/**
+ * Hiring systems whose application is behind an account or an emailed code
+ * (the reader never signs in or reads a mailbox): a parked posting of theirs
+ * is not put back for a trial, which would end at the sign-in.
+ */
+export const ACCOUNT_FIRST = /^(workday|successfactors|taleo|icims|ukg|oracle|adp|paycom|dayforce)$/i;
+
+/** Whether a trial run may put this parked posting back for itself (trialReoffer, one row). Pure. */
+export function reofferable(r, { env = process.env, mayOffer = () => false } = {}) {
+  if (!r || r.status !== "needs_help" || mayOffer(r) !== true) return false;
+  if (READER_WALL.test(String(r.last_error ?? "")) || ACCOUNT_FIRST.test(String(r.ats ?? "").trim())) return false;
+  return trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take;
 }
 
 /** Why the engine's stop was one the reader may take further, by kind (for the counts). */
@@ -237,7 +254,9 @@ export function entryKind(outcome) {
   const note = String(outcome?.note ?? "");
   if (outcome?.help_reason === "no_form") return SMALL_FIRST.test(note) ? "a small first screen, no resume box" : "no form reached";
   if (outcome?.help_reason === "error") return "no button to send by";
-  return LIST_REFUSED.test(note) ? "a drawn list that would not take its answer" : "boxes with machine names only";
+  const items = stoppedItems(note) ?? [];
+  if (items.some((x) => LIST_REFUSED.test(x)) && items.every((x) => unreadable(x) || LIST_REFUSED.test(x))) return "a drawn list that would not take its answer";
+  return items.length && items.every((x) => unreadable(x)) ? "boxes with machine names only" : "required boxes the engine could not set, each answered on file";
 }
 
 /**
@@ -318,13 +337,60 @@ export function fallbackFits(outcome, job) {
   // person's to answer, and never where the note does not list every item
   // it counts (a list cut short may hide one).
   if (outcome.help_reason === "incomplete") {
-    const items = (note.match(/Stopped before clicking:\s*(.*)$/) ?? [])[1];
-    const list = String(items ?? "").split(/\s*;\s*/).filter(Boolean);
-    const counted = Number((note.match(/\bbut (\d+) required items? (is|are) still empty\b/) ?? [])[1] ?? list.length);
-    if (!list.length || counted !== list.length) return false;
-    return list.every((x) => unreadable(x)) || list.every((x) => unreadable(x) || LIST_REFUSED.test(x));
+    const list = stoppedItems(note);
+    if (!list?.length) return false;
+    // Or every item answered by the person's own stack, as the applier
+    // found before asking (stackAnswersAll): the page's widget or label
+    // stopped the engine, not a missing answer.
+    return list.every((x) => unreadable(x) || LIST_REFUSED.test(x)) || outcome.answeredOnFile === true;
   }
   return false;
+}
+
+/**
+ * The required items an engine's "incomplete" stop lists, or null where the
+ * note does not list every item it counts (a list cut short may hide one).
+ * Pure.
+ */
+export function stoppedItems(note) {
+  const t = String(note ?? "");
+  const items = (t.match(/Stopped before clicking:\s*(.*)$/) ?? [])[1];
+  const list = String(items ?? "").split(/\s*;\s*/).map((x) => x.trim()).filter(Boolean);
+  const counted = Number((t.match(/\bbut (\d+) required items? (is|are) still empty\b/) ?? [])[1] ?? list.length);
+  return list.length && counted === list.length ? list : null;
+}
+
+/** An item of the engine's list as the question it asks: its words before the box's machine names, without a trailing mark. Pure. */
+export function questionOf(item) {
+  let q = String(item ?? "").replace(/\s*\[[^\]]*\]?\s*$/, "");
+  const ask = q.match(/^(.{3,200}?\?)/);
+  if (ask) return plain(ask[1]);
+  q = q.split(/\s{2,}/)[0];
+  return plain(q.split(/\s+/).filter((w) => !/[_\d]|^[a-z]+-[a-z0-9-]+$/i.test(w)).join(" ")).replace(/[*:]+$/, "").trim();
+}
+
+/**
+ * Whether the person's own answer stack (the reader's, agentAnswerer)
+ * answers every required item the engine left empty before any press: then
+ * what stopped the engine was the page's widget or its label, not a missing
+ * answer, and the reader may take the page further. An item with machine
+ * names only counts as answerable (the reader reads the page's own words
+ * for it); an item for a private detail, a file or anything the stack has no
+ * answer to says no. Never asked of a model.
+ */
+export async function stackAnswersAll(note, answer) {
+  const items = stoppedItems(note);
+  if (!items?.length) return false;
+  for (const it of items) {
+    if (unreadable(it) || LIST_REFUSED.test(it)) continue;
+    if (PRIVATE_BOX.test(it) || /\b(resume|r\u00e9sum\u00e9|\bcv\b|cover letter|upload|attach|password)\b/i.test(it)) return false;
+    const q = questionOf(it);
+    if (!q || unreadable(q)) return false;
+    const got = await Promise.resolve(answer(q)).catch(() => null);
+    const v = got && typeof got === "object" ? got.value : got;
+    if (v === null || v === undefined || String(v).trim() === "") return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------

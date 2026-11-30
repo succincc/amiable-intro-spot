@@ -5440,5 +5440,79 @@ quiet.hideJob({ company: "ZQ" });
   check("apply: a form that would not go past a screen over its own questions is never counted as a provider's refusal", [own > 0, provider > own], [true, true]);
 }
 
+{
+  // The fall-back reader's widened entry (30 Nov): a form of a few boxes and
+  // no resume box, a drawn list the engine had the answer for, and required
+  // boxes each answered on file; every other stop as before. What a trial
+  // puts back skips a posting the reader already met a wall on and a system
+  // behind an account. A list's line for a place or a phone's country code
+  // is found only where the same fact is plainly written another way.
+  const A = await import("./agent.mjs");
+  const T = await import("./trialpool.mjs");
+  const job = { url: "https://careers.acme-example.test/jobs/1", ats: null };
+  const fits = (help_reason, note, more = {}) => A.fallbackFits({ status: "needs_help", help_reason, note, ...more }, job);
+  check("fall-back reader: the widened entry takes a small first screen, a drawn list that would not take its answer, and required boxes each answered on file; never a question with no answer, a list cut short, a sign-in or a check", [
+    fits("no_form", "The page has a form with only 1 fillable field(s) and nowhere for a resume — that is not an application form, so nothing was submitted."),
+    fits("incomplete", 'Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: a list would not take the answer on file for "Where are you based?"'),
+    fits("incomplete", 'Filled 6 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: a1; a list would not take the answer on file for "State"'),
+    fits("incomplete", "Filled 6 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Do you hold a CDL?; a2"),
+    fits("incomplete", "Filled 6 fields, but 7 required items are still empty — submitting would be rejected. Stopped before clicking: a1; a2; a3; a4; a5"),
+    fits("incomplete", "Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: where are you based?  react-select-2-input", { answeredOnFile: true }),
+    fits("incomplete", "Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: where are you based?  react-select-2-input"),
+    fits("no_form", "The page has a form with only 1 fillable field(s), after a sign-in"),
+    fits("captcha", "The page has a form with only 1 fillable field(s) and nowhere for a resume"),
+    A.entryKind({ help_reason: "no_form", note: "The page has a form with only 2 fillable field(s) and nowhere for a resume" }),
+    A.entryKind({ help_reason: "incomplete", note: 'Filled 1 fields, but 1 required item is still empty. Stopped before clicking: a list would not take the answer on file for "x"' }),
+    A.entryKind({ help_reason: "incomplete", note: "Filled 1 fields, but 1 required item is still empty. Stopped before clicking: field_3" }),
+  ], [true, true, true, false, false, true, false, false, false, "a small first screen, no resume box", "a drawn list that would not take its answer", "boxes with machine names only"]);
+
+  const stack = { "where are you based?": "Princeton, NJ", "do you have the right to work in the united states?": "Yes" };
+  const answer = async (q) => stack[String(q).toLowerCase()] ?? null;
+  const note = (items) => `Filled 7 fields, but ${items.length} required item${items.length === 1 ? " is" : "s are"} still empty — submitting would be rejected. Stopped before clicking: ${items.join("; ")}`;
+  check("fall-back reader: required boxes count as answered on file only where the person's own stack answers each (never a private detail, a file, a question with no answer, or a list cut short)", [
+    A.questionOf("where are you based?  react-select-2-input where are you bas"), A.questionOf("Phone input_3 [q7]"), A.questionOf("first input_1.3 input_3_1_3"),
+    await A.stackAnswersAll(note(["where are you based?  react-select-2-input where are you bas", "do you have the right to work in the united states?  react-select-3-input"]), answer),
+    await A.stackAnswersAll(note(["where are you based?  react-select-2-input", "Do you hold a CDL?"]), answer),
+    await A.stackAnswersAll(note(["Social security number"]), async () => "123"),
+    await A.stackAnswersAll(note(["Resume upload"]), async () => "yes"),
+    await A.stackAnswersAll("Filled 1 fields, but 3 required items are still empty. Stopped before clicking: where are you based?", answer),
+    await A.stackAnswersAll(note(["a1", "field_2"]), async () => null),
+  ], ["where are you based?", "Phone", "first", true, false, false, false, false, true]);
+
+  const env = { AGENT_TRIAL: "2" };
+  const mayOffer = () => true;
+  const row = (o) => ({ status: "needs_help", ats: null, url: "https://careers.acme-example.test/jobs/2", help_reason: "error", last_error: "No submit button found after filling 3 fields. [Submit not pressed]", ...o });
+  check("fall-back reader trial: never put back a posting the reader already met a wall on, nor one on a system behind an account; a small first screen is put back", [
+    A.reofferable(row({}), { env, mayOffer }),
+    A.reofferable(row({ last_error: "No submit button found after filling 1 fields. [fall-back reader: human check loaded by the page]" }), { env, mayOffer }),
+    A.reofferable(row({ ats: "workday", url: "https://x.wd1.myworkdayjobs.com/a/1" }), { env, mayOffer }),
+    A.reofferable(row({ ats: "oracle", url: "https://x.fa.oraclecloud.com/a/1" }), { env, mayOffer }),
+    A.reofferable(row({ help_reason: "no_form", last_error: "The page has a form with only 2 fillable field(s) and nowhere for a resume — that is not an application form, so nothing was submitted." }), { env, mayOffer }),
+    A.reofferable(row({}), { env: {}, mayOffer }),
+    A.reofferable(row({}), { env, mayOffer: () => false }),
+  ], [true, false, false, false, true, false, false]);
+
+  const pool = T.trialPool([
+    row({ id: 1 }), row({ id: 2, ats: "bamboohr", url: "https://x.bamboohr.com/careers/1", help_reason: "captcha", last_error: "a check" }),
+    row({ id: 3, help_reason: "unconfirmed", last_error: "Clicked submit" }), { id: 4, status: "queued", ats: "jazzhr" },
+    row({ id: 5, url: "https://www.linkedin.com/jobs/view/1", help_reason: "no_form", last_error: "Never reached an application form" }),
+  ]);
+  check("trial pool: parked postings by lane, system and stop; a trial's own count; queued apart; a board's posting and a press never counted as a trial's", [
+    pool.none.parked, pool.none.eligible, pool.other.parked, pool.other.eligible, pool.other.queued, Object.keys(pool.none.shapes).sort(),
+    T.laneOf({ ats: "greenhouse" }), T.laneOf({ ats: "pinpoint" }), T.laneOf({}), T.trialPool([row({})], { owner: false }).none.eligible,
+  ], [3, 1, 1, 0, 1, ["none / a job board's posting", "none / entry: no button to send by", "none / pressed, or may have been"], "greenhouse", "other", "none", 0]);
+
+  const o = (list) => list.map((t) => (typeof t === "string" ? { text: t } : t));
+  check("fall-back reader: a second chance at a list's line only for the same fact written another way (a place, a phone's country code); never a guess between two", [
+    A.secondChance(o(["New Jersey, United States", "New York, United States", "Remote"]), "Princeton, NJ", "Where are you based?")?.text,
+    A.secondChance(o(["+1 United States", "+44 United Kingdom"]), "United States of America", "Country code")?.text,
+    A.secondChance(o([{ text: "+1", value: "US" }, { text: "+1 CA", value: "CA" }, { text: "+44", value: "GB" }]), "United States", "Country code")?.value,
+    A.secondChance(o(["+1 Canada", "+1 United States minor outlying islands", "+44"]), "Canada", "Country code"),
+    A.secondChance(o(["New Jersey, United States"]), "Princeton, NJ", "Your favourite place?"),
+    A.secondChance(o(["Yes", "No"]), "Yes", "Are you authorized?"),
+    ["Subscribe", "Sign up", "Get job alerts", "Join our newsletter", "Notify me", "Submit application"].map((w) => A.classifyControl({ kind: "button", text: w }, { fields: 2 })),
+  ], ["New Jersey, United States", "+1 United States", "US", null, null, null, ["never", "never", "never", "never", "never", "submit"]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
