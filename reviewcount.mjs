@@ -29,6 +29,9 @@ export function reviewLines(r, top = 10) {
   const by = (src) => r.entries.filter((e) => e.source === src);
   out.push(`postings waiting on answers: ${r.waitingPostings}; of those, every answer given and waiting for the applier: ${r.answeredStillWaiting}`);
   out.push(`distinct answers needed to free them all: ${r.requiredToUnblock}`);
+  // The review card's headline (review.ts): each posting still waiting on a
+  // question in exactly one of the four.
+  if (typeof r.unlockedByShown === "number") out.push(`by what the shown answers do: unlocked by them alone ${r.unlockedByShown}, partly (also need something else) ${r.partlyResolvedByShown}, waiting only on cut-short questions ${r.waitingOnCut}, waiting only on things not shown ${r.otherBlockers}`);
   const freeing = by("question").slice().sort((a, b) => b.frees - a.frees || b.blocks - a.blocks);
   freeing.slice(0, top).forEach((e, i) => out.push(`  question ${i + 1}: frees ${e.frees} of the ${e.blocks} posting(s) it holds up (${e.kind}${e.sensitive ? ", sensitive" : ""}${e.employer ? ", one employer" : ""}${e.saveTo === "profile" ? `, a profile fact: ${e.profileField}` : ""})`));
   out.push(`review items: ${r.entries.length} (default facts never confirmed ${by("fact").length}, statements not yet answered ${by("statement").length}, questions postings wait on ${by("question").length}, unverified answers on file ${by("answer").length}; may be skipped ${r.entries.filter((e) => e.skippable).length})`);
