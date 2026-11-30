@@ -19,7 +19,7 @@
 // What comes back is counts.
 // ============================================================================
 
-import { refill, type FillMail } from "@/lib/assessfill";
+import { ABOUT_ASSESSMENT, refill, type FillMail } from "@/lib/assessfill";
 import { LINKS_MARK } from "@/lib/maillinks";
 
 /** Invitations read again from Gmail in one pass, at most. */
@@ -91,8 +91,15 @@ export async function backfillAssessments(
   // 2. Mail about the same applications, besides the conversations the agent read.
   const jobIds = [...new Set(open.map((a) => a.job_id).filter(Boolean))];
   const since = new Date(Math.min(...open.map((a) => Date.parse(a.invited_at) || opts.now.getTime())) - 86_400_000).toISOString();
-  const { data: aboutJobs } = jobIds.length
-    ? await supabase.from("emails").select("message_id, thread_id, job_id, direction, from_addr, subject, body, received_at").in("job_id", jobIds).gte("received_at", since).limit(300)
+  // Light rows first (no text); the text only of those whose subject is
+  // about an assessment, twenty at most: this runs every hour for everybody,
+  // and the free plan's egress is shared.
+  const { data: lightJobs } = jobIds.length
+    ? await supabase.from("emails").select("message_id, thread_id, job_id, direction, from_addr, subject, received_at").in("job_id", jobIds).eq("direction", "in").gte("received_at", since).limit(300)
+    : { data: [] };
+  const wanted = (lightJobs ?? []).filter((m: any) => ABOUT_ASSESSMENT.test(String(m.subject ?? ""))).map((m: any) => String(m.message_id)).slice(0, 20);
+  const { data: aboutJobs } = wanted.length
+    ? await supabase.from("emails").select("message_id, thread_id, job_id, direction, from_addr, subject, body, received_at").in("message_id", wanted).limit(wanted.length)
     : { data: [] };
   const pool = new Map<string, FillMail>();
   for (const m of [...(aboutJobs ?? []), ...related]) if (m?.message_id && !pool.has(String(m.message_id))) pool.set(String(m.message_id), m);

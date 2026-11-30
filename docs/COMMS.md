@@ -249,6 +249,50 @@ as `unknown` (the person's), and nothing else changes.
 - `assessreport.mjs`: a due date and a link on record at all; reminders by
   stage; closed reasons; done as the person said.
 
+## 1 December: what production's record showed, and what changed (ov/comms)
+
+Counts from verify run 46424403108 on this branch (30 Nov, 13:05 UTC; all
+migrations through 20261130222000 applied since about 04:40):
+
+- **Immediate notices recorded nothing.** `urgent_notices`: 0 rows for both
+  people, while 8 messages are urgent by the rules (one a Paradox scheduling
+  link 63 h old, told by the older notice). Cause, proved on the real
+  database API (PostgREST 12.2.3, supabase-js 2.119.2): the pass wrote the
+  new rows together, a row already told by the older notice carried
+  `noticed_at`, `noticed_by` and `email_state` and an untold one did not, and
+  an array is written over the union of its columns with a missing one as
+  NULL. `email_state` is NOT NULL: the write was refused (23502) at every
+  reading. Fixed: every row carries every column, and one refused row no
+  longer keeps the others out (`urgent.server.ts`; unit test emulating the
+  array write; `comms.e2e.test.ts` on PostgREST: 0 recorded before, 2 after).
+  This is a correction and goes live with the next publish; it still only
+  records until the switch below.
+- **Switch-on cannot flood.** A first notice is emailed only while its
+  message is at most 72 hours old (`EMAIL_WITHIN_H`); an older one (the
+  backlog recorded meanwhile) is shown in the panel, never emailed and never
+  reminded; no reminder about a message over five days old unless a time it
+  states is still ahead; six emails a person a reading at most, as before.
+  Notes on undated assessments only in their first five days, two a pass.
+- **Less read every reading.** The pass reads the last 72 hours of asking
+  mail whole-list and the open notices' own messages by id (it read 14 days).
+- **Gate before the switch** (`docs/completion/20261201150000_urgent_notices_live.sql`,
+  held out of `supabase/migrations/`): after this branch is published and
+  the pass has recorded for a day, `verify.yml`'s last step
+  (`noticecheck.mjs`) must show rows on record, 0 rows for one message, 0
+  conversations told twice by one sender, 0 wrong by a fixed rule (or each
+  explained), 0 missed, and the first live reading at six emails or fewer.
+
+**Assessments** (`assessgap.mjs`, same run): 13 open of 15; 9 recorded at the
+employer's own page (`portal`), 4 by email; no due date 13: 8 portal stops
+with no mail about the application at all, 1 whose mail states none, 4
+invitations that state none (none has deadline words the reader misses). No
+link 2: both stored before links were kept. So no due date exists to be
+found in the stored mail; the backfill (`assessfill.ts`, in the agent's hourly
+pass) fills what later mail says (a reminder's "expires in 3 days", a
+provider, a kind, done), reads each pre-fix invitation again from Gmail
+once (read-only, three a pass) for its links, and never makes a record the
+form engine's. Undated ones get the two notes once notices are live.
+
 ## Tests
 
 `npx vitest run` (urgent, urgent-server, schedprefs, assess-deadlines,
