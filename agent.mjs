@@ -77,6 +77,7 @@ import { FIELD_SELECTOR, confirmationAddress } from "./formkit.mjs";
 import { fenced, FENCE_RULE, UNSEEN } from "./untrusted.mjs";
 import { finalWords, FIELD_REFUSAL } from "./submitgate.mjs";
 import { boardOfPosting, systemOf } from "./boardroute.mjs";
+import { placeOption } from "./normalize.mjs";
 
 /** The operations a plan may hold; nothing else is ever carried out. */
 export const OPS = ["fill", "upload", "click", "next", "submit", "stop"];
@@ -108,7 +109,7 @@ export const KNOWN_ATS =
 
 /** Words of a control that hands the application to a third party or a sign-in: never pressed. */
 export const NEVER_PRESS =
-  /\b(sign ?in|log ?in|sign ?up with|continue with|apply with (linkedin|indeed|google|seek)|linkedin|indeed|google|facebook|apple|microsoft|github|sso|single sign|create (an )?account|register|forgot|password|share|tweet|email (this|a friend)|print|save (this )?job|job alert|talent (community|network)|unsubscribe|cookie|privacy|terms|back|previous|cancel|withdraw|delete|remove)\b/i;
+  /\b(sign ?in|log ?in|sign ?up|subscribe|newsletter|notify me|keep me (posted|updated|informed)|stay (in touch|connected|updated)|get (job )?(alerts|updates)|continue with|apply with (linkedin|indeed|google|seek)|linkedin|indeed|google|facebook|apple|microsoft|github|sso|single sign|create (an )?account|register|forgot|password|share|tweet|email (this|a friend)|print|save (this )?job|job alert|talent (community|network)|unsubscribe|cookie|privacy|terms|back|previous|cancel|withdraw|delete|remove)\b/i;
 
 /** Words of the control that opens an application from a posting. */
 export const APPLY_WORDS =
@@ -133,6 +134,20 @@ const bare = (t) => plain(t).replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
 // ---------------------------------------------------------------------------
 // Words as they are seen
 // ---------------------------------------------------------------------------
+
+/**
+ * A value in its other common shape, for a box the form refused once: a
+ * ten-digit phone number as "(732) 555-0100" where it was digits only, and
+ * as digits only where it was written out. Anything else as it is. Pure.
+ */
+export function otherShape(value, e = {}) {
+  const v = String(value ?? "");
+  const d = v.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if ((e.kind === "tel" || /phone|mobile|tel/i.test(String(e.label ?? ""))) && d.length === 10) {
+    return /^\d+$/.test(v) ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d;
+  }
+  return v;
+}
 
 /** A text with what nobody sees taken out (untrusted.mjs UNSEEN), as a person reads it. */
 export const seen = (t) => plain(String(t ?? "").normalize("NFKC").replace(UNSEEN, ""));
@@ -225,16 +240,63 @@ export const TRIAL_REOFFER_EACH = 2;
 export function trialReoffer(rows, { env = process.env, mayOffer = () => false } = {}) {
   const cap = trialCap(env.AGENT_TRIAL);
   if (!cap) return [];
-  return (rows ?? [])
-    .filter((r) => r && r.status === "needs_help" && mayOffer(r) === true)
-    .filter((r) => trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take)
-    .slice(0, cap * TRIAL_REOFFER_EACH);
+  return (rows ?? []).filter((r) => reofferable(r, { env, mayOffer })).slice(0, cap * TRIAL_REOFFER_EACH);
 }
 
-/** Why the engine's stop was one the reader may take further, in three kinds (for the counts). */
-export function entryKind(outcome) {
-  return outcome?.help_reason === "no_form" ? "no form reached" : outcome?.help_reason === "error" ? "no button to send by" : "boxes with machine names only";
+/**
+ * Where the reader has already met, on this posting, something it never
+ * goes past (the note the applier kept: "[fall-back reader: human check
+ * loaded by the page]"): a place of a trial is not spent on it again.
+ */
+const READER_WALL = /\[fall-back reader: (human check|sign-in|private detail asked|left the employer's sites|form posts to another site|link off the employer's sites|request let through|assessment)\b/;
+/**
+ * Hiring systems whose application is behind an account or an emailed code
+ * (the reader never signs in or reads a mailbox): a parked posting of theirs
+ * is not put back for a trial, which would end at the sign-in.
+ */
+export const ACCOUNT_FIRST = /^(workday|successfactors|taleo|icims|ukg|oracle|adp|paycom|dayforce)$/i;
+
+/** Whether a round leaves this posting unopened (apply.mjs OWN_SITE_HOLD and HOLD_SYSTEMS, as apply.yml sets them). Pure. */
+export function heldFromRounds(r, env = process.env) {
+  if (env.OWN_SITE_HOLD === "1" && trialScope(r ?? {}) === "own") return true;
+  const held = new Set(String(env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+  return held.has(String(r?.ats ?? "").toLowerCase().trim());
 }
+
+/** Whether a trial run may put this parked posting back for itself (trialReoffer, one row). Pure. */
+export function reofferable(r, { env = process.env, mayOffer = () => false } = {}) {
+  if (!r || r.status !== "needs_help" || mayOffer(r) !== true) return false;
+  // Not what a round would leave unopened anyway (apply.yml OWN_SITE_HOLD:
+  // an employer's own site or an unknown system; HOLD_SYSTEMS: a system
+  // held by name): put back, it would only wait in the queue.
+  if (heldFromRounds(r, env)) return false;
+  if (READER_WALL.test(String(r.last_error ?? "")) || ACCOUNT_FIRST.test(String(r.ats ?? "").trim())) return false;
+  return trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take;
+}
+
+/** Why the engine's stop was one the reader may take further, by kind (for the counts). */
+export function entryKind(outcome) {
+  const note = String(outcome?.note ?? "");
+  if (outcome?.help_reason === "no_form") return SMALL_FIRST.test(note) ? "a small first screen, no resume box" : "no form reached";
+  if (outcome?.help_reason === "error") return "no button to send by";
+  const items = stoppedItems(note) ?? [];
+  if (items.some((x) => LIST_REFUSED.test(x)) && items.every((x) => unreadable(x) || LIST_REFUSED.test(x))) return "a drawn list that would not take its answer";
+  return items.length && items.every((x) => unreadable(x)) ? "boxes with machine names only" : "required boxes the engine could not set, each answered on file";
+}
+
+/**
+ * The engine's stop on a form of a few boxes and no resume box (apply.mjs:
+ * it presses nothing there, taking it for a search form). An application
+ * that asks for an email first and the rest on its next screen is drawn
+ * that way too; the reader reads which it is, and a search form it leaves.
+ */
+export const SMALL_FIRST = /^The page has a form with only \d+ fillable field\(s\) and nowhere for a resume\b/;
+/**
+ * An item the engine had the answer on file for, which the page's own
+ * drawn list would not take (apply.mjs "a list would not take the answer on
+ * file for ..."): the widget failed, not the answer.
+ */
+export const LIST_REFUSED = /^a list would not take the answer on file for "/;
 
 const TRIAL = { taken: 0 };
 /** For tests: as at the start of a run. */
@@ -288,17 +350,79 @@ export function fallbackFits(outcome, job) {
   try { host = new URL(job?.apply_url || job?.url).hostname; } catch { return false; }
   if (BOARDS.test(host)) return false;
   const note = String(outcome.note ?? "");
-  if (outcome.help_reason === "no_form") return /^Never reached an application form/.test(note);
+  // No form reached; or a form of a few boxes and no resume box, which the
+  // engine presses nothing on (SMALL_FIRST: an application's email-first
+  // screen is drawn so; a search form the reader leaves as it is).
+  if (outcome.help_reason === "no_form") return /^Never reached an application form/.test(note) || SMALL_FIRST.test(note);
   if (outcome.help_reason === "error") return /^No submit button found after filling/.test(note);
   // Required boxes the engine could name only by their machine names
-  // ("a1", "field_3"): it could not read what they ask. Never where any
-  // item has words, which are the person's questions to answer.
+  // ("a1", "field_3"): it could not read what they ask; or a drawn list it
+  // had the answer on file for and could not set (LIST_REFUSED). Never
+  // where any item is a question with words and no answer, which is the
+  // person's to answer, and never where the note does not list every item
+  // it counts (a list cut short may hide one).
   if (outcome.help_reason === "incomplete") {
-    const items = (note.match(/Stopped before clicking:\s*(.*)$/) ?? [])[1];
-    const list = String(items ?? "").split(/\s*;\s*/).filter(Boolean);
-    return list.length > 0 && list.every((x) => unreadable(x));
+    const list = stoppedItems(note);
+    if (!list?.length) return false;
+    // Or every item answered by the person's own stack, as the applier
+    // found before asking (stackAnswersAll): the page's widget or label
+    // stopped the engine, not a missing answer.
+    return list.every((x) => unreadable(x) || LIST_REFUSED.test(x)) || outcome.answeredOnFile === true;
   }
   return false;
+}
+
+/**
+ * The required items an engine's "incomplete" stop lists, or null where the
+ * note does not list every item it counts (a list cut short may hide one).
+ * Pure.
+ */
+export function stoppedItems(note) {
+  const t = String(note ?? "");
+  const items = (t.match(/Stopped before clicking:\s*(.*)$/) ?? [])[1];
+  const list = String(items ?? "").split(/\s*;\s*/).map((x) => x.trim()).filter(Boolean);
+  const counted = Number((t.match(/\bbut (\d+) required items? (is|are) still empty\b/) ?? [])[1] ?? list.length);
+  if (!list.length) return null;
+  if (counted === list.length) return list;
+  // The engine lists each item once (the same name twice is said once) and
+  // at most five, in a note of at most 300 letters: a shorter list in a
+  // shorter note was not cut, its other items are the same names again.
+  return counted > list.length && list.length < 5 && t.length < 290 ? list : null;
+}
+
+/** An item of the engine's list as the question it asks: its words before the box's machine names, without a trailing mark. Pure. */
+export function questionOf(item) {
+  let q = String(item ?? "").replace(/\s*\[[^\]]*\]?\s*$/, "");
+  const ask = q.match(/^(.{3,200}?\?)/);
+  if (ask) return plain(ask[1]);
+  q = q.split(/\s{2,}/)[0];
+  return plain(q.split(/\s+/).filter((w) => !/[_\d]|^[a-z]+-[a-z0-9-]+$/i.test(w)).join(" ")).replace(/[*:]+$/, "").trim();
+}
+
+/**
+ * Whether the person's own answer stack (the reader's, agentAnswerer)
+ * answers every required item the engine left empty before any press: then
+ * what stopped the engine was the page's widget or its label, not a missing
+ * answer, and the reader may take the page further. An item with machine
+ * names only counts as answerable (the reader reads the page's own words
+ * for it); an item for a private detail, a file or anything the stack has no
+ * answer to says no. Never asked of a model.
+ */
+export async function stackAnswersAll(note, answer) {
+  const items = stoppedItems(note);
+  if (!items?.length) return false;
+  for (const it of items) {
+    if (unreadable(it) || LIST_REFUSED.test(it)) continue;
+    if (PRIVATE_BOX.test(it) || /\b(resume|r\u00e9sum\u00e9|\bcv\b|cover letter|upload|attach|password)\b/i.test(it)) return false;
+    let q = questionOf(it);
+    if (!q || unreadable(q)) return false;
+    // A part of a name under its group's heading, as the engine lists it ("first").
+    if (/^(first|last|middle|given|family)$/i.test(q)) q = `${q} name`;
+    const got = await Promise.resolve(answer(q)).catch(() => null);
+    const v = got && typeof got === "object" ? got.value : got;
+    if (v === null || v === undefined || String(v).trim() === "") return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,8 +566,22 @@ export function privateBox(e) {
   if (e.kind === "password") return true;
   const hint = String(e.ac ?? "").trim().split(/\s+/).pop() ?? "";
   if (PRIVATE_HINT.test(hint)) return true;
-  const words = [e.label, e.placeholder, nameWords(e.name), unreadable(e.label) ? e.near : ""].map(seen).filter(Boolean);
+  const words = [e.label, e.placeholder, nameWords(e.name), unreadable(e.label) ? e.near : "", ...(e.names ?? [])].map(seen).filter(Boolean);
   return words.some((w) => PRIVATE_BOX.test(w) || PRIVATE_BOX.test(skeleton(w)));
+}
+
+/** The contact fact a box's name asks for, where it plainly asks for one (for telling two names of one box apart). */
+const NAME_FACT = [["email", /e-?mail/i], ["phone", /phone|mobile|\btel/i], ["middle_name", /middle/i], ["first_name", /first|given/i], ["last_name", /last|family|surname/i], ["postal_code", /zip|postal|post ?code/i], ["city", /\bcity\b|\btown\b/i], ["address", /street|address/i], ["link", /linkedin|website|portfolio|url\b/i], ["employer", /employer|company/i]];
+const factOfName = (t) => (NAME_FACT.find(([, re]) => re.test(t)) ?? [null])[0];
+/**
+ * Whether a box's names disagree about what it asks: its label element says
+ * one contact fact and its aria-label another ("First name" shown, "Email"
+ * read by a program). Such a box is never typed into: a required one is the
+ * person's. Pure.
+ */
+export function namesDisagree(e) {
+  const facts = new Set((e?.names ?? []).map((t) => factOfName(seen(t))).filter(Boolean));
+  return facts.size > 1;
 }
 
 /** Whether a box asks for a password (a sign-in or an account), however it is drawn. */
@@ -522,6 +660,16 @@ export function screenShape(screen, state = {}) {
   return shape;
 }
 
+/** Whether a box asks only "Name" (no first, last or other name beside it on the screen): the whole name. Pure. */
+export function wholeName(e, screen) {
+  if (!["text", "textarea"].includes(e?.kind) || !/^(your |full |legal )?name\s*\*?:?\s*\*?$/i.test(plain(e.label))) return false;
+  const hint = String(e.ac ?? "").trim().toLowerCase().split(/\s+/).pop() ?? "";
+  if (hint && hint !== "name" && hint !== "on") return false;
+  // Never somebody else's name: an emergency contact's, a reference's.
+  if (/emergency|reference|referee|referr|contact person|next of kin|spouse|parent|guardian|manager|supervisor|recruiter|employer|company|school|maiden/i.test(`${e.legend ?? ""} ${e.near ?? ""} ${e.name ?? ""} ${e.placeholder ?? ""}`)) return false;
+  return !(screen?.entries ?? []).some((x) => x !== e && FIELD_KINDS.has(x.kind) && /\b(first|last|given|family|sur|middle)\s*name\b|^(first|last)\b/i.test(plain(x.label)));
+}
+
 /**
  * What to do on one screen without a model. `screen` is readScreen's table;
  * `answer(label, entry)` the candidate's answer stack (null where nothing on
@@ -541,7 +689,11 @@ export async function planScreen(screen, answer, state = {}) {
   const fields = shape.fields ? screen.entries.filter((e) => FIELD_KINDS.has(e.kind)) : [];
   let held = 0;
   for (const e of fields) {
-    if (e.filled) continue;
+    // A box the form refused after a press is typed once more (a phone in
+    // its other common shape), once on a screen: never more.
+    const again = e.filled && e.invalid && !state.retried?.has(`${e.kind}|${e.label}`) && ["text", "tel", "email", "number", "url", "textarea"].includes(e.kind);
+    if (e.filled && !again) continue;
+    if (again) state.retried?.add(`${e.kind}|${e.label}`);
     // Never typed, and never asked of the stack or the model: a private
     // detail (PRIVATE_BOX), or a box whose words are written to be shown one
     // way and read another. Required, it is the person's.
@@ -550,14 +702,16 @@ export async function planScreen(screen, answer, state = {}) {
     // optional one only rides along when the screen is asked about anyway.
     if (unreadable(e.label)) { if (e.required) boxes.push(e.n); else if (e.kind !== "checkbox") extra.push(e.n); continue; }
     // The stack's answer, as a value or as { value, source } (where it says
-    // which part of the record gave it).
-    const got = await answer(e.label, e);
+    // which part of the record gave it). A box asking only "Name", on a
+    // screen with no box of its own for a first or last name, asks for the
+    // whole name (the engine's filler reads it so too).
+    const got = await answer(wholeName(e, screen) ? CONTACT_KEYS.full_name : e.label, e);
     const value = got && typeof got === "object" ? got.value : got;
     if (value === null || value === undefined || String(value).trim() === "") {
       if (e.required) missing.push(e);
       continue;
     }
-    actions.push({ op: "fill", el: e.n, value: String(value), from: "stack", ...(got && typeof got === "object" && got.source ? { source: String(got.source) } : {}) });
+    actions.push({ op: "fill", el: e.n, value: again ? otherShape(String(value), e) : String(value), from: "stack", ...(again ? { retry: true } : {}), ...(got && typeof got === "object" && got.source ? { source: String(got.source) } : {}) });
   }
   for (const e of shape.fields ? screen.entries.filter((x) => x.kind === "file") : []) {
     if (e.filled || state.uploaded?.has(e.n)) continue;
@@ -823,7 +977,29 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return true;
   };
-  const byId = (id) => (id ? document.getElementById(id) : null);
+  // A button that sends its form when pressed (a button in a form with no
+  // type, or of type submit): never pressed as an answer or to open a list.
+  const sendsForm = (el) => (el.tagName === "BUTTON" && Boolean(el.form) && (el.getAttribute("type") || "submit").toLowerCase() === "submit") || (el.tagName === "INPUT" && /^(submit|image)$/i.test(el.getAttribute("type") || ""));
+  // An element's own document or open shadow root: its label and the
+  // words it names by id are looked for there first.
+  const rootOf = (e) => (e && e.getRootNode ? e.getRootNode() : document);
+  const byId = (id, from = null) => {
+    if (!id) return null;
+    const r = from ? rootOf(from) : document;
+    return (r.getElementById ? r.getElementById(id) : null) ?? document.getElementById(id);
+  };
+  // Every element a selector matches, in the page and in every open shadow
+  // root under it (a custom element's own boxes), a few roots deep.
+  const deep = (sel) => {
+    const out = Array.from(document.querySelectorAll(sel));
+    const hosts = Array.from(document.querySelectorAll("*")).filter((x) => x.shadowRoot);
+    for (let i = 0, depth = 0; i < hosts.length && depth < 400; i++, depth++) {
+      const r = hosts[i].shadowRoot;
+      out.push(...r.querySelectorAll(sel));
+      hosts.push(...Array.from(r.querySelectorAll("*")).filter((x) => x.shadowRoot));
+    }
+    return out;
+  };
   // An address written on a form or a button, as the browser would resolve
   // it (a page's own base address included); read from what is written,
   // never from a property a box named "action" could stand in for.
@@ -844,17 +1020,20 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return "";
   };
-  const labelOf = (e) => {
-    if (e.id) {
-      const l = document.querySelector(`label[for="${CSS.escape(e.id)}"]`);
-      if (l && txt(l.innerText)) return txt(l.innerText);
-    }
+  // A box's name as a screen reader says it: the words it names by id
+  // first, then its own aria-label, then its label (in its own document or
+  // shadow root), then a label wrapped round it.
+  const ownLabel = (e) => {
     const lb = e.getAttribute("aria-labelledby");
     if (lb) {
-      const t = txt(lb.split(/\s+/).map(byId).filter(Boolean).map((x) => x.innerText).join(" "));
+      const t = txt(lb.split(/\s+/).map((id) => byId(id, e)).filter(Boolean).map((x) => x.innerText).join(" "));
       if (t) return t;
     }
     if (e.getAttribute("aria-label")) return txt(e.getAttribute("aria-label"));
+    if (e.id) {
+      const l = rootOf(e).querySelector ? rootOf(e).querySelector(`label[for="${CSS.escape(e.id)}"]`) : null;
+      if (l && txt(l.innerText)) return txt(l.innerText);
+    }
     const wrap = e.closest("label");
     if (wrap) {
       const t = txt(Array.from(wrap.childNodes).filter((n) => n !== e && !(n.matches && n.matches("select, ul, [role=listbox]"))).map((n) => n.textContent).join(" "));
@@ -862,12 +1041,37 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return "";
   };
+  // One part of a name under the group's own heading ("Name": "First",
+  // "Last"), as the box asks it: "First name".
+  const NAME_PART = /^(first|last|middle|given|family|sur|prefix|suffix)(\s*name)?$/i;
+  const labelOf = (e) => {
+    const own = ownLabel(e);
+    const part = own.replace(/[*:]/g, "").trim();
+    if (!NAME_PART.test(part)) return own;
+    const fs = e.closest("fieldset, [role=group]");
+    const head = fs ? txt(fs.querySelector("legend")?.innerText || fs.getAttribute("aria-label") || (fs.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, fs)).filter(Boolean).map((x) => x.innerText).join(" ")) : "";
+    // Only under a plain heading for the applicant's own name ("Name",
+    // "Full name", "Your name"): "Emergency contact name" or "Mother's
+    // maiden name" over "First" and "Last" is somebody else's.
+    if (!/^(your |full |legal |applicant'?s? |candidate'?s? )?(full )?name\s*\*?\s*:?\s*\*?$/i.test(head) || /\bname\b/i.test(part)) return own;
+    return `${part.split(/\s+/)[0]} name${/\*/.test(own + head) ? " *" : ""}`;
+  };
   const required = (e) => e.required || e.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelOf(e) || near(e));
+  // Every name a box carries (its label element, its aria-label, the words
+  // it names by id), for the look at whether they disagree.
+  const namesOf = (e) => {
+    const out = [];
+    if (e.id) { const l = rootOf(e).querySelector ? rootOf(e).querySelector(`label[for="${CSS.escape(e.id)}"]`) : null; if (l) out.push(txt(l.innerText)); }
+    out.push(txt(e.getAttribute("aria-label")));
+    const lb = e.getAttribute("aria-labelledby");
+    if (lb) out.push(txt(lb.split(/\s+/).map((id) => byId(id, e)).filter(Boolean).map((x) => x.innerText).join(" ")));
+    return Array.from(new Set(out.filter(Boolean).map((x) => x.slice(0, 200)))).slice(0, 4);
+  };
   const entries = [];
   let n = start;
   const mark = (e) => { const k = n++; e.setAttribute("data-apn-n", String(k)); return k; };
   const seenGroups = new Set();
-  const everyBox = document.querySelectorAll(fieldSelector);
+  const everyBox = deep(`${fieldSelector}, [role=button][aria-haspopup=listbox]`);
   // More boxes than any application has: the first of them only, and the
   // screen says so (the reader stops there).
   const all = Array.from(everyBox).slice(0, maxBoxes);
@@ -887,11 +1091,11 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
       const key = group ? `g:${group.getAttribute("data-apn-g") || (group.setAttribute("data-apn-g", String(Math.random()).slice(2)), group.getAttribute("data-apn-g"))}` : `r:${e.name || e.id}`;
       if (seenGroups.has(key)) continue;
       seenGroups.add(key);
-      const members = group ? Array.from(group.querySelectorAll("[role=radio]")) : Array.from(document.querySelectorAll(`input[type=radio][name="${CSS.escape(e.name)}"]`));
+      const members = group ? Array.from(group.querySelectorAll("[role=radio]")) : Array.from((e.form ?? rootOf(e)).querySelectorAll(`input[type=radio][name="${CSS.escape(e.name)}"]`));
       if (!members.some(shown) && !members.some((m) => shown(m.closest("label") || m.parentElement))) continue;
       const fs = e.closest("fieldset");
       const question =
-        (group && (txt(group.getAttribute("aria-label")) || txt((group.getAttribute("aria-labelledby") || "").split(/\s+/).map(byId).filter(Boolean).map((x) => x.innerText).join(" ")))) ||
+        (group && (txt(group.getAttribute("aria-label")) || txt((group.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, group)).filter(Boolean).map((x) => x.innerText).join(" ")))) ||
         (fs && txt(fs.querySelector("legend")?.innerText)) || near(group || e.parentElement || e);
       const options = members.map((m) => ({ n: mark(m), text: (m.getAttribute("role") === "radio" ? txt(m.innerText) || txt(m.getAttribute("aria-label")) : labelOf(m) || txt(m.parentElement?.innerText)) }));
       const on = members.some((m) => m.checked || m.getAttribute("aria-checked") === "true");
@@ -907,10 +1111,23 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     if (role === "combobox" || e.getAttribute("aria-haspopup") === "listbox") {
       if (tag === "input" && !role && e.getAttribute("aria-haspopup") !== "listbox") continue;
-      const list = byId(e.getAttribute("aria-controls")) || byId(e.getAttribute("aria-owns"));
+      if (sendsForm(e)) continue;
+      const list = byId(e.getAttribute("aria-controls"), e) || byId(e.getAttribute("aria-owns"), e);
       const options = list ? Array.from(list.querySelectorAll("[role=option]")).map((o) => ({ text: txt(o.innerText) || txt(o.getAttribute("aria-label")) })).filter((o) => o.text) : [];
       const holds = txt(e.value ?? e.innerText);
-      entries.push({ n: mark(e), kind: "combobox", label: labelOf(e) || near(e), required: required(e), filled: Boolean(holds) && !/^(select|choose|please select|--)/i.test(holds) && options.some((o) => o.text === holds), options, list: Boolean(list) });
+      // A searchable list drawn round an input (its choice shown beside the
+      // input, not in it, and its options written only while it is open):
+      // what the list's own box shows now, where it is not a placeholder.
+      const unset = /^(select|choose|please|search|type to|find|start typing|pick|--|\u2014|\u2013|-\s*select|none)\b|^[-\u2013\u2014\s]*$|(\.\.\.|\u2026)\s*$/i;
+      const asked = txt(labelOf(e)).replace(/[*:]/g, "").trim().toLowerCase();
+      // What the list's own box shows: a leaf of it that is not its
+      // placeholder, not its label and not the input (a choice shown beside
+      // the input, as searchable lists draw it).
+      const control = tag === "input" ? e.closest('[class*="control" i]') ?? e.parentElement : null;
+      const leaves = control ? Array.from(control.querySelectorAll("*")).filter((x) => x !== e && !x.children.length && !x.closest("label, [role=listbox]") && !/placeholder/i.test(String(x.className))).map((x) => txt(x.innerText)).filter(Boolean) : [];
+      const chosenLeaf = leaves.some((t) => !unset.test(t) && !/\*/.test(t) && t.replace(/[*:]/g, "").trim().toLowerCase() !== asked);
+      const filled = (Boolean(holds) && !unset.test(holds) && (options.some((o) => o.text === holds) || (!list && tag !== "input" && holds.replace(/[*:]/g, "").trim().toLowerCase() !== asked))) || (tag === "input" && chosenLeaf);
+      entries.push({ n: mark(e), kind: "combobox", label: labelOf(e) || near(e), required: required(e), filled, options, list: Boolean(list) });
       continue;
     }
     if (type === "checkbox" || role === "checkbox") {
@@ -920,18 +1137,40 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     if (role === "spinbutton" || tag === "input" || tag === "textarea") {
       if (type === "password") { entries.push({ n: mark(e), kind: "password", label: "" }); continue; }
       const kind = tag === "textarea" ? "textarea" : ["email", "tel", "number", "url", "date"].includes(type) ? type : "text";
-      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type });
+      // A box the form itself marks as refused (aria-invalid) after a press.
+      const invalid = e.getAttribute("aria-invalid") === "true" || (typeof e.validity === "object" && e.validity && !e.validity.valid && Boolean(txt(e.value)) && e.matches(":user-invalid, :invalid"));
+      const names = namesOf(e);
+      const legend = txt(e.closest("fieldset")?.querySelector("legend")?.innerText).slice(0, 120);
+      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), ...(legend ? { legend } : {}), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type, ...(invalid ? { invalid: true } : {}), ...(names.length > 1 ? { names } : {}) });
     }
+  }
+  // Answers drawn as toggle buttons (two or more buttons in one group, each
+  // pressed or not: "Yes" / "No"): read as one question with its options,
+  // like a radio group, and never as controls that move the form on.
+  const toggles = new Map();
+  for (const b of deep("button[aria-pressed], [role=button][aria-pressed]")) {
+    const box = b.closest("[role=group], [role=toolbar], fieldset") ?? b.parentElement;
+    if (!box) continue;
+    if (!toggles.has(box)) toggles.set(box, []);
+    toggles.get(box).push(b);
+  }
+  for (const [box, members] of toggles) {
+    if (members.some(sendsForm)) continue;
+    if (members.length < 2 || members.length > 12 || !members.some(shown) || members.some((m) => !txt(m.innerText || m.getAttribute("aria-label")) || txt(m.innerText).length > 60)) continue;
+    for (const m of members) m.setAttribute("data-apn-toggle", "1");
+    const question = txt(box.getAttribute("aria-label")) || txt((box.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, box)).filter(Boolean).map((x) => x.innerText).join(" ")) || txt(box.querySelector("legend")?.innerText) || near(box);
+    const options = members.map((m) => ({ n: mark(m), text: txt(m.innerText) || txt(m.getAttribute("aria-label")) }));
+    entries.push({ n: n++, kind: "radio", label: question, required: box.getAttribute("aria-required") === "true" || /\*\s*$/.test(question), filled: members.some((m) => m.getAttribute("aria-pressed") === "true"), options, group: options.map((o) => o.n), toggle: true });
   }
   // A placeholder that names the box ("First name") before the words near
   // it, which may be the screen's heading; one that shows an example
   // ("you@example.com", "(555) 555-0100") after them.
   const example = (p) => /@|\d{3}|^e\.?g\.?\b|^ex(ample)?\b|\.com\b/i.test(p);
   for (const e of entries) if (e.kind !== "radio" && e.kind !== "file" && !e.label) e.label = (e.placeholder && !example(e.placeholder) ? e.placeholder : "") || e.near || e.placeholder || "";
-  const everyControl = document.querySelectorAll("button, input[type=submit], input[type=button], a[href], [role=button], [role=link]");
+  const everyControl = deep("button, input[type=submit], input[type=button], a[href], [role=button], [role=link]");
   for (const c of Array.from(everyControl).slice(0, maxControls)) {
     if (!shown(c) || c.closest("[role=listbox], [role=radiogroup]")) continue;
-    if (c.matches("[aria-haspopup=listbox], [role=combobox]")) continue;
+    if (c.matches("[aria-haspopup=listbox], [role=combobox], [data-apn-toggle]")) continue;
     const text = txt(c.innerText || c.value || c.getAttribute("aria-label") || c.title).slice(0, 80);
     if (!text) continue;
     const href = c.tagName === "A" ? c.href : "";
@@ -951,12 +1190,13 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
   // Every form's own address on the page, for the look before a press.
   const actions = Array.from(document.querySelectorAll("form")).map((f) => resolved(f.getAttribute("action"))).filter(Boolean).slice(0, 20);
   // Each box's own form's address, for the look before anything is typed into it.
+  const marked = new Map(deep("[data-apn-n]").map((x) => [x.getAttribute("data-apn-n"), x]));
   for (const en of entries) {
     if (en.posts !== undefined) continue;
-    const el = document.querySelector(`[data-apn-n="${en.n}"]`) ?? (en.group ? document.querySelector(`[data-apn-n="${en.group[0]}"]`) : null);
+    const el = marked.get(String(en.n)) ?? (en.group ? marked.get(String(en.group[0])) : null);
     en.posts = resolved(el?.closest("form")?.getAttribute("action"));
   }
-  return { entries, text, alerts, next: n, actions, over: everyBox.length > maxBoxes || everyControl.length > maxControls, boxes: document.querySelectorAll("input:not([type=hidden]), textarea, select").length };
+  return { entries, text, alerts, next: n, actions, over: everyBox.length > maxBoxes || everyControl.length > maxControls, boxes: deep("input:not([type=hidden]), textarea, select").length };
 }
 
 /** More boxes or controls on one screen than any application has: the page is not read past these, and the reader stops. */
@@ -978,7 +1218,10 @@ export async function readScreen(page) {
   let start = 1;
   let best = { frame: main, boxes: -1 };
   for (const frame of frames.slice(0, 12)) {
-    await frame.evaluate(() => { for (const x of document.querySelectorAll("[data-apn-n], [data-apn-g]")) { x.removeAttribute("data-apn-n"); x.removeAttribute("data-apn-g"); } }).catch(() => {});
+    await frame.evaluate(() => {
+      const roots = [document];
+      for (let i = 0; i < roots.length && i < 400; i++) for (const x of roots[i].querySelectorAll("*")) { if (x.shadowRoot) roots.push(x.shadowRoot); for (const a of ["data-apn-n", "data-apn-g", "data-apn-toggle"]) if (x.hasAttribute(a)) x.removeAttribute(a); }
+    }).catch(() => {});
     const got = await frame.evaluate(readInPage, { start, fieldSelector: FIELD_SELECTOR, maxBoxes: MAX_BOXES, maxControls: MAX_CONTROLS }).catch(() => null);
     if (!got) continue;
     start = got.next;
@@ -986,10 +1229,11 @@ export async function readScreen(page) {
       e.frame = frame;
       // Words written to be shown one way and read another mark the entry;
       // every other word is kept as a person sees it.
-      const said = [e.label, e.text, e.near, e.placeholder, ...(e.options ?? []).map((o) => o.text)];
-      if (said.some(trickedWords)) e.tricked = true;
+      const said = [e.label, e.text, e.near, e.placeholder, ...(e.names ?? []), ...(e.options ?? []).map((o) => o.text)];
+      if (said.some(trickedWords) || namesDisagree(e)) e.tricked = true;
       // (A name is a few words; one that runs to thousands of letters is cut.)
       for (const k of ["label", "text", "near", "placeholder"]) if (typeof e[k] === "string") e[k] = seen(e[k]).slice(0, 300);
+      if (Array.isArray(e.names)) e.names = e.names.map((t) => seen(t).slice(0, 200));
       for (const o of e.options ?? []) if (typeof o.text === "string") { o.shown = o.text; o.text = seen(o.text).slice(0, 300); }
       if (e.options?.length > 400) e.options = e.options.slice(0, 400);
       entries.push(e);
@@ -1023,8 +1267,9 @@ async function doFill(page, e, value, pick) {
     await l.check({ timeout: 4000 }).catch(async () => { await l.click({ timeout: 4000, force: true }); });
     return await l.isChecked().catch(async () => (await l.getAttribute("aria-checked")) === "true");
   }
+  if (e.kind === "combobox") return await pickInList(e, l, value, pick);
   const opts = (e.options ?? []).map((o) => ({ text: o.text, n: o.n, value: o.value }));
-  const chosen = pick(opts, value, e.label);
+  const chosen = pick(opts, value, e.label) ?? secondChance(opts, value, e.label);
   if (!chosen) return false;
   if (e.kind === "select") {
     // By the line's own value where it has one (its words may hold marks
@@ -1035,22 +1280,108 @@ async function doFill(page, e, value, pick) {
   }
   if (e.kind === "radio") {
     const r = e.frame.locator(`[data-apn-n="${chosen.n}"]`).first();
-    await r.check({ timeout: 3000 }).catch(async () => { await r.click({ timeout: 3000, force: true }); });
-    const on = await r.evaluate((x) => x.checked === true || x.getAttribute("aria-checked") === "true").catch(() => false);
+    // A toggle button is pressed, not checked: a click, and read back as pressed.
+    if (e.toggle) await r.click({ timeout: 3000 }).catch(() => {});
+    else await r.check({ timeout: 3000 }).catch(async () => { await r.click({ timeout: 3000, force: true }); });
+    const on = await r.evaluate((x) => x.checked === true || x.getAttribute("aria-checked") === "true" || x.getAttribute("aria-pressed") === "true").catch(() => false);
     return on;
   }
-  if (e.kind === "combobox") {
-    await l.click({ timeout: 4000 });
-    await sleep(250);
-    const list = await l.getAttribute("aria-controls").catch(() => null);
-    const scope = list ? e.frame.locator(`[id="${list}"]`) : e.frame.locator("body");
-    const opt = scope.getByRole("option", { name: chosen.text, exact: true }).first();
-    await opt.click({ timeout: 4000 });
-    await sleep(200);
-    const holds = plain(await l.evaluate((x) => x.value ?? x.innerText).catch(() => ""));
-    return holds.toLowerCase().includes(plain(chosen.text).toLowerCase());
-  }
   return false;
+}
+
+/** The United States' states and their two-letter codes (a place written either way). */
+const US_STATES = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
+
+/**
+ * A list's line for an answer the caller's own chooser found no line for,
+ * where the same fact is plainly written another way in the list, and only
+ * then: a place ("Princeton, NJ") against a list of places, by the answer
+ * pipeline's own place reading (normalize.mjs placeOption); the United
+ * States against a phone's country-code list, as the one line that says
+ * +1 and the United States. Never another fact, never a guess between two
+ * lines. Pure.
+ */
+export function secondChance(options, value, label) {
+  const want = plain(value);
+  const asked = plain(label);
+  if (!want || !(options ?? []).length) return null;
+  if (/,\s*[A-Za-z]{2,}\s*$/.test(want) && /\b(based|located|location|live|living|reside|city|region|area|where are you)\b/i.test(asked)) {
+    const i = placeOption(options.map((o) => o.text), want);
+    // Only a line that names the person's own town, or their state and no
+    // town at all: never another town of the same state.
+    if (i >= 0) {
+      const line = plain(options[i].text).toLowerCase();
+      const town = want.split(",")[0].trim().toLowerCase();
+      const code = want.split(",").pop().trim().toUpperCase();
+      const state = (US_STATES[code] ?? code).toLowerCase();
+      const first = line.split(",")[0].trim();
+      if (line.includes(town) || first === state || first === code.toLowerCase()) return options[i];
+    }
+  }
+  if (/\b(country|dial(l)?ing|calling) code\b|\bphone (country|prefix)\b|\bcountry\b.*\bphone\b/i.test(asked) && /^(united states( of america)?|usa?|u\.s\.(a\.)?)$/i.test(want)) {
+    const one = (o) => /(^|[^\d+])\+1(?!\d)/.test(` ${o.text}`) || String(o.value ?? "") === "+1";
+    const us = options.filter((o) => one(o) && (/united states|\bU\.?S\.?A?\b/.test(o.text) || /^(us|usa)$/i.test(String(o.value ?? ""))));
+    if (us.length === 1) return us[0];
+    const plus = options.filter(one);
+    if (plus.length === 1) return plus[0];
+  }
+  return null;
+}
+
+/**
+ * A drawn list (a combobox, a button that opens a list): opened, its options
+ * read as they are now (many write them into the page only while open, and
+ * a searchable one only once something is typed), the answer's line chosen
+ * by the caller's own chooser, pressed, and read back from what the list's
+ * own box shows. Nothing chosen where no line is the answer: closed again.
+ */
+async function pickInList(e, l, value, pick) {
+  const frame = e.frame;
+  const norm = (t) => seen(t).toLowerCase();
+  const optionsNow = async () => {
+    const id = (await l.getAttribute("aria-controls").catch(() => null)) || (await l.getAttribute("aria-owns").catch(() => null));
+    const scope = id ? frame.locator(`[id="${id}"]`) : frame.locator("[role=listbox]:visible").first();
+    const texts = await scope.locator("[role=option]").evaluateAll((xs) => xs.map((x) => (x.getBoundingClientRect().height > 0 ? (x.innerText || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim() : "")).slice(0, 400)).catch(() => []);
+    // Each line with its place among the options as the page has them, so
+    // the one pressed is the one chosen, never one that merely contains it.
+    return { scope, list: texts.map((t, i) => ({ text: seen(t).slice(0, 300), shown: t, at: i })).filter((o) => o.text) };
+  };
+  let typed = false;
+  const giveUp = async () => {
+    if (typed) await l.fill("", { timeout: 2000 }).catch(() => {});
+    await l.press("Escape").catch(() => {});
+    return false;
+  };
+  await l.click({ timeout: 4000 }).catch(() => {});
+  await sleep(300);
+  let { scope, list } = await optionsNow();
+  // A searchable list that shows nothing until it is typed into: the
+  // answer's first words typed into its own box, then its lines read. What
+  // was typed is taken out again where no line is chosen.
+  if (!list.length && (await l.evaluate((x) => x.tagName === "INPUT").catch(() => false))) {
+    typed = true;
+    await l.fill(String(value).split(/[,(]/)[0].trim().slice(0, 40), { timeout: 3000 }).catch(() => {});
+    await sleep(600);
+    ({ scope, list } = await optionsNow());
+  }
+  const chosen = list.length ? pick(list, value, e.label) ?? secondChance(list, value, e.label) : null;
+  if (!chosen || !Number.isInteger(chosen.at)) return await giveUp();
+  const opt = scope.locator("[role=option]").nth(chosen.at);
+  if (norm(await opt.innerText().catch(() => "")) !== norm(chosen.shown ?? chosen.text)) return await giveUp();
+  await opt.click({ timeout: 4000 }).catch(() => {});
+  await sleep(250);
+  // Read back: the box's own value or words, or one piece of the list's own
+  // box that says exactly the line (never the question's words round it).
+  const want = norm(chosen.text);
+  const ok = await l.evaluate((x, w) => {
+    const n = (t) => String(t ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+    if (n(x.value) === w || n(x.innerText) === w || n(x.querySelector?.(".val, [class*=value i]")?.innerText) === w) return true;
+    const control = x.closest('[class*="control" i]') ?? x.parentElement;
+    if (!control) return false;
+    return Array.from(control.querySelectorAll("*")).some((y) => y !== x && !y.children.length && !y.closest("label, [role=listbox]") && n(y.innerText) === w);
+  }, want).catch(() => false);
+  if (!ok && typed) await l.fill("", { timeout: 2000 }).catch(() => {});
+  return ok;
 }
 
 /** Whether the screen changed after a press: address, or what is on it. */
@@ -1484,7 +1815,7 @@ export async function runAgent(page, ctx) {
   const chain = ctx.chain ?? chainOf(ctx.job);
   const started = Date.now();
   const counts = { steps: 0, modelCalls: 0, cacheHits: 0, rejected: 0, rejectedWhy: {}, blocked: 0, blockedBy: {}, filled: 0, uploads: 0, pressed: 0, unknown: 0, bySource: {}, notHeld: 0, held: 0, popups: 0 };
-  const state = { chain, filled: 0, uploaded: new Set(), pressedFinal: false, typed: new Set() };
+  const state = { chain, filled: 0, uploaded: new Set(), pressedFinal: false, typed: new Set(), retried: new Set() };
   const fills = [];
   const maxCalls = ctx.maxModelCalls ?? 3;
   const context = page.context();
@@ -1556,7 +1887,17 @@ export async function runAgent(page, ctx) {
       if (ctx.humanCheck && (await ctx.humanCheck(page).catch(() => false))) {
         return end({ status: "needs_help", help_reason: "captcha", stop: "human check", note: "The page asks for a human check; the fall-back reader does not get past one. Open the posting and apply by hand." });
       }
-      const screen = await readScreen(page);
+      let screen = await readScreen(page);
+      // A page that drew nothing (a script that failed, an error page with
+      // no form) before anything was typed: loaded once more, once.
+      if (!state.filled && !state.reloaded && !screen.entries.length && screen.text.length < 40) {
+        state.reloaded = true;
+        counts.reloads = (counts.reloads ?? 0) + 1;
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+        await sleep(800);
+        if (!allowedUrl(page.url(), chain)) return end({ status: "needs_help", help_reason: "error", stop: "left the employer's sites", note: "The fall-back reader stopped: the page left the employer's and its hiring system's sites. Nothing was sent from there." });
+        screen = await readScreen(page);
+      }
       if (wayOn && state.filled) {
         const went = pressOutcome({ beforeUrl: wayOn.url, afterUrl: page.url(), beforeText: wayOn.text, afterText: await allText(page), formGone: screen.boxes < 3 && !screen.entries.some((e) => FIELD_KINDS.has(e.kind) && e.required) });
         if (went.confirmed) {
@@ -1664,6 +2005,11 @@ export async function runAgent(page, ctx) {
         { const t = tripped(); if (t) return end(t); }
         if (a.op === "fill") {
           const ok = await doFill(page, e, a.value, ctx.pick).catch(() => false);
+          if (ok && a.retry) {
+            counts.retyped = (counts.retyped ?? 0) + 1;
+            if (String(a.value).trim().length >= 4) state.typed.add(String(a.value).trim());
+            continue;
+          }
           if (ok) {
             counts.filled++; state.filled++;
             const source = a.source ?? ctx.sourceOf?.(a.asked ?? e.label) ?? "the answer stack";
@@ -1690,6 +2036,26 @@ export async function runAgent(page, ctx) {
           }
         }
       }
+
+      // A question that appears only once another is answered ("Will you
+      // need sponsorship?" after "Yes"): the screen read again after its
+      // boxes were filled, and where a box that was not there before now
+      // asks something, the screen is planned again before any press (a
+      // few times at most on one screen).
+      if (actions.some((a) => a.op === "fill" || a.op === "upload") && (state.revisits ?? 0) < 3) {
+        const had = new Set(screen.entries.filter((x) => FIELD_KINDS.has(x.kind) || x.kind === "file").map((x) => `${x.kind}|${x.label}`));
+        const again = await readScreen(page).catch(() => null);
+        const fresh = (again?.entries ?? []).filter((x) => (FIELD_KINDS.has(x.kind) || x.kind === "file") && !x.filled && !had.has(`${x.kind}|${x.label}`));
+        if (fresh.length) {
+          state.revisits = (state.revisits ?? 0) + 1;
+          counts.revisits = (counts.revisits ?? 0) + 1;
+          counts.steps--;
+          // Not a screen of its own: the screens' bound is kept for screens.
+          step--;
+          continue;
+        }
+      }
+      state.revisits = 0;
 
       if (!press) {
         return end(screen.boxes || state.filled

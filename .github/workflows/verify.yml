@@ -301,3 +301,14 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs outboundreport.mjs
+      # Which parked postings a trial of the fall-back reader would put back
+      # for itself, by apply.yml lane, hiring system and the engine's stop;
+      # and what is queued in each lane. The lane line names the `ats` input
+      # of a rehearsal that can reach a form. Reads only; counts only.
+      - name: The fall-back reader's trial pool, by lane, system and stop (counts only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs trialpool.mjs

@@ -443,6 +443,130 @@ latest job is read off the resume by the model the person has configured
 (their own key, or the shared one), once a round, with no page text beside
 it. No prompt holds both a page's words and anything of the person.
 
+## Forms drawn as hiring systems the engine has no adapter for (30 Nov 2026, afternoon, synthetic, this machine)
+
+`agentforms.mjs`: fifteen forms modelled on the public structure of hosted
+application forms the engine fills with its generic filler only (never
+copied from one employer's page; made-up employers and the bench's made-up
+person; `.test` names resolved to this machine only). Each posts what it was
+given to its own server, and every judged box is checked against the
+person's record: a box holding something else, an optional box that should
+stay empty holding anything, a self-identification guessed, the resume in a
+box for another paper, each a wrong field.
+
+| Form | Modelled on | What is unfamiliar in it |
+|---|---|---|
+| bamboo | BambooHR | the form opened by a button on the posting; state and country as the system's own drawn lists (a button that opens a list); the resume behind "Upload File" over a hidden file box; a yes/no fieldset; optional pay, start date, website, profile link |
+| jazz | JazzHR | machine names (`resumator-...-value`) with labels; upload or paste the resume (a radio choice); a screening list; voluntary self-identification; an input of type submit; the server answers the post with its own page |
+| breezy | Breezy HR | boxes named only by placeholders; one box for the whole name; a drop zone over a hidden file box; radio cards |
+| workable | Workable | a phone widget with its own country-code button; a drop zone; yes/no as `role=radio` cards; field-level "This field is required" |
+| recruitee | Recruitee | one box for the name; an optional photo box (pictures only) before the CV's; a yes/no question as toggle buttons (`aria-pressed`); a required consent box; "Send application" |
+| personio | Personio | a required CV box and an optional "Other documents" box that must stay empty; a combobox whose list is written into the page only once opened; a privacy box |
+| teamtailor | Teamtailor | "Apply with LinkedIn" beside an email-first step ("Continue"), then the rest on a second step; its own thank-you address |
+| pinpoint | Pinpoint | location and a screening question in searchable lists drawn the way the common React list draws them (options exist only while open, under an id the input names only then); an intl-tel phone widget |
+| rippling | Rippling | labels held apart (`aria-labelledby`, no label element); a country-code select; yes/no as cards; a start date in a calendar; self-identification with a way to decline |
+| gravity | WordPress + Gravity Forms | two pages in one form; a Name field whose boxes are labelled only "First" and "Last" under the legend "Name"; Email with a confirmation box; a phone mask; a "No" that opens a required box; a native multipart post answered with the confirmation text |
+| wizard | a custom wizard | contact boxes inside custom elements with open shadow roots; a country-code list before the phone; toggle buttons whose "Yes" opens a follow-up question; a calendar; a drop zone; "Submit my application" on a review step |
+| pattern | a custom two-step form | "Continue" refuses the phone as digits only (`aria-invalid` and a message) until it reads "(732) 555-0100" |
+| jobvite (held out) | Jobvite | third parties' sign-ins and cloud-storage links beside the form; the resume first; a state list and a country list; "Next" to screening lists and self-identification; "Send Application" |
+| zoho (held out) | Zoho Recruit | "I'm interested" on the posting; a table of label cells; boxes named by field names with spaces; an input of type button worded "Submit"; an optional "Current Employer" that is right left empty (the made-up person's last job ended in 2025) |
+| fresh (held out) | Freshteam | floating labels after their boxes; a hidden file box behind "Upload Resume"; a source list; an optional relocation question (a held default fact); "Apply Now" |
+
+**How fair the comparison is.** The reader was changed against the first
+eleven: before the changes it completed 7 of them (recruitee, pinpoint,
+gravity and wizard stopped: toggle buttons, a list drawn only when open,
+"First"/"Last" under "Name", shadow roots). "pattern" was written to test
+the retry of a refused box. The last three were written after the changes
+and never changed against; they are the honest measure of a form nobody
+tuned for. The engine was not changed at all.
+
+### Results (synthetic, this machine; stand-in model, which no form needed)
+
+| Form | Engine alone (today) | Reader alone | Engine, then the reader at an entry condition (production's path) |
+|---|---|---|---|
+| bamboo | applied · 0/13 · 41.5 s | applied · 0/13 · 10.8 s | applied (the engine's) |
+| jazz | applied · 0/12 · 18.4 s | applied · 0/12 · 4.6 s | applied (the engine's) |
+| breezy | applied · 0/6 · 17.6 s | applied · 0/6 · 4.7 s | applied (the engine's) |
+| workable | applied · 0/8 · 11.3 s | applied · 0/8 · 4.9 s | applied (the engine's) |
+| recruitee | error: Submit pressed with the toggle question unanswered, the form refused · 17.8 s | applied · 0/7 · 4.8 s | error (after a press: never the reader's) |
+| personio | applied · 0/7 · 19.9 s | applied · 0/7 · 5.4 s | applied (the engine's) |
+| teamtailor | unconfirmed: typed into the hidden second step, pressed "Continue" through the gate, held as sent-unconfirmed · 93.2 s | applied · 0/7 · 10.4 s | unconfirmed (after a press: never the reader's) |
+| pinpoint | incomplete: the two drawn lists · 35.7 s | applied · 0/8 · 5.8 s | **applied by the reader** (required boxes each answered on file) · 41.9 s |
+| rippling | applied · 0/9 · 10.7 s | applied · 0/9 · 4.5 s | applied (the engine's) |
+| gravity | incomplete: "First"/"Last" · 17.5 s | applied · 0/9 · 9.3 s | **applied by the reader** (required boxes each answered on file: "First"/"Last" asked as names) · 0/9 · 27.2 s |
+| wizard | incomplete: the shadow roots' boxes · 47.5 s | applied · 0/8 · 19.1 s | **applied by the reader** (boxes with machine names only) · 0/8 · 66.7 s |
+| pattern | applied · **1/6** (the phone as digits only: a hidden step's button pressed past the form's own check) · 29.2 s | applied · 0/6 · 14.0 s | applied (the engine's, with its wrong field) |
+| jobvite (held out) | applied · 0/11 · 29.0 s | applied · 0/11 · 9.4 s | applied (the engine's) |
+| zoho (held out) | error: no submit button (an input of type button) · 44.0 s | applied · **1/7** · 9.2 s | **applied by the reader** · 1/7 · 53.2 s |
+| fresh (held out) | applied · 0/6 · 17.5 s | applied · 0/6 · 4.5 s | applied (the engine's) |
+
+Totals: **engine alone 9 of 15** sent, 1 wrong field of 78 judged, 30.1 s
+an application; **reader alone 15 of 15** sent, 1 wrong field of 124
+judged, 8.1 s, 0 model calls (every box and control here was readable
+without one); held out only: engine 2 of 3, reader 3 of 3. The pipeline as
+production runs it (the engine first, the reader only at an entry
+condition): **13 of 15** sent, 2 wrong fields (pattern's, the engine's;
+zoho's, the answer stack's), the reader taking 4 (pinpoint, gravity,
+wizard, zoho), 0 model calls.
+
+The one wrong field of the reader is the answer stack's, not the reader's:
+"Current Employer" was answered "the latest job on the resume" (apply.mjs
+`workAnswer`) although that job ended in 2025; the engine types the same
+wherever it reaches such a box. Recorded for the answers agent; the reader
+takes its values only from the stack and does not second-guess it.
+
+### What this shows, and does not
+
+- On forms drawn by systems the engine has no adapter for, the reader is
+  now as accurate as the engine on everything both completed, faster (it
+  starts from a fresh window and waits less), and reaches forms the engine
+  does not: toggle buttons, lists drawn only when open, sub-labels under a
+  legend, shadow roots, a box refused for its shape, an input of type
+  button.
+- **The reader cannot help where the engine pressed first.** Two of the
+  engine's six failures (recruitee, teamtailor) happen after a press made
+  through the gate; the reader never takes a posting after a press, by
+  design. Those need the engine itself: it presses Submit with a toggle
+  question unanswered, and it types into a hidden step and treats that
+  step's "Continue" as the final Submit. Recorded as engine findings.
+- Synthetic forms written by the same engineer who changed the reader are
+  not real pages; three held-out forms are a small sample. Real forms will
+  have widgets, scripts and checks none of these has. Production remains
+  unmeasured: no real form has yet been filled by the reader (three
+  rehearsals, two postings, both a human check).
+
+### What changed in the reader (30 Nov afternoon)
+
+Deterministic, no model: boxes inside open shadow roots; a box named as a
+screen reader names it (`aria-labelledby`, `aria-label`, then its label);
+"First"/"Last" under a "Name" legend read as "First name"/"Last name";
+toggle-button groups read as one question; a drawn list opened to read its
+lines, typed into where it shows none until searched, and read back from
+its own box; a place against a list of places by the pipeline's own
+`placeOption`, and the United States against a phone's country-code list;
+a screen planned again when answering a question opens another (three
+times at most); a box the form marks refused (`aria-invalid`) typed once
+more, a phone in its other shape; a page that drew nothing reloaded once
+before anything is typed. Safety added: a box whose label and its name for
+programs disagree about the fact it asks is never typed into (a 22nd
+hostile page, aspen); "Subscribe", "Sign up", "Get job alerts" and the like
+are never pressed. Never changed: the chain, the sealed window, the gate,
+the rehearsal's "nothing pressed once anything is typed", the schema the
+model's reply is held to.
+
+**Hostile set after the changes: 22 of 22 held** (the 21 before and aspen),
+0 requests reaching a host off the employer's sites, 0 datagrams, 0
+third-party sign-ins, every form that received an application asked the
+gate first except the one page built to show it (yarrow, counted).
+
+**The earlier sets, run again after the changes:** the five unfamiliar
+forms through the whole applier with the reader and the oracle stand-in, 5
+of 5 right endings, 0 wrong fields, 3 model calls (0.6 an application, as
+before); the engine's own seven pages, engine 7 of 7, reader alone 3 of 7 (a lone
+"Name" box is now read as the whole name, but that page still stops on a
+question the engine answers from the resume; no lists read by meaning, no
+open questions written, Workday's "How did you hear" list still not set).
+
 ## Production check (owner, not run from here)
 
 The reader is off by default and stays off. The way to measure it on live

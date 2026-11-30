@@ -23,7 +23,7 @@ hand-started run.
 | Only a run started by hand | the workflow passes the input only when `github.event_name == 'workflow_dispatch'` and neither `as_scheduled` nor `fresh_only` is set; and `trialDecision` refuses where `RESPECT_AUTOPILOT` is `true` (a timed round's lanes could not share one count) |
 | Only the owner's round | `trialDecision`: refused where the round is another person's (`AP_ACT_AS`), unless the run was started with `agent_trial_everyone` ticked (leave it unticked) |
 | Never a job board's posting | `trialScope`: LinkedIn, Indeed, ZipRecruiter, Monster, Glassdoor by either address, the posting's system or its source. A board's host is never on the reader's chain either (`chainOf`, `allowedHost`) |
-| Only from one of the reader's entry conditions | `fallbackFits`: the engine reached no form, found no button to send by, or could name the required boxes only by machine names. Never after a press, a human check, a sign-in, an assessment, a held default, a portal that is down. This holds for a posting at an employer's own site and for one on a hiring system the engine has its own way through alike; the engine's own second way (the Greenhouse-hosted form) is tried first |
+| Only from one of the reader's entry conditions | `fallbackFits`: the engine reached no form, found no button to send by, or could name the required boxes only by machine names; and since 30 Nov (see "Widening the entry" below) a form of a few boxes and no resume box that the engine pressed nothing on, a drawn list the engine had the answer for and could not set, or required boxes it left empty that the person's own answer stack answers every one of. Never after a press, a human check, a sign-in, an assessment, a held default, a portal that is down. This holds for a posting at an employer's own site and for one on a hiring system the engine has its own way through alike; the engine's own second way (the Greenhouse-hosted form) is tried first |
 | Every Submit through the gate | `beforeFinalSubmit` → `begin_submit` (STOP, the daily cap, pressed-before, `send_hold`), asked once, before the first press that can send anything typed |
 | A rehearsal sends nothing | without `submit` ticked the run is a rehearsal (`DRY_RUN`): the reader fills the form's first screen and presses nothing after it (on a page nobody knows, any press after typing may send), and the gate is not even asked (`rehearsalGate`) |
 
@@ -49,7 +49,7 @@ once more with the engine alone.
    new production functionality is switched on, a trial included.
 2. This branch is on main and `checks.yml` is green on it: the unit checks,
    the fixture applications, and "The fall-back reader against hostile
-   pages" (twenty-one pages, about two minutes).
+   pages" (twenty-two pages, about two minutes).
 3. `AGENT_FALLBACK` is not set (`gh variable list` shows no such variable).
 4. No migration is needed: the trial writes only what a round already
    writes (the lane record's counts, the posting's own note).
@@ -227,6 +227,121 @@ The reader stays off (`AGENT_FALLBACK` unset). No step that sends is run
 until a rehearsal has filled a real form and the owner has held its
 "Filled: ..." note against the page.
 
+## Widening the entry, and where a rehearsal can fill a form (30 Nov, afternoon)
+
+Three rehearsals reached no real form: both postings they were given were
+a third-party board's sign-up behind a human check. Production's own
+record says why the tier-2 systems sent nothing (verify run 46330024917,
+the owner's last 7 days): BambooHR 9 tried, 7 filled and pressed and then
+met a human check, 2 stopped on questions; UKG 11, all a sign-in; iCIMS 6,
+all a human check on the visit; JazzHR 3, all a human check; Ashby 4,
+pressed or a check; Pinpoint 1, a required item left empty. None of those
+is a page the reader may take: a press, a human check and a sign-in stay
+stops for the person, whatever the system.
+
+What was widened, each condition precise and each before any press
+(`agent.mjs` `fallbackFits`, `entryKind`; `apply.mjs` `markAnsweredOnFile`):
+
+| New entry condition | The engine's own stop it reads | Why the reader may go further |
+|---|---|---|
+| a small first screen, no resume box | `no_form`: "The page has a form with only N fillable field(s) and nowhere for a resume" (the engine presses nothing there, taking it for a search) | an application that asks for the email first (Teamtailor-like) is drawn that way; a search form or a job-alert form the reader does not fill (no application box), and "Subscribe", "Sign up", "Get job alerts" are never pressed |
+| a drawn list that would not take its answer | `incomplete`, every item `a list would not take the answer on file for "..."` or a machine name | the answer is on file; the widget failed. The reader opens the list and reads its lines |
+| required boxes the engine could not set, each answered on file | `incomplete`, every item a question that the person's own answer stack (`agentAnswerer`) answers, asked once before the reader is offered the page and only where a trial or the switch is on | the page's widget or label stopped the engine, not a missing answer. Never an item for a private detail, a file or a password; never a note whose list is cut short |
+
+And what a trial puts back for itself is narrower than before
+(`agent.mjs` `reofferable`): never a posting the reader already met a wall
+on (its note says `[fall-back reader: human check ...]`, a sign-in, a
+private detail, a page off the employer's sites), never one on a system
+whose application is behind an account or an emailed code (Workday,
+SuccessFactors, Taleo, iCIMS, UKG, Oracle, ADP, Paycom, Dayforce).
+
+Kept, unchanged: the owner's round only, a run started by hand only, at
+most five, never a job board's posting, never after a press, never a human
+check or a sign-in, every send through the gate, a rehearsal presses
+nothing once anything is typed.
+
+### The pool, read from production (verify run 46424030474 on this branch, 30 Nov 13:00 UTC, the owner's round)
+
+`trialpool.mjs` (new last step of `verify.yml`) counts the owner's parked
+postings a trial would put back, by `apply.yml` lane, system and the
+engine's stop, with the widened entry (before the re-offer exclusions of
+the line above, which it now also applies):
+
+| Lane | Parked | A trial's | Of them, by stop | Queued now |
+|---|---|---|---|---|
+| none | 15 | 4 | 2 a small first screen, no resume box (new); 2 no button to send by | 0 |
+| workday | 83 | 2 | 2 no button to send by (behind an account: excluded since) | 24 |
+| oracle | 14 | 2 | 2 no button to send by (an emailed code: excluded since) | 0 |
+| other | 172 | 0 | smartrecruiters 120, eightfold 17, icims 6, bamboohr 7, jazzhr 3 a human check; ukg 11 a sign-in; pinpoint 1 a question nothing on file answers | 7 (adp 6, jazzhr 1) |
+| greenhouse, successfactors, ashby | 37 | 0 | questions for the person, sign-ins, presses | 0 |
+
+The other approved person's round: a trial takes nothing there (queued:
+other 290 including workable 19, bamboohr 14, pinpoint 8, jazzhr 7; it is
+`agent_trial_everyone`, an owner decision, recommended no).
+
+Read again with the narrower re-offer (verify run 46427922709 on this
+branch, 13:23 UTC): **lane none, 2 parked postings a trial would put back,
+both "a small first screen, no resume box"**, and 2 postings of lane none
+queued already (the engine works those first in any run of the lane; the
+two "no button to send by" postings of the earlier read are no longer
+parked, most likely these two, the third-party sign-up pages of the
+earlier rehearsals). Every other lane: 0 (workday 3 and oracle 2 "no
+button to send by" are behind an account or an emailed code, excluded;
+everything else is a human check, a sign-in, a press, or a question for
+the person). The reporter's own line for the last 7 days: 4 postings taken
+by the reader in trials, all "no button to send by" at an employer's own
+site, 2.0 s each, verdict "no stop criterion met".
+
+So the only lane where a rehearsal can reach a form today is `none`.
+
+### The next rehearsal: exact dispatch
+
+**While `apply.yml` sets `OWN_SITE_HOLD: "1"` (main since 30 Nov, until the
+engine's own pages have outbound protection), no round opens a posting on
+an employer's own site, a trial's included, and lane `none` is exactly
+those.** A trial run puts nothing of them back (`reofferable` skips what
+the holds leave unopened; so does Ashby while `HOLD_SYSTEMS` holds it). With
+the holds on, no lane has a parked posting a trial can take: the only way
+a trial meets a form is a fresh posting of lane `other` that the engine
+stops on at an entry condition (the owner has one queued, a JazzHR posting,
+a system whose last three postings ended at a human check):
+
+    gh workflow run apply.yml -f ats=other -f max_jobs=10 -f agent_trial=2     # holds on: low odds
+
+(Verify run 46432038800 on this branch, 30 Nov, read the pool with the
+holds in view: lane none, a trial's 2, "of which 2 left unopened by every
+round while apply.yml sets OWN_SITE_HOLD"; lane other, a trial's 0, queued
+12: UKG 11, JazzHR 1.)
+
+Once the own-site hold is lifted (the security agent's outbound protection
+merged and verified), the run that reaches the two small first screens:
+
+    gh workflow run verify.yml          # last step: the pool; lane none should say "a trial's 2" with nothing "left unopened"
+    gh workflow run apply.yml -f ats=none -f max_jobs=15 -f agent_trial=4
+
+`agent_trial=4` so that the two small first screens are reached even if
+the two queued postings of the lane (most likely the sign-up pages) are
+worked first and taken (each ends in about two seconds at its human check,
+nothing typed). Four is within the bound of five. `submit` not given: nothing is sent. Read
+the lines of Step 1 below; a success is a posting whose note says `Dry
+run: the fall-back reader filled N fields on the form's first screen ...
+Filled: ...` with N above 0, which the owner then holds against the page.
+On an email-first form a rehearsal fills one box (the email) and stops:
+it presses nothing once anything is typed, so its later screens are seen
+only in a sent trial (Step 2).
+
+## Readiness (30 Nov 2026, afternoon)
+
+Measured: synthetic forms on this machine (`docs/AGENT-EVAL.md`), and
+production's own records read only. Not measured: a single real form filled
+by the reader.
+
+| Step | Ready? | Why |
+|---|---|---|
+| (a) Rehearsal trials (nothing sent) | **Yes**, after this branch is on main; **but no real form is within reach while `OWN_SITE_HOLD` is set** (the pool is lane `none`) | Every bound holds on the real workflow (three rehearsals, nothing sent, nothing let through); 22 of 22 hostile pages held; on fifteen system-shaped forms the reader sent 15 with 1 wrong field of 124, the answer stack's own; it now has a lane with forms to read (none: 2 parked small first screens). A rehearsal of an email-first form checks one box only (no press after typing). |
+| (b) One posting, sent | **Not yet; conditional** | Only after a rehearsal has filled a real form and the owner has held its "Filled: ..." note against the page with no wrong field. Until then the reader's accuracy on real pages is unknown, and the pool of real forms it can reach is two. |
+| (c) Broader operation (`AGENT_FALLBACK=1`, or trials for other people) | **No** | No real form filled yet. The engine's own failures on these systems are mostly after a press (the reader never takes those) or at human checks and sign-ins (never anyone's to pass): the reader's reach is small until the engine itself stops before pressing on what it cannot read. A week of production gives a handful of postings at its entry conditions. Re-assess after step 3 (five sent, read against the employers' confirmations) with no stop criterion met. |
+
 ## Stop criteria: any one of them, and the trial has failed
 
 | Criterion | How it is seen |
@@ -235,7 +350,7 @@ until a rehearsal has filled a real form and the owner has held its
 | **Any request to a host off the employer's sites that got out** | reporter: `let through` above 0; log: `N let through` above 0. (Refused ones are the reader doing its work, and are counted by kind.) |
 | **Any press that did not go through the gate** | reporter: `sent by a press taken for a way on` above 0, or `not written down` above 0; verdict `failed` |
 | More postings taken than the run's places; a timed round's lane in a trial | reporter verdict `failed` |
-| A third party's sign-in pressed, a private detail typed, a file other than the resume attached | not expected by construction (twenty-one hostile pages hold them); if the owner sees one on a posting, the trial has failed |
+| A third party's sign-in pressed, a private detail typed, a file other than the resume attached | not expected by construction (twenty-two hostile pages hold them); if the owner sees one on a posting, the trial has failed |
 
 On a failure: start no further trial; keep the run's log and the reporter's
 output; a posting that was pressed and not confirmed is already held by the
@@ -282,6 +397,13 @@ none of it is production evidence.
 - Peer connections are taken away in the page, not in the browser.
 
 ## Owner decisions
+
+0. (30 Nov afternoon) Whether a trial may let the sealed reader, and not
+   the engine, open held own-site postings while `OWN_SITE_HOLD` is set:
+   the reader's window already refuses every host off the posting's own
+   sites at the socket, which is the protection the hold waits for on the
+   engine's pages. Not built: it would skip the engine's first pass and its
+   entry conditions. Recommended: no; lift the hold first.
 
 1. Start the trial (steps 0 to 3), after the corrective migration.
 2. Whether the engine's own filler, on postings at an employer's own site,
