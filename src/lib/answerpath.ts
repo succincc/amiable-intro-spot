@@ -155,7 +155,10 @@ function employmentKey(question: string, company: string): string {
     // "Are you currently (now) or have you ever (previously) been employed by X": now or
     // before, the same as "ever" (which takes in now): read as that (answerpath.mjs).
     .replace(/^(?:are|were) you (?:currently|presently|now) or have you (?:ever |previously |at any time )*(?:been )?(?=(?:employed|worked|an? (?:employee|contractor))\b)/, "have you ever been ")
-    .replace(/^have you ever been worked\b/, "have you ever worked");
+    .replace(/^have you ever been worked\b/, "have you ever worked")
+    // "any of the X Family of Companies" (Workday): X and its companies, as
+    // "X or any of its companies" reads (mx/answers, 30 Nov 2026).
+    .replace(/\b(?:any (?:of )?)?(?:the )?this employer (?:family of (?:companies|brands|businesses)|family)\b/g, "this employer or any of its family of companies");
 }
 
 const FOLLOW_UP =
@@ -189,7 +192,7 @@ export type Prior = { names: string[]; group: boolean; variant: "any" | "current
 export function priorEmployment(question: string, company = ""): Prior | null {
   const k = employmentKey(question, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
-  if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) return null;
+  if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (
     !/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(
       k,
@@ -439,7 +442,7 @@ export function stemStatement(
 ): { id: string; settled: boolean } | null {
   const k = employmentKey(stem, company).replace(/ ?\S*$/, "");
   if (k.length < 20 || FOLLOW_UP.test(k)) return null;
-  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) {
+  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) {
     const at = times["resume_complete"];
     const words = questionKey(profile?.["resume_text"]).split(" ");
     const names = employerNames(company);

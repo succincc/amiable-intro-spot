@@ -261,8 +261,8 @@ async function main() {
     const { forQuestionnaire } = await import("./src/lib/review.ts");
     const { buildQuestionnaire } = await import("./src/lib/questionnaire.ts");
     const qi = forQuestionnaire(profileRow, marks);
-    const q = buildQuestionnaire({ jobs, answers, profile: qi.profile, statements: qi.statements, held: qi.held, statementTimes: qi.statementTimes });
-    const blocked = new Set(q.blocking.map((b) => b.jobId));
+    const qn = buildQuestionnaire({ jobs, answers, profile: qi.profile, statements: qi.statements, held: qi.held, statementTimes: qi.statementTimes });
+    const blocked = new Set(qn.blocking.map((b) => b.jobId));
     const reoffer = cols.includes("reoffered_for");
     const why = {};
     let n = 0;
@@ -273,7 +273,7 @@ async function main() {
       n++;
       bump(why, stillWaitingWhy(j, { ...nowW, reoffer }));
     }
-    console.log(`answer audit: answered in the review and still waiting ${q.answeredStillWaiting} (engine reads ${n}); why each is still parked: ${Object.entries(why).map(([k, v]) => `${k} = ${v}`).join(" | ") || "none"}`);
+    console.log(`answer audit: answered in the review and still waiting ${qn.answeredStillWaiting} (engine reads ${n}); why each is still parked: ${Object.entries(why).map(([k, v]) => `${k} = ${v}`).join(" | ") || "none"}`);
   } catch (err) {
     console.log(`answer audit: answered-and-waiting check not run (${String(err?.message ?? err).slice(0, 80)})`);
   }

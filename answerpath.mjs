@@ -227,7 +227,10 @@ function employmentKey(question, company) {
     // "Are you currently (now) or have you ever (previously) been employed by X": now or
     // before, the same as "ever" (which takes in now): read as that.
     .replace(/^(?:are|were) you (?:currently|presently|now) or have you (?:ever |previously |at any time )*(?:been )?(?=(?:employed|worked|an? (?:employee|contractor))\b)/, "have you ever been ")
-    .replace(/^have you ever been worked\b/, "have you ever worked");
+    .replace(/^have you ever been worked\b/, "have you ever worked")
+    // "any of the X Family of Companies" (Workday): X and its companies, as
+    // "X or any of its companies" reads (mx/answers, 30 Nov 2026).
+    .replace(/\b(?:any (?:of )?)?(?:the )?this employer (?:family of (?:companies|brands|businesses)|family)\b/g, "this employer or any of its family of companies");
 }
 
 const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
@@ -247,7 +250,7 @@ const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)
 export function priorEmployment(question, company = "") {
   const k = employmentKey(question, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
-  if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) return null;
+  if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (!/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(k)) return null;
   // The employer: after the last "for / at / by / with / to", up to what
   // the form says of its other companies and of the capacity.
@@ -659,7 +662,7 @@ const RELATIVE_STEM = /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|fam
 export function stemPlan(stem, company = "", p = {}, at = {}) {
   const k = employmentKey(stem, company).replace(/ ?\S*$/, "");
   if (k.length < 20 || FOLLOW_UP.test(k)) return null;
-  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) {
+  if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) {
     if (p?.statements?.resume_complete !== "Yes") return null;
     if (!(at?.resume_complete && Date.parse(at.resume_complete) >= Date.parse(GROUP_WORDING_AT))) return null;
     const words = questionKey(p?.resume_text ?? "").split(" ");
