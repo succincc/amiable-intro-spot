@@ -1232,10 +1232,10 @@ function answerQuestion(label, p) {
   // Sharing a personal social profile with an employer is nobody's default.
   if (/willing to share your (facebook|twitter|instagram|tiktok|x|social)/i.test(String(label))) return "No";
   if (has(label, "background check", "drug screen", "drug test")) return p.can_background_check;
-  // Commuting is the premise of this whole system — it only ever offers jobs
-  // inside the radius the user set — so yes is their own stated position.
   // "Do you reside within a commutable distance to one of the locations?": the posting measured inside the person's own radius (commutable.mjs).
   { const c = commutableAnswer(label, p ? POSTING.get(p) : null, KNOW.search?.radius_miles); if (c) return c; }
+  // Commuting is the premise of this whole system — it only ever offers jobs
+  // inside the radius the user set — so yes is their own stated position.
   if (has(label, "commute", "commuting")) return "Yes";
   // A blank preference blocks the whole application, so answer it the way
   // the search itself is set up — this system only ever offers jobs inside

@@ -7642,7 +7642,7 @@ if (process.features?.typescript) {
     ["Yes", null, null, null, null, null, null]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("commutable: asked in answerQuestion before the commute rule, with the posting and the person's radius",
-    /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,80}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
+    /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,240}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
