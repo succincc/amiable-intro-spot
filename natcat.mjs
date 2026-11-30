@@ -604,13 +604,15 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     fresh.push(...found);
   }
 
-  // 2. The public lists.
+  // 2. The public lists. Every record read is kept for the cold tier (CATALOGUE_COLD_OUT): public business data only.
+  const cold = [];
   for (const kind of ["fdic", "ipeds"]) {
     if (!WANT.includes(kind)) continue;
     // A list is asked for only when there is room after discovery's own finds.
     if (fresh.length >= room && process.env.CATALOGUE_READ_LISTS !== "always") { console.log(`${kind}: not asked this run (no room after discovery's finds)`); continue; }
     try {
       const list = kind === "fdic" ? fdicEmployers(await getBody(SOURCES.fdic.urls)) : ipedsEmployers(csvRows(unzipText(await getBody(SOURCES.ipeds.urls, { json: false }), /^hd\d{4}\.csv$/i) ?? ""));
+      for (const e of list) cold.push({ name: e.name, domain: e.domain, careers_url: e.site, state: e.state, source: e.source, industry: e.industry, size: e.size });
       const tally = {};
       const rows = freshFromList(list, held, tally);
       const inHome = rows.filter((r) => ctx.states.has(r.state)).length;
@@ -637,6 +639,12 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   console.log(`at ${b.employers} employers: about ${b.rows} rows, ${b.mb} MB; ${b.reads_per_day} reads a day (${b.mb_per_day} MB); ${b.days_to_resolve} day(s) for the resolver to look at all`);
   const twenty = budget(20000);
   console.log(`at 20000 employers: about ${twenty.rows} rows, ${twenty.mb} MB; ${twenty.reads_per_day} reads a day (${twenty.mb_per_day} MB); ${twenty.days_to_resolve} day(s) to resolve`);
+
+  if (process.env.CATALOGUE_COLD_OUT) {
+    for (const r of fresh.filter((x) => x.source === "found")) cold.push({ name: r.name, domain: r.domain, careers_url: r.careers_url, state: r.state, source: "found", industry: null, size: null });
+    if (cold.length) (await import("node:fs")).writeFileSync(process.env.CATALOGUE_COLD_OUT, cold.map((r) => JSON.stringify({ ...r, state: r.state ?? "XX", seen: new Date().toISOString().slice(0, 10) })).join("\n") + "\n");
+    console.log(`cold tier: ${cold.length} record(s) written for the columnar step`);
+  }
 
   if (APPLY && now.length) {
     let added = 0;
