@@ -42,7 +42,7 @@ export function stateOf(job, linked = []) {
 }
 
 /** The report's lines. Pure, given the engine's matching code (`lib`: matchJob, placeReceipt, joinedName). */
-export function receiptGap({ jobs = [], mail = [], days = 90, lib }) {
+export function receiptGap({ jobs = [], mail = [], others = [], days = 90, lib }) {
   const lines = [];
   const name = (c) => lib.joinedName(c);
   const sentT = (j) => (Number.isFinite(t(j.applied_at)) ? t(j.applied_at) : t(j.submitted_at));
@@ -75,6 +75,33 @@ export function receiptGap({ jobs = [], mail = [], days = 90, lib }) {
     else inc(looseWhy, "names no employer applied to, and none sent within 45 minutes (not ours, or the person's own)");
   }
   lines.push(`  receipts on file matched to no application: ${loose.length} ${JSON.stringify(looseWhy)}`);
+  // The receipts held at an employer applied to more than once, shared out again by the engine's rule as it now is (spreadReceipts: a requisition number or the title quoted, then the clock).
+  const linkedReceipts = mail.filter((m) => m.job_id && m.category === "confirmation");
+  const moves = lib.spreadReceipts(sentApps.map((a) => ({ ...a, url: jobs.find((j) => j.id === a.id)?.url ?? null })), linkedReceipts.map((m) => ({ message_id: m.message_id, job_id: m.job_id, received_at: m.received_at, text: `${m.subject ?? ""} ${m.snippet ?? ""}` })));
+  const movedTo = new Map(moves.map((mv) => [String(mv.message_id), mv.job_id]));
+  const receiptsAfter = new Map();
+  for (const m of linkedReceipts) { const to = movedTo.get(String(m.message_id)) ?? m.job_id; receiptsAfter.set(to, (receiptsAfter.get(to) ?? 0) + 1); }
+  {
+    const firmOf = new Map(sentApps.map((a) => [a.id, name(a.company)]));
+    const count = {};
+    for (const a of sentApps) inc(count, firmOf.get(a.id) || a.id);
+    const shared = linkedReceipts.filter((m) => (count[firmOf.get(m.job_id)] ?? 0) > 1);
+    const quotesReq = shared.filter((m) => /(?:^|[^a-z0-9])(?:j?r|req(?:uisition)?|job[\s_-]?id|job\s+(?:number|no\.?))[\s#:._-]{0,3}\d{4,}(?![0-9])/i.test(`${m.subject ?? ""} ${m.snippet ?? ""}`)).length;
+    lines.push(`  receipts shared out again among applications at one employer: ${moves.length} moved; receipts held at employers applied to more than once ${shared.length}, quoting a requisition number in their first words ${quotesReq}`);
+  }
+
+  // Mail put with its application but read as nothing (category other), read again now by the engine's reader (its subject and first words: the whole text is not fetched for these).
+  {
+    const ids = new Set(sentApps.map((a) => a.id));
+    const again = {};
+    for (const m of others) {
+      if (!m.job_id || !ids.has(m.job_id)) continue;
+      const c = lib.classifyEmail(m.subject, m.snippet).category;
+      inc(again, c);
+      if (c === "confirmation" && !placedTo.has(m.job_id)) placedTo.set(m.job_id, "read again as a receipt");
+    }
+    lines.push(`  mail with its application read as nothing: ${Object.values(again).reduce((a, b) => a + b, 0)}; read again now ${JSON.stringify(again)}`);
+  }
 
   // Each employer: does it send receipts at all?
   const byFirm = new Map();
@@ -84,16 +111,26 @@ export function receiptGap({ jobs = [], mail = [], days = 90, lib }) {
   for (const [k, list] of byFirm) firmSends.set(k, list.some((r) => receiptsOf(r).length > 0 || placedTo.has(r.j.id)) || loose.some((m) => k.length >= 4 && `${m.subject ?? ""} ${m.body ?? m.snippet ?? ""}`.toLowerCase().replace(/[^a-z0-9]+/g, "").includes(k)));
 
   const why = (r) => {
+    if (placedTo.get(r.j.id) === "read again as a receipt") return "a receipt with its application, read as nothing at the time";
     if (placedTo.has(r.j.id)) return "a receipt on file, matched to no application; the matcher places it now";
     const k = name(r.j.company) || `id ${r.j.id}`;
     const sibs = (byFirm.get(k) ?? []).filter((x) => x !== r);
     const mine = sentT(r.j);
-    if (sibs.some((x) => receiptsOf(x).length > 1 || receiptsOf(x).some((m) => { const d = t(m.received_at) - mine; return d >= -120_000 && d <= WINDOW; }))) return "a receipt filed under another application at the same employer";
+    if ((receiptsAfter.get(r.j.id) ?? 0) > 0) return "a receipt filed under another application at the same employer; shared out to this one now";
+    if (sibs.some((x) => receiptsOf(x).some((m) => { const d = t(m.received_at) - mine; return d >= -120_000 && d <= WINDOW; }))) return "a receipt under another application at the same employer arrived within 45 minutes of this one (which one it answers cannot be told)";
+    if (sibs.some((x) => receiptsOf(x).length > 1)) return "another application at the same employer holds two or more receipts, none near this one in time";
     if (firmSends.get(k)) return "the employer sends receipts; none on file for this one";
     if (sibs.some((x) => (linkedOf.get(x.j.id) ?? []).length)) return "the employer wrote about another application only, no receipts";
     return "nothing on file from this employer (it sends no receipt, as far as the mailbox shows)";
   };
 
+  // Confirmed after the receipts on file are placed and shared out: one that loses its only receipt, and nothing else from the employer, is not.
+  const byOther = (r) => ["interview", "offer", "rejected"].includes(String(r.j.status)) || (linkedOf.get(r.j.id) ?? []).some((m) => ANSWERS.has(String(m.category)) && m.category !== "confirmation");
+  const confirmedAfter = (r) => {
+    const had = receiptsOf(r).length, has = receiptsAfter.get(r.j.id) ?? 0;
+    if (placedTo.has(r.j.id) || has > 0 || byOther(r)) return true;
+    return r.state === "confirmed" && !(had > 0 && has === 0);
+  };
   const bySys = new Map();
   for (const r of ourRows) { const s = String(r.j.ats || "own site"); (bySys.get(s) ?? bySys.set(s, []).get(s)).push(r); }
   const total = { n: 0, conf: 0, sends: 0, sendsConf: 0, after: 0, sendsAfter: 0 };
@@ -104,8 +141,8 @@ export function receiptGap({ jobs = [], mail = [], days = 90, lib }) {
     const conf = list.filter((r) => r.state === "confirmed").length;
     const sending = list.filter((r) => firmSends.get(name(r.j.company) || `id ${r.j.id}`));
     const sendingConf = sending.filter((r) => r.state === "confirmed").length;
-    const after = list.filter((r) => r.state === "confirmed" || placedTo.has(r.j.id)).length;
-    const sendingAfter = sending.filter((r) => r.state === "confirmed" || placedTo.has(r.j.id)).length;
+    const after = list.filter(confirmedAfter).length;
+    const sendingAfter = sending.filter(confirmedAfter).length;
     Object.assign(total, { n: total.n + list.length, conf: total.conf + conf, sends: total.sends + sending.length, sendsConf: total.sendsConf + sendingConf, after: total.after + after, sendsAfter: total.sendsAfter + sendingAfter });
     const whyNot = {};
     for (const r of list) if (r.state !== "confirmed") inc(whyNot, why(r));
@@ -134,7 +171,7 @@ async function main() {
   const days = Math.max(7, Math.min(365, Number(process.env.RECEIPTGAP_DAYS || 90) || 90));
   const { first } = await signedIn();
   const from = since(days);
-  const cols = "id,status,company,title,ats,applied_at,confirmed_at,help_reason,apply_mode";
+  const cols = "id,status,company,title,ats,applied_at,confirmed_at,help_reason,apply_mode,url";
   const jobs = (await first(
     `jobs?select=${cols},submitted_at,confirm_state,send_hold&or=(applied_at.gte.${from},submitted_at.gte.${from})&order=id.asc`,
     `jobs?select=${cols},submitted_at,confirm_state&or=(applied_at.gte.${from},submitted_at.gte.${from})&order=id.asc`,
@@ -149,8 +186,9 @@ async function main() {
     const bodyOf = new Map(got.map((g) => [String(g.message_id), g.body]));
     for (const m of mail) if (bodyOf.has(String(m.message_id))) m.body = bodyOf.get(String(m.message_id));
   }
+  const others = (await first(`emails?select=message_id,job_id,category,subject,snippet,received_at&direction=eq.in&category=eq.other&job_id=not.is.null&received_at=gte.${from}&order=id.asc`)) ?? [];
   const lib = { ...(await import("./src/lib/classify.server.ts")), ...(await import("./src/lib/receiptmatch.ts")) };
-  for (const line of receiptGap({ jobs, mail, days, lib })) console.log(line);
+  for (const line of receiptGap({ jobs, mail, others, days, lib })) console.log(line);
 }
 
 if (process.argv[1]?.endsWith("receiptgap.mjs")) main().catch((e) => { console.error(`receiptgap: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

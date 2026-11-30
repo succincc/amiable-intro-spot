@@ -43,6 +43,8 @@ describe("noticecheck: are the recorded notices right, and each said once", () =
     expect(find(lines, "by kind and mode")).toBe('by kind and mode {"interview_request recorded":3,"deadline recorded":2}');
     // Two open notices from one sender in one conversation: the newer should have overtaken the older.
     expect(find(lines, "once:")).toBe("once: rows for one message (must be 0) 0; conversations with more than one row 1, with more than one told or open 1, of those from one sender (must be 0) 1; applications with more than one open row of one kind 1");
+    // What that conversation is: neither told yet, both open, one application, a link each (none).
+    expect(find(lines, "told twice by one sender")).toBe('told twice by one sender: who told {"not told yet (open)":2}; kinds {"interview_request":2}; each {"one application, a link shared, open now 2, told by this pass 0":1}');
     expect(find(lines, "wrong by a fixed rule")).toContain('1 of 5 whose message was read {"a code":1}');
     expect(find(lines, "missed:")).toBe('missed: urgent by the rules since the pass began, over an hour old, with no row (must be 0) 1 of 5 {"interview_request":1}');
     expect(find(lines, "how fast:")).toContain("arriving to recorded (when the person would have been told) median 30 min");

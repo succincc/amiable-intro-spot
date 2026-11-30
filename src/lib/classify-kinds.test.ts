@@ -38,7 +38,7 @@ describe("mail by kind", () => {
   });
 });
 
-import { spreadReceipts, sameEmployer } from "./classify.server";
+import { requisitionIds, spreadReceipts, sameEmployer } from "./classify.server";
 
 describe("receipts at an employer applied to more than once", () => {
   const t = (min: number) => new Date(Date.UTC(2026, 10, 27, 12, min)).toISOString();
@@ -68,6 +68,21 @@ describe("receipts at an employer applied to more than once", () => {
       { message_id: "m1", job_id: "c", received_at: t(21) },
       { message_id: "m2", job_id: "c", received_at: new Date(Date.UTC(2026, 10, 29)).toISOString() },
     ])).toEqual([]);
+  });
+  it("believes a receipt that quotes its requisition number, where two roles share one title, over the clock", () => {
+    const same = [
+      { id: "late", company: "Acme", title: "Sales Associate", applied_at: t(30), url: "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Austin-TX/Sales-Associate_R20411" },
+      { id: "early", company: "Acme", title: "Sales Associate", applied_at: t(0), url: "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Dallas-TX/Sales-Associate_R20388" },
+    ];
+    // Both receipts arrived after the later application: by the clock both would be its. Their numbers say otherwise.
+    expect(spreadReceipts(same, [
+      { message_id: "r1", job_id: "late", received_at: t(31), text: "Thank you for applying for Sales Associate (R20388). We have received your application." },
+      { message_id: "r2", job_id: "late", received_at: t(32), text: "Thank you for applying for Sales Associate (R20411). We have received your application." },
+    ])).toEqual([{ message_id: "r1", job_id: "early" }]);
+    // A number that is neither's, or one both carry, moves nothing by itself.
+    expect(spreadReceipts(same, [{ message_id: "r3", job_id: "late", received_at: t(31), text: "Job ID 99999 received" }])).toEqual([]);
+    expect(requisitionIds({ url: "https://acme.wd1.myworkdayjobs.com/External/job/Remote/Analyst_JR-0012345?src=x", title: "Analyst" })).toEqual(["12345"]);
+    expect(requisitionIds({ url: "https://example.test/job/1234", title: "Director 2024" })).toEqual([]);
   });
   it("believes a receipt that names its job over the clock", () => {
     expect(spreadReceipts(jobs, [

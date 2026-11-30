@@ -64,7 +64,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // applied to twice resolves to the recent one.
     const { data: jobs } = await supabase
       .from("jobs")
-      .select("id, company, title, status, applied_at")
+      .select("id, company, title, status, applied_at, url")
       .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
       .order("applied_at", { ascending: false, nullsFirst: false })
       .limit(1000);
@@ -353,6 +353,34 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         await supabase.from("emails").update({ job_id: mv.job_id }).eq("message_id", mv.message_id);
       }
       (stats as any).receipts_moved = moves.length;
+    } catch {
+      /* the next sync tries again */
+    }
+
+    // Receipts filed before the matchers could place them, read again by the
+    // same matchers as a new one (its subject and first words; never the
+    // person's own mail). Production, 30 Nov: 17 receipts held by no
+    // application, 15 of which the matchers place now (receiptgap.mjs).
+    // Only one still held by none is given one; a receipt confirms, it never
+    // resends.
+    try {
+      const recent = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+      const { data: loose } = await (supabase.from("emails") as any)
+        .select("message_id, from_addr, to_addr, subject, snippet, received_at")
+        .eq("direction", "in").eq("category", "confirmation").is("job_id", null)
+        .gte("received_at", recent).order("received_at", { ascending: false }).limit(200);
+      let placedLoose = 0;
+      for (const r of (loose ?? []) as any[]) {
+        const sender = String(r.from_addr ?? "").trim().toLowerCase();
+        if (!sender || sender === ownAddress || sender === String(r.to_addr ?? "").trim().toLowerCase()) continue;
+        const mail = { from_addr: r.from_addr, subject: r.subject, body: r.snippet ?? "", received_at: r.received_at };
+        const to = matchJob(mail, jobs ?? []) ?? placeReceipt(mail, receiptApps)?.id ?? null;
+        if (!to) continue;
+        const { data: put } = await supabase.from("emails").update({ job_id: to }).eq("message_id", r.message_id).is("job_id", null).select("message_id");
+        if (put?.length) placedLoose++;
+        if (placedLoose >= 50) break;
+      }
+      (stats as any).receipts_replaced = placedLoose;
     } catch {
       /* the next sync tries again */
     }
