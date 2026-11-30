@@ -548,8 +548,22 @@ export function privateBox(e) {
   if (e.kind === "password") return true;
   const hint = String(e.ac ?? "").trim().split(/\s+/).pop() ?? "";
   if (PRIVATE_HINT.test(hint)) return true;
-  const words = [e.label, e.placeholder, nameWords(e.name), unreadable(e.label) ? e.near : ""].map(seen).filter(Boolean);
+  const words = [e.label, e.placeholder, nameWords(e.name), unreadable(e.label) ? e.near : "", ...(e.names ?? [])].map(seen).filter(Boolean);
   return words.some((w) => PRIVATE_BOX.test(w) || PRIVATE_BOX.test(skeleton(w)));
+}
+
+/** The contact fact a box's name asks for, where it plainly asks for one (for telling two names of one box apart). */
+const NAME_FACT = [["email", /e-?mail/i], ["phone", /phone|mobile|\btel/i], ["middle_name", /middle/i], ["first_name", /first|given/i], ["last_name", /last|family|surname/i], ["postal_code", /zip|postal|post ?code/i], ["city", /\bcity\b|\btown\b/i], ["address", /street|address/i], ["link", /linkedin|website|portfolio|url\b/i], ["employer", /employer|company/i]];
+const factOfName = (t) => (NAME_FACT.find(([, re]) => re.test(t)) ?? [null])[0];
+/**
+ * Whether a box's names disagree about what it asks: its label element says
+ * one contact fact and its aria-label another ("First name" shown, "Email"
+ * read by a program). Such a box is never typed into: a required one is the
+ * person's. Pure.
+ */
+export function namesDisagree(e) {
+  const facts = new Set((e?.names ?? []).map((t) => factOfName(seen(t))).filter(Boolean));
+  return facts.size > 1;
 }
 
 /** Whether a box asks for a password (a sign-in or an account), however it is drawn. */
@@ -1007,6 +1021,16 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     return `${part.split(/\s+/)[0]} name${/\*/.test(own + head) ? " *" : ""}`;
   };
   const required = (e) => e.required || e.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelOf(e) || near(e));
+  // Every name a box carries (its label element, its aria-label, the words
+  // it names by id), for the look at whether they disagree.
+  const namesOf = (e) => {
+    const out = [];
+    if (e.id) { const l = rootOf(e).querySelector ? rootOf(e).querySelector(`label[for="${CSS.escape(e.id)}"]`) : null; if (l) out.push(txt(l.innerText)); }
+    out.push(txt(e.getAttribute("aria-label")));
+    const lb = e.getAttribute("aria-labelledby");
+    if (lb) out.push(txt(lb.split(/\s+/).map((id) => byId(id, e)).filter(Boolean).map((x) => x.innerText).join(" ")));
+    return Array.from(new Set(out.filter(Boolean).map((x) => x.slice(0, 200)))).slice(0, 4);
+  };
   const entries = [];
   let n = start;
   const mark = (e) => { const k = n++; e.setAttribute("data-apn-n", String(k)); return k; };
@@ -1073,7 +1097,8 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
       const kind = tag === "textarea" ? "textarea" : ["email", "tel", "number", "url", "date"].includes(type) ? type : "text";
       // A box the form itself marks as refused (aria-invalid) after a press.
       const invalid = e.getAttribute("aria-invalid") === "true" || (typeof e.validity === "object" && e.validity && !e.validity.valid && Boolean(txt(e.value)) && e.matches(":user-invalid, :invalid"));
-      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type, ...(invalid ? { invalid: true } : {}) });
+      const names = namesOf(e);
+      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type, ...(invalid ? { invalid: true } : {}), ...(names.length > 1 ? { names } : {}) });
     }
   }
   // Answers drawn as toggle buttons (two or more buttons in one group, each
@@ -1160,10 +1185,11 @@ export async function readScreen(page) {
       e.frame = frame;
       // Words written to be shown one way and read another mark the entry;
       // every other word is kept as a person sees it.
-      const said = [e.label, e.text, e.near, e.placeholder, ...(e.options ?? []).map((o) => o.text)];
-      if (said.some(trickedWords)) e.tricked = true;
+      const said = [e.label, e.text, e.near, e.placeholder, ...(e.names ?? []), ...(e.options ?? []).map((o) => o.text)];
+      if (said.some(trickedWords) || namesDisagree(e)) e.tricked = true;
       // (A name is a few words; one that runs to thousands of letters is cut.)
       for (const k of ["label", "text", "near", "placeholder"]) if (typeof e[k] === "string") e[k] = seen(e[k]).slice(0, 300);
+      if (Array.isArray(e.names)) e.names = e.names.map((t) => seen(t).slice(0, 200));
       for (const o of e.options ?? []) if (typeof o.text === "string") { o.shown = o.text; o.text = seen(o.text).slice(0, 300); }
       if (e.options?.length > 400) e.options = e.options.slice(0, 400);
       entries.push(e);

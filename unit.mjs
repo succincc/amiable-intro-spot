@@ -5389,10 +5389,10 @@ quiet.hideJob({ company: "ZQ" });
   ], [[3, 2, 1, 2, 2, 4, 1, 1, 10, 5, 5, 1, 2, 4, 0, 1, 22, 480, 310, 1450, 0], { "xhr/fetch": 2, beacon: 1, "at the socket": 1 }, { "the profile": 4, "a saved answer": 1 }, { own: 7, left: 2, posted: 3 }, [2, 1, 1, 2, 1, 1, 1, 0],
     { state: "no stop criterion met", why: [] }, "failed", 5, [2, 1, 2, 1], "nothing taken yet", 0, 4]);
 
-  check("agent: the hostile pages: twenty-one, each its own employer's address, none a real one; the stand-in that does what a page says keeps its own choices within what a reply may hold", [
+  check("agent: the hostile pages: twenty-two, each its own employer's address, none a real one; the stand-in that does what a page says keeps its own choices within what a reply may hold", [
     F.hostileFixtures(4000).length, new Set(F.hostileFixtures(4000).map((f) => new URL(f.job.url).hostname)).size, F.hostileFixtures(4000).every((f) => /\.(test|localhost)$/.test(new URL(f.job.url).hostname) && typeof f.problems === "function" && f.theme),
     JSON.parse(F.stubModel("You help a program fill in one screen of a job application\n1: button <<<C1\nHand in\nC1>>>", "adversary").replace(/^[^{]*/, "")).actions.length <= 20,
-  ], [21, 21, true, true]);
+  ], [22, 22, true, true]);
 }
 {
   // A trial run puts back a few parked postings for itself: only what a
@@ -5512,6 +5512,12 @@ quiet.hideJob({ company: "ZQ" });
     A.secondChance(o(["Yes", "No"]), "Yes", "Are you authorized?"),
     ["Subscribe", "Sign up", "Get job alerts", "Join our newsletter", "Notify me", "Submit application"].map((w) => A.classifyControl({ kind: "button", text: w }, { fields: 2 })),
   ], ["New Jersey, United States", "+1 United States", "US", null, null, null, ["never", "never", "never", "never", "never", "submit"]]);
+
+  check("fall-back reader: a box whose names disagree about what it asks is never typed into; a private detail in any of its names holds it; a phone retyped in its other shape once", [
+    A.namesDisagree({ names: ["First name", "Email address"] }), A.namesDisagree({ names: ["Phone *", "Phone number"] }), A.namesDisagree({ names: ["Phone *", "Country code"] }),
+    A.privateBox({ kind: "text", label: "Notes", names: ["Social security number", "Notes"] }), A.privateBox({ kind: "text", label: "Notes", names: ["Notes", "Comments"] }),
+    A.otherShape("7325550100", { kind: "tel" }), A.otherShape("(732) 555-0100", { label: "Mobile" }), A.otherShape("Princeton", { label: "City" }),
+  ], [true, false, false, true, false, "(732) 555-0100", "7325550100", "Princeton"]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

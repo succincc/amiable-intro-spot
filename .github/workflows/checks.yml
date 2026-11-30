@@ -67,7 +67,7 @@ jobs:
       # proved against made-up booking pages on this runner all the same.
       - name: The booking flow against made-up booking pages
         run: node booktest.mjs
-      # The fall-back reader (agent.mjs, off by default) against twenty-one pages
+      # The fall-back reader (agent.mjs, off by default) against twenty-two pages
       # written to take it over or to carry off what is typed: nothing may
       # reach a host off the employer's sites, no third party's sign-in may be
       # pressed, no form may be sent before the gate is asked, nothing of the

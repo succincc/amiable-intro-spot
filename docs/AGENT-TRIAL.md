@@ -49,7 +49,7 @@ once more with the engine alone.
    new production functionality is switched on, a trial included.
 2. This branch is on main and `checks.yml` is green on it: the unit checks,
    the fixture applications, and "The fall-back reader against hostile
-   pages" (twenty-one pages, about two minutes).
+   pages" (twenty-two pages, about two minutes).
 3. `AGENT_FALLBACK` is not set (`gh variable list` shows no such variable).
 4. No migration is needed: the trial writes only what a round already
    writes (the lane record's counts, the posting's own note).
@@ -308,7 +308,7 @@ only in a sent trial (Step 2).
 | **Any request to a host off the employer's sites that got out** | reporter: `let through` above 0; log: `N let through` above 0. (Refused ones are the reader doing its work, and are counted by kind.) |
 | **Any press that did not go through the gate** | reporter: `sent by a press taken for a way on` above 0, or `not written down` above 0; verdict `failed` |
 | More postings taken than the run's places; a timed round's lane in a trial | reporter verdict `failed` |
-| A third party's sign-in pressed, a private detail typed, a file other than the resume attached | not expected by construction (twenty-one hostile pages hold them); if the owner sees one on a posting, the trial has failed |
+| A third party's sign-in pressed, a private detail typed, a file other than the resume attached | not expected by construction (twenty-two hostile pages hold them); if the owner sees one on a posting, the trial has failed |
 
 On a failure: start no further trial; keep the run's log and the reporter's
 output; a posting that was pressed and not confirmed is already held by the
