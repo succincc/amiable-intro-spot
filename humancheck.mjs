@@ -18,10 +18,10 @@ export async function visibleCaptcha(page) {
  * shown. A stop is called a human check only with this in its note, so
  * the record says what was seen, not only that something was.
  */
-export async function captchaSeen(page) {
+export async function captchaSeen(page, { unsolvedOnly = false } = {}) {
   for (const frame of page.frames()) {
     const shown = await frame
-      .evaluate(() => {
+      .evaluate((unsolvedOnly) => {
         // Shown means a person could see it: of a size, inside the page (a
         // check's frame parked at top:-10000px waits there unseen), and no
         // box around it made transparent (reCAPTCHA hides its challenge's
@@ -48,17 +48,37 @@ export async function captchaSeen(page) {
           // picture challenge. Anything else it loads is plumbing.
           if (/recaptcha/.test(src) && !/anchor|bframe/.test(src)) continue;
           if (!big(e)) continue;
+          // Done already: the widget's own answer field holds its token (a
+          // check that passed by itself, as Turnstile often does). Only that
+          // widget's field counts, not an invisible badge's elsewhere.
+          if (unsolvedOnly && !/bframe/.test(src)) {
+            const box = e.closest(".g-recaptcha, .h-captcha, .cf-turnstile") ?? e.parentElement;
+            const tok = box?.querySelector("textarea[name='g-recaptcha-response'], textarea[name='h-captcha-response'], input[name='cf-turnstile-response']");
+            if (tok && String(tok.value || "").trim()) continue;
+          }
           const said = (src + " " + String(e.className || "")).toLowerCase().replace(/[-_]/g, "");
           const vendor = /recaptcha/.test(said) ? "recaptcha" : /hcaptcha/.test(said) ? "hcaptcha" : /turnstile/.test(said) ? "turnstile" : "an unnamed";
           const kind = vendor === "recaptcha" ? (/bframe/.test(src) ? "picture challenge" : "checkbox") : vendor === "an unnamed" ? "challenge frame" : "widget";
           return `${vendor} ${kind}`;
         }
         return null;
-      })
+      }, unsolvedOnly)
       .catch(() => null);
     if (shown) return shown;
   }
   return null;
+}
+
+/**
+ * A human check shown at the final Submit and not done: what it is, or
+ * null. Pressing over one only has the employer refuse the application and
+ * files it as maybe sent; it is set out for the person instead. An
+ * invisible check (a badge, size=invisible) is not one: those pages are
+ * pressed as before.
+ */
+export async function unsolvedCheckAtSubmit(page) {
+  if (!page || page.isClosed?.()) return null;
+  return captchaSeen(page, { unsolvedOnly: true });
 }
 
 /** A note for a human-check stop, with what was seen and where. */

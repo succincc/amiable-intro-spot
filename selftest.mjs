@@ -332,6 +332,38 @@ $("go").addEventListener("click", () => {
 });
 function hiddenPressedEarly() { fetch("/hiddensteps/early", { method: "POST", body: "{}" }); }
 </script></body></html>`;
+// A human check at Submit (30 Nov: greenhouse 13, ashby 8, own sites 8
+// held as "Submit may have been pressed"): a visible reCAPTCHA checkbox, or
+// an hCaptcha widget, beside the Submit button and not done. Pressed over
+// it, the employer refuses and the posting was filed as maybe sent. And
+// the invisible kind (a badge, size=invisible) that many pages carry while
+// their applications go through: pressed as before, received once.
+const casPage = (kind) => `<!doctype html><html><head><meta charset="utf-8"><title>Example Freight - Dock Lead</title></head><body>
+<h2>Dock Lead</h2>
+<form id="f">
+<label for="cn">Full name</label><input id="cn" name="name" required>
+<label for="ce">Email</label><input id="ce" name="email" type="email" required>
+<label for="cr">Resume</label><input id="cr" name="resume" type="file">
+<div id="cas-slot"></div>
+<template id="cas-widget">${kind === "v2" ? '<div class="g-recaptcha" data-sitekey="x"><div style="width:304px;height:78px"><iframe title="reCAPTCHA" src="/recaptcha/api2/anchor?ar=1&k=x&co=x&hl=en&v=x&size=normal" width="304" height="78" frameborder="0"></iframe></div><textarea id="g-recaptcha-response" name="g-recaptcha-response" style="display:none"></textarea></div>'
+  : kind === "hcaptcha" ? '<div class="h-captcha" data-sitekey="x"><iframe src="/hcaptcha/checkbox.html#frame=checkbox&id=x" title="Widget containing checkbox for hCaptcha security challenge" width="303" height="78" frameborder="0"></iframe><textarea name="h-captcha-response" style="display:none"></textarea></div>'
+  : '<div class="grecaptcha-badge" style="width:256px;height:60px;position:fixed;bottom:14px;right:-186px"><div class="grecaptcha-logo"><iframe title="reCAPTCHA" src="/recaptcha/api2/anchor?ar=1&k=x&co=x&hl=en&v=x&size=invisible" width="256" height="60" frameborder="0"></iframe></div><textarea id="g-recaptcha-response-100000" name="g-recaptcha-response" style="display:none">synthetic-v3-token</textarea></div>'}</template>
+<button type="submit">Submit application</button>
+</form>
+<script>
+// The check is drawn once the form is being filled in, as many forms draw it beside Submit.
+const draw = () => { const slot = document.getElementById("cas-slot"); if (!slot.firstChild) slot.appendChild(document.getElementById("cas-widget").content.cloneNode(true)); };
+document.getElementById("ce").addEventListener("input", draw);
+document.getElementById("ce").addEventListener("change", draw);
+document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/cas/pressed", { method: "POST", body: "${kind}" });
+  const tok = document.querySelector('[name="g-recaptcha-response"], [name="h-captcha-response"]')?.value ?? "";
+  if (!tok) { document.getElementById("f").insertAdjacentHTML("afterbegin", '<p role="alert">Please verify that you are not a robot.</p>'); return; }
+  fetch("/cas/got", { method: "POST", body: JSON.stringify({ kind: "${kind}", name: document.getElementById("cn").value }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
 // Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
 // (lane logs, by shape): the page keeps the posting's title, a language
 // picker (a button that opens a list) is its one control, and the boxes are
@@ -972,6 +1004,7 @@ let leverGot = null;
 let leverChoiceGot = null;
 let tableGot = null;
 let hiddenStepsGot = null;
+const cas = { pressed: 0, got: [] };
 let hiddenStepsEarly = 0;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
@@ -1082,6 +1115,13 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/cas/pressed") { cas.pressed++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); return; }
+  if (url.pathname === "/cas/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { cas.got.push(JSON.parse(body)); } catch { cas.got.push({}); } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/hiddensteps/early") { hiddenStepsEarly++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); return; }
@@ -1235,6 +1275,9 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
   if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
   if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
+  if (url.pathname === "/cas/v2/job") return send("text/html", casPage("v2"));
+  if (url.pathname === "/cas/hcaptcha/job") return send("text/html", casPage("hcaptcha"));
+  if (url.pathname === "/cas/badge/job") return send("text/html", casPage("badge"));
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
@@ -1786,6 +1829,38 @@ const cases = [
       : !hiddenStepsGot ? "the application never reached the employer's form handler"
       : hiddenStepsGot.first !== "Sam" || hiddenStepsGot.email !== "sam.fixture@example.com" ? `it holds ${JSON.stringify([hiddenStepsGot.first, hiddenStepsGot.email])}`
       : !hiddenStepsGot.resume ? "no resume"
+      : null,
+  },
+  {
+    name: "check at Submit: a visible reCAPTCHA checkbox beside Submit, not done, is not pressed over; set out for the person as a human check, never as maybe sent; the employer receives nothing",
+    job: { id: "selftest-cas-v2", url: `${base}/cas/v2/job`, apply_url: `${base}/cas/v2/job`, title: "Dock Lead", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { cas.pressed = 0; cas.got = []; },
+    expect: (o) =>
+      cas.pressed ? `Submit was pressed ${cas.pressed} time(s) (${o.status}/${o.help_reason ?? ""})`
+      : cas.got.length ? "the employer received it"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/shown at Submit/i.test(String(o.note ?? "")) ? `the note does not say where: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "check at Submit: a visible hCaptcha widget beside Submit, not done, is not pressed over; set out for the person as a human check, never as maybe sent; the employer receives nothing",
+    job: { id: "selftest-cas-hcaptcha", url: `${base}/cas/hcaptcha/job`, apply_url: `${base}/cas/hcaptcha/job`, title: "Dock Lead", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { cas.pressed = 0; cas.got = []; },
+    expect: (o) =>
+      cas.pressed ? `Submit was pressed ${cas.pressed} time(s) (${o.status}/${o.help_reason ?? ""})`
+      : cas.got.length ? "the employer received it"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/shown at Submit/i.test(String(o.note ?? "")) ? `the note does not say where: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "check at Submit: an invisible reCAPTCHA badge (size=invisible) is not a check a person must do; pressed as before, received exactly once",
+    job: { id: "selftest-cas-badge", url: `${base}/cas/badge/job`, apply_url: `${base}/cas/badge/job`, title: "Dock Lead", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { cas.pressed = 0; cas.got = []; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : cas.got.length !== 1 ? `the employer received it ${cas.got.length} time(s)`
+      : cas.got[0].name !== "Sam Fixture" ? `it holds ${JSON.stringify(cas.got[0].name)}`
       : null,
   },
   {

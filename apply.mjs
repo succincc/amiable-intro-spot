@@ -25,7 +25,7 @@ import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
-import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
+import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -46,7 +46,7 @@ import { chromium } from "playwright";
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey, usePersonalFacts } from "./answers.mjs";
 import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
-import { protectContext, beforePress, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
+import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
@@ -437,6 +437,18 @@ async function beforeFinalSubmit(job, where = "form") {
       console.log("    not pressed: the form would leave the employer's and its hiring system's sites");
       return { ok: false, outcome: { status: "needs_help", help_reason: "error", note: why } };
     }
+  }
+  // A human check shown at Submit and not done (a reCAPTCHA checkbox, an
+  // hCaptcha or Turnstile widget a person must operate): pressed over it,
+  // the employer refused and the posting was filed as maybe sent (30 Nov:
+  // greenhouse 13, ashby 8, own sites 8 held so). Not pressed and the gate
+  // not asked: set out for the person. Never got round.
+  for (const page of outboundState(job)?.pages ?? []) {
+    const seen = await unsolvedCheckAtSubmit(page).catch(() => null);
+    if (!seen) continue;
+    used("application stopped before Submit: a human check is shown at Submit");
+    console.log(`    not pressed: a human check is shown at Submit (${seen}); set out for the person`);
+    return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed; apply yourself: the portal asks for a person here, and the form and the resume for this posting are ready.` } };
   }
   const hold = (verdict, why = "", keep = false) => {
     if (!keep) SUBMIT.pressedAt.delete(id);
