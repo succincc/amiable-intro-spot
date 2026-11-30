@@ -6445,5 +6445,17 @@ quiet.hideJob({ company: "ZQ" });
     /const readsLeft = \(\) => reads < MAX_READS && \(!firstRead \|\| Date\.now\(\) - firstRead < READ_BUDGET_MS\);/.test(src),
   ], [true, true, true]);
 }
+{
+  // An employer's name written inside a question about working there is
+  // struck out of every printed line, whatever way the question writes it.
+  const Q = await import("./quiet.mjs");
+  check("quiet: an employer named inside a 'worked for / employed by / relatives at' question is never printed; ordinary words after those phrases are kept", [
+    Q.asPrinted("Have you ever worked for Acme Ridge Holdings before?"),
+    Q.asPrinted("Do you have relatives working at Big Box Co. Inc? yes"),
+    Q.asPrinted("worked for 3 years in a warehouse"),
+    Q.asPrinted("Have you worked for us before?"),
+  ], ["Have you ever worked for [the employer] before?", "Do you have relatives working at [the employer]? yes", "worked for 3 years in a warehouse", "Have you worked for us before?"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
