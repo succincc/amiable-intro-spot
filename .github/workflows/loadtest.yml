@@ -315,3 +315,16 @@ jobs:
           # The fast lane's order and cap, and the press guard, unchanged with every migration in place.
           psql -U postgres -d apn_sentby_fast -v ON_ERROR_STOP=1 -qtA -f loadtest/fastlane.test.sql
           psql -U postgres -d apn_sentby_pressed -v ON_ERROR_STOP=1 -qtA -f loadtest/pressed.test.sql
+      # Removing a person: nothing of theirs left, nobody else's touched (removeMember, memberremoval.ts).
+      - name: Removing a person leaves nothing of theirs and touches nobody else
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          psql -U postgres -q -c "drop database if exists apn_removal" -c "create database apn_removal"
+          psql -U postgres -d apn_removal -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_removal -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_removal -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_removal -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql
