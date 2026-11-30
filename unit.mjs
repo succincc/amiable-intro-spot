@@ -6228,5 +6228,37 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, false, false, true]);
 }
 
+// ---------------------------------------------------------------------------
+// The employer catalogue by system, distance band and reader (catalogue.mjs)
+// ---------------------------------------------------------------------------
+{
+  process.env.CATALOGUE_IMPORT_ONLY = "1";
+  const cat = await import("./catalogue.mjs");
+  check("catalogue: an employer's name is one key whatever its suffix or case", [cat.employerKey("Acme, Inc."), cat.employerKey("ACME LLC"), cat.employerKey("The Acme Group"), cat.employerKey("Smith & Sons Co.")], ["acme", "acme", "acme", "smith and sons"]);
+  check("catalogue: bands against the person's radius", [cat.bandOf(3, 25), cat.bandOf(25, 25), cat.bandOf(40, 25), cat.bandOf(80, 25), cat.bandOf(300, 25), cat.bandOf(null, 25), cat.bandOf(30, 50)], ["within 25 mi", "within 25 mi", "25-50 mi", "50-100 mi", "beyond 100 mi", "not placed", "within 50 mi"]);
+  check("catalogue: eligible is at the bar and not set aside for place", [cat.eligible({ score: 7 }, 5), cat.eligible({ score: 4 }, 5), cat.eligible({ score: 8, skip_reason: "workday / 37 mi away (limit 25)" }, 5), cat.eligible({ score: 8, skip_reason: "closed" }, 5), cat.eligible({ score: 8 }, null)], [true, false, false, true, false]);
+  const { rows, candidates } = cat.catalogueRows({
+    companies: [{ name: "Acme Inc", ats: "greenhouse", enabled: true }, { name: "Idle Co", ats: "lever", enabled: true }],
+    candidates: [{ name: "Regional Hospital", ats: null, status: "failed" }, { name: "Acme", ats: "greenhouse", status: "ok" }],
+    jobs: [
+      { company: "Acme", ats: "greenhouse", distance_miles: 10, score: 7, applied_at: "2026-11-30T00:00:00Z", attempts: 1 },
+      { company: "ACME, Inc.", ats: "greenhouse", distance_miles: 60, score: 3 },
+      { company: "Regional Hospital", ats: "oracle", distance_miles: 12, score: 8 },
+      { company: "Regional Hospital", ats: "oracle", distance_miles: null, score: 6, attempts: 1 },
+      { company: "Breezy Shop", ats: "breezy", distance_miles: 30, score: 9 },
+    ],
+    radius: 25, bar: 5, readSystems: ["breezy"], isSent: (j) => Boolean(j.applied_at),
+  });
+  const line = (r) => `${r.system}|${r.band}|${r.reader}:${r.employers},${r.found},${r.eligible},${r.tried},${r.sent}`;
+  check("catalogue: one row per system, band and reader, nearest posting decides the band", rows.map(line), [
+    "breezy|25-50 mi|careers page read:1,1,1,0,0",
+    "greenhouse|within 25 mi|board watched:1,2,1,1,1",
+    "lever|no posting in the window|board watched:1,0,0,0,0",
+    "oracle|within 25 mi|found elsewhere only:1,2,2,1,0",
+  ]);
+  check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1 });
+  check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["breezy", 1, 0]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
