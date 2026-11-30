@@ -14,13 +14,16 @@
  * signed-in account").
  *
  * Told by the page's own shape alone: an address or a heading that says
- * sign up, register or log in; every box shown one an account asks for (a
- * username, an email, a password) and none an application asks for (a
- * name, a phone, a resume, a question). Pure, so it has its own checks.
+ * sign up or register; its membership line ("Already a member?"); every
+ * box shown one an account asks for (a username, an email) and none an
+ * application asks for (a name, a phone, a resume, a question); no
+ * password box (a registration has its own way, apply.mjs ensureAccount).
+ * apply.mjs asks it only on a site other than the posting's own, after the
+ * password wall's wait. Pure, so it has its own checks.
  */
 
-const PLACE = /\/(sign-?up|signup|register|registration|join|create-?account|log-?in|signin|sign-?in)(\/|$|\?|#)/i;
-const HEADING = /^(sign ?up|register|create (an |your )?account|join (us|now|for free)?|log ?in|sign ?in)\b|\b(sign ?up|log ?in|sign ?in|register|create an account) to apply\b/i;
+const PLACE = /\/(sign-?up|signup|register|registration|create-?account)(\/|$|\?|#)/i;
+const HEADING = /^(sign ?up|register|create (an |your )?account)\b|\b(sign ?up|register|create an account) to apply\b/i;
 const ACCOUNT_BOX = /user ?name|e-?mail|password|log ?in|sign ?in|account/i;
 const APPLICATION_BOX = /first|last|full ?name|^name$|your name|phone|mobile|resume|cv\b|cover|linkedin|address|city|zip|postal|salary|experience|why|tell us/i;
 
@@ -36,11 +39,14 @@ export function signUpWall(shape) {
   if (boxes.some((b) => /^(file|textarea|select-one|select-multiple|tel)$/i.test(String(b.type ?? "")))) return null;
   if (boxes.some((b) => /^password$/i.test(String(b.type ?? "")))) return null; // the password wall has its own way (apply.mjs ensureAccount)
   if (!boxes.every((b) => ACCOUNT_BOX.test(String(b.said ?? "")) || /^email$/i.test(String(b.type ?? "")))) return null;
-  if (boxes.some((b) => APPLICATION_BOX.test(String(b.said ?? "").replace(/user ?name/gi, "")))) return null;
+  // "Email address" is an account's box: only the rest of what a box says is
+  // read for an application's words.
+  if (boxes.some((b) => APPLICATION_BOX.test(String(b.said ?? "").replace(/user ?name|e-?mail address/gi, "")))) return null;
   const place = PLACE.test(String(shape.path ?? ""));
   const heading = (shape.headings ?? []).some((h) => HEADING.test(String(h ?? "").trim()));
   if (!place && !heading) return null;
-  const member = /already (a member|have an account|registered)|have an account\?|log ?in|sign ?in/i.test(String(shape.text ?? ""));
+  // The membership line of a sign-up form, not any "Log in" in a nav bar.
+  const member = /already (a member|have an account|registered)|have an account\?/i.test(String(shape.text ?? ""));
   if (!member) return null;
   return place && heading ? "a sign-up page by its address and its heading" : place ? "a sign-up page by its address" : "a sign-up page by its heading";
 }

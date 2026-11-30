@@ -11226,29 +11226,6 @@ async function applyToJobOnce(context, job, profile, answers) {
       }
     }
 
-    // A sign-up page where the application should be, on the employer's
-    // own site or a board its Apply leads to (signupwall.mjs): handed to
-    // the person as the board's wall before anything is typed into it.
-    if (!job.ats || job.ats === "none") {
-      const shape = await form
-        .evaluate(() => {
-          const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
-          const labelOf = (e) => (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText) || e.closest("label")?.innerText || "";
-          return {
-            path: location.pathname,
-            headings: Array.from(document.querySelectorAll("h1, h2, h3")).filter(vis).map((h) => (h.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, 6),
-            boxes: Array.from(document.querySelectorAll("input, textarea, select")).filter(vis).map((e) => ({ type: e.tagName === "INPUT" ? (e.type || "text") : e.tagName === "SELECT" ? e.type : "textarea", said: [e.name, e.id, e.placeholder, e.getAttribute("aria-label"), labelOf(e)].filter(Boolean).join(" ").toLowerCase().slice(0, 160) })),
-            text: (document.body?.innerText ?? "").slice(0, 3000),
-          };
-        })
-        .catch(() => null);
-      const why = signUpWall(shape);
-      if (why) {
-        console.log(`    the page is a board's sign-up, not an application (${why}); handed to the person, nothing typed`);
-        return { status: "needs_help", help_reason: "login", note: SIGNUP_NOTE };
-      }
-    }
-
     // The sign-in wall is checked HERE, after the clicks, not before them.
     //
     // It used to be checked against the job description page, where there is
@@ -11297,6 +11274,34 @@ async function applyToJobOnce(context, job, profile, answers) {
       revealed = await revealForm(page);
       form = revealed.frame;
       page = revealed.page;
+    }
+
+    // A sign-up page where the application should be, on a site other than
+    // the posting's own that its Apply led to (a job board, signupwall.mjs):
+    // handed to the person as that board's wall before anything is typed
+    // into it. Read once the password wall above has had its wait, so a
+    // registration screen that draws its password a beat late is never
+    // taken for one.
+    const hereHost = (() => { try { return hostOf(form.url()); } catch { return hostOf(page.url()); } })();
+    const ownHosts = [job.url, job.apply_url].map((u) => hostOf(u)).filter(Boolean);
+    if (!wall && (!job.ats || job.ats === "none") && hereHost && !ownHosts.includes(hereHost)) {
+      const shape = await form
+        .evaluate(() => {
+          const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+          const labelOf = (e) => (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText) || e.closest("label")?.innerText || "";
+          return {
+            path: location.pathname,
+            headings: Array.from(document.querySelectorAll("h1, h2, h3")).filter(vis).map((h) => (h.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, 6),
+            boxes: Array.from(document.querySelectorAll("input, textarea, select")).filter(vis).map((e) => ({ type: e.tagName === "INPUT" ? (e.type || "text") : e.tagName === "SELECT" ? e.type : "textarea", said: [e.name, e.id, e.placeholder, e.getAttribute("aria-label"), labelOf(e)].filter(Boolean).join(" ").toLowerCase().slice(0, 160) })),
+            text: (document.body?.innerText ?? "").slice(0, 3000),
+          };
+        })
+        .catch(() => null);
+      const why = signUpWall(shape);
+      if (why) {
+        console.log(`    the page is a board's sign-up, not an application (${why}); handed to the person, nothing typed`);
+        return { status: "needs_help", help_reason: "login", note: SIGNUP_NOTE };
+      }
     }
 
     // Why a field was passed over, counted rather than narrated. "filled 0
