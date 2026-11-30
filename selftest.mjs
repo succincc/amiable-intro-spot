@@ -736,6 +736,24 @@ let wdGot = null;
 let ghBoardSent = 0;
 const wdRefused = [];
 let boardGot = null;
+// A careers page whose "Apply now" opens a job board's own sign-up page in a
+// new tab (30 Nov, lane "none": two postings, each typed into and filed as
+// "No submit button found"). Anything typed into the board's boxes is
+// counted.
+const SIGNUP_POSTING = `<!doctype html><html><head><title>Support Specialist</title></head><body>
+<header><a href="/jobs">Jobs</a> <input type="search" placeholder="Search jobs"> <input type="text" placeholder="Location"></header>
+<h1>Support Specialist</h1><p>Remote. Help customers by email and chat; keep the help centre up to date.</p>
+<p><a href="/signup-board/sign-up?user_type=&redirect_url=" target="_blank">Apply now</a></p></body></html>`;
+const SIGNUP_BOARD = `<!doctype html><html><head><title>Sign up</title></head><body>
+<nav><a href="/payroll">Global Payroll</a> <a href="/resume">Build your resume</a> <a href="/insurance">Health insurance</a> <a href="/post">Post a job →</a> <a href="/signup-board/log-in">Log in</a></nav>
+<h2>Sign up to apply to remote jobs on the #1 remote work board</h2>
+<div><input type="text" id="u" placeholder="Choose a username..."></div>
+<div><input type="text" id="e" placeholder="Type your email..."></div>
+<p><a href="/signup-board/log-in">Already a member? Log in</a></p>
+<p><a href="/signup-board/next" class="cta">Get started</a></p>
+<script>for (const b of document.querySelectorAll("input")) b.addEventListener("input", () => fetch("/signup/typed", { method: "POST" }));</script>
+</body></html>`;
+let signupTyped = 0;
 // What each Ashby form (selftest-ashby.mjs) was sent, by its mode.
 const ashbyGot = [];
 let checkPressed = 0;
@@ -915,6 +933,9 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/signup/typed") { signupTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/signup-posting/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_POSTING); }
+  if (url.pathname === "/signup-board/sign-up") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_BOARD); }
   if (url.pathname === "/ashby/got") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -1300,6 +1321,17 @@ const cases = [
       : !/Fixture Goods/i.test(boardGot.last ?? "") ? `the last employer holds "${boardGot.last}"`
       : boardGot.book !== "a" ? `the pick-one holds "${boardGot.book}"`
       : JSON.stringify(boardGot.ticked) !== '["v"]' ? `the list has ${JSON.stringify(boardGot.ticked)} ticked`
+      : null,
+  },
+  {
+    name: "own site: an Apply that opens a job board's sign-up page is the board's wall — handed to the person, nothing typed into it, nothing pressed, never this program's to fix",
+    job: { id: "selftest-signup", url: `${base}/signup-posting/job`, apply_url: `${base}/signup-posting/job`, title: "Support Specialist", company: "Signup Co", ats: null, location: "Princeton, NJ", description: "Requirements: customer support by email and chat." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : signupTyped !== 0 ? `${signupTyped} keystroke(s) went into the board's boxes`
+      : (gateAsked["selftest-signup"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-signup"]} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/only from a signed-in account/.test(String(o.note ?? "")) ? `the note does not say whose wall it is: ${String(o.note ?? "").slice(0, 120)}`
       : null,
   },
   {

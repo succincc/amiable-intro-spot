@@ -5512,5 +5512,34 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true]);
 }
 
+{
+  // A job board's sign-up page where the application should be (30 Nov,
+  // lane "none"): the board's wall, by the page's own shape; an
+  // application's boxes, a password wall or a page that says nothing of
+  // signing up are not it.
+  const { signUpWall, SIGNUP_NOTE } = await import("./signupwall.mjs");
+  const { refixedStop, markedOfferable, MARK } = await import("./refixed.mjs");
+  const board = { path: "/sign-up", headings: ["Sign up to apply to remote jobs on the #1 remote work board"], boxes: [{ type: "text", said: "choose a username..." }, { type: "text", said: "type your email..." }], text: "Global Payroll Log in Sign up to apply ... Already a member? Log in" };
+  check("signupwall: a board's sign-up page is its wall; an application, a password wall, a search or a page that says nothing of signing up is not", [
+    Boolean(signUpWall(board)),
+    Boolean(signUpWall({ ...board, path: "/jobs/1" })),
+    Boolean(signUpWall({ ...board, headings: ["Remote jobs"] })),
+    signUpWall({ ...board, boxes: [...board.boxes, { type: "text", said: "first name" }] }),
+    signUpWall({ ...board, boxes: [...board.boxes, { type: "file", said: "resume" }] }),
+    signUpWall({ ...board, boxes: [...board.boxes, { type: "password", said: "password" }] }),
+    signUpWall({ ...board, boxes: [{ type: "search", said: "search jobs" }] }),
+    signUpWall({ ...board, text: "Sign up to apply" }),
+    signUpWall({ ...board, path: "/jobs/1", headings: ["Support Specialist"] }),
+    signUpWall({ ...board, boxes: [] }),
+    signUpWall(null),
+    /only from a signed-in account/.test(SIGNUP_NOTE) && /Nothing was typed/.test(SIGNUP_NOTE),
+  ], [true, true, true, null, null, null, null, null, null, null, null, true]);
+  const two = { status: "needs_help", help_reason: "error", ats: "none", updated_at: "2026-11-30T04:23:57Z",
+    last_error: `No submit button found after filling 1 fields. The page offered: a//on/Global Payroll | a//on/Build your resume | a//on/Health insurance | a//on/Post a job → | a//on/Log in; 2 box(es). [${MARK}: not retried again]` };
+  check("refixed: the two own-site postings stopped on a board's sign-up page are offered once more after the fix; one with its Submit pressed never is", [
+    refixedStop(two)?.key, markedOfferable(two), refixedStop({ ...two, reoffered_for: "board-signup-wall" }), markedOfferable({ ...two, submitted_at: "2026-11-30T04:23:57Z" }),
+  ], ["board-signup-wall", true, null, false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

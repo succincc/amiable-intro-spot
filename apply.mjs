@@ -23,6 +23,7 @@ import { employmentVerdict } from "./employment.mjs";
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
+import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -579,7 +580,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "leftafter.mjs", "signupwall.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -11222,6 +11223,29 @@ async function applyToJobOnce(context, job, profile, answers) {
         revealed = await revealForm(page);
         form = revealed.frame;
         page = revealed.page;
+      }
+    }
+
+    // A sign-up page where the application should be, on the employer's
+    // own site or a board its Apply leads to (signupwall.mjs): handed to
+    // the person as the board's wall before anything is typed into it.
+    if (!job.ats || job.ats === "none") {
+      const shape = await form
+        .evaluate(() => {
+          const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+          const labelOf = (e) => (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText) || e.closest("label")?.innerText || "";
+          return {
+            path: location.pathname,
+            headings: Array.from(document.querySelectorAll("h1, h2, h3")).filter(vis).map((h) => (h.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, 6),
+            boxes: Array.from(document.querySelectorAll("input, textarea, select")).filter(vis).map((e) => ({ type: e.tagName === "INPUT" ? (e.type || "text") : e.tagName === "SELECT" ? e.type : "textarea", said: [e.name, e.id, e.placeholder, e.getAttribute("aria-label"), labelOf(e)].filter(Boolean).join(" ").toLowerCase().slice(0, 160) })),
+            text: (document.body?.innerText ?? "").slice(0, 3000),
+          };
+        })
+        .catch(() => null);
+      const why = signUpWall(shape);
+      if (why) {
+        console.log(`    the page is a board's sign-up, not an application (${why}); handed to the person, nothing typed`);
+        return { status: "needs_help", help_reason: "login", note: SIGNUP_NOTE };
       }
     }
 

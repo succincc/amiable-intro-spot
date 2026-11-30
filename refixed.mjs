@@ -81,6 +81,13 @@ export const REFIXED = [
     ats: /^workday$/i,
     at: "2026-11-29T07:00:00Z",
   },
+  {
+    key: "board-signup-wall",
+    why: "an Apply that opens a job board's sign-up page is handed to the person as that board's wall, nothing typed into it (selftest: own site sign-up)",
+    note: /^No submit button found after filling \d+ fields\. The page offered: .*\bLog in\b/,
+    ats: /^(none|)$/i,
+    at: "2026-11-30T20:00:00Z",
+  },
 ];
 
 /** The fix whose stop a marked posting's note is, by its words and portal alone (no date), or null. */
