@@ -363,20 +363,25 @@ export type Database = {
         Row: {
           ai_stance: string
           brief: Json | null
+          closed_reason: string | null
           completed_at: string | null
           completed_by: string | null
           delegation: string
           due_at: string | null
+          due_from: string | null
           due_text: string | null
           early_reminded_at: string | null
           executor: string
           executor_reason: string | null
+          final_reminded_at: string | null
           id: string
           invited_at: string
           job_id: string | null
           kind: string
           link: string | null
           message_id: string
+          nudged_at: string | null
+          nudges: number
           page_checked_at: string | null
           page_status: string | null
           permission_evidence: Json
@@ -397,20 +402,25 @@ export type Database = {
         Insert: {
           ai_stance?: string
           brief?: Json | null
+          closed_reason?: string | null
           completed_at?: string | null
           completed_by?: string | null
           delegation?: string
           due_at?: string | null
+          due_from?: string | null
           due_text?: string | null
           early_reminded_at?: string | null
           executor?: string
           executor_reason?: string | null
+          final_reminded_at?: string | null
           id?: string
           invited_at?: string
           job_id?: string | null
           kind?: string
           link?: string | null
           message_id: string
+          nudged_at?: string | null
+          nudges?: number
           page_checked_at?: string | null
           page_status?: string | null
           permission_evidence?: Json
@@ -431,20 +441,25 @@ export type Database = {
         Update: {
           ai_stance?: string
           brief?: Json | null
+          closed_reason?: string | null
           completed_at?: string | null
           completed_by?: string | null
           delegation?: string
           due_at?: string | null
+          due_from?: string | null
           due_text?: string | null
           early_reminded_at?: string | null
           executor?: string
           executor_reason?: string | null
+          final_reminded_at?: string | null
           id?: string
           invited_at?: string
           job_id?: string | null
           kind?: string
           link?: string | null
           message_id?: string
+          nudged_at?: string | null
+          nudges?: number
           page_checked_at?: string | null
           page_status?: string | null
           permission_evidence?: Json
@@ -557,6 +572,120 @@ export type Database = {
           },
           {
             foreignKeyName: "board_routes_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      board_search_log: {
+        Row: {
+          at: string
+          board: string
+          calls: number
+          employers: number
+          http_status: number | null
+          id: number
+          ms: number | null
+          outcome: string
+          postings: number
+          user_id: string
+        }
+        Insert: {
+          at?: string
+          board: string
+          calls?: number
+          employers?: number
+          http_status?: number | null
+          id?: never
+          ms?: number | null
+          outcome: string
+          postings?: number
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          board?: string
+          calls?: number
+          employers?: number
+          http_status?: number | null
+          id?: never
+          ms?: number | null
+          outcome?: string
+          postings?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      booking_requests: {
+        Row: {
+          acceptable: Json
+          created_at: string
+          evidence: Json | null
+          id: string
+          job_id: string | null
+          link: string
+          message_id: string
+          minutes: number
+          pressed_at: string | null
+          provider: string
+          slot_end: string | null
+          slot_start: string | null
+          state: string
+          stop_reason: string | null
+          updated_at: string
+          user_id: string
+          valid_until: string | null
+        }
+        Insert: {
+          acceptable?: Json
+          created_at?: string
+          evidence?: Json | null
+          id?: string
+          job_id?: string | null
+          link: string
+          message_id: string
+          minutes?: number
+          pressed_at?: string | null
+          provider: string
+          slot_end?: string | null
+          slot_start?: string | null
+          state?: string
+          stop_reason?: string | null
+          updated_at?: string
+          user_id?: string
+          valid_until?: string | null
+        }
+        Update: {
+          acceptable?: Json
+          created_at?: string
+          evidence?: Json | null
+          id?: string
+          job_id?: string | null
+          link?: string
+          message_id?: string
+          minutes?: number
+          pressed_at?: string | null
+          provider?: string
+          slot_end?: string | null
+          slot_start?: string | null
+          state?: string
+          stop_reason?: string | null
+          updated_at?: string
+          user_id?: string
+          valid_until?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "booking_requests_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "booking_requests_job_id_fkey"
             columns: ["job_id"]
             isOneToOne: false
             referencedRelation: "v_apply_queue"
@@ -1377,6 +1506,36 @@ export type Database = {
         }
         Relationships: []
       }
+      notice_prefs: {
+        Row: {
+          assessment_reminders: boolean
+          immediate: boolean
+          quiet_from: number | null
+          quiet_to: number | null
+          reminders: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          assessment_reminders?: boolean
+          immediate?: boolean
+          quiet_from?: number | null
+          quiet_to?: number | null
+          reminders?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          assessment_reminders?: boolean
+          immediate?: boolean
+          quiet_from?: number | null
+          quiet_to?: number | null
+          reminders?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       outreach: {
         Row: {
           body: string | null
@@ -1851,6 +2010,45 @@ export type Database = {
         }
         Relationships: []
       }
+      scheduling_prefs: {
+        Row: {
+          book_from_links: boolean
+          buffer_min: number
+          days: string[]
+          earliest_min: number
+          latest_min: number
+          max_per_day: number
+          min_notice_hours: number
+          timezone: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          book_from_links?: boolean
+          buffer_min?: number
+          days?: string[]
+          earliest_min?: number
+          latest_min?: number
+          max_per_day?: number
+          min_notice_hours?: number
+          timezone?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          book_from_links?: boolean
+          buffer_min?: number
+          days?: string[]
+          earliest_min?: number
+          latest_min?: number
+          max_per_day?: number
+          min_notice_hours?: number
+          timezone?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       search_config: {
         Row: {
           auto_apply_score: number | null
@@ -1976,6 +2174,102 @@ export type Database = {
           },
           {
             foreignKeyName: "site_accounts_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      urgent_notices: {
+        Row: {
+          acted_at: string | null
+          acted_how: string | null
+          action: string
+          asked: string
+          due_at: string | null
+          due_text: string | null
+          email_state: string
+          id: string
+          job_id: string | null
+          kind: string
+          last_reminded_at: string | null
+          link: string | null
+          link_provider: string | null
+          message_id: string
+          mode: string
+          noticed_at: string | null
+          noticed_by: string | null
+          received_at: string
+          recorded_at: string
+          reminders: number
+          state: string
+          thread_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          acted_at?: string | null
+          acted_how?: string | null
+          action?: string
+          asked?: string
+          due_at?: string | null
+          due_text?: string | null
+          email_state?: string
+          id?: string
+          job_id?: string | null
+          kind: string
+          last_reminded_at?: string | null
+          link?: string | null
+          link_provider?: string | null
+          message_id: string
+          mode?: string
+          noticed_at?: string | null
+          noticed_by?: string | null
+          received_at: string
+          recorded_at?: string
+          reminders?: number
+          state?: string
+          thread_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          acted_at?: string | null
+          acted_how?: string | null
+          action?: string
+          asked?: string
+          due_at?: string | null
+          due_text?: string | null
+          email_state?: string
+          id?: string
+          job_id?: string | null
+          kind?: string
+          last_reminded_at?: string | null
+          link?: string | null
+          link_provider?: string | null
+          message_id?: string
+          mode?: string
+          noticed_at?: string | null
+          noticed_by?: string | null
+          received_at?: string
+          recorded_at?: string
+          reminders?: number
+          state?: string
+          thread_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "urgent_notices_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "urgent_notices_job_id_fkey"
             columns: ["job_id"]
             isOneToOne: false
             referencedRelation: "v_apply_queue"
@@ -2372,6 +2666,7 @@ export type Database = {
       }
       is_active_member: { Args: never; Returns: boolean }
       is_app_owner: { Args: never; Returns: boolean }
+      is_board_host: { Args: { h: string }; Returns: boolean }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
       note_says_pressed: { Args: { note: string }; Returns: boolean }
       person_statements: { Args: { uid: string }; Returns: Json }
@@ -2445,6 +2740,7 @@ export type Database = {
       storage_detail: { Args: never; Returns: Json }
       storage_report: { Args: never; Returns: Json }
       storage_usage: { Args: never; Returns: Json }
+      urgent_notices_live: { Args: never; Returns: boolean }
       url_fingerprint: { Args: { u: string }; Returns: number }
       us_state: { Args: { s: string }; Returns: boolean }
       workspaces_ready: { Args: never; Returns: boolean }

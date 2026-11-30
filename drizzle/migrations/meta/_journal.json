@@ -596,6 +596,62 @@
       "when": 1795987561482,
       "tag": "0084_20261130160000_static_audit_and_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796012628987,
+      "tag": "0085_20261130161000_audit_leaves_out_by_hand",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796012665105,
+      "tag": "0086_20261130170000_sent_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796012700175,
+      "tag": "0087_20261130190000_discovery_source_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796012728520,
+      "tag": "0088_20261130200000_board_credentials_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796012754810,
+      "tag": "0089_20261130200500_board_routes_wider",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796012790006,
+      "tag": "0090_20261130220000_urgent_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796012831469,
+      "tag": "0091_20261130221000_scheduling_prefs",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796012854721,
+      "tag": "0092_20261130222000_assessment_deadlines",
+      "breakpoints": true
     }
   ]
 }
