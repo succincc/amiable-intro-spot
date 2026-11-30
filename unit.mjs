@@ -6615,5 +6615,18 @@ quiet.hideJob({ company: "ZQ" });
     22,
   ]);
 }
+{
+  // The Workday postings marked after the account step's "no submit button"
+  // are offered once after its fix; never another system's, never after N fields.
+  const { refixedStop } = await import("./refixed.mjs");
+  const marked = (ats, n, updated_at = "2026-11-30T19:20:02Z") => ({ ats, updated_at, last_error: `No submit button found after filling ${n} fields. The page offered: button//on/English | button//on/Sign In; 0 box(es). [the same again after a retry: not retried again]` });
+  check("refixed: a Workday posting marked after the account step's \"no submit button\" is offered once for the fix; not another system's, not one with fields filled, not one marked after the fix or offered for it already", [
+    refixedStop(marked("workday", 0))?.key,
+    refixedStop(marked("greenhouse", 0))?.key ?? null,
+    refixedStop(marked("workday", 7))?.key ?? null,
+    refixedStop(marked("workday", 0, "2026-11-30T21:00:00Z"))?.key ?? null,
+    refixedStop({ ...marked("workday", 0), reoffered_for: "workday-account-step" })?.key ?? null,
+  ], ["workday-account-step", null, null, null, null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
