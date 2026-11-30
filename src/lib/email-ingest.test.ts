@@ -244,6 +244,23 @@ describe("ingestMessages on a re-sync", () => {
     expect(upserts[0]?.["job_id"]).toBe("job-a");
   });
 
+  it("once a day, files again as a receipt mail with its application that older rules read as nothing; never at another hour", async () => {
+    const stale = { message_id: "old-1", job_id: "job-1", category: "other", from_addr: "no-reply@ramp.com", to_addr: "owner@example.com", subject: "Thank you for applying to Ramp", body: "Thank you for applying to Ramp. We have received your application for the Operations Analyst role." };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-23T07:04:00Z"));
+      const morning = fakeSupabase({ existing: [stale] });
+      await ingestMessages(morning.supabase, [message]);
+      expect(morning.updates.filter((u) => u["category"] === "confirmation")).toHaveLength(1);
+      vi.setSystemTime(new Date("2026-11-23T15:04:00Z"));
+      const later = fakeSupabase({ existing: [stale] });
+      await ingestMessages(later.supabase, [message]);
+      expect(later.updates.filter((u) => u["category"] === "confirmation")).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never removes mail that has already been replied to", async () => {
     const { supabase, deleted } = fakeSupabase({
       existing: [{ message_id: "spam-1", reply_draft: "sent body", reply_state: "sent" }],

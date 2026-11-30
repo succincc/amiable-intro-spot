@@ -385,6 +385,37 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       /* the next sync tries again */
     }
 
+    // Once a day (the first reading after 07:00 UTC): mail already put with
+    // its application but read as nothing under older rules, read again
+    // whole by today's reader; only a receipt is filed again, as one
+    // (production, 30 Nov: 7 of 119 such read as receipts now, 4
+    // applications unconfirmed for want of them). Daily, not every reading:
+    // whole messages are the free plan's egress.
+    try {
+      const at = new Date();
+      if (at.getUTCHours() === 7 && at.getUTCMinutes() < 10) {
+        const recent = new Date(at.getTime() - 30 * 24 * 3_600_000).toISOString();
+        const { data: quiet } = await (supabase.from("emails") as any)
+          .select("message_id, from_addr, to_addr, subject, body")
+          .eq("direction", "in").eq("category", "other").not("job_id", "is", null)
+          .gte("received_at", recent).limit(150);
+        let reread = 0;
+        for (const r of (quiet ?? []) as any[]) {
+          const sender = String(r.from_addr ?? "").trim().toLowerCase();
+          if (!sender || sender === ownAddress || sender === String(r.to_addr ?? "").trim().toLowerCase()) continue;
+          const v = classifyEmail(r.subject, r.body);
+          if (v.category !== "confirmation") continue;
+          const { data: put } = await supabase.from("emails")
+            .update({ category: "confirmation", confidence: v.confidence, classify_why: v.why })
+            .eq("message_id", r.message_id).eq("category", "other").select("message_id");
+          if (put?.length) reread++;
+        }
+        (stats as any).receipts_reread = reread;
+      }
+    } catch {
+      /* tomorrow */
+    }
+
     // Specific free times to offer, where the calendar can be read. Asked
     // once, and only when there is an interview request to answer.
     let offered: string | null = null;

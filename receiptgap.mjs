@@ -163,6 +163,21 @@ export function receiptGap({ jobs = [], mail = [], others = [], days = 90, lib }
     const said = Object.entries(kinds).map(([c, k]) => `${c} ${k.n}: with its application ${k.matched}, the name matcher places now ${k.now}, placed by the name written another way ${k.byName}, left ${k.n - k.matched - k.now - k.byName}`);
     lines.push(`  the employer's other mail on file: ${said.length ? said.join("; ") : "none"}`);
   }
+  // How firm the matches on file are: mail put with its application where the
+  // name matcher, read again on its whole words, finds the application's title
+  // and nothing of the employer (matchJob takes a title alone at its bar).
+  {
+    const byId = new Map(sentApps.map((a) => [a.id, a]));
+    let read = 0, titleOnly = 0;
+    const titleOnlyBy = {};
+    for (const m of mail) {
+      const a = m.job_id ? byId.get(m.job_id) : null;
+      if (!a || m.body === undefined) continue;
+      read++;
+      if (lib.matchJob(m, [a]) === a.id && lib.matchJob(m, [{ ...a, title: null }]) !== a.id) { titleOnly++; inc(titleOnlyBy, m.category); }
+    }
+    lines.push(`  matches on file read again whole: ${read}; on the job title alone, nothing of the employer ${titleOnly} ${JSON.stringify(titleOnlyBy)}`);
+  }
   lines.push(`  all systems: confirmed ${share(total.conf, total.n, 20)}; where the employer sends receipts ${share(total.sendsConf, total.sends, 20)} (target 90%); after placing the receipts on file ${share(total.after, total.n, 20)} (where it sends ${share(total.sendsAfter, total.sends, 20)})`);
   return lines;
 }
@@ -178,9 +193,10 @@ async function main() {
     `jobs?select=${cols}&applied_at=gte.${from}&order=id.asc`,
   )) ?? [];
   const mail = (await first(`emails?select=message_id,job_id,category,from_addr,subject,snippet,received_at&direction=eq.in&received_at=gte.${from}&category=in.(confirmation,rejection,interview,offer,action_needed)&order=id.asc`)) ?? [];
-  // The whole words only of the mail no application holds (the matchers read them; nothing of them is printed).
-  const loose = mail.filter((m) => !m.job_id).map((m) => String(m.message_id));
-  for (let i = 0; i < loose.length && i < 600; i += 40) {
+  // The whole words of the mail (the matchers read them; nothing of them is printed).
+  // Every one no application holds, and the rest too (to see how firm their matches are), up to 1,200.
+  const loose = [...mail.filter((m) => !m.job_id), ...mail.filter((m) => m.job_id)].map((m) => String(m.message_id));
+  for (let i = 0; i < loose.length && i < 1200; i += 40) {
     const ids = loose.slice(i, i + 40).map((m) => `"${m.replace(/"/g, "")}"`).join(",");
     const got = (await first(`emails?select=message_id,body&message_id=in.(${encodeURIComponent(ids)})&order=id.asc`)) ?? [];
     const bodyOf = new Map(got.map((g) => [String(g.message_id), g.body]));
