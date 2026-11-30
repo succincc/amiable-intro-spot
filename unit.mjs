@@ -7630,5 +7630,19 @@ if (process.features?.typescript) {
       un.withheldWhy({ question: "How many years of retail experience do you have?", provenance: "legacy" })],
     [null, "legacy | fact needs_sponsorship", "legacy | a person-only topic", null]);
 }
+{
+  // fc-thru: "reside within a commutable distance" answered Yes only from a posting measured inside the person's radius (commutable.mjs).
+  const cm = await import("./commutable.mjs");
+  const q = "Do you currently reside within a commutable distance to one of the locations listed?";
+  check("commutable: Yes inside the radius; nothing beyond it, unmeasured, remote, no radius, a relocation question or a plain location question",
+    [cm.commutableAnswer(q, { distance_miles: 12 }, 25), cm.commutableAnswer(q, { distance_miles: 31 }, 25), cm.commutableAnswer(q, { distance_miles: null }, 25),
+      cm.commutableAnswer(q, { distance_miles: 3, remote: true }, 25), cm.commutableAnswer(q, { distance_miles: 3 }, 0),
+      cm.commutableAnswer("Are you willing to relocate to within a commutable distance?", { distance_miles: 3 }, 25),
+      cm.commutableAnswer("Do you reside in the location for which you are applying?", { distance_miles: 3 }, 25)],
+    ["Yes", null, null, null, null, null, null]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("commutable: asked in answerQuestion before the commute rule, with the posting and the person's radius",
+    /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,80}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
