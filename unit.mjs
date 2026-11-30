@@ -5440,5 +5440,20 @@ quiet.hideJob({ company: "ZQ" });
   check("apply: a form that would not go past a screen over its own questions is never counted as a provider's refusal", [own > 0, provider > own], [true, true]);
 }
 
+{
+  // Contained 30 Nov 2026: a production round does not open own-site or
+  // unknown-system postings until outbound protection covers the engine's
+  // pages; both claim paths pass over them, and apply.yml sets the hold.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const wf = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  check("apply: the own-site hold — both claim paths pass over an employer's own site or an unknown system while OWN_SITE_HOLD is set, and production rounds set it", [
+    /const OWN_SITE_HOLD = process\.env\.OWN_SITE_HOLD === "1";/.test(src),
+    /if \(OWN_SITE_HOLD && trialScope\(row\) === "own"\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src),
+    /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
+    /\n\s+OWN_SITE_HOLD: "1"\n/.test(wf),
+  ], [true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
