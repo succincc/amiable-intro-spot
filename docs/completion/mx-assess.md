@@ -5,13 +5,29 @@ Lane is OFF by default (`ASSESS_LANE` unset = off); `.github/workflows/assess.ym
 
 | # | Task | Acceptance | Status | Evidence |
 |---|---|---|---|---|
-| 1 | Provider × type research | per provider: what, AI/delegation terms, sign-in/proctoring, verdict | research (code catalogue + production counts); provider pages NOT fetched | WebFetch to hirevue.com, testgorilla.com, criteriacorp.com, candidatesupport.hackerrank.com, codility.com: `getaddrinfo ENOTFOUND` (session network allowlist). Verdicts below rest on the engine's catalogue (src/lib/assessagent.ts PROVIDERS) and the rule, not on fetched terms |
-| 2 | Execution engine | open link in an outbound-held window; read type/requirements; decide; fill from verified facts (model only for written answers, de-identified); begin_submit gate; verify; record with evidence; resume the application; once only; STOP; per person | implemented, tested-synthetic | `assessexec.mjs` (rules), `assessrun.mjs` (lane + REST db), `assesstest.mjs` 18/18 |
-| 3 | Synthetic fixtures | questionnaire sent; sensitive left; timed w/o permission handed (nothing typed); permitted completed; proctored, video, sign-in handed; resume path | tested-synthetic | `node assesstest.mjs`: 18 passed, 0 failed (also STOP, off, rehearsal sends nothing, never twice, model sees no identifiers) |
-| 4 | OFF-by-default lane | env/input switch; bounded rehearsal from a workflow | implemented (not dispatched) | `assess.yml` inputs mode=off/rehearse/on, limit<=10, model=off/on |
-| 5 | Real coverage | per provider/kind: executed / handed off / left, why | reporter built; production numbers from verify run (below) | `assesscover.mjs`, step after assessreport in verify.yml |
-| 6 | Hand-off | link + deadline in the existing feed | unchanged existing feed (assessments card / notices); lane writes executor=person + executor_reason | no Lovable change needed |
+| 1 | Provider × type research | per provider: what, AI/delegation terms, sign-in/proctoring, verdict | research from the code catalogue + production counts; provider pages NOT fetched (blocked) | WebFetch to hirevue.com, testgorilla.com, criteriacorp.com, candidatesupport.hackerrank.com, codility.com: `getaddrinfo ENOTFOUND` (session network allowlist); table below |
+| 2 | Execution engine | outbound-held window; read type/requirements; decide; fill from verified facts (model only for written answers, de-identified); begin_submit; verify; record with evidence; resume; once; STOP; per person | implemented, tested-synthetic (pages + real PostgREST) | `assessexec.mjs` (rules), `assessrun.mjs` (lane + REST db); `assesstest.mjs` 25/25; `assesslane.e2e.mjs` 18/18 on local PostgREST 12 + production structure (cmp_tpl2 + migrations >= 20261129110000) |
+| 3 | Synthetic fixtures | questionnaire sent; sensitive left; timed w/o permission (nothing typed); permitted completed; proctored, video, sign-in handed; resume path | tested-synthetic | `node assesstest.mjs` 25 passed: also STOP, off, rehearsal sends nothing, never twice, model sees no identifiers, unconfirmed held, off-site form not pressed, claimed elsewhere left, several-step form handed over, portal test unopened, a hand-off stops the queued job |
+| 4 | OFF-by-default lane | env/input switch; bounded rehearsal from a workflow | implemented, not dispatched | `assess.yml` inputs mode=off/rehearse/on (default off), limit<=10, model=off/on; e2e.yml runs the fixtures |
+| 5 | Real coverage | per provider/kind: executed / handed off / left, why | production-verified (counts) | `assesscover.mjs` in verify.yml; run 46502792827 (below) |
+| 6 | Hand-off | link + deadline in the existing feed | existing assessments card (listAssessments: link, due_at, executor, executor_reason) — no UI change needed | lane writes executor=person + executor_reason; stops a handed-over questionnaire's queued job (status skipped) so the hourly pass keeps it the person's (form_stopped) |
 
+Checks: `node unit.mjs` all 700 passed (lane block runs on Node >= 22.18; the Node 20 gate skips it, as the lane reads the panel's TypeScript); `npx vitest run src/lib/comms-reporters.test.ts src/lib/assessagent.test.ts` 24 passed; engine eslint clean on every changed .mjs.
+
+## Production coverage (owner; verify runs 46502792827 on 26daea4 and 46502945296 on 28ff8ae, counts only)
+
+| Provider / kind | Open | Lane outcome | Why |
+|---|---|---|---|
+| none known / unknown, from the portal ("Take Assessment" in Workday) | 9 | handed to the person, unopened | the test is inside the person's account on the employer's hiring system (`inside_their_account`); apply's trialpool shows the same 9 as `workday / an assessment` |
+| Traitify / personality | 2 | handed to the person, unopened | measures the person (never anyone else's) |
+| none known / screening questionnaire | 2 | executable: completed if every question on the page is a fact on file and verified, single page, no walls | `questionnaire`; the form engine's way sent 0 of them so far |
+| **Total open** | **13** | **2 executable, 11 handed off, 0 left** | 0 tests of ability; 0 statements of permission in writing (AI/delegation `not stated/not stated` 17 of 17) |
+
+Why the 2 questionnaires were never sent by the form engine (run 46502945296): their job rows (2 ids, 1 row read)
+are `{"queued own":1}` — an employer's own site / unknown system, which every timed round holds unopened while
+OWN_SITE_HOLD=1 (agent.mjs trialScope). The hand-started lane is the way they get done.
+
+Other member: 0 assessments. Verify 46502792827 ended `failure` on an unrelated step (trialpool: `Sign-in failed 504` for person 2, while two verify runs were in flight); the coverage step succeeded for both people.
 
 ## Provider x assessment type (task 1)
 
