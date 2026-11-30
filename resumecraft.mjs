@@ -341,7 +341,8 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
     const lower = /^[A-Z][a-z]/.test(line) && !isNamedTerm(line.split(/\s/)[0]) ? line.charAt(0).toLowerCase() + line.slice(1) : line;
     s2 = top.r === mostRecent ? `Recent highlight: ${lower}.` : `As ${String(top.r.e.title ?? "").trim()}, ${lower}.`;
   }
-  const target = roleName(job?.title);
+  // The posting's title is the employer's text: named on the page only when it reads as a plain job title.
+  const target = ((t) => (/^[A-Za-z][A-Za-z &/.'-]{1,58}$/.test(t) && t.split(/\s+/).length <= 6 ? t : ""))(roleName(job?.title));
   const secs = postingSections(job?.description ?? "");
   const wantsDegree = [...secs.essential, ...secs.preferred].some((l) => /\b(bachelor'?s?|degree|associate'?s|diploma|b\.?s\.?|b\.?a\.?|ged)\b/i.test(l));
   const school = (base.education ?? []).find((e) => e.degree);
