@@ -41,16 +41,22 @@ function LoginPage() {
   const [fullName, setFullName] = useState("");
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
 
   // A login is let through only as the owner or once approved; anyone else
   // is signed back out and told where their request stands.
   async function enter(name = "") {
+    setCanRetry(false);
     const s = await standing(name);
     if (s === "owner" || s === "approved") {
       void navigate({ to: "/dashboard", replace: true });
       return;
     }
-    await supabase.auth.signOut();
+    if (s === "pending" || s === "denied") {
+      await supabase.auth.signOut({ scope: "local" });
+    } else {
+      setCanRetry(true);
+    }
     setNotice(standingMessage(s));
     setChecking(false);
   }
@@ -74,6 +80,7 @@ function LoginPage() {
     event.preventDefault();
     setBusy(true);
     setNotice(null);
+    setCanRetry(false);
     if (mode === "up") {
       const problem = signupProblem({ fullName, email, password, confirm });
       if (problem) {
@@ -141,7 +148,17 @@ function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border border-border bg-card p-5">
-          {notice ? <p className="rounded-md border border-border bg-background p-3 text-sm">{notice}</p> : null}
+          {notice ? (
+            <div className="space-y-2 rounded-md border border-border bg-background p-3 text-sm">
+              <p>{notice}</p>
+              {canRetry ? (
+                <Button type="button" variant="outline" size="sm" disabled={busy}
+                  onClick={() => { setBusy(true); setNotice(null); void enter().finally(() => setBusy(false)); }}>
+                  Try again
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {mode === "up" ? (
             <div className="space-y-2">
               <Label htmlFor="fullName">Full name</Label>
@@ -181,7 +198,7 @@ function LoginPage() {
           </Button>
           <p className="text-center text-xs text-muted-foreground">
             {mode === "up" ? "Already approved? " : "No account? "}
-            <button type="button" className="underline" onClick={() => { setMode(mode === "up" ? "in" : "up"); setNotice(null); }}>
+            <button type="button" className="underline" onClick={() => { setMode(mode === "up" ? "in" : "up"); setNotice(null); setCanRetry(false); }}>
               {mode === "up" ? "Sign in" : "Request access"}
             </button>
             {mode === "up" ? " Access is by the owner's approval." : ""}

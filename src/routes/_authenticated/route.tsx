@@ -1,8 +1,9 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 
 import { AppShell } from "@/components/mission-control/app-shell";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { standing } from "@/lib/access";
+import { standing, standingMessage } from "@/lib/access";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -12,9 +13,12 @@ export const Route = createFileRoute("/_authenticated")({
     // Typing a page's address is not a way in: a login that is not the
     // owner's, or not yet approved, is signed out and sent to the door.
     const access = await standing();
-    if (access !== "owner" && access !== "approved") {
-      await supabase.auth.signOut();
+    if (access === "pending" || access === "denied") {
+      await supabase.auth.signOut({ scope: "local" });
       throw redirect({ to: "/" });
+    }
+    if (access === "unknown") {
+      return { user: data.user, access, ready: false };
     }
     // The rows a person's panel expects to find are made the first time
     // they come in. Until the database can do that, an approved person has
@@ -29,6 +33,25 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   const { access, ready } = Route.useRouteContext();
+  const router = useRouter();
+  if (access === "unknown") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="max-w-md space-y-3 rounded-lg border border-border bg-card p-6 text-sm">
+          <h1 className="text-base font-semibold">Access check unavailable</h1>
+          <p className="text-muted-foreground">{standingMessage("unknown")}</p>
+          <div className="flex items-center gap-3">
+            <Button type="button" variant="outline" size="sm" onClick={() => void router.invalidate()}>
+              Try again
+            </Button>
+            <button type="button" className="underline" onClick={() => void supabase.auth.signOut({ scope: "local" }).then(() => window.location.assign("/"))}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
   // Each person has a workspace of their own, and sees nothing of anyone
   // else's. Where one could not be made yet, the person is told, rather
   // than shown an empty panel that looks broken.
@@ -38,7 +61,7 @@ function AuthenticatedLayout() {
         <div className="max-w-md space-y-3 rounded-lg border border-border bg-card p-6 text-sm">
           <h1 className="text-base font-semibold">You are approved</h1>
           <p className="text-muted-foreground">Your own workspace is being set up and is not open yet. You will be able to sign in here as soon as it is.</p>
-          <button className="underline" onClick={() => void supabase.auth.signOut().then(() => window.location.assign("/"))}>Sign out</button>
+          <button className="underline" onClick={() => void supabase.auth.signOut({ scope: "local" }).then(() => window.location.assign("/"))}>Sign out</button>
         </div>
       </main>
     );

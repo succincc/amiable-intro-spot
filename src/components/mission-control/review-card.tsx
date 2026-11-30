@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Cursor, ErrorLine, Section } from "@/components/mission-control/async-state";
 import { emptyQuestionnaireDraft, questionnaireDraftReducer } from "@/components/mission-control/questionnaire-draft";
-import { partitionReviewItems, reviewItemDisabled } from "@/components/mission-control/review-card-state";
+import { formatReviewHeadline, partitionReviewItems, reviewItemDisabled } from "@/components/mission-control/review-card-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { listReview, saveReview } from "@/lib/review.functions";
@@ -51,13 +51,23 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
   const visibleItems = q.data.items.filter((item) => orderedGroups.some((g) => g.match(item)));
   const { main, inUseAnswers, cutItems } = partitionReviewItems(visibleItems);
   const totalVisible = visibleItems.length;
+  const { headline, detail } = formatReviewHeadline({
+    shownCount: main.length,
+    unlockedByShown: q.data.unlockedByShown,
+    partlyResolvedByShown: q.data.partlyResolvedByShown,
+    waitingOnCut: q.data.waitingOnCut,
+    otherBlockers: q.data.otherBlockers,
+  });
 
   return (
     <Section title={title}>
       {feedback ? <p role="status" className="break-words text-sm text-success">{feedback}</p> : null}
       {!q.data.ready ? <p className="text-xs text-muted-foreground">This list opens after the next update.</p> : null}
       {totalVisible > 0 ? (
-        <p className="text-sm font-medium">{main.length} answers would send {q.data.waitingPostings} applications</p>
+        <div className="space-y-1">
+          <p className="text-sm font-medium">{headline}</p>
+          {detail ? <p className="break-words text-xs text-muted-foreground">{detail}</p> : null}
+        </div>
       ) : null}
       {totalVisible === 0 ? (
         <p className="text-sm text-muted-foreground">

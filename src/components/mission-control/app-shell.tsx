@@ -37,7 +37,7 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
 
   async function signOut() {
     setMoreOpen(false);
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     void navigate({ to: "/", replace: true });
   }
 

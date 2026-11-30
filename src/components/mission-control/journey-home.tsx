@@ -240,7 +240,7 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
                   const external = Boolean(item.link && /^https:\/\//i.test(item.link));
                   const urgent = item.urgent === true;
                   return (
-                    <article key={`${item.kind}-${item.noticeId ?? item.jobId ?? index}`}
+                    <article key={`${item.kind}-${item.assessmentId ?? item.noticeId ?? item.jobId ?? index}`}
                       className={`flex min-h-14 items-start gap-3 border border-border bg-card p-3 ${urgent ? "border-l-4 border-l-primary bg-primary/5" : ""}`}>
                       <Icon className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
                       <div className="min-w-0 flex-1 space-y-2">
@@ -426,7 +426,7 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
                   {activityItems.slice(0, limit).map((item, index) => {
                     const Icon = ICONS[item.kind];
                     return (
-                      <article key={`${item.kind}-${item.jobId ?? index}`} className="flex min-h-11 items-start gap-3 py-3">
+                      <article key={`${item.kind}-${item.assessmentId ?? item.noticeId ?? item.jobId ?? index}`} className="flex min-h-11 items-start gap-3 py-3">
                         <Icon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <h3 className="break-words text-sm font-medium">{item.title}</h3>

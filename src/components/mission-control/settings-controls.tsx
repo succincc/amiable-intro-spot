@@ -68,7 +68,7 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <EmailMeBlock initial={q.data.profile} />
       <NoticesCard />
       <div className="pt-2">
-        <Btn className="min-h-11" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: "/", replace: true }); }}>Sign out</Btn>
+        <Btn className="min-h-11" onClick={async () => { await supabase.auth.signOut({ scope: "local" }); void navigate({ to: "/", replace: true }); }}>Sign out</Btn>
       </div>
     </>}
   </div>;
