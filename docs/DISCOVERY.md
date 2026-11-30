@@ -262,6 +262,14 @@ Why so little was eligible, read from those counts:
    sites had otherwise passed (three audited rounds, 5 eligible, 0%
    failures).
 
+The first report round on this code (run 46431728436, 30 Nov 13:46 UTC, on
+the branch, both people): 40 sites, listed 10, all set aside before a fetch
+(other titles, older), 0 read, 0 eligible; 0 robots violations; the new
+reasons in use ("on a system nothing here reads" 4, "a board not the
+employer's" 1, "links to postings, none for a wanted title" 1, "nothing
+listed" 22). That turn's sites held nothing; how much the rest finds is for
+the scheduled rounds to show.
+
 What was changed (`discofocus.mjs`, `discover.mjs`, `discogate.mjs`):
 
 | Change | Where |
