@@ -344,7 +344,7 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
       refusedInARow = 0;
       tally.written++;
       const cut = made.removed.roles + made.removed.bullets + made.removed.schools;
-      console.log(`  ok ${String(job.company ?? "").slice(0, 26)} — ${made.roles} role(s), ${made.bullets} bullet(s)${cut ? `, ${cut} unsupported line(s) taken out` : ""}`);
+      console.log(`  ok ${String(job.company ?? "").slice(0, 26)} — ${made.roles} role(s), ${made.bullets} bullet(s)${cut ? `, ${cut} unsupported line(s) taken out` : ""}${Object.values(made.unsupported ?? {}).some(Boolean) ? `, ${Object.values(made.unsupported).reduce((a, n) => a + n, 0)} unsupported keyword(s) taken out` : ""}`);
       if (WRITE) {
         await db(`jobs?id=eq.${job.id}`, {
           method: "PATCH",

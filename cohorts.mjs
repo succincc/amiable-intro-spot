@@ -1,0 +1,321 @@
+// What became of the applications sent, cohort by cohort, with the
+// uncertainty stated: the outcome feedback the ranking and the resumes are
+// to be judged on, once there is enough of it.
+//
+//   node forusers.mjs cohorts.mjs        (COHORT_DAYS, default 365)
+//
+// Builds on effectiveness.mjs (what each application was when it went, from
+// its "sent" event; the outcome of each from the mailbox's categories) and
+// adds what it lacked: a response window (an application under 14 or 30 days
+// old has not had time to be answered, and is counted as too young rather
+// than as silence), 95% Wilson intervals instead of bare percentages, the
+// 3-5% interview target band, and the cohorts the employment workstream
+// asked for (seniority, industry where known, hour and weekday applied, pay
+// against the floor, the qualification-match band).
+//
+// Below FLOOR applications old enough to judge, a cohort says "too few to
+// tell" and prints no rate. Nothing here ranks, penalises or changes
+// anything: with a handful of interviews, a difference between cohorts is
+// chance until shown otherwise.
+//
+// Second part: the claim order with and without the fit adjustment
+// (fitrank.mjs) over the postings queued now, in counts only.
+//
+// Reads only. Counts only: no title, name, employer or text is printed.
+import { aliasFor } from "./quiet.mjs";
+import { familyOf } from "./outcomes.mjs";
+import { asSent, outcomeOf } from "./effectiveness.mjs";
+import { DAY, ours, since, signedIn } from "./reporting.mjs";
+import { payPreference, postingPay } from "./pay.mjs";
+import { GENERIC, fitOrder, orderChange, personContext, postingLevel } from "./fitrank.mjs";
+import { requirementTerms } from "./ats.mjs";
+import { arrangeForPosting, renderResume, sourceCarries, structureResume, supportedBy } from "./tailor.mjs";
+
+/** The fewest applications old enough to judge before a cohort's rate is printed. */
+export const FLOOR = 30;
+/** The response windows, in days. */
+export const WINDOWS = [14, 30];
+/** The interview rate the engine is aiming for. */
+export const TARGET = { lo: 0.03, hi: 0.05 };
+
+const SENT = new Set(["applied", "interview", "offer", "rejected"]);
+const ts = (iso) => { const x = Date.parse(iso ?? ""); return Number.isFinite(x) ? x : null; };
+
+/** 95% Wilson score interval for k of n: { p, lo, hi }, or null for n = 0. */
+export function wilson(k, n, z = 1.96) {
+  if (!n) return null;
+  const p = k / n;
+  const d = 1 + (z * z) / n;
+  const c = (p + (z * z) / (2 * n)) / d;
+  const h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return { p, lo: Math.max(0, c - h), hi: Math.min(1, c + h) };
+}
+
+const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+
+/** Where an interval lies against the target band. */
+export function againstTarget(ci, target = TARGET) {
+  if (!ci) return "nothing to judge yet";
+  if (ci.hi < target.lo) return "below the target band";
+  if (ci.lo > target.hi) return "above the target band";
+  if (ci.lo >= target.lo && ci.hi <= target.hi) return "within the target band";
+  return "overlaps the target band (cannot tell)";
+}
+
+const SENIORITY = ["intern", "entry or junior", "mid", "senior, lead or manager", "director or above"];
+// Named here so the printed words are this program's own (quiet.mjs prints nothing else).
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const ET = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false, weekday: "short" });
+const etOf = (iso) => {
+  const x = ts(iso);
+  if (x === null) return null;
+  const parts = Object.fromEntries(ET.formatToParts(new Date(x)).map((p) => [p.type, p.value]));
+  return { hour: Number(parts.hour) % 24, day: parts.weekday };
+};
+
+/** Each cohort's label for one application. `r` = { j, s, o, detail, perFirm, floor }. */
+export const COHORTS = {
+  "hiring system": (r) => r.j.ats ?? "own site",
+  "kind of job (title family)": (r) => familyOf(r.j.title),
+  industry: (r) => (r.j.industry ? String(r.j.industry).toLowerCase().slice(0, 24) : "not recorded"),
+  seniority: (r) => SENIORITY[postingLevel(r.j.title)],
+  "posting age when applied": (r) => {
+    const a = ts(r.j.applied_at), p = ts(r.j.posted_at);
+    if (a === null || p === null || a < p) return "not dated";
+    const d = (a - p) / DAY;
+    return d <= 2 ? "0-2 days" : d <= 7 ? "3-7 days" : d <= 14 ? "8-14 days" : d <= 30 ? "15-30 days" : "over 30 days";
+  },
+  "hour applied (ET)": (r) => {
+    const e = etOf(r.j.applied_at);
+    if (!e) return "not recorded";
+    return e.hour < 6 ? "00-05" : e.hour < 9 ? "06-08" : e.hour < 12 ? "09-11" : e.hour < 15 ? "12-14" : e.hour < 18 ? "15-17" : "18-23";
+  },
+  "weekday applied (ET)": (r) => { const d = etOf(r.j.applied_at)?.day; return WEEKDAYS.includes(d) ? d : "not recorded"; },
+  resume: (r) => (r.s.resume === "none saved" ? "the general one" : `written for the posting${r.s.resumeAt ? ` (${r.s.resumeAt})` : ""}`),
+  "pay against the floor": (r) => {
+    const pay = postingPay(r.j);
+    if (!r.floor) return "no floor set";
+    if (!pay) return "pay not stated";
+    if (pay.max !== null && pay.max < r.floor) return "below the floor";
+    if (pay.min !== null && pay.min >= r.floor) return "meets the floor";
+    return "range spans the floor";
+  },
+  "score against the bar": (r) => r.s.band,
+  "qualification match (resume to requirements)": (r) => (r.j.ats_match == null ? "not measured" : r.j.ats_match >= 80 ? "80%+" : r.j.ats_match >= 60 ? "60-79%" : "under 60%"),
+  "applications to the same employer": (r) => { const n = r.perFirm[aliasFor(r.j.company)]; return n === 1 ? "the only one" : n <= 3 ? "2-3" : "4 or more"; },
+  "where it was found": (r) => String(r.j.source ?? "not recorded").toLowerCase().slice(0, 24),
+};
+
+/** The counts of one cohort. Pure. */
+export function tally(list, now = Date.now()) {
+  const age = (r) => (now - ts(r.j.applied_at)) / DAY;
+  const c = (f) => list.filter(f).length;
+  const old14 = list.filter((r) => age(r) >= WINDOWS[0]);
+  const iv14 = old14.filter((r) => r.o.interview).length;
+  return {
+    n: list.length,
+    receipts: c((r) => r.o.receipt),
+    responses: c((r) => r.o.answered),
+    rejections: c((r) => r.o.rejected),
+    interviews: c((r) => r.o.interview),
+    offers: c((r) => r.o.offer),
+    young14: c((r) => age(r) < WINDOWS[0]),
+    young30: c((r) => age(r) < WINDOWS[1]),
+    judged: old14.length,
+    judgedInterviews: iv14,
+    ci: old14.length >= FLOOR ? wilson(iv14, old14.length) : null,
+  };
+}
+
+/** One cohort's line. */
+export function tallyLine(t) {
+  const head = `${t.n} sent: receipt ${t.receipts}, employer response ${t.responses}, rejected ${t.rejections}, interview ${t.interviews}, offer ${t.offers}; too young to judge: ${t.young14} under 14 d, ${t.young30} under 30 d`;
+  if (!t.ci) return `${head}; interview rate: too few to tell (${t.judged} old enough, fewer than ${FLOOR})`;
+  return `${head}; interview rate ${t.judgedInterviews}/${t.judged} = ${pct(t.ci.p)} [95% ${pct(t.ci.lo)}-${pct(t.ci.hi)}]`;
+}
+
+/** The report's lines. Pure, so it is tested. */
+export function cohortReport({ jobs = [], events = [], emails = [], bar = null, floor = null, now = Date.now(), days = 365 }) {
+  const detail = new Map();
+  for (const e of events ?? []) if (e.kind === "sent" && e.detail) detail.set(e.job_id, e.detail);
+  const sent = (jobs ?? []).filter((j) => SENT.has(j.status) && ts(j.applied_at) !== null && now - ts(j.applied_at) <= days * DAY && ours(j, detail.get(j.id)));
+  const perFirm = {};
+  for (const j of sent) { const k = aliasFor(j.company); perFirm[k] = (perFirm[k] ?? 0) + 1; }
+  const rows = sent.map((j) => ({ j, s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor }));
+  const all = tally(rows, now);
+  const lines = [`outcome cohorts, ${days} days, applications ApplyNow sent: ${tallyLine(all)}`];
+  const allCi = wilson(all.judgedInterviews, all.judged);
+  lines.push(`  overall interview rate (applications at least ${WINDOWS[0]} days old): ${all.judgedInterviews}/${all.judged}${allCi ? ` = ${pct(allCi.p)} [95% ${pct(allCi.lo)}-${pct(allCi.hi)}]` : ""}; target ${pct(TARGET.lo)}-${pct(TARGET.hi)}: ${againstTarget(allCi)}${all.judged < FLOOR ? " (too few to tell)" : ""}`);
+  {
+    // Before any application is old enough, what has come back so far, with its interval: a floor, not a rate.
+    const ci = wilson(all.interviews, all.n);
+    const ages = rows.map((r) => (now - ts(r.j.applied_at)) / DAY).sort((a, b) => a - b);
+    const med = ages.length ? Math.round(ages[Math.floor(ages.length / 2)] * 10) / 10 : null;
+    lines.push(`  so far, at any age (still rising as employers answer): ${all.interviews}/${all.n}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}; median age of an application ${med === null ? "none" : `${med} d`}, oldest ${ages.length ? Math.round(ages[ages.length - 1] * 10) / 10 : 0} d`);
+  }
+  {
+    const old30 = rows.filter((r) => (now - ts(r.j.applied_at)) / DAY >= WINDOWS[1]);
+    const k = old30.filter((r) => r.o.interview).length;
+    const ci = wilson(k, old30.length);
+    lines.push(`  at ${WINDOWS[1]} days: ${k}/${old30.length}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}; offers ${all.offers}`);
+  }
+  for (const [name, of] of Object.entries(COHORTS)) {
+    const g = {};
+    for (const r of rows) (g[of(r)] ??= []).push(r);
+    lines.push(`  by ${name}:`);
+    for (const [k, list] of Object.entries(g).sort((a, b) => b[1].length - a[1].length)) lines.push(`    ${k}: ${tallyLine(tally(list, now))}`);
+  }
+  lines.push(all.interviews < 10
+    ? `  conclusion: none drawn. ${all.interviews} interview(s) cannot tell one cohort from another; no industry, title or system is marked down on this. The intervals above narrow as employers answer (an application is judged from ${WINDOWS[0]} days, settled at ${WINDOWS[1]}).`
+    : "  conclusion: compare only cohorts whose intervals do not overlap; overlapping intervals are not a difference.");
+  return lines;
+}
+
+/**
+ * The headline figures, for scorecard.mjs: every application ApplyNow sent
+ * (and those of the last 30 days), what came back, the share too young to
+ * judge, and the interview rate over those old enough with its interval
+ * against the target band. Pure, so it is tested.
+ */
+export function outcomeHeadline({ jobs = [], emails = [], events = [], now = Date.now() }) {
+  const detail = new Map();
+  for (const e of events ?? []) if (e.kind === "sent" && e.detail) detail.set(e.job_id, e.detail);
+  const sent = (jobs ?? []).filter((j) => SENT.has(j.status) && ts(j.applied_at) !== null && ours(j, detail.get(j.id)));
+  const line = (label, list) => {
+    const rows = list.map((j) => ({ j, o: outcomeOf(j, emails) }));
+    const t = tally(rows, now);
+    const ci = wilson(t.judgedInterviews, t.judged);
+    const young = t.n ? `${pct(t.young14 / t.n)} under 14 d, ${pct(t.young30 / t.n)} under 30 d` : "none";
+    const far = wilson(t.interviews, t.n);
+    return `${label}: ${t.n} sent; receipt ${t.receipts}, employer response ${t.responses}, rejected ${t.rejections}, interview ${t.interviews}, offer ${t.offers}; too young to judge ${young}; interview rate (at least ${WINDOWS[0]} d old) ${t.judgedInterviews}/${t.judged}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}, target ${pct(TARGET.lo)}-${pct(TARGET.hi)}: ${t.judged < FLOOR ? "too few to tell" : againstTarget(ci)}; so far at any age ${t.interviews}/${t.n}${far ? ` = ${pct(far.p)} [95% ${pct(far.lo)}-${pct(far.hi)}]` : ""}`;
+  };
+  return [
+    line("outcomes, every application ApplyNow sent", sent),
+    line("outcomes, applications ApplyNow sent in 30 days", sent.filter((j) => now - ts(j.applied_at) <= 30 * DAY)),
+  ];
+}
+
+/** The ranking measurement's lines. Pure, so it is tested. */
+export function rankingLines({ queued = [], person = {}, now = Date.now() }) {
+  if (!queued.length) return ["claim order with the fit adjustment: no postings queued now"];
+  const ctx = personContext(person, now);
+  const res = fitOrder(queued, ctx, now);
+  const ch = orderChange(res);
+  const lines = [`claim order with the fit adjustment (fitrank.mjs), over the ${ch.total} postings queued now: same postings before and after ${ch.sameSet ? "yes" : "NO"} (ordering only, nothing excluded)`];
+  for (const [n, t] of Object.entries(ch.topN)) {
+    if (!t) continue;
+    lines.push(`  top ${n}: ${t.changed} changed; with an essential gap ${t.gapBefore} before, ${t.gapAfter} after`);
+  }
+  const m = (x) => `${x.n} postings: moved down ${x.down}, up ${x.up}, unchanged ${x.same}`;
+  lines.push(`  with an essential requirement unmet or not on the record: ${m(ch.essentialGap)}`);
+  lines.push(`  missing only preferred items: ${m(ch.preferredOnly)}`);
+  const fits = [...res.fit.values()];
+  const mean = (f) => Math.round((100 * fits.reduce((a, x) => a + f(x), 0)) / Math.max(1, fits.length)) / 100;
+  lines.push(`  mean adjustment ${mean((x) => x.adjust)} (essential ${mean((x) => x.parts.essential)}, preferred ${mean((x) => x.parts.preferred)}, skills on record ${mean((x) => x.parts.coverage)}, seniority ${mean((x) => x.parts.seniority)}, pay ${mean((x) => x.parts.pay)}, type ${mean((x) => x.parts.type)}, freshness ${mean((x) => x.parts.freshness)})`);
+  lines.push(`  postings with essential lines read ${fits.filter((x) => x.essential.lines > 0).length}, with preferred lines read ${fits.filter((x) => x.preferred.lines > 0).length}`);
+  return lines;
+}
+
+/**
+ * A resume already under headings, read into the arrangement's shape for
+ * measuring only: under EXPERIENCE a plain line starts a role and a marked
+ * line ("- ", "• ") is one of its bullets; under SKILLS "Kind: a, b".
+ */
+export function laidOut(text) {
+  const lines = String(text ?? "").replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const experience = [], skills = {};
+  let section = "";
+  for (const l of lines) {
+    if (/^[A-Z][A-Z &/]{2,40}$/.test(l)) { section = /EXPERIENCE|EMPLOYMENT|WORK/.test(l) ? "x" : /SKILL/.test(l) ? "s" : "o"; continue; }
+    if (section === "x") {
+      if (/^[-•*·–]\s*/.test(l)) { experience[experience.length - 1]?.bullets.push(l.replace(/^[-•*·–]\s*/, "")); continue; }
+      const dates = (l.match(/\(([^)]*\d{4}[^)]*)\)/) ?? [])[1] ?? (l.match(/((19|20)\d{2}.*?(present|current|(19|20)\d{2}))/i) ?? [])[1] ?? "";
+      const head = l.replace(/\([^)]*\)/, "").trim();
+      const [company, ...rest] = head.split(/\s[-–|]\s/);
+      experience.push({ company: company.trim(), title: rest.join(" - ").trim(), dates, bullets: [] });
+    } else if (section === "s") {
+      const m = l.match(/^([^:]{2,30}):\s*(.+)$/);
+      if (m) skills[m[1].trim()] = m[2].trim();
+      else skills.Skills = [skills.Skills, l].filter(Boolean).join(", ");
+    }
+  }
+  const roles = experience.filter((e) => e.bullets.length);
+  return roles.length ? { headline: "", summary: "", skills, experience: roles, education: [], certifications: [] } : null;
+}
+
+/**
+ * Keyword coverage of one posting by the resume arranged for it: of the
+ * posting's main skill terms the person's own record carries (resume and
+ * experience bank), how many the page shows, with the old arrangement and
+ * the new. Terms the record does not carry are never counted as missing:
+ * they cannot honestly be on the page. Null where nothing can be arranged.
+ */
+export function resumeCoverage(profile, job, bankRows = []) {
+  const base = structureResume(profile?.resume_text, profile ?? {}) ?? laidOut(profile?.resume_text);
+  if (!base) return null;
+  const record = [profile?.resume_text, ...(bankRows ?? []).flatMap((r) => [r?.title, r?.details])].map((x) => String(x ?? "")).join(" \n ");
+  const terms = [...new Set(requirementTerms(job?.description ?? "", 30, job?.company ?? "").map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t)))];
+  const supported = terms.filter((t) => supportedBy(record, t));
+  if (!supported.length) return null;
+  // A term counts as put on the page without support only where not even a near form of it is the person's.
+  const near = new Set(terms.filter((t) => supportedBy(record, t) || sourceCarries(record, t)));
+  const shown = (spread) => {
+    const a = arrangeForPosting(base, job, bankRows, { spread });
+    if (!a) return null;
+    const text = renderResume(a.data, {});
+    // The opening names the role applied for and the employer ("... the
+    // Operations Coordinator role at Acme"): that is the target, not a claim.
+    const role = String(job?.title ?? "").split(/\s[-–—|]\s|\s*\(|\s*,\s/)[0].trim();
+    const claims = [role, String(job?.company ?? "").trim()].filter((x) => x.length > 1).reduce((t, x) => t.split(x).join(" "), text);
+    return { covered: supported.filter((t) => sourceCarries(text, t)).length, invented: terms.filter((t) => !near.has(t) && sourceCarries(claims, t)).length };
+  };
+  const before = shown(false), after = shown(true);
+  if (!before || !after) return null;
+  return { terms: terms.length, supported: supported.length, before: before.covered, after: after.covered, invented: after.invented };
+}
+
+/** The coverage measurement's lines, over postings. Pure, so it is tested. */
+export function coverageLines({ queued = [], profile = {}, roles = [] }) {
+  const got = queued.map((j) => resumeCoverage(profile, j, roles)).filter(Boolean);
+  if (!got.length) return [`resume keyword coverage: nothing to measure (${queued.length} postings; no structured resume or no supported terms)`];
+  const sum = (f) => got.reduce((a, x) => a + f(x), 0);
+  const share = (a, b) => (b ? `${Math.round((1000 * a) / b) / 10}%` : "n/a");
+  return [
+    `resume keyword coverage of the posting's terms the person's record carries (arranged resume, no model), ${got.length} postings: before ${sum((x) => x.before)}/${sum((x) => x.supported)} (${share(sum((x) => x.before), sum((x) => x.supported))}), after ${sum((x) => x.after)}/${sum((x) => x.supported)} (${share(sum((x) => x.after), sum((x) => x.supported))}); postings better ${got.filter((x) => x.after > x.before).length}, worse ${got.filter((x) => x.after < x.before).length}, same ${got.filter((x) => x.after === x.before).length}`,
+    `  terms the record does not carry that the page names: ${sum((x) => x.invented)} (the arrangement adds no words; this must stay 0)`,
+  ];
+}
+
+async function main() {
+  const days = Math.max(30, Math.min(730, Number(process.env.COHORT_DAYS || 365) || 365));
+  const { all, rows, first } = await signedIn();
+  const from = since(days);
+  const base = "id,status,company,title,ats,source,score,posted_at,applied_at,confirmed_at,tailored_at,apply_mode,salary_text,salary_min,salary_max";
+  const jobs = (await first(
+    `jobs?select=${base},ats_match,industry&applied_at=gte.${from}&order=id.asc`,
+    `jobs?select=${base},ats_match&applied_at=gte.${from}&order=id.asc`,
+    `jobs?select=${base}&applied_at=gte.${from}&order=id.asc`,
+  )) ?? [];
+  const events = (await first(
+    `job_events?select=job_id,kind,detail&kind=eq.sent&at=gte.${from}&order=id.asc`,
+    `job_events?select=job_id,kind&kind=eq.sent&at=gte.${from}&order=id.asc`,
+  )) ?? [];
+  const emails = (await all(`emails?select=job_id,direction,category&job_id=not.is.null&received_at=gte.${from}&order=id.asc`)) ?? [];
+  const [search] = (await rows("search_config?select=*&limit=1")) ?? [];
+  const [profile] = (await rows("profile?select=*&limit=1")) ?? [];
+  const floor = payPreference({ profile: profile ?? {}, search: search ?? null }).floor;
+  for (const line of cohortReport({ jobs, events, emails, bar: search?.auto_apply_score ?? null, floor, days })) console.log(line);
+
+  // The posting's text is on the row or in the catalogue (full_description, migration 20261128140000).
+  const queued = (await first(
+    "jobs?status=eq.queued&select=id,title,company,description:full_description,score,posted_at,found_at,salary_text,salary_min,salary_max,employment_type&order=id.asc",
+    "jobs?status=eq.queued&select=id,title,company,description,score,posted_at,found_at,salary_text,salary_min,salary_max,employment_type&order=id.asc",
+    "jobs?status=eq.queued&select=id,title,company,description,score,posted_at,found_at,salary_text,salary_min,salary_max&order=id.asc",
+  )) ?? [];
+  console.log(`queued postings read ${queued.length}, with text ${queued.filter((j) => String(j.description ?? "").trim().length > 200).length}`);
+  const roles = (await rows("experience?select=company,title,start_date,end_date,details&order=created_at.desc&limit=40")) ?? [];
+  for (const line of rankingLines({ queued, person: { profile: profile ?? {}, roles, search: search ?? null } })) console.log(line);
+  for (const line of coverageLines({ queued: queued.slice(0, 400), profile: profile ?? {}, roles })) console.log(line);
+}
+
+if (process.argv[1]?.endsWith("cohorts.mjs")) main().catch((e) => { console.error(`cohorts: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

@@ -226,6 +226,13 @@ async function main() {
   const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
   for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
+  // Outcomes with their uncertainty (cohorts.mjs; the cohort tables are there).
+  {
+    const { outcomeHeadline } = await import("./cohorts.mjs");
+    const sentJobs = await all("jobs?select=id,status,company,applied_at,confirmed_at,apply_mode&applied_at=not.is.null&order=id.asc");
+    const mail = await all("emails?select=job_id,direction,category&job_id=not.is.null&order=id.asc");
+    for (const line of outcomeHeadline({ jobs: sentJobs, emails: mail })) console.log(line);
+  }
   // The event log, where it exists (migration 20261128090000): figures that a
   // recheck cannot move. Two windows, so a week can be set against the last.
   // The detail (20261129150000) says who sent each; without the column the

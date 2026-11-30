@@ -21,7 +21,9 @@
 
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import { geminiForTitles } from "./answers.mjs";
-import { requirementTerms, NAMED_TERMS } from "./ats.mjs";
+import { requirementTerms, NAMED_TERMS, isNamedTerm, showsTerm } from "./ats.mjs";
+import { stem } from "./knowledge.mjs";
+import { GENERIC, postingSections } from "./fitrank.mjs";
 
 export const TAILOR_PROMPT = `Rewrite this candidate's resume for this specific job so
 that an applicant tracking system scores it as high as the candidate's REAL
@@ -101,11 +103,76 @@ export function extractObject(text) {
 
 const squash = (s) => String(s ?? "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "");
 
+const STOPS = new Set(["and", "of", "the", "for", "with", "in", "to", "a", "an", "or", "on", "at", "as", "by"]);
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * Whether a text carries every word of a term: short words and words with
+ * signs ("SQL", "C++") as whole words, longer ones by their stem ("scheduling"
+ * is carried by "schedules"). Lenient on purpose: it decides what may NOT be
+ * claimed, so a near form in the person's own words counts as theirs.
+ */
+export function sourceCarries(text, term) {
+  const s = String(text ?? "").toLowerCase();
+  const words = String(term ?? "").toLowerCase().split(/[^a-z0-9+#.]+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w.length > 1 && !STOPS.has(w));
+  if (!words.length) return true;
+  const stems = stemsOf(s);
+  return words.every((w) => {
+    if (w.length <= 4 || /[^a-z]/.test(w)) return new RegExp(`(^|[^a-z0-9])${escRe(w)}([^a-z0-9]|$)`).test(s);
+    const a = stem(w);
+    for (const b of stems) {
+      if (a === b) return true;
+      let k = 0;
+      while (k < a.length && k < b.length && a[k] === b[k]) k++;
+      // "reconciliation" and "reconciled", "management" and "managed"; never "tableau" and "table".
+      if (k >= 5 && k >= 0.8 * Math.min(a.length, b.length)) return true;
+    }
+    return false;
+  });
+}
+// The last few texts' stems: a line and its source are asked about in turn.
+const stemCache = new Map();
+const stemsOf = (text) => {
+  let got = stemCache.get(text);
+  if (!got) {
+    got = new Set((text.match(/[a-z][a-z0-9]{4,}/g) ?? []).map(stem));
+    if (stemCache.size >= 8) stemCache.delete(stemCache.keys().next().value);
+    stemCache.set(text, got);
+  }
+  return got;
+};
+
+/**
+ * Whether the person's own words support a term: a named skill, tool or
+ * credential (ats.mjs) only by its own name, whole, or the proof that
+ * stands for it ("Tableau" is not carried by "table"); any other word by
+ * sourceCarries.
+ */
+export function supportedBy(source, term) {
+  if (!isNamedTerm(term)) return sourceCarries(source, term);
+  // "point-of-sale" is "point of sale".
+  const flat = (x) => String(x ?? "").toLowerCase().replace(/[-_/]+/g, " ").replace(/\s+/g, " ").trim();
+  const t = flat(term);
+  return new RegExp(`(^|[^a-z0-9])${escRe(t)}([^a-z0-9]|$)`).test(flat(source)) || showsTerm(source, term);
+}
+
+/**
+ * The posting's skill terms a line of the model's names that the source
+ * does not: a keyword put in that the person never claimed.
+ */
+export function unsupportedTerms(line, source, postingTerms) {
+  return postingTerms.filter((t) => sourceCarries(line, t) && !supportedBy(source, t));
+}
+
 /**
  * Hold what the model wrote against what it was given. Returns the cleaned
  * data and a count of what was taken out, or null if no role survives.
+ *
+ * With the posting: a skill, bullet, summary or headline that names one of
+ * the posting's skill terms the source does not carry is taken out too
+ * (`unsupported` counts them): the keyword the model was asked to work in
+ * goes in only where the person's own words already evidence it.
  */
-export function checkAgainstSource(data, source) {
+export function checkAgainstSource(data, source, posting = "") {
   if (!data || !Array.isArray(data.experience)) return null;
   const flatSource = squash(source);
   const digits = new Set((String(source).match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[,.]+$/, "").replace(/,/g, "")));
@@ -116,6 +183,12 @@ export function checkAgainstSource(data, source) {
     return digits.has(v) || /^(19|20)\d{2}$/.test(v);
   };
   const removed = { roles: 0, bullets: 0, schools: 0 };
+  const unsupported = { skills: 0, bullets: 0, summary: 0, headline: 0 };
+  // The terms an employer screens for: named skills, tools and credentials,
+  // and words of the requirement sections (weight 3 and up in ats.mjs); a
+  // word only in the posting's general text is not held against a line.
+  const postingTerms = posting ? [...new Set(requirementTerms(posting, 60, "").filter((t) => t.weight >= 3).map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t)))] : [];
+  const invents = (line) => postingTerms.length > 0 && unsupportedTerms(line, source, postingTerms).length > 0;
 
   const experience = [];
   for (const e of data.experience) {
@@ -131,6 +204,10 @@ export function checkAgainstSource(data, source) {
       const nums = line.match(/\d[\d,.]*/g) ?? [];
       if (!nums.every(numberOk)) {
         removed.bullets++;
+        continue;
+      }
+      if (invents(line)) {
+        unsupported.bullets++;
         continue;
       }
       bullets.push(line);
@@ -152,16 +229,32 @@ export function checkAgainstSource(data, source) {
   // A summary that carries a number the source does not is not kept either.
   const summary = String(data.summary ?? "").trim();
   const summaryOk = (summary.match(/\d[\d,.]*/g) ?? []).every(numberOk);
+  const summaryInvents = summaryOk && summary && invents(summary);
+  if (summaryInvents) unsupported.summary = 1;
+  let headline = String(data.headline ?? "").trim().slice(0, 90);
+  if (headline && invents(headline)) { unsupported.headline = 1; headline = ""; }
+
+  // Skills: only those the source carries, whatever the posting asks for.
+  const skills = {};
+  if (data.skills && typeof data.skills === "object" && !Array.isArray(data.skills)) {
+    for (const [k, v] of Object.entries(data.skills)) {
+      const items = String(v ?? "").split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+      const kept = items.filter((it) => supportedBy(source, it));
+      unsupported.skills += items.length - kept.length;
+      if (kept.length) skills[k] = kept.join(", ");
+    }
+  }
 
   return {
     data: {
-      headline: String(data.headline ?? "").trim().slice(0, 90),
-      summary: summaryOk ? summary : "",
-      skills: data.skills && typeof data.skills === "object" && !Array.isArray(data.skills) ? data.skills : {},
+      headline,
+      summary: summaryOk && !summaryInvents ? summary : "",
+      skills,
       experience,
       education,
     },
     removed,
+    unsupported,
   };
 }
 
@@ -396,9 +489,15 @@ const roleName = (title) =>
  * `bankRows` are the roles entered in settings; one not already on the
  * resume is a candidate like any other, its notes read as its bullets.
  */
-export function arrangeForPosting(data, job, bankRows = []) {
-  const terms = requirementTerms(job?.description ?? "", 60, job?.company ?? "");
+export function arrangeForPosting(data, job, bankRows = [], { spread = true } = {}) {
+  let terms = requirementTerms(job?.description ?? "", 60, job?.company ?? "");
   if (!data?.experience?.length || !terms.length) return null;
+  // What the posting calls required counts double: a bullet that speaks to a
+  // must-have is worth more on the page than one that speaks to a wish.
+  if (spread) {
+    const ess = postingSections(job?.description ?? "").essential.join(" \n ").toLowerCase();
+    if (ess) terms = terms.map((t) => (ess.includes(String(t.term).toLowerCase()) ? { ...t, weight: t.weight * 2 } : t));
+  }
   const titleWords = String(job?.title ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
   const score = (text) => {
     const t = String(text ?? "").toLowerCase();
@@ -434,6 +533,31 @@ export function arrangeForPosting(data, job, bankRows = []) {
   const kept = [current, ...others.slice(0, 3)];
   const leftOff = ranked.length - kept.length;
   const byWeight = [...kept].sort((x, y) => y.weight - x.weight);
+
+  // Which bullets each kept role shows: the most relevant role first, each
+  // next bullet the one that adds most the page does not already say, so
+  // three bullets about the same thing do not crowd out a requirement the
+  // person also meets. Same words, chosen differently; nothing is added.
+  if (spread) {
+    const said = new Set();
+    const termsIn = (text) => { const t = String(text ?? "").toLowerCase(); return terms.filter(({ term }) => t.includes(String(term).toLowerCase())); };
+    for (const r of byWeight) {
+      const cap = r === byWeight[0] ? 5 : r === byWeight[1] ? 4 : 3;
+      const left = [...r.order];
+      const picked = [];
+      while (left.length && picked.length < cap) {
+        let best = 0, bestGain = -1;
+        left.forEach((o, i) => {
+          const gain = termsIn(o.b).reduce((n, { term, weight }) => n + (said.has(String(term).toLowerCase()) ? 0 : weight), 0) + 0.25 * o.s;
+          if (gain > bestGain) { best = i; bestGain = gain; }
+        });
+        const [o] = left.splice(best, 1);
+        picked.push(o);
+        for (const { term } of termsIn(o.b)) said.add(String(term).toLowerCase());
+      }
+      r.order = [...picked, ...left];
+    }
+  }
 
   let dropped = 0;
   const experience = kept
@@ -534,7 +658,7 @@ export async function tailorResume({ job, profile, roles = "", apiKey }) {
   } catch (e) {
     return { text: null, why: `the model failed: ${String(e?.message ?? e).slice(0, 40)}` };
   }
-  const checked = checkAgainstSource(extractObject(raw), source);
+  const checked = checkAgainstSource(extractObject(raw), source, job.description ?? "");
   if (!checked) return { text: null, why: "what the model returned could not be used" };
   const bullets = checked.data.experience.reduce((n, e) => n + e.bullets.length, 0);
   if (bullets < 3) return { text: null, why: "too little survived the check against the source" };
@@ -543,5 +667,6 @@ export async function tailorResume({ job, profile, roles = "", apiKey }) {
     roles: checked.data.experience.length,
     bullets,
     removed: checked.removed,
+    unsupported: checked.unsupported,
   };
 }
