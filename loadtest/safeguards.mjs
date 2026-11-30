@@ -244,6 +244,19 @@ function env(db, { as = OWNER } = {}) {
 }
 
 /** One weekly run as archive.mjs's main makes it: the policy, each person, then copies of nothing. */
+// The archive's own line for a part it did not remove (state and reason only).
+const notRemoved = (line) => {
+  const l = String(line);
+  if (/not verified|, (?!removed\b|nothing\b|finished\b)[a-z]+( \(|;|$)/.test(l)) console.log(`  archive: ${l.replace(/\s+/g, " ").slice(0, 240)}`);
+};
+
+// Why a weekly run counted a failure (synthetic data only; the message names
+// the step that failed, never anyone's data).
+function why(what, err) {
+  const m = err instanceof Error ? err.message : typeof err === "string" ? err : err ? JSON.stringify(err) : "";
+  console.log(`  why: ${what}${m ? `: ${String(m).replace(/\s+/g, " ").slice(0, 240)}` : ""}`);
+}
+
 async function weekly(e, { codec = "br", orphans = CODEC_MIGRATION } = {}) {
   let policy;
   let packs = null;
@@ -259,18 +272,21 @@ async function weekly(e, { codec = "br", orphans = CODEC_MIGRATION } = {}) {
   let bad = 0;
   for (const user of PEOPLE) {
     try {
-      const r = await ar.runPerson({ rpc: e.rpc, storage: e.storage, user, policy, room, apply: true, codec: ar.chooseCodec(policy, { ARCHIVE_CODEC: codec }), log: quiet, pageSize: 4, maxRows: 3, packs });
+      const r = await ar.runPerson({ rpc: e.rpc, storage: e.storage, user, policy, room, apply: true, codec: ar.chooseCodec(policy, { ARCHIVE_CODEC: codec }), log: notRemoved, pageSize: 4, maxRows: 3, packs });
       room = r.room;
       bad += r.failed;
-    } catch {
+      if (r.failed) why(`a person's run reported ${r.failed} failure(s)`, r.problems ?? r.errors ?? null);
+    } catch (err) {
       bad++;
+      why("a person's run threw", err);
     }
   }
   if (orphans) {
     try {
       await ar.letGoOrphans({ rpc: e.rpc, storage: e.storage, apply: true, log: quiet, packs });
-    } catch {
+    } catch (err) {
       bad++;
+      why("letting go of orphans threw", err);
     }
   }
   return bad;
