@@ -15,9 +15,11 @@
 // where none is placed and one is open to remote work, "not placed", or
 // "no posting in the window". Within twice the radius and remote count as
 // within reach for the underserved line. A reader runs for it when a board of its
-// is watched (companies, enabled) or its system is one discovery reads from
-// a careers page (sysread.mjs); otherwise its postings came only from a
-// feed, a board or a sweep, or not at all.
+// is watched (companies, enabled), or its careers page on the shared list is
+// resolved to a system a reader here reads (atsid.mjs names the reader:
+// oracle.mjs, icims.mjs, successfactors.mjs, boards.mjs, sysread.mjs ...);
+// otherwise its postings came only from a feed, a board or a sweep, or not
+// at all.
 //
 // Reads only. Counts and system names only: never an employer, a title, an
 // address or a source's own words.
@@ -72,7 +74,7 @@ export function eligible(j, bar) {
  * companies    [{ name, ats, enabled }]
  * candidates   [{ name, ats, status }]
  * jobs         [{ company, ats, remote, distance_miles, score, skip_reason, applied_at, apply_mode, attempts }]
- * readSystems  systems discovery reads from a careers page (sysread READ_HERE)
+ * readSystems  systems a reader here reads from a resolved careers page (atsid.mjs readers)
  * isSent       (job) => whether ApplyNow sent it (reporting.mjs ours)
  *
  * Returns rows { system, band, reader, employers, found, eligible, tried, sent }
@@ -112,7 +114,9 @@ export function catalogueRows({ companies = [], candidates = [], jobs = [], radi
     const miles = e.jobs.map((j) => j.distance_miles).filter((m) => m != null && Number.isFinite(Number(m))).map(Number);
     // Nearest placed posting; none placed but one open to remote work: "remote".
     const band = !e.jobs.length ? "no posting in the window" : !miles.length && e.jobs.some((j) => j.remote === true) ? "remote" : bandOf(miles.length ? Math.min(...miles) : null, radius);
-    const reader = e.watched ? "board watched" : reads.has(system) ? "careers page read" : e.jobs.length ? "found elsewhere only" : "nothing reads it";
+    // A careers page on the shared list, resolved, on a system a reader here
+    // reads (atsid.mjs: oracle.mjs, icims.mjs, boards.mjs, sysread.mjs ...).
+    const reader = e.watched ? "board watched" : e.cand === "ok" && reads.has(system) ? "careers page read" : e.jobs.length ? "found elsewhere only" : "nothing reads it";
     const key = `${system}|${band}|${reader}`;
     if (!rows.has(key)) rows.set(key, { system, band, reader, employers: 0, found: 0, eligible: 0, tried: 0, sent: 0 });
     const r = rows.get(key);
@@ -168,7 +172,8 @@ export function underserved(rows, top = 8) {
 
 if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("catalogue.mjs")) {
   const { ours } = await import("./reporting.mjs");
-  const { READ_HERE } = await import("./sysread.mjs");
+  const { CATALOGUE } = await import("./atsid.mjs");
+  const READ_HERE = [...new Set([...CATALOGUE.filter((c) => c.reader).map((c) => c.name), ...(await import("./sysread.mjs")).READ_HERE])];
   const SUPABASE_URL = process.env.SUPABASE_URL;
   const ANON_KEY = process.env.SUPABASE_ANON_KEY;
   const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
@@ -215,7 +220,6 @@ if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("cata
     // The shared list's careers pages by the system they were found to run
     // on (only a name atsid.mjs knows), by state, where no board of the
     // employer's is watched: the systems whose employers wait for a reader.
-    const { CATALOGUE } = await import("./atsid.mjs");
     const known = CATALOGUE.map((c) => c.name);
     const watchedKeys = new Set(companies.filter((c) => c.enabled !== false).map((c) => employerKey(c.name)));
     const named = {};
