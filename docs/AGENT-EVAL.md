@@ -562,9 +562,10 @@ gate first except the one page built to show it (yarrow, counted).
 **The earlier sets, run again after the changes:** the five unfamiliar
 forms through the whole applier with the reader and the oracle stand-in, 5
 of 5 right endings, 0 wrong fields, 3 model calls (0.6 an application, as
-before); the engine's own seven pages, engine 7 of 7, reader alone 3 of 7
-(as before: no "Name" box splitting, no lists read by meaning, no open
-questions written, no Workday "How did you hear" list).
+before); the engine's own seven pages, engine 7 of 7, reader alone 3 of 7 (a lone
+"Name" box is now read as the whole name, but that page still stops on a
+question the engine answers from the resume; no lists read by meaning, no
+open questions written, Workday's "How did you hear" list still not set).
 
 ## Production check (owner, not run from here)
 
