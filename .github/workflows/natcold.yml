@@ -42,6 +42,10 @@ on:
         description: "Only the restore test: download the release (else the last artifact), check every file and rebuild the counts (no read, no write)"
         required: false
         default: "false"
+      bench:
+        description: "Only the resolver's cheap pass on this many shortlist employers (careersprobe.mjs; NJ/NY/PA; no database; counts only). 0: off"
+        required: false
+        default: "0"
 
 concurrency:
   group: applypilot-natcold-${{ github.ref }}-${{ github.event.inputs.states }}
@@ -52,7 +56,7 @@ permissions:
 
 jobs:
   cold:
-    if: github.event.inputs.restore != 'true'
+    if: github.event.inputs.restore != 'true' && (github.event.inputs.bench || '0') == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -196,3 +200,37 @@ jobs:
           start=$(date +%s)
           python3 -I natcold.py --verify back
           echo "restore test took $(( $(date +%s) - start )) s"
+
+  # The resolver's cheap pass measured on public records (no database, no
+  # secret): the shortlist's NJ/NY/PA employers, plain requests, robots.txt
+  # honoured, one request at a time per host. Counts only.
+  bench:
+    if: (github.event.inputs.bench || '0') != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The shortlist (the release's, else the last artifact's)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p in
+          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -p shortlist.ndjson.gz -D in 2>/dev/null; then echo "from the release";
+          else
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && (cd in && unzip -q -o ../a.zip shortlist.ndjson.gz) && echo "from artifact $id"
+          fi
+      - name: Playwright's module only (resolve.mjs's atsFrom; no browser)
+        run: |
+          mkdir -p "$HOME/pw" && cd "$HOME/pw" && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund playwright@1.63.0 >/dev/null
+          ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: Cheap pass
+        env:
+          N: ${{ github.event.inputs.bench }}
+        run: node careersprobe.mjs --bench in/shortlist.ndjson.gz --n "$N" --states NJ,NY,PA --concurrency 12
