@@ -57,7 +57,8 @@ export async function relinkInvitations(supabase: any, invites: any[], read: (id
     if (text === null) continue;
     // The same words, read the way new mail is; a message with no links says so, so it is never read again.
     const body = text.includes(LINKS_MARK) ? text : `${text.trimEnd()}${LINKS_MARK}(none)`;
-    const { data, error } = await supabase.from("emails").update({ body }).eq("message_id", e.message_id).eq("body", e.body).select("message_id");
+    // By its id alone: a filter on the whole old text would put it in the request's address.
+    const { data, error } = await supabase.from("emails").update({ body }).eq("message_id", e.message_id).select("message_id");
     if (!error && data?.length) {
       e.body = body;
       n++;
