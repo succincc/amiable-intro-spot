@@ -7,6 +7,8 @@ import { Btn, ErrorLine } from "@/components/mission-control/async-state";
 import { supabase } from "@/integrations/supabase/client";
 import { FILTERS, ago, missing, narrow, totals, type Filter, type Person, type Sort } from "@/lib/admin";
 import { removeMember } from "@/lib/members.functions";
+import { provisionReport } from "@/lib/provision.functions";
+import type { ProviderState } from "@/lib/provision";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   // The owner's page. Anyone else is sent back to their own dashboard; the
@@ -27,6 +29,76 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 const SORTS: Array<[Sort, string]> = [["newest", "newest first"], ["active", "last active"], ["applied", "most applications"], ["name", "name"]];
+
+const PROVIDER_BADGE: Record<ProviderState, string> = {
+  valid: "border-success/50 text-success",
+  "quota-exhausted": "border-warning/50 text-warning",
+  outage: "border-warning/50 text-warning",
+  revoked: "border-destructive/50 text-destructive",
+  "not set": "border-border text-muted-foreground",
+  unchecked: "border-border text-muted-foreground",
+};
+
+function AiCapacityCard() {
+  const load = useServerFn(provisionReport);
+  const q = useQuery({
+    queryKey: ["provision-report"],
+    queryFn: () => load(),
+    refetchOnWindowFocus: false,
+  });
+  return (
+    <section className="space-y-3 border border-border bg-card p-3">
+      <h2 className="text-sm font-semibold">AI capacity</h2>
+      {q.isPending ? (
+        <p className="text-muted-foreground">checking shared pool…</p>
+      ) : q.error ? (
+        <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
+      ) : !q.data.ok ? (
+        <p role="alert" className="text-destructive">{q.data.message}</p>
+      ) : (
+        <>
+          <div className="divide-y divide-border border-y border-border">
+            {q.data.report.providers.map((p) => (
+              <div key={p.name} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{p.name}</span>
+                  <span className={`border px-1.5 py-0.5 text-[11px] ${PROVIDER_BADGE[p.state]}`}>{p.state}</span>
+                </div>
+                <span className="text-muted-foreground">{p.perDay}/day documented</span>
+              </div>
+            ))}
+          </div>
+          <p className="break-words text-muted-foreground">
+            Pool: {q.data.report.poolPerDay}/day · {q.data.report.activePeople} people · {q.data.report.sharePerPerson} each · {q.data.report.peopleWithOwnKey} with their own key
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="py-1.5 pr-3 font-medium">people</th>
+                  <th className="py-1.5 pr-3 font-medium">requests each</th>
+                  <th className="py-1.5 pr-3 font-medium">applications with AI help each</th>
+                  <th className="py-1.5 font-medium">what runs without AI</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {q.data.report.capacity.map((row) => (
+                  <tr key={row.people}>
+                    <td className="py-1.5 pr-3 align-top">{row.people}</td>
+                    <td className="py-1.5 pr-3 align-top">{row.sharePerPerson}</td>
+                    <td className="py-1.5 pr-3 align-top">{row.modelApplicationsPerPerson}</td>
+                    <td className="py-1.5 align-top text-muted-foreground">{row.deterministic}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-muted-foreground">Estimated cost: $0</p>
+        </>
+      )}
+    </section>
+  );
+}
 
 function Admin() {
   const qc = useQueryClient();
@@ -99,6 +171,8 @@ function Admin() {
         {tile("sent, all time", sum.applied)}
         {tile("interviews and offers", sum.interviews)}
       </div>
+
+      <AiCapacityCard />
 
       <div className="flex flex-wrap items-center gap-2">
         <input className="w-56 border border-border bg-background px-2 py-1" placeholder="search name or email" value={words} onChange={(e) => setWords(e.target.value)} />

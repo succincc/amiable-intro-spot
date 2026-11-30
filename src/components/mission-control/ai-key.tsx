@@ -7,7 +7,7 @@ import { aiKeyStatus, clearAiKey, clearBackupKey, saveAiKey, saveBackupKey } fro
 
 /**
  * A person's own free key to the model that writes their resumes and
- * answers. Three minutes, no card. The page is told only whether one is
+ * answers. Optional, no card. The page is told only whether one is
  * saved.
  */
 export function AiKey({ primaryOnly = false }: { primaryOnly?: boolean }) {

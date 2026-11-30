@@ -53,7 +53,6 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <CompaniesBlock isOwner={isOwner} />
       <SearchEssentials technical initial={q.data.search} profile={q.data.profile} />
       <EmailBlock initial={q.data.profile} open={false} />
-      <Block title="Writing key and backup key"><AiKey /></Block>
       <Block title="Calling (optional, paid by the person)"><CallingExtra initial={q.data.profile as unknown as Record<string, unknown>} /></Block>
       <AgentBlock />
       <Block title="My archive"><ArchiveCard /></Block>
@@ -67,6 +66,15 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <CommunicationCard />
       <EmailMeBlock initial={q.data.profile} />
       <NoticesCard />
+      <Block title="Advanced settings">
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Your own AI key (optional)</h3>
+          <p className="text-xs text-muted-foreground">
+            Not needed. ApplyNow uses its shared free allowance for everyone; a key of your own only adds to your own allowance.
+          </p>
+          <AiKey />
+        </div>
+      </Block>
       <div className="pt-2">
         <Btn className="min-h-11" onClick={async () => { await supabase.auth.signOut({ scope: "local" }); void navigate({ to: "/", replace: true }); }}>Sign out</Btn>
       </div>

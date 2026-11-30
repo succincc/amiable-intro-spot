@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useRouteContext } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
@@ -23,7 +23,6 @@ export function StartCard() {
   const [err, setErr] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ said: string; unmet: string[] } | null>(null);
   const keyStatus = useServerFn(aiKeyStatus);
-  const { access } = useRouteContext({ from: "/_authenticated" });
   const q = useQuery({
     queryKey: ["start"],
     refetchInterval: 60_000,
@@ -89,7 +88,7 @@ export function StartCard() {
   if (q.isLoading) return <Section title="start"><Cursor /></Section>;
   if (q.error || !q.data) return <Section title="start"><ErrorLine error={q.error ?? "could not read the profile"} onRetry={() => q.refetch()} /></Section>;
 
-  const steps = setupSteps({ ...q.data, mustHaveOwnKey: access !== "owner", now: new Date() });
+  const steps = setupSteps({ ...q.data, now: new Date() }).filter((s) => s.key !== "aikey");
   const ready = readyToStart(steps);
   const on = isStarted(q.data.profile);
   const wrong = String(q.data.profile?.["health_state"] ?? "").split("\n").filter(Boolean);

@@ -7,7 +7,7 @@ import { emptyQuestionnaireDraft, questionnaireDraftReducer } from "@/components
 import { formatReviewHeadline, partitionReviewItems, reviewItemDisabled } from "@/components/mission-control/review-card-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { listReview, saveReview } from "@/lib/review.functions";
+import { confirmShownFacts, listReview, saveReview } from "@/lib/review.functions";
 import type { ReviewItem } from "@/lib/review";
 import { KnowledgeSummary } from "./knowledge-summary";
 
@@ -31,10 +31,44 @@ const GROUPS: Array<{ key: string; title: string; subtitle?: string; match: (ite
 ];
 
 export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questions" }) {
+  const qc = useQueryClient();
   const load = useServerFn(listReview);
+  const confirmAll = useServerFn(confirmShownFacts);
   const q = useQuery({ ...reviewQueryOptions, queryFn: () => load() });
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const title = mode === "setup" ? "What we will say for you" : mode === "questions" ? "Questions" : "Review what we send for you";
+
+  async function confirmAssumedFacts(groupItems: ReviewItem[]) {
+    const payload = groupItems
+      .filter((i) => (i.onFile ?? "").trim())
+      .map((i) => ({ key: i.key, answer: i.onFile ?? "" }));
+    if (!payload.length || bulkBusy) return;
+    setBulkBusy(true);
+    setBulkError(null);
+    try {
+      const result = await confirmAll({ data: { items: payload } });
+      if (!result.ok) {
+        setBulkError(result.message);
+        return;
+      }
+      setFeedback(`Confirmed ${result.saved}; ${result.reconsidered} applications back in the queue`);
+      await Promise.all([
+        qc.refetchQueries({ queryKey: ["review"], type: "active" }),
+        qc.refetchQueries({ queryKey: ["knowledge"], type: "active" }),
+      ]);
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
+      void qc.invalidateQueries({ queryKey: ["onboarding-status"] });
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      void qc.invalidateQueries({ queryKey: ["journey"] });
+    } catch (cause) {
+      setBulkError(cause instanceof Error ? cause.message : "Could not confirm facts. Please try again.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   if (q.isPending) {
     return <Section title={title}><Cursor /></Section>;
@@ -79,10 +113,22 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
           const items = main.filter(group.match);
           const showInUse = group.key === "answer" && inUseAnswers.length > 0;
           if (!items.length && !showInUse) return null;
+          const showConfirmAll = group.key === "fact" && items.length >= 2;
+          const confirmableCount = showConfirmAll ? items.filter((i) => (i.onFile ?? "").trim()).length : 0;
           return (
             <div key={group.key} className="space-y-3">
               <h3 className="text-sm font-medium">{group.title}</h3>
               {group.subtitle ? <p className="break-words text-xs text-muted-foreground">{group.subtitle}</p> : null}
+              {showConfirmAll ? (
+                <div className="space-y-2">
+                  <Button type="button" variant="outline" className="min-h-11"
+                    disabled={!q.data.ready || bulkBusy || confirmableCount === 0}
+                    onClick={() => void confirmAssumedFacts(items)}>
+                    {bulkBusy ? "Confirming…" : "These are all correct — confirm all"}
+                  </Button>
+                  {bulkError ? <p role="alert" className="break-words text-sm text-destructive">{bulkError}</p> : null}
+                </div>
+              ) : null}
               {items.map((item) => (
                 <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
               ))}

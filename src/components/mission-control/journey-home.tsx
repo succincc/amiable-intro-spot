@@ -19,7 +19,6 @@ import { ProfileBlock } from "./settings-controls";
 import { ReviewCard } from "./review-card";
 import { GmailSettings } from "./gmail-settings";
 import { ReconsiderControl } from "./reconsider-control";
-import { AiKey } from "./ai-key";
 import { ApplyYourselfCard } from "./apply-yourself-card";
 
 export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolean; text: string } | null }) {
@@ -53,8 +52,6 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
   } });
   const byKey = new Map(journey.steps.map((s) => [s.key, s]));
   const accountStep = byKey.get("account");
-  const aiKeyPre = journey.preconditions.find((p) => p.key === "aikey");
-  const needsAiKey = Boolean(aiKeyPre);
 
   if (accountStep && !accountStep.done) {
     return (
@@ -69,9 +66,7 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
 
   const stepStates = SETUP_STEPS.map((def) => {
     const s = byKey.get(def.key);
-    const done = def.key === "confirm"
-      ? Boolean(s?.done) && (!aiKeyPre || aiKeyPre.met)
-      : Boolean(s?.done);
+    const done = Boolean(s?.done);
     return { ...def, step: s, done };
   });
   const firstUndone = stepStates.find((s) => !s.done);
@@ -129,12 +124,6 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
                         <div className="space-y-4">
                           <ProfileBlock contactOnly initial={settings.data.profile} />
                           <ReviewCard mode="setup" />
-                          {needsAiKey ? (
-                            <div className="space-y-2 border-t border-border pt-3">
-                              <h3 className="text-sm font-medium">Your free writing key</h3>
-                              <AiKey primaryOnly />
-                            </div>
-                          ) : null}
                         </div>
                       ) : null}
                     </>
