@@ -222,7 +222,7 @@ def read_ncua(states):
     buf, used = None, None
     y = time.gmtime().tm_year
     for yy in (y, y - 1):
-        for qm in ("09", "06", "03", "12"):
+        for qm in ("12", "09", "06", "03"):
             if buf:
                 break
             try:
@@ -376,6 +376,9 @@ def main():
     if small:
         parts.append(f"select * from read_json('{small_path}', columns={{location_id:'varchar',source:'varchar',source_id:'varchar',lic:'varchar',licence:'varchar',attribution:'varchar',dataset:'varchar',name:'varchar',website:'varchar',domain:'varchar',category:'varchar',state:'varchar',zip:'varchar',zip3:'varchar',county:'varchar',city:'varchar',address:'varchar',lat:'double',lon:'double',size_hint:'bigint',brand:'varchar',confidence:'double'}})")
     ov = os.path.join(work, "overture.parquet")
+    if os.path.exists(ov) and not man["sources"].get("overture", {}).get("ok"):
+        # Stopped at the time budget or failed part-way: a half-written file is never read.
+        os.remove(ov)
     if os.path.exists(ov):
         con.execute("create table z3 (a int, b int, st varchar)")
         con.executemany("insert into z3 values (?, ?, ?)", Z3)
