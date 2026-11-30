@@ -302,6 +302,36 @@ document.getElementById("tf").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h2>Thank you!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
+// A form of three steps drawn all at once, the later two hidden, its final
+// "Submit application" in the hidden third (benchmark, 30 Nov): pressed
+// from the first screen the form refused it and the application was filed
+// as sent-unconfirmed, never to be sent. Next, Next, then Submit.
+const HIDDEN_STEPS_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Route Planner</title></head><body>
+<main><h1>Route Planner</h1>
+<section id="s1"><h2>Your contact details</h2>
+  <label for="s-fn">First name *</label><input id="s-fn" required>
+  <label for="s-ln">Last name *</label><input id="s-ln" required>
+  <label for="s-em">Email *</label><input id="s-em" type="email" required>
+  <label for="s-ph">Phone *</label><input id="s-ph" type="tel" required>
+  <button type="button" id="n1">Next</button></section>
+<section id="s2" hidden><h2>Documents</h2>
+  <label for="s-cv">Upload your resume *</label><input id="s-cv" type="file" required>
+  <button type="button" id="n2">Next</button></section>
+<section id="s3" hidden><h2>Review your application</h2><p id="rev"></p>
+  <button type="button" id="go">Submit application</button></section>
+</main>
+<script>
+const $ = (i) => document.getElementById(i);
+const show = (n) => { [1, 2, 3].forEach((k) => { $("s" + k).hidden = k !== n; }); };
+$("n1").addEventListener("click", () => { if ($("s-fn").value && $("s-ln").value && $("s-em").value && $("s-ph").value) show(2); });
+$("n2").addEventListener("click", () => { if ($("s-cv").files.length) { $("rev").textContent = $("s-fn").value + " " + $("s-ln").value; show(3); } });
+$("go").addEventListener("click", () => {
+  if ($("s3").hidden || !$("s-cv").files.length || !$("s-fn").value) { $("s1").insertAdjacentHTML("beforeend", '<p class="err">Please complete every step first.</p>'); hiddenPressedEarly(); return; }
+  fetch("/hiddensteps/got", { method: "POST", body: JSON.stringify({ first: $("s-fn").value, email: $("s-em").value, resume: $("s-cv").files[0]?.name ?? null }) })
+    .then(() => { document.querySelector("main").innerHTML = "<h1>Thank you for applying</h1><p>Your application has been received.</p>"; });
+});
+function hiddenPressedEarly() { fetch("/hiddensteps/early", { method: "POST", body: "{}" }); }
+</script></body></html>`;
 // Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
 // (lane logs, by shape): the page keeps the posting's title, a language
 // picker (a button that opens a list) is its one control, and the boxes are
@@ -941,6 +971,8 @@ let wdsiEmail = 0;
 let leverGot = null;
 let leverChoiceGot = null;
 let tableGot = null;
+let hiddenStepsGot = null;
+let hiddenStepsEarly = 0;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
@@ -1050,6 +1082,13 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/hiddensteps/early") { hiddenStepsEarly++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); return; }
+  if (url.pathname === "/hiddensteps/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { hiddenStepsGot = JSON.parse(body); } catch { hiddenStepsGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/tableform/got") {
@@ -1195,6 +1234,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
   if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
+  if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
@@ -1734,6 +1774,18 @@ const cases = [
       : tableGot.first !== "Sam" || tableGot.last !== "Fixture" ? `the name boxes hold ${JSON.stringify([tableGot.first, tableGot.last])}`
       : tableGot.email !== "sam.fixture@example.com" ? `the email box holds ${JSON.stringify(tableGot.email)}`
       : tableGot.sponsor !== "No" ? `the sponsorship group holds ${JSON.stringify(tableGot.sponsor)}`
+      : null,
+  },
+  {
+    name: "hidden steps: a form of three steps drawn at once, its Submit in the hidden last one, is gone through Next by Next; the hidden Submit is never pressed early",
+    job: { id: "selftest-hiddensteps", url: `${base}/hiddensteps/job`, apply_url: `${base}/hiddensteps/job`, title: "Route Planner", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling and route planning." },
+    before: () => { hiddenStepsGot = null; hiddenStepsEarly = 0; },
+    expect: (o) =>
+      hiddenStepsEarly ? `the hidden Submit was pressed from an earlier step ${hiddenStepsEarly} time(s) (${o.status}/${o.help_reason ?? ""})`
+      : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !hiddenStepsGot ? "the application never reached the employer's form handler"
+      : hiddenStepsGot.first !== "Sam" || hiddenStepsGot.email !== "sam.fixture@example.com" ? `it holds ${JSON.stringify([hiddenStepsGot.first, hiddenStepsGot.email])}`
+      : !hiddenStepsGot.resume ? "no resume"
       : null,
   },
   {

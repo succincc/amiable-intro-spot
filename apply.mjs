@@ -6242,7 +6242,19 @@ const SUBMIT_SELECTOR =
  * second. Reporting "no submit button" while looking at the wrong frame is
  * what turned two perfectly ordinary postings into needs_help.
  */
+/** Whether this screen shows a Next or Continue button (a form of several steps). */
+async function nextShown(page, frame) {
+  for (const root of [frame, page]) {
+    for (const b of (await root.$$("button, input[type=button], input[type=submit], [role=button]").catch(() => [])).slice(0, 120)) {
+      const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("value").catch(() => "")) || "").replace(/\s+/g, " ").trim();
+      if (t.length < 40 && /^(next|continue|next step|save (and|&) continue)\b/i.test(t) && (await b.isVisible().catch(() => false))) return true;
+    }
+  }
+  return false;
+}
+
 async function findSubmit(page, frame) {
+  let hiddenSubmit = null;
   // A sentence is not a button's name.
   //
   // "Submit" is matched anywhere in a button's text, and Workday lists each
@@ -6265,12 +6277,23 @@ async function findSubmit(page, frame) {
           .evaluate((n) => !!n.closest('[data-automation-id="errorHeading"], [data-automation-id*="errorMessage" i], [role=alert]'))
           .catch(() => false);
         if (inErrors) continue;
+        // A Submit inside a step not yet shown (a form of several steps
+        // drawn all at once, the later ones hidden) is not this screen's
+        // button: pressed early, the form refused it and the application was
+        // filed as sent-unconfirmed, never to be sent (benchmark, 30 Nov).
+        // Kept as a last resort for a form whose real button is hidden
+        // behind a drawn one, where no Next is there to press instead.
+        if (!(await el.isVisible().catch(() => true))) {
+          hiddenSubmit ??= el;
+          continue;
+        }
         return el;
       } catch {
         /* keep looking */
       }
     }
   }
+  if (hiddenSubmit && !(await nextShown(page, frame))) return hiddenSubmit;
   // A link dressed as the button. One careers site took eighteen answers and
   // offered "SUBMIT APPLICATION" as an <a>; only its exact words are taken,
   // since a link that merely says "apply" goes somewhere else.
