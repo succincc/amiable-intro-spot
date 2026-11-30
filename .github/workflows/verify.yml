@@ -324,3 +324,14 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs catalogue.mjs
+      # Queued postings with no measured distance, which no claim takes: by
+      # system, location shape, whether their own system can be asked for
+      # their places, and what a sample of Workday's own public data says
+      # (unplaced.mjs). Reads only; counts and shapes only.
+      - name: Queued postings with no distance, and why (counts only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs unplaced.mjs

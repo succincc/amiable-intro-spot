@@ -6286,5 +6286,30 @@ quiet.hideJob({ company: "ZQ" });
   check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
 }
 
+// ---------------------------------------------------------------------------
+// Queued postings with no distance (unplaced.mjs) and Workday's own data on
+// myworkdaysite.com, whose tenant is in the path (placing.mjs)
+// ---------------------------------------------------------------------------
+{
+  const P = await import("./placing.mjs");
+  check("placing: a Workday posting's own data is asked for on myworkdayjobs.com and on myworkdaysite.com alike", [
+    P.workdayDetailUrl("https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Trenton-NJ/Clerk_R1"),
+    P.workdayDetailUrl("https://wd5.myworkdaysite.com/en-US/recruiting/acme/External/job/Trenton-NJ/Clerk_R1"),
+    P.workdayDetailUrl("https://wd1.myworkdaysite.com/recruiting/acme/External/job/Clerk_R2"),
+    P.workdayDetailUrl("https://wd1.myworkdaysite.com/en-US/acme/job/x"),
+  ], ["https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/Trenton-NJ/Clerk_R1", "https://wd5.myworkdaysite.com/wday/cxs/acme/External/job/Trenton-NJ/Clerk_R1", "https://wd1.myworkdaysite.com/wday/cxs/acme/External/job/Clerk_R2", null]);
+  process.env.UNPLACED_IMPORT_ONLY = "1";
+  const U = await import("./unplaced.mjs");
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const a = U.unplacedFacts({ ats: "workday", location: "2 Locations", url: "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Trenton-NJ/Clerk_R1", posted_at: "2026-11-27T12:00:00Z" }, now);
+  const b = U.unplacedFacts({ ats: "icims", location: "", url: "", posted_at: null }, now);
+  check("unplaced: an unplaced posting said by shape and kind only", [a.shape, a.vague, a.detail, a.urlKind, a.posted, b.shape, b.detail, b.urlKind, b.posted, U.placeShape("Trenton, NJ")], ["9 a", true, "own system can be asked", "myworkdayjobs", "0-7 d", "(empty)", "no way to ask its own system", "no link", "undated", "a, ST"]);
+  check("unplaced: what a Workday posting's own data says, by kind", [
+    U.workdayAnswer(200, { jobPostingInfo: { location: "Trenton, NJ", additionalLocations: ["Princeton, NJ"], canApply: true, country: { descriptor: "United States of America" } } }),
+    U.workdayAnswer(404, null),
+    U.workdayAnswer(200, { error: "x" }).posting,
+  ], [{ status: "200", posting: true, places: 2, placed: 2, canApply: "yes", country: "US" }, { status: "404", posting: false, places: 0, placed: 0, canApply: "-" }, false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
