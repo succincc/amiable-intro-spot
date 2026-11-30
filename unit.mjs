@@ -6579,15 +6579,28 @@ quiet.hideJob({ company: "ZQ" });
     S.partSaid("noise\nself-test part 1/4: ran 12 of 47\nmore"), S.partsComplete([{ ran: 20, of: 47 }, { ran: 27, of: 47 }]),
     S.partsComplete([{ ran: 20, of: 47 }, { ran: 26, of: 47 }]), S.partsComplete([{ ran: 47, of: 47 }, null]), S.partsComplete([]),
   ], [true, ["ada", "bbe", "c"], 7, 7, 7, { ran: 12, of: 47 }, true, false, false, false]);
+  // A case whose own code names another case's posting goes with it (selftest's "stop" reads "selftest-leaves").
+  const cs = [{ id: "leaves", t: "" }, { id: "x1", t: "" }, { id: "stop", t: 'gateAsked["leaves"] >= 1' }, { id: "x2", t: "" }, { id: "x3", t: "" }];
+  const lk = S.linkedKeys(cs, (c) => c.id, (c) => c.t);
+  const lp = [0, 1].map((i) => S.pickShard(cs, lk, `${i}/2`).map((c) => c.id).join(","));
+  check("shards: a case that reads another case's posting is kept in its part and after it", [lk(cs[2]) === lk(cs[0]), lk(cs[1]) === lk(cs[0]), lp], [true, false, ["leaves,stop,x2", "x1,x3"]]);
   // Both long checks are split this way in checks.yml, and nothing of them is left behind in a job of its own.
   const fs = await import("node:fs");
   const wf = fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8");
   const st = fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8");
   check("shards: checks.yml runs every fixture and every hostile page in parts; selftest and agentbench take TEST_SHARD; the proof the round keeps is still keyed on the applying code", [
-    /run: node shards\.mjs 4 selftest\.mjs/.test(wf), /node shards\.mjs 3 agentbench\.mjs/.test(wf), /AGENTBENCH_MODES: hostile-engine/.test(wf), /node outboundtest\.mjs/.test(wf),
-    /pickShard\(every, \(x\) => x\.job\?\.id \?\? x\.name, process\.env\.TEST_SHARD\)/.test(st),
+    /node shards\.mjs 4 selftest\.mjs/.test(wf), /node shards\.mjs 3 agentbench\.mjs/.test(wf), /AGENTBENCH_MODES: hostile-engine/.test(wf), /node outboundtest\.mjs/.test(wf),
+    /pickShard\(every, linkedKeys\(every, \(x\) => x\.job\?\.id \?\? x\.name, /.test(st),
     /hashFiles\('\*\.mjs', '\*\.json', 'loadtest\/\*\*'\)/.test(fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8")),
   ], [true, true, true, true, true, true]);
+  // The proof checks.yml leaves for the round's gate is the gate's own: the same key, word for word, saved only after every part passed, under the switch the round runs with.
+  const ay = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const keys = (t) => [...new Set((t.match(/key: selftest-proved-[^\n]+/g) ?? []).map((k) => k.trim()))];
+  check("shards: checks.yml saves the round's selftest proof under the gate's exact key, only when every part passed, with the round's CANDIDATE_INTEL", [
+    keys(ay).length, keys(wf).length, keys(wf)[0] === keys(ay)[0],
+    /if: \$\{\{ steps\.selftest\.outputs\.passed == '1' \}\}\n\s+continue-on-error: true\n\s+uses: actions\/cache\/save@v4/.test(wf),
+    /CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}\n\s+run: \|\n\s+node shards\.mjs 4 selftest\.mjs\n\s+mkdir -p ~\/selftest-proved/.test(wf),
+  ], [1, 1, true, true, true]);
 }
 {
   // latency.mjs: each stage by hiring system, the actionable fast lane, and why the queue waits.

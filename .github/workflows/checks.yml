@@ -111,8 +111,31 @@ jobs:
           fi
           npx playwright install --with-deps chromium
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      # The same proof the round's gate keeps (apply.yml "Was this code
+      # already proved"): the same fixtures, the switch as the round runs it,
+      # the same key: Playwright's version, the week, the switch, and the
+      # applying code (every *.mjs, *.json and loadtest file). Saved only when
+      # every part passed, so a round started after this push finds the code
+      # proved and starts its lanes at once instead of proving it again.
+      - name: The week, for the proof's key
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - name: Fixture applications, in four parts at once
-        run: node shards.mjs 4 selftest.mjs
+        id: selftest
+        env:
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
+        run: |
+          node shards.mjs 4 selftest.mjs
+          mkdir -p ~/selftest-proved
+          date -u > ~/selftest-proved/at
+          echo "passed=1" >> "$GITHUB_OUTPUT"
+      - name: Remember the proof for the round's gate
+        if: ${{ steps.selftest.outputs.passed == '1' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/selftest-proved
+          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL || '1' }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
 
   # The engine's own window (outbound.mjs): the cases one by one, then the
   # same hostile pages and five of its own through the whole engine, in three

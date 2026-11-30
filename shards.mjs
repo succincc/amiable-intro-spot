@@ -49,6 +49,29 @@ export function pickShard(items, keyOf, spec) {
   return list.filter((x) => order.get(String(keyOf(x) ?? "")) % s.n === s.i);
 }
 
+/**
+ * A key for each item such that items sharing an id, or whose own code
+ * names another item's id (a case that checks what an earlier case left,
+ * e.g. selftest's "stop" case reading the "leaves" case's Submit count), get
+ * the same key and so land in the same part, in their order. Pure.
+ */
+export function linkedKeys(items, idOf, textOf) {
+  const list = [...(items ?? [])];
+  const parent = new Map();
+  const find = (k) => { while (parent.get(k) !== k) { parent.set(k, parent.get(parent.get(k))); k = parent.get(k); } return k; };
+  const join = (a, b) => { const x = find(a), y = find(b); if (x !== y) parent.set(y, x); };
+  const ids = list.map((x) => String(idOf(x) ?? ""));
+  for (const id of ids) if (!parent.has(id)) parent.set(id, id);
+  const known = [...new Set(ids.filter(Boolean))];
+  list.forEach((x, i) => {
+    const text = String(textOf(x) ?? "");
+    for (const other of known) if (other !== ids[i] && text.includes(`"${other}"`)) join(ids[i], other);
+  });
+  const keys = new Map();
+  list.forEach((x, i) => keys.set(x, find(ids[i])));
+  return (x) => keys.get(x);
+}
+
 /** The "ran K of N" a part prints, read back: { ran, of } or null. */
 export function partSaid(text) {
   const m = String(text ?? "").match(/\bpart \d+\/\d+: ran (\d+) of (\d+)\b/);

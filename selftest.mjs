@@ -25,7 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
-import { pickShard, parseShard } from "./shards.mjs";
+import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
@@ -2082,7 +2082,7 @@ let failed = 0;
 // TEST_SHARD=i/n: one part of them (shards.mjs runs all parts at once;
 // cases that share a posting stay in one part, in their order).
 const every = cases.filter((x) => (process.env.SELFTEST_ONLY ? x.name.includes(process.env.SELFTEST_ONLY) : !x.slow || process.env.SELFTEST_SLOW === "1"));
-const chosen = pickShard(every, (x) => x.job?.id ?? x.name, process.env.TEST_SHARD);
+const chosen = pickShard(every, linkedKeys(every, (x) => x.job?.id ?? x.name, (x) => [x.before, x.expect, x.check, x.after].map((f) => String(f ?? "")).join("\n")), process.env.TEST_SHARD);
 if (parseShard(process.env.TEST_SHARD)) console.log(`self-test part ${process.env.TEST_SHARD}: ran ${chosen.length} of ${every.length}`);
 for (const c of chosen) {
   c.before?.();
