@@ -129,10 +129,16 @@ export function sourceCarries(text, term) {
     return false;
   });
 }
-let lastStems = { text: null, stems: null };
+// The last few texts' stems: a line and its source are asked about in turn.
+const stemCache = new Map();
 const stemsOf = (text) => {
-  if (lastStems.text !== text) lastStems = { text, stems: new Set((text.match(/[a-z][a-z0-9]{4,}/g) ?? []).map(stem)) };
-  return lastStems.stems;
+  let got = stemCache.get(text);
+  if (!got) {
+    got = new Set((text.match(/[a-z][a-z0-9]{4,}/g) ?? []).map(stem));
+    if (stemCache.size >= 8) stemCache.delete(stemCache.keys().next().value);
+    stemCache.set(text, got);
+  }
+  return got;
 };
 
 /**
