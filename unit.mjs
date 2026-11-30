@@ -613,6 +613,25 @@ quiet.hideJob({ company: "ZQ" });
   check("archive: the file is a header and one line a row; it reads back to the same rows and the same hash; one with a line missing is refused", [
     lines.length, JSON.parse(lines[0]).rows, JSON.parse(lines[1]).t, back.tables, back.sha256 === packed.sha256, back.rawBytes === packed.rawBytes, packed.sha256 === createHash("sha256").update(`${lines.join("\n")}\n`).digest("hex"), torn,
   ], [7, { jobs: 2, emails: 1, job_events: 2, assessments: 0, outreach: 0, runs: 1 }, "jobs", fixture, true, true, true, "the file is not whole"]);
+  // A brotli file can begin with the gzip signature (every one begins 0x1f;
+  // the second byte is the meta-block length): it must still read back.
+  {
+    let lookalike = null;
+    for (let n = 50; n < 60000 && !lookalike; n += 13) {
+      const raw = Buffer.from(`${JSON.stringify({ i: n, t: "Posting text ünïcødé Role ".repeat(1 + (n % 50)) })}\n${"q".repeat(n % 300)}${"z".repeat(n)}`);
+      const gz = ar.CODECS.br.compress(raw);
+      if (gz[0] === 0x1f && gz[1] === 0x8b) lookalike = { raw, gz };
+    }
+    const brLines = lines.map((l) => l);
+    const brPacked = ar.pack(brLines, "br");
+    let notArchive = null;
+    try { ar.decompress(Buffer.from([0x1f, 0x8b, 0x08, 0, 1, 2, 3])); } catch (e) { notArchive = e.message ? "refused" : "?"; }
+    check("archive: a brotli file that begins with the gzip signature reads back; gzip and brotli still do; a torn one is refused", [
+      !!lookalike, lookalike ? ar.decompress(lookalike.gz).equals(lookalike.raw) : null,
+      ar.decompress(packed.gz).toString("utf8") === `${lines.join("\n")}\n`,
+      ar.unpack(brPacked.gz).sha256 === brPacked.sha256, notArchive,
+    ], [true, true, true, true, "refused"]);
+  }
   const refusedPath = (a, b) => { try { return ar.archivePath(a, b); } catch { return "refused"; } };
   check("archive: a file's path is the person's own folder and the year; anything else is refused", [
     ar.archivePath(u(5), "2022"), refusedPath("../x", "2022"), refusedPath(u(5), "2022/../a"),
