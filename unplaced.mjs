@@ -106,6 +106,7 @@ if (process.env.UNPLACED_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("unpla
   let waited = 0;
   for (const f of wd) {
     const api = workdayDetailUrl(f.job.url) ?? workdayDetailUrl(f.job.apply_url);
+    if (!api) continue;
     const host = new URL(api).host;
     let status = "error";
     let json = null;
