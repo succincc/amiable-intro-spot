@@ -53,7 +53,7 @@
 // hold.
 import "./quiet.mjs";
 import dns from "node:dns";
-import { allowedUrl, registrable, chainOf, humanCheckUrl, requestKind } from "./agent.mjs";
+import { allowedUrl, chainOf, humanCheckUrl, requestKind } from "./agent.mjs";
 import { RETRYABLE_PARKED } from "./refixed.mjs";
 
 // ---------------------------------------------------------------------------
@@ -84,13 +84,18 @@ export function onChain(url, chain) {
   }
 }
 
-/** A hiring system's own host (not the employer's): its redirects are its own. */
-export function vendorHost(url, chain) {
+/**
+ * A hiring system's own host (Workday's, Greenhouse's, UKG's...), whether or
+ * not the posting is on it: its redirects are its own, and the engine's
+ * hop-by-hop requests (Playwright's client, not Chrome's) are kept to an
+ * employer's own site.
+ */
+export function vendorHost(url) {
   const h = hostOf(url);
   if (!h) return false;
   if (MORE_ATS.test(h)) return true;
-  // KNOWN_ATS is what allowedUrl adds to the chain: on it without the chain's own domains.
-  return allowedUrl(url, new Set(["\u0000"])) && !chain.has(registrable(h));
+  // KNOWN_ATS is what allowedUrl adds to a chain of nothing.
+  return allowedUrl(url, new Set(["\u0000"]));
 }
 
 // The three kinds a body may go off the chain with, when it carries nothing
@@ -430,7 +435,7 @@ async function decide(guard, route) {
 
   if (onChain(url, job.chain)) {
     // To the employer's own host with something of the person: made here, hop by hop.
-    if (!vendorHost(url, job.chain) && (withBody || /[?#]/.test(url)) && carries()) {
+    if (!vendorHost(url) && (withBody || /[?#]/.test(url)) && carries()) {
       // The person's details to the employer's own site before the gate was
       // asked: a press that was not the final Submit sent them (a "Continue"
       // that sends). Counted; the posting is then never tried again from here.

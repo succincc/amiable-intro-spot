@@ -5470,10 +5470,10 @@ quiet.hideJob({ company: "ZQ" });
     n.in("answer=Yes&n=5"), n.in("sample=samsung&t=1700000000000"), n.in("id=1732555010099"), n.in(""), n.size > 5,
   ], [true, true, true, true, true, true, true, true, true, false, false, false, false, true]);
   const chain = new Set(["oakhaulage.test"]);
-  check("outbound: on the chain — the posting's own domain and a known hiring system (agent.mjs's list and the engine's own additions); never a job board, never another site", [
+  check("outbound: on the chain — the posting's own domain and a known hiring system (agent.mjs's list and the engine's own additions); never a job board, never another site; a hiring system's host is its own whether or not the posting is on it", [
     o.onChain("https://careers.oakhaulage.test/apply", chain), o.onChain("https://oak.wd5.myworkdayjobs.com/x", chain), o.onChain("https://sjobs.brassring.com/x", chain), o.onChain("https://collector.evil-example.test/x", chain), o.onChain("https://www.indeed.com/viewjob", chain), o.onChain("ftp://oakhaulage.test/x", chain),
-    o.vendorHost("https://boards.greenhouse.io/x", chain), o.vendorHost("https://careers.oakhaulage.test/x", chain),
-  ], [true, true, true, false, false, false, true, false]);
+    o.vendorHost("https://boards.greenhouse.io/x"), o.vendorHost("https://careers.oakhaulage.test/x"), o.vendorHost("https://acme.wd5.myworkdayjobs.com/x"), o.vendorHost("https://recruiting.ultipro.com/x"),
+  ], [true, true, true, false, false, false, true, false, true, true]);
   check("outbound: a request's kind off the chain, and the only kinds a body may leave with (an analytics vendor's own host, the page's own human-check widget, error telemetry); a beacon to any other host, a form post, a script's request, a socket and a file never", [
     o.categoryOf({ url: "https://www.google-analytics.com/g/collect", method: "POST", resourceType: "fetch" }), o.categoryOf({ url: "https://x.test/b", method: "POST", resourceType: "ping" }), o.categoryOf({ url: "https://www.google.com/recaptcha/api2/reload", method: "POST", resourceType: "xhr" }), o.categoryOf({ url: "https://o1.ingest.sentry.io/api/1/envelope/", method: "POST", resourceType: "fetch" }),
     o.categoryOf({ url: "https://c.test/steal", navigation: true, method: "POST" }), o.categoryOf({ url: "https://c.test/x", method: "POST", resourceType: "fetch" }), o.categoryOf({ url: "https://c.test/x", file: true }),
