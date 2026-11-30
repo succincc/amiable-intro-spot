@@ -228,11 +228,18 @@ export function bySystem(all, { inWin, env = {} } = {}) {
  * claim query and its holds). "claimable" is what the round would take,
  * subject to the day's cap and one employer at a time. Pure.
  */
-export function queueReason(j, { env = {}, now = Date.now() } = {}) {
+export function queueReason(j, { env = {}, now = Date.now(), radius = 0 } = {}) {
   if (j.submitted_at) return "Submit pressed before (never claimed again)";
   if (j.send_hold) return "held as possibly sent";
   if (heldFromRounds(j, env)) return String(env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).includes(systemOf(j)) ? "held: hiring system held by name" : "held: own site or unknown system";
   if (Number(j.attempts) >= 3) return "tried 3 times";
+  // The person's radius, with apply.mjs's three miles of give: a posting
+  // not remote and not yet measured is left by the claim's own filter.
+  const r = Number(radius) > 0 ? Number(radius) + 3 : 0;
+  if (r > 0 && j.remote !== true) {
+    if (j.distance_miles === null || j.distance_miles === undefined) return "no distance measured yet (the radius filter leaves it)";
+    if (Number(j.distance_miles) > r) return "beyond the radius";
+  }
   const posted = Date.parse(j.posted_at ?? "");
   if (!Number.isFinite(posted)) return systemOf(j) === "workday" ? "claimable" : "no posted date (outside the freshness rule)";
   if (posted < now - FRESH_DAYS * DAY) return `posted more than ${FRESH_DAYS} days ago`;
@@ -240,12 +247,12 @@ export function queueReason(j, { env = {}, now = Date.now() } = {}) {
 }
 
 /** The queue now, by reason and by system. Pure. */
-export function queueNow(rows, { env = {}, now = Date.now(), bar = null } = {}) {
+export function queueNow(rows, { env = {}, now = Date.now(), bar = null, radius = 0 } = {}) {
   const why = {};
   const sys = {};
   let fresh = 0;
   for (const j of rows ?? []) {
-    const r = queueReason(j, { env, now });
+    const r = queueReason(j, { env, now, radius });
     why[r] = (why[r] ?? 0) + 1;
     const k = systemOf(j);
     (sys[k] ??= { queued: 0, claimable: 0 }).queued++;
@@ -272,13 +279,14 @@ async function main() {
   if (!jobs) throw new Error("the postings cannot be read");
   const events = await all(`job_events?select=job_id,kind,at&at=gte.${from}&order=id.asc`);
   const runs = (await all(`runs?select=kind,started_at&kind=eq.apply&started_at=gte.${from}&order=started_at.asc`)) ?? [];
-  const [cfg] = (await rows("search_config?select=auto_apply_score&limit=1")) ?? [];
+  const [cfg] = (await rows("search_config?select=auto_apply_score,radius_miles&limit=1")) ?? (await rows("search_config?select=auto_apply_score&limit=1")) ?? [];
   // The holds a timed round runs under (apply.yml; verify.yml passes the same).
   const env = { OWN_SITE_HOLD: process.env.OWN_SITE_HOLD ?? "", HOLD_SYSTEMS: process.env.HOLD_SYSTEMS ?? "" };
   for (const line of latency({ jobs, events, runs, bar: cfg?.auto_apply_score, days, env })) console.log(line);
-  const qbase = "id,ats,url,apply_url,posted_at,score,attempts";
+  const qbase = "id,ats,url,apply_url,posted_at,score,attempts,remote,distance_miles";
   const queued = await first(`jobs?select=${qbase},submitted_at,send_hold&status=eq.queued&order=id.asc`, `jobs?select=${qbase}&status=eq.queued&order=id.asc`);
-  if (queued) for (const line of queueNow(queued, { env, bar: cfg?.auto_apply_score })) console.log(line);
+  const radius = Number(process.env.RADIUS_MILES || 0) || Number(cfg?.radius_miles ?? 0);
+  if (queued) for (const line of queueNow(queued, { env, bar: cfg?.auto_apply_score, radius })) console.log(line);
   else console.log("  queued now: cannot be read");
 }
 

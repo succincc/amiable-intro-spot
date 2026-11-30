@@ -6,7 +6,7 @@
 //
 // Counts only: no employer, title, address or text.
 import "./quiet.mjs";
-import { autonomous, engineEvents, ours, sentBy, whoSent } from "./reporting.mjs";
+import { autonomous, engineEvents, ours, sentBy, share, whoSent } from "./reporting.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -115,8 +115,21 @@ const CAUSES = [
   ["the address would not open", /net::err_|err_name_not_resolved|err_connection|dns|enotfound|econnrefused|econnreset|socket hang up|fetch failed/i],
   ["an element would not take the action", /not attached|not visible|not enabled|intercepts pointer|element is outside|strict mode violation|waiting for (locator|selector)/i],
   ["the database or sign-in", /postgrest|supabase|jwt|401|403|sign-?in failed|pgrst|database/i],
-  ["a model's limit", /429|rate limit|quota|resource exhausted/i],
+  ["a model's limit or a source's rate limit", /429|rate limit|too many requests|quota|resource exhausted/i],
+  ["the board or feed is gone (404/410)", /\b(404|410)\b|not found|gone/i],
+  ["the source refused (401/403)", /\b(401|403)\b|forbidden|unauthori[sz]ed/i],
+  ["the source failed on its side (5xx)", /\b5\d\d\b|bad gateway|service unavailable|internal server error/i],
+  ["an answer that was not what was expected (parse)", /json|unexpected token|parse|invalid|malformed/i],
+  ["a defect in this program's own code", /typeerror|referenceerror|cannot read propert|is not a function|is not defined|is not iterable/i],
 ];
+/** A source's kind from a discovery problem ("greenhouse:token — why", "Source — why"): the system word, never the token. */
+export function sourceKind(problem) {
+  const head = String(problem ?? "").split(" — ")[0];
+  const m = head.match(/^([a-z][a-z0-9_-]{1,24}):/);
+  if (m) return m[1];
+  if (/^insert:/.test(head)) return "saving";
+  return "a whole-market source";
+}
 /** The cause of an error, as one of a few fixed phrases. Pure. */
 export function causeOf(text) {
   const t = String(text ?? "");
@@ -134,25 +147,43 @@ export function causeOf(text) {
 export function roundErrors({ runs, errored = [] }, now = Date.now(), days = 7) {
   const within = (iso) => { const t = Date.parse(iso ?? ""); return Number.isFinite(t) && now - t <= days * 86_400_000 && t <= now; };
   const rounds = (runs ?? []).filter((r) => within(r.started_at));
-  const bad = rounds.filter((r) => r.status === "failed" || Number(r.errors) > 0);
+  const bad = rounds.filter((r) => r.status === "failed" || r.status === "error" || Number(r.errors) > 0);
   const kinds = {};
   for (const r of rounds) {
     const k = String(r.kind ?? "?");
     kinds[k] ??= { rounds: 0, failed: 0, threw: 0, applications: 0 };
     kinds[k].rounds++;
-    if (r.status === "failed") kinds[k].failed++;
+    if (r.status === "failed" || r.status === "error") kinds[k].failed++;
     else if (Number(r.errors) > 0) { kinds[k].threw++; kinds[k].applications += Number(r.errors); }
   }
   const failedWhy = {};
-  for (const r of bad.filter((x) => x.status === "failed")) { const c = causeOf(r.message); failedWhy[c] = (failedWhy[c] ?? 0) + 1; }
+  for (const r of bad.filter((x) => x.status === "failed" || x.status === "error")) { const c = causeOf(r.message); failedWhy[c] = (failedWhy[c] ?? 0) + 1; }
   const threwWhy = {};
   for (const j of (errored ?? []).filter((x) => within(x.updated_at))) { const c = causeOf(j.last_error); threwWhy[c] = (threwWhy[c] ?? 0) + 1; }
-  const byKind = Object.entries(kinds).filter(([, v]) => v.failed || v.threw).map(([k, v]) => `${k} ${v.failed + v.threw} of ${v.rounds} (failed ${v.failed}, done with ${v.applications} application(s) that threw in ${v.threw})`);
-  const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1])));
+  const byKind = Object.entries(kinds).filter(([, v]) => v.failed || v.threw).map(([k, v]) => `${k} ${v.failed + v.threw} of ${v.rounds} (ended failed ${v.failed}; ended done with errors counted ${v.threw}, ${v.applications} error(s) in all)`);
+  const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 10)));
+  // A discovery round counts a source it could not read (an employer's board
+  // or a whole-market feed) as an error and still ends done: what it said is
+  // in detail.problems (discover.server.ts), read here by kind and cause.
+  const sources = {};
+  const sourceWhy = {};
+  for (const r of bad.filter((x) => x.status !== "failed" && x.status !== "error" && Array.isArray(x.problems))) {
+    for (const p of r.problems) {
+      const k = sourceKind(p);
+      sources[k] = (sources[k] ?? 0) + 1;
+      const c = causeOf(String(p).split(" — ").slice(1).join(" — ") || p);
+      sourceWhy[c] = (sourceWhy[c] ?? 0) + 1;
+    }
+  }
+  const crashed = rounds.filter((r) => r.status === "failed" || r.status === "error");
+  const appThrew = rounds.filter((r) => r.kind === "apply" && r.status !== "failed" && r.status !== "error" && Number(r.errors) > 0);
+  const sourceOnly = bad.filter((r) => r.kind !== "apply" && r.status !== "failed" && r.status !== "error");
   return [
     `  rounds with an error, ${days} days: ${bad.length} of ${rounds.length}; by kind: ${byKind.join("; ") || "none"}`,
-    `    rounds that failed outright, by what they said: ${sorted(failedWhy)}`,
-    `    postings filed as an error in the window (what the throws said): ${sorted(threwWhy)}`,
+    `    of them: rounds that stopped with an error ${share(crashed.length, rounds.length)}; application rounds where an application threw ${share(appThrew.length, rounds.length)}; rounds that finished but could not read some source ${share(sourceOnly.length, rounds.length)}`,
+    `    rounds that stopped with an error, by what they said: ${sorted(failedWhy)}`,
+    `    sources a finished round could not read, by kind: ${sorted(sources)}; by cause: ${sorted(sourceWhy)}`,
+    `    postings set out as an error in the window, by what was said: ${sorted(threwWhy)}`,
   ];
 }
 
@@ -274,7 +305,8 @@ async function main() {
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
   const jobs = await all(`jobs?select=id,status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match,apply_mode&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
   const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
-  const runs = await all(`runs?select=kind,status,errors,message,started_at&started_at=gte.${month}&order=id.asc`);
+  let runs = await all(`runs?select=kind,status,errors,message,started_at,problems:detail->problems&started_at=gte.${month}&order=id.asc`);
+  if (!runs.length) runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
   for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
   // The rounds with an error, by kind and cause (counts and fixed words only).
