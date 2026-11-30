@@ -48,6 +48,10 @@ on:
         description: "SYNTHETIC form-family benchmark (agentbench.mjs, AGENTBENCH_SET=unseen and systems): true or false"
         required: false
         default: "false"
+      with_migrations:
+        description: "Every migration since the baseline applied first, as production has them, with a spread of fit adjustments on every posting (ranking certification): true or false"
+        required: false
+        default: "false"
 
 permissions:
   contents: read
@@ -71,6 +75,8 @@ jobs:
       PGPORT: "5432"
       PGPASSWORD: loadtest-only
       POSTGREST_BIN: ${{ github.workspace }}/../postgrest
+      E2E_MIGRATIONS: ${{ github.event.inputs.with_migrations == 'true' && '1' || '' }}
+      E2E_FIT_RANK: ${{ github.event.inputs.with_migrations == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       # 22: the app's test runner (vitest 5) needs it; the engine runs on it too.
