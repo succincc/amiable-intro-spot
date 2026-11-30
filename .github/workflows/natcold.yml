@@ -224,6 +224,7 @@ jobs:
           if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -p shortlist.ndjson.gz -D in 2>/dev/null; then echo "from the release";
           else
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
+            [ -n "$id" ] || { echo "nothing to bench from"; exit 1; }
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && (cd in && unzip -q -o ../a.zip shortlist.ndjson.gz) && echo "from artifact $id"
           fi
       - name: Playwright's module only (resolve.mjs's atsFrom; no browser)

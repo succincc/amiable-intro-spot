@@ -122,7 +122,9 @@ export function careersLinks(urls, host) {
 export function sitemapCareers(xml) {
   const out = [];
   for (const m of String(xml ?? "").matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) {
-    if (CAREERISH.test(new URL(m[1], "https://x.invalid").pathname)) out.push(m[1]);
+    let path;
+    try { path = new URL(m[1], "https://x.invalid").pathname; } catch { continue; }
+    if (CAREERISH.test(path)) out.push(m[1]);
     if (out.length >= 5) break;
   }
   return out;
@@ -368,7 +370,11 @@ async function listCount(t) {
   const j = await r.json().catch(() => null);
   return Array.isArray(j?.jobs) ? j.jobs.length : Array.isArray(j) ? j.length : Number(j?.totalFound ?? j?.jobs?.length ?? 0);
 }
+// No top-level await: resolve.mjs imports this module, and loads only once this one has finished loading.
 if (process.argv[1]?.endsWith("careersprobe.mjs") && process.argv.includes("--bench")) {
+  bench().then(() => process.exit(0), (e) => { console.error(`bench: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
+}
+async function bench() {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const fs = await import("node:fs");
   const zlib = await import("node:zlib");
@@ -393,7 +399,7 @@ if (process.argv[1]?.endsWith("careersprobe.mjs") && process.argv.includes("--be
   const since = Date.now() - 30 * 86_400_000;
   const others = {};
   await Promise.all([...res.entries()].map(async ([id, r]) => {
-    const st = rows[id].state;
+    const st = String(rows[id].state).toLowerCase(); // lowercase: the log guard masks state codes
     add(st, "probed"); add(st, "requests", r.requests);
     if (r.careersUrl) add(st, "careers_page");
     if (r.postings.count) add(st, "jobposting_markup");
@@ -414,7 +420,7 @@ if (process.argv[1]?.endsWith("careersprobe.mjs") && process.argv.includes("--be
     } else if (!r.postings.count && !r.refused) add(st, "nothing");
   }));
   const all = Object.values(by).reduce((a, b) => { for (const [k, v] of Object.entries(b)) a[k] = (a[k] ?? 0) + v; return a; }, {});
-  console.log(`cheap pass bench: ${res.size} of ${rows.length} employer(s) from the cold shortlist (${states.join("/")}) in ${Math.round(secs)} s (${(res.size / Math.max(1, secs) * 60).toFixed(1)} a minute), ${all.requests ?? 0} request(s)`);
+  console.log(`cheap pass bench: ${res.size} of ${rows.length} employer(s) from the cold shortlist (${states.join("/").toLowerCase()}) in ${Math.round(secs)} s (${(res.size / Math.max(1, secs) * 60).toFixed(1)} a minute), ${all.requests ?? 0} request(s)`);
   for (const [st, v] of Object.entries(by).sort()) console.log(`  ${st}: ${JSON.stringify(v)}`);
   console.log(`  all: ${JSON.stringify(all)}`);
   console.log(`  other systems: ${JSON.stringify(others)}`);
