@@ -26,13 +26,28 @@ http
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
+    // A browser on another local port (the panel's dev server) may call it, as it may call Supabase.
+    res.setHeader("access-control-allow-origin", req.headers.origin ?? "*");
+    res.setHeader("access-control-allow-headers", req.headers["access-control-request-headers"] ?? "*");
+    res.setHeader("access-control-allow-methods", "GET,POST,PATCH,PUT,DELETE,OPTIONS");
+    res.setHeader("access-control-expose-headers", "content-range, content-profile");
+    if (req.method === "OPTIONS") return res.writeHead(204).end();
     try {
       if (req.url.startsWith("/auth/v1/token")) {
         const { email, password } = JSON.parse(body.toString() || "{}");
         const u = users.find((x) => x.email === email && x.password === password);
         if (!u) return res.writeHead(400, { "content-type": "application/json" }).end('{"error":"invalid_grant"}');
         signIns++;
-        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: token(u.id, u.email), token_type: "bearer", expires_in: 3600, user: { id: u.id, email: u.email } }));
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: token(u.id, u.email), refresh_token: `rt-${u.id}`, token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: u.id, email: u.email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() } }));
+      }
+      // The signed-in person, as Supabase's /auth/v1/user answers (the panel's server functions ask it).
+      if (req.url.startsWith("/auth/v1/user")) {
+        const t = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
+        const [h, b, sig] = t.split(".");
+        const ok = sig && crypto.createHmac("sha256", SECRET).update(`${h}.${b}`).digest("base64url") === sig;
+        const claims = ok ? JSON.parse(Buffer.from(b, "base64url").toString()) : null;
+        if (!claims?.sub || claims.exp < Date.now() / 1000) return res.writeHead(401, { "content-type": "application/json" }).end('{"msg":"invalid JWT"}');
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: claims.sub, aud: "authenticated", role: "authenticated", email: claims.email, app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() }));
       }
       if (req.url.startsWith("/rest/v1/")) {
         proxied++;

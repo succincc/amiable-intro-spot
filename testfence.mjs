@@ -41,7 +41,12 @@ export function isTestEmail(email, env = process.env) {
   return isTestDomain(emailDomain(e), env);
 }
 
-/** Whether an address is a fixture's: loopback, or a host named in TEST_FIXTURE_HOSTS. Non-network schemes (data:, blob:, about:) are no site at all. */
+// The test harness's own name resolver (outbound.mjs resolveForTests, called only by selftest.mjs and
+// agentbench.mjs, whose browsers map those names to this machine): a name it sends to loopback is a fixture.
+let RESOLVER = null;
+export function setFixtureResolver(fn) { RESOLVER = typeof fn === "function" ? fn : null; }
+
+/** Whether an address is a fixture's: loopback, a host named in TEST_FIXTURE_HOSTS, or one the test resolver maps to loopback. Non-network schemes (data:, blob:, about:) are no site at all. */
 export function fixtureUrl(url, env = process.env) {
   let u;
   try { u = new URL(String(url)); } catch { return false; }
@@ -49,7 +54,8 @@ export function fixtureUrl(url, env = process.env) {
   if (!/^(https?|wss?):$/.test(u.protocol)) return false;
   const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (h === "127.0.0.1" || h === "::1" || h === "localhost" || h.endsWith(".localhost")) return true;
-  return listOf(env.TEST_FIXTURE_HOSTS).some((x) => h === x);
+  if (listOf(env.TEST_FIXTURE_HOSTS).some((x) => h === x)) return true;
+  try { return RESOLVER ? /^(127\.0\.0\.1|::1)$/.test(String(RESOLVER(h) ?? "")) : false; } catch { return false; }
 }
 
 /** Whether this round is a test account's, from what is known of it. */

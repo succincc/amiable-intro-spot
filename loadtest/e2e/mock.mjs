@@ -192,6 +192,8 @@ const result = {
 };
 fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
 console.log(`result: ${OUT}`);
+// MOCK_KEEP_UP=1: the stack stays up for the panel to be driven against it (stopped with the process).
+if (process.env.MOCK_KEEP_UP === "1") { console.log("stack kept up"); await new Promise(() => {}); }
 stub.server.close();
 await S.stopAll();
 process.exit(steps.every((s) => s.ok) ? 0 : 1);

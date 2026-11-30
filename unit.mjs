@@ -7329,6 +7329,9 @@ if (process.features?.typescript) {
   check("testfence: allowlists", [tf.isTestEmail("q@corp.dev", { TEST_ACCOUNT_DOMAINS: "corp.dev" }), tf.isTestEmail("one@gmail.com", { TEST_ACCOUNT_EMAILS: "one@gmail.com" })], [true, true]);
   check("testfence: fixture addresses", ["http://127.0.0.1:56812/apply/1", "http://localhost:3000/x", "http://[::1]:80/", "data:text/html,x", "https://boards.greenhouse.io/x", "https://employer.example.com/x", "http://127.0.0.2.nip.io/", "ftp://127.0.0.1/"].map((u) => tf.fixtureUrl(u, {})), [true, true, true, true, false, false, false, false]);
   check("testfence: listed fixture host", tf.fixtureUrl("https://portal.fixture.test/a", { TEST_FIXTURE_HOSTS: "portal.fixture.test" }), true);
+  tf.setFixtureResolver((h) => (/\.test$/.test(h) ? "127.0.0.1" : null));
+  check("testfence: a name the test resolver maps to loopback is a fixture", [tf.fixtureUrl("http://acme.test/apply", {}), tf.fixtureUrl("https://boards.greenhouse.io/x", {})], [true, false]);
+  tf.setFixtureResolver(null);
   check("testfence: whose round", [
     tf.fenceFor({ env: { AP_TEST_ACCOUNT: "1" } }),
     tf.fenceFor({ env: {}, signInEmail: "c@example.test" }),

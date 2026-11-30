@@ -66,6 +66,7 @@
 // Pure parts are exported for unit.mjs; runAgent drives a Playwright page
 // with what the caller hands it (answers, resume upload, gate, model).
 import "./quiet.mjs";
+import { fenceRefuses } from "./testfence.mjs";
 import crypto from "node:crypto";
 import dns from "node:dns";
 import fs from "node:fs";
@@ -1564,6 +1565,8 @@ export async function guardContext(context, chain) {
     const req = r.request();
     const url = req.url();
     netc.requests++;
+    // A test account's reader reaches the test sites only (testfence.mjs), whatever the chain allows.
+    if (fenceRefuses(url, "reader")) { if (humanCheckUrl(url)) netc.check = true; count("test account"); return r.abort("blockedbyclient"); }
     if (allowedUrl(url, chain)) return r.fallback();
     let main = true;
     try { main = !req.frame().parentFrame(); } catch { /* a window just opened: its own first address */ }

@@ -55,7 +55,7 @@ import "./quiet.mjs";
 import dns from "node:dns";
 import { allowedUrl, chainOf, humanCheckUrl, requestKind, trialScope } from "./agent.mjs";
 import { RETRYABLE_PARKED } from "./refixed.mjs";
-import { FENCE, FENCE_WHY, fenceRefuses } from "./testfence.mjs";
+import { FENCE, FENCE_WHY, fenceRefuses, setFixtureResolver } from "./testfence.mjs";
 
 // ---------------------------------------------------------------------------
 // Where the engine may go
@@ -434,8 +434,11 @@ export function outboundForget(job) { JOBS.delete(job?.id); }
 async function decide(guard, route) {
   const req = route.request();
   const url = req.url();
-  // A test account's window reaches the test sites only (testfence.mjs), posting or none.
-  if (fenceRefuses(url, req.isNavigationRequest() ? "navigation" : "request")) return route.abort("blockedbyclient");
+  // A test account's window reaches the test sites only (testfence.mjs), posting or none. One kind
+  // passes on to the rules below unchanged: a page's own human-check widget loading from its
+  // vendor (never a navigation), so a check is seen and stopped at exactly as for anyone.
+  const checkWidget = !req.isNavigationRequest() && categoryOf({ url }) === "human-check provider";
+  if (!checkWidget && fenceRefuses(url, req.isNavigationRequest() ? "navigation" : "request")) return route.abort("blockedbyclient");
   if (!/^https?:/i.test(url)) return route.fallback();
   const ps = stateOfRequest(guard, req);
   const job = ps.job;
@@ -683,7 +686,9 @@ export async function beforePress(job) {
   if (FENCE.on) {
     const st0 = outboundState(job);
     const tops = st0 ? [...st0.pages].filter((p) => !p.isClosed()).map((p) => p.url()) : [];
-    if (!tops.length || tops.some((t) => fenceRefuses(t, "press"))) return FENCE_WHY;
+    // No page of this window known (the reader's own window, held by agent.mjs guardContext): the posting's own address decides.
+    if (!tops.length) tops.push(String(job?.apply_url || job?.url || ""));
+    if (tops.some((t) => fenceRefuses(t, "press"))) return FENCE_WHY;
   }
   const st = outboundState(job);
   if (!st) return null;
@@ -797,6 +802,8 @@ export function outboundCounts(job) { return { ...(outboundState(job)?.by ?? {})
  * is refused, so nothing a test asks for leaves the machine.
  */
 export function resolveForTests(map) {
+  // The names this machine answers for are the test-account hold's fixtures too (testfence.mjs).
+  setFixtureResolver(map);
   const orig = dns.lookup;
   const at = (h) => { const a = map(String(h).toLowerCase()); return a ?? null; };
   dns.lookup = function (host, opts, cb) {
