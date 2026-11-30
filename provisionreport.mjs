@@ -75,10 +75,12 @@ async function main() {
   const since = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
   const runs = await get(`runs?select=detail&kind=eq.apply&started_at=gte.${encodeURIComponent(since)}&limit=500`);
   // Whether one is saved, asked without reading the (sealed) key itself.
-  const keys = await get("user_keys?select=user_id&or=(gemini_key.not.is.null,groq_key.not.is.null)&limit=1");
-  const own = keys === null ? "unknown" : keys.length ? "yes" : "no";
-  const used = runs === null ? "not readable" : String(usedTodayFromRuns(runs));
-  console.log(`this person: share ${fairShare({ perDay, people })} request(s) today, used ${used} (all providers, own key included); optional key of their own saved: ${own}`);
+  const ownGemini = await get("user_keys?select=user_id&gemini_key=not.is.null&limit=1");
+  const ownSecond = await get("user_keys?select=user_id&groq_key=not.is.null&limit=1");
+  const own = ownGemini === null ? "unknown" : `${ownGemini.length ? "yes" : "no"} (first model), ${ownSecond?.length ? "yes" : "no"} (second model)`;
+  const used = runs === null ? "not readable" : String(usedTodayFromRuns(runs, { gemini: Boolean(ownGemini?.length), second: Boolean(ownSecond?.length) }));
+  const all = runs === null ? "not readable" : String(usedTodayFromRuns(runs, { gemini: false, second: false }));
+  console.log(`this person: share ${fairShare({ perDay, people })} answered request(s) today on the shared keys, used ${used} (answered on every key: ${all}); optional key of their own saved: ${own}`);
 }
 
 if (process.env.PROVISIONREPORT_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`provisionreport: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

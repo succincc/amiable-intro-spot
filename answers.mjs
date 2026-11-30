@@ -364,7 +364,6 @@ async function secondOpinion(prompt, maxTokens, temperature) {
     if (!model) continue;
     try {
       note("request", p.name === "the local model" ? "local" : "second");
-      spend(pid);
       const res = await fetch(`${p.base}/chat/completions`, {
         method: "POST",
         headers: { Authorization: `Bearer ${p.key()}`, "Content-Type": "application/json" },
@@ -375,6 +374,7 @@ async function secondOpinion(prompt, maxTokens, temperature) {
       if (res.status === 429) { note("429", "second"); SECOND_SPENT.set(p.name, Date.now()); continue; }
       if (!res.ok) { note(TRANSIENT.has(res.status) ? "busy" : "failed", "second"); continue; }
       note("ok", "second");
+      spend(pid);
       const text = String((await res.json())?.choices?.[0]?.message?.content ?? "").trim();
       if (!text) continue;
       if (!SECOND_SAID.has(p.name)) { SECOND_SAID.add(p.name); console.warn(localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
@@ -459,9 +459,8 @@ async function geminiRouted(prompt, apiKey, maxTokens = 600, attempt = 0, temper
   const skipped = apiKey !== "local" && (outOfService("gemini") || !withinShare("gemini"));
   try {
     if (skipped) throw new Error("RATE_LIMIT");
-    if (apiKey !== "local") spend("gemini");
     const text = await geminiOnly(prompt, apiKey, maxTokens, attempt, temperature, hops);
-    if (apiKey !== "local") recordOutcome("gemini", 200);
+    if (apiKey !== "local") { recordOutcome("gemini", 200); spend("gemini"); }
     return text;
   } catch (e) {
     // Only where Gemini is spent or not answering — a reply it did give is

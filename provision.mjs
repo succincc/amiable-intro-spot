@@ -167,7 +167,7 @@ export function withinShare(name) {
   return SHARE.usedToday + SHARE.usedHere < SHARE.perDay;
 }
 
-/** Count one request to a provider against this person's share (shared keys only). */
+/** Count one ANSWERED request to a provider against this person's share (shared keys only; a refusal spends nothing). */
 export function spend(name) {
   if (OWN.has(name) || name === "local") return;
   SHARE.usedHere++;
@@ -235,20 +235,29 @@ export function sharedPresent(env = process.env) {
 }
 
 /**
- * Model requests this person's rounds made today, from the lane records
- * (runs.detail.lanes[*].parts["model request"], apply.mjs; the counter
- * modeluse.mjs reads). Own-key requests are in it too, so a person with a
- * key of their own is, if anything, held back early on the shared pool,
- * never late. 0 where not recorded.
+ * Requests this person's rounds had ANSWERED today on the shared keys, from
+ * the lane records (runs.detail.lanes[*].parts, apply.mjs; the counters
+ * modeluse.mjs reads). A request refused at the free limit spent nothing,
+ * so only answered ones count; requests on the person's own keys are left
+ * out ("model request to another free provider" is the second provider's
+ * share of them). 0 where not recorded.
  */
-export function usedTodayFromRuns(rows) {
+export function usedTodayFromRuns(rows, own = {}) {
   let n = 0;
   for (const r of rows ?? []) {
     const lanes = r?.detail?.lanes;
     const list = Array.isArray(lanes) ? lanes : lanes && typeof lanes === "object" ? Object.values(lanes) : [];
-    for (const l of list) n += Number(l?.parts?.["model request"] ?? 0) || 0;
+    for (const l of list) {
+      const parts = l?.parts ?? {};
+      const total = Number(parts["model request"]) || 0;
+      if (!total) continue;
+      const second = Math.min(total, Number(parts["model request to another free provider"]) || 0);
+      const ok = Math.min(total, Number(parts["model request answered"] ?? total) || 0);
+      const shared = (own.gemini ? 0 : total - second) + (own.second ? 0 : second);
+      n += (ok * shared) / total;
+    }
   }
-  return n;
+  return Math.round(n);
 }
 
 /**
@@ -262,7 +271,7 @@ export async function provisionRound(db, env = process.env) {
   try {
     const since = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
     const rows = await db(`runs?select=detail&kind=eq.apply&started_at=gte.${since}&limit=200`);
-    usedToday = usedTodayFromRuns(rows);
+    usedToday = usedTodayFromRuns(rows, { gemini: OWN.has("gemini"), second: OWN.has("groq") });
   } catch {
     /* not readable here: the share counts from this round */
   }

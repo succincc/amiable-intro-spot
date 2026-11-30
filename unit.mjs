@@ -6610,7 +6610,11 @@ quiet.hideJob({ company: "ZQ" });
   const k1 = P.cacheKey("person-a", "same prompt", 100, 0), k2 = P.cacheKey("person-b", "same prompt", 100, 0);
   P.remember(k1, "answer");
   check("provision: an identical request is answered from the cache, per person (another person's identical request is not)", [P.cached(k1), P.cached(k2), P.cacheHits(), k1 === k2, /same prompt/.test(k1)], ["answer", null, 1, false, false]);
-  check("provision: today's use from the lane records (the counter modeluse.mjs reads)", [P.usedTodayFromRuns([{ detail: { lanes: [{ parts: { "model request": 4 } }, { parts: {} }] } }, { detail: { lanes: { a: { parts: { "model request": 3 } } } } }, { detail: null }])], [7]);
+  const lanesToday = [{ detail: { lanes: { a: { parts: { "model request": 10, "model request answered": 4, "model request to another free provider": 5 } } } } }];
+  check("provision: today's use from the lane records: answered requests only (a refusal spends nothing), own keys left out", [
+    P.usedTodayFromRuns([{ detail: { lanes: [{ parts: { "model request": 4 } }, { parts: {} }] } }, { detail: { lanes: { a: { parts: { "model request": 3 } } } } }, { detail: null }]),
+    P.usedTodayFromRuns(lanesToday), P.usedTodayFromRuns(lanesToday, { second: true }), P.usedTodayFromRuns(lanesToday, { gemini: true, second: true }),
+  ], [7, 4, 2, 0]);
   P.resetProvision();
 }
 

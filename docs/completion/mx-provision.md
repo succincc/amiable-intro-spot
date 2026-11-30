@@ -29,7 +29,7 @@ Per-person consent provisioning:
 ## 2. Resource manager (`provision.mjs`)
 
 - **Pool:** the shared keys present (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, as Actions secrets), plus the person's optional own keys (sealed `user_keys`, opened by `ownkey.mjs` in that person's process only).
-- **Fair share:** a per-person daily share = 90% of the pool's requests a day (10% kept for the panel) ÷ active people (`AP_PEOPLE` from `forusers.mjs`). The pool comes from `MODEL_POOL_PER_DAY` (apply.yml reads `vars.MODEL_POOL_PER_DAY`; it is empty until the owner sets it) or else the documented limits. Use today is read back from the person's own `runs.detail.lanes[*].parts["model request"]` under their RLS, so the share holds across hourly rounds. Own keys and the local model are never held to the share. The owner's 300/day application cap is untouched.
+- **Fair share (counted in answered requests on shared keys; a 429 spends nothing):** a per-person daily share = 90% of the pool's requests a day (10% kept for the panel) ÷ active people (`AP_PEOPLE` from `forusers.mjs`). The pool comes from `MODEL_POOL_PER_DAY` (apply.yml reads `vars.MODEL_POOL_PER_DAY`; it is empty until the owner sets it) or else the documented limits. Use today is read back from the person's own `runs.detail.lanes[*].parts["model request"]` under their RLS, so the share holds across hourly rounds. Own keys and the local model are never held to the share. The owner's 300/day application cap is untouched.
 - **Health:** recorded from real answers. 401/403 = revoked: that provider is not asked again this round. 429 = quota: Retry-After or 60 s; Gemini's own move to another model and its 5-minute pause are kept as they were. 5xx or no answer = outage from the third failure in a row: 30 s, doubling. A good answer clears the state.
 - **Selection:** own key → shared Gemini (within share, not revoked or in outage) → next free provider (Groq, OpenRouter; healthy and within share) → none. With none, the request is refused with `RATE_LIMIT`, and the existing deterministic paths take over: the record, saved answers, the meaning of the list's own lines (`options.mjs`), one-fact boxes, the model-free resume writer, the word scorer. Written answers wait for the person and are never guessed.
 - **Cache:** identical requests (same person, prompt, settings, temperature ≤ 0.3: picks, facts, agent) are answered once per round. The key is a sha256 that includes the person. Employer-specific written answers (temperature 0.6) are never cached, so the "Target answer on a JPMorgan form" trap stays closed.
@@ -58,6 +58,13 @@ Production, 7 days of lane records (verify run 46487607109, 30 Nov):
 - 1,213 model requests and 774 refused at the free limit (64%), so about **63 answered requests a day** in practice, almost all for the owner.
 - 65 applications sent, so about 18.7 requests per application sent overall. Workday: 12.6 per sent (an earlier measurement gave 16.5).
 - Today's six apply runs (16:00–19:00 UTC) logged 45 "every free model is at its limit" pauses across 39 job logs. Groq answered instead 9 times.
+
+Verify run 46500425125 on this branch (30 Nov), the new reporter, counts only:
+- Shared pool: gemini valid. Groq and OpenRouter are not set as shared secrets; the Groq answers in the apply logs come from a person's own key.
+- 500 documented requests a day, 2 people sharing them, a share of 225 each.
+- The owner had made 1,023 model requests today (every key, 429s included). The owner has an optional key of their own saved. The other member had made 0.
+
+After that run, the share was changed to count only requests that were answered on the shared keys. A 429 spends nothing, and own-key requests are left out. The reporter now prints both figures.
 
 Shares are 90% of the pool, split evenly; "applications helped" is the share divided by 16.5 requests per application.
 
