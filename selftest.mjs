@@ -194,6 +194,50 @@ const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><
 // beside a third party's sign-in that must never be pressed; that line
 // opens a privacy statement to agree to; the account form then draws
 // itself a beat late; and the account made, the application follows.
+// Lever's hosted application as a production claim met it on 30 Nov (lane
+// log, by shape): the employer's own questions are "cards", each box
+// carrying only the placeholder "Type your response" and the name
+// cards[<id>][field0], its question in the card's label beside it (the box's
+// parent holds no words; the next one up holds the question). Read by name
+// and placeholder, both boxes were one question nothing could answer.
+const LEVER_CARD = "6269d730-e0c8-44c4-b4c8-150035f85387";
+const LEVER_CARD2 = "19d1dc94-7a1b-4a9f-8e1c-98327f48a66d";
+const LEVER_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Example Freight - Dock Lead</title></head><body>
+<div class="section-wrapper page-full-width"><h2>Dock Lead</h2>
+<form id="application-form" method="POST" enctype="multipart/form-data">
+<h4>Submit your application</h4>
+<ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div><div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></label></li>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Phone<span class="required">✱</span></div><div class="application-field"><input type="text" name="phone" required></div></label></li>
+</ul>
+<div class="application-additional">
+<input type="hidden" name="cards[${LEVER_CARD}][baseTemplate]" value="{}">
+<ul>
+<li class="application-question custom-question"><div>
+<div class="application-label full-width text"><div class="text">How did you hear about this opportunity?<span class="required">✱</span></div></div>
+<div class="application-field full-width"><input type="text" name="cards[${LEVER_CARD}][field0]" placeholder="Type your response" class="card-field-input" required></div>
+</div></li>
+</ul>
+<input type="hidden" name="cards[${LEVER_CARD2}][baseTemplate]" value="{}">
+<ul>
+<li class="application-question custom-question"><div>
+<div class="application-label full-width text"><div class="text">Please type your full name as your signature<span class="required">✱</span></div></div>
+<div class="application-field full-width"><input type="text" name="cards[${LEVER_CARD2}][field0]" placeholder="Type your response" class="card-field-input" required></div>
+</div></li>
+</ul>
+</div>
+<button type="submit" id="btn-submit" class="template-btn-submit">Submit application</button>
+</form></div>
+<script>
+document.getElementById("application-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.querySelector('[name="' + n + '"]').value;
+  fetch("/lever/got", { method: "POST", body: JSON.stringify({ name: v("name"), heard: v("cards[${LEVER_CARD}][field0]"), signed: v("cards[${LEVER_CARD2}][field0]"), resume: document.getElementById("resume-upload-input").files[0]?.name ?? null }) })
+    .then(() => { document.body.innerHTML = "<h3>Application submitted!</h3><p>Thank you for applying.</p>"; });
+});
+</script></body></html>`;
 // Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
 // (lane logs, by shape): the page keeps the posting's title, a language
 // picker (a button that opens a list) is its one control, and the boxes are
@@ -830,6 +874,7 @@ let acctThirdParty = 0;
 let acctDeclined = 0;
 let wdsiThirdParty = 0;
 let wdsiEmail = 0;
+let leverGot = null;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
@@ -939,6 +984,12 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/lever/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { leverGot = JSON.parse(body); } catch { leverGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/wdsi/thirdparty") { wdsiThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
@@ -1063,6 +1114,7 @@ const server = http.createServer((req, res) => {
   if (/\/sites\/CX_1\/job\/5041\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL);
   if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
+  if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
@@ -1568,6 +1620,17 @@ const cases = [
       : sfMade.country !== "US" ? `the country chosen was ${JSON.stringify(sfMade.country)}`
       : !sfGot ? "the application after the account was never sent"
       : sfGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(sfGot.first)}`
+      : null,
+  },
+  {
+    name: "lever cards: the employer's own questions, each box only \"Type your response\" and a card's machine name, are read by the card's label and answered from the record",
+    job: { id: "selftest-lever-cards", url: `${base}/lever/example/apply`, apply_url: `${base}/lever/example/apply`, title: "Dock Lead", company: "Example Freight", ats: "lever", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    before: () => { leverGot = null; },
+    check: () =>
+      !leverGot ? "the application never reached the employer's form handler"
+      : leverGot.heard !== "Company website" ? `the first card holds ${JSON.stringify(leverGot.heard)}`
+      : leverGot.signed !== "Sam Fixture" ? `the second card holds ${JSON.stringify(leverGot.signed)}`
+      : leverGot.name !== "Sam Fixture" ? `the name box holds ${JSON.stringify(leverGot.name)}`
       : null,
   },
   {

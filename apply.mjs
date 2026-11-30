@@ -1727,6 +1727,16 @@ const readLabel = (el) => {
       if (q.length > 3) out = q.slice(0, 160).toLowerCase();
     }
   }
+  // Lever's own questions ("cards"): the box says only "Type your response"
+  // and cards[<id>][field0]; the question is the card's label beside it.
+  // Two such boxes read as one unanswerable question (production, 30 Nov).
+  // Boxes only: a radio's or tick's label is its option.
+  if (/[0-9a-f]{12,}/i.test(out) && !/^(radio|checkbox)$/i.test(el.type ?? "")) {
+    const card = el.closest("li.application-question, .application-question");
+    const lab = card?.querySelector(".application-label");
+    const q = ((lab ?? card)?.innerText ?? "").replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+    if (q.length > 3 && !/^type your response$/i.test(q)) out = q.slice(0, 160).toLowerCase();
+  }
   return out;
 };
 
