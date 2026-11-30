@@ -660,6 +660,16 @@ export function screenShape(screen, state = {}) {
   return shape;
 }
 
+/** Whether a box asks only "Name" (no first, last or other name beside it on the screen): the whole name. Pure. */
+export function wholeName(e, screen) {
+  if (!["text", "textarea"].includes(e?.kind) || !/^(your |full |legal )?name\s*\*?:?\s*\*?$/i.test(plain(e.label))) return false;
+  const hint = String(e.ac ?? "").trim().toLowerCase().split(/\s+/).pop() ?? "";
+  if (hint && hint !== "name" && hint !== "on") return false;
+  // Never somebody else's name: an emergency contact's, a reference's.
+  if (/emergency|reference|referee|referr|contact person|next of kin|spouse|parent|guardian|manager|supervisor|recruiter|employer|company|school|maiden/i.test(`${e.legend ?? ""} ${e.near ?? ""} ${e.name ?? ""} ${e.placeholder ?? ""}`)) return false;
+  return !(screen?.entries ?? []).some((x) => x !== e && FIELD_KINDS.has(x.kind) && /\b(first|last|given|family|sur|middle)\s*name\b|^(first|last)\b/i.test(plain(x.label)));
+}
+
 /**
  * What to do on one screen without a model. `screen` is readScreen's table;
  * `answer(label, entry)` the candidate's answer stack (null where nothing on
@@ -692,8 +702,10 @@ export async function planScreen(screen, answer, state = {}) {
     // optional one only rides along when the screen is asked about anyway.
     if (unreadable(e.label)) { if (e.required) boxes.push(e.n); else if (e.kind !== "checkbox") extra.push(e.n); continue; }
     // The stack's answer, as a value or as { value, source } (where it says
-    // which part of the record gave it).
-    const got = await answer(e.label, e);
+    // which part of the record gave it). A box asking only "Name", on a
+    // screen with no box of its own for a first or last name, asks for the
+    // whole name (the engine's filler reads it so too).
+    const got = await answer(wholeName(e, screen) ? CONTACT_KEYS.full_name : e.label, e);
     const value = got && typeof got === "object" ? got.value : got;
     if (value === null || value === undefined || String(value).trim() === "") {
       if (e.required) missing.push(e);
@@ -1128,7 +1140,8 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
       // A box the form itself marks as refused (aria-invalid) after a press.
       const invalid = e.getAttribute("aria-invalid") === "true" || (typeof e.validity === "object" && e.validity && !e.validity.valid && Boolean(txt(e.value)) && e.matches(":user-invalid, :invalid"));
       const names = namesOf(e);
-      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type, ...(invalid ? { invalid: true } : {}), ...(names.length > 1 ? { names } : {}) });
+      const legend = txt(e.closest("fieldset")?.querySelector("legend")?.innerText).slice(0, 120);
+      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), ...(legend ? { legend } : {}), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type, ...(invalid ? { invalid: true } : {}), ...(names.length > 1 ? { names } : {}) });
     }
   }
   // Answers drawn as toggle buttons (two or more buttons in one group, each

@@ -5525,7 +5525,9 @@ quiet.hideJob({ company: "ZQ" });
     A.namesDisagree({ names: ["First name", "Email address"] }), A.namesDisagree({ names: ["Phone *", "Phone number"] }), A.namesDisagree({ names: ["Phone *", "Country code"] }),
     A.privateBox({ kind: "text", label: "Notes", names: ["Social security number", "Notes"] }), A.privateBox({ kind: "text", label: "Notes", names: ["Notes", "Comments"] }),
     A.otherShape("7325550100", { kind: "tel" }), A.otherShape("(732) 555-0100", { label: "Mobile" }), A.otherShape("Princeton", { label: "City" }),
-  ], [true, false, false, true, false, "(732) 555-0100", "7325550100", "Princeton"]);
+    A.wholeName({ kind: "text", label: "Name *" }, { entries: [] }), A.wholeName({ kind: "text", label: "Name *" }, { entries: [{ kind: "text", label: "Last name" }] }),
+    A.wholeName({ kind: "text", label: "Name", legend: "Emergency contact" }, { entries: [] }), A.wholeName({ kind: "text", label: "Name", near: "Reference 1" }, { entries: [] }), A.wholeName({ kind: "email", label: "Name" }, { entries: [] }),
+  ], [true, false, false, true, false, "(732) 555-0100", "7325550100", "Princeton", true, false, false, false, false]);
   // Contained 30 Nov 2026: a production round does not open own-site or
   // unknown-system postings until outbound protection covers the engine's
   // pages; both claim paths pass over them, and apply.yml sets the hold.
