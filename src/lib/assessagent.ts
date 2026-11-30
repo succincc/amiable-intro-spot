@@ -242,7 +242,8 @@ export function aiPermission(text: string | null | undefined): { stance: Stance;
   for (const s of sentences) if (about.test(s) && no.test(s)) return { stance: "prohibited", quote: s.trim().slice(0, 240) };
   const base = aiPolicy(text);
   if (base.stance !== "not stated") return base;
-  const yes = /\b(?:are|is) (?:permitted|allowed|welcome|acceptable)\b|\bmay be used\b|\bcan be used\b/i;
+  // "expressly permits the use of AI assistance": the employer's permission in its own words (a "not" in the sentence was refused above).
+  const yes = /\b(?:are|is) (?:permitted|allowed|welcome|acceptable)\b|\bmay be used\b|\bcan be used\b|\b(?:permits?|allows?) (?:the )?use of\b/i;
   for (const s of sentences) {
     if (about.test(s) && yes.test(s)) return { stance: "permitted", quote: s.trim().slice(0, 240) };
   }

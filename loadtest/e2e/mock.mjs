@@ -150,9 +150,17 @@ for (const [i, c] of CANDIDATES.entries()) {
 }
 
 // 7. The production mail code, unchanged, against the stand-in (vitest: TypeScript and the app's paths).
-await step("all", "mail pipeline: fetch, file, match receipts, replies, refusals, removal (mock-mail.e2e.test.ts)", () => {
-  const r = spawnSync("npx", ["vitest", "run", "src/lib/mock-mail.e2e.test.ts", "--reporter=json", `--outputFile=${TMP}/mail.json`], {
-    cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+// Not spawnSync: the stand-in answers from this process, so its event loop must keep running.
+const spawnAsync = (cmd, args, opts) => new Promise((resolve) => {
+  const p = spawn(cmd, args, { ...opts, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  p.stdout.on("data", (d) => (out += d));
+  p.stderr.on("data", (d) => (out += d));
+  p.on("close", (status) => resolve({ status, stdout: out }));
+});
+await step("all", "mail pipeline: fetch, file, match receipts, replies, refusals, removal (mock-mail.e2e.test.ts)", async () => {
+  const r = await spawnAsync("npx", ["vitest", "run", "src/lib/mock-mail.e2e.test.ts", "--reporter=json", `--outputFile=${TMP}/mail.json`], {
+    cwd: ROOT,
     env: { ...process.env, E2E_MOCK: "1", E2E_REST_URL: REST, E2E_JWT_SECRET: SECRET, E2E_DB: DB, APN_TEST_STACK: "1", GMAIL_STANDIN_URL: `http://127.0.0.1:${STUB_PORT}/gmail/v1/users/me`, GOOGLE_TOKEN_STANDIN_URL: `http://127.0.0.1:${STUB_PORT}/token`, GOOGLE_USERINFO_STANDIN_URL: `http://127.0.0.1:${STUB_PORT}/userinfo`, SEAL_KEY: "", MOCK_STEPS: `${TMP}/mail-steps.json` },
   });
   const j = JSON.parse(fs.readFileSync(`${TMP}/mail.json`, "utf8"));
@@ -161,12 +169,25 @@ await step("all", "mail pipeline: fetch, file, match receipts, replies, refusals
   return tests;
 });
 
+// 8. The assessment lane (assessrun.mjs, rehearse) for the candidate whose invitation carries written permission,
+//    plus one invitation whose link is off the fixtures: the test-account hold must refuse that one.
+await step("north-nj", "assessment lane (assessrun.mjs rehearse) on the fixture; off-fixture link refused", async () => {
+  psql(`insert into public.assessments (user_id, message_id, provider, link) values ('${uidOf(1)}', 'mock-off-fixture', 'Fixture', 'https://assessments.example.com/t/1') on conflict do nothing`);
+  const rows = psql(`select count(*) from public.assessments where user_id = '${uidOf(1)}'`);
+  const r = await spawnAsync(process.execPath, [path.join(ROOT, "assessrun.mjs")], {
+    cwd: ROOT,
+    env: { ...process.env, SUPABASE_URL: REST, SUPABASE_ANON_KEY: "e2e", APPLYPILOT_EMAIL: "person1@example.test", APPLYPILOT_PASSWORD: "synthetic-1", AP_ACT_AS: uidOf(1), AP_TEST_ACCOUNT: "1", ASSESS_LANE: "rehearse", ASSESS_LIMIT: "3", GEMINI_API_KEY: "", GROQ_API_KEY: "", OPENROUTER_API_KEY: "" },
+  });
+  return { rows: Number(rows), exit: r.status, lines: r.stdout.split("\n").filter((l) => /assessment|refused|lane|opened|handoff|reason/i.test(l)).slice(0, 12) };
+});
+
 const result = {
   at: new Date().toISOString(),
   steps,
   perCandidate,
   stub: { sent: stub.sent.map((s) => ({ from: s.from, to: s.to, subject: s.subject })), calls: stub.calls, boxes: Object.fromEntries([...stub.boxes].map(([k, v]) => [k, v.messages.length])) },
-  portal: { received: subs.length, refused: refused.length, opened: opened.length, assessed: await portalGet("/_assess") },
+  portal: { received: subs.length, refused: refused.length, opened: opened.length, assessed: await portalGet("/_assess").catch(() => null) },
+  mailSteps: (() => { try { return JSON.parse(fs.readFileSync(`${TMP}/mail-steps.json`, "utf8")); } catch { return null; } })(),
   round: roundOut,
 };
 fs.writeFileSync(OUT, JSON.stringify(result, null, 2));

@@ -7346,6 +7346,10 @@ if (process.features?.typescript) {
   check("testfence: held, one-way", tf.FENCE.on, true);
   check("testfence: held refuses off-fixture, allows fixtures", [tf.fenceRefuses("https://boards.greenhouse.io/acme/jobs/1", "navigation", {}), tf.fenceRefuses("http://127.0.0.1:56812/apply/1", "navigation", {}), tf.fenceRefuses("https://assess.example.com/t", "assessment", {})], [true, false, true]);
   check("testfence: counted by kind", [tf.FENCE.refused, tf.FENCE.by.navigation, tf.FENCE.by.assessment, /2 refused/.test(tf.fenceLine())], [2, 1, 1, true]);
+  // The engine's own Node requests held too: an employer's API refused before anything leaves; the database and AI providers not.
+  const fetched = await fetch("https://boards-api.greenhouse.io/v1/boards/acme/jobs/1").then(() => "sent", (e) => String(e.message));
+  check("testfence: Node fetch to an employer refused while held", /fetch refused: This is a test account/.test(fetched), true);
+  check("testfence: service hosts", [tf.serviceUrl("https://generativelanguage.googleapis.com/v1beta/models", {}), tf.serviceUrl("https://abc.supabase.co/rest/v1/jobs", { SUPABASE_URL: "https://abc.supabase.co" }), tf.serviceUrl("https://api.greenhouse.io/x", { SUPABASE_URL: "https://abc.supabase.co" })], [true, true, false]);
   Object.assign(tf.FENCE, was);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

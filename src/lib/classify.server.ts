@@ -176,7 +176,8 @@ const RULES: Array<{
       "\\bavailability (?:for|to)\\b.{0,30}\\b(?:call|interview|chat|meeting|screen)\\b",
       "\\b(?:are you|would you be) available\\b",
       "\\b(?:move|moving|advance|advancing|progress|progressing) (?:you |your |to )?(?:forward |on )?to the (?:next|interview|first)\\b",
-      "\\bnext (?:step|steps|stage|round)\\b",
+      // "Next step: online assessment" (or an assessment named in the same sentence) is an assessment, not an interview.
+      "\\bnext (?:step|steps|stage|round)\\b(?![^.\\n]{0,120}\\b(?:assessment|skills? test|questionnaire|online test|coding (?:challenge|test))\\b)",
       "\\bphone screen\\b",
       "\\bhiring manager would like\\b",
       "\\bpick a time\\b",
@@ -194,6 +195,8 @@ const RULES: Array<{
     why: "something is required of you",
     test: re(
       "\\b(?:complete|finish|take) (?:the |your |a |an )?(?:assessment|test|questionnaire|survey|exercise|challenge|screening)\\b",
+      // "complete our online skills assessment": the employer's own words for its own test.
+      "\\b(?:complete|finish|take) (?:our|this|the following) (?:(?:online|skills?|pre-employment|short|brief|cognitive|technical) ){0,2}(?:assessment|skills? test|questionnaire)\\b",
       "\\b(?:hackerrank|codility|codesignal|hirevue|hirevue|karat|woven|coderbyte|predictive index|wonderlic)\\b",
       "\\b(?:video|one-way) interview\\b",
       // Kept ungated because it is load-bearing: this is the mail a portal

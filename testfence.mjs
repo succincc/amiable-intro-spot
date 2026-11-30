@@ -63,9 +63,36 @@ export function fenceFor({ env = process.env, signInEmail = null, profileEmail =
 /** The process's hold, and what it refused (counts only). */
 export const FENCE = { on: false, refused: 0, by: {} };
 
+/** Hosts the engine itself needs that are no employer's: the database and the free AI providers. */
+const SERVICE_HOSTS = /(^|\.)(generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai)$/i;
+export function serviceUrl(url, env = process.env) {
+  let h;
+  try { h = new URL(String(url)).hostname.toLowerCase(); } catch { return false; }
+  let db = "";
+  try { db = new URL(String(env.SUPABASE_URL ?? "")).hostname.toLowerCase(); } catch { /* none */ }
+  return (db && h === db) || SERVICE_HOSTS.test(h);
+}
+
+/**
+ * The engine's own requests (Node's fetch: hiring systems' APIs, feeds,
+ * quick lanes) held the same way as the browser's: a fixture, the database
+ * or a free AI provider, nothing else. Installed once, with the hold.
+ */
+function holdFetch() {
+  if (typeof globalThis.fetch !== "function" || globalThis.fetch.__testfence) return;
+  const real = globalThis.fetch;
+  const held = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
+    if (FENCE.on && !serviceUrl(url) && fenceRefuses(url, "fetch")) return Promise.reject(new TypeError(`fetch refused: ${FENCE_WHY}`));
+    return real(input, init);
+  };
+  held.__testfence = true;
+  globalThis.fetch = held;
+}
+
 /** Hold this process to the fixtures. One-way: false never lifts a hold. */
 export function holdToFixtures(on) {
-  if (on) FENCE.on = true;
+  if (on) { FENCE.on = true; holdFetch(); }
   return FENCE.on;
 }
 

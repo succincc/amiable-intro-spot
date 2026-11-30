@@ -242,16 +242,12 @@ describe.skipIf(!ON)("mock candidates: mail through the stand-in, guard, STOP, r
     const { purgePerson } = await import("@/lib/memberpurge.server");
     // Rows of the three loose tables, so both removals have something to take.
     for (const i of [3, 4]) {
-      const [job] =
-        (await admin.from("jobs").select("id").eq("user_id", uid(i)).limit(1)).data ?? [];
+      // job_events already hold the engine's own rows for each person (the round wrote them).
       psql(
-        `insert into public.job_events (user_id, job_id, kind) values ('${uid(i)}', '${job.id}', 'mock')`,
+        `insert into public.posting_seen (user_id, url_hash, why) values ('${uid(i)}', ${1000 + i}, 'far') on conflict do nothing`,
       );
       psql(
-        `insert into public.posting_seen (user_id, url_hash, why) values ('${uid(i)}', ${1000 + i}, 'mock')`,
-      );
-      psql(
-        `insert into public.assessments (user_id, provider, link) values ('${uid(i)}', 'Fixture', 'http://127.0.0.1/assess/${i}') on conflict do nothing`,
+        `insert into public.assessments (user_id, message_id, provider, link) values ('${uid(i)}', 'mock-${i}', 'Fixture', 'http://127.0.0.1/assess/${i}') on conflict do nothing`,
       );
     }
     // Before: the removal as it was (the login deleted, nothing else).

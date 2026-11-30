@@ -34,7 +34,7 @@ async function once(mode) {
   };
   const out = {
     mode,
-    fixturePortal: await go(`${PORTAL}/apply/1000`),
+    fixturePortal: await go(`${PORTAL}/apply/9999`),
     otherLocalHost: await go(`http://127.0.0.2:${ALT_PORT}/apply/1`),
     knownHiringSystem: mode === "test" ? await go("https://boards.greenhouse.io/example/jobs/1") : "not opened (real account: never sent to a real employer from a test)",
     refusedCount: tf.FENCE.refused,
