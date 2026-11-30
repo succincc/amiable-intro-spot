@@ -5430,5 +5430,15 @@ quiet.hideJob({ company: "ZQ" });
   ], [[], [], [], [], ["a", "b"], ["a", "b", "h", "i"], ["a", "b", "h", "i", "j", "k"], [], [], 2, "string", true, 3, true, true, true, 1]);
 }
 
+{
+  // A form's own refusal over a question it names is told apart from a
+  // provider turning the visit away, and before it: the two read alike.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const own = src.indexOf('if (/the portal refused to move past this screen/.test(note)) return /no answer on file/.test(note) ? "a question nothing on file answers" : "a required answer missing or not taken";');
+  const provider = src.indexOf('return "the provider refused";');
+  check("apply: a form that would not go past a screen over its own questions is never counted as a provider's refusal", [own > 0, provider > own], [true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

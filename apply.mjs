@@ -109,6 +109,12 @@ export function originOf(outcome) {
   if (/already applied/.test(note)) return "already applied";
   if (why === "owner_signin" || why === "assessment" || why === "private_detail") return "the owner's own step";
   if (why === "login" || why === "email_verification" || why === "registered") return "signing in to the portal";
+  // A form that would not go past a screen over questions it names is the
+  // form's own word about an answer, not a provider turning the visit away.
+  // The two read alike ("the portal refused to move past this screen"), and
+  // Workday applications waiting on the person's own answers were counted
+  // as "the provider refused" (30 Nov 2026: 6 of 6 in one round).
+  if (/the portal refused to move past this screen/.test(note)) return /no answer on file/.test(note) ? "a question nothing on file answers" : "a required answer missing or not taken";
   if (/http 4(0[13]|29)|refused|access denied|blocked|try again later|temporarily unavailable|too many requests/.test(note)) return "the provider refused";
   if (why === "unknown_question") return "a question nothing on file answers";
   // What a form said it still wanted, by name: a required box with nothing
