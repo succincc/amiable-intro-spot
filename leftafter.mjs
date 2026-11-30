@@ -1,23 +1,19 @@
 /**
  * What left the browser after the final Submit was pressed, as evidence.
  *
- * A portal that answers Submit with its own human check (Ashby's and
- * BambooHR's reCAPTCHA picture challenge, 30 Nov: Ashby 6 of 6) holds the
- * application in the page until a person passes the check: the page asks
- * the check for its token and sends nothing until it has one. Filed as
- * "Submit pressed, nothing confirmed", each of those was held as perhaps
- * with the employer, and counted as this program's to fix, when the page
- * itself shows it never went.
+ * A portal that answers Submit with its own human check (Ashby's reCAPTCHA
+ * picture challenge, 30 Nov: 7 of 7 presses) leaves the page in a state
+ * that says nothing of whether the application went. The posting is held
+ * as sent and unconfirmed, never sent again (submitgate.mjs); this says,
+ * in its note and the log, what left the browser after the press, so the
+ * held postings can be settled on evidence later (attempts.mjs counts it).
  *
- * This keeps a list of the requests a browser context makes, by kind and
- * by the class of host only (never an address, a query, a body or a
- * header: this log is public), so that after a press it can be said
- * whether anything that could carry an application left at all. Only when
- * nothing did — no request but the check's own traffic and fixed
- * third-party telemetry, no page or frame opened elsewhere, no socket
- * frame — is the stop called "not sent". Anything else, including a plain
- * GET the page fetched, leaves it as it was: sent and unconfirmed, held.
- * The safe side is always the default.
+ * Requests a browser context makes are kept by kind and by the class of
+ * host only (never an address, a query, a body or a header: this log is
+ * public): the check's own traffic, fixed third-party telemetry, a page's
+ * static parts, or "out" — anything else, which could carry an
+ * application. Socket frames sent count as out; a page already open when
+ * the watch began makes "nothing left" unknowable.
  */
 
 // The human checks' own hosts. Their traffic is the check, never an
@@ -51,13 +47,19 @@ export function requestClass({ method = "GET", type = "other", url = "", nav = f
 
 /**
  * Starts keeping the list for a context. Returns { since(t), stop() }:
- * since(t) is { out, check, telemetry, static, sockets } counted from the
- * time t (ms) on; stop() lets go of the context.
+ * since(t) is { out, check, telemetry, static, sockets, before } counted
+ * from the time t (ms) on, `before` the pages already open (and not blank)
+ * when the watch began, whose sockets opened earlier it cannot see; stop()
+ * lets go of the context and its pages.
  */
 export function watchLeaving(context) {
   const seen = [];
   const sockets = [];
+  const pages = new Set();
+  let stopped = false;
+  const before = context.pages().filter((p) => { try { return !/^about:blank/.test(p.url()); } catch { return true; } }).length;
   const onRequest = (r) => {
+    if (stopped) return;
     try {
       seen.push({
         t: Date.now(),
@@ -70,28 +72,35 @@ export function watchLeaving(context) {
   const onSocket = (ws) => {
     let c = "out";
     try { c = requestClass({ url: ws.url().replace(/^ws/, "http") }); } catch { /* out */ }
-    ws.on("framesent", () => sockets.push({ t: Date.now(), c }));
+    ws.on("framesent", () => { if (!stopped) sockets.push({ t: Date.now(), c }); });
   };
-  const onPage = (p) => p.on("websocket", onSocket);
+  const onPage = (p) => { pages.add(p); p.on("websocket", onSocket); };
   context.on("request", onRequest);
   context.on("page", onPage);
   for (const p of context.pages()) onPage(p);
   return {
     since(t) {
       const from = Number(t) || 0;
-      const out = { out: 0, check: 0, telemetry: 0, static: 0, sockets: 0 };
+      const out = { out: 0, check: 0, telemetry: 0, static: 0, sockets: 0, before };
       for (const s of seen) if (s.t >= from) out[s.c] = (out[s.c] ?? 0) + 1;
       for (const s of sockets) if (s.t >= from && s.c !== "check" && s.c !== "telemetry") out.sockets++;
       return out;
     },
     stop() {
+      stopped = true;
       context.off?.("request", onRequest);
       context.off?.("page", onPage);
+      for (const p of pages) p.off?.("websocket", onSocket);
+      pages.clear();
     },
   };
 }
 
-/** Whether nothing that could carry an application left after the press. */
+/**
+ * Whether nothing that could carry an application left after the press:
+ * no request out, no socket frame, and no page open before the watch began
+ * (a socket it holds could not be seen).
+ */
 export function nothingLeft(counts) {
-  return Boolean(counts) && counts.out === 0 && counts.sockets === 0;
+  return Boolean(counts) && counts.out === 0 && counts.sockets === 0 && !(counts.before > 0);
 }

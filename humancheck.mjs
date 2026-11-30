@@ -31,7 +31,10 @@ export async function captchaSeen(page) {
           const st = getComputedStyle(e);
           if (!(r.width > 40 && r.height > 40 && st.visibility !== "hidden" && st.display !== "none" && st.opacity !== "0")) return false;
           if (r.bottom + window.scrollY <= 0 || r.right + window.scrollX <= 0) return false;
-          for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).opacity === "0") return false;
+          // reCAPTCHA's challenge frame waits in a holder made transparent;
+          // only that frame is judged by its holders (another check may be
+          // fading in at the moment it is read).
+          if (/bframe/.test(e.getAttribute("src") || "")) for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).opacity === "0") return false;
           return true;
         };
         const sel =

@@ -24,6 +24,7 @@ import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
+import { handoffSystems, handoffNote as systemHandoffNote } from "./syshandoff.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -589,7 +590,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "leftafter.mjs", "signupwall.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -10355,19 +10356,6 @@ const ONE_AT_A_TIME = { adp: null, ukg: null };
 // What left the browser after a press, per posting in hand (leftafter.mjs):
 // requests by kind and class of host only, never an address or a body.
 const LEAVING = new Map();
-/**
- * A stop that says nothing left after the press is believed only if that is
- * still so when the application has ended: anything that went out since,
- * however late, and it is filed as sent and unconfirmed like any other.
- */
-function stillNothingLeft(outcome, job) {
-  if (outcome?.nothingLeft !== true) return outcome;
-  const at = SUBMIT.pressedAt.get(job?.id);
-  const counts = at ? LEAVING.get(job.id)?.since(at) : null;
-  if (nothingLeft(counts)) return outcome;
-  console.log(`    something left the browser after the press after all (${JSON.stringify(counts)}); filed as sent and unconfirmed`);
-  return { ...outcome, nothingLeft: false };
-}
 async function applyToJob(context, job, profile, answers) {
   // Whatever ends an application after its final Submit was pressed — a
   // page that closed, a navigation that failed, a crash — it is filed as
@@ -10376,7 +10364,7 @@ async function applyToJob(context, job, profile, answers) {
   const leaving = job?.id ? watchLeaving(context) : null;
   if (leaving) LEAVING.set(job.id, leaving);
   try {
-    return settleAfterPress(stillNothingLeft(await applyToJobLane(context, job, profile, answers), job), submitPressed(job));
+    return settleAfterPress(await applyToJobLane(context, job, profile, answers), submitPressed(job));
   } catch (e) {
     if (!submitPressed(job)) throw e;
     return settleAfterPress({ status: "needs_help", help_reason: "error", note: String(e?.message ?? e).split("\n")[0].slice(0, 200) }, true);
@@ -13444,7 +13432,9 @@ async function applyToJobOnce(context, job, profile, answers) {
             const label = pair.title;
             const ruled = answerQuestion(label, profile);
             const savedHere = ruled == null ? lookupSaved(label) : null;
-            const want = ruled ?? savedHere ?? lastResort(label, profile, job);
+            // As the yes/no groups above: the rules, a saved answer, the last
+            // resort, then defaultYesNo for a question in two words or more.
+            const want = ruled ?? savedHere ?? lastResort(label, profile, job) ?? (label.split(/\s+/).length >= 2 ? defaultYesNo(`${label} ?`, profile) : null);
             const wantFrom = want == null ? null : ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : "rules";
             const read = chooseKnown({ question: label, options: ["Yes", "No"], profile, posting: job, want, wantFrom, know: knowCtx(profile) });
             if (read && !read.pick && (wantFrom === "generated" || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
@@ -13452,7 +13442,9 @@ async function applyToJobOnce(context, job, profile, answers) {
               unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
               continue;
             }
-            const target = String(read?.pick ?? want ?? "").trim().toLowerCase();
+            // "Yes, I am" is a yes; "Not applicable" is neither.
+            const said = String(read?.pick ?? want ?? "").trim().toLowerCase();
+            const target = /^yes\b/.test(said) ? "yes" : /^no\b/.test(said) ? "no" : said;
             if (target !== "yes" && target !== "no") {
               console.log(`    yes/no buttons "${label.slice(0, 34)}" has no answer on file`);
               unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
@@ -15055,25 +15047,22 @@ async function applyToJobOnce(context, job, profile, answers) {
     // not one receipt for any of them. An application is claimed only on
     // evidence; without it the honest answer is that nobody knows.
     if (await visibleCaptcha(page)) {
-      // The check came up after the press. Whether the application went
-      // with it is read from what left the browser since (leftafter.mjs):
-      // a page that waits on the check's token sends nothing until a
-      // person passes it (Ashby, 30 Nov: 6 of 6). Only where nothing at
-      // all left is it said not to have been sent; otherwise it stays
-      // sent and unconfirmed (submitgate.mjs settleAfterPress).
+      // The check came up after the press (Ashby, 30 Nov: 7 of 7). Whether
+      // the application went with it is not known from the page, so it is
+      // sent and unconfirmed, held, never sent again (settleAfterPress).
+      // What left the browser since the press (leftafter.mjs) is said in
+      // the note, as evidence for whoever settles it.
       const seenCheck = (await captchaSeen(page).catch(() => null)) ?? "a check";
       const at = SUBMIT.pressedAt.get(job.id);
       const counts = at ? LEAVING.get(job.id)?.since(at) : null;
-      const none = nothingLeft(counts);
-      console.log(`    after the press the portal put up its own human check (${seenCheck}); what left the browser since, by kind: ${JSON.stringify(counts)}${none ? " — nothing that could carry the application" : ""}`);
+      console.log(`    after the press the portal put up its own human check (${seenCheck}); what left the browser since, by kind: ${JSON.stringify(counts)}`);
       return {
         status: "needs_help",
         help_reason: "captcha",
         filled,
-        ...(none ? { nothingLeft: true } : {}),
-        note: none
-          ? `Filled ${filled} fields and pressed Submit; the portal answered with a captcha challenge (${seenCheck}, seen) and held the application in the page: nothing left the browser after the press but the check's own traffic, so it was not sent. Open the posting and apply by hand.`
-          : `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${seenCheck}).`,
+        note:
+          `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${seenCheck}).` +
+          (counts ? (nothingLeft(counts) ? " Nothing that could carry the application left the browser after the press." : ` ${counts.out + counts.sockets} request(s) left the browser after the press.`) : ""),
       };
     }
 
@@ -15804,6 +15793,35 @@ const main = async () => {
       if (back?.length) { console.log(`a system-wide human check let an application through after it was last seen: ${back.length} posting(s) set out unopened are offered again`); used("postings set out unopened offered again once the check was gone", back.length); }
     }
   } catch { /* the queue is as it was */ }
+  // A system whose Submit meets a human check for this browser, named in
+  // HANDOFF_SYSTEMS (apply.yml; syshandoff.mjs): its queued postings go to
+  // the person unopened, nothing typed or pressed. Named in neither that
+  // nor HOLD_SYSTEMS any more, the postings handed over that way are
+  // offered again (none was ever opened, so none can have been sent).
+  if (!DRY_RUN) {
+    const handing = handoffSystems(process.env.HANDOFF_SYSTEMS);
+    for (const sys of handing) {
+      try {
+        const out = await db(`jobs?status=eq.queued&ats=eq.${encodeURIComponent(sys)}&applied_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: systemHandoffNote(sys), updated_at: new Date().toISOString() }),
+        });
+        if (out?.length) { console.log(`handed to the person unopened, its Submit meeting a human check for this browser (${sys}, HANDOFF_SYSTEMS): ${out.length}`); used("posting handed to the person unopened: its system's Submit meets a human check", out.length); }
+      } catch { /* the queue is as it was */ }
+    }
+    for (const sys of ["ashby"].filter((s) => !handing.includes(s) && !HOLD_SYSTEMS.has(s))) {
+      try {
+        const prefix = systemHandoffNote(sys).split(".")[0];
+        const back = await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&ats=eq.${sys}&last_error=like.${encodeURIComponent(prefix)}*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,submitted_at,applied_at`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString() }),
+        });
+        if (back?.length) { console.log(`handed over unopened while ${sys} was held, offered again now that it is not: ${back.length}`); used("posting handed over unopened offered again once its system was no longer held", back.length); }
+      } catch { /* the queue is as it was */ }
+    }
+  }
   try {
     const gone = await db(`jobs?status=eq.queued&posted_at=lt.${encodeURIComponent(FRESH_SINCE)}`, {
       method: "PATCH",

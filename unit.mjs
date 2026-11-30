@@ -5458,11 +5458,11 @@ quiet.hideJob({ company: "ZQ" });
 }
 
 {
-  // A human check after Submit (Ashby, 30 Nov: 6 of 6). What left the
-  // browser after the press decides it: nothing that could carry the
-  // application, and it is the portal's check, not sent; anything, and it
-  // stays sent and unconfirmed. Either way the press stays on record, and
-  // no posting whose Submit was or may have been pressed is offered again.
+  // A human check after Submit (Ashby, 30 Nov: 6 of 6). Whether the
+  // application went with it is not known from the page: it is sent and
+  // unconfirmed, held, never sent again, whatever left the browser (said
+  // in the note as evidence only). No posting whose Submit was or may have
+  // been pressed is offered again by any fix.
   const { requestClass, nothingLeft } = await import("./leftafter.mjs");
   const { settleAfterPress, mayOfferAgain, pressEvidence } = await import("./submitgate.mjs");
   const { markedOfferable, refixedStop, REFIXED, MARK } = await import("./refixed.mjs");
@@ -5480,38 +5480,35 @@ quiet.hideJob({ company: "ZQ" });
     requestClass({ method: "POST", type: "fetch", url: "https://www.google.com/forms/x" }),
     requestClass({ method: "POST", type: "fetch", url: "not a url" }),
   ], ["check", "check", "check", "check", "telemetry", "static", "out", "out", "out", "static", "out", "out"]);
-  check("leftafter: nothing left only with no request out and no socket frame; nothing read is not nothing left", [
+  check("leftafter: nothing left only with no request out, no socket frame and no page open before the watch; nothing read is not nothing left", [
     nothingLeft({ out: 0, check: 4, telemetry: 2, static: 3, sockets: 0 }), nothingLeft({ out: 1, check: 0, telemetry: 0, static: 0, sockets: 0 }),
-    nothingLeft({ out: 0, check: 0, telemetry: 0, static: 0, sockets: 1 }), nothingLeft(null), nothingLeft(undefined),
-  ], [true, false, false, false, false]);
-  const check6 = { status: "needs_help", help_reason: "captcha", filled: 3, nothingLeft: true, note: "Filled 3 fields and pressed Submit; the portal answered with a captcha challenge (recaptcha picture challenge, seen) and held the application in the page: nothing left the browser after the press but the check's own traffic, so it was not sent. Open the posting and apply by hand." };
-  check("submitgate: a check after the press with nothing left is kept as the portal's check; without that proof, or any other stop, it is sent and unconfirmed", [
-    settleAfterPress(check6, true).help_reason,
-    settleAfterPress({ ...check6, nothingLeft: false }, true).help_reason,
-    settleAfterPress({ ...check6, help_reason: "error" }, true).help_reason,
-    settleAfterPress({ ...check6, status: "skipped" }, true).help_reason,
-    settleAfterPress(check6, false).help_reason,
-  ], ["captcha", "unconfirmed", "unconfirmed", "unconfirmed", "captcha"]);
-  // The rows as the database keeps them: the six of 30 Nov (held), and one
-  // stopped by the check with nothing left (the press on record).
+    nothingLeft({ out: 0, check: 0, telemetry: 0, static: 0, sockets: 1 }), nothingLeft({ out: 0, check: 0, telemetry: 0, static: 0, sockets: 0, before: 1 }),
+    nothingLeft(null), nothingLeft(undefined),
+  ], [true, false, false, false, false, false]);
+  const seenAfter = { status: "needs_help", help_reason: "captcha", filled: 3, note: "Filled 3 fields and pressed submit; the portal answered with a captcha challenge (recaptcha picture challenge). Nothing that could carry the application left the browser after the press." };
+  check("submitgate: a check after the press is sent and unconfirmed (held), whatever its note says of what left; before a press it is as it ended", [
+    settleAfterPress(seenAfter, true).help_reason, settleAfterPress({ ...seenAfter, nothingLeft: true }, true).help_reason, settleAfterPress(seenAfter, false).help_reason,
+  ], ["unconfirmed", "unconfirmed", "captcha"]);
+  // The rows as the database keeps them: the six of 30 Nov, and one settled
+  // under this change (its evidence in the note).
   const old = "2026-11-30T04:23:57Z";
   const held = { status: "needs_help", help_reason: "unconfirmed", ats: "ashby", submitted_at: old, updated_at: old, send_hold: "uncertain",
     last_error: `Submit was pressed, and what followed was not a confirmation (needs_help/captcha: Filled 3 fields and pressed submit; the portal answered with a captcha challenge (recaptcha picture challenge).). It may be with the employer, so it is not sent again from here. [${MARK}: not retried again]` };
-  const walled = { status: "needs_help", help_reason: "captcha", ats: "ashby", submitted_at: old, updated_at: old, last_error: `${check6.note} [${MARK}: not retried again]` };
+  const heldNow = { ...held, last_error: `${settleAfterPress(seenAfter, true).note} [${MARK}: not retried again]` };
   const anyFix = [{ key: "t", why: "t", note: /./, ats: /./, at: "2099-01-01T00:00:00Z" }];
-  check("refixed: an Ashby posting whose Submit was pressed — held as perhaps sent, or stopped by the check with nothing sent — is never offered again, by any fix, now or later", [
-    markedOfferable(held), markedOfferable(walled), mayOfferAgain(held), mayOfferAgain(walled), pressEvidence(held), pressEvidence(walled),
-    markedOfferable({ ...held, submitted_at: null }), markedOfferable({ ...walled, submitted_at: null }),
+  check("refixed: an Ashby posting whose Submit was pressed and met the check is never offered again, by any fix, now or later, even with its press mark gone", [
+    markedOfferable(held), markedOfferable(heldNow), mayOfferAgain(held), mayOfferAgain(heldNow), pressEvidence(held), pressEvidence(heldNow),
+    markedOfferable({ ...held, submitted_at: null, send_hold: null }), markedOfferable({ ...heldNow, submitted_at: null, send_hold: null }),
     Boolean(refixedStop(held, anyFix)) && markedOfferable(held),
     REFIXED.every((f) => !(f.note.test(held.last_error) && markedOfferable(held))),
   ], [false, false, false, false, true, true, false, false, false, true]);
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("apply: a check after the press is the portal's in the run's verdict, and a 'nothing left' stop is re-read when the application ends", [
+  check("apply: a check after the press is the portal's in the run's verdict, and never kept from being sent-and-unconfirmed", [
     /if \(why === "unconfirmed" && \/\\\(needs_help\\\/captcha\\b\/\.test\(String\(outcome\?\.note \?\? ""\)\)\) return "a human check, seen on the page";/.test(src),
-    /return settleAfterPress\(stillNothingLeft\(await applyToJobLane\(context, job, profile, answers\), job\), submitPressed\(job\)\);/.test(src),
-    /\.\.\.\(none \? \{ nothingLeft: true \} : \{\}\)/.test(src),
-  ], [true, true, true]);
+    /return settleAfterPress\(await applyToJobLane\(context, job, profile, answers\), submitPressed\(job\)\);/.test(src),
+    /nothingLeft: true/.test(src),
+  ], [true, true, false]);
 }
 
 {
@@ -5541,6 +5538,30 @@ quiet.hideJob({ company: "ZQ" });
   check("refixed: the two own-site postings stopped on a board's sign-up page are offered once more after the fix; one with its Submit pressed never is", [
     refixedStop(two)?.key, markedOfferable(two), refixedStop({ ...two, reoffered_for: "board-signup-wall" }), markedOfferable({ ...two, submitted_at: "2026-11-30T04:23:57Z" }),
   ], ["board-signup-wall", true, null, false]);
+}
+
+{
+  // A system whose Submit meets a human check for this browser (Ashby, 7 of
+  // 7 presses, 29–30 Nov), handed to the person unopened where
+  // HANDOFF_SYSTEMS names it; offered again, unopened ones only, once it is
+  // neither handed over nor held.
+  const H = await import("./syshandoff.mjs");
+  const { stopClass } = await import("./review.mjs");
+  const { mayOfferAgain, pressEvidence } = await import("./submitgate.mjs");
+  const note = H.handoffNote("ashby");
+  check("syshandoff: the systems named, the note, and only a posting never opened counts as handed over", [
+    H.handoffSystems(" Ashby, bamboohr,,ashby, x y ,"), /^Ashby: handed to you unopened\./.test(note), /Nothing was typed or sent/.test(note),
+    H.handedOver({ last_error: note }, "ashby"), H.handedOver({ last_error: note, submitted_at: "2026-11-30T04:00:00Z" }, "ashby"), H.handedOver({ last_error: "Submit was pressed" }, "ashby"),
+    stopClass("captcha", note), pressEvidence({ help_reason: "captcha", last_error: note }), mayOfferAgain({ help_reason: "captcha", last_error: note }),
+  ], [["ashby", "bamboohr"], true, true, true, false, false, "not shown on this posting: set out by an employer- or system-wide rule", false, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: postings of a system in HANDOFF_SYSTEMS go to the person unopened only from the queue and never one pressed; handed-over ones come back only when the system is neither handed over nor held", [
+    /const handing = handoffSystems\(process\.env\.HANDOFF_SYSTEMS\);/.test(src),
+    /jobs\?status=eq\.queued&ats=eq\.\$\{encodeURIComponent\(sys\)\}&applied_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+    /\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
+    /help_reason=eq\.captcha&ats=eq\.\$\{sys\}&last_error=like\.\$\{encodeURIComponent\(prefix\)\}\*&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+  ], [true, true, true, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

@@ -736,8 +736,8 @@ let wdGot = null;
 let ghBoardSent = 0;
 const wdRefused = [];
 let boardGot = null;
-// A careers page whose "Apply now" opens a job board's own sign-up page in a
-// new tab (30 Nov, lane "none": two postings, each typed into and filed as
+// A careers page whose "Apply now" opens a job board's own sign-up page, on
+// another site, in a new tab (30 Nov, lane "none": two postings, each typed into and filed as
 // "No submit button found"). Anything typed into the board's boxes is
 // counted.
 const SIGNUP_POSTING = `<!doctype html><html><head><title>Support Specialist</title></head><body>
@@ -934,7 +934,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === "/signup/typed") { signupTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
-  if (url.pathname === "/signup-posting/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_POSTING); }
+  if (url.pathname === "/signup-posting/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_POSTING.replace('href="/signup-board/', `href="http://localhost:${server.address().port}/signup-board/`)); }
   if (url.pathname === "/signup-board/sign-up") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_BOARD); }
   if (url.pathname === "/ashby/got") {
     let body = "";
@@ -1380,32 +1380,29 @@ const cases = [
   },
   {
     // The six of 30 Nov: Submit answered by reCAPTCHA's picture challenge,
-    // the page holding the application until a person passes it. Filed as
-    // "pressed, nothing confirmed" they were held as perhaps with the
-    // employer and counted as this program's to fix. Nothing left the
-    // browser after the press, so it is the portal's check and not sent;
-    // the press stays on record, so it is never pressed again from here.
-    name: "ashby: Submit answered by the portal's own picture challenge, nothing sent after the press, is a human check for the person — not sent, not held as perhaps sent, pressed once",
+    // the page holding the application until a person passes it. Whether
+    // it went is not known from the page, so it is held as sent and
+    // unconfirmed, never sent again; the note says what was seen and that
+    // nothing left the browser after the press, as evidence only.
+    name: "ashby: Submit answered by the portal's own picture challenge is held as sent and unconfirmed, pressed once, the note saying what was seen and that nothing left the browser",
     job: { id: "selftest-ashby-check", url: `${base}${ASHBY_PATH}/check`, apply_url: `${base}${ASHBY_PATH}/check`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
     expect: (o) =>
       o.status === "applied" ? "it was recorded as sent"
       : ashbyGot.some((g) => g.mode === "check") ? "the form behind the check was sent"
-      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
-      : o.nothingLeft !== true ? "it was not marked as nothing having left"
-      : !/recaptcha picture challenge, seen/.test(String(o.note ?? "")) || !/not sent/.test(String(o.note ?? "")) ? `the note does not say what was seen and that it was not sent: ${String(o.note ?? "").slice(0, 160)}`
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/needs_help\/captcha: .*recaptcha picture challenge/.test(String(o.note ?? "")) || !/Nothing that could carry the application left the browser/.test(String(o.note ?? "")) ? `the note does not say what was seen and what left: ${String(o.note ?? "").slice(0, 200)}`
       : (gateAsked["selftest-ashby-check"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-check"] ?? 0} time(s)`
       : null,
   },
   {
-    // The same challenge after the application had already left: whatever
-    // the page shows, something went, so it is sent and unconfirmed (held),
-    // never "not sent".
-    name: "ashby: the same challenge after the application already left the browser is held as sent and unconfirmed, never called not sent",
+    // The same challenge after the application had already left: held the
+    // same way, and its note says a request went out.
+    name: "ashby: the same challenge after the application already left the browser is held as sent and unconfirmed, the note saying a request left",
     job: { id: "selftest-ashby-sentcheck", url: `${base}${ASHBY_PATH}/sentcheck`, apply_url: `${base}${ASHBY_PATH}/sentcheck`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
     expect: (o) =>
       o.status === "applied" ? "it was recorded as confirmed"
       : ashbyGot.filter((g) => g.mode === "sentcheck").length !== 1 ? `the form was sent ${ashbyGot.filter((g) => g.mode === "sentcheck").length} time(s)`
-      : o.nothingLeft === true ? "it was marked as nothing having left"
+      : !/request\(s\) left the browser after the press/.test(String(o.note ?? "")) ? `the note does not say a request left: ${String(o.note ?? "").slice(0, 200)}`
       : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : (gateAsked["selftest-ashby-sentcheck"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-sentcheck"] ?? 0} time(s)`
       : null,
