@@ -76,6 +76,19 @@ export const NOT_READ = {
   usajobs: "federal agencies: their postings are already read through USAJOBS (usajobs.mjs)",
 };
 
+/**
+ * Larger sources weighed for the cold tier (30 Nov 2026), from their
+ * published terms as known then; "to confirm" where the dev sandbox could
+ * not reach the page. None is read yet.
+ */
+export const WEIGHED = {
+  overture_places: "Overture Maps places: GeoParquet on public cloud storage, read anonymously (DuckDB over HTTPS, a state's bounding box); names, categories, websites, addresses; small and independent businesses included. Licence CDLA-Permissive-2.0 for places (to confirm per release; other themes ODbL). Best next source for NJ-first breadth",
+  osm: "OpenStreetMap (nearby.mjs reads it around home): ODbL 1.0. Attribution always; share-alike if a derived database is made public, so OSM-derived records stay in their own partition and are published only under ODbL with attribution (an artifact of a public repository counts as published), never mixed into a file published otherwise",
+  common_crawl: "Common Crawl: free, terms of use allow research and services; heavy. Only targeted index lookups (crawl.mjs already: a few index pages a day), never bulk WARC reading",
+  nj_open_data: "New Jersey open data (Socrata) and the business registry: bulk registry records are not offered free as far as known; to confirm. NJ breadth comes first from Overture places, FDIC, IPEDS and discovery's finds",
+  cloudflare_r2: "Cloudflare R2: free allowance, but enabling it asks for a payment method on the account (to confirm in Cloudflare's docs): an owner decision, not a default. Used instead: Actions artifacts (free for a public repository), release assets for public business data only",
+};
+
 // Addresses that are a page on somebody else's site, not the employer's own.
 const NOT_OWN = /(^|\.)(facebook|instagram|twitter|x|linkedin|yelp|google|youtube|wixsite|squarespace|weebly|godaddysites|blogspot|wordpress|wikipedia)\.[a-z.]+$/i;
 // Hosts where a posting is somebody else's listing of it: the employer's own site is not here.
