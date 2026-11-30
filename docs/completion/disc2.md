@@ -37,4 +37,4 @@ unchanged (0-3).
 - `loadtest/comms.test.sql` on disc2_comms: all checks passed.
 - vitest: sync-scripts 28; voice/caller/calls/scheduling/assessment/comms-check 103 passed (7 skipped: the DB-backed lifecycle e2e).
 - `npx tsc --noEmit -p .`: clean. eslint engine config on changed .mjs: clean.
-- selftest: see hand-back.
+- `APPLY_SELFTEST=1 node selftest.mjs` (full, once, at 2b7d261): all 47 passed.
