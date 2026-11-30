@@ -73,19 +73,21 @@ Verify run 46502085085 (after the change):
 
 Shares are 90% of the pool, split evenly; "applications helped" is the share divided by 16.5 requests per application.
 
-| People | Measured pool (≈63/day): share each / applications helped | Documented pool (Gemini + Groq + OpenRouter ≈ 1550/day): share each / applications helped | What runs without a model |
-|---|---|---|---|
-| 1 | 56 / 3 | 1395 / 84 | list questions by the record first; the model writes open answers |
-| 5 | 11 / 0 | 279 / 16 | measured: all list questions deterministic; the model only for a few written answers |
-| 10 | 5 / 0 | 139 / 8 | written answers mostly wait for the person; resumes go untailored (model-free writer) |
-| 20 | 2 / 0 | 69 / 4 | almost everything deterministic; scoring by the word scorer |
-| 30 | 1 / 0 | 46 / 2 | everything deterministic except a few requests per person per day |
+Production's shared pool is the Gemini key alone: verify shows Groq and OpenRouter are not set as shared secrets. Its documented ceiling is 500 a day (the reporter's figures), and today it answered 367 for the owner. The 7-day average of answered requests (≈63 a day, all keys) is the lower bound.
 
-The documented figures are the providers' published ceilings for the model class used; they were not re-checked today. The 64% refusal rate shows the real figure is far lower, so the measured column is the planning number.
+| People (with START on) | Shared Gemini, documented 500/day: share each / applications helped (at 16.5 requests each) | 7-day measured ≈63 answered/day: share each / applications helped | What runs without a model |
+|---|---|---|---|
+| 1 | 450 / 27 | 56 / 3 | list questions by the record first; the model writes open answers and tailors resumes |
+| 5 | 90 / 5 | 11 / 0 | after about 5 applications a day each: list questions by the record and the list's own lines; written answers wait |
+| 10 | 45 / 2 | 5 / 0 | written answers mostly wait for the person; resumes go untailored (model-free writer) |
+| 20 | 22 / 1 | 2 / 0 | almost everything deterministic; scoring by the word scorer |
+| 30 | 15 / 0 | 1 / 0 | everything deterministic except a few requests a person a day; an optional key of one's own is what adds model help |
+
+The documented figures were not re-checked today (hosts blocked here). Adding shared Groq and OpenRouter keys would add their documented 1000 and 50 a day; it is legitimate, as these are separate providers, not extra accounts on one.
 
 ## Owner decisions
 
-1. Set the repository variable `MODEL_POOL_PER_DAY` (suggested: 60, from the measured 63 answered a day) so shares bind fairly before the 429s do. Without it the documented ceiling is used, and the owner's round, which runs first, can spend the pool.
+1. `MODEL_POOL_PER_DAY` (repository variable, read by apply.yml): leave it unset to use the documented 500 a day for the shared Gemini key (today it answered 367 for the owner). Set it lower only if 429s dominate. Optionally add shared `GROQ_API_KEY` and `OPENROUTER_API_KEY` secrets: separate free providers on the owner's own accounts, not quota circumvention.
 2. Whether to offer OpenRouter OAuth PKCE as a one-click optional key. It needs a migration, its free tier is 50 a day, and its free endpoints may train on inputs.
 3. Optional: a self-hosted runner with `LOCAL_AI_URL`. It costs nothing on the owner's own machine, has no quota and keeps everything private.
 
