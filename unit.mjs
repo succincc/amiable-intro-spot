@@ -7644,5 +7644,16 @@ if (process.features?.typescript) {
   check("commutable: asked in answerQuestion before the commute rule, with the posting and the person's radius",
     /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,240}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
 }
+{
+  // fc-thru: a parked posting whose one stop is "reside within a commutable distance" goes back once measured inside the radius (answerpath.mjs, answerback.mjs).
+  const ap = await import("./answerpath.mjs");
+  const note = "Filled 9 fields, then the portal refused to move past this screen over 1 question(s) with no answer on file (they are on the Answers page). Stopped on: Do you currently reside within a commutable distance to one of the locations?";
+  const job = (d, remote = false) => ({ status: "needs_help", help_reason: "incomplete", company: "Acme", last_error: note, distance_miles: d, remote });
+  check("answerpath: answerable inside the radius; not beyond it, unmeasured or remote",
+    [ap.answerableNow(job(8), { search: { radius_miles: 25 } }), ap.answerableNow(job(40), { search: { radius_miles: 25 } }), ap.answerableNow(job(null), { search: { radius_miles: 25 } }), ap.answerableNow(job(8, true), { search: { radius_miles: 25 } })],
+    [true, false, false, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8");
+  check("answerback: reads the posting's distance for it", /location,distance_miles,remote,status/.test(src), true);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
