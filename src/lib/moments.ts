@@ -191,6 +191,18 @@ export function aiPolicy(text: string | null | undefined): { stance: "permitted"
   for (const sentence of sentences) {
     if (about.test(sentence) && yes.test(sentence)) return { stance: "permitted", quote: sentence.trim().slice(0, 240) };
   }
+  // The employer's plain permission ("expressly permits the use of AI
+  // assistance", "AI tools are permitted"), read the same way at ingest as
+  // the assessment lane reads it (assessagent.ts aiPermission); a sentence
+  // naming AI with any "not", "never" or "no" in it is a prohibition first.
+  const negated = /\b(?:not|never|no|cannot|can'?t|prohibit\w*|forbid\w*|disqualif\w*|banned|unauthori[sz]ed)\b/i;
+  const plain = /\b(?:are|is) (?:permitted|allowed|welcome|acceptable)\b|\bmay be used\b|\bcan be used\b|\b(?:permits?|allows?) (?:the )?use of\b/i;
+  for (const sentence of sentences) {
+    if (about.test(sentence) && negated.test(sentence)) return { stance: "prohibited", quote: sentence.trim().slice(0, 240) };
+  }
+  for (const sentence of sentences) {
+    if (about.test(sentence) && plain.test(sentence)) return { stance: "permitted", quote: sentence.trim().slice(0, 240) };
+  }
   return { stance: "not stated", quote: null };
 }
 
