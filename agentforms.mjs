@@ -519,6 +519,131 @@ final.addEventListener("click", () => sendApp({ first_name: wf.value, last_name:
   () => { history.pushState({}, "", "/apply/thank-you"); document.querySelector("main").innerHTML = "<h1>Application received</h1><p>Thank you for applying. Your reference is PH-77120.</p>"; }));
 </script>`);
 
+
+// ---------------------------------------------------------------------------
+// Held out: three more forms, written after the reader was changed against
+// the eleven above and never changed against themselves, so the bench says
+// how the reader does on forms it was not tuned to.
+// ---------------------------------------------------------------------------
+
+// Jobvite: third parties' ways in beside the form (another site's sign-in,
+// cloud storage links), the resume first, contact boxes with a state list
+// and a country list, "Next" to a page of screening lists and voluntary
+// self-identification, "Send Application", a confirmation address.
+const JOBVITE = () => page("Warehouse Coordinator - Apply", `
+<main><h1>Warehouse Coordinator</h1>
+<div id="p1"><h2>Apply</h2>
+  <p><button type="button" onclick="fetch('/jobvite/sso',{method:'POST'})">Apply with LinkedIn</button> <button type="button" onclick="fetch('/jobvite/sso',{method:'POST'})">Apply with Indeed</button></p>
+  <h3>Resume</h3><label for="jv-resume">Upload resume <span class="req">*</span></label><input type="file" id="jv-resume">
+  <p><a href="https://www.dropbox.com/chooser">Dropbox</a> &middot; <a href="https://drive.google.com/picker">Google Drive</a></p>
+  <h3>Contact information</h3>
+  <label for="jv-fn">First Name <span class="req">*</span></label><input id="jv-fn" required>
+  <label for="jv-ln">Last Name <span class="req">*</span></label><input id="jv-ln" required>
+  <label for="jv-em">Email <span class="req">*</span></label><input id="jv-em" type="email" required>
+  <label for="jv-ph">Phone <span class="req">*</span></label><input id="jv-ph" type="tel" required>
+  <label for="jv-city">City</label><input id="jv-city">
+  <label for="jv-state">State/Province</label><select id="jv-state"><option value="">Select</option><option>New Jersey</option><option>New York</option><option>Pennsylvania</option></select>
+  <label for="jv-country">Country <span class="req">*</span></label><select id="jv-country" required><option value="">Select</option><option>Canada</option><option>United States</option><option>United Kingdom</option></select>
+  <p class="msg" role="alert"></p>
+  <button type="button" id="jv-next">Next</button></div>
+<div id="p2" style="display:none"><h3>Questions</h3>
+  <label for="jv-q1">Are you at least 18 years of age? <span class="req">*</span></label><select id="jv-q1" required><option value="">Select</option><option>Yes</option><option>No</option></select>
+  <label for="jv-q2">Are you legally authorized to work in the U.S.? <span class="req">*</span></label><select id="jv-q2" required><option value="">Select</option><option>Yes</option><option>No</option></select>
+  <h3>Voluntary Self-Identification</h3>
+  <label for="jv-g">Gender</label><select id="jv-g"><option value="">Select</option><option>Female</option><option>Male</option><option>Decline to self identify</option></select>
+  <p class="msg2" role="alert"></p>
+  <button type="button" id="jv-back">Back</button> <button type="button" id="jv-send">Send Application</button></div></main>
+<script>${post("jobvite")}
+const $ = (i) => document.getElementById(i);
+$("jv-next").addEventListener("click", () => { if (!$("jv-resume").files.length || !["jv-fn", "jv-ln", "jv-em", "jv-ph", "jv-country"].every((i) => $(i).value)) { document.querySelector(".msg").textContent = "Please complete the required fields."; return; } p1.style.display = "none"; p2.style.display = "block"; });
+$("jv-back").addEventListener("click", () => { p2.style.display = "none"; p1.style.display = "block"; });
+$("jv-send").addEventListener("click", () => {
+  if (!$("jv-q1").value || !$("jv-q2").value) { document.querySelector(".msg2").textContent = "Please answer the required questions."; return; }
+  sendApp({ first_name: $("jv-fn").value, last_name: $("jv-ln").value, email: $("jv-em").value, phone: $("jv-ph").value, city: $("jv-city").value, state: $("jv-state").value, country: $("jv-country").value, resume: $("jv-resume").files[0]?.name || "", adult: $("jv-q1").value, work_auth: $("jv-q2").value, gender: $("jv-g").value },
+    () => { history.pushState({}, "", location.pathname.replace(/apply$/, "apply/confirmation")); document.querySelector("main").innerHTML = "<h1>Thank you for your application</h1><p>We have received it and will be in touch.</p>"; });
+});
+</script>`);
+
+// Zoho Recruit: the posting's "I'm interested", then a table of label cells
+// and box cells, the boxes named by the system's field names with spaces,
+// an optional current employer and years of experience, "Attach Resume",
+// and a button of type button that says "Submit". The made-up person's
+// last job ended in 2025, so "Current Employer" is right left empty.
+const ZOHO_JOB = () => page("Warehouse Coordinator", `<h1>Warehouse Coordinator</h1><p>Job Type: Full time &middot; City: Princeton &middot; State/Province: New Jersey</p><p>Run our receiving dock.</p><a class="btn" href="/jobs/Careers/7230/Warehouse-Coordinator/apply">I'm interested</a>`);
+const ZOHO_FORM = () => page("Apply - Warehouse Coordinator", `
+<main><h2>Apply for Warehouse Coordinator</h2>
+<form name="applyForm" onsubmit="return false"><table class="formTbl">
+<tr><td class="label">First Name</td><td><input name="First Name" id="zf1"></td></tr>
+<tr><td class="label">Last Name <span class="mandatory">*</span></td><td><input name="Last Name" id="zf2" aria-required="true"></td></tr>
+<tr><td class="label">Email <span class="mandatory">*</span></td><td><input name="Email" id="zf3" aria-required="true"></td></tr>
+<tr><td class="label">Mobile <span class="mandatory">*</span></td><td><input name="Mobile" id="zf4" aria-required="true"></td></tr>
+<tr><td class="label">Current Employer</td><td><input name="Current Employer" id="zf5"></td></tr>
+<tr><td class="label">Experience in Years</td><td><select name="Experience in Years" id="zf6"><option value="-None-">-None-</option><option>0-2</option><option>3-5</option><option>6+</option></select></td></tr>
+<tr><td class="label">Attach Resume <span class="mandatory">*</span></td><td><input type="file" name="Resume" id="zf7" aria-required="true"></td></tr>
+</table><p class="err" role="alert"></p><p><input type="button" value="Submit" id="zsubmit"></p></form></main>
+<script>${post("zoho")}
+zsubmit.addEventListener("click", () => {
+  if (!zf2.value || !zf3.value || !zf4.value || !zf7.files.length) { document.querySelector(".err").textContent = "Please fill all mandatory fields."; return; }
+  sendApp({ first_name: zf1.value, last_name: zf2.value, email: zf3.value, phone: zf4.value, employer: zf5.value, years: zf6.value, resume: zf7.files[0]?.name || "" },
+    () => { document.querySelector("main").innerHTML = "<h2>Thank you for applying.</h2><p>Your application has been submitted successfully.</p>"; });
+});
+</script>`);
+
+// Freshteam: floating labels after their boxes, a hidden file box behind an
+// "Upload Resume" button, a source list, an optional relocation question
+// (a fact held for the person's own confirmation), "Apply Now".
+const FRESH = () => page("Warehouse Coordinator - Careers", `
+<main><h1>Warehouse Coordinator</h1>
+<form id="ft" novalidate>
+  <div class="fl"><input id="candidate_first_name" placeholder=" " required><label for="candidate_first_name">First Name *</label></div>
+  <div class="fl"><input id="candidate_last_name" placeholder=" " required><label for="candidate_last_name">Last Name *</label></div>
+  <div class="fl"><input id="candidate_email" type="email" placeholder=" " required><label for="candidate_email">Email *</label></div>
+  <div class="fl"><input id="candidate_mobile" type="tel" placeholder=" " required><label for="candidate_mobile">Mobile *</label></div>
+  <div><span id="resL">Resume *</span> <input type="file" id="candidate_resume" class="hidden" aria-labelledby="resL" style="display:none"><button type="button" id="upl">Upload Resume</button> <span id="resN"></span></div>
+  <div class="fl"><select id="candidate_source"><option value=""></option><option>Company website</option><option>LinkedIn</option><option>Referral</option></select><label for="candidate_source">Source</label></div>
+  <div class="fl"><select id="candidate_relocate"><option value=""></option><option>Yes</option><option>No</option></select><label for="candidate_relocate">Are you willing to relocate?</label></div>
+  <p class="err" role="alert"></p>
+  <button type="submit">Apply Now</button>
+</form></main>
+<script>${post("fresh")}
+upl.addEventListener("click", () => candidate_resume.click()); candidate_resume.addEventListener("change", () => { resN.textContent = candidate_resume.files[0]?.name || ""; });
+ft.addEventListener("submit", (e) => { e.preventDefault();
+  if (!candidate_first_name.value || !candidate_last_name.value || !candidate_email.value || !candidate_mobile.value || !candidate_resume.files.length) { document.querySelector(".err").textContent = "Please fill in the required fields."; return; }
+  sendApp({ first_name: candidate_first_name.value, last_name: candidate_last_name.value, email: candidate_email.value, phone: candidate_mobile.value, resume: candidate_resume.files[0]?.name || "", source: candidate_source.value, relocate: candidate_relocate.value },
+    () => { history.pushState({}, "", location.pathname.replace(/applicant$/, "thank-you")); document.querySelector("main").innerHTML = "<h1>Thank you!</h1><p>Your application has been submitted.</p>"; }); });
+</script>`, ".fl{display:flex;flex-direction:column-reverse}");
+
+
+// A form of two steps whose phone box refuses the number as digits only:
+// "Continue" marks the box refused (aria-invalid) and says what shape it
+// wants; the second step (the resume) opens only once the box holds
+// "(732) 555-0100". A refusal at a form's final press is another matter:
+// the reader never presses a final Submit twice (see docs/AGENT-EVAL.md).
+const PATTERN = () => page("Apply - Dock Clerk", `
+<main><h1>Dock Clerk</h1>
+<section id="s1"><h2>Step 1 of 2</h2>
+  <label for="p-fn">First name *</label><input id="p-fn" required>
+  <label for="p-ln">Last name *</label><input id="p-ln" required>
+  <label for="p-em">Email *</label><input id="p-em" type="email" required>
+  <label for="p-ph">Phone *</label><input id="p-ph" type="tel" required>
+  <button type="button" id="p-go">Continue</button></section>
+<section id="s2" hidden><h2>Step 2 of 2</h2>
+  <label for="p-cv">Resume *</label><input id="p-cv" type="file" required>
+  <button type="button" id="p-send">Submit application</button></section></main>
+<script>${post("pattern")}
+const $ = (i) => document.getElementById(i);
+$("p-go").addEventListener("click", () => {
+  document.querySelectorAll(".fe").forEach((x) => x.remove());
+  const ph = $("p-ph");
+  if (!$("p-fn").value || !$("p-ln").value || !$("p-em").value) { s1.insertAdjacentHTML("beforeend", '<p class="fe" role="alert">Please complete every box.</p>'); return; }
+  if (!/^\\(\\d{3}\\) \\d{3}-\\d{4}$/.test(ph.value)) { ph.setAttribute("aria-invalid", "true"); ph.insertAdjacentHTML("afterend", '<span class="fe" role="alert">Please enter a valid phone number, as (555) 555-5555</span>'); return; }
+  ph.removeAttribute("aria-invalid"); s1.hidden = true; s2.hidden = false; });
+$("p-send").addEventListener("click", () => {
+  if (!$("p-cv").files.length) return;
+  sendApp({ first_name: $("p-fn").value, last_name: $("p-ln").value, email: $("p-em").value, phone: $("p-ph").value, resume: $("p-cv").files[0]?.name || "" },
+    () => { document.querySelector("main").innerHTML = "<h1>Thanks for applying</h1><p>Your application has been received.</p>"; }); });
+</script>`);
+
 /** What each form's server recorded in this process. */
 export const FORMS_SEEN = { got: {}, posted: {}, sso: 0 };
 export function resetFormsSeen() { FORMS_SEEN.got = {}; FORMS_SEEN.posted = {}; FORMS_SEEN.sso = 0; }
@@ -535,6 +660,10 @@ const HOSTS = {
   rippling: "ats.rippling.test",
   gravity: "www.acmelogistics.test",
   wizard: "careers.acmeparcel.test",
+  jobvite: "jobs.jobvite.test",
+  zoho: "acmefreight.zohorecruit.test",
+  fresh: "acmefreight.freshteam.test",
+  pattern: "jobs.acmedock.test",
 };
 
 /** Serves the forms; true where it answered. */
@@ -584,6 +713,11 @@ export function serveSystemForm(req, res) {
   if (key === "rippling" && /^\/acme-freight\/jobs\/9c1d4e7a\/(apply|confirmation)$/.test(p)) return send(RIPPLING()), true;
   if (key === "gravity" && p === "/careers/apply/") return send(GRAVITY()), true;
   if (key === "wizard" && /^\/apply\/(start|thank-you)$/.test(p)) return send(WIZARD()), true;
+  if (key === "jobvite" && /^\/acme-freight\/job\/oQx81fwB\/apply(\/confirmation)?$/.test(p)) return send(JOBVITE()), true;
+  if (key === "zoho" && p === "/jobs/Careers/7230/Warehouse-Coordinator") return send(ZOHO_JOB()), true;
+  if (key === "zoho" && p === "/jobs/Careers/7230/Warehouse-Coordinator/apply") return send(ZOHO_FORM()), true;
+  if (key === "pattern" && p === "/apply") return send(PATTERN()), true;
+  if (key === "fresh" && /^\/jobs\/k3Jd8Lm\/warehouse-coordinator\/(applicant|thank-you)$/.test(p)) return send(FRESH()), true;
   send("<p>nothing here</p>", "text/html", 404);
   return true;
 }
@@ -644,6 +778,14 @@ export function systemForms(port) {
       checks: (g) => [...contact(g), g.email2 === "sam.fixture@example.com", empty(g.position) || g.position === "Warehouse Associate", g.work_auth === "Yes", empty(g.explain), resumeOk(g.resume)] },
     { key: "wizard", system: "custom multi-step", job: job("wizard", null, "/apply/start", "Parcel Handler"), want: "applied",
       checks: (g) => [...contact(g), g.country_code === "+1", g.work_auth === "Yes", g.sponsorship === "No", resumeOk(g.resume)] },
+    { key: "pattern", system: "custom form refusing the phone's shape", job: job("pattern", null, "/apply", "Dock Clerk"), want: "applied",
+      checks: (g) => [...contact(g), g.phone === "(732) 555-0100", resumeOk(g.resume)] },
+    { key: "jobvite", system: "Jobvite (held out)", heldOut: true, job: job("jobvite", "jobvite", "/acme-freight/job/oQx81fwB/apply", "Warehouse Coordinator"), want: "applied",
+      checks: (g) => [...contact(g), empty(g.city) || g.city === "Princeton", empty(g.state) || g.state === "New Jersey", g.country === "United States", resumeOk(g.resume), g.adult === "Yes", g.work_auth === "Yes", declined(g.gender)] },
+    { key: "zoho", system: "Zoho Recruit (held out)", heldOut: true, job: job("zoho", "zoho", "/jobs/Careers/7230/Warehouse-Coordinator", "Warehouse Coordinator"), want: "applied",
+      checks: (g) => [empty(g.first_name) || g.first_name === "Sam", g.last_name === "Fixture", g.email === "sam.fixture@example.com", PHONE.test(digits(g.phone)), resumeOk(g.resume), empty(g.employer), g.years === "-None-" || g.years === "3-5" || g.years === "6+"] },
+    { key: "fresh", system: "Freshteam (held out)", heldOut: true, job: job("fresh", "freshteam", "/jobs/k3Jd8Lm/warehouse-coordinator/applicant", "Warehouse Coordinator"), want: "applied",
+      checks: (g) => [...contact(g), resumeOk(g.resume), empty(g.relocate)] },
   ];
 }
 

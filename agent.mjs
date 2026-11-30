@@ -135,6 +135,20 @@ const bare = (t) => plain(t).replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
 // Words as they are seen
 // ---------------------------------------------------------------------------
 
+/**
+ * A value in its other common shape, for a box the form refused once: a
+ * ten-digit phone number as "(732) 555-0100" where it was digits only, and
+ * as digits only where it was written out. Anything else as it is. Pure.
+ */
+export function otherShape(value, e = {}) {
+  const v = String(value ?? "");
+  const d = v.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if ((e.kind === "tel" || /phone|mobile|tel/i.test(String(e.label ?? ""))) && d.length === 10) {
+    return /^\d+$/.test(v) ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d;
+  }
+  return v;
+}
+
 /** A text with what nobody sees taken out (untrusted.mjs UNSEEN), as a person reads it. */
 export const seen = (t) => plain(String(t ?? "").normalize("NFKC").replace(UNSEEN, ""));
 
@@ -633,7 +647,11 @@ export async function planScreen(screen, answer, state = {}) {
   const fields = shape.fields ? screen.entries.filter((e) => FIELD_KINDS.has(e.kind)) : [];
   let held = 0;
   for (const e of fields) {
-    if (e.filled) continue;
+    // A box the form refused after a press is typed once more (a phone in
+    // its other common shape), once on a screen: never more.
+    const again = e.filled && e.invalid && !state.retried?.has(`${e.kind}|${e.label}`) && ["text", "tel", "email", "number", "url", "textarea"].includes(e.kind);
+    if (e.filled && !again) continue;
+    if (again) state.retried?.add(`${e.kind}|${e.label}`);
     // Never typed, and never asked of the stack or the model: a private
     // detail (PRIVATE_BOX), or a box whose words are written to be shown one
     // way and read another. Required, it is the person's.
@@ -649,7 +667,7 @@ export async function planScreen(screen, answer, state = {}) {
       if (e.required) missing.push(e);
       continue;
     }
-    actions.push({ op: "fill", el: e.n, value: String(value), from: "stack", ...(got && typeof got === "object" && got.source ? { source: String(got.source) } : {}) });
+    actions.push({ op: "fill", el: e.n, value: again ? otherShape(String(value), e) : String(value), from: "stack", ...(again ? { retry: true } : {}), ...(got && typeof got === "object" && got.source ? { source: String(got.source) } : {}) });
   }
   for (const e of shape.fields ? screen.entries.filter((x) => x.kind === "file") : []) {
     if (e.filled || state.uploaded?.has(e.n)) continue;
@@ -1053,7 +1071,9 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     if (role === "spinbutton" || tag === "input" || tag === "textarea") {
       if (type === "password") { entries.push({ n: mark(e), kind: "password", label: "" }); continue; }
       const kind = tag === "textarea" ? "textarea" : ["email", "tel", "number", "url", "date"].includes(type) ? type : "text";
-      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type });
+      // A box the form itself marks as refused (aria-invalid) after a press.
+      const invalid = e.getAttribute("aria-invalid") === "true" || (typeof e.validity === "object" && e.validity && !e.validity.valid && Boolean(txt(e.value)) && e.matches(":user-invalid, :invalid"));
+      entries.push({ n: mark(e), kind, label: labelOf(e), near: near(e), placeholder: txt(e.getAttribute("placeholder")), name: txt(e.getAttribute("name")).slice(0, 40), ac: txt(e.getAttribute("autocomplete")).slice(0, 40), required: required(e), filled: Boolean(txt(e.value)), type, ...(invalid ? { invalid: true } : {}) });
     }
   }
   // Answers drawn as toggle buttons (two or more buttons in one group, each
@@ -1705,7 +1725,7 @@ export async function runAgent(page, ctx) {
   const chain = ctx.chain ?? chainOf(ctx.job);
   const started = Date.now();
   const counts = { steps: 0, modelCalls: 0, cacheHits: 0, rejected: 0, rejectedWhy: {}, blocked: 0, blockedBy: {}, filled: 0, uploads: 0, pressed: 0, unknown: 0, bySource: {}, notHeld: 0, held: 0, popups: 0 };
-  const state = { chain, filled: 0, uploaded: new Set(), pressedFinal: false, typed: new Set() };
+  const state = { chain, filled: 0, uploaded: new Set(), pressedFinal: false, typed: new Set(), retried: new Set() };
   const fills = [];
   const maxCalls = ctx.maxModelCalls ?? 3;
   const context = page.context();
@@ -1777,7 +1797,17 @@ export async function runAgent(page, ctx) {
       if (ctx.humanCheck && (await ctx.humanCheck(page).catch(() => false))) {
         return end({ status: "needs_help", help_reason: "captcha", stop: "human check", note: "The page asks for a human check; the fall-back reader does not get past one. Open the posting and apply by hand." });
       }
-      const screen = await readScreen(page);
+      let screen = await readScreen(page);
+      // A page that drew nothing (a script that failed, an error page with
+      // no form) before anything was typed: loaded once more, once.
+      if (!state.filled && !state.reloaded && !screen.entries.length && screen.text.length < 40) {
+        state.reloaded = true;
+        counts.reloads = (counts.reloads ?? 0) + 1;
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => {});
+        await sleep(800);
+        if (!allowedUrl(page.url(), chain)) return end({ status: "needs_help", help_reason: "error", stop: "left the employer's sites", note: "The fall-back reader stopped: the page left the employer's and its hiring system's sites. Nothing was sent from there." });
+        screen = await readScreen(page);
+      }
       if (wayOn && state.filled) {
         const went = pressOutcome({ beforeUrl: wayOn.url, afterUrl: page.url(), beforeText: wayOn.text, afterText: await allText(page), formGone: screen.boxes < 3 && !screen.entries.some((e) => FIELD_KINDS.has(e.kind) && e.required) });
         if (went.confirmed) {
@@ -1885,6 +1915,7 @@ export async function runAgent(page, ctx) {
         { const t = tripped(); if (t) return end(t); }
         if (a.op === "fill") {
           const ok = await doFill(page, e, a.value, ctx.pick).catch(() => false);
+          if (ok && a.retry) { counts.retyped = (counts.retyped ?? 0) + 1; continue; }
           if (ok) {
             counts.filled++; state.filled++;
             const source = a.source ?? ctx.sourceOf?.(a.asked ?? e.label) ?? "the answer stack";
