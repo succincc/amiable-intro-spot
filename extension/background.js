@@ -783,8 +783,12 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
     return true;
   }
   if (msg.type === "START") {
-    if (!running) { running = true; loop(); }
-    reply({ ok: true, running });
+    // Applying runs on ApplyNow's own servers, under outbound protection
+    // this browser cannot give (30 Nov 2026). The extension no longer
+    // applies on its own; it only helps with postings the person applies
+    // to themselves (START_HAND).
+    running = false;
+    reply({ ok: false, running: false, said: "Applying runs on ApplyNow's servers now; press START on applynow.lol. This extension only helps with postings you apply to yourself." });
     return true;
   }
   if (msg.type === "START_HAND") {

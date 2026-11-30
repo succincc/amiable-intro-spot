@@ -89,8 +89,8 @@ $("dry").onchange = async (e) => {
 };
 
 $("start").onclick = () => {
-  chrome.runtime.sendMessage({ type: "START" }, () => {
-    say("Running. You can close this popup — it keeps going.", "ok");
+  chrome.runtime.sendMessage({ type: "START" }, (r) => {
+    say(r?.said || "Applying runs on ApplyNow's servers; press START on applynow.lol.", "warn");
     setTimeout(refresh, 600);
   });
 };

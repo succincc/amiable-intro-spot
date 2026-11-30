@@ -174,7 +174,7 @@ session cookies from Chrome into `site_accounts`, for a scheduled job that
 signed in to those accounts with a stealth script. Two binding rules forbid
 that: "never automate a person's LinkedIn/Indeed/ZipRecruiter … account
 against those platforms' terms" and "no stealth/fingerprint evasion". It
-was never moved to the server, and it is now gone (extension 1.4.2,
+was never moved to the server, and it is now gone (extension 1.4.2; since 1.4.3 the extension no longer applies on its own at all,
 `docs/BOARDS.md`): the message and the button are deleted, the extension
 asks for no board's host and keeps its page script off every board domain,
 the board runner and its stealth helpers are deleted, the Settings card is
