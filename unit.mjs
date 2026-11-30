@@ -3845,12 +3845,12 @@ quiet.hideJob({ company: "ZQ" });
   ]);
   const passing = G.gateFor([rd(1, "report", { employer_site: ok(2), staffing: ok(0) }), rd(7, "report", { employer_site: ok(1), staffing: ok(0) })], { now });
   const dm = (o) => { const d = G.decideMode({ gate: passing, ...o }); return [d.mode, d.saves]; };
-  check("discover: what a run does — shipped report-only until the one line in discogate.mjs says save; then only the kinds that pass save; the off switch and a hand-run's \"report\" save nothing; a hand-run's \"save\" is the owner's own act", [
+  check("discover: what a run does — the one line in discogate.mjs says save, so only the kinds that pass the gate save; the off switch and a hand-run's \"report\" save nothing; a hand-run's \"save\" is the owner's own act", [
     G.WHEN_VALIDATED, dm({}), dm({ whenValidated: "save" }), dm({ whenValidated: "save", off: true }), dm({ whenValidated: "save", asked: "report" }), dm({ asked: "save" }), dm({ asked: "save", off: true }),
     dm({ whenValidated: "save", gate: G.gateFor([production], { now: Date.parse("2026-11-29T23:00:00Z") }) }),
     G.savesKind(G.decideMode({ gate: passing, whenValidated: "save" }), "employer_site"), G.savesKind(G.decideMode({ gate: passing, whenValidated: "save" }), "staffing"), G.savesKind(G.decideMode({ asked: "save" }), "anything"),
     D.MODE, D.ASKED,
-  ], ["report", ["report", []], ["save", ["employer_site"]], ["report", []], ["report", []], ["save", null], ["report", []], ["report", []], true, false, true, "report", "auto"]);
+  ], ["save", ["save", ["employer_site"]], ["save", ["employer_site"]], ["report", []], ["report", []], ["save", null], ["report", []], ["report", []], true, false, true, "report", "auto"]);
 
   // The parts the readers stand on.
   const rows = F.labelledRows(fs.readFileSync(new URL("./loadtest/discover/sys-peopleadmin-posting.html", import.meta.url), "utf8"));

@@ -9,7 +9,8 @@
 //
 // What it shows: the run reads only the rows it needs, records its counts
 // under each person's own name, asks each site once for both people, keeps
-// to the gate (report only as shipped; with the synthetic sites' own
+// to the gate (as shipped a kind saves only once it passes, so the first two
+// rounds report; with the synthetic sites' own
 // switch, a kind saves only after two sound report rounds with something
 // eligible; the off switch wins), saves only what is additional, and the
 // reporters read it all back.
@@ -132,8 +133,8 @@ async function main() {
   if (process.env.DISCOVER_E2E_SHOW) process.stdout.write(`${one.out.slice(0, 6000)}\n`);
   const r1 = { o: rounds(OWNER), m: rounds(MEMBER) };
   const hosts1 = perHost(one.asked);
-  check("round 1, as shipped: both people's rounds end without an error, each recorded under its own person, report only, nothing saved", [
-    one.code, line(one.out, /people's rounds done; 0 ended in an error/).length, r1.o.length, r1.m.length, r1.o[0]?.mode, r1.m[0]?.mode, saved(OWNER), saved(MEMBER), line(one.out, /report only as shipped/).length,
+  check("round 1, as shipped (the gate decides, and nothing passes it yet): both people's rounds end without an error, each recorded under its own person, report only, nothing saved", [
+    one.code, line(one.out, /people's rounds done; 0 ended in an error/).length, r1.o.length, r1.m.length, r1.o[0]?.mode, r1.m[0]?.mode, saved(OWNER), saved(MEMBER), line(one.out, /no kind of source passes the gate yet/).length,
   ], [0, 1, 1, 1, "report", "report", "", "", 2]);
   check("round 1: the owner's round finds what the synthetic web holds, kind by kind, and what of it is additional; the second person's sites are the same and their feeds none", [
     kinds(r1.o[0].by, (t) => [t.postings, t.additional, t.additional_eligible, t.dup_source ?? 0, t.dup_own ?? 0]),
@@ -154,7 +155,7 @@ async function main() {
   const r2 = rounds(OWNER);
   check("round 2, as shipped: every list asked only if changed and once for both people, nothing counted twice, and one report round on record is not yet enough for the gate", [
     two.code, r2.length, r2[1].mode, r2[1].qualified, Object.values(r2[1].by).reduce((a, t) => a + (t.additional ?? 0), 0), two.asked.length < one.asked.length / 2, rounds(MEMBER)[1].requests, saved(OWNER),
-    line(two.out, /gate, employer_site: does not pass over 1 round\(s\).*1 report round\(s\), 2 needed/).length, line(two.out, /report only as shipped \(0 kind\(s\) of source pass the gate\)/).length,
+    line(two.out, /gate, employer_site: does not pass over 1 round\(s\).*1 report round\(s\), 2 needed/).length, line(two.out, /no kind of source passes the gate yet/).length,
   ], [0, 2, "report", 0, 0, true, 0, "", 2, 2]);
 
   // The reporters read it back.
@@ -163,7 +164,7 @@ async function main() {
   check("the reporters: additional per kind of source, the rules kept, the gate, the next run; and the systems by tier with this person's postings", [
     rep.code, line(rep.out, /^additional, 14 days/).length, line(rep.out, /education: found 2; another source's already 0; .*additional 2; additional and eligible 1; saved 0/).length,
     line(rep.out, /employer_site: found \d+; another source's already 2;/).length, line(rep.out, /the rules each run kept, 14 days: rounds with their own audit 2 of 2; addresses asked against a robots file 0;/).length,
-    line(rep.out, /the next scheduled run: reports only \(report only as shipped \(\d kind\(s\) of source pass the gate\)/).length, cov.code, line(cov.out, /coverage, from the code: 74 systems/).length, line(cov.out, /no system named \(the employer's own form\): found 1,/).length,
+    line(rep.out, /the next scheduled run: saves for \[[^\]]+\] \(the gate passes for \d kind\(s\) of source\)/).length, cov.code, line(cov.out, /coverage, from the code: 74 systems/).length, line(cov.out, /no system named \(the employer's own form\): found 1,/).length,
     line(rep.out, /gate, education: passes over 2 round\(s\)/).length,
   ], [0, 2, 2, 2, 2, 2, 0, 2, 1, 2]);
 

@@ -120,12 +120,16 @@ Three settings, in this order:
 |---|---|---|
 | A run started by hand | `discover.yml`, input `mode` | `report` saves nothing; `save` saves for every kind (the owner's own act) |
 | The off switch | repository variable `DISCOVER_SAVE` = `false` | every run reports only |
-| The shipped default | `discogate.mjs`: `export const WHEN_VALIDATED = "report";` | `"report"`: the gate's answer is printed and nothing is saved. `"save"`: a kind that passes the gate saves |
+| The shipped default | `discogate.mjs`: `export const WHEN_VALIDATED = "save";` | `"report"`: the gate's answer is printed and nothing is saved. `"save"`: a kind that passes the gate saves |
 
-**The one line that turns saving on** is that constant in `discogate.mjs`,
-changed to `"save"`. It is shipped as `"report"` until the lead confirms
-the security migration is published. With the line changed, a kind still
-saves only after its own two sound report rounds with something eligible.
+**The one line that turns saving on** is that constant in `discogate.mjs`.
+It was changed to `"save"` on 30 Nov 2026, after the security migration was
+published and verified. A kind still saves only after its own two sound
+report rounds with something eligible in them. The first report-only round
+on this code (run 46330021903, 30 Nov 00:37 UTC) kept every rule (0 robots
+violations, 181 requests of 1,200) and read 22 postings from 40 sites, 12
+of them additional, 0 eligible: so nothing saves yet, and nothing will
+until a round finds a posting the person could want.
 
 ## What is measured: additional postings
 

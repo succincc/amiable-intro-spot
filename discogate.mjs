@@ -34,18 +34,24 @@
  *      (the owner's own act: it saves whatever the gate says, and says so);
  *   2. DISCOVER_SAVE=false is the off switch: report only, whatever else;
  *   3. otherwise the shipped default decides what a passing kind does:
- *      WHEN_VALIDATED below. "report" (as shipped) keeps every run
- *      report-only; "save" lets a kind that passes the gate save.
+ *      WHEN_VALIDATED below. "report" keeps every run report-only;
+ *      "save" (as shipped) lets a kind that passes the gate save.
  *
  * Pure.
  */
 
 /**
  * THE SWITCH. What a kind of source does once its report rounds pass the
- * gate: "report" (save nothing: the shipped default until the lead confirms
- * the security migration is published) or "save". One line to change.
+ * gate: "report" (save nothing) or "save". One line to change.
+ *
+ * "save" since 30 Nov 2026: the security migration (20261130160000) is
+ * published and verified, and the owner approved saving once report-only
+ * rounds validate. The gate still decides, kind by kind: a kind saves only
+ * after two sound report rounds of its own with something eligible in them,
+ * and goes back to reporting when its rounds stop being sound. The
+ * repository variable DISCOVER_SAVE=false still turns all of it off.
  */
-export const WHEN_VALIDATED = "report";
+export const WHEN_VALIDATED = "save";
 
 /** The rule's numbers. */
 export const GATE = {
