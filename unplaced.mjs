@@ -18,6 +18,7 @@
 // Reads only. Counts and shapes only: never an employer, a title, an
 // address or a link.
 import "./quiet.mjs";
+process.env.MEASURE_IMPORT_ONLY = "1";
 import { vague, workdayDetailUrl, greenhouseDetailUrl, leverDetailUrl, workdayPlaces } from "./placing.mjs";
 import { readLocation } from "./geo.mjs";
 
@@ -97,19 +98,33 @@ if (process.env.UNPLACED_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("unpla
   }
   // The Workday ones: what their own public data says.
   const wd = facts.filter((f) => f.ats === "workday" && f.detail === "own system can be asked").slice(0, READS);
+  // Paced as measure.mjs now paces it: one host at most once in 1.5 s, a
+  // 429 waited out (Retry-After, at most 15 s) and asked again, twice at most.
+  const { waitAfter } = await import("./measure.mjs");
   const answers = [];
+  const lastAsked = new Map();
+  let waited = 0;
   for (const f of wd) {
     const api = workdayDetailUrl(f.job.url) ?? workdayDetailUrl(f.job.apply_url);
+    const host = new URL(api).host;
     let status = "error";
     let json = null;
-    try {
-      const r = await fetch(api, { signal: AbortSignal.timeout(15_000), headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" } });
-      status = r.status;
-      if (r.ok) { try { json = JSON.parse((await r.text()).slice(0, 3_000_000)); } catch { json = null; } }
-    } catch { status = "no answer"; }
+    for (let attempt = 0; ; attempt++) {
+      const gap = (lastAsked.get(host) ?? 0) + 1500 - Date.now();
+      if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+      lastAsked.set(host, Date.now());
+      try {
+        const r = await fetch(api, { signal: AbortSignal.timeout(15_000), headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" } });
+        status = r.status;
+        const wait = waitAfter(r.status, r.headers.get("retry-after"), attempt);
+        if (wait != null) { waited++; await new Promise((res) => setTimeout(res, wait)); continue; }
+        if (r.ok) { try { json = JSON.parse((await r.text()).slice(0, 3_000_000)); } catch { json = null; } }
+      } catch { status = "no answer"; }
+      break;
+    }
     answers.push(workdayAnswer(status, json));
-    await new Promise((r) => setTimeout(r, 250));
   }
+  if (waited) console.log(`  workday: "too many requests" waited out ${waited} time(s)`);
   if (wd.length) {
     console.log(`  workday, own public data of ${wd.length}: status ${JSON.stringify(tally(answers, (a) => a.status))}; carries the posting ${JSON.stringify(tally(answers, (a) => String(a.posting)))}; places named ${JSON.stringify(tally(answers, (a) => String(Math.min(a.places, 5))))}; of them on the map ${JSON.stringify(tally(answers, (a) => (a.places ? (a.placed === a.places ? "all" : a.placed ? "some" : "none") : "-")))}; takes applications ${JSON.stringify(tally(answers, (a) => a.canApply))}; country ${JSON.stringify(tally(answers, (a) => a.country ?? "-"))}`);
   }

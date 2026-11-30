@@ -6349,5 +6349,21 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true]);
 }
 
+// ---------------------------------------------------------------------------
+// Reading a posting's own system for its places: paced per host, a 429
+// waited out (30 Nov: 30 fresh Workday "N Locations" postings, all 429)
+// ---------------------------------------------------------------------------
+{
+  process.env.MEASURE_IMPORT_ONLY = "1";
+  const M = await import("./measure.mjs");
+  check("measure: a 429 is waited out as the host asks (at most 15 s), twice at most; nothing else is asked again", [M.waitAfter(429, null, 0), M.waitAfter(429, "2", 1), M.waitAfter(429, "60", 0), M.waitAfter(429, null, 2), M.waitAfter(200, null, 0), M.waitAfter(404, "5", 0), M.waitAfter(503, null, 0)], [3000, 2000, 15000, null, null, null, null]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./measure.mjs", import.meta.url), "utf8");
+  check("measure: one host is asked at most once in POSTING_READ_GAP_MS, and the reads keep to a time budget", [
+    /const gap = \(lastAsked\.get\(host\) \?\? 0\) \+ HOST_GAP_MS - Date\.now\(\);/.test(src), /lastAsked\.set\(host, Date\.now\(\)\);/.test(src),
+    /const readsLeft = \(\) => reads < MAX_READS && \(!firstRead \|\| Date\.now\(\) - firstRead < READ_BUDGET_MS\);/.test(src),
+  ], [true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
