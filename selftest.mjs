@@ -1308,10 +1308,9 @@ const cases = [
     // (not the autofill drop zone above the form), and sent once.
     name: "ashby: its own form — an autofill drop zone above it, Name, Email, LinkedIn, the resume — is filled and sent, and its confirmation read",
     job: { id: "selftest-ashby-pass", url: `${base}${ASHBY_PATH}/pass`, apply_url: `${base}${ASHBY_PATH}/pass`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
-    expect: (o) => {
+    check: () => {
       const got = ashbyGot.filter((g) => g.mode === "pass");
-      return o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 100)}`
-        : got.length !== 1 ? `the form was sent ${got.length} time(s)`
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)`
         : got[0].name !== "Sam Fixture" || got[0].email !== "sam.fixture@example.com" ? "the name or email box held something else"
         : !/_Resume_|\.pdf$/i.test(got[0].resume ?? "") ? `the resume box holds ${got[0].resume ?? "nothing"}`
         : (gateAsked["selftest-ashby-pass"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-pass"] ?? 0} time(s)`

@@ -5455,5 +5455,62 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, true]);
 }
 
+{
+  // A human check after Submit (Ashby, 30 Nov: 6 of 6). What left the
+  // browser after the press decides it: nothing that could carry the
+  // application, and it is the portal's check, not sent; anything, and it
+  // stays sent and unconfirmed. Either way the press stays on record, and
+  // no posting whose Submit was or may have been pressed is offered again.
+  const { requestClass, nothingLeft } = await import("./leftafter.mjs");
+  const { settleAfterPress, mayOfferAgain, pressEvidence } = await import("./submitgate.mjs");
+  const { markedOfferable, refixedStop, REFIXED, MARK } = await import("./refixed.mjs");
+  check("leftafter: each request by its class — the check's own, telemetry, a static part, or something that could carry an application", [
+    requestClass({ method: "POST", type: "xhr", url: "https://www.google.com/recaptcha/api2/reload?k=x" }),
+    requestClass({ method: "GET", type: "document", url: "https://www.google.com/recaptcha/api2/bframe?k=x", nav: true }),
+    requestClass({ method: "GET", type: "script", url: "https://www.gstatic.com/recaptcha/releases/x/recaptcha__en.js" }),
+    requestClass({ method: "POST", type: "fetch", url: "https://api.hcaptcha.com/getcaptcha/x" }),
+    requestClass({ method: "POST", type: "ping", url: "https://o1.ingest.sentry.io/api/1/envelope/" }),
+    requestClass({ method: "GET", type: "image", url: "https://jobs.ashbyhq.com/logo.png" }),
+    requestClass({ method: "POST", type: "fetch", url: "https://jobs.ashbyhq.com/api/non-user-graphql?op=x" }),
+    requestClass({ method: "GET", type: "fetch", url: "https://jobs.ashbyhq.com/api/x?email=y" }),
+    requestClass({ method: "GET", type: "document", url: "https://jobs.ashbyhq.com/x/y/application", nav: true }),
+    requestClass({ method: "GET", type: "script", url: "https://www.google.com/maps/x.js" }),
+    requestClass({ method: "POST", type: "fetch", url: "https://www.google.com/forms/x" }),
+    requestClass({ method: "POST", type: "fetch", url: "not a url" }),
+  ], ["check", "check", "check", "check", "telemetry", "static", "out", "out", "out", "static", "out", "out"]);
+  check("leftafter: nothing left only with no request out and no socket frame; nothing read is not nothing left", [
+    nothingLeft({ out: 0, check: 4, telemetry: 2, static: 3, sockets: 0 }), nothingLeft({ out: 1, check: 0, telemetry: 0, static: 0, sockets: 0 }),
+    nothingLeft({ out: 0, check: 0, telemetry: 0, static: 0, sockets: 1 }), nothingLeft(null), nothingLeft(undefined),
+  ], [true, false, false, false, false]);
+  const check6 = { status: "needs_help", help_reason: "captcha", filled: 3, nothingLeft: true, note: "Filled 3 fields and pressed Submit; the portal answered with a captcha challenge (recaptcha picture challenge, seen) and held the application in the page: nothing left the browser after the press but the check's own traffic, so it was not sent. Open the posting and apply by hand." };
+  check("submitgate: a check after the press with nothing left is kept as the portal's check; without that proof, or any other stop, it is sent and unconfirmed", [
+    settleAfterPress(check6, true).help_reason,
+    settleAfterPress({ ...check6, nothingLeft: false }, true).help_reason,
+    settleAfterPress({ ...check6, help_reason: "error" }, true).help_reason,
+    settleAfterPress({ ...check6, status: "skipped" }, true).help_reason,
+    settleAfterPress(check6, false).help_reason,
+  ], ["captcha", "unconfirmed", "unconfirmed", "unconfirmed", "captcha"]);
+  // The rows as the database keeps them: the six of 30 Nov (held), and one
+  // stopped by the check with nothing left (the press on record).
+  const old = "2026-11-30T04:23:57Z";
+  const held = { status: "needs_help", help_reason: "unconfirmed", ats: "ashby", submitted_at: old, updated_at: old, send_hold: "uncertain",
+    last_error: `Submit was pressed, and what followed was not a confirmation (needs_help/captcha: Filled 3 fields and pressed submit; the portal answered with a captcha challenge (recaptcha picture challenge).). It may be with the employer, so it is not sent again from here. [${MARK}: not retried again]` };
+  const walled = { status: "needs_help", help_reason: "captcha", ats: "ashby", submitted_at: old, updated_at: old, last_error: `${check6.note} [${MARK}: not retried again]` };
+  const anyFix = [{ key: "t", why: "t", note: /./, ats: /./, at: "2099-01-01T00:00:00Z" }];
+  check("refixed: an Ashby posting whose Submit was pressed — held as perhaps sent, or stopped by the check with nothing sent — is never offered again, by any fix, now or later", [
+    markedOfferable(held), markedOfferable(walled), mayOfferAgain(held), mayOfferAgain(walled), pressEvidence(held), pressEvidence(walled),
+    markedOfferable({ ...held, submitted_at: null }), markedOfferable({ ...walled, submitted_at: null }),
+    Boolean(refixedStop(held, anyFix)) && markedOfferable(held),
+    REFIXED.every((f) => !(f.note.test(held.last_error) && markedOfferable(held))),
+  ], [false, false, false, false, true, true, false, false, false, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: a check after the press is the portal's in the run's verdict, and a 'nothing left' stop is re-read when the application ends", [
+    /if \(why === "unconfirmed" && \/\\\(needs_help\\\/captcha\\b\/\.test\(String\(outcome\?\.note \?\? ""\)\)\) return "a human check, seen on the page";/.test(src),
+    /return settleAfterPress\(stillNothingLeft\(await applyToJobLane\(context, job, profile, answers\), job\), submitPressed\(job\)\);/.test(src),
+    /\.\.\.\(none \? \{ nothingLeft: true \} : \{\}\)/.test(src),
+  ], [true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
