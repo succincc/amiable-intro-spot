@@ -164,6 +164,20 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs discoreport.mjs
+      # Where the postings worth applying to come from, per source (found, in
+      # reach, qualified, sent, how old when found), and the postings held
+      # because their place could not be read: what the current reading of
+      # places makes of them (in reach, too far, abroad, still unread, by
+      # shape only). Read only; counts only.
+      - name: Supply per source, and the postings held for a place not read
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: |
+          node forusers.mjs placeleft.mjs || echo "place not read: not reported this time"
+          node forusers.mjs supply.mjs || echo "supply: not reported this time"
       # Last: the panel's wiring, read from this checkout (no database, no
       # person): every name a page reaches for exists, every column the
       # server code names is made by a migration, ordinary autopilot needs
