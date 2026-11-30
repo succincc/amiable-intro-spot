@@ -33,6 +33,7 @@ import { topicOf } from "./options.mjs";
 import { knowledgeAnswer } from "./knowledge.mjs";
 import { questionKey } from "./normalize.mjs";
 import { shapeOf, stillWaitingWhy } from "./answergap.mjs";
+import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -171,7 +172,7 @@ async function main() {
   const [profileRow] = await get("profile?id=eq.1&select=*");
   if (!profileRow) { console.log("answer audit: no profile yet"); return; }
   const marks = (await has("review_marks?select=item&limit=1")) ? await allRows(get, "review_marks?select=item,state,value,at&order=item.asc", 5000) : [];
-  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at"];
+  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at", "url", "apply_url"];
   for (const c of ["submitted_at", "send_hold", "reoffered_for", "ats"]) if (await has(`jobs?select=${c}&limit=1`)) cols.push(c);
   const jobs = await allRows(get, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}`, 20000);
   const provenance = await has("answers?select=provenance&limit=1");
@@ -219,7 +220,13 @@ async function main() {
   }
   console.log(`answer audit: parked postings ${jobs.length}; stops kept cut short ${cutStops}; completed from: ${Object.entries(bySource).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}; wording sources: answers rows ${answers.length}, past application questions ${wordings.filter((w) => w.from === "past applications").length}, earlier notes ${notes.length + jobs.length}, posting texts ${descriptions.length}`);
 
-  for (const [name, ctx] of [["now (record as it is, every wording source)", nowW], ["after every one-time statement and held fact", all]]) {
+  // The cut questions on Greenhouse, read whole from the system's own public data (ghwording.mjs): what the answer path records each round.
+  const gh = await greenhouseWholeWordings(jobs, { known: [...waiting, ...wordings], fetchJson: readJson, limit: 80 }).catch(() => ({ eligible: 0, fetched: 0, failed: 0, completes: [] }));
+  console.log(`answer audit: parked on Greenhouse with a question cut short ${gh.eligible}; read from the system's public data ${gh.fetched} (unread ${gh.failed}); cut questions read whole ${gh.completes.length}`);
+  const ghRows = gh.completes.map(waitingRow).filter(Boolean);
+  const nowGh = { ...nowW, waiting: [...waiting, ...ghRows] };
+  const allGh = { ...all, waiting: [...waiting, ...ghRows] };
+  for (const [name, ctx] of [["now (record as it is, every wording source)", nowW], ["after every one-time statement and held fact", all], ["now, with Greenhouse's cut questions read whole", nowGh], ["after every one-time item, with Greenhouse's read whole", allGh]]) {
     const r = audit(jobs, ctx);
     console.log(`${name}: postings ${r.postings}; questions ${r.items}; every question answered ${r.answerable}; offered once to read cut questions whole ${r.offered}; completed from another writing ${r.recovered}`);
     console.log(`${name}: by class: ${CLASSES.map((c) => `${c} ${r.byClass[c] ?? 0}`).join("; ")}`);

@@ -6566,5 +6566,51 @@ quiet.hideJob({ company: "ZQ" });
     routes.length,
   ], [true, true, true, false, false, true, 11]);
 }
+{
+  // mx/answers (30 Nov 2026): what still holds a posting the review counts
+  // as answered, the shapes of what is left (program words only), a label
+  // read past an instruction for the fields below, a cut stop every whole
+  // writing of which is answered, and Greenhouse's own question data.
+  const G = await import("./answergap.mjs");
+  const P = await import("./answerpath.mjs");
+  const W = await import("./ghwording.mjs");
+  const stem = "Are you willing to work a flexible schedule including weekends, nights and some holi";
+  const job = { id: 1, company: "Zeta Foods", status: "needs_help", help_reason: "incomplete", last_error: `stopped on: ${stem.slice(0, 70)}` };
+  const two = [
+    { question: `${stem}days as required?`, answer: "Yes", confirmed: true, provenance: "person" },
+    { question: `${stem}days when the store is busy?`, answer: "Yes", confirmed: true, provenance: "person" },
+  ];
+  const gh = { questions: [
+    { label: "Will you now or in the future require sponsorship for employment visa status?", fields: [{ type: "multi_value_single_select", values: [{ label: "Yes" }, { label: "No" }] }] },
+    { label: "What is your gender identity?", fields: [{ type: "multi_value_single_select", values: [{ label: "Prefer not to say" }] }] },
+    { label: "Resume/CV attachment", fields: [{ type: "input_file" }] },
+  ] };
+  check("answers (mx): shapes keep no name; a label read past an instruction for the fields below, never past one for this field; a cut stop every whole writing of which is answered goes back, one answered of two does not; Greenhouse's own labels, never self-identification", [
+    G.shapeOf("Have you ever worked for Zeta Foods as a forklift driver at Plant 7?", "Zeta Foods"),
+    P.coreQuestion("Have you previously worked for Zeta? If yes, please complete the section below.", "Zeta").followUp,
+    P.coreQuestion("Have you previously worked for Zeta? If yes, please list the dates.", "Zeta").followUp,
+    P.coreQuestion("Have you previously worked at Zeta? Have you previously worked at Zeta?", "Zeta").text,
+    P.planPosting(job, { answers: two, wordings: two, waiting: [] }).answerable,
+    P.planPosting(job, { answers: two.slice(0, 1), wordings: two, waiting: [] }).answerable,
+    P.planPosting(job, { answers: two.map((a) => ({ ...a, provenance: "rules", question: a.question.replace("flexible schedule", "flexible schedule") })), wordings: two, waiting: [] }).answerable,
+    W.greenhouseQuestionRows(gh).map((r) => [r.question.slice(0, 20), r.options.length, r.type]),
+    W.greenhouseQuestionsUrl({ url: "https://job-boards.greenhouse.io/zeta/jobs/42" }),
+    W.greenhouseQuestionsUrl({ url: "https://careers.zeta.example/jobs/42" }),
+    G.stillWaitingWhy({ ...job, last_error: `${job.last_error} [the same again after a retry: not retried again]`, reoffered_for: P.BACK_KEY }, { reoffer: true }),
+  ], [
+    "have you ever worked for this employer as a _ driver at _",
+    true,
+    false,
+    "Have you previously worked at Zeta?",
+    true,
+    false,
+    // A rule's own answer to a question with conditions (only the person's) is not counted.
+    false,
+    [["Will you now or in t", 2, "select"]],
+    "https://boards-api.greenhouse.io/v1/boards/zeta/jobs/42?questions=true",
+    null,
+    "stopped the same way twice after the answer path's own offer",
+  ]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
