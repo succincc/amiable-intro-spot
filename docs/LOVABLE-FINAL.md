@@ -29,7 +29,7 @@ of it):
   longer applies on its own; it only helps with postings the person applies
   to themselves). It ships as it is.
 
-## 3. Five small interface changes
+## 3. Six small interface changes
 
 Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`,
 `extension/` or any `*.mjs`.
@@ -71,6 +71,20 @@ Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`,
    section renders, leave `kind === "assessment"` items out of "Needs you" so
    each assessment appears once. Tap targets at least 44 px, wrapping text,
    no sideways scroll at 360 px.
+
+6. **A shorter review.** In the onboarding review card that renders
+   `listReview` items (`review-card.tsx`): (a) put items with `cut === true`
+   in a collapsed group at the end titled "Questions we will read in full on
+   the next attempt", with the line "The employer's form cut these short;
+   ApplyNow re-reads each one whole on its next try. You can still answer
+   one you recognise." and leave them out of the headline count; (b)
+   collapse items with `source === "answer"` and `sensitive === false` into
+   one row "N answers already in use — look over when convenient" that
+   expands to today's list, also left out of the headline; keep sensitive
+   ones as separate items; (c) headline: "X answers would send Y
+   applications", X being the remaining items and Y `waitingPostings`; show
+   a "frees N" badge from `item.frees` when it is above 0. Keep the existing
+   order and save behaviour.
 
 ## 4. Before you publish
 
