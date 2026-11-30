@@ -132,7 +132,7 @@ if (process.env.ADP_IMPORT_ONLY !== "1") {
         if (!list.length) break;
       }
     } catch (err) { said = String(err?.message ?? err).slice(0, 40); }
-    if (!said && !Array.isArray(held)) { CACHE.put(`list:${centreKey(centre)}`, rows); CACHE.save(); }
+    if (!said && !Array.isArray(held)) CACHE.put(`list:${centreKey(centre)}`, rows);
     if (!rows.length) {
       if (said) { tally.refused++; console.log(`  ?  ${e.name} — list not read: ${said}`); } else tally.empty++;
       continue;

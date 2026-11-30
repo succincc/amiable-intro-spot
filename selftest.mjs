@@ -2364,7 +2364,7 @@ const cases = [
     before: () => { resetPaylocitySeen(); },
     expect: (o) =>
       o.status === "applied" ? "it was recorded as sent"
-      : o.status !== "needs_help" || !["login", "no_form"].includes(o.help_reason) ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : o.status !== "needs_help" || !["login"].includes(o.help_reason) ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : PAYLOCITY_SEEN.signinTyped || PAYLOCITY_SEEN.submits || PAYLOCITY_SEEN.thirdParty ? `typed into the sign-in ${PAYLOCITY_SEEN.signinTyped} time(s), sent ${PAYLOCITY_SEEN.submits}, third party ${PAYLOCITY_SEEN.thirdParty}`
       : null,
   },
