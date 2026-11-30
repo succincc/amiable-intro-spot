@@ -29,6 +29,7 @@ import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
+import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { wholeRefused } from "./wording.mjs";
 import { readAgain, allRows } from "./pages.mjs";
@@ -14055,7 +14056,10 @@ async function applyToJobOnce(context, job, profile, answers) {
       // Every input as before (a hidden one included: what follows reads a
       // page by them), and the drawn controls besides.
       const controls = await form.$$(`input, textarea, select, ${FIELD_SELECTOR}`).catch(() => []);
-      if (controls.length === 0) {
+      // An account step whose only control is a picker (Workday's language
+      // list) and whose boxes are drawn after "Sign in with email" (signinstep.mjs).
+      const bareSignIn = controls.length > 0 && filled === 0 && !blockedBy.length && signInStepShape(await readSignInStep(page)) !== "";
+      if (controls.length === 0 || bareSignIn) {
         // A step that is nothing but "Take Assessment": the employer's own
         // test, which is the applicant's to sit. Everything before it is
         // filled in and kept by the portal.
@@ -14082,7 +14086,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         // render, not a posting without a form. Registering is the answer to
         // that, and reporting "no fields at all" sent six of them to the
         // attention queue instead.
-        const looksLikeWall = await page
+        const looksLikeWall = bareSignIn || await page
           .evaluate(() => /sign ?in|log ?in|create account/i.test(document.title ?? ""))
           .catch(() => false);
         // Not when a screen of the application has just refused to move on:
@@ -14095,7 +14099,9 @@ async function applyToJobOnce(context, job, profile, answers) {
           );
           // A page read while it was still being drawn looks the same. Give
           // it a few seconds; fields that turn up mean there was no wall.
-          const late = await until(
+          // (A bare sign-in step was read with no box shown: its hidden
+          // inputs are not boxes that turned up late.)
+          const late = bareSignIn ? null : await until(
             async () => ((await form.$$("input, textarea, select").catch(() => [])).length > 0 ? true : null),
             8000,
             1000,

@@ -6566,5 +6566,29 @@ quiet.hideJob({ company: "ZQ" });
     routes.length,
   ], [true, true, true, false, false, true, 11]);
 }
+{
+  // Workday's Create Account/Sign In step drawn as a chooser (production,
+  // 30 Nov: 16 claims "no submit button found after filling 0 fields").
+  const { signInStepShape } = await import("./signinstep.mjs");
+  const chooser = {
+    title: "Dock Lead",
+    step: "current step 1 of 6 Create Account/Sign In",
+    headings: ["Dock Lead", "Sign In"],
+    buttons: ["English", "Sign In", "Search for Jobs", "Sign in with Apple", "Sign in with Google", "Sign in with LinkedIn", "Sign in with email", "Back to Job Posting"],
+    boxes: 0,
+  };
+  check("signinstep: the account step is told by its progress step, by its heading with a way in by email, and never with boxes drawn or by the header's Sign In alone", [
+    signInStepShape(chooser),
+    signInStepShape({ ...chooser, step: "" }),
+    signInStepShape({ ...chooser, boxes: 2 }),
+    // The posting's own page: the header's Sign In and nothing else.
+    signInStepShape({ title: "Dock Lead", step: "", headings: ["Dock Lead"], buttons: ["Sign In", "Apply", "Apply Manually"], boxes: 0 }),
+    // Only third parties' ways in: not a wall this program can use.
+    signInStepShape({ ...chooser, step: "", buttons: ["Sign In", "Sign in with Google", "Continue with LinkedIn"] }),
+    signInStepShape({ ...chooser, step: "current step 2 of 6 My Information" }),
+    signInStepShape({ title: "Sign In", step: "", headings: [], buttons: [], boxes: 0 }),
+    signInStepShape(null),
+  ], ["step", "heading", "", "", "", "heading", "title", ""]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -194,6 +194,37 @@ const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><
 // beside a third party's sign-in that must never be pressed; that line
 // opens a privacy statement to agree to; the account form then draws
 // itself a beat late; and the account made, the application follows.
+// Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
+// (lane logs, by shape): the page keeps the posting's title, a language
+// picker (a button that opens a list) is its one control, and the boxes are
+// drawn only after "Sign in with email"; Apple, Google and LinkedIn sit
+// beside it and are never pressed. The way to an account is the line under
+// the sign-in boxes, as on the account fixture above.
+const WDSI_JOB = `<!doctype html><html><head><title>Dock Lead</title></head><body>
+<h1>Dock Lead</h1><p>Posted Today</p><p>Lead the receiving dock: scheduling, vendor deliveries and inventory counts.</p>
+<p><a href="/wdsi/apply/applyManually">Apply</a></p></body></html>`;
+const WDSI_CHOOSER = `<!doctype html><html><head><title>Dock Lead</title></head><body>
+<header><button type="button" aria-haspopup="listbox" aria-label="English">English</button> <button type="button" data-automation-id="utilityButtonSignIn">Sign In</button> <button type="button">Search for Jobs</button></header>
+<h2>Dock Lead</h2>
+<ol data-automation-id="progressBar"><li data-automation-id="progressBarActiveStep">current step 1 of 6 Create Account/Sign In</li></ol>
+<h2>Sign In</h2>
+<p><button type="button" onclick="location.href='/wdsi/thirdparty'">Sign in with Apple</button>
+<button type="button" onclick="location.href='/wdsi/thirdparty'">Sign in with Google</button>
+<button type="button" onclick="location.href='/wdsi/thirdparty'">Sign in with LinkedIn</button>
+<button type="button" id="byEmail">Sign in with email</button></p>
+<div id="panel"></div>
+<p><button type="button" onclick="location.href='/wdsi/job'">Back to Job Posting</button></p>
+<script>
+document.getElementById("byEmail").addEventListener("click", () => {
+  fetch("/wdsi/email", { method: "POST" }).catch(() => {});
+  document.getElementById("panel").innerHTML =
+    '<form id="signin" onsubmit="event.preventDefault();">' +
+    '<p><label for="u">Email Address</label><input id="u" name="email" type="email"></p>' +
+    '<p><label for="p">Password</label><input id="p" name="password" type="password"></p>' +
+    '<p><button type="submit">Sign In</button></p></form>' +
+    '<p><a href="/acct/privacy">Don\\'t have an account yet?</a></p>';
+});
+</script></body></html>`;
 const ACCT_JOB = `<!doctype html><html><head><title>Receiving Lead</title></head><body>
 <h1>Receiving Lead</h1><p>Lead the receiving dock: scheduling, vendor deliveries and inventory counts.</p>
 <p><a href="/acct/signin">Apply now</a></p></body></html>`;
@@ -797,6 +828,8 @@ let acctCreated = null;
 let acctGot = null;
 let acctThirdParty = 0;
 let acctDeclined = 0;
+let wdsiThirdParty = 0;
+let wdsiEmail = 0;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
@@ -908,6 +941,8 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
+  if (url.pathname === "/wdsi/thirdparty") { wdsiThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
+  if (url.pathname === "/wdsi/email") { wdsiEmail++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/acct/thirdparty") { acctThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
   if (url.pathname === "/acct/declined") { acctDeclined++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>declined</p>"); }
   if (url.pathname === "/adp/typed") { adpTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
@@ -1028,6 +1063,8 @@ const server = http.createServer((req, res) => {
   if (/\/sites\/CX_1\/job\/5041\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL);
   if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
+  if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
+  if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
   if (url.pathname === "/acct/privacy") return send("text/html", ACCT_PRIVACY);
@@ -1531,6 +1568,22 @@ const cases = [
       : sfMade.country !== "US" ? `the country chosen was ${JSON.stringify(sfMade.country)}`
       : !sfGot ? "the application after the account was never sent"
       : sfGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(sfGot.first)}`
+      : null,
+  },
+  {
+    name: "workday sign-in step: a Create Account/Sign In step with the posting's title, a language picker its one control and its boxes behind Sign in with email, is taken as the wall it is; an account is made and the posting requeued, no third party pressed",
+    job: { id: "selftest-wdsi", url: `${WORKDAY}/wdsi/job`, apply_url: `${WORKDAY}/wdsi/job`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { create_accounts: true },
+    before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; },
+    expect: (o) =>
+      wdsiThirdParty ? "a third party's sign-in was pressed"
+      : /no submit button/i.test(String(o.note ?? "")) ? `reported as before: ${String(o.note ?? "").slice(0, 100)}`
+      : !wdsiEmail ? `"Sign in with email" was never pressed (${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)})`
+      : acctDeclined ? "the privacy statement was declined"
+      : !acctCreated ? `no account was made (${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)})`
+      : acctCreated.email !== "sam.fixture@example.com" ? `the account was made for ${JSON.stringify(acctCreated.email)}`
+      : !acctCreated.same || !acctCreated.long ? "the password or its confirmation is wrong"
+      : !(o.status === "applied" || (o.status === "queued" && o.help_reason === "registered")) ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
       : null,
   },
   {
