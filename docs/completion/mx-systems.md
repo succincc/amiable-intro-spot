@@ -67,10 +67,12 @@ Ranking (supply x feasibility x value), what limits each:
 their note: fixed, 2a; 38 older notes written before the page's evidence was
 kept, likely the same step, unverified), a screen refused only over the
 person's own questions 30, the person's questions and others 31, other items
-14 (relatives, non-compete, conflict-of-interest questions among them: counted
-as the person's from fbb3c9b on), no submit button after N fields 2, gave up 2,
-interrupted 2. So about 61-75 of the 134 are the person's own answers, not
-engine defects; 53 are the account step. `refixed.mjs` "workday-account-step"
+14 (not examined; unchanged on verify 46503011272 at fbb3c9b, which counts
+relatives / non-compete / conflict-of-interest refusals as the person's), no
+submit button after N fields 2, gave up 2, interrupted 2. So 61 of the 134
+wait at least partly on the person's own answers, not on engine defects; 53
+are "no submit button after 0 fields", 15 of them proven to be the account
+step. `refixed.mjs` "workday-account-step"
 offers the marked ones once after the fix (never a pressed one); the unmarked
 are offered again by requeueStaleParked because apply.mjs changed. Postings
 older than 14 days are not claimed (laneWindow).
