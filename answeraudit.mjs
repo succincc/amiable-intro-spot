@@ -26,7 +26,7 @@
 // employer.
 import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
-import { planPosting, planAnswer, statementsWithTimes, stopsOf, GROUP_WORDING_AT, PREVIOUS_WORKER, machineStop, fullWording, wordingOffer } from "./answerpath.mjs";
+import { planPosting, planAnswer, statementsWithTimes, stopsOf, GROUP_WORDING_AT, PREVIOUS_WORKER, machineStop, fullWording, wordingOffer, leftKind } from "./answerpath.mjs";
 import { heldFacts, asVerified, statementsFrom } from "./factgate.mjs";
 import { wordingRows } from "./wording.mjs";
 import { topicOf } from "./options.mjs";
@@ -88,7 +88,7 @@ export function askKind(ask) {
 
 /** Every parked posting's items, classified: { byClass, byRule, byClassRule, recovered, asks: Map(ask -> Set(jobId)), answerable, offered }. Pure. */
 export function audit(jobs, ctx) {
-  const out = { postings: 0, items: 0, byClass: {}, byRule: {}, recovered: 0, cutLeft: 0, asks: new Map(), answerable: 0, offered: 0 };
+  const out = { postings: 0, items: 0, byClass: {}, byRule: {}, byKind: {}, recovered: 0, cutLeft: 0, asks: new Map(), answerable: 0, offered: 0 };
   for (const j of jobs) {
     const plan = planPosting(j, ctx);
     if (!plan.items.length) continue;
@@ -103,6 +103,10 @@ export function audit(jobs, ctx) {
       bump(out.byClass, c.cls);
       if (i.source === "person") {
         bump(out.byRule, c.rule);
+        // What it is about, in the program's own kinds (a cut one: what its start reads as).
+        let kind = "other";
+        try { kind = leftKind(i.question ?? "", j.company ?? "", false); } catch { kind = "other"; }
+        bump(out.byKind, `${c.cls}: ${kind}`);
         if (i.cut) out.cutLeft++;
         const key = i.ask ?? "?";
         if (!out.asks.has(key)) out.asks.set(key, { postings: new Set(), cls: c.cls });
@@ -217,6 +221,7 @@ async function main() {
     const r = audit(jobs, ctx);
     console.log(`${name}: postings ${r.postings}; questions ${r.items}; every question answered ${r.answerable}; offered once to read cut questions whole ${r.offered}; completed from another writing ${r.recovered}`);
     console.log(`${name}: by class: ${CLASSES.map((c) => `${c} ${r.byClass[c] ?? 0}`).join("; ")}`);
+    console.log(`${name}: left for the person, by class and what it is about: ${Object.entries(r.byKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join("; ") || "none"}`);
     console.log(`${name}: escalated by rule: ${Object.entries(r.byRule).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} = ${n}`).join(" | ") || "none"}`);
     const askByClass = {};
     for (const v of r.asks.values()) bump(askByClass, v.cls);
@@ -236,7 +241,11 @@ async function main() {
     const q = String(a.question || a.q_key || "");
     const opts = Array.isArray(a.options) ? a.options.map((o) => String(o?.text ?? o ?? "")) : [];
     const r = planAnswer(q, opts, { ...now, answers: confirmed.filter((x) => x.provenance === "person") });
-    const c = classify({ ...r, question: q, options: opts, cut: false, kind: null }, "", now.profile);
+    let c = classify({ ...r, question: q, options: opts, cut: false, kind: null }, "", now.profile);
+    // An answer on file the record does not settle and only the person may
+    // confirm stays theirs; any other is on file already (in use, awaiting
+    // only the person's look).
+    if (r.source === "person" && !/only the person|statement|default fact|self-identification|profile fact|no line/.test(c.rule)) c = { cls: "on file", rule: "on file, in use; awaiting only the person's look" };
     bump(cls, c.cls);
     if (r.source === "person") bump(rules, c.rule);
   }

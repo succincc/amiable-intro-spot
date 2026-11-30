@@ -36,6 +36,8 @@ import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
 import { planPosting, planAnswer, answerableNow, statementsWithTimes, leftKind, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { heldFacts, asVerified, statementsFrom, FACT_DEFAULTS } from "./factgate.mjs";
+import { wordingRows } from "./wording.mjs";
+import { stopsOf } from "./answerpath.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -140,7 +142,8 @@ async function main() {
   // (a written answer composed from the resume and the posting); with one,
   // counted apart below.
   const waiting = answers.filter((a) => !String(a.answer ?? "").trim());
-  const base = { roles, answers: confirmed, waiting, search: search ?? null, model: false };
+  // A question cut short is also completed from any other writing of the person's record (wording.mjs): its wording only.
+  const base = { roles, answers: confirmed, waiting, wordings: wordingRows({ answers }, stopsOf), search: search ?? null, model: false };
   const now = { ...base, profile: { ...asVerified(profileRow, held), statements: said }, at };
   const after = { ...base, profile: { ...profileRow, statements: { ...SETTLING, ...said } }, at: { ...Object.fromEntries(Object.keys(SETTLING).map((k) => [k, GROUP_WORDING_AT])), ...at } };
   const all = { ...after, profile: { ...after.profile, statements: { ...MORE, ...after.profile.statements } } };

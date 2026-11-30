@@ -151,7 +151,11 @@ function employmentKey(question: string, company: string): string {
   return questionKey(question, company)
     .replace(/\b(with|for|by|at|to|of) us\b/g, "$1 this employer")
     .replace(/\b(our|the) (bank|organization|organisation|group|firm|company)\b/g, "this employer")
-    .replace(/\bthis employer s\b/g, "this employer");
+    .replace(/\bthis employer s\b/g, "this employer")
+    // "Are you currently (now) or have you ever (previously) been employed by X": now or
+    // before, the same as "ever" (which takes in now): read as that (answerpath.mjs).
+    .replace(/^(?:are|were) you (?:currently|presently|now) or have you (?:ever |previously |at any time )*(?:been )?(?=(?:employed|worked|an? (?:employee|contractor))\b)/, "have you ever been ")
+    .replace(/^have you ever been worked\b/, "have you ever worked");
 }
 
 const FOLLOW_UP =
@@ -417,7 +421,7 @@ export function machineStop(item: string): string {
 }
 
 const PRIOR_STEM =
-  /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
+  /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|(are|were) you (currently|presently|now) or have you (ever |previously )*(been )?(employed|worked)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
 const RELATIVE_STEM =
   /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|family members?|immediate family|household|related to|spouse|domestic partner|significant other)\b/;
 
