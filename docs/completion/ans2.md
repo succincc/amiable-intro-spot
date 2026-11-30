@@ -9,7 +9,7 @@ Owner's record, production, counts only. Production moved between runs (apply ro
 | 3 | Pipeline | (a) the applier's option rules (`chooseByMeaning`, deterministic only) as a plan step; (b) "are you currently (now) or have you ever (previously) been employed by X" read as "ever" (Yes from the work history, No only from resume_complete; .mjs and panel .ts alike); (c) place questions (`placeq.mjs`, in knowledgeAnswer): within N miles of this location / a named town from home_lat/home_lon with a margin (max(8, 20%) miles), Yes/No; willing to work at / commute to a place only Yes, only inside the person's search radius; never relocate, travel, hybrid/remote, days a week, any/other locations, several places that disagree, no home on file | implemented, tested-synthetic; (a)(b) production-measured; (c) needs a verify run | with the 3 statements: 10/75 → 12/71 answerable; distinct items 62/75 → 55/71 |
 | 4 | Shortest review | one item per ask, greedy by postings freed | implemented (reporter) | after every one-time item: 55 items free the 59 postings not yet answerable; 26 of them are genuinely the person's (not cut short) |
 | 5 | optioneval 0 wrong | new + adversarial cases | tested-synthetic | 388 cases (+30), 388 as expected, 0 wrong; optioneval now hands the search config to every case as the applier's knowCtx does |
-| 6 | Checks | unit, vitest, tsc, eslint, selftest | tested | unit 675/675 (+5 blocks); vitest targeted pass; tsc clean; eslint clean; full selftest at hand-back |
+| 6 | Checks | unit, vitest, tsc, eslint, selftest | tested | unit 675/675 (+5 blocks); vitest 804 passed; tsc clean; eslint clean on every *.mjs; selftest 47/47 |
 
 ## Production numbers
 
