@@ -97,7 +97,9 @@ export function faultShape(j) {
     return /sign in with|sign in\b|create account/i.test(e) ? "no submit button, 0 fields, an account step on show" : "no submit button, 0 fields";
   }
   if (/refused to move past/i.test(e)) {
-    const kinds = stopItems(e);
+    // Relatives at the employer, a non-compete, a conflict of interest:
+    // the person's own, as the kinds above are (never guessed).
+    const kinds = stopItems(e.replace(/[^;|:]*\b(relatives?|non-?compete|conflict of interest|personal relationship|share a household)\b[^;|]*/gi, " previously employed "));
     if (!kinds.length) return "screen refused, nothing named";
     if (kinds.every((k) => PERSON_KINDS.has(k))) return "screen refused, only over the person's own questions";
     if (kinds.some((k) => PERSON_KINDS.has(k))) return "screen refused, the person's questions and others";
