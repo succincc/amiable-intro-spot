@@ -256,3 +256,23 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs agenttrial.mjs
+      # Last, so nothing above moves (1 Dec): before the immediate notices are
+      # switched on, the rows production recorded (urgent_notices, mode
+      # 'recorded'): by kind, mode and state; one row a message and one told
+      # a conversation; each message read again by the engine's fixed rules
+      # (automated senders, receipts, acknowledgements, codes); misses; how
+      # fast; and what the first live reading would send (six emails a person
+      # a reading at most, only messages up to 72 hours old). Then why
+      # assessments have no due date or link on record, and what the backfill
+      # from the person's own stored mail (src/lib/assessfill.ts) would fill.
+      # Reads only; counts only.
+      - name: "Immediate notices before switch-on: accuracy, once a message, the first live reading; assessments: why no due date, what the backfill fills (counts only)"
+        if: ${{ !cancelled() }}
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: |
+          node forusers.mjs noticecheck.mjs
+          node forusers.mjs assessgap.mjs

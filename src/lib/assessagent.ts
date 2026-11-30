@@ -29,8 +29,8 @@
 // (delegationPolicy, dueAt, assessmentDone).
 // ============================================================================
 
-import { delegationPolicy } from "@/lib/assessment";
-import { aiPolicy, type AssessmentType } from "@/lib/moments";
+import { delegationPolicy } from "./assessment.ts";
+import { aiPolicy, type AssessmentType } from "./moments.ts";
 
 export type TestKind =
   | "screening_questionnaire"
