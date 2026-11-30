@@ -69,7 +69,7 @@ import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
-import { refixedStop, markedOfferable, unprovenOffer, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
+import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_MARK, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
@@ -795,6 +795,26 @@ async function requeueStaleParked() {
       if (ok) back++;
     }
     if (back) { console.log(`offered once more, a human check nobody saw after a fix for a cause of this program's that looks the same: ${back}`); used("unseen human-check stops offered once more after a fix", back); }
+    // Offered for such a fix and set straight back out by the employer-wide
+    // human-check rule, unopened (refixed.mjs setOutAfterOffer): put back
+    // under the same fix; that rule now passes over a posting offered for a fix.
+    if (REOFFER_COLUMN.on) {
+      const setOut = ((await db(
+        `jobs?status=eq.needs_help&help_reason=eq.captcha&attempts=eq.0&reoffered_for=not.is.null&last_error=like.${encodeURIComponent(SET_OUT_MARK)}*` +
+          `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+          `&select=id,ats,status,help_reason,last_error,attempts,updated_at,applied_at,confirm_state,confirmed_at,reoffered_for,reoffered_at${SUBMIT.column ? ",submitted_at" : ""}&limit=200`,
+      ).catch(() => null)) ?? []).filter((r) => setOutAfterOffer(r));
+      let again = 0;
+      for (const r of setOut) {
+        const ok = await db(`jobs?id=eq.${r.id}&status=eq.needs_help&help_reason=eq.captcha&attempts=eq.0${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, updated_at: new Date().toISOString() }),
+        }).then(() => true).catch(() => false);
+        if (ok) again++;
+      }
+      if (again) { console.log(`offered for a fix and set straight back out, unopened, by the employer-wide human-check rule: ${again} put back under the same fix`); used("re-offered postings set out unopened, put back under their fix", again); }
+    }
   }
   // Parked because every free model was at its limit while a list question
   // waited on one (AI_SPENT_MARK): offered once more after six hours, its
@@ -16036,7 +16056,9 @@ const main = async () => {
       let employers = 0;
       for (const [name, n] of times) {
         if (n < 2) continue;
-        const moved = (await db(`jobs?status=eq.queued&company=eq.${encodeURIComponent(name)}`, {
+        // Never a posting offered once for a fix (jobs.reoffered_for): its
+        // employer's checks may be the very stops the fix was for.
+        const moved = (await db(`jobs?status=eq.queued&company=eq.${encodeURIComponent(name)}${REOFFER_COLUMN.on ? "&reoffered_for=is.null" : ""}`, {
           method: "PATCH",
           headers: { Prefer: "return=representation" },
           body: JSON.stringify({

@@ -1424,8 +1424,9 @@ quiet.hideJob({ company: "ZQ" });
     /last_error=like\.\*\$\{encodeURIComponent\(AI_SPENT_MARK\)\}\*` \+\s*`&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}`[\s\S]{0,400}\.filter\(\(r\) => !sentPerhaps\(r\)\)\.filter\(mayOfferAgain\)/.test(stale),
     // The fourth: human-check stops nobody saw, offered once after a fix
     // for a cause that looks the same (refixed.mjs unprovenOffer, which
-    // asks sentPerhaps and mayOfferAgain too).
-  ], [4, true, true, true, true, true, true]);
+    // asks sentPerhaps and mayOfferAgain too). The fifth: those offered for
+    // such a fix and set straight back out unopened (setOutAfterOffer).
+  ], [5, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
@@ -6323,6 +6324,29 @@ quiet.hideJob({ company: "ZQ" });
     f.some((x) => /help_reason=eq\.email_verification&attempts=lt\.3/.test(x)), f.some((x) => /help_reason=in\.\(dry_run,registered\)/.test(x)),
     RETRYABLE_PARKED.includes("incomplete"), MARK, encodeURIComponent(MARK),
   ], ["status=in.(queued,applying,review)", false, true, true, true, true, "the same again after a retry", "the%20same%20again%20after%20a%20retry"]);
+}
+
+// ---------------------------------------------------------------------------
+// A posting offered once for a fix is not set straight back out unopened by
+// the employer-wide human-check rule (30 Nov, 16:00 round: 11 Eightfold)
+// ---------------------------------------------------------------------------
+{
+  const R = await import("./refixed.mjs");
+  const row = { status: "needs_help", help_reason: "captcha", attempts: 0, reoffered_for: "door-email-step", reoffered_at: "2026-11-30T16:24:30Z", updated_at: "2026-11-30T16:26:00Z",
+    last_error: "This employer's portal asked for a human check on 4 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand." };
+  check("refixed: offered for a fix and set straight back out unopened is put back under the same fix; never one attempted, pressed, not offered, offered for another kind of fix, or set out days later", [
+    R.setOutAfterOffer(row)?.key, R.setOutAfterOffer({ ...row, attempts: 1 }), R.setOutAfterOffer({ ...row, submitted_at: "2026-11-30T16:25:00Z" }),
+    R.setOutAfterOffer({ ...row, reoffered_for: null }), R.setOutAfterOffer({ ...row, reoffered_for: "sf-registration" }),
+    R.setOutAfterOffer({ ...row, updated_at: "2026-12-03T16:26:00Z" }), R.setOutAfterOffer({ ...row, last_error: "The portal's first step ran its own human check on the visit and did not let the email through." }),
+    R.setOutAfterOffer({ ...row, status: "queued" }), row.last_error.startsWith(R.SET_OUT_MARK),
+  ], ["door-email-step", null, null, null, null, null, null, null, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the employer-wide human-check rule passes over a posting offered for a fix; set-out re-offers are put back only through setOutAfterOffer, unattempted and never pressed", [
+    /jobs\?status=eq\.queued&company=eq\.\$\{encodeURIComponent\(name\)\}\$\{REOFFER_COLUMN\.on \? "&reoffered_for=is\.null" : ""\}/.test(src),
+    /\.filter\(\(r\) => setOutAfterOffer\(r\)\)/.test(src),
+    /jobs\?id=eq\.\$\{r\.id\}&status=eq\.needs_help&help_reason=eq\.captcha&attempts=eq\.0\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+  ], [true, true, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
