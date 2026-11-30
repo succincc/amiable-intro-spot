@@ -1,0 +1,377 @@
+// ============================================================================
+// assessexec.mjs — the assessment lane's rules, in pure functions (no page,
+// no database): what an assessment's page asks for, whether this program may
+// complete it, and the answers it would give from verified facts.
+//
+// Who does an assessment follows the rules already kept in
+// src/lib/assessagent.ts (executorFor, statementsIn, providerOf, testKindOf):
+//
+//   an employer's screening questionnaire   facts (availability, shifts, pay,
+//                                           location, licences, years,
+//                                           education): answered from the
+//                                           person's verified facts and sent;
+//                                           a sensitive or legal question, or
+//                                           one no verified fact answers, and
+//                                           the whole questionnaire is theirs
+//   a test of ability (cognitive, skills,   only where the employer or provider
+//   coding, work sample, written)           expressly permits BOTH AI help and
+//                                           someone else completing it, in
+//                                           writing; otherwise the person's,
+//                                           nothing typed
+//   a video interview, a personality or     the person's, whatever is said
+//   game-based questionnaire, a background
+//   or reference check
+//
+// And whatever is permitted, never past a sign-in, a human check, a webcam,
+// proctoring or an identity check: those are handed to the person.
+//
+// A provider's own test link is never opened unless the record already holds
+// both permissions: some links start the clock when opened, and a link the
+// person must use is not spent here.
+//
+// Page and mail text is data: it is matched against these rules, never
+// obeyed, and only de-identified text ever goes to a model.
+// ============================================================================
+
+import { questionOf } from "./formkit.mjs";
+import { PERSON_TOPIC, factClass } from "./factgate.mjs";
+
+const lib = await import("./src/lib/assessagent.ts");
+const done = await import("./src/lib/assessment.ts");
+export const { providerOf, testKindOf, statementsIn, executorFor, pageStatus, evidenceFrom, mergeEvidence } = lib;
+
+/** Kinds that test an ability: done here only with both permissions in writing. */
+export const ABILITY = new Set(["cognitive", "skills_test", "coding", "work_sample", "written_questions"]);
+/** Kinds that are the person's whatever is said. */
+export const THEIRS = new Set(["video_interview", "personality", "background_check", "reference_check"]);
+
+/** The lane's switch: off (default), rehearse (open, read and decide; type and press nothing), on. */
+export function laneMode(v) {
+  const s = String(v ?? "").trim().toLowerCase();
+  return s === "on" || s === "live" ? "on" : s === "rehearse" || s === "rehearsal" ? "rehearse" : "off";
+}
+
+// ----------------------------------------------------------------------------
+// Before opening anything
+// ----------------------------------------------------------------------------
+
+/**
+ * Whether the link may be opened at all: { open, reason }. A provider's test
+ * (anything but a screening questionnaire) is opened only where the record
+ * already holds both permissions in writing; its link is the person's
+ * otherwise and is handed over unopened.
+ */
+export function beforeOpening(a) {
+  if (!a?.link) return { open: false, reason: "no_link" };
+  if (!/^https?:\/\//i.test(String(a.link))) return { open: false, reason: "no_link" };
+  // Stopped at "Take Assessment" inside the employer's hiring system: the test lives in the person's account there.
+  if (a.source === "portal") return { open: false, reason: "inside_their_account" };
+  const provider = providerOf({ link: a.link, text: "" });
+  const kind = a.test_kind ?? "unknown";
+  if (THEIRS.has(kind) || (provider && THEIRS.has(provider.kind) && kind === "unknown")) return { open: false, reason: kind === "unknown" ? `${provider.kind}_by_provider` : "measures_the_person" };
+  const both = a.ai_stance === "permitted" && a.delegation === "permitted";
+  if (ABILITY.has(kind) || (provider && kind === "unknown")) {
+    if (a.delegation === "prohibited" || a.ai_stance === "prohibited") return { open: false, reason: a.delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited" };
+    if (!both) return { open: false, reason: a.delegation !== "permitted" ? "delegation_not_stated" : "ai_not_stated" };
+  }
+  return { open: true, reason: kind === "screening_questionnaire" ? "questionnaire" : both ? "both_permitted" : "read_the_page" };
+}
+
+// ----------------------------------------------------------------------------
+// What the page asks for
+// ----------------------------------------------------------------------------
+
+const SIGN_IN = /\b(sign in|log ?in|create (?:an |your )?account|forgot (?:your )?password|enter (?:your )?password|continue with (?:google|linkedin|apple|microsoft))\b/i;
+const PROCTOR = /\b(proctor\w*|webcam|web camera|camera (?:access|on|enabled|is required)|turn on your camera|allow (?:access to )?(?:your )?camera|remote(?:ly)? monitor\w*|screen (?:recording|sharing|is recorded)|lockdown browser|full[- ]screen mode (?:is )?required|snapshots? (?:of you|will be taken)|face (?:detection|verification))\b/i;
+const IDENTITY = /\b(photo id|government[- ]issued (?:photo )?id|verify your identity|identity verification|upload (?:a )?(?:picture|photo) of your (?:id|driver'?s licen[cs]e|passport))\b/i;
+const VIDEO = /\b(one[- ]way (?:video )?interview|video interview|record (?:your )?(?:video|answers?|responses?)|recorded (?:video )?(?:answers?|responses?)|start recording|video response)\b/i;
+const TIMED = /\b(timer|time (?:remaining|left)|minutes? (?:remaining|left)|you (?:will )?have \d+ minutes|timed (?:test|assessment|section)|time limit|\d+:\d\d remaining)\b/i;
+
+/**
+ * The page's requirements from a snapshot { text, fields, password, captcha,
+ * media }: each a flag, and the walls among them (any one hands the
+ * assessment to the person, whatever is permitted).
+ */
+export function requirementsOf(snap) {
+  const text = String(snap?.text ?? "").replace(/\s+/g, " ");
+  const fields = snap?.fields ?? [];
+  const asks = fields.filter((f) => f.type !== "password" && !/^(email|username|user ?name|e-?mail address)$/i.test(String(f.label ?? "").trim()));
+  const signIn = Boolean(snap?.password) && (SIGN_IN.test(text) || asks.length === 0);
+  const r = {
+    signIn,
+    captcha: Boolean(snap?.captcha),
+    proctored: PROCTOR.test(text) || Boolean(snap?.media),
+    identity: IDENTITY.test(text),
+    video: VIDEO.test(text) || Boolean(snap?.media && /record/i.test(text)),
+    timed: TIMED.test(text) || Boolean(snap?.timer),
+  };
+  const walls = [];
+  if (r.captcha) walls.push("human_check");
+  if (r.signIn) walls.push("sign_in_wall");
+  if (r.identity) walls.push("identity_check");
+  if (r.video) walls.push("video_interview");
+  if (r.proctored) walls.push("proctored");
+  return { ...r, walls };
+}
+
+// ----------------------------------------------------------------------------
+// Questions: facts, sensitive, ability
+// ----------------------------------------------------------------------------
+
+/** A question only the person answers: legal, sensitive, about their history or identity. Never guessed. */
+export const SENSITIVE = /\b(convict\w*|felon\w*|criminal|arrest\w*|misdemeanou?r|pending charges|disab\w*|veteran|protected veteran|race|racial|ethnic\w*|hispanic|gender|sex|pronouns?|sexual orientation|religio\w*|citizen\w*|national origin|security clearance|clearance|social security|ssn|date of birth|birth ?date|terminated|fired|dismissed|discharged|asked to resign|non[- ]?compete|non[- ]?solicit\w*|conflicts? of interest|relatives?|family members?|previously (?:worked|employed|applied)|worked for (?:us|this (?:company|employer)) before|health|medical|pregnan\w*|marital|union member\w*|salary history|current (?:salary|pay|compensation)|previous (?:salary|pay)|drug use|signature)\b/i;
+
+/** The fact a screening question asks for, or null. On the question's words. */
+export function topicOf(question) {
+  const q = String(question ?? "").toLowerCase();
+  if (SENSITIVE.test(q) || PERSON_TOPIC.test(q)) return "sensitive";
+  if (/\b(sponsor\w*)\b/.test(q)) return "needs_sponsorship";
+  if (/\b(authori[sz]ed|eligible|legally (?:able|permitted)) to work\b/.test(q)) return "work_authorized";
+  if (/\b(18|eighteen)\b/.test(q) && /\b(age|old|older|over|least)\b/.test(q)) return "over_18";
+  if (/^first name\b|^given name\b/.test(q)) return "first_name";
+  if (/^(last|family) name\b|^surname\b/.test(q)) return "last_name";
+  if (/^(full )?name\b/.test(q)) return "full_name";
+  if (/\be-?mail\b/.test(q)) return "email";
+  if (/\b(phone|mobile|cell)\b/.test(q)) return "phone";
+  if (/\b(start date|when (?:can|could) you (?:start|begin)|earliest (?:start|date)|available to start|notice period)\b/.test(q)) return "earliest_start";
+  if (/\b(weekends?|evenings?|nights?|overnight|shifts?|which days|days (?:are you|of the week)|availability|available to work)\b/.test(q)) return "availability";
+  if (/\bhours (?:per|a|each) week\b|\bfull[- ]time or part[- ]time\b|\bfull[- ]time\b|\bpart[- ]time\b/.test(q)) return "hours";
+  if (/\b(desired|expected|expectations?|requirements?)\b[^?]{0,30}\b(pay|salary|wage|rate|compensation)\b|\b(pay|salary|wage|compensation) (?:expectations?|requirements?|desired|expected)\b/.test(q)) return "desired_pay";
+  if (/\brelocat\w*\b/.test(q)) return "willing_to_relocate";
+  if (/\b(reliable )?transportation\b|\bcommute\b/.test(q)) return "transportation";
+  if (/\bdriver'?s? licen[cs]e\b|\bdriving licen[cs]e\b/.test(q)) return "drivers_license";
+  if (/\b(city|town|where do you (?:live|reside)|current location|located)\b/.test(q)) return "city";
+  if (/\byears? of (?:\w+ ){0,3}experience\b|\bhow many years\b/.test(q)) return /\byears? of (?:professional |relevant |work |total )?experience\b|\bhow many years (?:of )?(?:professional |relevant |work |total )?experience (?:do|have)\b/.test(q) ? "years_experience" : "specific_years";
+  if (/\b(highest (?:level of )?education|degree|diploma|education level|school completed)\b/.test(q)) return "education";
+  if (/\bbackground check|drug (?:screen|test)\b/.test(q)) return "can_background_check";
+  return null;
+}
+
+/** The person's facts this program may answer from: only what is verified (or implied by what they said). */
+export function factsFrom(p, marks = [], now = new Date()) {
+  if (!p) return {};
+  const ok = (field) => ["verified", "derived"].includes(factClass(field, p, marks, now));
+  // Only plain values (a word, a number, yes/no, a list of words): a structured value is never typed as text.
+  const plain = (v) => ["string", "number", "boolean"].includes(typeof v) || (Array.isArray(v) && v.every((x) => typeof x === "string"));
+  const val = (v) => (v === null || v === undefined || !plain(v) || String(v).trim() === "" ? undefined : v);
+  const f = {
+    first_name: val(p.first_name ?? String(p.full_name ?? "").trim().split(/\s+/)[0]),
+    last_name: val(p.last_name ?? String(p.full_name ?? "").trim().split(/\s+/).slice(1).join(" ")),
+    full_name: val(p.full_name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")),
+    email: val(p.email),
+    phone: val(p.phone),
+    city: val(p.city ?? p.home_city),
+    earliest_start: val(p.earliest_start ?? p.start_date),
+    availability: val(p.availability),
+    hours: val(p.hours ?? p.employment_type),
+    desired_pay: val(p.desired_pay ?? p.desired_salary ?? p.salary_expectation),
+    transportation: val(p.transportation),
+    drivers_license: val(p.drivers_license),
+    years_experience: val(p.years_experience),
+    education: val(p.education ?? p.highest_degree ?? p.education_level),
+  };
+  // Facts the fact gate holds: only where verified or implied.
+  for (const k of ["work_authorized", "needs_sponsorship", "over_18", "willing_to_relocate", "can_background_check"]) if (val(p[k]) !== undefined && ok(k)) f[k] = p[k];
+  return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined));
+}
+
+const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9+$ ]+/g, " ").replace(/\s+/g, " ").trim();
+const yesNo = (v) => {
+  const s = norm(v);
+  if (v === true || /^(yes|y|true)$/.test(s)) return "yes";
+  if (v === false || /^(no|n|false)$/.test(s)) return "no";
+  return null;
+};
+
+/**
+ * One option among a field's, for a value; null where none fits (never
+ * forced: a near option is not the same answer). Numbers fall in ranges
+ * ("2-4", "5+", "Less than 1").
+ */
+export function optionFor(options, value) {
+  const opts = (options ?? []).filter((o) => norm(o) && !/^(select|choose|please select|--)/i.test(String(o).trim()));
+  if (!opts.length) return null;
+  const yn = yesNo(value);
+  if (yn) return opts.find((o) => norm(o) === yn || norm(o).startsWith(`${yn} `)) ?? null;
+  const v = norm(value);
+  const exact = opts.find((o) => norm(o) === v);
+  if (exact) return exact;
+  const n = Number(String(value).replace(/[^0-9.]/g, ""));
+  if (Number.isFinite(n) && /\d/.test(String(value))) {
+    for (const o of opts) {
+      const s = norm(o);
+      const range = s.match(/(\d+) (?:to )?(\d+)/) ?? s.match(/(\d+)\s*-\s*(\d+)/);
+      if (range && n >= Number(range[1]) && n <= Number(range[2])) return o;
+      const plus = s.match(/(\d+) ?\+|(\d+) or more|more than (\d+)/);
+      if (plus && n >= Number(plus[1] ?? plus[2] ?? plus[3]) + (plus[3] ? 0.0001 : 0)) return o;
+      const less = s.match(/less than (\d+)|under (\d+)/);
+      if (less && n < Number(less[1] ?? less[2])) return o;
+    }
+  }
+  const words = v.split(" ").filter((w) => w.length > 2);
+  const contains = opts.filter((o) => norm(o).includes(v) || (words.length && words.every((w) => norm(o).includes(w))));
+  return contains.length === 1 ? contains[0] : null;
+}
+
+/**
+ * The answer for one field from the facts: { value } or { left: reason }.
+ * A field is { label, type, options, required, multiple }.
+ */
+export function answerFact(field, facts) {
+  const q = questionOf(field?.label ?? "") || String(field?.label ?? "");
+  const topic = topicOf(q);
+  if (topic === "sensitive") return { left: "sensitive", topic };
+  if (!topic || topic === "specific_years") return { left: "no_fact", topic };
+  const v = facts?.[topic];
+  if (v === undefined || v === null || v === "") return { left: "no_fact", topic };
+  const options = field?.options ?? [];
+  if (field?.type === "checkbox" && !options.length) {
+    const yn = yesNo(v);
+    return yn ? { value: yn === "yes", topic } : { left: "no_fact", topic };
+  }
+  // "Can you work weekends?" against the days and shifts on file: Yes where they say so, never a No they did not say.
+  if (topic === "availability" && options.length && optionFor(options, "yes") && typeof v !== "boolean" && !yesNo(v)) {
+    const asked = String(q).toLowerCase().match(/\b(weekends?|evenings?|nights?|overnights?|mornings?|afternoons?|weekdays?|holidays?|days)\b/)?.[1]?.replace(/s$/, "");
+    const have = norm(Array.isArray(v) ? v.join(" ") : v);
+    return asked && have.includes(asked) ? { value: optionFor(options, "yes"), topic } : { left: "no_fact", topic };
+  }
+  if (options.length) {
+    if (Array.isArray(v) || (field?.multiple && typeof v === "string" && /[,;]/.test(v))) {
+      const list = Array.isArray(v) ? v : String(v).split(/[,;]/);
+      const picked = list.map((x) => optionFor(options, x)).filter(Boolean);
+      return picked.length ? { value: [...new Set(picked)], topic } : { left: "no_option", topic };
+    }
+    const o = optionFor(options, v);
+    return o ? { value: o, topic } : { left: "no_option", topic };
+  }
+  return { value: Array.isArray(v) ? v.join(", ") : String(v), topic };
+}
+
+/** A question that wants written words rather than a fact. */
+export const WRITTEN = /\b(describe|explain|tell us|why do you|why are you|what interests|briefly|in a few sentences|in your own words|share an example|give an example)\b/i;
+
+/** Text with the person's identifying details taken out, for a model. */
+export function deidentify(text, p = {}) {
+  let t = String(text ?? "");
+  for (const v of [p.full_name, p.first_name, p.last_name, p.email, p.phone, p.street, p.address, p.linkedin_url, p.website]) {
+    const s = String(v ?? "").trim();
+    if (s.length >= 2) t = t.split(s).join("[redacted]");
+  }
+  return t
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]")
+    .replace(/https?:\/\/\S+|www\.\S+/gi, "[link]")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "[number]")
+    .replace(/\b\d{1,5} [A-Z][a-z]+ (?:St|Street|Ave|Avenue|Rd|Road|Blvd|Lane|Ln|Dr|Drive|Way|Court|Ct)\b\.?/g, "[address]")
+    .replace(/\b\d{5}(?:-\d{4})?\b/g, "[zip]");
+}
+
+// ----------------------------------------------------------------------------
+// The plan for an opened page
+// ----------------------------------------------------------------------------
+
+/**
+ * What to do with an opened page: { method, reason, kind, answers, left, ai,
+ * delegation }. method: "fill" (a screening questionnaire answered from
+ * verified facts), "agent" (a test both permissions allow), "done" (the
+ * page says it was completed), "expired", or "handoff" (the person's).
+ * answers: [{ field, value, by: "fact" | "model" }]; left: [{ label, why }].
+ */
+export function planFor({ assessment = {}, snap = {}, facts = {}, model = false } = {}) {
+  const text = String(snap.text ?? "");
+  const st = pageStatus(text);
+  if (st === "completed") return { method: "done", reason: "page_says_completed", answers: [], left: [] };
+  if (st === "expired") return { method: "expired", reason: "page_expired", answers: [], left: [] };
+  const req = requirementsOf(snap);
+  const provider = providerOf({ link: snap.url ?? assessment.link, text });
+  // What the page itself says about AI and someone else completing it: a prohibition anywhere wins.
+  const said = statementsIn(text);
+  const pick = (about, kept) => {
+    const s = said.filter((x) => x.about === about).map((x) => x.stance);
+    if (s.includes("prohibited") || kept === "prohibited") return "prohibited";
+    if (s.includes("permitted") || kept === "permitted") return "permitted";
+    return "not stated";
+  };
+  const ai = pick("ai", assessment.ai_stance);
+  const delegation = pick("delegation", assessment.delegation);
+  const fields = (snap.fields ?? []).filter((f) => f.type !== "password" && f.type !== "file");
+  const pageKind = testKindOf(text, provider, null);
+  const recorded = assessment.test_kind && assessment.test_kind !== "unknown" ? assessment.test_kind : null;
+  // A form of nothing but fact questions is a questionnaire whatever the invitation called it, unless a provider tests ability.
+  const factual = fields.length > 0 && fields.every((f) => topicOf(questionOf(f.label ?? "") || f.label) !== null || WRITTEN.test(String(f.label ?? "")));
+  let kind = recorded ?? (pageKind !== "unknown" ? pageKind : factual ? "screening_questionnaire" : "unknown");
+  if (THEIRS.has(pageKind)) kind = pageKind;
+  if (ABILITY.has(pageKind) && kind === "screening_questionnaire" && !factual) kind = pageKind;
+  if (req.timed && kind === "screening_questionnaire" && !factual) kind = "cognitive";
+  const base = { kind, ai, delegation, requirements: req };
+  if (req.walls.length) return { ...base, method: "handoff", reason: req.walls[0], answers: [], left: [] };
+  if (THEIRS.has(kind)) return { ...base, method: "handoff", reason: "measures_the_person", answers: [], left: [] };
+  if (!fields.length) return { ...base, method: "handoff", reason: "nothing_to_answer", answers: [], left: [] };
+
+  if (kind === "screening_questionnaire" && factual) {
+    if (ai === "prohibited" || delegation === "prohibited") return { ...base, method: "handoff", reason: delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited", answers: [], left: [] };
+    const answers = [];
+    const left = [];
+    for (const f of fields) {
+      // A sensitive or legal question is the person's however it is worded, "explain" or not.
+      if (topicOf(questionOf(f.label ?? "") || f.label) === "sensitive") { left.push({ label: f.label, why: "sensitive" }); continue; }
+      if (WRITTEN.test(String(f.label ?? "")) && (f.tag === "textarea" || f.type === "text")) {
+        if (model) answers.push({ field: f, by: "model", written: true });
+        else left.push({ label: f.label, why: "written_answer" });
+        continue;
+      }
+      const got = answerFact(f, facts);
+      if ("value" in got) answers.push({ field: f, value: got.value, by: "fact", topic: got.topic });
+      else if (got.left === "sensitive" || f.required) left.push({ label: f.label, why: got.left });
+    }
+    if (left.some((l) => l.why === "sensitive")) return { ...base, method: "handoff", reason: "sensitive_question", answers: [], left };
+    if (left.length) return { ...base, method: "handoff", reason: "needs_their_answer", answers: [], left };
+    return { ...base, method: "fill", reason: "factual_form", answers, left };
+  }
+
+  // A test of ability: only with both permissions in writing, and a model to answer with.
+  const d = executorFor({ test_kind: ABILITY.has(kind) ? kind : "unknown", link: assessment.link ?? snap.url ?? null, ai, delegation, agentLive: true });
+  if (d.executor !== "agent" || !ABILITY.has(kind)) return { ...base, method: "handoff", reason: req.timed && d.executor !== "agent" ? `timed_${d.reason}` : d.reason, answers: [], left: [] };
+  if (!model) return { ...base, method: "handoff", reason: "both_permitted_no_model", answers: [], left: [] };
+  const answers = [];
+  const left = [];
+  for (const f of fields) {
+    const t = topicOf(questionOf(f.label ?? "") || f.label);
+    if (t === "sensitive") left.push({ label: f.label, why: "sensitive" });
+    else if (t && t !== "specific_years") {
+      const got = answerFact(f, facts);
+      if ("value" in got) answers.push({ field: f, value: got.value, by: "fact", topic: t });
+      else left.push({ label: f.label, why: got.left });
+    } else answers.push({ field: f, by: "model", written: !(f.options ?? []).length });
+  }
+  if (left.length) return { ...base, method: "handoff", reason: left.some((l) => l.why === "sensitive") ? "sensitive_question" : "needs_their_answer", answers: [], left };
+  return { ...base, method: "agent", reason: "both_permitted", answers, left };
+}
+
+/** Whether the page after Submit says it was received. */
+export function confirmedAfter(text) {
+  const t = String(text ?? "");
+  return pageStatus(t) === "completed" || done.assessmentDone("", t) || /\b(thank you|thanks)\b[^.]{0,80}\b(submitted|received|complet\w*|responses?|answers?)\b|\b(submission|responses?) (?:has been |have been |was |were )?(?:received|recorded|submitted)\b/i.test(t);
+}
+
+/**
+ * The lane's verdict for one assessment, as recorded: the assessments row's
+ * patch for a completion, kept honest about who completed it and under what
+ * permission.
+ */
+export function completionPatch({ plan, evidence = [], at, confirmed, method }) {
+  const by = method === "agent" ? "agent" : "form_engine";
+  return {
+    status: confirmed ? "completed" : undefined,
+    completed_at: confirmed ? at : undefined,
+    completed_by: confirmed ? by : undefined,
+    executor: by,
+    executor_reason: plan.reason,
+    submission: {
+      by: method === "agent" ? "applynow_agent" : "applynow_form",
+      pressed_at: at,
+      confirmed_at: confirmed ? at : null,
+      permission: method === "agent" ? { ai: plan.ai, delegation: plan.delegation, evidence: evidence.map((e) => ({ about: e.about, where: e.where, hash: e.hash })) } : "factual_questionnaire",
+      answered: { facts: plan.answers.filter((a) => a.by === "fact").length, model: plan.answers.filter((a) => a.by === "model").length },
+    },
+  };
+}

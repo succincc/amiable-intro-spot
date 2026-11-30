@@ -223,6 +223,15 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs assessreport.mjs
+      # The assessment lane (assessrun.mjs, off unless started): what it would
+      # do with each real open assessment, from the record; nothing opened.
+      - name: Assessment lane coverage by provider and kind (counts only; nothing opened)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs assesscover.mjs
       # Postings found on LinkedIn, Indeed, ZipRecruiter, Monster and
       # Glassdoor, per board: found, reaching the employer's own application
       # (by how), applied to that way, handed to the person, opened by the

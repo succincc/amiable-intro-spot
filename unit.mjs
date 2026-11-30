@@ -7167,5 +7167,31 @@ quiet.hideJob({ company: "ZQ" });
     refixedStop({ ...marked("workday", 0), reoffered_for: "workday-account-step" })?.key ?? null,
   ], ["workday-account-step", null, null, null, null]);
 }
+if ((([a, b]) => a > 22 || (a === 22 && b >= 18))(process.versions.node.split(".").map(Number))) {
+  // assessexec.mjs: the assessment lane's rules (it reads the panel's own TypeScript, as Node does from 22.18; the gate's Node 20 skips this block). A provider's test link is opened only with both
+  // permissions on record; sensitive questions are the person's; facts are never forced into options;
+  // walls (sign-in, human check, webcam, video) hand over whatever is permitted; off by default.
+  const X = await import("./assessexec.mjs");
+  const C = await import("./assesscover.mjs");
+  check("assessment lane rules", [
+    X.beforeOpening({ link: "https://app.hirevue.com/i/1", test_kind: "video_interview" }).open,
+    X.beforeOpening({ link: "https://x.shl.com/t", test_kind: "cognitive" }).reason,
+    X.beforeOpening({ link: "https://x.shl.com/t", test_kind: "cognitive", ai_stance: "permitted", delegation: "permitted" }).open,
+    X.beforeOpening({ link: "https://forms.example.test/q", test_kind: "screening_questionnaire" }).open,
+    X.beforeOpening({ link: "https://app.codility.com/t", test_kind: "unknown", ai_stance: "permitted", delegation: "not stated" }).reason,
+    X.answerFact({ label: "Have you ever been convicted of a crime?", options: ["Yes", "No"] }, { availability: "Weekends" }).left,
+    X.answerFact({ label: "How many years of experience do you have?", options: ["0-1", "2-4", "5+"] }, { years_experience: "6" }).value,
+    X.answerFact({ label: "Are you available to work nights?", options: ["Yes", "No"] }, { availability: "Weekends, Evenings" }).left,
+    X.answerFact({ label: "What are your hourly pay expectations?", options: ["$15", "$20"] }, { desired_pay: "18" }).left,
+    X.requirementsOf({ text: "Sign in to continue", password: true, fields: [{ label: "Email" }, { type: "password", label: "Password" }] }).walls[0],
+    X.requirementsOf({ text: "This test is proctored; your webcam must be on.", fields: [{ label: "a" }] }).walls[0],
+    X.planFor({ assessment: { test_kind: "unknown" }, snap: { text: "Numerical reasoning test. Time limit 12 minutes.", fields: [{ label: "2, 6, 12, ? What comes next?", type: "radio", options: ["20", "22"] }] } }).reason,
+    X.deidentify("Sam Fixture sam@x.test 555 010 0199 https://in/sam", { first_name: "Sam", last_name: "Fixture" }).includes("Sam"),
+    X.planFor({ assessment: { test_kind: "screening_questionnaire" }, snap: { text: "Questions", fields: [{ label: "Please explain any criminal convictions.", tag: "textarea", type: "textarea" }] }, model: true }).reason,
+    X.planFor({ assessment: { test_kind: "screening_questionnaire" }, snap: { text: "Questions", fields: [{ label: "What are your hourly pay expectations?", type: "text", required: true }, { label: "Describe your customer service experience.", tag: "textarea", type: "textarea" }] }, facts: { desired_pay: "18" }, model: true }).method,
+    X.laneMode(undefined), X.laneMode("rehearse"), X.laneMode("ON"),
+    C.coverage([{ status: "invited", test_kind: "personality", provider_key: "traitify", has_link: true }, { status: "invited", test_kind: "screening_questionnaire", has_link: true }, { status: "invited", test_kind: "unknown", source: "portal", has_link: true }]).totals,
+  ], [false, "delegation_not_stated", true, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_delegation_not_stated", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
