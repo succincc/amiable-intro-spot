@@ -966,9 +966,22 @@ const readGroupQuestion = (n) => {
       for (const t of options) if (t) ask = ask.split(t).join(" ");
       ask = ask.replace(/\s+/g, " ").trim();
     }
+    // A Lever card (cards[<id>][fieldN]): the group's own list holds only
+    // its options; the question is the card's label beside it.
+    if (!ask) ask = leverCard();
     return { ask: ask.slice(0, 140), options, count: same };
   }
+  // One tick box alone in a Lever card: the card's label is still its question.
+  const card = leverCard();
+  if (card) return { ask: card.slice(0, 140), options: [(n.closest("label")?.innerText ?? "").replace(/\s+/g, " ").trim()].filter(Boolean), count: 1 };
   return null;
+  function leverCard() {
+    const c = n.closest("li.application-question, .application-question");
+    const lab = c?.querySelector(".application-label");
+    if (!lab || lab.contains(n)) return "";
+    const q = (lab.innerText ?? "").replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+    return q.length > 3 ? q : "";
+  }
 };
 
 /**
@@ -11997,7 +12010,20 @@ async function applyToJobOnce(context, job, profile, answers) {
             // enabled. Climb to whatever carries the actual wording.
             let question = label;
             let groupId = null;
-            if (!question || question.trim().length < 8 || /^(yes|no)\b/i.test(question.trim())) {
+            // A Lever card: the radio's label is its option ("Yes, I will
+            // require sponsorship") and the group's name is cards[<id>][field0];
+            // the question is the card's label (production, 30 Nov 20:59 UTC).
+            const cardAsk = await el
+              .evaluate((n) => {
+                const c = n.closest("li.application-question, .application-question");
+                const lab = c?.querySelector(".application-label");
+                if (!lab || lab.contains(n)) return null;
+                const q = (lab.innerText ?? "").replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+                return q.length > 3 ? q.slice(0, 140) : null;
+              })
+              .catch(() => null);
+            if (cardAsk) question = cardAsk;
+            else if (!question || question.trim().length < 8 || /^(yes|no)\b/i.test(question.trim())) {
               const g = await el
                 .evaluate((n) => {
                   let box = n.parentElement;

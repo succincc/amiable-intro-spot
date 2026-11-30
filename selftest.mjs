@@ -239,6 +239,46 @@ document.getElementById("application-form").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h3>Application submitted!</h3><p>Thank you for applying.</p>"; });
 });
 </script></body></html>`;
+// Lever's choice cards (production, 30 Nov 20:59 UTC timed round): a
+// REQUIRED radio group inside a card, its question only in the card's
+// label (.application-label), each option's label its own words, the
+// group's name cards[<id>][field0]. Read by name, the stop said only
+// "cards[<id>][field0]" and nothing on file could answer it. A second card
+// with long option words, and a card of one tick box (an acknowledgement).
+const LEVER_RADIO = "a3c51e0f-2b7d-4c1e-9f40-6d2b8e1a7c55";
+const LEVER_RADIO2 = "0b9e7d12-55aa-4f3c-8e21-c4d7a9f0b316";
+const LEVER_TICK = "7e2f04b8-9c13-4d6a-b5e7-1f80c2a4d9e3";
+const leverChoice = (id, field, ask, options, type = "radio") => `<input type="hidden" name="cards[${id}][baseTemplate]" value="{}">
+<ul><li class="application-question custom-question">
+<div class="application-label full-width multiple-choice"><div class="text">${ask}<span class="required">✱</span></div></div>
+<div class="application-field full-width required-field" data-qa="${type === "radio" ? "multiple-choice" : "checkboxes"}"><ul data-qa="${type === "radio" ? "multiple-choice" : "checkboxes"}">
+${options.map((o) => `<li><label><input type="${type}" name="cards[${id}][${field}]" value="${o}" required><span class="application-answer-alternative">${o}</span></label></li>`).join("\n")}
+</ul></div></li></ul>`;
+const LEVER_CHOICE_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Example Freight - Yard Lead</title></head><body>
+<div class="section-wrapper page-full-width"><h2>Yard Lead</h2>
+<form id="application-form" method="POST" enctype="multipart/form-data">
+<h4>Submit your application</h4>
+<ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div><div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></label></li>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Phone<span class="required">✱</span></div><div class="application-field"><input type="text" name="phone" required></div></label></li>
+</ul>
+<div class="application-additional">
+${leverChoice(LEVER_RADIO, "field0", "Are you legally authorized to work in the United States?", ["Yes", "No"])}
+${leverChoice(LEVER_RADIO2, "field0", "Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?", ["Yes, I will require sponsorship", "No, I will not require sponsorship"])}
+${leverChoice(LEVER_TICK, "field0", "Applicant privacy acknowledgement", ["I have read and acknowledge the Applicant Privacy Notice"], "checkbox")}
+</div>
+<button type="submit" id="btn-submit" class="template-btn-submit">Submit application</button>
+</form></div>
+<script>
+document.getElementById("application-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const picked = (n) => document.querySelector('[name="' + n + '"]:checked')?.value ?? null;
+  fetch("/leverchoice/got", { method: "POST", body: JSON.stringify({ name: document.querySelector('[name="name"]').value, auth: picked("cards[${LEVER_RADIO}][field0]"), sponsor: picked("cards[${LEVER_RADIO2}][field0]"), ack: picked("cards[${LEVER_TICK}][field0]"), resume: document.getElementById("resume-upload-input").files[0]?.name ?? null }) })
+    .then(() => { document.body.innerHTML = "<h3>Application submitted!</h3><p>Thank you for applying.</p>"; });
+});
+</script></body></html>`;
 // Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
 // (lane logs, by shape): the page keeps the posting's title, a language
 // picker (a button that opens a list) is its one control, and the boxes are
@@ -876,6 +916,7 @@ let acctDeclined = 0;
 let wdsiThirdParty = 0;
 let wdsiEmail = 0;
 let leverGot = null;
+let leverChoiceGot = null;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
@@ -985,6 +1026,12 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/leverchoice/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { leverChoiceGot = JSON.parse(body); } catch { leverChoiceGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/lever/got") {
@@ -1116,6 +1163,7 @@ const server = http.createServer((req, res) => {
   if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
+  if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
@@ -1632,6 +1680,18 @@ const cases = [
       : leverGot.heard !== "Company website" ? `the first card holds ${JSON.stringify(leverGot.heard)}`
       : leverGot.signed !== "Sam Fixture" ? `the second card holds ${JSON.stringify(leverGot.signed)}`
       : leverGot.name !== "Sam Fixture" ? `the name box holds ${JSON.stringify(leverGot.name)}`
+      : null,
+  },
+  {
+    name: "lever choice cards: a required radio card and a one-tick card, their question only in the card's label and their name cards[<id>][field0], are read by the card's label and answered from the record",
+    job: { id: "selftest-lever-choice", url: `${base}/lever/choice/apply`, apply_url: `${base}/lever/choice/apply`, title: "Yard Lead", company: "Example Freight", ats: "lever", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    before: () => { leverChoiceGot = null; },
+    check: () =>
+      !leverChoiceGot ? "the application never reached the employer's form handler"
+      : leverChoiceGot.auth !== "Yes" ? `the authorisation card holds ${JSON.stringify(leverChoiceGot.auth)}`
+      : leverChoiceGot.sponsor !== "No, I will not require sponsorship" ? `the sponsorship card holds ${JSON.stringify(leverChoiceGot.sponsor)}`
+      : !leverChoiceGot.ack ? "the acknowledgement card was left unticked"
+      : leverChoiceGot.name !== "Sam Fixture" ? `the name box holds ${JSON.stringify(leverChoiceGot.name)}`
       : null,
   },
   {
