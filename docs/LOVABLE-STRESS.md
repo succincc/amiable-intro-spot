@@ -18,9 +18,9 @@ row recorded so far, and the first reading sends at most 2 emails.
 - Mirror it into `drizzle/migrations` the way earlier migrations were.
 - `src/integrations/supabase/types.ts` does not change.
 
-**Do NOT apply `supabase/migrations/20261202130000_fit_rank_order.sql`.** It
-changes the claim order and waits for the owner's separate approval. Leave it
-in the repository untouched.
+The opportunity-ranking migration is held in
+`docs/completion/20261202130000_fit_rank_order.sql` for the owner's separate
+approval: do not apply or move it.
 
 ## 2. Publish the server changes (do not edit any of them)
 
