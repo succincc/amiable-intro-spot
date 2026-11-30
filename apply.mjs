@@ -31,6 +31,7 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { wholeRefused } from "./wording.mjs";
 import { readAgain, allRows } from "./pages.mjs";
 import fs from "node:fs";
@@ -11564,6 +11565,8 @@ async function applyToJobOnce(context, job, profile, answers) {
     // What the portal itself refused to move past, in its own words. Worth
     // more than any guess the applier makes about whether a form is complete.
     let blockedBy = [];
+    // The refusal of the screen the form is on now (cleared when a screen moves on): what a stop note adds (stopnote.mjs).
+    let refusedHere = [];
 
     // --- fill, across multiple pages if needed ---
     let retries = 0;
@@ -13754,6 +13757,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           .filter(Boolean)
           .slice(0, 4);
       }
+      refusedHere = moved.ok ? [] : moved.rejected?.length ? moved.rejected : refusedHere;
 
       if (moved.ok) {
         retries = 0;
@@ -14127,6 +14131,10 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     if (missing.length) {
+      // With the portal's own unanswered refusals of this screen first (stopnote.mjs).
+      const named = [...new Set(stopNoteItems(missing, refusedHere, [...unknown, ...unanswered.map(String)]))];
+      if (named.length > missing.length) console.log(`    the screen was also refused over ${named.length - missing.length} question(s) with no answer on file; named in the note`);
+      missing.splice(0, missing.length, ...named);
       const list = [...new Set(missing)].slice(0, 5).join("; ");
       return {
         status: "needs_help",

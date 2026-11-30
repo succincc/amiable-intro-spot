@@ -7552,5 +7552,58 @@ if (process.features?.typescript) {
   check("factgate: the held facts lose over_18 only by that rule; sponsorship, background check, veteran status, relocation stay the person's", fg.heldFacts({ work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", can_background_check: "Yes", veteran_status: "I am not a protected veteran", willing_to_relocate: "No", earliest_start: "Immediately", country: "United States", years_experience: "22" }, [], now).sort(),
     ["can_background_check", "country", "earliest_start", "needs_sponsorship", "veteran_status", "willing_to_relocate", "work_authorized"]);
 }
+{
+  // fc-thru: a stop note names the portal's own unanswered refusals of the screen it stopped on (stopnote.mjs).
+  const sn = await import("./stopnote.mjs");
+  const ap = await import("./answerpath.mjs");
+  const sponsor = "Will you now or at any point require sponsorship or are currently on a work permit/visa?";
+  const missing = ["what days are you available to work? any day monday tuesday [fieldset]", "what times are you available to work? any time morning [fieldset]"];
+  const refused = [
+    { id: "errorHeading", tag: "DIV", label: "", shows: `Error-${sponsor} The field ${sponsor} is req` },
+    { label: sponsor.toLowerCase(), tag: "BUTTON", id: "primaryQuestionnaire--x" },
+    { label: "what days are you available to work? any day monday tuesday", tag: "FIELDSET" },
+  ];
+  const open = [sponsor.toLowerCase()];
+  const items = sn.stopItems(missing, refused, open);
+  check("stopnote: the refused screen's unanswered question comes first, the empty groups after, each once", items, [sponsor, ...missing]);
+  check("stopnote: a refused item the applier answered (not open) is not added; no refusal changes nothing",
+    [sn.stopItems(missing, refused, []), sn.stopItems(missing, [], open), sn.stopItems([], refused, open)],
+    [missing, missing, [sponsor, "what days are you available to work? any day monday tuesday"].slice(0, 1)]);
+  check("stopnote: the portal's 'The field … is required' sentence is taken off, a question's own words kept",
+    [sn.refusedQuestion(`${sponsor} The field ${sponsor} is required and must have a value.`), sn.refusedQuestion("Years of experience in the field?")],
+    [sponsor, "Years of experience in the field?"]);
+  const note = `Filled 7 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: ${items.slice(0, 5).join("; ")}`.slice(0, 300);
+  const stops = ap.stopsOf(note).map((x) => x.item);
+  check("stopnote: the answers path reads the sponsorship question off the note, so an availability answer alone does not send it back",
+    [stops.some((x) => /sponsorship/i.test(x)), ap.planPosting({ company: "Acme", last_error: note }, { profile: { needs_sponsorship: "" } }).answerable],
+    [true, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("stopnote: wired where the empty items are named, with the refusal of this screen only (cleared when a screen moves on)",
+    [/stopNoteItems\(missing, refusedHere,/.test(src), /refusedHere = moved\.ok \? \[\] :/.test(src)], [true, true]);
+}
+{
+  // fc-thru: a screen refused only over the person's own questions waits on the person (platforms.mjs).
+  process.env.PLATFORMS_IMPORT_ONLY = "1";
+  const pf = await import("./platforms.mjs");
+  const prior = { help_reason: "incomplete", last_error: "Filled 14 fields, then the portal refused to move past this screen over: Have you previously worked for Acme? The field Have you previously worked for Acme? is required and must have a value.; candidateispreviousworker candidateispreviousworker have you previously worked for acme" };
+  const postal = { help_reason: "incomplete", last_error: "Filled 9 fields, then the portal refused to move past this screen over: Enter a postal code in the correct format" };
+  check("platforms: refused over prior employment alone is the person's answer; over a postal code format still a defect", [pf.stopClass(prior), pf.stopClass(postal)], ["a person's answer", "defect or portal fault"]);
+}
+{
+  // fc-thru: every unsent posting by who can move it on (unsent.mjs), counts and kinds only.
+  process.env.UNSENT_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  const rows = [
+    { status: "needs_help", help_reason: "incomplete", ats: "workday", company: "Acme", last_error: "Filled 14 fields, then the portal refused to move past this screen over: Have you previously worked for Acme? The field Have you previously worked for Acme? is required and must have a value.; candidateispreviousworker candidateispreviousworker have you previously worked for acme" },
+    { status: "needs_help", help_reason: "incomplete", ats: "workday", company: "Beta", last_error: "Filled 7 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: what days are you available to work? any day monday tuesday ; what times are you available to work? any time morning after" },
+    { status: "queued", ats: "workday", distance_miles: null },
+    { status: "queued", ats: "eightfold", distance_miles: 3, attempts: 0 },
+    { status: "needs_help", help_reason: "incomplete", ats: "workday", company: "G", send_hold: "uncertain", last_error: "Filled 3 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: are you over 18?" },
+  ];
+  const s = un.summarize(rows);
+  check("unsent: queued without a distance, claimable, held (never resent), parked on the person's prior employment, parked on availability alone",
+    [s.byRecover, s.onlyPersonKinds, s.availabilityAlone, s.kindHolds["prior employment"]],
+    [{ "the person's answer": 2, "this program (measuring)": 1, "the next round": 1, "never resent": 1 }, 1, 1, 1]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

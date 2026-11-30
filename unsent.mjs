@@ -1,0 +1,104 @@
+// Every posting of a person's that is otherwise qualified and still not
+// sent — in the queue, set out for the person, or held — by why, and by who
+// can move it on: the person's own answer, this program, nobody (a human
+// check, an employer's sign-in), or never again from here (it may already
+// be with the employer). For the questions a parked posting waits on, the
+// kinds of question (answerpath.mjs leftKind) and which kinds alone hold
+// each posting. Counts and kinds only: no employer, no title, no answer.
+//
+//   node forusers.mjs unsent.mjs
+//
+// Read only. Built for the throughput review of 30 Nov (no application was
+// sent by a timed round after 20:30 UTC): where the unsent ones stand.
+import { hideNames } from "./quiet.mjs";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+process.env.STUCK_IMPORT_ONLY = "1";
+const { waitingClass } = await import("./stuck.mjs");
+const { stopsOf, leftKind, machineStop } = await import("./answerpath.mjs");
+
+/** Where one unsent posting stands: { cls, recover, kinds } (kinds: the person's question kinds, for a parked one). Pure. */
+export function unsentClass(j) {
+  const r = String(j?.help_reason ?? "");
+  if (j?.send_hold || j?.submitted_at || r === "unconfirmed" || r === "interrupted") return { cls: "held: Submit was or may have been pressed", recover: "never resent", kinds: [] };
+  if (j?.status === "queued") {
+    if (j.remote !== true && j.distance_miles == null) return { cls: "queued: no distance measured yet", recover: "this program (measuring)", kinds: [] };
+    if (Number(j.attempts ?? 0) >= 3) return { cls: "queued: out of attempts (3 tried)", recover: "this program", kinds: [] };
+    return { cls: "queued: claimable", recover: "the next round", kinds: [] };
+  }
+  const c = waitingClass(j);
+  let kinds = [];
+  if (r === "incomplete") {
+    const company = String(j.company ?? "");
+    // By its words even where the note kept only its start (the kind, not the answer, is what is counted).
+    kinds = [...new Set(stopsOf(j.last_error).map((s) => leftKind(machineStop(s.item), company, false)))];
+  }
+  const recover = c.recover === "the person's answer" ? "the person's answer" : c.recover === "never" ? "nobody here (a person must)" : c.recover === "not to be resent" ? "never resent" : "this program";
+  return { cls: `${c.group}`, recover, kinds };
+}
+
+/** The kinds a person-only stop is about: none of them this program's to answer. */
+export const PERSON_ONLY_KINDS = new Set(["prior employment", "relative at the employer", "citizenship of listed countries", "topic prior", "topic sponsorship", "topic workauth", "topic citizenship", "topic clearance", "topic selfid", "topic criminal", "topic termination", "topic conflict", "topic restrictive", "topic age", "agreements", "people the person knows at the employer"]);
+
+/** Counts over many postings. Pure. */
+export function summarize(rows) {
+  const out = { total: 0, byClass: {}, byRecover: {}, byAts: {}, kindHolds: {}, combos: {}, onlyPersonKinds: 0, withAvailability: 0, availabilityAlone: 0 };
+  const add = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
+  for (const j of rows ?? []) {
+    const u = unsentClass(j);
+    out.total++;
+    add(out.byClass, u.cls);
+    add(out.byRecover, u.recover);
+    add(out.byAts, `${j.ats ?? "none"} / ${u.recover}`);
+    if (!u.kinds.length) continue;
+    for (const k of u.kinds) add(out.kindHolds, k);
+    add(out.combos, [...u.kinds].sort().join(" + "));
+    if (u.kinds.every((k) => PERSON_ONLY_KINDS.has(k))) out.onlyPersonKinds++;
+    if (u.kinds.includes("availability or schedule")) {
+      out.withAvailability++;
+      if (u.kinds.length === 1) out.availabilityAlone++;
+    }
+  }
+  return out;
+}
+
+const sorted = (o, n = 40) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n));
+
+async function main() {
+  const SUPABASE_URL = process.env.SUPABASE_URL;
+  const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+  const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
+  const get = async (q) => {
+    const rows = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${q}&order=id.asc&offset=${from}&limit=1000`, { headers });
+      if (!res.ok) throw new Error(`DB ${res.status}`);
+      const page = await res.json();
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
+    return rows;
+  };
+  const base = "select=id,ats,company,status,help_reason,last_error,distance_miles,remote,attempts,applied_at";
+  // send_hold and submitted_at where the database has them (migrations 20261129171000, 20261129090000).
+  const rows = await get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base},send_hold,submitted_at`).catch(() => get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base}`));
+  hideNames(rows.map((r) => r.company).filter(Boolean));
+  const s = summarize(rows.filter((r) => r.help_reason !== "apply_yourself"));
+  console.log(`unsent and otherwise qualified (queued or set out, never sent; job-board postings the person applies to themselves left out): ${s.total}`);
+  console.log(`  by who can move them on: ${JSON.stringify(sorted(s.byRecover))}`);
+  console.log(`  by what holds them: ${JSON.stringify(sorted(s.byClass))}`);
+  console.log(`  by hiring system and who: ${JSON.stringify(sorted(s.byAts, 30))}`);
+  console.log(`  parked on questions, postings each kind holds: ${JSON.stringify(sorted(s.kindHolds, 20))}`);
+  console.log(`  parked on questions, by the kinds together (most first): ${JSON.stringify(sorted(s.combos, 12))}`);
+  console.log(`  parked only on kinds that are the person's alone (prior employment, sponsorship, self-identification…; never answered here): ${s.onlyPersonKinds}; with an availability or schedule question ${s.withAvailability}, of those held by it alone ${s.availabilityAlone}`);
+}
+
+const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();
+if (isMain && process.env.UNSENT_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`unsent: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

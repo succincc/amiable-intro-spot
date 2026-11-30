@@ -71,6 +71,10 @@ export function stopClass(j) {
   if (h === "login" || /sign-in|signed-in|account/.test(e)) return "sign-in or account";
   if (h === "assessment" || /assessment/.test(e)) return "employer's assessment";
   if (h === "private_detail" || /required items? (is|are) still empty|stopped on|only you can/.test(e)) return "a person's answer";
+  // A screen refused over nothing but the person's own questions (prior
+  // employment, sponsorship, self-identification…) waits on the person,
+  // not on a defect (faultShape below says which).
+  if (/refused to move past/.test(e) && faultShape(j) === "screen refused, only over the person's own questions") return "a person's answer";
   if (/no submit button|refused to move past|gave up after|please try again later|interrupted|stopped before it finished/.test(e) || ["error", "no_form", "interrupted"].includes(h)) return "defect or portal fault";
   if (/closed|no longer|gone/.test(e) || j.status === "skipped") return "closed or skipped";
   return "other";
