@@ -6457,5 +6457,81 @@ quiet.hideJob({ company: "ZQ" });
   ], ["Have you ever worked for [the employer] before?", "Do you have relatives working at [the employer]? yes", "worked for 3 years in a warehouse", "Have you worked for us before?"]);
 }
 
+{
+  // A question the portal's error list cut short (wording.mjs): completed
+  // only by the one text that starts with all of it and says more; never
+  // where two different ones do, or the start is too short to tell.
+  const W = await import("./wording.mjs");
+  const P = await import("./answerpath.mjs");
+  const cut = "Are you currently or have you ever been employed by Acme Parts or a";
+  check("wording: a cut question completed only by one whole text that starts with all of it", [
+    W.wholeOf(cut, ["Are you currently or have you ever been employed by Acme Parts or any of its subsidiaries? *", "Other things"]),
+    W.wholeOf(cut, ["Are you currently or have you ever been employed by Acme Parts or any of its subsidiaries?", "Are you currently or have you ever been employed by Acme Parts or an affiliate as a contractor?"]),
+    W.wholeOf("Do you have a", ["Do you have a valid driver's license?"]),
+    W.wholeOf(cut, ["Are you currently employed?"]),
+    W.wordingRows({ answers: [{ question: "Q one about something long enough", answer: "x" }], descriptions: ["Intro. Are you able to lift fifty pounds without help regularly? Yes."] }, P.stopsOf).map((r) => r.from),
+  ], ["Are you currently or have you ever been employed by Acme Parts or any of its subsidiaries?", null, null, null, ["answers", "posting text"]]);
+  // A stop cut short with no whole writing anywhere: offered once more only
+  // to read it whole, and only where nothing else waits on the person and
+  // nothing was or may have been pressed, sent or held.
+  const job = (o = {}) => ({ id: "j1", company: "Acme Parts", status: "needs_help", help_reason: "incomplete", applied_at: null, confirm_state: null, confirmed_at: null, submitted_at: null, send_hold: null, reoffered_for: null, last_error: `Filled 4 fields, then the portal refused to move past this screen over: ${"Do you hold any of the following state issued certifications rel".padEnd(60, "x").slice(0, 60)}`, ...o });
+  const ctx = { profile: {}, roles: [], answers: [], waiting: [], wordings: [], reoffer: true };
+  check("answer path: a posting waiting only on questions cut short is offered once to read them whole, never one pressed, held or offered before", [
+    P.wordingOffer(job(), ctx),
+    P.wordingOffer(job(), { ...ctx, reoffer: false }),
+    P.wordingOffer(job({ send_hold: "uncertain" }), ctx),
+    P.wordingOffer(job({ submitted_at: "2026-11-30T00:00:00Z" }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.BACK_KEY }), ctx),
+    P.wordingOffer(job({ last_error: "Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you willing to work weekends?" }), ctx),
+  ], [true, false, false, false, false, false, false]);
+  // The applier's option rules in the plan: a line they settle from the record; never a topic only the person speaks to.
+  const pa = (q, opts, profile = {}) => P.planAnswer(q, opts, { profile: { posting_company: "Acme Parts", ...profile }, posting: { company: "Acme Parts" } }).source;
+  check("answer path: the applier's option rules settle a list from the record; a protected topic stays the person's", [
+    pa("How did you hear about this position?", ["Select One", "Company Website", "Employee Referral", "LinkedIn"]),
+    pa("Have you ever been convicted of a felony?", ["Yes", "No"]),
+    pa("Are you a protected veteran?", ["I am a protected veteran", "I am not a protected veteran", "I prefer not to say"]),
+  ], ["derived", "person", "person"]);
+  // Every item of the audit in one class, with the rule that escalated it; counts only.
+  process.env.ANSWERAUDIT_IMPORT_ONLY = "1";
+  const A = await import("./answeraudit.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./answeraudit.mjs", import.meta.url), "utf8");
+  check("answer audit: one class per item, the escalating rule, and nothing printed but counts and kinds", [
+    A.classify({ source: "person", cut: true, ask: "q:x", question: "Do you hold" }).cls,
+    A.classify({ source: "person", ask: "statement:resume_complete", question: "Have you ever worked for Acme Parts?" }, "Acme Parts").cls,
+    A.classify({ source: "person", ask: "q:x @acme parts", question: "Have you applied to Acme Parts before?" }, "Acme Parts").cls,
+    A.classify({ source: "person", ask: "q:x", question: "Have you ever been convicted of a felony?" }).cls,
+    A.classify({ source: "person", ask: "q:x", question: "Middle name (optional)" }).cls,
+    A.classify({ source: "deduced", why: "the person's own work history names this employer" }).cls,
+    A.classify({ source: "generated", why: "written from the resume and the posting" }).cls,
+    [...src.matchAll(/console\.log\(`[^`]*`/g)].some((m) => [...m[0].matchAll(/\$\{([^}]*)\}/g)].some((x) => /\.(question|answer|company|last_error|q_key)\b|\bq\b/.test(x[1]))),
+  ], ["cut short", "standing", "employer", "personal/legal", "optional", "calculable", "written", false]);
+}
+{
+  // Place questions by arithmetic (placeq.mjs): within N miles of a place
+  // from the person's home on file, with a margin; willing to work at a
+  // place only inside their own search area; never a move, a drive in
+  // minutes, a hybrid or remote arrangement, several places that disagree.
+  const G = await import("./placeq.mjs");
+  const profile = { home_lat: 39.74, home_lon: -104.99 };
+  const search = { radius_miles: 30 };
+  const near = { location: "Aurora, CO" };
+  const far = { location: "Colorado Springs, CO" };
+  const a = (q, posting, o = {}) => G.placeAnswer(q, { profile, posting, search, ...o })?.answer ?? null;
+  check("place: miles from home and the person's search area settle what they can; the rest stays the person's", [
+    a("Do you currently reside within 50 miles of this location?", near),
+    a("Do you live within a 25-mile radius of the job location?", far),
+    a("Do you reside within 60 miles of this location?", far),
+    a("Will you reside within 50 miles of this location?", near),
+    a("Are you willing to work at this location?", near),
+    a("Are you willing to work at this location?", far),
+    a("Are you willing to relocate to this location?", near),
+    a("Are you willing to work onsite 3 days per week at this location?", near),
+    a("Are you willing to work at this location?", near, { profile: {} }),
+    a("Are you willing to work at this location?", near, { search: {} }),
+    a("Are you willing to work at this location?", { location: "Aurora, CO; Austin, TX" }),
+  ], ["Yes", "No", null, null, "Yes", null, null, null, null, null, null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

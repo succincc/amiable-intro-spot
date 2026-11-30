@@ -36,6 +36,8 @@ import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
 import { planPosting, planAnswer, answerableNow, statementsWithTimes, leftKind, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { heldFacts, asVerified, statementsFrom, FACT_DEFAULTS } from "./factgate.mjs";
+import { wordingRows } from "./wording.mjs";
+import { stopsOf } from "./answerpath.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -124,7 +126,7 @@ async function main() {
   }
   const provenance = await has("answers?select=provenance&limit=1");
   const marks = (await has("review_marks?select=item&limit=1")) ? await allRows(get, "review_marks?select=item,state,value,at&order=item.asc", 5000) : [];
-  const cols = ["id", "company", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at"];
+  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at"];
   for (const c of ["submitted_at", "send_hold", "reoffered_for"]) if (await has(`jobs?select=${c}&limit=1`)) cols.push(c);
   const jobs = await allRows(get, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}`, 20000);
   const answers = await allRows(get, `answers?select=id,q_key,question,answer,confirmed,options,field_type,generated${provenance ? ",provenance" : ""}`, 20000);
@@ -140,7 +142,8 @@ async function main() {
   // (a written answer composed from the resume and the posting); with one,
   // counted apart below.
   const waiting = answers.filter((a) => !String(a.answer ?? "").trim());
-  const base = { roles, answers: confirmed, waiting, search: search ?? null, model: false };
+  // A question cut short is also completed from any other writing of the person's record (wording.mjs): its wording only.
+  const base = { roles, answers: confirmed, waiting, wordings: wordingRows({ answers, notes: jobs.map((j) => j.last_error) }, stopsOf), search: search ?? null, model: false };
   const now = { ...base, profile: { ...asVerified(profileRow, held), statements: said }, at };
   const after = { ...base, profile: { ...profileRow, statements: { ...SETTLING, ...said } }, at: { ...Object.fromEntries(Object.keys(SETTLING).map((k) => [k, GROUP_WORDING_AT])), ...at } };
   const all = { ...after, profile: { ...after.profile, statements: { ...MORE, ...after.profile.statements } } };

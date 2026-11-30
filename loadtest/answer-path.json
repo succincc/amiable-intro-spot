@@ -167,6 +167,32 @@
    "q": "Have you ever worked for the company's competitors?",
    "company": "Acme Parts",
    "prior": null
+  },
+  {
+   "q": "Are you currently or have you ever been employed by Acme Parts or any of its subsidiaries?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Are you now or have you previously been employed by this employer?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Are you currently or have you ever been employed by a competitor of Acme Parts?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Are you currently or have you ever been employed by Acme Parts? If so, please list the dates.",
+   "company": "Acme Parts",
+   "prior": null
   }
  ],
  "relatives": [
@@ -613,6 +639,42 @@
    "statements": {},
    "at": null,
    "answer": "Yes"
+  },
+  {
+   "q": "Are you currently or have you ever been employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n- sold parts\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Are you currently or have you ever been employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Are you currently or have you ever been employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Are you currently or have you ever been employed by a competitor of Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
   }
  ],
  "licences": [

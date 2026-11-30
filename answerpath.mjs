@@ -43,7 +43,7 @@
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
-import { fitAnswer, topicOf, sponsorshipNowOrLater } from "./options.mjs";
+import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning } from "./options.mjs";
 import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer } from "./ats.mjs";
@@ -223,7 +223,11 @@ function employmentKey(question, company) {
   return questionKey(question, company)
     .replace(/\b(with|for|by|at|to|of) us\b/g, "$1 this employer")
     .replace(/\b(our|the) (bank|organization|organisation|group|firm|company)\b/g, "this employer")
-    .replace(/\bthis employer s\b/g, "this employer");
+    .replace(/\bthis employer s\b/g, "this employer")
+    // "Are you currently (now) or have you ever (previously) been employed by X": now or
+    // before, the same as "ever" (which takes in now): read as that.
+    .replace(/^(?:are|were) you (?:currently|presently|now) or have you (?:ever |previously |at any time )*(?:been )?(?=(?:employed|worked|an? (?:employee|contractor))\b)/, "have you ever been ")
+    .replace(/^have you ever been worked\b/, "have you ever worked");
 }
 
 const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
@@ -552,6 +556,16 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (v) return { source: "deduced", answer: v, ask: null, modelCalls: 0, why: d.why };
     return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the record answers it, but no line of this list says so" };
   }
+  // The applier's option rules over the form's own list (options.mjs
+  // chooseByMeaning, as knowledge.mjs chooseKnown hands it every list): only
+  // a line its fixed rules settle from the record ("deterministic"); never
+  // a model's pick, a cached answer from another list, or a topic only the
+  // person speaks to (those rules route to the person themselves).
+  if (lines.length >= 2) {
+    let r = null;
+    try { r = chooseByMeaning({ question, options: lines, profile: p, posting: ctx.posting ?? { company } }); } catch { r = null; }
+    if (r?.route === "deterministic" && r.pick && lines.includes(r.pick)) return { source: "derived", answer: r.pick, ask: null, modelCalls: 0, why: `the applier's option rules: ${String(r.rule ?? "").slice(0, 80)}` };
+  }
   // 4: written from the resume and the posting.
   if (!PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
     const composed = composeAnswer({ question, job: ctx.posting ?? { company, title: "" }, resume: p.resume_text ?? "", profile: p, maxLength: null });
@@ -630,7 +644,7 @@ export function machineStop(item) {
   return PREVIOUS_WORKER;
 }
 
-const PRIOR_STEM = /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
+const PRIOR_STEM = /^(have you (ever |previously |at any time )*(been )?(employed|worked|done work|done any work|provided services)|(are|were) you (currently|presently|now) or have you (ever |previously )*(been )?(employed|worked)|were you (ever |previously )*(been )?employed|are you an? (current or )?former (employee|worker)|are you (currently )?(an? )?(current |former )?employee|have you previously worked)\b/;
 const RELATIVE_STEM = /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|family members?|immediate family|household|related to|spouse|domestic partner|significant other)\b/;
 
 /**
@@ -712,16 +726,24 @@ export function planPosting(job, ctx = {}) {
   for (const st0 of stopsOf(job?.last_error)) {
     const item = machineStop(st0.item);
     const st = item === st0.item ? st0 : { item, cut: item === PREVIOUS_WORKER ? false : st0.cut };
-    const s = fullWording(st, company, ctx.waiting ?? []);
+    let s = fullWording(st, company, ctx.waiting ?? []);
+    // Cut short with no waiting row: the same question written whole
+    // anywhere else in the person's own record (an answers row answered
+    // since, an earlier note, a past application's questions, the
+    // posting's own text): its wording only, never its answer.
+    if ((s.cut || (s.question === st.item && !s.options.length)) && (ctx.wordings ?? []).length) {
+      const w = fullWording(st, company, ctx.wordings);
+      if (!w.cut && (w.question !== st.item || w.options.length)) s = { ...w, recovered: true };
+    }
     if (s.cut) {
       // Only the start of it on record: what the applier would answer reading it whole, from the statements alone.
       const d = stemPlan(s.question, company, p, ctx.at ?? {});
-      if (d) items.push({ source: "deduced", ask: null, cut: true, stem: true, modelCalls: 0, kind: null });
-      else items.push({ source: "person", ask: askOf(s.question, company, p), cut: true, modelCalls: 0, kind: leftKind(s.question, company, true) });
+      if (d) items.push({ source: "deduced", ask: null, cut: true, stem: true, modelCalls: 0, kind: null, why: d.why, question: s.question, options: [] });
+      else items.push({ source: "person", ask: askOf(s.question, company, p), cut: true, modelCalls: 0, kind: leftKind(s.question, company, true), why: "cut short, no whole writing on record", question: s.question, options: [] });
       continue;
     }
     const r = planAnswer(s.question, s.options, { ...ctx, profile: p, posting: job });
-    items.push({ source: r.source, ask: r.ask, cut: false, modelCalls: r.modelCalls, kind: r.source === "person" ? leftKind(s.question, company, false) : null });
+    items.push({ source: r.source, ask: r.ask, cut: false, recovered: Boolean(s.recovered || st.cut), modelCalls: r.modelCalls, kind: r.source === "person" ? leftKind(s.question, company, false) : null, why: r.why ?? null, question: s.question, options: s.options });
   }
   const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
   return { answerable: items.length > 0 && asks.length === 0, onStems: items.some((i) => i.stem), items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
@@ -743,4 +765,26 @@ export function answerableNow(job, ctx = {}) {
   // only where the offer can be written on the posting (jobs.reoffered_for).
   if (note.includes("the same again after a retry") && !(ctx.reoffer && job.reoffered_for !== BACK_KEY)) return false;
   return planPosting(job, ctx).answerable;
+}
+
+/**
+ * Whether a parked posting is offered once more only so the applier reads,
+ * and records whole, the questions its note kept the start of (apply.mjs
+ * records a refused question whole as a waiting answers row: wording.mjs):
+ * the same guards as answerableNow, never one offered by this path before
+ * (jobs.reoffered_for, so only where that column exists), and only where
+ * every question left for the person is one cut short with no whole
+ * writing anywhere on the person's record. Nothing is answered by this:
+ * the applier answers what it reads, and parks it again on what it cannot.
+ */
+export const WORDING_KEY = "answer-wording";
+export function wordingOffer(job, ctx = {}) {
+  if (!ctx.reoffer || !job || job.status !== "needs_help" || job.help_reason !== "incomplete") return false;
+  if (job.applied_at || job.confirm_state || job.confirmed_at || job.submitted_at || job.send_hold) return false;
+  if (job.reoffered_for === BACK_KEY || job.reoffered_for === WORDING_KEY) return false;
+  const note = String(job.last_error ?? "");
+  if (/Submit was pressed|was pressed|\[waiting on the free model allowance\]/i.test(note)) return false;
+  const plan = planPosting(job, ctx);
+  const left = plan.items.filter((i) => i.source === "person");
+  return left.length > 0 && left.every((i) => i.cut);
 }

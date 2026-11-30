@@ -335,3 +335,17 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs unplaced.mjs
+      # Every item the person is asked, one by one (answeraudit.mjs): its
+      # class (on file, derivable, calculable from dated jobs, written,
+      # standing, about one employer, personal or legal, optional, cut short)
+      # and the exact rule that sent it to the person; where the questions the
+      # portal cut short were completed from; and the shortest review, one
+      # item per fact in the order of the postings each frees. Reads only;
+      # counts, classes and rule words only.
+      - name: Every item for the person, by class and by the rule that escalated it (counts only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs answeraudit.mjs

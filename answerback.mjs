@@ -15,7 +15,8 @@
  * Counts only in the log; never a question, an answer or an employer.
  */
 import "./quiet.mjs";
-import { answerableNow, statementsWithTimes, BACK_KEY } from "./answerpath.mjs";
+import { answerableNow, statementsWithTimes, wordingOffer, stopsOf, BACK_KEY, WORDING_KEY } from "./answerpath.mjs";
+import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 
 /**
@@ -27,11 +28,14 @@ export async function answerableBack(o) {
   if (!db || o.dryRun) return 0;
   const { said, at } = statementsWithTimes(o.marks ?? []);
   const profile = { ...(o.profile ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
-  const select = `id,company,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
+  const select = `id,company,title,location,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
   const rows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&select=${select}&order=score.desc.nullslast`, 2000).catch(() => null)) ?? [];
   // The questions whole, as the applier met them, with the form's own lines.
   const waiting = (await allRows(db, "answers?or=(answer.is.null,answer.eq.)&select=q_key,question,options", 4000).catch(() => [])) ?? [];
-  const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
+  // Every writing of the person's own record a question cut short may be completed from (wording.mjs): wording only.
+  const everyRow = (await allRows(db, "answers?select=q_key,question,options", 6000).catch(() => [])) ?? [];
+  const wordings = wordingRows({ answers: everyRow, notes: rows.map((r) => r.last_error) }, stopsOf);
+  const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
     .filter((r) => { try { return answerableNow(r, ctx); } catch { return false; } });
@@ -49,5 +53,26 @@ export async function answerableBack(o) {
   }
   console.log(`answer path: ${rows.length} posting(s) parked on questions looked at; every question now answered on the record for ${back.length}; put back in the queue: ${moved}`);
   if (moved) o.used?.("parked postings put back: every question now answered on the record", moved);
-  return moved;
+  // Offered once more only to read whole what the note kept the start of
+  // (answerpath.mjs wordingOffer): where nothing else waits on the person,
+  // and at most a few a round. The same guards, read again by the update.
+  let reread = 0;
+  if (o.reofferColumn) {
+    const taken = new Set(back.map((r) => r.id));
+    const once = rows
+      .filter((r) => !taken.has(r.id) && !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
+      .filter((r) => { try { return wordingOffer(r, ctx); } catch { return false; } })
+      .slice(0, Number(o.wordingLimit ?? 8));
+    if (once.length) {
+      const ok = await db(`jobs?id=in.(${once.map((r) => r.id).join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&or=(reoffered_for.is.null,reoffered_for.not.in.(${BACK_KEY},${WORDING_KEY}))`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), reoffered_for: WORDING_KEY, reoffered_at: new Date().toISOString() }),
+      }).then(() => true).catch(() => false);
+      if (ok) reread = once.length;
+    }
+    console.log(`answer path: parked only on questions cut short with no whole writing on record: offered once more to read them whole ${reread}`);
+    if (reread) o.used?.("parked postings offered once to read cut-short questions whole", reread);
+  }
+  return moved + reread;
 }
