@@ -21,7 +21,7 @@
 // (question_statement) still reads the narrower wordings; the applier's
 // round puts back the postings these settle (answerback.mjs).
 // ============================================================================
-import { questionKey } from "./questionnaire.ts";
+import { conditionsOf, questionKey } from "./questionnaire.ts";
 
 export const GROUP_WORDING_AT = "2026-11-30T14:00:00Z";
 
@@ -30,6 +30,8 @@ export const MORE_STATEMENT_LABELS: Record<string, string> = {
     "Does a relative or a member of your household work for any employer you apply to through ApplyNow? (Answer Yes if you are not sure: each employer's question then comes to you.)",
   other_citizenship:
     "Do you hold the citizenship of any country other than the one in your profile?",
+  licences_complete:
+    "Does your resume list every professional licence, registration and certification you hold (for example a state insurance licence or a FINRA registration)?",
 };
 
 /** As answerpath.mjs EMPLOYER_FAMILIES, word for word (answerpath.test.ts). */
@@ -327,6 +329,32 @@ export function citizenshipOnFile(citizenship: unknown): string | null {
   return COUNTRY[k] ?? null;
 }
 
+const LICENCE_WORDS =
+  /\b(licen[cs]es?|licensed|registrations?|registered|certifications?|certified|certificates?|credentials?)\b/;
+const LICENCE_PLAIN = new Set([
+  "do", "you", "are", "have", "has", "hold", "possess", "carry", "maintain", "any", "a", "an",
+  "active", "current", "currently", "valid", "the", "and", "or", "i", "e", "g", "ie", "eg", "such",
+  "as", "license", "licenses", "licence", "licences", "licensed", "registration", "registrations",
+  "registered", "certification", "certifications", "certified", "certificate", "certificates",
+  "credential", "credentials", "state", "states", "in", "of", "with", "for", "professional",
+  "other", "following", "us", "your", "been", "issued", "good", "standing", "unexpired", "up", "to",
+  "date", "type", "types", "kind", "kinds",
+]);
+
+/** As answerpath.mjs licenceAsked. */
+export function licenceAsked(question: string): { terms: string[] } | null {
+  const k = questionKey(question);
+  if (!/^(do|are|have) you\b/.test(k) || !LICENCE_WORDS.test(k)) return null;
+  if (
+    /\b(driv\w*|cdl|vehicle|motor|explain|which|what|list|provide|if so|if yes|number|expir\w*|willing|able to obtain|obtain|eligible|pursu\w*|process|within|prior to|before|upon|after|start|hire|plan|intend|years?|experience)\b/.test(
+      k,
+    )
+  )
+    return null;
+  if (conditionsOf(k)) return null;
+  return { terms: k.split(" ").filter((w) => w.length >= 2 && !LICENCE_PLAIN.has(w)) };
+}
+
 /**
  * The statement a stopped question is one wording of, beyond the narrower
  * reading of questionnaire.ts statementFor: "resume_complete" for every
@@ -340,6 +368,7 @@ export function moreStatementFor(
 ): string | null {
   if (priorEmployment(question, company)) return "resume_complete";
   if (asksRelatives(question, company)) return "relatives";
+  if (licenceAsked(question)) return "licences_complete";
   const listed = citizenshipAsked(question);
   if (listed) {
     const own = citizenshipOnFile(profile?.["citizenship"]);
@@ -369,6 +398,13 @@ export function moreSettles(
     if (names.some((n) => joined(n).length < 3 || hasWords(words, n))) return false;
     if (q.group && !(at && Date.parse(at) >= Date.parse(GROUP_WORDING_AT))) return false;
     return true;
+  }
+  if (id === "licences_complete") {
+    const asked = licenceAsked(question);
+    if (!asked || said !== "Yes") return false;
+    const words = new Set(questionKey(resume).split(" "));
+    if (asked.terms.some((t) => words.has(t))) return false;
+    return !(!asked.terms.length && [...words].some((w) => LICENCE_WORDS.test(w)));
   }
   return said === "No";
 }

@@ -14,6 +14,7 @@ type Ex = {
   prior: Array<{ q: string; company: string; prior: { group: boolean; variant: string } | null }>;
   relatives: Array<{ q: string; company: string; relatives: boolean }>;
   citizenship: Array<{ q: string; countries: string[] | null }>;
+  licences: Array<{ q: string; terms: string[] | null }>;
   deduce: Array<{
     q: string;
     company: string;
@@ -43,6 +44,10 @@ describe("the answer path, the panel's copy against the engine's", () => {
   it("reads a relative at this employer and the countries a citizenship question lists as the engine does", () => {
     for (const e of ex.relatives) expect([e.q, A.asksRelatives(e.q, e.company)]).toEqual([e.q, e.relatives]);
     for (const e of ex.citizenship) expect([e.q, A.citizenshipAsked(e.q)]).toEqual([e.q, e.countries]);
+    for (const e of ex.licences) {
+      expect([e.q, A.licenceAsked(e.q)?.terms ?? null]).toEqual([e.q, e.terms]);
+      expect([e.q, engine.licenceAsked(e.q)?.terms ?? null]).toEqual([e.q, e.terms]);
+    }
   });
   it("knows the same employers by the same names, and the same countries", () => {
     expect(A.EMPLOYER_FAMILIES).toEqual(data.families);

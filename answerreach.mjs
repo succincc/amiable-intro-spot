@@ -17,8 +17,9 @@
 //    never debarred, the resume lists every employer) and the default facts
 //    confirmed as they stand: an upper bound, since an answer the other way
 //    settles nothing;
-//  - and the answer path's own two statements (no relative at an employer
-//    applied to, no other citizenship), the same way.
+//  - and the answer path's own three statements (no relative at an
+//    employer applied to, no other citizenship, a resume that lists every
+//    licence), the same way.
 //
 // For each: postings every question of which is answered, by the furthest
 // step it needed (verified, derived, deduced, written), the distinct items
@@ -42,7 +43,7 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 
 const STEPS = ["verified", "derived", "deduced", "generated"];
 const SETTLING = { terminated: "No", restrictive_agreement: "No", debarment: "No", resume_complete: "Yes" };
-const MORE = { relatives: "No", other_citizenship: "No" };
+const MORE = { relatives: "No", other_citizenship: "No", licences_complete: "Yes" };
 
 /** The kind of an item left for the person, never its words. */
 export function askKind(ask) {
@@ -59,7 +60,7 @@ export function askKind(ask) {
  * itemsBySource, modelCalls }. Pure, so unit.mjs holds it to made-up rows.
  */
 export function reach(jobs, ctx) {
-  const out = { postings: 0, answerable: 0, back: 0, byStep: Object.fromEntries(STEPS.map((s) => [s, 0])), asks: new Map(), askKinds: {}, items: 0, itemsBySource: {}, modelCalls: 0, left: {}, onlyOne: 0 };
+  const out = { postings: 0, answerable: 0, onStems: 0, back: 0, byStep: Object.fromEntries(STEPS.map((s) => [s, 0])), asks: new Map(), askKinds: {}, items: 0, itemsBySource: {}, modelCalls: 0, left: {}, onlyOne: 0 };
   for (const j of jobs) {
     const plan = planPosting(j, ctx);
     if (!plan.items.length) continue;
@@ -72,6 +73,7 @@ export function reach(jobs, ctx) {
     if (plan.asks.length === 1) out.onlyOne++;
     if (plan.answerable) {
       out.answerable++;
+      if (plan.onStems) out.onStems++;
       out.modelCalls += plan.modelCalls;
       const furthest = STEPS.filter((s) => plan.items.some((i) => i.source === s)).pop() ?? "verified";
       out.byStep[furthest]++;
@@ -92,7 +94,7 @@ export function reachLines(name, r) {
   const top = Object.entries(r.askKinds).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${k} ${n}`).join("; ");
   const freeing = [...r.asks.entries()].filter(([a]) => /^(statement|fact|selfid|profile):/.test(a)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([a, n]) => `${a} holds ${n}`).join("; ");
   return [
-    `${name}: postings parked on questions ${r.postings}; every question answered ${r.answerable} (furthest step: ${steps}); the applier's round would put back ${r.back}`,
+    `${name}: postings parked on questions ${r.postings}; every question answered ${r.answerable} (furthest step: ${steps}; of them resting on a stop the note kept only the start of, read whole by the applier on the form: ${r.onStems}); the applier's round would put back ${r.back}`,
     `${name}: questions on those postings ${r.items} (${Object.entries(r.itemsBySource).map(([k, n]) => `${k} ${n}`).join(", ")}); distinct items left for the person ${r.asks.size}${top ? ` (${top})` : ""}`,
     ...(freeing ? [`${name}: one-time items and the postings each holds: ${freeing}`] : []),
     `${name}: questions left for the person, by kind: ${Object.entries(r.left).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join("; ") || "none"}; postings waiting on one item only ${r.onlyOne}`,
@@ -151,7 +153,7 @@ async function main() {
   const rAfter = reach(jobs, after);
   for (const l of reachLines("after the four statements and the held facts", rAfter)) console.log(l);
   const rAll = reach(jobs, all);
-  for (const l of reachLines("and the answer path's two statements", rAll)) console.log(l);
+  for (const l of reachLines("and the answer path's three statements", rAll)) console.log(l);
 
   // The review's unverified answers on file: what the record settles now, without asking.
   const unverified = answers.filter((a) => a.confirmed === true && String(a.answer ?? "").trim() && a.provenance !== "person");

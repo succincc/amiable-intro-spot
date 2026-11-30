@@ -541,6 +541,80 @@
    },
    "at": "2026-12-01T00:00:00Z",
    "answer": "Yes"
+  },
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\nCERTIFICATIONS\nCPR certified\n",
+   "statements": {
+    "licences_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nInsurance Agent | Gamma Mutual | 2021 - Present\n",
+   "statements": {
+    "licences_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Do you hold any professional licenses?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\nCERTIFICATIONS\nCPR certified\n",
+   "statements": {
+    "licences_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  }
+ ],
+ "licences": [
+  {
+   "q": "Do you have any FINRA registrations, state insurance licenses and/or NMLS?",
+   "terms": [
+    "finra",
+    "insurance",
+    "nmls"
+   ]
+  },
+  {
+   "q": "Do you hold an active RN license?",
+   "terms": [
+    "rn"
+   ]
+  },
+  {
+   "q": "Do you have a valid driver's license?",
+   "terms": null
+  },
+  {
+   "q": "Are you willing to obtain a state insurance license within 90 days of hire?",
+   "terms": null
+  },
+  {
+   "q": "Do you have a CPR certification? If yes, provide the expiration date.",
+   "terms": null
+  },
+  {
+   "q": "Do you have at least 2 years of experience and a forklift certification?",
+   "terms": null
+  },
+  {
+   "q": "Do you hold any professional licenses?",
+   "terms": []
   }
  ]
 }

@@ -70,6 +70,7 @@ export const GROUP_WORDING_AT = "2026-11-30T14:00:00Z";
 export const MORE_STATEMENTS = {
   relatives: "Does a relative or a member of your household work for any employer you apply to through ApplyNow? (Answer Yes if you are not sure: each employer's question then comes to you.)",
   other_citizenship: "Do you hold the citizenship of any country other than the one in your profile?",
+  licences_complete: "Does your resume list every professional licence, registration and certification you hold (for example a state insurance licence or a FINRA registration)?",
 };
 
 // ---------------------------------------------------------------------------
@@ -308,6 +309,39 @@ export function asksRelatives(question, company = "") {
   return namesEmployer(k, company);
 }
 
+const LICENCE_WORDS = /\b(licen[cs]es?|licensed|registrations?|registered|certifications?|certified|certificates?|credentials?)\b/;
+const LICENCE_PLAIN = new Set(["do", "you", "are", "have", "has", "hold", "possess", "carry", "maintain", "any", "a", "an", "active", "current", "currently", "valid", "the", "and", "or", "i", "e", "g", "ie", "eg", "such", "as", "license", "licenses", "licence", "licences", "licensed", "registration", "registrations", "registered", "certification", "certifications", "certified", "certificate", "certificates", "credential", "credentials", "state", "states", "in", "of", "with", "for", "professional", "other", "following", "us", "your", "been", "issued", "good", "standing", "unexpired", "up", "to", "date", "type", "types", "kind", "kinds"]);
+
+/**
+ * Whether a question asks if the person holds a professional licence,
+ * registration or certification (one, or a list), and the words naming it:
+ * { terms } or null. Never a driving licence, a follow-up, one to obtain
+ * later, or one with another condition.
+ */
+export function licenceAsked(question) {
+  const k = questionKey(question);
+  if (!/^(do|are|have) you\b/.test(k) || !LICENCE_WORDS.test(k)) return null;
+  if (/\b(driv\w*|cdl|vehicle|motor|explain|which|what|list|provide|if so|if yes|number|expir\w*|willing|able to obtain|obtain|eligible|pursu\w*|process|within|prior to|before|upon|after|start|hire|plan|intend|years?|experience)\b/.test(k)) return null;
+  if (isCompound(question)) return null;
+  const terms = k.split(" ").filter((w) => w.length >= 2 && !LICENCE_PLAIN.has(w));
+  return { terms };
+}
+
+/**
+ * "No" to a licence the resume does not name, where the person said their
+ * resume lists every licence, registration and certification they hold;
+ * null otherwise (a licence the resume names is the record's to answer:
+ * knowledge.mjs).
+ */
+export function licenceNo(question, p = {}) {
+  const asked = licenceAsked(question);
+  if (!asked || p?.statements?.licences_complete !== "Yes") return null;
+  const words = new Set(questionKey(p?.resume_text ?? "").split(" "));
+  if (asked.terms.some((t) => words.has(t))) return null;
+  if (!asked.terms.length && [...words].some((w) => LICENCE_WORDS.test(w))) return null;
+  return { answer: "No", why: "the person said their resume lists every licence they hold, and it names none of these" };
+}
+
 /**
  * The person's answer to one of MORE_STATEMENTS's questions, or null. "No"
  * (nothing adverse) answers every wording; "Yes" none of them.
@@ -315,6 +349,7 @@ export function asksRelatives(question, company = "") {
 export function moreStatementAnswer(question, p = {}) {
   const company = String(p?.posting_company ?? "");
   if (asksRelatives(question, company)) return p?.statements?.relatives === "No" ? { answer: "No", why: "the person said no relative works for an employer they apply to" } : null;
+  if (licenceAsked(question)) return licenceNo(question, p);
   const listed = citizenshipAsked(question);
   if (listed) {
     const own = citizenshipOnFile(p);
@@ -366,6 +401,7 @@ export function askOf(question, company = "", p = {}) {
   if (priorEmployment(question, company)) return "statement:resume_complete";
   if (asksRelatives(question, company)) return "statement:relatives";
   if (citizenshipAsked(question)) return citizenshipOnFile(p) ? "statement:other_citizenship" : "profile:citizenship";
+  if (licenceAsked(question)) return "statement:licences_complete";
   const fact = factOfQuestion(question);
   if (fact) return `fact:${fact}`;
   const cat = selfIdCategory(question);
@@ -583,6 +619,12 @@ export function stemPlan(stem, company = "", p = {}, at = {}) {
     const names = employerNames(company);
     if (!names.length || names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
     return { answer: "No", why: "the person said their resume lists every employer; the applier reads the whole question on the form" };
+  }
+  // "Will you now or in the future require visa sponsorship ...": the fact
+  // on file, which the applier's rules read against the whole question.
+  if (/^will you (now or in the future |now or in future |now or at any time in the future )?(require|need)\b/.test(k) || /^will you now or in the\b/.test(k)) {
+    const v = String(p?.needs_sponsorship ?? "").trim();
+    return v && /^(yes|no)$/i.test(v) ? { answer: v, why: "the sponsorship fact on file; the applier reads the whole question on the form" } : null;
   }
   if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k)) {
     if (p?.statements?.relatives !== "No") return null;

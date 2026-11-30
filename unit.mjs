@@ -5448,6 +5448,7 @@ quiet.hideJob({ company: "ZQ" });
   const ex = JSON.parse(fs.readFileSync(new URL("./loadtest/answer-path.json", import.meta.url), "utf8"));
   check("answer path: what a prior-employment question asks, in every wording the forms use; never a follow-up, another organisation, a time limit or a competitor", ex.prior.map((e) => { const r = P.priorEmployment(e.q, e.company); return [e.q, r ? { group: r.group, variant: r.variant } : null]; }), ex.prior.map((e) => [e.q, e.prior]));
   check("answer path: a relative at this employer, as one yes or no; never a follow-up, a conflict of interest or another organisation", ex.relatives.map((e) => [e.q, P.asksRelatives(e.q, e.company)]), ex.relatives.map((e) => [e.q, e.relatives]));
+  check("answer path: a professional licence or registration asked of the person, never a driving licence, one to obtain later, a follow-up or a second condition", ex.licences.map((e) => [e.q, P.licenceAsked(e.q)?.terms ?? null]), ex.licences.map((e) => [e.q, e.terms]));
   check("answer path: the countries a citizenship question lists, read whole or not at all", ex.citizenship.map((e) => [e.q, P.citizenshipAsked(e.q)]), ex.citizenship.map((e) => [e.q, e.countries]));
   check("answer path: prior employment Yes from the person's own work history, No only from resume_complete (the larger company only in its widened wording), a relative or another citizenship only from the person's statement", ex.deduce.map((e) => [e.q, e.statements, P.deduce(e.q, { posting_company: e.company, resume_text: e.resume, citizenship: e.citizenship ?? "", statements: e.statements }, [], { resume_complete: e.at })?.answer ?? null]), ex.deduce.map((e) => [e.q, e.statements, e.answer]));
   // The experience rows on file count as the work history too; a one-word name is never read inside a longer one.
@@ -5532,7 +5533,9 @@ quiet.hideJob({ company: "ZQ" });
       P.stemPlan("Do you have a conflict of interest with any relative who wo", "Delta Corp", p, late)?.answer ?? null,
       P.stemPlan("Have you ever work", "Delta Corp", p, late)?.answer ?? null,
       P.machineStop("candidateispreviousworker candidateispreviousworker have you previous"), P.machineStop("Are you 18 or older?"),
-    ], ["No", null, null, "No", null, null, null, P.PREVIOUS_WORKER, "Are you 18 or older?"]);
+      P.stemPlan("Will you now or in the future require visa sponsorship to wo", "Delta Corp", { needs_sponsorship: "No" }, {})?.answer ?? null,
+      P.stemPlan("Will you now or in the future require visa sponsorship to wo", "Delta Corp", {}, {})?.answer ?? null,
+    ], ["No", null, null, "No", null, null, null, P.PREVIOUS_WORKER, "Are you 18 or older?", "No", null]);
   }
   check("answer path: verify.yml runs the reporter as its last step", [/run: node forusers\.mjs answerreach\.mjs\s*$/.test(fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8"))], [true]);
 }
