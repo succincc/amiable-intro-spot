@@ -231,10 +231,27 @@ export function trialReoffer(rows, { env = process.env, mayOffer = () => false }
     .slice(0, cap * TRIAL_REOFFER_EACH);
 }
 
-/** Why the engine's stop was one the reader may take further, in three kinds (for the counts). */
+/** Why the engine's stop was one the reader may take further, by kind (for the counts). */
 export function entryKind(outcome) {
-  return outcome?.help_reason === "no_form" ? "no form reached" : outcome?.help_reason === "error" ? "no button to send by" : "boxes with machine names only";
+  const note = String(outcome?.note ?? "");
+  if (outcome?.help_reason === "no_form") return SMALL_FIRST.test(note) ? "a small first screen, no resume box" : "no form reached";
+  if (outcome?.help_reason === "error") return "no button to send by";
+  return LIST_REFUSED.test(note) ? "a drawn list that would not take its answer" : "boxes with machine names only";
 }
+
+/**
+ * The engine's stop on a form of a few boxes and no resume box (apply.mjs:
+ * it presses nothing there, taking it for a search form). An application
+ * that asks for an email first and the rest on its next screen is drawn
+ * that way too; the reader reads which it is, and a search form it leaves.
+ */
+export const SMALL_FIRST = /^The page has a form with only \d+ fillable field\(s\) and nowhere for a resume\b/;
+/**
+ * An item the engine had the answer on file for, which the page's own
+ * drawn list would not take (apply.mjs "a list would not take the answer on
+ * file for ..."): the widget failed, not the answer.
+ */
+export const LIST_REFUSED = /^a list would not take the answer on file for "/;
 
 const TRIAL = { taken: 0 };
 /** For tests: as at the start of a run. */
@@ -288,15 +305,23 @@ export function fallbackFits(outcome, job) {
   try { host = new URL(job?.apply_url || job?.url).hostname; } catch { return false; }
   if (BOARDS.test(host)) return false;
   const note = String(outcome.note ?? "");
-  if (outcome.help_reason === "no_form") return /^Never reached an application form/.test(note);
+  // No form reached; or a form of a few boxes and no resume box, which the
+  // engine presses nothing on (SMALL_FIRST: an application's email-first
+  // screen is drawn so; a search form the reader leaves as it is).
+  if (outcome.help_reason === "no_form") return /^Never reached an application form/.test(note) || SMALL_FIRST.test(note);
   if (outcome.help_reason === "error") return /^No submit button found after filling/.test(note);
   // Required boxes the engine could name only by their machine names
-  // ("a1", "field_3"): it could not read what they ask. Never where any
-  // item has words, which are the person's questions to answer.
+  // ("a1", "field_3"): it could not read what they ask; or a drawn list it
+  // had the answer on file for and could not set (LIST_REFUSED). Never
+  // where any item is a question with words and no answer, which is the
+  // person's to answer, and never where the note does not list every item
+  // it counts (a list cut short may hide one).
   if (outcome.help_reason === "incomplete") {
     const items = (note.match(/Stopped before clicking:\s*(.*)$/) ?? [])[1];
     const list = String(items ?? "").split(/\s*;\s*/).filter(Boolean);
-    return list.length > 0 && list.every((x) => unreadable(x));
+    const counted = Number((note.match(/\bbut (\d+) required items? (is|are) still empty\b/) ?? [])[1] ?? list.length);
+    if (!list.length || counted !== list.length) return false;
+    return list.every((x) => unreadable(x)) || list.every((x) => unreadable(x) || LIST_REFUSED.test(x));
   }
   return false;
 }
