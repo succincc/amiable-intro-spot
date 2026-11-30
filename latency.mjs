@@ -181,7 +181,11 @@ export function latency({ jobs, events, runs, bar, now = Date.now(), days = 14, 
 }
 
 /** A posting's hiring system as a word: its ats, or "own site" where none is named. */
-export const systemOf = (j) => String(j?.ats ?? "").toLowerCase().trim() || "own site";
+export const systemOf = (j) => {
+  const k = String(j?.ats ?? "").toLowerCase().trim();
+  // A system's own word, never anything longer a row might hold.
+  return !k ? "own site" : /^[a-z0-9_-]{1,24}$/.test(k) ? k : "other";
+};
 
 /** Whether a fast-lane posting is one a timed round may still act on, or acted on. Pure. */
 export function actionable(j, x, env = {}) {
