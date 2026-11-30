@@ -390,6 +390,11 @@ def main():
     con.execute("update loc set zip = nullif(zip, ''), zip3 = nullif(zip3, '')")
     con.execute("alter table loc add column rec_hash varchar")
     con.execute("update loc set rec_hash = md5(concat_ws('|', name, website, category, zip, address, city, size_hint::varchar))")
+    # A source's id held once (a place read twice where boxes or files overlap): the same row chosen every run.
+    dup_ids = con.execute("select count(*) - count(distinct location_id) from loc").fetchone()[0]
+    if dup_ids:
+        con.execute("create or replace table loc as select * from loc qualify row_number() over (partition by location_id order by rec_hash) = 1")
+    man["duplicate_ids_dropped"] = dup_ids
     # One employer, many locations: its own domain, else its name in its state.
     con.execute(r"""alter table loc add column employer_key varchar""")
     con.execute(r"""update loc set employer_key = case when domain is not null then 'd:' || domain else 'n:' || regexp_replace(lower(name), '[^a-z0-9]+', ' ', 'g') || '|' || state end""")
@@ -440,7 +445,7 @@ def main():
     prev = [os.path.join(a.prev, f) for f in os.listdir(a.prev)] if a.prev and os.path.isdir(a.prev) else []
     prev = [p for p in prev if os.path.basename(p).startswith("loc-") and p.endswith(".parquet")]
     if prev:
-        con.execute(f"create table prev as select location_id, rec_hash, state from read_parquet({json.dumps(prev)}, union_by_name=true)")
+        con.execute(f"create table prev as select location_id, min(rec_hash) as rec_hash, any_value(state) as state from read_parquet({json.dumps(prev)}, union_by_name=true) group by 1")
         changes = {}
         for st, new, changed, same in con.execute("select l.state, count(*) filter (where p.location_id is null), count(*) filter (where p.rec_hash <> l.rec_hash), count(*) filter (where p.rec_hash = l.rec_hash) from loc l left join prev p using (location_id) group by 1 order by 1").fetchall():
             changes[st] = {"new": new, "changed": changed, "unchanged": same}
@@ -489,7 +494,7 @@ def main():
     os.rmdir(work)
     with open(os.path.join(a.out, "manifest.json"), "w") as f:
         json.dump(man, f, indent=1)
-    print(json.dumps({k: man[k] for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes")}), flush=True)
+    print(json.dumps({k: man[k] for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes", "duplicate_ids_dropped")}), flush=True)
     for so, sts in by_src.items():
         print(f"by source {so}: {sum(sts.values())} location(s); NJ {sts.get('NJ', 0)}, NY {sts.get('NY', 0)}, PA {sts.get('PA', 0)}")
     for st, r in by_state.items():
