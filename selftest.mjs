@@ -1634,6 +1634,18 @@ const cases = [
       : null,
   },
   {
+    name: "workday sign-in step, account creation off: the same step is said as an account the person must allow, nothing pressed or typed",
+    job: { id: "selftest-wdsi-off", url: `${WORKDAY}/wdsi/job`, apply_url: `${WORKDAY}/wdsi/job`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { create_accounts: false },
+    before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; },
+    expect: (o) =>
+      wdsiThirdParty ? "a third party's sign-in was pressed"
+      : wdsiEmail || acctCreated ? "the sign-in was opened with account creation off"
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : !/account creation/i.test(String(o.note ?? "")) ? `the note does not say where to allow it: ${String(o.note ?? "").slice(0, 90)}`
+      : null,
+  },
+  {
     name: "workday sign-in step: a Create Account/Sign In step with the posting's title, a language picker its one control and its boxes behind Sign in with email, is taken as the wall it is; an account is made and the posting requeued, no third party pressed",
     job: { id: "selftest-wdsi", url: `${WORKDAY}/wdsi/job`, apply_url: `${WORKDAY}/wdsi/job`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { create_accounts: true },

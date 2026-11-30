@@ -14144,6 +14144,15 @@ async function applyToJobOnce(context, job, profile, answers) {
               note: account.reason === "security_questions" ? SECURITY_QUESTIONS_NOTE : `This portal's sign-in rendered no fields at all: ${account.reason}`.slice(0, 300),
             };
           }
+          // The account step, and account creation off: said as that.
+          if (bareSignIn) {
+            return {
+              status: "needs_help",
+              help_reason: "login",
+              filled,
+              note: "This portal needs an account. Turn on account creation in Settings to let the applier register.",
+            };
+          }
         }
         // Three Booz Allen postings came back this way run after run, and
         // "no fields at all" cannot tell a withdrawn posting from a wall.
