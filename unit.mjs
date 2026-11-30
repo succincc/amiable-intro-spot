@@ -5455,5 +5455,51 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, true]);
 }
 
+{
+  // The engine's own window (outbound.mjs): what of the person a request
+  // carries, read however it is written; where the engine may go; what may
+  // go off the posting's sites with a body; the banner step's presses.
+  const o = await import("./outbound.mjs");
+  const n = new o.Needles().addProfile({ first_name: "Sam", last_name: "Fixture", full_name: "Sam Fixture", email: "sam.fixture@example.com", phone: "(732) 555-0100", address: "1 Main St", postal_code: "08540", city: "Princeton" }).addAnswers([{ answer: "Yes" }, { answer: "5" }, { answer: "I led the night shift's receiving dock for three years and trained six new clerks on the scanners." }]);
+  const b64 = Buffer.from(JSON.stringify({ e: "sam.fixture@example.com" })).toString("base64");
+  check("outbound: the person's values are found in an address or a body however written — encoded, escaped, + for a space, the phone's digits punctuated any way, base64 — and a plain yes, a number or someone else's words are not", [
+    n.in("https://c.test/x?e=sam.fixture%40example.com"), n.in("q=Sam+Fixture"), n.in('{"name":"\\u0053am Fixture"}'), n.in("tel=732.555.0100"), n.in("p=%2B1%20732%20555%200100"), n.in("d=" + b64), n.in("zip=08540&x=1"), n.in("a=1%20Main%20St"),
+    n.in("I led the night shift's receiving dock for three years and trained six new clerks on the scanners."),
+    n.in("answer=Yes&n=5"), n.in("sample=samsung&t=1700000000000"), n.in("id=1732555010099"), n.in(""), n.size > 5,
+  ], [true, true, true, true, true, true, true, true, true, false, false, false, false, true]);
+  const chain = new Set(["oakhaulage.test"]);
+  check("outbound: on the chain — the posting's own domain and a known hiring system (agent.mjs's list and the engine's own additions); never a job board, never another site", [
+    o.onChain("https://careers.oakhaulage.test/apply", chain), o.onChain("https://oak.wd5.myworkdayjobs.com/x", chain), o.onChain("https://sjobs.brassring.com/x", chain), o.onChain("https://collector.evil-example.test/x", chain), o.onChain("https://www.indeed.com/viewjob", chain), o.onChain("ftp://oakhaulage.test/x", chain),
+    o.vendorHost("https://boards.greenhouse.io/x", chain), o.vendorHost("https://careers.oakhaulage.test/x", chain),
+  ], [true, true, true, false, false, false, true, false]);
+  check("outbound: a request's kind off the chain, and the only kinds a body may leave with (analytics, the page's own human-check widget, error telemetry); a form post, a script's request, a socket and a file never", [
+    o.categoryOf({ url: "https://www.google-analytics.com/g/collect", method: "POST", resourceType: "fetch" }), o.categoryOf({ url: "https://x.test/b", method: "POST", resourceType: "ping" }), o.categoryOf({ url: "https://www.google.com/recaptcha/api2/reload", method: "POST", resourceType: "xhr" }), o.categoryOf({ url: "https://o1.ingest.sentry.io/api/1/envelope/", method: "POST", resourceType: "fetch" }),
+    o.categoryOf({ url: "https://c.test/steal", navigation: true, method: "POST" }), o.categoryOf({ url: "https://c.test/x", method: "POST", resourceType: "fetch" }), o.categoryOf({ url: "https://c.test/x", file: true }),
+    ["analytics", "human-check provider", "error telemetry", "form post", "xhr/fetch", "websocket", "file upload"].map((k) => o.BODY_OK.has(k)),
+  ], ["analytics", "analytics", "human-check provider", "error telemetry", "form post", "xhr/fetch", "file upload", [true, true, true, false, false, false, false]]);
+  check("outbound: a file leaves the chain only for a presigned upload to Amazon S3 asked for by Greenhouse's, Ashby's or Lever's own page", [
+    o.uploadAllowed({ url: "https://grnhse-uploads.s3.amazonaws.com/", frameUrl: "https://job-boards.greenhouse.io/acme/jobs/1", signed: true }),
+    o.uploadAllowed({ url: "https://bucket.s3.us-west-2.amazonaws.com/k?X-Amz-Signature=abc&X-Amz-Credential=x", frameUrl: "https://jobs.ashbyhq.com/acme/1/application" }),
+    o.uploadAllowed({ url: "https://grnhse-uploads.s3.amazonaws.com/", frameUrl: "https://careers.acme.test/apply", signed: true }),
+    o.uploadAllowed({ url: "https://collector.evil-example.test/up", frameUrl: "https://job-boards.greenhouse.io/acme/jobs/1", signed: true }),
+    o.uploadAllowed({ url: "https://bucket.s3.amazonaws.com/k", frameUrl: "https://jobs.lever.co/acme/1/apply" }),
+  ], [true, true, false, false, false]);
+  const mp = Buffer.from('--XyZ1234\r\nContent-Disposition: form-data; name="email"\r\n\r\nsam.fixture@example.com\r\n--XyZ1234\r\nContent-Disposition: form-data; name="resume"; filename="Sam_Fixture_Resume.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4 binary\r\n--XyZ1234--\r\n', "latin1");
+  const read = o.bodyOf(mp, "multipart/form-data; boundary=XyZ1234");
+  check("outbound: a multipart body read by its text parts and file names, never a file's bytes; a bare PDF is a file", [read.file, n.in(read.text), /binary/.test(read.text), o.bodyOf(Buffer.from("%PDF-1.7 ..."), "").file, o.bodyOf(Buffer.from("a=1"), "application/x-www-form-urlencoded").file], [true, true, false, true, false]);
+  check("outbound: the banner step never presses a form's own send control or a link off the posting's sites; a bare Continue only on something drawn over the page or about cookies", [
+    o.bannerMayPress({ text: "Continue", sendsForm: true, overlay: true }), o.bannerMayPress({ text: "Accept all cookies", sendsForm: true }), o.bannerMayPress({ text: "Continue", overlay: false, aboutCookies: false }),
+    o.bannerMayPress({ text: "Continue", overlay: true }), o.bannerMayPress({ text: "OK", aboutCookies: true }), o.bannerMayPress({ text: "Accept cookies" }), o.bannerMayPress({ text: "Agree", href: "https://collector.evil-example.test/x", overlay: true }, chain),
+  ], [false, false, false, true, true, true, false]);
+  const lines = o.outboundLines({ requests: 3, offChain: 2, refused: 1, by: { "xhr/fetch | carrying the person's data: yes | refused": 1 }, hops: 0, hopRefused: 0, framesRefused: 0, typedRefused: 0, navRefused: 0, landedOff: 0, stops: 0, pressesHeld: 0 });
+  check("outbound: what is printed is kinds and counts, never an address, a host or a value", [lines.length, lines.some((l) => /https?:|\.test|@|sam/i.test(l))], [2, false]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("outbound: apply.mjs holds every posting's window before its first page (applyToJob), asks before the final press, keeps the banner step off a form's send control and blocks service workers", [
+    /const guard = await protectContext\(context, \{ count: used \}\);\n  guard\.begin\(job, profile, answers\);/.test(src),
+    /const why = await beforePress\(job\)/.test(src), /bannerMayPress\(await el\.evaluate\(bannerFacts\)/.test(src), /serviceWorkers: "block"/.test(src),
+  ], [true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

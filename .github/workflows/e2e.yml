@@ -80,12 +80,12 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             ~/pw/node_modules
-          key: pw-1.49.0-${{ runner.os }}
+          key: pw-1.63.0-${{ runner.os }}
       - name: Install Playwright + Chromium, and PostgREST (checked against a known hash)
         run: |
           set -euo pipefail
           mkdir -p "$HOME/pw" && cd "$HOME/pw"
-          if [ ! -d node_modules/playwright ]; then npm init -y >/dev/null; npm install --no-audit --no-fund playwright@1.49.0; fi
+          if [ ! -d node_modules/playwright ]; then npm init -y >/dev/null; npm install --no-audit --no-fund playwright@1.63.0; fi
           npx playwright install --with-deps chromium
           command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
           # Beside the app's own packages, not in place of them.
