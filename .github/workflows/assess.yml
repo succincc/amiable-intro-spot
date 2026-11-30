@@ -1,0 +1,73 @@
+# The assessment lane (assessrun.mjs): OFF unless started by hand with a mode.
+#
+#   rehearse  open each assessment the rules allow opening, read what it asks
+#             for, decide; type nothing, press nothing, record nothing
+#   on        complete what may be completed: an employer's screening
+#             questionnaire from verified facts; a test only where the
+#             employer or provider permits BOTH AI help and someone else
+#             completing it, in writing; everything else stays the person's
+#
+# Bounded: at most `limit` assessments per person (10 at most). No schedule:
+# nothing here runs unless the coordinator starts it. Counts only in the log.
+name: assess
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "off | rehearse | on"
+        required: true
+        default: "off"
+      limit:
+        description: "assessments per person, at most 10"
+        required: false
+        default: "3"
+      model:
+        description: "on: written answers by the free model, from the de-identified resume"
+        required: false
+        default: "off"
+permissions:
+  contents: read
+concurrency:
+  group: assess-lane
+  cancel-in-progress: false
+jobs:
+  lane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.63.0-${{ runner.os }}
+      - name: Install Playwright + Chromium
+        if: ${{ inputs.mode == 'rehearse' || inputs.mode == 'on' }}
+        run: |
+          set -euo pipefail
+          PW_DIR="$HOME/pw"
+          mkdir -p "$PW_DIR"
+          cd "$PW_DIR"
+          if [ ! -d node_modules/playwright ]; then
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright@1.63.0
+          fi
+          npx playwright install --with-deps chromium
+          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: The assessment lane, per person (counts only)
+        env:
+          ASSESS_LANE: ${{ inputs.mode }}
+          ASSESS_LIMIT: ${{ inputs.limit }}
+          ASSESS_MODEL: ${{ inputs.model }}
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node forusers.mjs assessrun.mjs

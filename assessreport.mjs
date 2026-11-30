@@ -17,7 +17,7 @@ export const WORDS = {
   providers: "hirevue traitify shl criteria testgorilla wonderlic codility hackerrank codesignal coderpad coderbyte karat harver pymetrics plum predictive_index hogan caliper culture_index arctic_shores spark_hire willo vidcruiter vervoe glider imocha mettl eskill indeed_assessments talogy aon saville sova thomas berke hireflix myinterview interviewstream talview testdome adaface alooba toggl_hire testlify xobin classmarker prove_it typing_test devskiller hackerearth codingame qualified woven byteboard bryq talentlens korn_ferry prevue assessfirst mcquaig omnia birkman gallup disc checkr hireright sterling first_advantage accurate goodhire certn skillsurvey checkster crosschq xref",
   kinds: "screening_questionnaire skills_test cognitive personality video_interview coding work_sample written_questions background_check reference_check unknown",
   reasons: "factual_form no_link ai_prohibited delegation_prohibited delegation_not_stated ai_not_stated measures_the_person both_permitted_agent_not_live both_permitted form_stopped refused_by_database consent_and_identity their_referees",
-  states: "invited reminded completed expired person form_engine agent permitted prohibited employer_email provider_email provider_page invitation login open unreadable email portal stated past_due page_expired rejected not_needed",
+  states: "applynow_form applynow_agent invited reminded completed expired person form_engine agent permitted prohibited employer_email provider_email provider_page invitation login open unreadable email portal stated past_due page_expired rejected not_needed",
 };
 
 const t = (iso) => {
@@ -61,7 +61,7 @@ export function assessReport({ assessments = [], now = Date.now(), days = 60 }) 
   const open = list.filter((a) => a.status === "invited" || a.status === "reminded");
   const missed = list.filter((a) => a.status === "expired").length;
   const doneBy = {};
-  for (const a of done) doneBy[a.completed_by ?? "employer_email"] = (doneBy[a.completed_by ?? "employer_email"] ?? 0) + 1;
+  for (const a of done) { const k = a.submission?.by ?? a.completed_by ?? "employer_email"; doneBy[k] = (doneBy[k] ?? 0) + 1; }
   lines.push(`  done ${done.length} ${JSON.stringify(doneBy)}; of those with a due date, done by it ${share(onTime, dated.length, 5)}; missed (expired) ${missed}`);
   lines.push(`  open ${open.length}: past due ${open.filter((a) => t(a.due_at) !== null && t(a.due_at) < now).length}, due within 3 days ${open.filter((a) => t(a.due_at) !== null && t(a.due_at) >= now && t(a.due_at) - now <= 3 * DAY).length}, no due date ${open.filter((a) => t(a.due_at) === null).length}; reminded 3 days ahead ${list.filter((a) => a.early_reminded_at).length}, on the last day ${list.filter((a) => a.reminded_at).length}`);
   lines.push(`  time from invitation to done ${spread(done.map((a) => gapH(a.invited_at, a.completed_at)).filter((h) => h >= 0))}`);
@@ -106,6 +106,7 @@ async function main() {
   )) ?? [];
   // Only the evidence's shape is counted; its words never leave this process.
   for (const a of assessments) if (Array.isArray(a.permission_evidence)) a.permission_evidence = a.permission_evidence.map((e) => ({ about: e?.about, where: e?.where, stance: e?.stance }));
+  for (const a of assessments) if (a.submission) a.submission = { by: a.submission.by ?? null, submitted_at: a.submission.submitted_at ?? a.submission.pressed_at ?? null, confirmed_at: a.submission.confirmed_at ?? null };
   // Only whether there is a link is counted; the link itself never leaves this process.
   for (const a of assessments) if ("link" in a) { a.has_link = Boolean(a.link); delete a.link; }
   for (const line of assessReport({ assessments, days })) console.log(line);
