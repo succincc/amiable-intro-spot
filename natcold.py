@@ -458,7 +458,8 @@ def main():
     prev = [os.path.join(a.prev, f) for f in os.listdir(a.prev)] if a.prev and os.path.isdir(a.prev) else []
     prev = [p for p in prev if os.path.basename(p).startswith("loc-") and p.endswith(".parquet")]
     if prev:
-        con.execute(f"create table prev as select location_id, min(rec_hash) as rec_hash, any_value(state) as state from read_parquet({json.dumps(prev)}, union_by_name=true) where state in ({st_list}) group by 1")
+        prev_list = ", ".join("'" + p.replace("'", "''") + "'" for p in prev)
+        con.execute(f"create table prev as select location_id, min(rec_hash) as rec_hash, any_value(state) as state from read_parquet([{prev_list}], union_by_name=true) where state in ({st_list}) group by 1")
         changes = {}
         for st, new, changed, same in con.execute("select l.state, count(*) filter (where p.location_id is null), count(*) filter (where p.rec_hash <> l.rec_hash), count(*) filter (where p.rec_hash = l.rec_hash) from loc l left join prev p using (location_id) group by 1 order by 1").fetchall():
             changes[st] = {"new": new, "changed": changed, "unchanged": same}
