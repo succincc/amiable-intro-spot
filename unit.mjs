@@ -5420,7 +5420,11 @@ quiet.hideJob({ company: "ZQ" });
     ids({ AGENT_TRIAL: "2" }, {}), ids({ AGENT_TRIAL: "2" }, { mayOffer: () => "yes" }),
     A.TRIAL_REOFFER_EACH, typeof A.COUNTED.trialPutBack,
     /await requeueForTrial\(\);/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
-  ], [[], [], [], [], ["a", "b"], ["a", "b", "h", "i"], ["a", "b", "h", "i", "j", "k"], [], [], 2, "string", true]);
+    // A rehearsal looks at a posting once in a run: both ways of claiming skip what it has already looked at.
+    (fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/if \(DRY_RUN\) REHEARSED\.add\(/g) ?? []).length,
+    /if \(REHEARSED\.has\(row\.id\)\) continue;/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+    /if \(REHEARSED\.has\(got\.id\)\) \{ parked\.push\(got\); break; \}/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [[], [], [], [], ["a", "b"], ["a", "b", "h", "i"], ["a", "b", "h", "i", "j", "k"], [], [], 2, "string", true, 3, true, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

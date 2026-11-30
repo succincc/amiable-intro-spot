@@ -15809,6 +15809,11 @@ const main = async () => {
   }
   // Taken up by a worker in this run and not yet finished.
   const IN_HAND_JOBS = new Set();
+  // Postings a rehearsal has already looked at in this run. A dry run puts
+  // each back in the queue as it found it, and the same run then claimed it
+  // again and again until its count ran out: two postings were opened
+  // thirteen times between them (30 Nov 2026, run 46337622857). Once each.
+  const REHEARSED = new Set();
   let sameJobSkipped = 0;
 
   // Applications already sent to each employer today. Ten, where it was
@@ -16332,6 +16337,7 @@ const main = async () => {
               // postings stay queued and are tried again as those days pass;
               // every other employer goes on as before.
               if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0)) continue;
+              if (REHEARSED.has(row.id)) continue;
               if (BUSY_COMPANIES.has(companyOf(row)) || CLAIMING.has(companyOf(row))) continue;
               // An employer whose form stopped one application in this run
               // will stop the next for the same reason — and a portal that
@@ -16399,7 +16405,7 @@ const main = async () => {
                     updated_at: new Date().toISOString(),
                   }),
                 }).catch(() => null)) ?? [];
-              if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } break; }
+              if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } if (DRY_RUN) REHEARSED.add(row.id); break; }
               CLAIMING.delete(companyOf(row));
             }
           }
@@ -16421,7 +16427,10 @@ const main = async () => {
             const claimed = await rpc("claim_next_job");
             const got = Array.isArray(claimed) ? claimed[0] : claimed;
             if (!got) break;
-            if (!want || String(got.ats ?? "").toLowerCase() === want) { job = got; break; }
+            // A rehearsal's own posting handed out again: put back, and
+            // nothing more is asked of the queue by this worker.
+            if (REHEARSED.has(got.id)) { parked.push(got); break; }
+            if (!want || String(got.ats ?? "").toLowerCase() === want) { job = got; if (DRY_RUN) REHEARSED.add(got.id); break; }
             parked.push(got);
           }
           for (const p2 of parked) {
@@ -16596,6 +16605,7 @@ const main = async () => {
       const patch = DRY_RUN
         ? { status: "queued", attempts: 0, help_reason: null }
         : { status: outcome.status };
+      if (DRY_RUN) REHEARSED.add(job.id);
       if (outcome.status === "applied") {
         patch.applied_at = new Date().toISOString();
         patch.confirm_state = "pending";
