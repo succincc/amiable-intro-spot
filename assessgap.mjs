@@ -42,7 +42,9 @@ export function assessGap({ assessments = [], emails = [], profile = {}, zone = 
     const seen = new Set();
     for (const e of emails ?? []) {
       if (!e || seen.has(e.message_id) || e.message_id === a.message_id) continue;
-      if ((a.job_id && e.job_id === a.job_id) || (invite?.thread_id && e.thread_id === invite.thread_id)) {
+      // As the agent's pass reads them: its conversation whole; other mail about the application where its subject is about an assessment.
+      const inThread = invite?.thread_id && e.thread_id === invite.thread_id;
+      if (inThread || (a.job_id && e.job_id === a.job_id && lib.ABOUT_ASSESSMENT.test(String(e.subject ?? "")))) {
         seen.add(e.message_id);
         out.push(e);
       }
@@ -64,7 +66,7 @@ export function assessGap({ assessments = [], emails = [], profile = {}, zone = 
     if (!a.due_at) {
       const said = (m) => lib.deadlineOf(`${m.subject ?? ""}\n${m.body ?? ""}`, new Date(Date.parse(m.received_at ?? "") || now), zone);
       const words = (m) => DEADLINE_WORDS.test(`${m.subject ?? ""}\n${String(m.body ?? "").split(LINKS_MARK)[0]}`);
-      if (portal) inc(noDue, !aboutIt.length ? "recorded at the employer's page; no mail about the application" : aboutIt.some(said) ? "recorded at the employer's page; mail about it states one (the backfill takes it)" : aboutIt.some(words) ? "recorded at the employer's page; mail about it has deadline words the reader does not take" : "recorded at the employer's page; mail about it states no deadline");
+      if (portal) inc(noDue, !aboutIt.length ? "recorded at the employer's page; no mail about its assessment" : aboutIt.some(said) ? "recorded at the employer's page; mail about its assessment states one (the backfill takes it)" : aboutIt.some(words) ? "recorded at the employer's page; mail about its assessment has deadline words the reader does not take" : "recorded at the employer's page; mail about its assessment states no deadline");
       else if (!invite) inc(noDue, "the invitation is not stored");
       else if (said(invite)) inc(noDue, "the invitation states one (the backfill takes it)");
       else if (aboutIt.some(said)) inc(noDue, "later mail states one (the backfill takes it)");
