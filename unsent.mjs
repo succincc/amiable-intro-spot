@@ -160,6 +160,10 @@ async function main() {
     const answers = await get("answers?confirmed=eq.true&select=id,q_key,question,provenance,generated").catch(() => get("answers?confirmed=eq.true&select=id,q_key,question").catch(() => []));
     const why = {};
     for (const a of answers) { const w = withheldWhy(a); if (w) why[w] = (why[w] ?? 0) + 1; }
+    // What the person has said about when they can work: answers about days, shifts, hours, weekends or nights, by whose on record (counts only).
+    const avail = {};
+    for (const a of answers) if (/\b(days?|shifts?|weekends?|nights?|evenings?|overnight|hours|availab\w*|schedule)\b/i.test(String(a.question || a.q_key || "")) && !/\bstart\b|notice period/i.test(String(a.question || a.q_key || ""))) avail[a.provenance ?? "not recorded"] = (avail[a.provenance ?? "not recorded"] ?? 0) + 1;
+    console.log(`  saved answers about when the person can work (days, shifts, hours), by whose on record: ${JSON.stringify(sorted(avail))}`);
     console.log(`  saved answers confirmed on file ${answers.length}; left unused as not said by the person, by whose on record | why (a fact is withheld only while it is held): ${JSON.stringify(sorted(why))}`);
   }
   console.log(`  parked only on kinds that are the person's alone (prior employment, sponsorship, self-identification…; never answered here): ${s.onlyPersonKinds}; with an availability or schedule question ${s.withAvailability}, of those held by it alone ${s.availabilityAlone}`);
