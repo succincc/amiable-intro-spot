@@ -44,8 +44,19 @@ export const secondWait = (): number => lastWait;
 /** Whether this looks like a Groq key at all. */
 export const looksLikeSecondKey = (key: unknown): key is string => /^gsk_[A-Za-z0-9]{20,120}$/.test(String(key ?? "").trim());
 
-/** Ask the second model. Null where it has nothing to say; never throws. */
-export async function callSecond(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number; timeoutMs?: number }): Promise<string | null> {
+/**
+ * Ask the second model. Null where it has nothing to say; never throws.
+ * What it is sent is de-identified first and put back after (deident.ts).
+ */
+export async function callSecond(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number; timeoutMs?: number; personal?: unknown }): Promise<string | null> {
+  const { deidentify, reidentify, personalFacts, PLACEHOLDER_RULE } = await import("@/lib/deident");
+  const d = deidentify(opts.prompt, personalFacts(opts.personal));
+  const prompt = d.replaced ? `${PLACEHOLDER_RULE}\n\n${d.text}` : d.text;
+  const text = await callSecondAsIs({ ...opts, prompt });
+  return text === null ? null : reidentify(text, d.map);
+}
+
+async function callSecondAsIs(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number; timeoutMs?: number }): Promise<string | null> {
   if (!looksLikeSecondKey(opts.apiKey)) {
     lastRefusal = "the key on file is not shaped like a Groq key";
     return null;

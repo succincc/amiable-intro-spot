@@ -168,7 +168,21 @@ async function once(
  * quota recovers tomorrow, a retired model needs a config change, and a
  * rejected key type needs a different key entirely.
  */
-export async function callGemini(opts: {
+export async function callGemini(opts: Parameters<typeof callGeminiAsIs>[0] & {
+  /** The person's profile, where the caller has it: their identifiers are kept back too (deident.ts). */
+  personal?: unknown;
+}): Promise<string> {
+  // What leaves for the free model is not who the person is (deident.ts):
+  // identifiers become placeholders, sensitive values are cut, and the
+  // reply has the placeholders put back here.
+  const { deidentify, reidentify, personalFacts, PLACEHOLDER_RULE } = await import("@/lib/deident");
+  const d = deidentify(opts.prompt, personalFacts(opts.personal));
+  const prompt = d.replaced ? `${PLACEHOLDER_RULE}\n\n${d.text}` : d.text;
+  const text = await callGeminiAsIs({ ...opts, prompt });
+  return reidentify(text, d.map);
+}
+
+async function callGeminiAsIs(opts: {
   prompt: string;
   apiKey: string;
   model?: string | undefined;

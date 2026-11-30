@@ -78,6 +78,21 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs effectiveness.mjs
+      # The shared free-model pool (provision.mjs): each shared key's state
+      # from a check that spends nothing (a list of its models), the pool's
+      # documented requests a day, each person's share and use today,
+      # whether they saved an optional key (yes/no), capacity at 1 to 30
+      # people, and the cost ($0). Counts and states only, never a key.
+      - name: The shared free-model pool, its health, each person's share, and capacity (counts only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node forusers.mjs provisionreport.mjs || true
       - name: Questions put to the free models, per portal, and where answers came from
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co

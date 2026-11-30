@@ -880,6 +880,8 @@ export async function draftReply(opts: {
       text = await callGemini({
         prompt,
         apiKey,
+        // The person's identifiers are kept back from the provider (deident.ts).
+        personal: profile,
         model: opts.model,
         temperature: 0.5,
         maxTokens: 500,
@@ -895,7 +897,7 @@ export async function draftReply(opts: {
     const left = opts.deadline ? opts.deadline - Date.now() - 2_000 : 30_000;
     if (left > 3_000) {
       const { callSecond, secondRefusal } = await import("@/lib/second-model.server");
-      text = String((await callSecond({ prompt, apiKey: second, maxTokens: 500, temperature: 0.5, timeoutMs: left })) ?? "");
+      text = String((await callSecond({ prompt, apiKey: second, maxTokens: 500, temperature: 0.5, timeoutMs: left, personal: profile })) ?? "");
       if (!text && !failure) failure = Object.assign(new Error(`second model: ${secondRefusal()}`), { kind: "rate_limit" });
     }
   }
