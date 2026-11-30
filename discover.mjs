@@ -68,7 +68,7 @@ import { neverRead } from "./terms.mjs";
 import { READERS, locate } from "./sysread.mjs";
 import { countedBefore, emptyHeld, heldFromSets, holderOf, pruneCounted, readBoards, remember, HELD_DAYS } from "./additional.mjs";
 import { decideMode, gateFor, savesKind } from "./discogate.mjs";
-import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteRound, postingLinks, resting, turnOf } from "./discofocus.mjs";
+import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteRound, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
 
 process.env.JOBPOSTING_IMPORT_ONLY = "1";
 const { postingsIn, jobLinks, listLink } = await import("./jobposting.mjs");
@@ -564,7 +564,14 @@ export async function readSite(site, ctx) {
       } else if (!blocked(r)) tally.errors++;
     }
   }
-  links = links.filter((u) => !(now - (mine.seen[u] ?? -Infinity) < 7 * DAY)).slice(0, limits.pagesPerSite);
+  links = links.filter((u) => !(now - (mine.seen[u] ?? -Infinity) < 7 * DAY));
+  // A link whose address names a place out of reach is not followed.
+  links = links.filter((u) => {
+    const place = placeOfUrl(u);
+    const v = place ? listing(person, { place }, now) : null;
+    if (v && !v.keep) { bump(tally, v.why); return false; }
+    return true;
+  }).slice(0, limits.pagesPerSite);
 
   // 4. The site's maps: those its robots file names, and the usual one;
   // then those of the employer's other addresses its page links to (its
@@ -606,7 +613,8 @@ export async function readSite(site, ctx) {
         // Already read, and unchanged since: not read again.
         const prev = mine.seen[e.loc];
         if (prev !== undefined && (e.lastmod === null || prev >= e.lastmod)) { bump(tally, "unchanged since read"); tally.listed_out++; continue; }
-        const v = listing(person, { words: slugWords(e.loc), lastmod: e.lastmod }, now);
+        // The place its address names, where it names one (discofocus.mjs slugPlace).
+        const v = listing(person, { words: slugWords(e.loc), lastmod: e.lastmod, place: placeOfUrl(e.loc) }, now);
         if (!v.keep) { bump(tally, v.why); tally.listed_out++; continue; }
         candidates.push(e);
       }
@@ -1141,6 +1149,9 @@ async function round({ started, db, count, record, dbKbSoFar }) {
     systems: found.systems, unfamiliar: Object.fromEntries(Object.entries(found.unfamiliar).slice(0, 50)), feeds_found: found.feedsFound.length,
   });
   console.log(ok ? "discover: this run's counts recorded." : "discover: this run's counts not recorded (the table is not there yet, or refused).");
+  // What was saved goes to be measured and scored at once (discover.yml's
+  // last step), not at measuring's next turn: the run says so in a file.
+  if (process.env.DISCOVER_OUT && saved > 0) { try { fs.appendFileSync(process.env.DISCOVER_OUT, `saved=${saved}\n`); } catch { /* measured at its next turn */ } }
 }
 
 // Run only when started itself, never when another script imports its parts.

@@ -41,6 +41,7 @@
  */
 import { GRACE_MS, intervalFor, rateOf } from "./cadence.mjs";
 import { boardKeyOf } from "./additional.mjs";
+import { STATE_CODE, readLocation, townAt } from "./geo.mjs";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -326,4 +327,54 @@ export function speedOf(rows = [], rounds = []) {
   return Object.fromEntries(Object.entries(by).map(([k, t]) => [k, {
     posted_found_h: median(t.pf), n_found: t.pf.length, found_applied_h: median(t.fa), n_applied: t.fa.length, met_h: median(t.met), rounds: t.met.length,
   }]));
+}
+
+// ---------------------------------------------------------------------------
+// A place in a posting's own address, before its page is fetched
+
+const STATE_CODES = new Set(Object.values(STATE_CODE));
+// Countries named in addresses, as geo.mjs reads them (only those it reads as abroad count).
+const COUNTRIES = new Set(["india", "germany", "philippines", "mexico", "poland", "china", "japan", "brazil", "australia", "singapore", "netherlands", "spain", "france", "italy", "ireland", "united kingdom", "costa rica", "colombia", "argentina", "romania", "hungary", "czech republic", "portugal", "malaysia", "vietnam", "thailand", "israel", "egypt", "south africa", "new zealand"]);
+const title = (w) => w.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+
+/**
+ * The place a posting's address names, as a location to read
+ * ("Fort Collins, CO", "India"), or null. A town counts only where the
+ * list of towns has it in the state that follows it in the address (so
+ * "manager-in-training" is not Indiana); a country only where geo.mjs
+ * reads it as abroad. Many employers' addresses carry the place
+ * ("/job/12345/store-manager-denver-co"): read before the page is fetched,
+ * a posting plainly out of reach costs nothing.
+ */
+export function slugPlace(raw) {
+  let u;
+  try { u = new URL(String(raw ?? "")); } catch { return null; }
+  let text = `${u.pathname} ${[...u.searchParams.values()].join(" ")}`;
+  try { text = decodeURIComponent(text); } catch { /* as it is */ }
+  const w = text.toLowerCase().split(/[^a-z]+/).filter(Boolean).slice(0, 40);
+  for (let i = 1; i < w.length; i++) {
+    let st = null;
+    let span = 1;
+    if (STATE_CODE[`${w[i]} ${w[i + 1] ?? ""}`]) { st = STATE_CODE[`${w[i]} ${w[i + 1]}`]; span = 2; }
+    else if (STATE_CODE[w[i]]) st = STATE_CODE[w[i]];
+    else if (w[i].length === 2 && STATE_CODES.has(w[i].toUpperCase())) st = w[i].toUpperCase();
+    if (!st) continue;
+    for (let k = Math.min(3, i); k >= 1; k--) {
+      const town = title(w.slice(i - k, i).join(" "));
+      if (townAt(town, st)) return `${town}, ${st}`;
+    }
+    i += span - 1;
+  }
+  for (let i = 0; i < w.length; i++) {
+    for (const c of [`${w[i]} ${w[i + 1] ?? ""}`, w[i]]) {
+      if (COUNTRIES.has(c) && readLocation(title(c), {}).onlyAbroad) return title(c);
+    }
+  }
+  return null;
+}
+
+/** slugPlace's place, read as every other place is (geo.mjs), or null. */
+export function placeOfUrl(raw) {
+  const t = slugPlace(raw);
+  return t ? readLocation(t, {}) : null;
 }

@@ -5510,13 +5510,24 @@ quiet.hideJob({ company: "ZQ" });
     { key: "o2", name: "Example Outfitters", url: "https://www.example-outfitters2.test/careers", domain: "example-outfitters2.test", id: "c-1", note: "browser: refused" },
     { key: "cafe", name: "Example Cafe", url: "https://www.example-cafe.test/jobs", domain: "example-cafe.test", id: "c-2" },
   ];
+  // A map whose postings name their places in their addresses: only the one in reach is fetched.
+  pages["https://www.example-grocer.test/robots.txt"] = [200, "User-agent: *\nAllow: /\nSitemap: https://www.example-grocer.test/jobs-sitemap.xml\n", "text/plain"];
+  pages["https://www.example-grocer.test/careers"] = [200, "<html><body><h1>Careers</h1></body></html>", "text/html"];
+  pages["https://www.example-grocer.test/jobs-sitemap.xml"] = [200, `<?xml version="1.0"?><urlset><url><loc>https://www.example-grocer.test/job/101/store-manager-denver-co</loc><lastmod>2026-11-29</lastmod></url><url><loc>https://www.example-grocer.test/job/102/store-manager-miami-fl</loc><lastmod>2026-11-29</lastmod></url><url><loc>https://www.example-grocer.test/job/103/store-manager-pune-india</loc><lastmod>2026-11-29</lastmod></url></urlset>`, "application/xml"];
+  pages["https://www.example-grocer.test/job/101/store-manager-denver-co"] = [200, "<html><body>x</body></html>", "text/html"];
+  sites.push({ key: "grocer", name: "Example Grocer", url: "https://www.example-grocer.test/careers", domain: "example-grocer.test", id: "c-3" });
   const r = await D.discoverRound({ sites, feeds: [], person, gate, state, now, heldIndex: AD.emptyHeld(), boards: new Set(), limits: D.LIMITS });
+  check("discover focus: a place named in a posting's own address is read before its page is fetched — a town only where the list of towns has it in the state after it, a country only where it is abroad — and a posting out of reach is never fetched", [
+    ["https://careers.x.test/job/12345/store-manager-denver-co", "https://x.test/jobs/fort-collins-colorado/cashier/77", "https://x.test/job/R1/Manager-in-Training", "https://x.test/us/en/job/R2/Cashier-Bengaluru-India",
+      "https://x.test/job/new-york-ny-store-manager", "https://x.test/careers/acme-co-cashier-123", "https://x.test/job?location=Aurora%2C%20CO&id=4", "https://x.test/job/shift-lead-12345", "not an address"].map(FO.slugPlace),
+    log.filter((a) => /example-grocer\.test\/job\//.test(a.url)).map((a) => a.url.split("/job/")[1]), [r.by.employer_site.out["too far"], r.by.employer_site.out.abroad],
+  ], [["Denver, CO", "Fort Collins, CO", null, "India", "New York, NY", null, "Aurora, CO", null, null], ["101/store-manager-denver-co"], [1, 1]]);
   check("discover focus, a round: the Greenhouse site is handed on as a board for quick.mjs (in a saving round), the cafe with postings for other titles is told apart from a page with nothing, each site is kept with who it is for its own cadence, and an employment type the person did not choose is set aside on the list's word", [
     r.handons.map((h) => [h.how, h.system, h.id, h.row?.token]), r.by.employer_site.sites,
     [state.s.o2.site.id, state.s.cafe.site.url, Number.isFinite(state.s.cafe.read)],
     P.listing(P.personFrom({}, { titles: ["cashier"], employment_types: ["full_time"] }), { words: "Cashier", types: ["contract"] }).why,
     P.listing(P.personFrom({}, { titles: ["cashier"], employment_types: ["full_time"] }), { words: "Cashier", types: ["full_time"] }).keep,
-  ], [[["board", "greenhouse", "c-1", "exampleoutfitters"]], { "on a system another job reads: handed on": 1, "links to postings, none for a wanted title": 1 }, ["c-1", "https://www.example-cafe.test/jobs", true],
+  ], [[["board", "greenhouse", "c-1", "exampleoutfitters"]], { "on a system another job reads: handed on": 1, "links to postings, none for a wanted title": 1, "listed, none could be wanted or none read": 1 }, ["c-1", "https://www.example-cafe.test/jobs", true],
       "employment type not chosen", true]);
 }
 
