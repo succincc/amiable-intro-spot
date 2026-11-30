@@ -63,6 +63,8 @@ export function againstTarget(ci, target = TARGET) {
 }
 
 const SENIORITY = ["intern", "entry or junior", "mid", "senior, lead or manager", "director or above"];
+// Named here so the printed words are this program's own (quiet.mjs prints nothing else).
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ET = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false, weekday: "short" });
 const etOf = (iso) => {
   const x = ts(iso);
@@ -88,7 +90,7 @@ export const COHORTS = {
     if (!e) return "not recorded";
     return e.hour < 6 ? "00-05" : e.hour < 9 ? "06-08" : e.hour < 12 ? "09-11" : e.hour < 15 ? "12-14" : e.hour < 18 ? "15-17" : "18-23";
   },
-  "weekday applied (ET)": (r) => etOf(r.j.applied_at)?.day ?? "not recorded",
+  "weekday applied (ET)": (r) => { const d = etOf(r.j.applied_at)?.day; return WEEKDAYS.includes(d) ? d : "not recorded"; },
   resume: (r) => (r.s.resume === "none saved" ? "the general one" : `written for the posting${r.s.resumeAt ? ` (${r.s.resumeAt})` : ""}`),
   "pay against the floor": (r) => {
     const pay = postingPay(r.j);
@@ -145,6 +147,13 @@ export function cohortReport({ jobs = [], events = [], emails = [], bar = null, 
   const allCi = wilson(all.judgedInterviews, all.judged);
   lines.push(`  overall interview rate (applications at least ${WINDOWS[0]} days old): ${all.judgedInterviews}/${all.judged}${allCi ? ` = ${pct(allCi.p)} [95% ${pct(allCi.lo)}-${pct(allCi.hi)}]` : ""}; target ${pct(TARGET.lo)}-${pct(TARGET.hi)}: ${againstTarget(allCi)}${all.judged < FLOOR ? " (too few to tell)" : ""}`);
   {
+    // Before any application is old enough, what has come back so far, with its interval: a floor, not a rate.
+    const ci = wilson(all.interviews, all.n);
+    const ages = rows.map((r) => (now - ts(r.j.applied_at)) / DAY).sort((a, b) => a - b);
+    const med = ages.length ? Math.round(ages[Math.floor(ages.length / 2)] * 10) / 10 : null;
+    lines.push(`  so far, at any age (still rising as employers answer): ${all.interviews}/${all.n}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}; median age of an application ${med === null ? "none" : `${med} d`}, oldest ${ages.length ? Math.round(ages[ages.length - 1] * 10) / 10 : 0} d`);
+  }
+  {
     const old30 = rows.filter((r) => (now - ts(r.j.applied_at)) / DAY >= WINDOWS[1]);
     const k = old30.filter((r) => r.o.interview).length;
     const ci = wilson(k, old30.length);
@@ -177,7 +186,8 @@ export function outcomeHeadline({ jobs = [], emails = [], events = [], now = Dat
     const t = tally(rows, now);
     const ci = wilson(t.judgedInterviews, t.judged);
     const young = t.n ? `${pct(t.young14 / t.n)} under 14 d, ${pct(t.young30 / t.n)} under 30 d` : "none";
-    return `${label}: ${t.n} sent; receipt ${t.receipts}, employer response ${t.responses}, rejected ${t.rejections}, interview ${t.interviews}, offer ${t.offers}; too young to judge ${young}; interview rate (at least ${WINDOWS[0]} d old) ${t.judgedInterviews}/${t.judged}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}, target ${pct(TARGET.lo)}-${pct(TARGET.hi)}: ${t.judged < FLOOR ? "too few to tell" : againstTarget(ci)}`;
+    const far = wilson(t.interviews, t.n);
+    return `${label}: ${t.n} sent; receipt ${t.receipts}, employer response ${t.responses}, rejected ${t.rejections}, interview ${t.interviews}, offer ${t.offers}; too young to judge ${young}; interview rate (at least ${WINDOWS[0]} d old) ${t.judgedInterviews}/${t.judged}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}, target ${pct(TARGET.lo)}-${pct(TARGET.hi)}: ${t.judged < FLOOR ? "too few to tell" : againstTarget(ci)}; so far at any age ${t.interviews}/${t.n}${far ? ` = ${pct(far.p)} [95% ${pct(far.lo)}-${pct(far.hi)}]` : ""}`;
   };
   return [
     line("outcomes, every application ApplyNow sent", sent),
@@ -290,10 +300,13 @@ async function main() {
   const floor = payPreference({ profile: profile ?? {}, search: search ?? null }).floor;
   for (const line of cohortReport({ jobs, events, emails, bar: search?.auto_apply_score ?? null, floor, days })) console.log(line);
 
+  // The posting's text is on the row or in the catalogue (full_description, migration 20261128140000).
   const queued = (await first(
+    "jobs?status=eq.queued&select=id,title,company,description:full_description,score,posted_at,found_at,salary_text,salary_min,salary_max,employment_type&order=id.asc",
     "jobs?status=eq.queued&select=id,title,company,description,score,posted_at,found_at,salary_text,salary_min,salary_max,employment_type&order=id.asc",
     "jobs?status=eq.queued&select=id,title,company,description,score,posted_at,found_at,salary_text,salary_min,salary_max&order=id.asc",
   )) ?? [];
+  console.log(`queued postings read ${queued.length}, with text ${queued.filter((j) => String(j.description ?? "").trim().length > 200).length}`);
   const roles = (await rows("experience?select=company,title,start_date,end_date,details&order=created_at.desc&limit=40")) ?? [];
   for (const line of rankingLines({ queued, person: { profile: profile ?? {}, roles, search: search ?? null } })) console.log(line);
   for (const line of coverageLines({ queued: queued.slice(0, 400), profile: profile ?? {}, roles })) console.log(line);

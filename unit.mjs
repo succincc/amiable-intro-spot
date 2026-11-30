@@ -6586,7 +6586,9 @@ quiet.hideJob({ company: "ZQ" });
   check("cohorts: what ApplyNow sent only, receipts and responses counted, young ones counted as too young", [
     /: 50 sent: receipt 30, employer response 7, rejected 4, interview 2, offer 0; too young to judge: 10 under 14 d, 20 under 30 d/.test(lines[0]),
     /2\/40 = 5% \[95% 1\.4%-16\.5%\]/.test(lines[1]),
-  ], [true, true]);
+    /so far, at any age \(still rising as employers answer\): 2\/50 = 4% \[95% 1\.1%-13\.5%\]; median age of an application 35 d, oldest 59 d/.test(lines[2]),
+    lines.filter((l) => /^    (Mon|Tue|Wed|Thu|Fri|Sat|Sun): /.test(l)).length,
+  ], [true, true, true, 7]);
   check("cohorts: a cohort under the floor prints no rate, and the conclusion draws none on two interviews", [
     lines.some((l) => /^    workday: 10 sent.*too few to tell \(0 old enough/.test(l)),
     lines.some((l) => /^  by seniority:$/.test(l)) && lines.some((l) => /^    senior, lead or manager: 10 sent/.test(l)),
@@ -6594,7 +6596,7 @@ quiet.hideJob({ company: "ZQ" });
     /conclusion: none drawn\. 2 interview\(s\)/.test(lines[lines.length - 1]),
   ], [true, true, true, true]);
   const head = C.outcomeHeadline({ jobs, emails, now });
-  check("cohorts: the scorecard's headline lines, every application and 30 days", [head.length, /every application ApplyNow sent: 50 sent;.*interview 2, offer 0; too young to judge 20% under 14 d/.test(head[0]), /target 3%-5%: overlaps/.test(head[0])], [2, true, true]);
+  check("cohorts: the scorecard's headline lines, every application and 30 days", [head.length, /every application ApplyNow sent: 50 sent;.*interview 2, offer 0; too young to judge 20% under 14 d/.test(head[0]), /target 3%-5%: overlaps/.test(head[0]), /so far at any age 2\/50 = 4% \[95% /.test(head[0])], [2, true, true, true]);
 }
 {
   // Fit ranking (fitrank.mjs): essential against preferred, ordering only.

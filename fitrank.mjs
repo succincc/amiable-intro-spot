@@ -74,6 +74,10 @@ const isHead = (l) => {
   return l === l.toUpperCase() || words.every((w) => /^[A-Z0-9(&/]/.test(w) || /^(a|an|and|at|for|in|of|or|the|to|with|you|we)$/.test(w));
 };
 
+const entities = (t) => String(t ?? "").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&(rsquo|lsquo|apos);/g, "'").replace(/&(rdquo|ldquo|quot);/g, '"').replace(/&(ndash|mdash);/g, "-");
+// Education and credentials are the record's to weigh (knowledge.mjs), never a word to look for.
+const SCHOOLING = /\b(degree|diploma|bachelor'?s?|master'?s?|associate'?s? degree|ged|high school|phd|doctorate|or equivalent)\b/i;
+
 /**
  * The posting's lines sorted into essential and preferred.
  * Essential: the minimum section (requirements.mjs) and any line that says
@@ -81,7 +85,8 @@ const isHead = (l) => {
  * any line that says preferred / nice to have / a plus. A line that says
  * both ("required; X preferred") is preferred: the softer word governs.
  */
-export function postingSections(description) {
+export function postingSections(rawDescription) {
+  const description = entities(rawDescription);
   const read = readRequirements(description);
   const essential = new Set(read.lines ?? []);
   const preferred = new Set(read.preferred ?? []);
@@ -174,7 +179,7 @@ export function fitOf(job, person, now = Date.now()) {
     else if (w?.answer === "Yes" || w?.answer == null) weighed.add(r.line);
   }
   for (const line of sec.essential) {
-    if (weighed.has(line)) continue;
+    if (weighed.has(line) || SCHOOLING.test(line)) continue;
     const terms = termsOf(line, company);
     if (terms.length && !terms.some((t) => carries(p.source, t))) essentialUnsupported++;
   }
@@ -182,6 +187,7 @@ export function fitOf(job, person, now = Date.now()) {
 
   let preferredMissing = 0;
   for (const line of sec.preferred) {
+    if (SCHOOLING.test(line)) continue;
     const terms = termsOf(line, company);
     if (terms.length && !terms.some((t) => carries(p.source, t))) preferredMissing++;
   }
