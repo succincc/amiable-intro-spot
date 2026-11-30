@@ -202,11 +202,11 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   if (fresh.length) {
     const opts = { onConflict: "user_id,message_id", ignoreDuplicates: true };
     const { error } = await supabase.from("urgent_notices").upsert(fresh, opts);
-    let kept = error ? 0 : fresh.length;
+    let stored = error ? 0 : fresh.length;
     // One the database refuses never keeps the others from being recorded.
-    if (error) for (const f of fresh) if (!(await supabase.from("urgent_notices").upsert([f], opts)).error) kept++;
-    if (kept) {
-      out.recorded = kept;
+    if (error) for (const f of fresh) if (!(await supabase.from("urgent_notices").upsert([f], opts)).error) stored++;
+    if (stored) {
+      out.recorded = stored;
       const { data: again } = await supabase.from("urgent_notices").select("*").in("message_id", fresh.map((f) => f.message_id)).limit(100);
       for (const n of again ?? []) noticeOf.set(String(n.message_id), n);
     }
