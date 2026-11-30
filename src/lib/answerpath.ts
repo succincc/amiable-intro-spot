@@ -154,7 +154,10 @@ function employmentKey(question: string, company: string): string {
     .replace(/\bthis employer s\b/g, "this employer")
     // "Are you currently (now) or have you ever (previously) been employed by X": now or
     // before, the same as "ever" (which takes in now): read as that (answerpath.mjs).
+    .replace(/\bthe this employer\b/g, "this employer")
     .replace(/^(?:are|were) you (?:currently|presently|now) or have you (?:ever |previously |at any time )*(?:been )?(?=(?:employed|worked|an? (?:employee|contractor))\b)/, "have you ever been ")
+    // "Do you now (work) or have you ever worked at or for X": the same.
+    .replace(/^do you (?:currently |presently |now )(?:work )?or have you (?:ever |previously |at any time )*(?=(?:been employed|worked)\b)/, "have you ever ")
     .replace(/^have you ever been worked\b/, "have you ever worked")
     // "any of the X Family of Companies" (Workday): X and its companies, as
     // "X or any of its companies" reads (mx/answers, 30 Nov 2026).
@@ -184,13 +187,32 @@ const NOT_A_NAME = new Set([
   "your", "you", "if", "who", "which", "where",
 ]);
 const GROUP_TAIL =
-  /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
+  /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|our|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
 
 export type Prior = { names: string[]; group: boolean; variant: "any" | "current" | "capacity" };
 
+/** As answerpath.mjs coreQuestion: the question a label asks before an instruction for the fields that follow, or before itself again. */
+const INSTRUCTION =
+  /^(if (yes|no|so|applicable|you (answered|selected|select|checked) yes)|please (complete|provide|list|enter|include|proceed|continue|skip|answer|indicate|fill|add|note|select)|(select|choose) (one|yes or no)|required)\b/;
+// Only an instruction about the fields that follow (the details go there), never one asking for them in this field.
+const OTHER_FIELDS = /\b(below|next (question|section|page|step)|following (section|sections|questions|fields)|proceed|continue|skip)\b/;
+const THIS_FIELD = /\b(list|dates?|when|where|explain|describe|details? here|in this (field|box|space)|here)\b/;
+export function coreQuestion(question: string, company = ""): { text: string; followUp: boolean } {
+  const raw = String(question ?? "");
+  const at = raw.indexOf("?");
+  if (at < 0) return { text: raw, followUp: false };
+  const first = raw.slice(0, at + 1);
+  const fk = questionKey(first, company);
+  let rest = questionKey(raw.slice(at + 1), company);
+  if (!rest) return { text: raw, followUp: false };
+  while (fk && rest.startsWith(fk)) rest = rest.slice(fk.length).trim();
+  if (!rest) return { text: first, followUp: false };
+  return INSTRUCTION.test(rest) && OTHER_FIELDS.test(rest) && !THIS_FIELD.test(rest) ? { text: first, followUp: true } : { text: raw, followUp: false };
+}
+
 /** As answerpath.mjs priorEmployment. */
 export function priorEmployment(question: string, company = ""): Prior | null {
-  const k = employmentKey(question, company);
+  const k = employmentKey(coreQuestion(question, company).text, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
   if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (

@@ -226,7 +226,10 @@ function employmentKey(question, company) {
     .replace(/\bthis employer s\b/g, "this employer")
     // "Are you currently (now) or have you ever (previously) been employed by X": now or
     // before, the same as "ever" (which takes in now): read as that.
+    .replace(/\bthe this employer\b/g, "this employer")
     .replace(/^(?:are|were) you (?:currently|presently|now) or have you (?:ever |previously |at any time )*(?:been )?(?=(?:employed|worked|an? (?:employee|contractor))\b)/, "have you ever been ")
+    // "Do you now (work) or have you ever worked at or for X": the same.
+    .replace(/^do you (?:currently |presently |now )(?:work )?or have you (?:ever |previously |at any time )*(?=(?:been employed|worked)\b)/, "have you ever ")
     .replace(/^have you ever been worked\b/, "have you ever worked")
     // "any of the X Family of Companies" (Workday): X and its companies, as
     // "X or any of its companies" reads (mx/answers, 30 Nov 2026).
@@ -237,7 +240,7 @@ const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what
 const NOT_EMPLOYMENT = /\b(applied|interview\w*|referred|relatives?|family|household|related to|spouse|partner|competitor|client|customer|vendor|supplier|agency|government|federal|state of|public|military|union|board|director|officer|shareholder|stock|investor|volunteer\w*|student|school|university|college)\b/;
 const CAPACITY_WORDS = new Set(["a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal", "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers", "contractor", "contractors", "consultant", "consultants", "intern", "interns", "co", "op", "coop", "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before", "previously", "past", "the", "ever", "now", "currently", "of", "either", "including"]);
 const NOT_A_NAME = new Set(["in", "last", "past", "months", "month", "years", "year", "since", "during", "within", "before", "after", "as", "when", "while", "capacity", "previously", "ever", "currently", "now", "time", "any", "your", "you", "if", "who", "which", "where"]);
-const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
+const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|our|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
 
 /**
  * What a prior-employment question asks, or null where it is not one this
@@ -247,8 +250,34 @@ const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)
  * "current" (works there now), "capacity" (only as a contractor, an
  * intern, a contingent worker: what a work history does not say).
  */
+/**
+ * The question a field asks, where its label goes on after it with only an
+ * instruction for the fields that follow ("If yes, please complete the
+ * section below"), or with the same question read twice (a label and its
+ * description): { text, followUp }. Anything else after it (another
+ * question, a condition) leaves the label whole. mx/answers, 30 Nov 2026.
+ */
+const INSTRUCTION = /^(if (yes|no|so|applicable|you (answered|selected|select|checked) yes)|please (complete|provide|list|enter|include|proceed|continue|skip|answer|indicate|fill|add|note|select)|(select|choose) (one|yes or no)|required)\b/;
+// Only an instruction about the fields that follow (the details go there), never one asking for them in this field.
+const OTHER_FIELDS = /\b(below|next (question|section|page|step)|following (section|sections|questions|fields)|proceed|continue|skip)\b/;
+const THIS_FIELD = /\b(list|dates?|when|where|explain|describe|details? here|in this (field|box|space)|here)\b/;
+export function coreQuestion(question, company = "") {
+  const raw = String(question ?? "");
+  const at = raw.indexOf("?");
+  if (at < 0) return { text: raw, followUp: false };
+  const first = raw.slice(0, at + 1);
+  const fk = questionKey(first, company);
+  let rest = questionKey(raw.slice(at + 1), company);
+  if (!rest) return { text: raw, followUp: false };
+  // The same question again, once or more (a label read twice).
+  while (fk && rest.startsWith(fk)) rest = rest.slice(fk.length).trim();
+  if (!rest) return { text: first, followUp: false };
+  return INSTRUCTION.test(rest) && OTHER_FIELDS.test(rest) && !THIS_FIELD.test(rest) ? { text: first, followUp: true } : { text: raw, followUp: false };
+}
+
 export function priorEmployment(question, company = "") {
-  const k = employmentKey(question, company);
+  const core = coreQuestion(question, company);
+  const k = employmentKey(core.text, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
   if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (!/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(k)) return null;
@@ -297,7 +326,7 @@ export function priorEmployment(question, company = "") {
   // not what a work history says.
   const excludes = /\b(not including|excluding|except)\b/.test(all);
   const variant = current ? "current" : generic && !excludes ? "any" : "capacity";
-  return { names, group, variant, key: k };
+  return { names, group, variant, key: k, ...(core.followUp ? { followUp: true } : {}) };
 }
 
 /**
@@ -322,6 +351,8 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   // Named on the work history only as a related company: theirs to say.
   if (!there.length && history.some((h) => names.some((n) => historyNames(h, n)))) return null;
   if (there.length) {
+    // A "Yes" that the form follows with fields of details (dates, a manager): those are the person's.
+    if (q.followUp) return null;
     if (q.variant === "any") return { answer: "Yes", why: "the person's own work history names this employer" };
     if (q.variant === "current" && there.some((h) => h.current)) return { answer: "Yes", why: "the person's work history shows them there now" };
     if (q.variant === "current" && p?.statements?.resume_complete === "Yes") return { answer: "No", why: "the work history shows the job there ended, and the person said it is complete" };
@@ -716,6 +747,38 @@ export function fullWording(stop, company = "", waiting = []) {
 }
 
 /**
+ * A stop cut short that more than one whole writing on record starts with
+ * (so which one it is cannot be told from its start), where every one of
+ * them is answered on the record: whichever it is, the applier reading it
+ * whole on the form finds its answer there; it types nothing from the
+ * start alone. { answer: null, why } or null. The review counts such a
+ * posting as answered (questionnaire.ts keyMatches); without this the
+ * engine never put it back. mx/answers, 30 Nov 2026.
+ */
+const ONLY_THEIRS = new Set(["compound", "selfid", "workauth", "sponsorship", "citizenship", "clearance", "criminal", "age", "prior", "termination", "conflict", "restrictive", "ack"]);
+export function everyWholeAnswered(stop, company = "", ctx = {}) {
+  const stopKey = questionKey(stop?.item ?? "", company);
+  if (!stopKey || !stop?.cut) return null;
+  const keys = new Set();
+  for (const a of [...(ctx.wordings ?? []), ...(ctx.waiting ?? []), ...(ctx.answers ?? [])]) {
+    for (const t of [a?.question, a?.q_key]) {
+      const k = t ? questionKey(t, company) : "";
+      if (k && k !== stopKey && keyMatches(stopKey, true, k)) keys.add(k);
+    }
+  }
+  if (!keys.size) return null;
+  const answered = (k) => (ctx.answers ?? []).some((a) => {
+    if (!String(a?.answer ?? "").trim() || a?.confirmed === false) return false;
+    if (![a?.question, a?.q_key].some((t) => t && questionKey(t, company) === k)) return false;
+    if (a?.provenance === "person") return true;
+    let t = "other";
+    try { t = topicOf(a?.question || a?.q_key || "", company); } catch { t = "other"; }
+    return !ONLY_THEIRS.has(t);
+  });
+  return [...keys].every(answered) ? { answer: null, why: "every whole writing its start can be is answered on the record; the applier reads it whole on the form" } : null;
+}
+
+/**
  * One parked posting through the path: { answerable, items: [{ source,
  * ask, cut }], asks, modelCalls }. `ctx.waiting`: the answers rows still
  * waiting for an answer, which hold each question whole as the applier met
@@ -740,7 +803,7 @@ export function planPosting(job, ctx = {}) {
     }
     if (s.cut) {
       // Only the start of it on record: what the applier would answer reading it whole, from the statements alone.
-      const d = stemPlan(s.question, company, p, ctx.at ?? {});
+      const d = stemPlan(s.question, company, p, ctx.at ?? {}) ?? everyWholeAnswered(st, company, ctx);
       if (d) items.push({ source: "deduced", ask: null, cut: true, stem: true, modelCalls: 0, kind: null, why: d.why, question: s.question, options: [] });
       else items.push({ source: "person", ask: askOf(s.question, company, p), cut: true, modelCalls: 0, kind: leftKind(s.question, company, true), why: "cut short, no whole writing on record", question: s.question, options: [] });
       continue;

@@ -193,6 +193,82 @@
    "q": "Are you currently or have you ever been employed by Acme Parts? If so, please list the dates.",
    "company": "Acme Parts",
    "prior": null
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for the Acme Parts family of companies?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Do you have any family members employed by the Acme Parts family of companies?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies? If yes, please list the dates.",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you previously worked for Acme Parts? If yes, please complete the section below. If no, please proceed to the next question.",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you previously worked at Acme Parts? Have you previously worked at Acme Parts?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Are you currently or have you previously been employed by the Acme Parts or any of our subsidiaries?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Do you now or have you previously worked for Acme Parts or any of its subsidiaries?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Do you now work or have you ever worked at or for Acme Parts or any of its affiliates in any capacity?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you previously worked for Acme Parts? Have you applied to Acme Parts before?",
+   "company": "Acme Parts",
+   "prior": null
+  },
+  {
+   "q": "Have you previously worked for Acme Parts as an employee (not a contractor)? If yes, please provide the following information.",
+   "company": "Acme Parts",
+   "prior": null
   }
  ],
  "relatives": [
@@ -675,6 +751,70 @@
    },
    "at": null,
    "answer": null
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-11-29T00:00:00Z",
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Have you previously worked for Acme Parts? If yes, please complete the section below. If no, please proceed to the next question.",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
+   "answer": "No"
+  },
+  {
+   "q": "Have you previously worked for Acme Parts? If yes, please complete the section below. If no, please proceed to the next question.",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
+   "answer": null
+  },
+  {
+   "q": "Have you previously worked at Acme Parts? Have you previously worked at Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
   }
  ],
  "licences": [
