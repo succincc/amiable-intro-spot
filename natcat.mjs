@@ -142,7 +142,7 @@ export function unzipText(buf, wanted = /\.csv$/i) {
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
     const data = b.subarray(start, start + size);
     if (method === 0) return data.toString("latin1");
-    if (method === 8) return zlib.inflateRawSync(data).toString("latin1");
+    if (method === 8) return zlib.inflateRawSync(data, { maxOutputLength: 64 * 1024 * 1024 }).toString("latin1");
     return null;
   }
   return null;
@@ -276,7 +276,7 @@ export function fromPostings(jobs, held, { bar = null, now = Date.now() } = {}) 
   const out = [];
   for (const e of by.values()) {
     tally.employers++;
-    if (held.names.has(e.key) || (e.domain && held.domains.has(e.domain)) || (e.where?.board && held.boards.has(e.where.board)) || (e.where?.domain && held.domains.has(e.where.domain))) { tally.held++; continue; }
+    if (held.names.has(e.key) || (e.where?.board && held.boards.has(e.where.board)) || (e.where?.domain && held.domains.has(e.where.domain))) { tally.held++; continue; }
     if (!e.where) { tally.listing_only++; continue; }
     const row = { key: e.key, name: e.name, careers_url: e.where.careers_url, domain: e.where.domain, board: e.where.board, state: e.state ?? null, source: "found", found_by: e.source, postings: e.postings, eligible: e.eligible, days: e.newest == null ? null : Math.max(0, (now - e.newest) / 86_400_000), size: 0 };
     if (held.urls.has(String(row.careers_url).replace(/\/+$/, "").toLowerCase())) { tally.held++; continue; }

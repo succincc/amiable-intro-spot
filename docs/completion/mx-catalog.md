@@ -1,12 +1,19 @@
 # mx-catalog: national employer catalogue (agent I)
 
-Branch mx/catalog from main 8f2b1e3. Module: natcat.mjs (new). Small edits: origin.mjs (two origin words), unit.mjs (new block), workflows (new natcat.yml, one schedule line in watch.yml, one report step in verify.yml).
+Branch mx/catalog from main 8f2b1e3. New: natcat.mjs, .github/workflows/natcat.yml, loadtest/e2e/natcat.mjs. Small edits: origin.mjs (two origin words, `list:` and `found:`), unit.mjs (one new block), watch.yml (one schedule line), verify.yml (one report step at the end). No migration.
+
+The catalogue supplements internet-wide discovery; it never bounds it. Nothing in discovery consults the catalogue.
 
 | # | Task | Acceptance | Status | Evidence |
 |---|------|-----------|--------|----------|
-| 1 | Sources | legitimate, free, terms recorded | implemented | FDIC BankFind (US gov work, open API, no key), NCES IPEDS HD (public domain). Researched, not read: CMS (no web address), SEC (no web address; UA contact email), NCUA (next), USAJOBS (already read). Not reachable from the dev sandbox (proxy 403): measured on GitHub via verify |
-| 2 | Discovery hook | employer found by any discovery path lands in the catalogue once; discovery unchanged | in progress | |
-| 3 | Integration | company_candidates (shared list), resolver routes to adapters; own-site hold unchanged | in progress | |
-| 4 | Adaptive priority | geography/yield/freshness/size/health score; cadence.mjs keeps real intervals | in progress | |
-| 5 | Measure | verify report on branch | pending | |
-| 6 | Free-tier budget | rows/MB/reads per day at 20,000 | in progress | |
+| 1 | Sources | legitimate, free, terms recorded; no search-engine scraping, nothing paid, nothing invented | implemented | `SOURCES`: FDIC BankFind institutions (U.S. government work, open API, no key), NCES IPEDS HD directory zip (public domain). `NOT_READ`: CMS (no web address field), SEC EDGAR (no web address; asks for a contact email in the UA), NCUA (next), USAJOBS (already read by usajobs.mjs). The dev sandbox's proxy refuses the gov hosts (CONNECT 403); measured on GitHub through verify instead |
+| 2 | Discovery hook (owner's binding clarification) | an employer found by any discovery path lands in the catalogue once; discovery still saves a posting whose employer is not catalogued | tested-synthetic + e2e | Hook point: the `jobs` table, where discover/feeds/crawl/boards/JobPosting/USAJOBS all save (`fromPostings`). unit "natcat: discovery is left as it is": a real `discoverRound` on the synthetic web with nothing catalogued saves all 3 eligible postings; the hook adds 5 employers once (own site or board; USAJOBS and a staffing board's host counted as listing-only, not added); second pass adds 0. e2e (loadtest/e2e/natcat.mjs, PostgREST over the production structure, ports 56781-3): first run added 2, second 0, duplicate names 0, postings 6 before / 6 after: PASS |
+| 3 | Dedup | employer, subsidiary (same domain), domain, board, careers address; found by both paths processed once | tested-synthetic | `heldFrom` + `freshFromList`: a bank found by discovery and on the FDIC list held once; a subsidiary on its parent's domain held; an already catalogued board (greenhouse token) held |
+| 4 | Integration | shared list (company_candidates) read by resolve.mjs; adapter routing by system; own-site hold unchanged | implemented | Rows go in as indexes.mjs/nearby.mjs add them (status pending, origin at the start of the note, carried by the resolver via origin.mjs). The resolver verifies against the system's own list before a board is added (companies, synced to everyone by catalogue_sync). `pathFor`: dedicated adapter / handed to the person (held system) / universal agent pending verification (own-site hold). OWN_SITE_HOLD and HOLD_SYSTEMS untouched |
+| 5 | Adaptive priority | geography (home state, stated places, bordering states; never wider), shown yield, freshness, size, health (errors/429s) | tested-synthetic | `priorityOf` orders the resolver queue and tiers employers (hot 2 h, warm 8 h, dormant 24 h for the budget). Real read intervals stay cadence.mjs's (rate-based, ETag/Last-Modified, 429 Retry-After, per-host pacing) |
+| 6 | Bounded growth | queue topped up, never flooded | tested-synthetic | `roomFor`: at most CATALOGUE_BACKLOG (600) pending, at most CATALOGUE_MAX (400) a run; the lists are asked only when discovery's own finds leave room |
+| 7 | Autonomy | runs on the watch rounds | built, saving off by default | watch.yml `natcat.yml|6|apply=true`; natcat.yml saves only when repository variable CATALOGUE_GROWTH=on, or by hand with apply=true and by_hand=true; otherwise reports |
+| 8 | Measure | per origin: added, verified, read, paths, eligible postings and per 1,000 added | see hand-back | verify on mx/catalog, step "The national catalogue ..." |
+| 9 | Free-tier budget | rows/MB/requests at 20,000 | estimated | `budget(20000)`: 20,000 candidates + ~7,000 boards x 30 people = ~230,000 rows, ~81 MB; ~14,350 reads a day (~84 MB/day, mostly 304s); 10 days for the resolver at 2,000/day. Actions: one natcat run every 6 h (1-2 min each) |
+
+Limit: the hook reads the owner's jobs (natcat runs as the owner, whose login alone may write the shared list). A member's own discoveries are not hooked yet.
