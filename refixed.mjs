@@ -102,7 +102,11 @@ export const UNPROVEN = [
   {
     key: "icims-door",
     why: "iCIMS: its email step's Next is no longer pressed with the email box empty before its own door fills it and accepts its notice (selftest: icims)",
-    note: /^The portal's first step ran its own invisible human check \(/,
+    // Both wordings the door has used: production's six iCIMS stops carry
+    // the older one ("…ran its own human check on the visit and did not let
+    // the email through."; verify 46423677814 attempts, and the 16:00 round
+    // of 30 Nov offered the eleven Eightfold ones and none of these).
+    note: /^The portal's first step ran its own (?:invisible human check \(|human check on the visit and did not let the email through\.)/,
     ats: /^icims$/i,
     at: "2026-11-30T14:00:00Z",
   },
