@@ -29,7 +29,9 @@ export async function answerableBack(o) {
   const profile = { ...(o.profile ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
   const select = `id,company,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
   const rows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&select=${select}&order=score.desc.nullslast`, 2000).catch(() => null)) ?? [];
-  const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
+  // The questions whole, as the applier met them, with the form's own lines.
+  const waiting = (await allRows(db, "answers?or=(answer.is.null,answer.eq.)&select=q_key,question,options", 4000).catch(() => [])) ?? [];
+  const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
     .filter((r) => { try { return answerableNow(r, ctx); } catch { return false; } });

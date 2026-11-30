@@ -59,7 +59,7 @@ export function askKind(ask) {
  * itemsBySource, modelCalls }. Pure, so unit.mjs holds it to made-up rows.
  */
 export function reach(jobs, ctx) {
-  const out = { postings: 0, answerable: 0, back: 0, byStep: Object.fromEntries(STEPS.map((s) => [s, 0])), asks: new Map(), askKinds: {}, items: 0, itemsBySource: {}, modelCalls: 0 };
+  const out = { postings: 0, answerable: 0, back: 0, byStep: Object.fromEntries(STEPS.map((s) => [s, 0])), asks: new Map(), askKinds: {}, items: 0, itemsBySource: {}, modelCalls: 0, left: {}, onlyOne: 0 };
   for (const j of jobs) {
     const plan = planPosting(j, ctx);
     if (!plan.items.length) continue;
@@ -67,7 +67,9 @@ export function reach(jobs, ctx) {
     for (const i of plan.items) {
       out.items++;
       out.itemsBySource[i.source] = (out.itemsBySource[i.source] ?? 0) + 1;
+      if (i.source === "person") out.left[i.kind ?? "other"] = (out.left[i.kind ?? "other"] ?? 0) + 1;
     }
+    if (plan.asks.length === 1) out.onlyOne++;
     if (plan.answerable) {
       out.answerable++;
       out.modelCalls += plan.modelCalls;
@@ -93,6 +95,7 @@ export function reachLines(name, r) {
     `${name}: postings parked on questions ${r.postings}; every question answered ${r.answerable} (furthest step: ${steps}); the applier's round would put back ${r.back}`,
     `${name}: questions on those postings ${r.items} (${Object.entries(r.itemsBySource).map(([k, n]) => `${k} ${n}`).join(", ")}); distinct items left for the person ${r.asks.size}${top ? ` (${top})` : ""}`,
     ...(freeing ? [`${name}: one-time items and the postings each holds: ${freeing}`] : []),
+    `${name}: questions left for the person, by kind: ${Object.entries(r.left).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join("; ") || "none"}; postings waiting on one item only ${r.onlyOne}`,
     `${name}: model calls the written answers would take ${r.modelCalls} (${r.answerable ? (r.modelCalls / r.answerable).toFixed(2) : "0.00"} per application answered; a written answer is composed without a model where every free one is at its limit)`,
   ];
 }
@@ -134,7 +137,8 @@ async function main() {
   // Without a model: what is answered whatever the free models' allowance
   // (a written answer composed from the resume and the posting); with one,
   // counted apart below.
-  const base = { roles, answers: confirmed, search: search ?? null, model: false };
+  const waiting = answers.filter((a) => !String(a.answer ?? "").trim());
+  const base = { roles, answers: confirmed, waiting, search: search ?? null, model: false };
   const now = { ...base, profile: { ...asVerified(profileRow, held), statements: said }, at };
   const after = { ...base, profile: { ...profileRow, statements: { ...SETTLING, ...said } }, at: { ...Object.fromEntries(Object.keys(SETTLING).map((k) => [k, GROUP_WORDING_AT])), ...at } };
   const all = { ...after, profile: { ...after.profile, statements: { ...MORE, ...after.profile.statements } } };

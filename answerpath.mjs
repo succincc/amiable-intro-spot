@@ -43,7 +43,7 @@
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
-import { fitAnswer } from "./options.mjs";
+import { fitAnswer, topicOf } from "./options.mjs";
 import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer } from "./ats.mjs";
@@ -194,14 +194,15 @@ export function historyNames(h, n) {
 function employmentKey(question, company) {
   return questionKey(question, company)
     .replace(/\b(with|for|by|at|to|of) us\b/g, "$1 this employer")
-    .replace(/\bour (bank|organization|group|firm|team|company)\b/g, "this employer")
+    .replace(/\b(our|the) (bank|organization|organisation|group|firm|company)\b/g, "this employer")
     .replace(/\bthis employer s\b/g, "this employer");
 }
 
 const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
 const NOT_EMPLOYMENT = /\b(applied|interview\w*|referred|relatives?|family|household|related to|spouse|partner|competitor|client|customer|vendor|supplier|agency|government|federal|state of|public|military|union|board|director|officer|shareholder|stock|investor|volunteer\w*|student|school|university|college)\b/;
 const CAPACITY_WORDS = new Set(["a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal", "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers", "contractor", "contractors", "consultant", "consultants", "intern", "interns", "co", "op", "coop", "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before", "previously", "past", "the", "ever", "now", "currently", "of", "either", "including"]);
-const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one)?\s*(?:of\s+)?(?:its|their|the)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
+const NOT_A_NAME = new Set(["in", "last", "past", "months", "month", "years", "year", "since", "during", "within", "before", "after", "as", "when", "while", "capacity", "previously", "ever", "currently", "now", "time", "any", "your", "you", "if", "who", "which", "where"]);
+const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
 
 /**
  * What a prior-employment question asks, or null where it is not one this
@@ -238,15 +239,18 @@ export function priorEmployment(question, company = "") {
   const head = m[1];
   // The lead words, before the employer, say only how and when.
   const leadWords = head.replace(/^(have|had|were|are|did|do|has|is) you\b/, "").replace(/,/g, " ").split(" ").filter(Boolean);
-  const LEAD_OK = new Set([...CAPACITY_WORDS, "been", "employed", "worked", "work", "working", "interned", "done", "provided", "performed", "services", "service", "contract", "engaged", "by", "for", "at", "with", "to", "anytime", "at", "time", "also", "still", "presently", "recently", "within", "last", "years", "year", "months", "12", "24", "5", "3", "2", "1"]);
+  const LEAD_OK = new Set([...CAPACITY_WORDS, "but", "not", "excluding", "except", "been", "employed", "worked", "work", "working", "interned", "done", "provided", "performed", "services", "service", "contract", "engaged", "by", "for", "at", "with", "to", "anytime", "at", "time", "also", "still", "presently", "recently", "within", "last", "years", "year", "months", "12", "24", "5", "3", "2", "1"]);
   if (!leadWords.every((w) => LEAD_OK.has(w))) return null;
   // Whom it names: this employer, or another writing of it.
   const residue = entity.replace(/\bthis employer\b/g, " ").replace(/\s+/g, " ").trim();
   const isThis = /\bthis employer\b/.test(entity);
   if (!isThis && !residue) return null;
-  if (residue && !(company && sameFirm(residue, company))) return null;
-  if (residue && residue.split(" ").length > 6) return null;
-  const names = [company, residue].filter((n) => firmWords(n).length);
+  // The other names the question gives the employer ("X Bank, Y or Z"):
+  // each a name, never a time or a condition.
+  const parts = residue ? residue.split(/\s+(?:and or|or)\s+/).map((x) => x.trim()).filter(Boolean) : [];
+  if (parts.length > 4 || parts.some((x) => x.split(" ").length > 5 || x.split(" ").some((w) => NOT_A_NAME.has(w)))) return null;
+  if (!isThis && !(company && parts.length === 1 && sameFirm(parts[0], company))) return null;
+  const names = [company, ...parts].filter((n) => firmWords(n).length);
   if (!names.length) return null;
   const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
   const current = /\b(currently|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
@@ -254,7 +258,10 @@ export function priorEmployment(question, company = "") {
   // does not say in which capacity a job was held.
   const plain = all.replace(/\b(worked|work|working) as an? (contractor|consultant|intern|temp|temporary worker|contingent worker|seasonal worker)\b/g, " ").replace(/\bas an? (contractor|consultant|intern|temp|temporary worker|contingent worker)\b/g, " ");
   const generic = /\b(employed|employee|worked|work|working|done (any )?work|provided (any )?services|performed (any )?services|been engaged)\b/.test(plain);
-  const variant = current ? "current" : generic ? "any" : "capacity";
+  // "but not including as a contingent worker": which capacity counts is
+  // not what a work history says.
+  const excludes = /\b(not including|excluding|except)\b/.test(all);
+  const variant = current ? "current" : generic && !excludes ? "any" : "capacity";
   return { names, group, variant, key: k };
 }
 
@@ -464,17 +471,82 @@ export function stopsOf(note) {
 }
 
 /**
+ * What kind of question is left for the person, for the reports: never its
+ * words. A topic the option chooser knows, or what the question is about.
+ */
+export function leftKind(question, company = "", cut = false) {
+  if (cut) return "cut short, no whole writing on record";
+  if (writtenQuestion(question)) return "written answer";
+  if (priorEmployment(question, company)) return "prior employment";
+  if (asksRelatives(question, company)) return "relative at the employer";
+  if (citizenshipAsked(question)) return "citizenship of listed countries";
+  let t = "other";
+  try { t = topicOf(question, company); } catch { t = "other"; }
+  if (t !== "other") return `topic ${t}`;
+  const k = questionKey(question, company);
+  const kinds = [
+    [/\b(licen[cs]es?|registrations?|certifi\w*|credential)\b/, "licence, registration or certificate"],
+    [/\b(weekends?|shifts?|schedule|availab\w*|hours|days|overnight|nights?|evenings?|holidays?)\b/, "availability or schedule"],
+    [/\b(salary|pay|compensation|wage|rate|hourly)\b/, "pay"],
+    [/\b(start date|when can you start|notice period|start work)\b/, "start"],
+    [/\b(know anyone|personal relationship|relationship with|acquaint\w*|friends?)\b/, "people the person knows at the employer"],
+    [/\b(acknowledge|understand|verification|consent|agree|attest|certify)\b/, "acknowledgement"],
+    [/\b(relocat\w*|travel\w*|commut\w*)\b/, "relocation, travel or commute"],
+    [/\b(driv\w*|vehicle|transportation)\b/, "driving or transport"],
+    [/\b(lift|pounds|lbs|physical|stand|standing|walk)\b/, "physical"],
+    [/\b(language|speak|bilingual|fluent)\b/, "language"],
+    [/\b(experience|years|skilled|proficien\w*|familiar)\b/, "experience or skill"],
+    [/\b(degree|education|school|gpa|graduat\w*)\b/, "education"],
+    [/\b(non ?compete|agreement|restrict\w*)\b/, "agreements"],
+  ];
+  for (const [re, name] of kinds) if (re.test(k)) return name;
+  if (/\bthis employer\b/.test(k)) return "other, about this employer";
+  if (/^(are|do|does|did|have|has|had|will|would|can|could|is|were|was) you\b/.test(k)) return "other yes or no";
+  return "other";
+}
+
+/** Whether a stop's question is this one: as src/lib/questionnaire.ts keyMatches (a stop cut short, as far as it goes). */
+function keyMatches(stopKey, cut, key) {
+  if (!stopKey || !key) return false;
+  if (stopKey === key) return true;
+  if (!cut) return false;
+  const stem = stopKey.replace(/ ?\S*$/, "");
+  return stem.length >= 30 && key.startsWith(`${stem} `);
+}
+
+/**
+ * A stop as the form wrote it: where the applier recorded the question
+ * whole when it met it (an answers row still waiting for its answer, with
+ * the form's own lines), that one writing and its lines; otherwise the
+ * stop's own words, cut short or not. As the review reads it
+ * (questionnaire.ts buildQuestionnaire).
+ */
+export function fullWording(stop, company = "", waiting = []) {
+  const stopKey = questionKey(stop.item, company);
+  const keyOf = (a) => questionKey(a?.question || a?.q_key || "", company);
+  const rows = (waiting ?? []).filter((a) => [a?.question, a?.q_key].some((t) => t && keyMatches(stopKey, stop.cut, questionKey(t, company))));
+  const keys = [...new Set(rows.map(keyOf))];
+  if (keys.length !== 1) return { question: stop.item, options: [], cut: stop.cut };
+  const lines = (r) => (Array.isArray(r?.options) ? r.options.map((o) => String(o?.text ?? o ?? "").trim()).filter(Boolean) : []);
+  const best = rows.reduce((b, r) => (lines(r).length > lines(b).length ? r : b), rows[0]);
+  return { question: String(best.question || best.q_key), options: lines(best).slice(0, 60), cut: false };
+}
+
+/**
  * One parked posting through the path: { answerable, items: [{ source,
- * ask, cut }], asks, modelCalls }. A stop cut short is never taken as
+ * ask, cut }], asks, modelCalls }. `ctx.waiting`: the answers rows still
+ * waiting for an answer, which hold each question whole as the applier met
+ * it. A stop cut short with no whole writing on record is never taken as
  * answered (its words are not all there); the person is asked it as before.
  */
 export function planPosting(job, ctx = {}) {
   const p = { ...(ctx.profile ?? {}), posting_company: job?.company ?? "" };
   const items = [];
-  for (const s of stopsOf(job?.last_error)) {
-    const r = planAnswer(s.item, [], { ...ctx, profile: p, posting: job });
-    if (s.cut && r.source !== "person") items.push({ source: "person", ask: askOf(s.item, job?.company ?? "", p), cut: true, modelCalls: 0 });
-    else items.push({ source: r.source, ask: r.ask, cut: s.cut, modelCalls: r.modelCalls });
+  for (const st of stopsOf(job?.last_error)) {
+    const s = fullWording(st, job?.company ?? "", ctx.waiting ?? []);
+    const r = planAnswer(s.question, s.options, { ...ctx, profile: p, posting: job });
+    if (s.cut && r.source !== "person") items.push({ source: "person", ask: askOf(s.question, job?.company ?? "", p), cut: true, modelCalls: 0, kind: leftKind(s.question, job?.company ?? "", true) });
+    else items.push({ source: r.source, ask: r.ask, cut: s.cut, modelCalls: r.modelCalls, kind: r.source === "person" ? leftKind(s.question, job?.company ?? "", s.cut) : null });
   }
   const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
   return { answerable: items.length > 0 && asks.length === 0, items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };

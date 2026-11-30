@@ -148,7 +148,7 @@ export function namesEmployer(k: string, company: string): boolean {
 function employmentKey(question: string, company: string): string {
   return questionKey(question, company)
     .replace(/\b(with|for|by|at|to|of) us\b/g, "$1 this employer")
-    .replace(/\bour (bank|organization|group|firm|team|company)\b/g, "this employer")
+    .replace(/\b(our|the) (bank|organization|organisation|group|firm|company)\b/g, "this employer")
     .replace(/\bthis employer s\b/g, "this employer");
 }
 
@@ -164,13 +164,18 @@ const CAPACITY_WORDS = new Set([
   "previously", "past", "the", "ever", "now", "currently", "of", "either", "including",
 ]);
 const LEAD_OK = new Set([
-  ...CAPACITY_WORDS, "been", "employed", "worked", "work", "working", "interned", "done", "provided",
+  ...CAPACITY_WORDS, "but", "not", "excluding", "except", "been", "employed", "worked", "work", "working", "interned", "done", "provided",
   "performed", "services", "service", "contract", "engaged", "by", "for", "at", "with", "to",
   "anytime", "time", "also", "still", "presently", "recently", "within", "last", "years", "year",
   "months", "12", "24", "5", "3", "2", "1",
 ]);
+const NOT_A_NAME = new Set([
+  "in", "last", "past", "months", "month", "years", "year", "since", "during", "within", "before",
+  "after", "as", "when", "while", "capacity", "previously", "ever", "currently", "now", "time", "any",
+  "your", "you", "if", "who", "which", "where",
+]);
 const GROUP_TAIL =
-  /\s+(?:or|and|and or|including)?\s*(?:any|one)?\s*(?:of\s+)?(?:its|their|the)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
+  /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
 
 export type Prior = { names: string[]; group: boolean; variant: "any" | "current" | "capacity" };
 
@@ -212,9 +217,19 @@ export function priorEmployment(question: string, company = ""): Prior | null {
   const residue = entity.replace(/\bthis employer\b/g, " ").replace(/\s+/g, " ").trim();
   const isThis = /\bthis employer\b/.test(entity);
   if (!isThis && !residue) return null;
-  if (residue && !(company && sameFirm(residue, company))) return null;
-  if (residue && residue.split(" ").length > 6) return null;
-  const names = [company, residue].filter((n) => firmWords(n).length);
+  const parts = residue
+    ? residue
+        .split(/\s+(?:and or|or)\s+/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+    : [];
+  if (
+    parts.length > 4 ||
+    parts.some((x) => x.split(" ").length > 5 || x.split(" ").some((w) => NOT_A_NAME.has(w)))
+  )
+    return null;
+  if (!isThis && !(company && parts.length === 1 && sameFirm(parts[0] ?? "", company))) return null;
+  const names = [company, ...parts].filter((n) => firmWords(n).length);
   if (!names.length) return null;
   const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
   const current =
@@ -229,7 +244,12 @@ export function priorEmployment(question: string, company = ""): Prior | null {
     /\b(employed|employee|worked|work|working|done (any )?work|provided (any )?services|performed (any )?services|been engaged)\b/.test(
       plain,
     );
-  return { names, group, variant: current ? "current" : generic ? "any" : "capacity" };
+  const excludes = /\b(not including|excluding|except)\b/.test(all);
+  return {
+    names,
+    group,
+    variant: current ? "current" : generic && !excludes ? "any" : "capacity",
+  };
 }
 
 /** As answerpath.mjs asksRelatives. */

@@ -130,6 +130,43 @@
    "q": "Do you have relatives working at Acme Parts?",
    "company": "Acme Parts",
    "prior": null
+  },
+  {
+   "q": "Are you a former employee (including as a co-op/intern but not including as a contingent worker) of Acme Parts, the General Example Company, or one of either company’s subsidiaries or affiliates?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": true,
+    "variant": "capacity"
+   }
+  },
+  {
+   "q": "Have you ever been employed by Acme Parts Bank (including its subsidiaries), Zeta Trust or Omega Card?",
+   "company": "Acme Parts Bank",
+   "prior": {
+    "group": true,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you previously worked for Acme Parts as a team member?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for the company?",
+   "company": "Acme Parts",
+   "prior": {
+    "group": false,
+    "variant": "any"
+   }
+  },
+  {
+   "q": "Have you ever worked for the company's competitors?",
+   "company": "Acme Parts",
+   "prior": null
   }
  ],
  "relatives": [
@@ -190,6 +227,16 @@
   },
   {
    "q": "Who is your relative at Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have any relatives currently employed by the company?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Do you know anyone who has been or is still employed with Acme Parts?",
    "company": "Acme Parts",
    "relatives": false
   }
@@ -463,6 +510,36 @@
    "resume": "EXPERIENCE\nAcme Parts Warehouse Lead   2018 - 2020\n",
    "statements": {},
    "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Are you a former employee (including as a co-op/intern but not including as a contingent worker) of Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Are you a former employee (including as a co-op/intern but not including as a contingent worker) of Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed by Delta Corp (including its subsidiaries), Zeta Trust or Omega Card?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nTeller, Zeta Trust   2015 - 2017\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-12-01T00:00:00Z",
    "answer": "Yes"
   }
  ]
