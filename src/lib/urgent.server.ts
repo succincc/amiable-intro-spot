@@ -135,7 +135,12 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   }
 
   const since = new Date(now.getTime() - STALE_DAYS * 24 * HOUR).toISOString();
-  const { data: light, error: mailError } = await supabase.from("emails").select(MAIL_COLS).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", since).order("received_at", { ascending: false }).limit(300);
+  // Only what can still be judged (the last 72 hours) is read whole-list; the
+  // open notices' own messages are read by id below. Every reading of every
+  // mailbox reads this, so it is kept small: the free plan's egress is 5 GB
+  // a month for everyone together.
+  const judgeSince = new Date(now.getTime() - JUDGE_WITHIN_H * HOUR).toISOString();
+  const { data: light, error: mailError } = await supabase.from("emails").select(MAIL_COLS).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", judgeSince).order("received_at", { ascending: false }).limit(300);
   if (mailError) return out;
   const mail: any[] = light ?? [];
   out.looked = mail.length;
@@ -150,6 +155,14 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
 
   const { data: kept } = await supabase.from("urgent_notices").select("*").gte("received_at", new Date(now.getTime() - (STALE_DAYS + 2) * 24 * HOUR).toISOString()).limit(500);
   const noticeOf = new Map<string, any>((kept ?? []).map((n: any) => [String(n.message_id), n]));
+  // The open notices' messages older than that, by id (light; their text only when written about).
+  {
+    const older = [...noticeOf.values()].filter((n: any) => n.state === "open" && !mailOf.has(String(n.message_id))).map((n: any) => String(n.message_id)).slice(0, 200);
+    if (older.length) {
+      const { data: theirs } = await supabase.from("emails").select(MAIL_COLS).in("message_id", older).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", since).limit(older.length);
+      for (const e of theirs ?? []) mailOf.set(String(e.message_id), e);
+    }
+  }
 
   // 1. Each urgent message recorded, once: judged while it is new.
   const fresh: any[] = [];

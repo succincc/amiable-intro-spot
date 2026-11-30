@@ -210,6 +210,30 @@ describe.skipIf(!REST)(`what cannot wait, for ${N} people at once`, () => {
     expect(urgent.some((x) => String(x.link).startsWith("https://calendly.com/synthetic-employer-1000/"))).toBe(true);
   });
 
+  it("a message the older notice already told and one it did not, read in one pass, are both recorded: the database takes them written together (production, 30 Nov: neither was)", async () => {
+    if (!migrated) return;
+    const { forUser } = await import("@/lib/scope.server");
+    const { ingestMessages } = await import("@/lib/email.server");
+    const { tellOwner } = await import("@/lib/moments.server");
+    const scoped = forUser(admin, uid(0));
+    const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+    await ingestMessages(scoped, [
+      { message_id: "c1-mixlink", thread_id: "c1-t-mixlink", from_addr: "talent1@employer77.example.test", to_addr: "person1@example.test", subject: "Pick a time for your interview with Synthetic Employer 77", body: "Hello, we would like to schedule an interview with you. Please pick a time for a 30-minute phone interview here: https://calendly.com/synthetic-employer-77/interview", received_at: at(2) },
+      { message_id: "c1-mixreq", thread_id: "c1-t-mixreq", from_addr: "recruiter1@employer78.example.test", to_addr: "person1@example.test", subject: "Interview request: Store Associate at Synthetic Employer 78", body: "Hi, thank you for your application to Synthetic Employer 78. We would like to schedule an interview with you for the Store Associate role. Could you let us know your availability over the next few days?", received_at: at(1) },
+    ] as any);
+    await tellOwner(scoped, now);
+    const { data: told } = await admin.from("emails").select("message_id, notified_at, moment").eq("user_id", uid(0)).in("message_id", ["c1-mixlink", "c1-mixreq"]);
+    // The mix this is about: the link told by the older notice (its "pick a time"), the request not as an interview request (no older notice tells that).
+    const said = Object.fromEntries((told ?? []).map((e: any) => [e.message_id, e]));
+    expect(Boolean(said["c1-mixlink"]?.notified_at) && said["c1-mixlink"]?.moment === "pick_a_time").toBe(true);
+    const r = await pass(0, now, false);
+    expect(r.recorded).toBe(2);
+    const { data } = await admin.from("urgent_notices").select("message_id, kind, mode, email_state, noticed_by").eq("user_id", uid(0)).in("message_id", ["c1-mixlink", "c1-mixreq"]);
+    const by = Object.fromEntries((data ?? []).map((n: any) => [n.message_id, n]));
+    expect(by["c1-mixlink"]).toMatchObject({ kind: "scheduling_link", mode: "live", email_state: "sent", noticed_by: "moment_email" });
+    expect(by["c1-mixreq"]).toMatchObject({ kind: "interview_request", mode: "recorded", email_state: "none", noticed_by: null });
+  });
+
   it("a booking from a link is asked for only where both of the person's switches are on, and the database refuses it otherwise", async () => {
     if (!migrated || !booking) return;
     const { forUser } = await import("@/lib/scope.server");

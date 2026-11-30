@@ -272,7 +272,8 @@ describe("the pass that gets what cannot wait in front of the person", () => {
     for (let h = 1; h <= 60; h += 1) await runUrgent(db, at(h), deps(true));
     const about = (id: string) => sent.filter((s) => s.body.includes(`recruiter${id.slice(1)}@`)).length;
     for (const id of ["m4", "m5", "m6"]) expect(about(id)).toBe(0);
-    for (const id of ["m0", "m1", "m2", "m3"]) expect(about(id)).toBeLessThanOrEqual(3);
+    // Each emailed one: its notice and two reminders, its email beneath each, even once the message is older than the 72 hours read whole-list.
+    for (const id of ["m0", "m1", "m2", "m3"]) expect(about(id), id).toBe(3);
     // Never more than six in one reading, whatever was waiting.
     const nine = Array.from({ length: 9 }, (_, i) => email(`n${i}`, { thread_id: `u${i}`, from_addr: `hr${i}@firm${i}.test`, job_id: null, received_at: iso(-5) }));
     const db2 = fakeDb(world(nine), { rules });
