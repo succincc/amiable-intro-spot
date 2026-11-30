@@ -33,7 +33,7 @@
 // so it needs Node 22.18 or later (verify.yml sets it up for this step).
 import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
-import { planPosting, planAnswer, answerableNow, statementsWithTimes, GROUP_WORDING_AT } from "./answerpath.mjs";
+import { planPosting, planAnswer, answerableNow, statementsWithTimes, leftKind, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { heldFacts, asVerified, statementsFrom, FACT_DEFAULTS } from "./factgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -156,13 +156,15 @@ async function main() {
   // The review's unverified answers on file: what the record settles now, without asking.
   const unverified = answers.filter((a) => a.confirmed === true && String(a.answer ?? "").trim() && a.provenance !== "person");
   const by = {};
+  const kinds = {};
   for (const a of unverified) {
     const q = String(a.question || a.q_key || "");
-    const opts = Array.isArray(a.options) ? a.options.map(String) : [];
+    const opts = Array.isArray(a.options) ? a.options.map((o) => String(o?.text ?? o ?? "")) : [];
     const r = planAnswer(q, opts, { ...now, answers: confirmed.filter((x) => x.provenance === "person") });
     by[r.source] = (by[r.source] ?? 0) + 1;
+    if (r.source === "person") { const k = leftKind(q, "", false); kinds[k] = (kinds[k] ?? 0) + 1; }
   }
-  console.log(`answer path: answers on file nobody confirmed ${unverified.length}; the record itself settles ${(by.verified ?? 0) + (by.derived ?? 0) + (by.deduced ?? 0)} of them (verified ${by.verified ?? 0}, derived ${by.derived ?? 0}, deduced ${by.deduced ?? 0}), written ${by.generated ?? 0}, the person's ${by.person ?? 0}`);
+  console.log(`answer path: answers on file nobody confirmed ${unverified.length}; the record itself settles ${(by.verified ?? 0) + (by.derived ?? 0) + (by.deduced ?? 0)} of them (verified ${by.verified ?? 0}, derived ${by.derived ?? 0}, deduced ${by.deduced ?? 0}), written ${by.generated ?? 0}, the person's ${by.person ?? 0} (${Object.entries(kinds).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join("; ")})`);
 
   // The review as the panel shows it, for the one count to set these beside.
   try {

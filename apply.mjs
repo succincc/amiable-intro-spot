@@ -69,7 +69,7 @@ import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } fr
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
-import { deduce, deducePrior, statementsWithTimes } from "./answerpath.mjs";
+import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
@@ -13085,7 +13085,17 @@ async function applyToJobOnce(context, job, profile, answers) {
               console.log(`    wrote an answer for "${label.slice(0, 30)}" without the model`);
             }
 
-            const answer = written?.answer ?? fallback;
+            // Checked before it is typed (answerpath.mjs writtenSound): its
+            // length, no figure the resume and the posting do not hold, no
+            // commitment, nothing only the person discloses. The model's
+            // refused, the one composed from the resume in its place.
+            let answer = written?.answer ?? fallback;
+            const checkOf = { resume: job.tailored_resume || profile.resume_text, job, maxLength: maxLen };
+            if (answer && !writtenSound(answer, checkOf)) {
+              used("written answer refused by the check before typing");
+              const alt = written?.answer ? composeAnswer({ question: label, job, resume: job.tailored_resume || profile.resume_text, profile, maxLength: maxLen }) : null;
+              answer = alt && writtenSound(alt, checkOf) ? alt : null;
+            }
             if (answer) {
               if (await fillField(el, answer, label)) filled++;
 
@@ -13095,7 +13105,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // fields, because a human reads it and it is unmistakable.
               // The composed one names this employer and this posting's
               // requirements, so it is never reusable.
-              if (written?.cacheable) {
+              if (written?.cacheable && answer === written.answer) {
                 await saveGeneratedAnswer(label, written.answer, tag === "TEXTAREA" ? "longtext" : "text");
               }
               continue;

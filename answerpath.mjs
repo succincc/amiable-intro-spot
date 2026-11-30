@@ -48,6 +48,7 @@ import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer } from "./ats.mjs";
 import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
+import { soundAnswer } from "./untrusted.mjs";
 import fs from "node:fs";
 
 // The data (employers known by several names; the names of countries are
@@ -389,6 +390,32 @@ export function writtenQuestion(question) {
   return WRITTEN.test(t) && !/\b(salary|pay|compensation|date|phone|email|address|linkedin|url|website|name|ssn|social security|birth)\b/.test(t);
 }
 
+// What a written answer never says for the person: a commitment or a
+// promise (to relocate, travel, start on a date, work any shift, a figure of
+// pay), or anything about who they are that only they disclose.
+const COMMITS = /\b(i (will|would|can|am able to|am willing to|guarantee|promise|commit to) (relocate|travel|start|begin|work (any|all|every|weekends?|nights?|overtime|holidays?))|i (guarantee|promise)|available to start|start (immediately|right away|on)|willing to (relocate|travel|work (any|all|weekends?|nights?|overtime))|my (salary|pay|compensation|rate) (expectation|requirement|is)|\$\s?\d)/i;
+const DISCLOSES = /\b(citizen(ship)?|visa|sponsor\w*|green card|immigra\w*|disabilit\w*|veteran|pregnan\w*|religio\w*|my (age|race|gender|ethnicity|sexual|health|diagnosis)|years old|born in|criminal|convict\w*|arrest\w*|social security|date of birth)\b/i;
+
+/**
+ * Whether a written answer may be typed (step 4's check, for the model's
+ * and the template's alike): within the box's length, and saying nothing
+ * the resume and the posting do not: no number neither holds, no
+ * commitment or promise, nothing only the person discloses, and nothing a
+ * page or a model put there for a program (untrusted.mjs soundAnswer: an
+ * address, a link, a phone number or a code that is not the person's own).
+ */
+export function writtenSound(text, { resume = "", job = null, maxLength = null } = {}) {
+  const a = String(text ?? "").trim();
+  if (a.length < 20) return false;
+  if (maxLength && a.length > maxLength) return false;
+  if (COMMITS.test(a) || DISCLOSES.test(a)) return false;
+  const known = `${resume ?? ""} ${job?.title ?? ""} ${job?.company ?? ""} ${job?.description ?? ""}`;
+  if (!soundAnswer(a, known)) return false;
+  const numbers = new Set(known.match(/\d+(?:\.\d+)?/g) ?? []);
+  for (const n of a.match(/\d+(?:\.\d+)?/g) ?? []) if (!numbers.has(n)) return false;
+  return true;
+}
+
 const PERSON_ONLY = /^(statement:|fact:|selfid:|profile:)/;
 const FACT_KEYS = new Map(Object.entries(FACT_ITEM).map(([f, q]) => [questionKey(q), f]));
 
@@ -443,7 +470,8 @@ export function planAnswer(question, options = [], ctx = {}) {
   }
   // 4: written from the resume and the posting.
   if (!PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
-    const text = composeAnswer({ question, job: ctx.posting ?? { company, title: "" }, resume: p.resume_text ?? "", profile: p, maxLength: null });
+    const composed = composeAnswer({ question, job: ctx.posting ?? { company, title: "" }, resume: p.resume_text ?? "", profile: p, maxLength: null });
+    const text = composed && writtenSound(composed, { resume: p.resume_text ?? "", job: ctx.posting ?? { company } }) ? composed : null;
     if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
   }
   // 7: one item for the person.

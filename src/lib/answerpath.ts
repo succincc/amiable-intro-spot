@@ -283,7 +283,8 @@ export const COUNTRY: Record<string, string> = {
   "united kingdom": "united kingdom", uk: "united kingdom", germany: "germany", france: "france",
   israel: "israel", afghanistan: "afghanistan", iraq: "iraq", libya: "libya", somalia: "somalia",
   yemen: "yemen", lebanon: "lebanon", eritrea: "eritrea", nicaragua: "nicaragua", macau: "macau",
-  "hong kong": "hong kong",
+  "hong kong": "hong kong", american: "us", "us national": "us", canadian: "canada",
+  mexican: "mexico", british: "united kingdom",
 };
 const COUNTRY_FILL = new Set([
   "or", "and", "the", "region", "regions", "of", "countries", "country", "following", "any",
