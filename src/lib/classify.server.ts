@@ -495,7 +495,27 @@ export function matchJob(
 // already is stays there. Nothing is moved on a guess: a receipt that fits
 // no application's window is left alone.
 export type ReceiptRef = { message_id: string; job_id: string | null; received_at?: string | null; text?: string | null };
-export type SentRef = { id: string; company?: string | null; title?: string | null; applied_at?: string | null };
+export type SentRef = { id: string; company?: string | null; title?: string | null; applied_at?: string | null; url?: string | null };
+
+/**
+ * The requisition numbers an application's own address or title carries
+ * (Workday "..._R12345", "JR-0012345", "REQ-4471", "Req #88231"): a receipt
+ * that quotes one names its application outright. Digits only, four or more.
+ */
+export function requisitionIds(app: { url?: string | null; title?: string | null }): string[] {
+  const out = new Set<string>();
+  const text = `${decodeURIComponent(String(app.url ?? "").replace(/%(?![0-9a-f]{2})/gi, ""))} ${app.title ?? ""}`;
+  for (const m of text.matchAll(/(?:^|[^a-z0-9])(?:j?r|req(?:uisition)?|job[\s_-]?id)[\s#:_-]{0,3}(\d{4,})(?![0-9])/gi)) out.add(String(Number(m[1])));
+  return [...out];
+}
+/** A requisition number quoted in a receipt's words, against each candidate's: the one application named, or null. */
+function byRequisition<T extends { url?: string | null; title?: string | null }>(text: string, group: T[]): T | null {
+  const said = new Set<string>();
+  for (const m of text.matchAll(/(?:^|[^a-z0-9])(?:j?r|req(?:uisition)?|job[\s_-]?id|job\s+(?:number|no\.?))[\s#:._-]{0,3}(\d{4,})(?![0-9])/gi)) said.add(String(Number(m[1])));
+  if (!said.size) return null;
+  const hits = group.filter((j) => requisitionIds(j).some((id) => said.has(id)));
+  return hits.length === 1 ? (hits[0] ?? null) : null;
+}
 
 const RECEIPT_WINDOW_MS = 45 * 60_000;
 const CLOCK_SLACK_MS = 2 * 60_000;
@@ -525,6 +545,9 @@ export function spreadReceipts(jobs: SentRef[], receipts: ReceiptRef[]): Array<{
     const holder = new Map<string, string>(); // job -> the receipt it keeps
     const placed = new Map<string, string>(); // receipt -> job
     const named = (r: ReceiptRef) => {
+      // Its requisition number first: two roles with one title are still two numbers.
+      const req = byRequisition(String(r.text ?? ""), group);
+      if (req) return req;
       const text = String(r.text ?? "").toLowerCase();
       const hits = group.filter((j) => { const t = String(j.title ?? "").toLowerCase().trim(); return t.length >= 10 && text.includes(t); });
       // One job named, or several with the very same title: the title alone

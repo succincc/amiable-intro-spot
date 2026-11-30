@@ -135,3 +135,25 @@ describe("a follow-up note to an employer goes once", () => {
     expect(mig).toMatch(/create unique index if not exists outreach_one_sending\s+on public\.outreach \(user_id, lower\(company\)\) where state = 'sending'/);
   });
 });
+
+describe("no excessive outreach: each person's own limits, checked before anything leaves", () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  it("an employer once in thirty days and twenty-five notes a day, on the person's own rows, before the claim and the send", () => {
+    const src = read("../routes/api/public/email/outreach.ts");
+    expect(src).toMatch(/const DAILY_LIMIT = 25;/);
+    expect(src).toMatch(/const PER_EMPLOYER_DAYS = 30;/);
+    // Every read and write of outreach goes through the person's own scope (forUser), never the whole table.
+    const scoped = src.indexOf("const supabaseAdmin = forUser(everybody, who);");
+    const daily = src.indexOf("if ((count ?? 0) >= DAILY_LIMIT) {");
+    const claim = src.indexOf('.from("outreach").insert(fields("sending", "being sent"))');
+    const send = src.lastIndexOf("await sendWithAttachment(supabaseAdmin, {");
+    expect(scoped).toBeGreaterThan(0);
+    expect(daily).toBeGreaterThan(scoped);
+    expect(claim).toBeGreaterThan(daily);
+    expect(send).toBeGreaterThan(claim);
+    // The scheduled writer asks for at most a dozen a round, and stops at the first refusal for a limit or a switch.
+    const job = read("../../outreach.mjs");
+    expect(job).toMatch(/const MAX = Number\(process\.env\.MAX \|\| 12\);/);
+    expect(job).toMatch(/if \(out\?\.state === "off" \|\| out\?\.state === "limit" \|\|/);
+  });
+});

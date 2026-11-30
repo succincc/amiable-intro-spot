@@ -43,6 +43,9 @@ describe("noticecheck: are the recorded notices right, and each said once", () =
     expect(find(lines, "by kind and mode")).toBe('by kind and mode {"interview_request recorded":3,"deadline recorded":2}');
     // Two open notices from one sender in one conversation: the newer should have overtaken the older.
     expect(find(lines, "once:")).toBe("once: rows for one message (must be 0) 0; conversations with more than one row 1, with more than one told or open 1, of those from one sender (must be 0) 1; applications with more than one open row of one kind 1");
+    // What that conversation is: neither told yet, both open, one application, a link each (none).
+    expect(find(lines, "told twice by one sender")).toBe('told twice by one sender: who told {"not told yet (open)":2}; kinds {"interview_request":2}; each {"one application, a link shared, open now 2, told by this pass 0":1}');
+    expect(find(lines, "gate before switching on")).toBe("gate before switching on: wrong 1, missed 1, rows for one message 0, two open from one sender in a conversation (not an assessment) 1, one assessment told or open twice (the same address) 0, told twice by this pass 0: holds (small sample)");
     expect(find(lines, "wrong by a fixed rule")).toContain('1 of 5 whose message was read {"a code":1}');
     expect(find(lines, "missed:")).toBe('missed: urgent by the rules since the pass began, over an hour old, with no row (must be 0) 1 of 5 {"interview_request":1}');
     expect(find(lines, "how fast:")).toContain("arriving to recorded (when the person would have been told) median 30 min");
@@ -64,6 +67,19 @@ describe("noticecheck: are the recorded notices right, and each said once", () =
     expect(wrongBy(n, mail("x", "interview", "Thank you for applying", "We have received your application and will review it.", 1), lib)).toBe("a receipt");
     expect(wrongBy(n, mail("x", "interview", "Interview", "We would like to invite you to interview. When are you available?", 1), lib)).toBeNull();
   });
+  it("passes the gate on assessments the older notices told one by one, and holds it on one assessment told twice or a notice this pass told twice", () => {
+    const a = (id: string, h: number, link: string, extra: Record<string, unknown> = {}) =>
+      row(id, "assessment", h, { thread_id: "t-a", mode: "live", noticed_at: ago(h - 0.1), noticed_by: "moment_email", email_state: "sent", link, ...extra });
+    const am = (id: string, h: number) => mail(id, "action_needed", "Your assessment", "Please complete the online assessment for your application within 5 days.", h, { thread_id: "t-a", from_addr: "noreply@assess-provider.test" });
+    const emails2 = [am("a1", 50), am("a2", 20)];
+    const two = [a("a1", 50, "https://assess-provider.test/invite/111?utm=1"), a("a2", 20, "https://assess-provider.test/invite/222?utm=2")];
+    expect(find(noticeCheck({ ...base, emails: emails2, notices: two }), "gate before switching on")).toMatch(/assessment\) 0, one assessment told or open twice \(the same address\) 0, told twice by this pass 0: /);
+    const again = [a("a1", 50, "https://assess-provider.test/invite/111?utm=1"), a("a2", 20, "https://assess-provider.test/invite/111?utm=2")];
+    expect(find(noticeCheck({ ...base, emails: emails2, notices: again }), "gate before switching on")).toContain("one assessment told or open twice (the same address) 1");
+    const byPass = [a("a1", 50, "https://assess-provider.test/invite/111", { noticed_by: "email" }), a("a2", 20, "https://assess-provider.test/invite/222", { noticed_by: "feed" })];
+    expect(find(noticeCheck({ ...base, emails: emails2, notices: byPass }), "gate before switching on")).toContain("told twice by this pass 1: holds");
+  });
+
   it("says so where the database has no notices", () => {
     expect(noticeCheck({ notices: null })).toEqual(["immediate notices: the database has none yet (migration 20261130220000 not applied)"]);
   });

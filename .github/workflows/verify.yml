@@ -376,3 +376,17 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs cohorts.mjs
+      # Applications ApplyNow sent, by hiring system, in four states
+      # (confirmed by the employer, evidenced by the hiring system's own page,
+      # uncertain and held, the person's own), and why each unconfirmed one
+      # is: no receipt from that employer, or one on file that no
+      # application holds and the matchers now place (receiptgap.mjs).
+      # Reads only; counts only.
+      - name: Employer confirmation by hiring system, and why receipts go unmatched (counts only)
+        if: ${{ !cancelled() }}
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs receiptgap.mjs

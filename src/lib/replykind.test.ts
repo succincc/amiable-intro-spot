@@ -159,6 +159,27 @@ const FIXTURES: Array<{
     want: null,
   },
   {
+    name: "a short screening questionnaire by email, every question a fact on file",
+    category: "action_needed",
+    subject: "Screening questions for your application",
+    body: "Hi, please answer the following screening questions so we can move your application forward:\n1. Are you legally authorized to work in the United States?\n2. Will you now or in the future require visa sponsorship?\n3. Are you at least 18 years of age?\nThank you.",
+    want: "verified_facts",
+  },
+  {
+    name: "a screening questionnaire by email with one question that is the person's (experience)",
+    category: "action_needed",
+    subject: "Screening questions for your application",
+    body: "Please answer the following screening questions:\n1. Are you legally authorized to work in the United States?\n2. How many years of experience do you have with Salesforce?\n3. Are you able to pass a background check?",
+    want: null,
+  },
+  {
+    name: "a screening questionnaire by email that asks about a conviction",
+    category: "action_needed",
+    subject: "Pre-screen",
+    body: "Two quick questions: Are you authorized to work in the US? Have you ever been convicted of a felony?",
+    want: null,
+  },
+  {
     name: "pay alone",
     category: "other",
     subject: "Info",
