@@ -78,7 +78,7 @@ jobs:
       - name: Keep the cold tier (artifact, 90 days)
         uses: actions/upload-artifact@v4
         with:
-          name: catalogue-cold
+          name: catalogue-coldtier
           path: ${{ runner.temp }}/cold
           retention-days: 90
           if-no-files-found: error
@@ -95,7 +95,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: catalogue-cold
+          name: catalogue-coldtier
           path: cold
       - name: Replace the changed files on the release
         env:

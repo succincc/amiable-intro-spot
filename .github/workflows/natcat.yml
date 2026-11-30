@@ -34,6 +34,26 @@ on:
         description: "Also write every public record read to the cold tier (Parquet by state, kept as an artifact)"
         required: false
         default: "false"
+      cold_in:
+        description: "Also hand on the most promising cold-tier employers (natcold.py's shortlist: the release catalogue-cold, else the last natcold artifact)"
+        required: false
+        default: "false"
+      backlog:
+        description: "At most this many waiting for the resolver at once"
+        required: false
+        default: "600"
+      bulk:
+        description: "Only the bulk cold read (natcold.py: public records into Parquet, kept as an artifact; no database, no secret)"
+        required: false
+        default: "false"
+      bulk_states:
+        description: "States for the bulk cold read"
+        required: false
+        default: "NJ,NY,PA,CT,MA,RI,NH,VT,ME,DE,MD,DC,VA,WV,NC,SC,GA,FL"
+      bulk_sources:
+        description: "Sources for the bulk cold read"
+        required: false
+        default: "overture,fdic,ipeds,ncua,cms"
 
 concurrency:
   group: applypilot-natcat
@@ -44,10 +64,26 @@ permissions:
 
 jobs:
   natcat:
+    if: github.event.inputs.bulk != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
+      # The cold tier's shortlist (public business records only): the release's, else the last natcold artifact's.
+      - name: The cold tier's shortlist
+        if: github.event.inputs.cold_in == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/coldin"
+          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -p shortlist.ndjson.gz -p manifest.json -D "$RUNNER_TEMP/coldin" 2>/dev/null; then echo "from the release";
+          else
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
+            if [ -n "$id" ]; then gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/coldin/a.zip" && (cd "$RUNNER_TEMP/coldin" && unzip -q -o a.zip shortlist.ndjson.gz manifest.json) && echo "from artifact $id"; else echo "no cold tier yet"; fi
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -62,6 +98,8 @@ jobs:
           CATALOGUE_SOURCES: ${{ github.event.inputs.sources || 'found,fdic,ipeds' }}
           CATALOGUE_READ_LISTS: ${{ github.event.inputs.cold == 'true' && 'always' || '' }}
           CATALOGUE_COLD_OUT: ${{ github.event.inputs.cold == 'true' && format('{0}/cold.ndjson', runner.temp) || '' }}
+          CATALOGUE_COLD_IN: ${{ github.event.inputs.cold_in == 'true' && format('{0}/coldin', runner.temp) || '' }}
+          CATALOGUE_BACKLOG: ${{ github.event.inputs.backlog || '600' }}
         run: node natcat.mjs
       # The cold tier: every public employer record read, as Parquet by
       # state (zstd), kept as this run's artifact (free for a public
@@ -87,3 +125,39 @@ jobs:
           path: ${{ runner.temp }}/cold
           retention-days: 30
           if-no-files-found: ignore
+
+  # The bulk cold read alone (natcold.py; the same as natcold.yml without its
+  # publish step): public records into Parquet by state, kept as an artifact
+  # (90 days). No database, no secret.
+  bulk:
+    if: github.event.inputs.bulk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The last snapshot (the release's files, when there are any)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/prev"
+          gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -p 'loc-*.parquet' -p manifest.json -D "$RUNNER_TEMP/prev" 2>/dev/null && ls "$RUNNER_TEMP/prev" | wc -l || echo "no snapshot yet: every record counts as new"
+      - name: Read public records into the cold tier
+        env:
+          STATES: ${{ github.event.inputs.bulk_states }}
+          SOURCES: ${{ github.event.inputs.bulk_sources }}
+        run: |
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          start=$(date +%s)
+          python3 -I natcold.py --out "$RUNNER_TEMP/cold" --prev "$RUNNER_TEMP/prev" --states "$STATES" --sources "$SOURCES"
+          echo "elapsed $(( $(date +%s) - start )) s"
+          du -sh "$RUNNER_TEMP/cold"
+          ls -la "$RUNNER_TEMP/cold" | awk '{print $5, $9}' | sort -k2 | head -80
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-coldtier
+          path: ${{ runner.temp }}/cold
+          retention-days: 90
+          if-no-files-found: error
