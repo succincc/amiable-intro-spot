@@ -42,3 +42,14 @@ describe("the setup list", () => {
     expect(isStarted(null)).toBe(false);
   });
 });
+
+describe("a key of one's own is optional for everyone", () => {
+  it("never holds setup, whether or not one is saved", () => {
+    const base = { profile: {}, titles: [], mailLastRun: null, waiting: 0, now: new Date("2026-12-01T12:00:00Z") };
+    for (const ownKey of [false, true]) {
+      const step = setupSteps({ ...base, ownKey, mustHaveOwnKey: true }).find((s) => s.key === "aikey");
+      expect(step).toMatchObject({ required: false, done: true });
+    }
+    expect(setupSteps({ ...base }).some((s) => s.key === "aikey")).toBe(false);
+  });
+});

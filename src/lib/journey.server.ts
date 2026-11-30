@@ -145,7 +145,8 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
     ownKey: keyRes.error
       ? undefined
       : has((keyRes.data as { gemini_key?: unknown } | null)?.gemini_key),
-    mustHaveOwnKey: standing !== "owner",
+    // Nobody is asked for a key of their own any more (provision.mjs).
+    mustHaveOwnKey: false,
   };
 }
 

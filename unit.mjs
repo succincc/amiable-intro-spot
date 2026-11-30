@@ -6774,5 +6774,137 @@ quiet.hideJob({ company: "ZQ" });
     /by you/.test(out) && !/delta/i.test(out),
   ], ["evidenced,confirmed,uncertain,by you", "uncertain", true, true, true, true]);
 }
+{
+  // provision.mjs: the shared pool, fair shares, provider health from real
+  // answers, own keys for their owner only, and the cache of identical requests.
+  const P = await import("./provision.mjs");
+  P.resetProvision();
+  check("provision: documented pool and equal shares (10% kept for the panel), at least one each", [
+    P.poolPerDay({ gemini: true, groq: true, openrouter: false }),
+    P.fairShare({ perDay: 1500, people: 1 }), P.fairShare({ perDay: 1500, people: 30 }), P.fairShare({ perDay: 0, people: 5 }), P.fairShare({ perDay: 5, people: 30 }),
+  ], [1500, 1350, 45, 0, 1]);
+  check("provision: 401/403 revoked, 429 quota, 5xx and no answer an outage, 400/404 about the request", [P.classify(200), P.classify(401), P.classify(403), P.classify(429), P.classify(503), P.classify("timeout"), P.classify(400), P.classify(404)], ["ok", "revoked", "revoked", "quota", "outage", "outage", "ok", "ok"]);
+  const t0 = 1_000_000;
+  P.recordOutcome("groq", 401, { now: t0 });
+  P.recordOutcome("openrouter", 429, { now: t0, retryAfterS: 120 });
+  const quotaHeld = [P.available("openrouter", t0 + 60_000), P.available("openrouter", t0 + 121_000)];
+  P.recordOutcome("gemini", 503, { now: t0 }); P.recordOutcome("gemini", "timeout", { now: t0 });
+  const oneOrTwo = P.outOfService("gemini", t0 + 1);
+  P.recordOutcome("gemini", 502, { now: t0 });
+  const third = [P.outOfService("gemini", t0 + 1), P.outOfService("gemini", t0 + 31_000)];
+  check("provision: a revoked key is never asked again this round; a quota waits its Retry-After; an outage only from the third failure in a row, then rests", [P.available("groq", t0 + 86_400_000), P.outOfService("groq"), ...quotaHeld, oneOrTwo, ...third, P.health(t0 + 1).groq.state, P.health(t0 + 1).gemini.state], [false, true, false, true, false, true, false, "revoked", "outage"]);
+  P.recordOutcome("gemini", 200, { now: t0 + 40_000 });
+  check("provision: a good answer clears the outage", [P.outOfService("gemini", t0 + 40_001), P.health(t0 + 40_001).gemini.state], [false, "valid"]);
+  P.resetProvision();
+  P.setShare({ people: 30, present: { gemini: true, groq: false, openrouter: false }, usedToday: 13 });
+  const share = P.allocation().share;
+  const within = [];
+  for (let i = 0; i < 3; i++) { within.push(P.withinShare("gemini")); P.spend("gemini"); }
+  check("provision: one person's share of the shared pool runs out, and then the shared key is not asked for them", [share, within, P.allocation().left, P.withinShare("local")], [15, [true, true, false], 0, true]);
+  P.markOwn("gemini");
+  check("provision: a person's own key is theirs alone and never held to the shared share; own keys come first", [P.withinShare("gemini"), P.withinShare("groq"), P.chooseOrder([{ name: "groq", present: true }, { name: "gemini", present: true }])], [true, false, ["gemini"]]);
+  P.resetProvision();
+  check("provision: isolation: one person's own key is not in another person's process (state starts empty)", [P.isOwn("gemini"), P.allocation().ownKeys.length, P.sharedPresent({ GEMINI_API_KEY: "x", GROQ_API_KEY: "" })], [false, 0, { gemini: true, groq: false, openrouter: false }]);
+  const k1 = P.cacheKey("person-a", "same prompt", 100, 0), k2 = P.cacheKey("person-b", "same prompt", 100, 0);
+  P.remember(k1, "answer");
+  check("provision: an identical request is answered from the cache, per person (another person's identical request is not)", [P.cached(k1), P.cached(k2), P.cacheHits(), k1 === k2, /same prompt/.test(k1)], ["answer", null, 1, false, false]);
+  const lanesToday = [{ detail: { lanes: { a: { parts: { "model request": 10, "model request answered": 4, "model request to another free provider": 5 } } } } }];
+  check("provision: today's use from the lane records: answered requests only (a refusal spends nothing), own keys left out", [
+    P.usedTodayFromRuns([{ detail: { lanes: [{ parts: { "model request": 4 } }, { parts: {} }] } }, { detail: { lanes: { a: { parts: { "model request": 3 } } } } }, { detail: null }]),
+    P.usedTodayFromRuns(lanesToday), P.usedTodayFromRuns(lanesToday, { second: true }), P.usedTodayFromRuns(lanesToday, { gemini: true, second: true }),
+  ], [7, 4, 2, 0]);
+  P.resetProvision();
+}
+{
+  // deident.mjs: the person's identifiers never leave for a provider, and are put back locally.
+  const D = await import("./deident.mjs");
+  const facts = D.personalFacts({ full_name: "Jane Q Doe", email: "jane.doe@example.com", phone: "(555) 123-4567", address: "12 Elm Street", zip: "02139", linkedin_url: "https://www.linkedin.com/in/janedoe", city: "Boston" });
+  const text = "CANDIDATE RESUME:\nJane Q Doe\njane.doe@example.com | 555-123-4567 | linkedin.com/in/janedoe\n12 Elm Street, Boston 02139\nSSN 123-45-6789; Date of birth: 01/02/1990\nJane led a team at Acme Corp (2019-2023). Doe was promoted. Other: bob@corp.example, https://portfolio.example.org/x\n\nQUESTION:\nWhy this role?";
+  const d = D.deidentify(text, facts);
+  const leaks = ["Jane", "Doe", "jane.doe@example.com", "555-123-4567", "linkedin.com/in/janedoe", "12 Elm Street", "02139", "123-45-6789", "01/02/1990", "bob@corp.example", "portfolio.example.org"].filter((v) => d.text.includes(v));
+  check("deident: names, email, phone, address, postcode and links become placeholders; SSN and date of birth are cut; employers, years and the city stay", [leaks, d.cut, d.text.includes("Acme Corp"), d.text.includes("2019-2023"), d.text.includes("Boston"), d.text.includes("[[NAME]]")], [[], 2, true, true, true, true]);
+  const reply = "I am [[NAME]]; reach me at [[EMAIL]] or [[PHONE]]. [FIRST_NAME] built it.";
+  const back = D.reidentify(reply, d.map);
+  check("deident: round trip: the reply has the person's details put back locally; nothing cut comes back", [back.includes("Jane Q Doe"), back.includes("jane.doe@example.com"), /\[\[/.test(back), back.includes("Jane built it"), D.reidentify(d.text, d.map).includes("123-45-6789"), D.leftoverPlaceholder("x [[OTHER]]")], [true, true, false, true, false, true]);
+  check("deident: questions of a sensitive kind are never put to a model", [
+    D.sensitiveQuestion("What is your gender?"), D.sensitiveQuestion("Have you ever been convicted of a felony?"), D.sensitiveQuestion("Do you have a disability?"),
+    D.sensitiveQuestion("Are you a protected veteran?"), D.sensitiveQuestion("What is your visa status?"), D.sensitiveQuestion("Date of birth"), D.sensitiveQuestion("Why do you want to work here?"),
+    D.sensitiveQuestion("Years of medical device sales experience?") || D.sensitiveQuestion("Are you BLS certified for cardiac arrest response?"),
+    D.promptQuestion("POSTING: we welcome veterans\nQUESTION:\nWhy us?"),
+  ], [true, true, true, true, true, true, false, false, "\nWhy us?"]);
+  const may = D.deidentify("May I join? may be.", D.personalFacts({ full_name: "May Li" }));
+  check("deident: a name that is also a word is kept back as written and put back exactly (lower case untouched); a year range or a pay range is not a phone", [may.text, D.reidentify(may.text, may.map), D.deidentify("2019-2023 and 40,000-55,000", []).replaced], ["[[FIRST_NAME]] I join? may be.", "May I join? may be.", 0]);
+}
+{
+  // answers.mjs at the boundary: what reaches the provider is de-identified,
+  // a sensitive question is never sent, identical requests are asked once,
+  // a revoked shared key falls to the next provider, and with no model left
+  // the question is refused at once (the deterministic paths take it).
+  const an = await import("./answers.mjs");
+  const P = await import("./provision.mjs");
+  P.resetProvision(); an.resetSpent();
+  const realFetch = globalThis.fetch;
+  const saw = [];
+  let geminiStatus = 200;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (/\/models\?pageSize/.test(u)) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+    if (/\/models$/.test(u)) return new Response(JSON.stringify({ data: [{ id: "llama-3.3-70b-versatile" }] }), { status: 200 });
+    if (/:generateContent/.test(u)) {
+      saw.push(["gemini", String(init?.body ?? "")]);
+      if (geminiStatus !== 200) return new Response("{}", { status: geminiStatus });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "1: Bachelor's Degree\n2: Days" }] } }] }), { status: 200 });
+    }
+    if (/chat\/completions/.test(u)) {
+      saw.push(["groq", String(init?.body ?? "")]);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "1: Bachelor's Degree\n2: Days" } }] }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  const savedGroq = process.env.GROQ_API_KEY;
+  try {
+    an.usePersonalFacts({ full_name: "Jane Q Doe", email: "jane.doe@example.com", phone: "555-123-4567" });
+    const items = [{ question: "Highest level?", options: ["High School", "Bachelor's Degree"] }, { question: "Shift?", options: ["Days", "Nights"] }];
+    const resume = "Jane Q Doe, jane.doe@example.com, 555-123-4567. B.S. in Biology.";
+    const first = await an.chooseOptions({ items, resume, apiKey: "k" });
+    const again = await an.chooseOptions({ items, resume, apiKey: "k" });
+    const sent = saw.map(([, b]) => b).join(" ");
+    check("answers boundary: the provider never sees the person's name, email or phone; identical requests are asked once", [saw.length, /Jane|jane\.doe|555-123-4567/.test(sent), /\[\[NAME\]\]/.test(sent), JSON.stringify(first) === JSON.stringify(again), an.privacyCounts().cacheHits >= 1], [1, false, true, true, true]);
+    let refused = "";
+    await an.askForAgent("Fill the form.\nQUESTION:\nAre you a protected veteran?", "k").catch((e) => { refused = String(e.message); });
+    const mixed = await an.chooseOptions({ items: [{ question: "Do you have a disability?", options: ["Yes", "No"] }, ...items], resume, apiKey: "k" });
+    check("answers boundary: a sensitive question is never sent to any model; on a page of list questions it alone gets no pick", [refused.startsWith("SENSITIVE"), saw.length, mixed[0], mixed.slice(1).join("|"), saw.map(([, b]) => b).join(" ").includes("Do you have a disability")], [true, 1, null, first.join("|"), false]);
+    // A revoked shared Gemini key: recorded, and the next free provider answers.
+    process.env.GROQ_API_KEY = "gsk_" + "a".repeat(30);
+    geminiStatus = 403;
+    const viaSecond = await an.askForAgent("Pick a shift.\nQUESTION:\nShift?", "k").catch(() => null);
+    const geminiAfter = saw.filter(([w]) => w === "gemini").length;
+    await an.askForAgent("Pick a level.\nQUESTION:\nLevel?", "k").catch(() => null);
+    check("answers boundary: a revoked key (403) is recorded and not asked again; the next free provider answers", [Boolean(viaSecond), P.health().gemini?.state, saw.filter(([w]) => w === "gemini").length === geminiAfter, saw.filter(([w]) => w === "groq").length], [true, "revoked", true, 2]);
+    // Nothing left at all: refused at once, and the caller's deterministic path takes over.
+    P.resetProvision(); delete process.env.GROQ_API_KEY;
+    P.setShare({ people: 30, present: { gemini: true }, perDayOverride: 1 });
+    P.spend("gemini");
+    const before = saw.length;
+    let none = "";
+    await an.askForAgent("x\nQUESTION:\nShift?", "k").catch((e) => { none = String(e.message); });
+    check("answers boundary: with the person's share spent and no other provider, nothing is sent and the request is refused (deterministic fallback)", [none, saw.length - before], ["RATE_LIMIT", 0]);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (savedGroq === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = savedGroq;
+    an.usePersonalFacts(null);
+    P.resetProvision(); an.resetSpent();
+  }
+}
+{
+  // provisionreport.mjs: states from a check that spends nothing, and capacity at 1 to 30 people.
+  process.env.PROVISIONREPORT_IMPORT_ONLY = "1";
+  const R = await import("./provisionreport.mjs");
+  delete process.env.PROVISIONREPORT_IMPORT_ONLY;
+  const lines = R.capacityLines(1500);
+  check("provisionreport: key states and capacity lines (counts only)", [
+    [200, 401, 403, 429, 503, "timeout", null].map(R.stateOf), lines.length, lines[0].startsWith("1 person: 1350 request(s) a day each, model help for about 81"), lines[4].startsWith("30 people: 45 request(s) a day each, model help for about 2"),
+  ], [["valid", "revoked", "revoked", "quota-exhausted", "outage", "outage", "not set"], 5, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

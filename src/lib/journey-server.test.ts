@@ -297,7 +297,8 @@ describe("the journey, read with the person's own session", () => {
     expect(b.steps.find((s) => s.key === "email")?.missing).toEqual([
       "the mailbox applications are sent as",
     ]);
-    expect(b.preconditions.find((p) => p.key === "aikey")?.met).toBe(false);
+    // No key of their own is asked for (zero technical configuration).
+    expect(b.preconditions.find((p) => p.key === "aikey")).toBeUndefined();
     expect(b.canStart).toBe(false);
     // Nothing of A's is in B's answer.
     expect(JSON.stringify(b)).not.toMatch(/Alpha|alpha@/);
@@ -350,7 +351,6 @@ describe("the journey, read with the person's own session", () => {
         "email",
         "preferences",
         "confirm",
-        "aikey",
       ]);
     expect(b.writes).toEqual([]);
 
@@ -664,19 +664,26 @@ describe("the journey's rules", () => {
     expect(canStart(pre)).toBe(false);
     expect(pre.find((p) => p.key === "confirm")?.why).toMatch(/2 facts .*1 contradicting/);
   });
-  it("a pending sign-up, a mailbox not the sending address, or no key of their own each hold START", () => {
+  it("a pending sign-up or a mailbox not the sending address each hold START", () => {
     for (const f of [
       { ...ready, standing: "pending" as const },
       { ...ready, mail: { ...ready.mail, mismatch: true } },
-      { ...ready, ownKey: false },
       { ...ready, profile: { ...ready.profile, resumeChars: 150 } },
       { ...ready, prefs: { ...ready.prefs, titles: 0 } },
     ])
       expect(canStart(startPreconditions(f))).toBe(false);
-    // The owner's key is the shared one.
-    expect(canStart(startPreconditions({ ...ready, ownKey: false, mustHaveOwnKey: false }))).toBe(
-      true,
-    );
+  });
+  it("START without a personal key: no key of their own never holds START, for anyone", () => {
+    for (const f of [
+      { ...ready, ownKey: false },
+      { ...ready, ownKey: undefined },
+      { ...ready, ownKey: false, mustHaveOwnKey: true },
+      { ...ready, standing: "approved" as const, ownKey: false, mustHaveOwnKey: true },
+    ]) {
+      const pre = startPreconditions(f);
+      expect(canStart(pre)).toBe(true);
+      expect(pre.map((p) => p.key)).not.toContain("aikey");
+    }
   });
   it("remote only stands in for a home place", () => {
     const f = { ...ready, profile: { ...ready.profile, hasPlace: false } };

@@ -76,10 +76,15 @@ export type JourneyFacts = {
     questionsWaiting: number;
     postingsWaiting: number;
   };
-  /** Whether a writing key of their own is saved; undefined where not known. */
+  /** Whether a writing key of their own is saved (optional, Advanced Settings); undefined where not known. */
   ownKey: boolean | undefined;
-  /** Everyone but the owner brings their own free key before START. */
-  mustHaveOwnKey: boolean;
+  /**
+   * Kept for callers that still pass it; START no longer reads it. Nobody
+   * brings a key: the shared free pool (provision.mjs) serves everyone, each
+   * with a fair share, and where it is spent the engine works on without a
+   * model (the record, the list's own lines; what needs writing waits).
+   */
+  mustHaveOwnKey?: boolean;
 };
 
 export const RESUME_MIN_CHARS = 200;
@@ -202,28 +207,20 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
 export type Precondition = { key: StepKey | "aikey"; met: boolean; why: string };
 
 /**
- * What START is held to, each with why. Steps 1 to 5, and for everyone but
- * the owner a free writing key of their own (the shared key's daily
- * allowance would be gone by mid-morning across thirty people).
+ * What START is held to, each with why: steps 1 to 5, nothing else. A key
+ * of one's own is never asked for (zero technical configuration): the shared
+ * free pool serves every approved person with a fair share of it, and where
+ * it is spent the engine carries on without a model. A person's own key,
+ * where they choose to save one in Advanced Settings, only adds to their own
+ * allowance.
  */
 export function startPreconditions(f: JourneyFacts): Precondition[] {
   const steps = journeySteps(f).filter((s) => s.key !== "start");
-  const out: Precondition[] = steps.map((s) => ({
+  return steps.map((s) => ({
     key: s.key,
     met: s.done,
     why: s.done ? s.detail : `${s.label}: ${s.missing.join(", ")}`,
   }));
-  if (f.mustHaveOwnKey) {
-    out.push({
-      key: "aikey",
-      met: f.ownKey === true,
-      why:
-        f.ownKey === true
-          ? "your own writing key is saved"
-          : "Your own writing key: free, three minutes, no card; your resumes and answers are written on your own daily allowance",
-    });
-  }
-  return out;
 }
 
 export const canStart = (pre: Precondition[]) => pre.every((p) => p.met);

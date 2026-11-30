@@ -23,6 +23,7 @@
 import { normalizeEmployment, employmentVerdict } from "./employment.mjs";
 import { isBlocked } from "./blocked.mjs";
 import { useOwnKey } from "./ownkey.mjs";
+import { usePersonalFacts } from "./answers.mjs";
 import { tailorResume, rolesText, structureResume } from "./tailor.mjs";
 import { guardLogs, hideJob } from "./quiet.mjs";
 import { fastSince, freshFirst, uniqueById } from "./fastlane.mjs";
@@ -339,6 +340,7 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
     }
 
     tally.tried++;
+    usePersonalFacts(profile); // deident.mjs: the person's identifiers are kept back from the provider
     const made = await tailorResume({ job, profile, roles, apiKey: process.env.GEMINI_API_KEY }).catch((e) => ({ text: null, why: String(e?.message ?? e).slice(0, 40) }));
     if (made.text) {
       refusedInARow = 0;

@@ -14,6 +14,8 @@ export function freshScoreSince(now = Date.now()): string {
 // The keys this run scores on: the person's own where they have saved one,
 // the shared one otherwise, and their second key for when the first is spent.
 const KEYS: { first: string; second: string } = { first: "", second: "" };
+// The person this run scores for: their identifiers are kept back from the provider (deident.ts).
+const PERSON: { profile: unknown } = { profile: null };
 
 async function gemini(prompt: string, maxTokens = 8192, firstOnly = false): Promise<string> {
   const { callGemini } = await import("@/lib/gemini.server");
@@ -21,6 +23,7 @@ async function gemini(prompt: string, maxTokens = 8192, firstOnly = false): Prom
     return await callGemini({
       prompt,
       apiKey: KEYS.first || (process.env["GEMINI_API_KEY"] ?? ""),
+      personal: PERSON.profile,
       temperature: 0.2,
       maxTokens,
     });
@@ -32,7 +35,7 @@ async function gemini(prompt: string, maxTokens = 8192, firstOnly = false): Prom
     // caller: put to it whole, it is refused, and the asking is counted.
     if (!KEYS.second || firstOnly) throw e;
     const { callSecond } = await import("@/lib/second-model.server");
-    const other = await callSecond({ prompt, apiKey: KEYS.second, maxTokens, temperature: 0.2 });
+    const other = await callSecond({ prompt, apiKey: KEYS.second, maxTokens, temperature: 0.2, personal: PERSON.profile });
     if (other === null) throw e;
     return other;
   }
@@ -70,6 +73,7 @@ async function scoreInPieces(
       callSecond({
         prompt: `${SCORE_PROMPT}\n\n${FENCE_RULE}\n\nCANDIDATE RESUME:\n${resume}\n\n=== ${piece.length} JOBS ===\n\n${listing}`,
         apiKey,
+        personal: PERSON.profile,
         maxTokens: piece.length * 90 + 120,
         temperature: 0.2,
       });
@@ -336,6 +340,7 @@ export async function runScore(supabase: any) {
   let secondSaid = "";
   try {
     const { data: profile } = await supabase.from("profile").select("*").eq("id", 1).single();
+    PERSON.profile = profile ?? null;
     if (!profile?.resume_text?.trim())
       throw new Error("No resume yet. Paste one in Settings → Resume before scoring.");
     // The shared allowance is spent only on people being applied for

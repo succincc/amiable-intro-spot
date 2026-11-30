@@ -128,7 +128,15 @@ export async function pool(items, limit, fn) {
 }
 
 /** Who to run for, after the owner: approved people whose workspace exists. */
+/**
+ * provision.mjs: how many of the people in the line have START on (autopilot):
+ * only they spend the shared free models (allowance.ts), so only they share
+ * them. Set by others(); the owner is counted on top.
+ */
+export const ACTIVE = { others: 0 };
+
 export async function others(fetchImpl = fetch) {
+  ACTIVE.others = 0;
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return [];
   try {
     const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
@@ -147,8 +155,12 @@ export async function others(fetchImpl = fetch) {
       const id = String(m?.user_id ?? "");
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) continue;
       // Only someone who has come in at least once has a workspace to work in.
-      const has = await fetchImpl(`${SUPABASE_URL}/rest/v1/profile?select=id&limit=1`, { headers: { ...headers, "x-act-as": id } });
-      if (has.ok && (await has.json()).length) out.push(id);
+      const has = await fetchImpl(`${SUPABASE_URL}/rest/v1/profile?select=id,autopilot&limit=1`, { headers: { ...headers, "x-act-as": id } });
+      const rows = has.ok ? await has.json() : [];
+      if (rows.length) {
+        out.push(id);
+        if (rows[0]?.autopilot === true) ACTIVE.others++;
+      }
     }
     return out;
   } catch {
@@ -177,6 +189,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     const env = { ...process.env };
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
+    // provision.mjs: how many people share the free models today (the owner and those with START on).
+    env.AP_PEOPLE = String(1 + ACTIVE.others);
     if (script === "apply.mjs" && rest.length) env.RUN_BUDGET_MIN = String(share);
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
@@ -214,6 +228,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
+      env.AP_PEOPLE = String(1 + ACTIVE.others);
       const child = spawn(process.execPath, ["--import", QUIET, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];
       child.stdout.on("data", (d) => held.push(d));

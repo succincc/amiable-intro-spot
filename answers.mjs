@@ -29,6 +29,8 @@ import { optionFromReply } from "./normalize.mjs";
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import "./quiet.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { recordOutcome, available, outOfService, withinShare, spend, cacheKey, cached, remember } from "./provision.mjs";
+import { deidentify, reidentify, personalFacts, sensitiveQuestion, promptQuestion, leftoverPlaceholder, PLACEHOLDER_RULE } from "./deident.mjs";
 let MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 // ---------------------------------------------------------------------------
@@ -355,6 +357,9 @@ async function secondOpinion(prompt, maxTokens, temperature) {
   for (const p of SECOND) {
     if (!p.key()) continue;
     if (Date.now() - (SECOND_SPENT.get(p.name) ?? 0) < 60_000) continue;
+    // provision.mjs: not while revoked or cooling down, and a shared key only within the person's share.
+    const pid = p.name === "the local model" ? "local" : p.name;
+    if (!available(pid) || !withinShare(pid)) continue;
     const model = await secondModel(p);
     if (!model) continue;
     try {
@@ -364,10 +369,12 @@ async function secondOpinion(prompt, maxTokens, temperature) {
         headers: { Authorization: `Bearer ${p.key()}`, "Content-Type": "application/json" },
         body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature }),
         signal: AbortSignal.timeout(90_000),
-      });
+      }).catch((e) => { recordOutcome(pid, "timeout"); throw e; });
+      recordOutcome(pid, res.status, { retryAfterS: Number(res.headers?.get?.("retry-after")) || 0 });
       if (res.status === 429) { note("429", "second"); SECOND_SPENT.set(p.name, Date.now()); continue; }
       if (!res.ok) { note(TRANSIENT.has(res.status) ? "busy" : "failed", "second"); continue; }
       note("ok", "second");
+      spend(pid);
       const text = String((await res.json())?.choices?.[0]?.message?.content ?? "").trim();
       if (!text) continue;
       if (!SECOND_SAID.has(p.name)) { SECOND_SAID.add(p.name); console.warn(localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
@@ -403,7 +410,43 @@ export function resetSpent() {
   SPENT_UNTIL = 0;
 }
 
+// ---------------------------------------------------------------------------
+// The boundary every model request passes (provision.mjs, deident.mjs).
+// ---------------------------------------------------------------------------
+let FACTS = [];
+/** apply.mjs, once a round: the person's identifiers, kept here to be replaced before anything leaves. */
+export function usePersonalFacts(profile) {
+  FACTS = personalFacts(profile);
+  return FACTS.length;
+}
+const PRIVACY = { deidentified: 0, replaced: 0, cut: 0, sensitiveRefused: 0, cacheHits: 0, unrestorable: 0 };
+/** Counts of what the boundary did this round (never a value). */
+export const privacyCounts = () => ({ ...PRIVACY });
+
 async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature = 0.6, hops = 0) {
+  // A question of a sensitive kind is the person's to answer: never sent.
+  if (sensitiveQuestion(promptQuestion(prompt))) {
+    PRIVACY.sensitiveRefused++;
+    throw new Error("SENSITIVE: left for the person");
+  }
+  const d = deidentify(prompt, FACTS);
+  if (d.replaced || d.cut) { PRIVACY.deidentified++; PRIVACY.replaced += d.replaced; PRIVACY.cut += d.cut; }
+  const sent = d.replaced ? `${PLACEHOLDER_RULE}\n\n${d.text}` : d.text;
+  // The same request with the same settings, in this person's round, is answered once.
+  const key = temperature <= 0.3 ? cacheKey(process.env.AP_ACT_AS || "owner", sent, maxTokens, temperature) : null;
+  const hit = key ? cached(key) : null;
+  if (hit !== null) { PRIVACY.cacheHits++; return reidentify(hit, d.map); }
+  const reply = await geminiRouted(sent, apiKey, maxTokens, attempt, temperature, hops);
+  const back = reidentify(reply, d.map);
+  if (leftoverPlaceholder(back)) {
+    PRIVACY.unrestorable++;
+    throw new Error("the reply kept a placeholder that is not the person's");
+  }
+  if (key) remember(key, reply);
+  return back;
+}
+
+async function geminiRouted(prompt, apiKey, maxTokens = 600, attempt = 0, temperature = 0.6, hops = 0) {
   // The machine's own model first, where that is what has been asked for;
   // only if it gives nothing is anything outside asked, and only with a key.
   if (localOnly()) {
@@ -411,13 +454,24 @@ async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature 
     if (own !== null) return own;
     if (process.env.GEMINI_API_KEY === "local" || apiKey === "local") throw new Error("the local model gave no answer");
   }
+  // provision.mjs: Gemini is skipped while revoked or cooling down, and its
+  // shared key past the person's share; the next free provider is asked.
+  const skipped = apiKey !== "local" && (outOfService("gemini") || !withinShare("gemini"));
   try {
-    return await geminiOnly(prompt, apiKey, maxTokens, attempt, temperature, hops);
+    if (skipped) throw new Error("RATE_LIMIT");
+    const text = await geminiOnly(prompt, apiKey, maxTokens, attempt, temperature, hops);
+    if (apiKey !== "local") { recordOutcome("gemini", 200); spend("gemini"); }
+    return text;
   } catch (e) {
     // Only where Gemini is spent or not answering — a reply it did give is
     // never swapped for another model's.
     const why = String(e?.message ?? e);
-    if (!hasSecondModel() || !/RATE_LIMIT|\b(429|500|502|503|504)\b|timeout|aborted/i.test(why)) throw e;
+    // What Gemini's real answer said about it (never our own skip): 401/403 revoked, 429 quota, 5xx or none an outage.
+    if (apiKey !== "local" && !skipped) {
+      const status = /HTTP (40[13])\b/.exec(why)?.[1] ?? (/RATE_LIMIT/.test(why) ? 429 : /HTTP (5\d\d)\b/.exec(why)?.[1] ?? (/timeout|aborted|fetch failed|ECONN|ENOTFOUND|socket/i.test(why) ? "timeout" : 0));
+      if (status) recordOutcome("gemini", status);
+    }
+    if (!hasSecondModel() || !/RATE_LIMIT|\b(429|500|502|503|504)\b|HTTP 40[13]\b|timeout|aborted/i.test(why)) throw e;
     const other = await secondOpinion(prompt, maxTokens, temperature);
     if (other === null) throw e;
     return other;
@@ -475,6 +529,8 @@ export async function generateAnswer({
   if (!question || question.length < 5) return null;
   // A box for one fact is never given prose, by the model or anyone.
   if (oneFactBox(question)) return null;
+  // A question of a sensitive kind is the person's own, never a model's (deident.mjs).
+  if (sensitiveQuestion(question)) return null;
   // Every free model spent within the pause: the caller writes one without.
   if (modelSpent()) return null;
 
@@ -584,6 +640,7 @@ const PICK_RULES =
  */
 export async function chooseOption({ question, options, resume, apiKey }) {
   if (!apiKey || !question || !options?.length || !resume) return null;
+  if (sensitiveQuestion(question)) return null; // never a model's to pick (deident.mjs)
   if (modelSpent()) throw new Error("RATE_LIMIT");
 
   const list = options.slice(0, 30).map((o, i) => `${i + 1}. ${o}`).join("\n");
@@ -635,6 +692,16 @@ export async function chooseOption({ question, options, resume, apiKey }) {
  * null: nothing is chosen for it. One question goes by chooseOption.
  */
 export async function chooseOptions({ items, resume, apiKey }) {
+  // deident.mjs: a question of a sensitive kind is never put to a model; it
+  // gets no pick here (the person's own answer, or selfid.mjs's), and the
+  // rest of the page's list still goes in one request.
+  const touchy = (items ?? []).map((x) => sensitiveQuestion(x?.question));
+  if (touchy.some(Boolean)) {
+    const rest = (items ?? []).filter((_, i) => !touchy[i]);
+    const got = rest.length ? await chooseOptions({ items: rest, resume, apiKey }) : [];
+    let k = 0;
+    return (items ?? []).map((_, i) => (touchy[i] ? null : got[k++] ?? null));
+  }
   const list = (items ?? []).filter((x) => x?.question && x?.options?.length);
   if (!apiKey || !resume || !list.length || list.length !== (items ?? []).length) {
     return (items ?? []).map(() => null);
