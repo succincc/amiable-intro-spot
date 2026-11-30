@@ -5520,6 +5520,12 @@ quiet.hideJob({ company: "ZQ" });
       /if \(answer && !writtenSound\(answer, checkOf\)\) \{/.test(src),
     ], [true, true, false, false, false, false, false, true, true]);
   }
+  check("answer path: a stop read whole from the one waiting writing that starts with it, never from two", [
+    P.fullWording({ item: "Have you ever been employed by Delta Corp or any of its comp", cut: true }, "Delta Corp", [{ question: "Have you ever been employed by Delta Corp or any of its companies?", options: ["Yes", "No"] }]),
+    P.fullWording({ item: "Have you ever been employed by Delta Corp or any of its co", cut: false }, "Delta Corp", [{ question: "Have you ever been employed by Delta Corp or any of its companies?", options: ["Yes", "No"] }]).question,
+    P.fullWording({ item: "Have you ever been employed by Delta Corp or any of its co", cut: false }, "Delta Corp", [{ question: "Have you ever been employed by Delta Corp or any of its companies?" }, { question: "Have you ever been employed by Delta Corp or any of its contractors as a temp?" }]).cut,
+    P.fullWording({ item: "Have you ever worked", cut: false }, "Delta Corp", [{ question: "Have you ever worked for Delta Corp?" }]).question,
+  ], [{ question: "Have you ever been employed by Delta Corp or any of its companies?", options: ["Yes", "No"], cut: false }, "Have you ever been employed by Delta Corp or any of its companies?", false, "Have you ever worked"]);
   // A stop the note kept only the start of: offered again only where the person's statement answers the whole question whatever its end, and the applier reads it whole.
   {
     const p = { resume_text: "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n", statements: { resume_complete: "Yes", relatives: "No" } };

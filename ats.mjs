@@ -345,7 +345,8 @@ export function composeAnswer({ question, job, resume, profile, maxLength }) {
     // (knowledge.mjs resumeRoles); the first is the latest on a resume.
     try {
       const r = resumeRoles(text).find((x) => x.title && x.company);
-      if (r) return { title: r.title, where: r.company };
+      const firmish = /\b(inc|llc|ltd|co|corp|corporation|company|group|bank|stores?|services|university|hospital)\b/i;
+      if (r) return firmish.test(r.title) && !firmish.test(r.company) ? { title: r.company, where: r.title } : { title: r.title, where: r.company };
     } catch { /* read as before, below */ }
     const m = text.match(
       /^(.{3,60}?)[,|•·–—]\s*(.{3,60}?)\s*[,|•·–—]?\s*(?:\b(?:19|20)\d{2})/m,

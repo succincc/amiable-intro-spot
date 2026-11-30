@@ -38,7 +38,8 @@ export async function answerableBack(o) {
   let moved = 0;
   for (let i = 0; i < back.length; i += 50) {
     const ids = back.slice(i, i + 50).map((r) => r.id);
-    const ok = await db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}`, {
+    // Read again by the update itself: still parked as it was read, nothing pressed, sent, receipted or held since.
+    const ok = await db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), ...(o.reofferColumn ? { reoffered_for: BACK_KEY, reoffered_at: new Date().toISOString() } : {}) }),

@@ -579,6 +579,40 @@
    },
    "at": null,
    "answer": null
+  },
+  {
+   "q": "Have you ever worked for Food Lion?",
+   "company": "Food Lion",
+   "resume": "EXPERIENCE\nCashier, Giant Food   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever been employed by Ahold Delhaize or any of its companies?",
+   "company": "Ahold Delhaize",
+   "resume": "EXPERIENCE\nCashier, Giant Food   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
+  },
+  {
+   "q": "Have you ever worked for Ahold Delhaize?",
+   "company": "Ahold Delhaize",
+   "resume": "EXPERIENCE\nCashier, Giant Food   2018 - 2020\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": null,
+   "answer": null
+  },
+  {
+   "q": "Have you ever worked for PwC?",
+   "company": "PwC",
+   "resume": "EXPERIENCE\nAuditor, PricewaterhouseCoopers   2018 - 2020\n",
+   "statements": {},
+   "at": null,
+   "answer": "Yes"
   }
  ],
  "licences": [

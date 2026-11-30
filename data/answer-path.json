@@ -1,5 +1,5 @@
 {
- "about": "The answer path's (answerpath.mjs, src/lib/answerpath.ts) data, kept out of the program's source so none of it becomes a word the logs may print (quiet.mjs reads the source's words). families: employers known under more than one name (the same employer, its parent, a company it owns), national firms from public record, never anybody's own employers. countries: the names a form uses for a country (or a region of one), as questionKey writes them.",
+ "about": "The answer path's (answerpath.mjs, src/lib/answerpath.ts) data, kept out of the program's source so none of it becomes a word the logs may print (quiet.mjs reads the source's words). families: employers known under more than one name (the same employer, its parent, a company it owns), national firms from public record, never anybody's own employers. countries: the names a form uses for a country (or a region of one), as questionKey writes them. aliases: names of one and the same employer (a 'Yes' to working for it is read from these alone); families: the employer that heads each list and the companies it owns (read only for a question about the employer 'or any of its companies', and, for a 'No', every one of them must be absent from the resume).",
  "families": [
   [
    "pricewaterhousecoopers",
@@ -236,5 +236,73 @@
   "canadian": "canada",
   "mexican": "mexico",
   "british": "united kingdom"
- }
+ },
+ "aliases": [
+  [
+   "pricewaterhousecoopers",
+   "pwc"
+  ],
+  [
+   "ernst and young",
+   "ey"
+  ],
+  [
+   "m and t bank",
+   "m and t",
+   "manufacturers and traders trust"
+  ],
+  [
+   "elevance health",
+   "elevance"
+  ],
+  [
+   "meta platforms",
+   "meta"
+  ],
+  [
+   "jpmorgan chase",
+   "jpmorgan",
+   "jp morgan",
+   "jp morgan chase",
+   "chase bank"
+  ],
+  [
+   "unitedhealth group",
+   "unitedhealth"
+  ],
+  [
+   "cvs health",
+   "cvs pharmacy",
+   "cvs"
+  ],
+  [
+   "the cigna group",
+   "cigna"
+  ],
+  [
+   "marriott",
+   "marriott international"
+  ],
+  [
+   "ibm",
+   "international business machines"
+  ],
+  [
+   "citigroup",
+   "citi",
+   "citibank"
+  ],
+  [
+   "raytheon",
+   "rtx"
+  ],
+  [
+   "booz allen hamilton",
+   "booz allen"
+  ],
+  [
+   "hca healthcare",
+   "hca"
+  ]
+ ]
 }

@@ -118,6 +118,32 @@ export function namesOf(names) {
   return out;
 }
 
+/** The names of one and the same employer (data aliases), for each name given: never a company it owns or one it belongs to. */
+export function aliasesOf(names) {
+  const out = [];
+  const add = (w) => { if (w.length && !out.some((o) => joined(o) === joined(w))) out.push(w); };
+  for (const n of names) {
+    const w = firmWords(n);
+    add(w);
+    for (const group of DATA.aliases ?? []) {
+      const gw = group.map(firmWords);
+      if (gw.some((g) => joined(g) === joined(w))) gw.forEach(add);
+    }
+  }
+  return out;
+}
+
+/** The companies an employer owns, where a name given is the one heading its family (or another name of it): for a question about "X or any of its companies". */
+export function ownedBy(names) {
+  const own = aliasesOf(names).map(joined);
+  const out = [];
+  for (const fam of EMPLOYER_FAMILIES) {
+    const fw = fam.map(firmWords);
+    if (fw.length && own.includes(joined(fw[0]))) for (const w of fw) if (!out.some((o) => joined(o) === joined(w))) out.push(w);
+  }
+  return out;
+}
+
 /** Whether two writings of an employer are one: the same words, one the other's start, or one family. */
 export function sameFirm(a, b) {
   const wa = firmWords(a);
@@ -277,10 +303,17 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   const company = String(p?.posting_company ?? "");
   const q = priorEmployment(question, company);
   if (!q) return null;
+  // For a "No", every name the employer's family goes by must be absent;
+  // for a "Yes", only the employer itself under another name, or a company
+  // it owns where the question asks of its companies too (never a sister
+  // company, nor its parent).
   const names = namesOf(q.names);
   if (names.some((n) => joined(n).length < 2)) return null;
+  const yesNames = [...aliasesOf(q.names), ...(q.group ? ownedBy(q.names) : [])];
   const history = workHistory(roles, p?.resume_text ?? "");
-  const there = history.filter((h) => names.some((n) => historyNames(h, n)));
+  const there = history.filter((h) => yesNames.some((n) => historyNames(h, n)));
+  // Named on the work history only as a related company: theirs to say.
+  if (!there.length && history.some((h) => names.some((n) => historyNames(h, n)))) return null;
   if (there.length) {
     if (q.variant === "any") return { answer: "Yes", why: "the person's own work history names this employer" };
     if (q.variant === "current" && there.some((h) => h.current)) return { answer: "Yes", why: "the person's work history shows them there now" };
@@ -653,7 +686,11 @@ function keyMatches(stopKey, cut, key) {
 export function fullWording(stop, company = "", waiting = []) {
   const stopKey = questionKey(stop.item, company);
   const keyOf = (a) => questionKey(a?.question || a?.q_key || "", company);
-  const rows = (waiting ?? []).filter((a) => [a?.question, a?.q_key].some((t) => t && keyMatches(stopKey, stop.cut, questionKey(t, company))));
+  let rows = (waiting ?? []).filter((a) => [a?.question, a?.q_key].some((t) => t && keyMatches(stopKey, stop.cut, questionKey(t, company))));
+  // A portal's own error cuts a long label at a length of its own ("The
+  // field Have you ever worked a... is required"): the one waiting writing
+  // that starts with all of it, its broken last word aside, where only one does.
+  if (!rows.length && !stop.cut) rows = (waiting ?? []).filter((a) => [a?.question, a?.q_key].some((t) => t && keyMatches(stopKey, true, questionKey(t, company)) && questionKey(t, company) !== stopKey));
   const keys = [...new Set(rows.map(keyOf))];
   if (keys.length !== 1) return { question: stop.item, options: [], cut: stop.cut };
   const lines = (r) => (Array.isArray(r?.options) ? r.options.map((o) => String(o?.text ?? o ?? "").trim()).filter(Boolean) : []);
