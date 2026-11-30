@@ -7355,5 +7355,49 @@ if (process.features?.typescript) {
   check("testfence: service hosts", [tf.serviceUrl("https://generativelanguage.googleapis.com/v1beta/models", {}), tf.serviceUrl("https://abc.supabase.co/rest/v1/jobs", { SUPABASE_URL: "https://abc.supabase.co" }), tf.serviceUrl("https://api.greenhouse.io/x", { SUPABASE_URL: "https://abc.supabase.co" })], [true, true, false]);
   Object.assign(tf.FENCE, was);
 }
+{
+  // natcat.mjs: the cold tier (natcold.py's shortlist) as candidates for the resolver, and the regions counted apart.
+  process.env.NATCAT_IMPORT_ONLY = "1";
+  const N = await import("./natcat.mjs");
+  const lines = [
+    JSON.stringify({ name: "Example Health System", domain: "www.examplehealth.test", state: "NJ", source: "overture", class: "health", locations: 12, size: 0, promise: 80 }),
+    JSON.stringify({ name: "Example Bank of Erie", domain: "eriebank.test", state: "PA", source: "fdic", class: "finance", locations: 3, size: 210, promise: 60 }),
+    "not json",
+    JSON.stringify({ name: "Example Page Only", domain: "facebook.com", state: "NJ", source: "overture" }),
+    JSON.stringify({ name: "Example On A System", domain: "acme.myworkdayjobs.com", state: "NY", source: "overture" }),
+    JSON.stringify({ name: "", domain: "noname.test", state: "NY", source: "overture" }),
+  ];
+  const cold = N.coldEmployers(lines);
+  const held = N.heldFrom({ candidates: [{ name: "Example Bank of Erie", careers_url: "https://eriebank.test/careers" }] });
+  const tally = {};
+  const fresh = N.freshFromList(cold, held, tally);
+  const ctx = N.statesOf(["NJ"]);
+  const q = N.queueOrder(fresh, ctx);
+  const report = N.byRegionReport({
+    cold: { NJ: { locations: 100, employers: 60, employers_with_website: 30 }, east_coast: { locations: 900, employers: 500, employers_with_website: 200 } },
+    candidates: [
+      { name: "Example Health System", status: "ok", note: "list: cold-overture NJ; catalogue priority 70" },
+      { name: "Example Pending Co", status: "pending", note: "list: cold-overture NJ" },
+      { name: "Example NY Co", status: "ok", note: "found: feeds NY" },
+    ],
+    companies: [{ name: "Example Board Co", ats: "greenhouse", token: "exboard", enabled: true }],
+    jobs: [
+      { company: "Example Health System", location: "Newark, NJ" },
+      { company: "Example Pending Co", location: "Trenton, NJ" },
+      { company: "Example Board Co", location: "Albany, NY" },
+      { company: "Example Unlisted", location: "Erie, PA" },
+    ],
+  });
+  check("natcat: the cold tier's shortlist becomes candidates with their own site (a social page, a hiring system's host, a nameless or broken line set aside), the source kept in the origin; an employer already held is held once; the regions are counted apart, and only a verified careers page with a posting placed in the state counts as actively hiring (a pending one never)", [
+    cold.map((e) => [e.domain, e.site, e.state, e.source, e.size]), fresh.map((e) => e.domain), tally.held,
+    q[0].domain, N.asCandidate(q[0]).note.startsWith("list: cold-overture NJ;"), N.originState("list: fdic PA; catalogue priority 40"),
+    report.NJ, report.NY.actively_hiring, report.PA, report.east_coast.actively_hiring, report.east_coast.verified_careers_pages,
+  ], [
+    [["examplehealth.test", "https://examplehealth.test/careers", "NJ", "cold-overture", 300], ["eriebank.test", "https://eriebank.test/careers", "PA", "cold-fdic", 210]], ["examplehealth.test"], 1,
+    "examplehealth.test", true, "PA",
+    { business_locations: 100, unique_employers: 60, with_website: 30, verified_careers_pages: 1, actively_hiring: 1 }, 1,
+    { business_locations: null, unique_employers: null, with_website: null, verified_careers_pages: 0, actively_hiring: 0 }, 2, 3,
+  ]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
