@@ -331,6 +331,5 @@ jobs:
             done
           done
           psql -U postgres -d apn_removal -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql
-          # Held for the owner's approval (docs/completion): applied here only, on its own database.
-          psql -U postgres -d apn_fitrank -q -v ON_ERROR_STOP=1 -f docs/completion/20261202130000_fit_rank_order.sql
+          # The fit order (20261202130000) is among the migrations applied above, to both databases.
           psql -U postgres -d apn_fitrank -v ON_ERROR_STOP=1 -qtA -f loadtest/fitrank.test.sql

@@ -1,5 +1,7 @@
--- OWNER-APPROVAL REQUIRED. Prepared and certified on the production
--- structure; applied only when the owner's publish request names it.
+-- Approved by the owner on 30 Nov 2026 (Operation Stress Test, final
+-- completion: "prepare and activate the opportunity-ranking migration after
+-- independently certifying" the safeguards). Certified on the production
+-- structure: fitrank.test.sql, the load test and the scenarios with it applied.
 --
 -- Opportunity ranking: among postings already cleared to apply, the claim
 -- takes first the one the person fits best. jobs.fit_rank (nullable) is
