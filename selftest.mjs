@@ -754,6 +754,35 @@ const SIGNUP_BOARD = `<!doctype html><html><head><title>Sign up</title></head><b
 <script>for (const b of document.querySelectorAll("input")) b.addEventListener("input", () => fetch("/signup/typed", { method: "POST" }));</script>
 </body></html>`;
 let signupTyped = 0;
+// iCIMS's first step (an email, a notice to accept, Next) behind an invisible
+// hCaptcha whose challenge is drawn five seconds after Next: six real stops
+// in the week to 30 Nov were called an unseen check, cause not shown, for a
+// look taken at 3.5 s.
+const ICIMS_DOOR = `<!doctype html><html><head><title>Stock Lead</title></head><body>
+<h1>Stock Lead</h1><p>Please enter your information to continue.</p>
+<form id="loginForm"><p><label for="em">Email Address</label><input type="email" name="css_loginName" id="em"></p>
+<p><input type="checkbox" id="acc" name="acceptPrivacy"><label for="acc">I accept the privacy policy</label></p>
+<p><input type="submit" value="Next"></p></form>
+<textarea name="h-captcha-response" id="h-captcha-response-0abc" style="display:none"></textarea>
+<div id="hc" style="visibility:hidden;position:absolute;top:-10000px;left:0"><iframe src="/hcaptcha/challenge#frame=challenge" title="Main content of the hCaptcha challenge" style="width:400px;height:600px" frameborder="0"></iframe></div>
+<script>
+const PASS = location.search.includes("mode=pass");
+document.getElementById("loginForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/icims/next", { method: "POST" });
+  if (!PASS) { setTimeout(() => { const h = document.getElementById("hc"); h.style.visibility = "visible"; h.style.top = "20px"; }, 5000); return; }
+  if (!document.getElementById("em").value || !document.getElementById("acc").checked) { return; }
+  document.body.innerHTML = '<h1>Stock Lead</h1><form id="app"><p><label for="fn">First Name *</label><input id="fn" required></p><p><label for="ln">Last Name *</label><input id="ln" required></p><p><label for="ph">Phone *</label><input id="ph" type="tel" required></p><p><label for="cv">Resume *</label><input id="cv" type="file"></p><p><button type="submit">Submit Application</button></p></form>';
+  document.getElementById("app").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    fetch("/icims/got", { method: "POST", body: JSON.stringify({ first: document.getElementById("fn").value, phone: document.getElementById("ph").value, resume: document.getElementById("cv").files[0]?.name ?? null }) });
+    setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been submitted.</p>"; }, 1200);
+  });
+});
+</script>
+</body></html>`;
+let icimsNext = 0;
+let icimsGot = null;
 // What each Ashby form (selftest-ashby.mjs) was sent, by its mode.
 const ashbyGot = [];
 let checkPressed = 0;
@@ -933,6 +962,15 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/icims/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { icimsGot = JSON.parse(body); } catch { icimsGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/icims/next") { icimsNext++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/icims/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(ICIMS_DOOR); }
+  if (url.pathname === "/hcaptcha/challenge") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>Please click each image containing a bus</p>"); }
   if (url.pathname === "/signup/typed") { signupTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (url.pathname === "/signup-posting/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_POSTING.replace('href="/signup-board/', `href="http://localhost:${server.address().port}/signup-board/`)); }
   if (url.pathname === "/signup-board/sign-up") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_BOARD); }
@@ -1321,6 +1359,28 @@ const cases = [
       : !/Fixture Goods/i.test(boardGot.last ?? "") ? `the last employer holds "${boardGot.last}"`
       : boardGot.book !== "a" ? `the pick-one holds "${boardGot.book}"`
       : JSON.stringify(boardGot.ticked) !== '["v"]' ? `the list has ${JSON.stringify(boardGot.ticked)} ticked`
+      : null,
+  },
+  {
+    name: "icims: its email step let through, the application behind it is filled and sent once",
+    job: { id: "selftest-icims-pass", url: `${base}/icims/job?mode=pass`, apply_url: `${base}/icims/job?mode=pass`, title: "Stock Lead", company: "Door Co", ats: "icims", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    check: () =>
+      !icimsGot ? "the application was never sent"
+      : icimsGot.first !== "Sam" || !/7325550100|732.?555.?0100/.test(icimsGot.phone ?? "") ? "the name or phone box held something else"
+      : !icimsGot.resume ? "no resume in its box"
+      : (gateAsked["selftest-icims-pass"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-icims-pass"] ?? 0} time(s)`
+      : null,
+  },
+  {
+    name: "icims: its email step is filled and its notice accepted before Next is pressed once; a challenge drawn a few seconds later is a human check seen, set out for the person — never an unseen check",
+    before: () => { icimsNext = 0; },
+    job: { id: "selftest-icims-door", url: `${base}/icims/job`, apply_url: `${base}/icims/job`, title: "Stock Lead", company: "Door Co", ats: "icims", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : icimsNext !== 1 ? `the email step's Next was pressed ${icimsNext} time(s), not once with the email in it`
+      : (gateAsked["selftest-icims-door"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-icims-door"]} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 140)}`
+      : !/asked for a human check \(hcaptcha [a-z]+, seen\)/.test(String(o.note ?? "")) ? `the note does not say the check was seen: ${String(o.note ?? "").slice(0, 160)}`
       : null,
   },
   {

@@ -1422,7 +1422,10 @@ quiet.hideJob({ company: "ZQ" });
     // The third: postings that waited on a spent free-model allowance,
     // offered again after six hours under the same guards.
     /last_error=like\.\*\$\{encodeURIComponent\(AI_SPENT_MARK\)\}\*` \+\s*`&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}`[\s\S]{0,400}\.filter\(\(r\) => !sentPerhaps\(r\)\)\.filter\(mayOfferAgain\)/.test(stale),
-  ], [3, true, true, true, true, true, true]);
+    // The fourth: human-check stops nobody saw, offered once after a fix
+    // for a cause that looks the same (refixed.mjs unprovenOffer, which
+    // asks sentPerhaps and mayOfferAgain too).
+  ], [4, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
@@ -5562,6 +5565,28 @@ quiet.hideJob({ company: "ZQ" });
     /\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
     /help_reason=eq\.captcha&ats=eq\.\$\{sys\}&last_error=like\.\$\{encodeURIComponent\(prefix\)\}\*&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
   ], [true, true, true, true]);
+}
+
+{
+  // iCIMS's email step: its Next is never pressed from the reveal with the
+  // email box empty; the six stops filed as an unseen check before that fix
+  // are offered once each, never one pressed, never twice for the fix.
+  const { unprovenOffer, UNPROVEN } = await import("./refixed.mjs");
+  const unseen = { status: "needs_help", help_reason: "captcha", ats: "icims", updated_at: "2026-11-28T10:00:00Z",
+    last_error: "The portal's first step ran its own invisible human check (hcaptcha, its answer field present, the email refused twice; the page said: nothing) and did not let the email through. Open it to finish — the resume for this posting is ready." };
+  check("refixed: an unseen iCIMS check stop from before the door fix is offered once; a seen check, another system, a later stop, one offered already or one with a press on record never is", [
+    unprovenOffer(unseen)?.key, unprovenOffer({ ...unseen, ats: "eightfold" }), unprovenOffer({ ...unseen, updated_at: "2026-12-01T00:00:00Z" }),
+    unprovenOffer({ ...unseen, reoffered_for: "icims-door" }), unprovenOffer({ ...unseen, submitted_at: "2026-11-28T10:00:00Z" }),
+    unprovenOffer({ ...unseen, last_error: "Entered the email on the portal's first step; it then asked for a human check (hcaptcha widget, seen)." }),
+    unprovenOffer({ ...unseen, help_reason: "unconfirmed" }), UNPROVEN.length,
+  ], ["icims-door", null, null, null, null, null, null, 1]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the reveal never presses iCIMS's email-step Next with the box empty; the unseen-check stops are put back only through unprovenOffer, never one with a press", [
+    /if \(door\) \{ trail\.push\(\{ attempt, icimsDoor: true, nothingToPress: true \}\); break; \}/.test(src),
+    /\.map\(\(r\) => \[r, unprovenOffer\(r\)\]\)\.filter\(\(\[, f\]\) => f\)/.test(src),
+    /jobs\?id=eq\.\$\{r\.id\}&status=eq\.needs_help&help_reason=eq\.captcha\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+  ], [true, true, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

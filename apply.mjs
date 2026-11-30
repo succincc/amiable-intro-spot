@@ -68,7 +68,7 @@ import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
-import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
+import { refixedStop, markedOfferable, unprovenOffer, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
@@ -759,6 +759,28 @@ async function requeueStaleParked() {
       }
       if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("marked postings offered once more after a fix for their stop", back); }
     }
+  }
+  // Filed as a human check nobody saw, where a later fix was for a cause of
+  // this program's that looks the same (refixed.mjs UNPROVEN): offered once
+  // each, never one pressed. iCIMS's email step, whose Next was pressed four
+  // times empty before its door filled it (30 Nov).
+  if (!DRY_RUN) {
+    const unseen = ((await db(
+      `jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.${encodeURIComponent("The portal's first step ran its own invisible human check")}*` +
+        `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+        `&select=id,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=200`,
+    ).catch(() => null)) ?? []).map((r) => [r, unprovenOffer(r)]).filter(([, f]) => f);
+    let back = 0;
+    for (const [r, f] of unseen) {
+      const now = new Date().toISOString();
+      const ok = await db(`jobs?id=eq.${r.id}&status=eq.needs_help&help_reason=eq.captcha${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: now, ...(REOFFER_COLUMN.on ? { reoffered_for: f.key, reoffered_at: now } : {}) }),
+      }).then(() => true).catch(() => false);
+      if (ok) back++;
+    }
+    if (back) { console.log(`offered once more, a human check nobody saw after a fix for a cause of this program's that looks the same: ${back}`); used("unseen human-check stops offered once more after a fix", back); }
   }
   // Parked because every free model was at its limit while a list question
   // waited on one (AI_SPENT_MARK): offered once more after six hours, its
@@ -2417,7 +2439,16 @@ async function icimsDoor(page, profile) {
       page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {}),
       next.click({ timeout: 5000 }).catch(() => next.click({ force: true, timeout: 5000 }).catch(() => {})),
     ]);
-    await page.waitForTimeout(3500);
+    // Watched, not glanced at once: an invisible check's challenge is drawn
+    // a few seconds after Next, and a look at 3.5 s missed it, leaving the
+    // stop to be called an unseen check, its cause not shown (6 of 6 iCIMS
+    // stops in the week to 30 Nov read that way).
+    for (let waited = 0; waited < 10_000; waited += 500) {
+      await page.waitForTimeout(500);
+      if (waited >= 2500 && (await visibleCaptcha(page))) break;
+      const box = await frame.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
+      if (waited >= 2500 && (!box || !(await box.isVisible().catch(() => false)))) break;
+    }
     if (await visibleCaptcha(page)) {
       console.log("    icims: after the email step the portal asks for a human check; this application waits for the owner");
       return { stop: { status: "needs_help", help_reason: "captcha", note: `Entered the email on the portal's first step; it then asked for a human check (${(await captchaSeen(page).catch(() => null)) ?? "a check frame"}, seen). Open it to finish — the resume for this posting is ready.` } };
@@ -10165,6 +10196,19 @@ async function revealForm(page) {
     // A banner that arrives late sits over the button about to be pressed;
     // it is looked for before every press, not once at the door.
     await dismissBanners(page).catch(() => {});
+
+    // iCIMS's email step is the application's first step, filled and sent
+    // by its own door (icimsDoor): its "Next" is never pressed from here
+    // with the email box empty. Four such presses set off the step's own
+    // invisible check before an email was ever typed (selftest: icims).
+    {
+      let door = false;
+      for (const f of framesOf(page)) {
+        const b = await f.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
+        if (b && (await b.isVisible().catch(() => false))) { door = true; break; }
+      }
+      if (door) { trail.push({ attempt, icimsDoor: true, nothingToPress: true }); break; }
+    }
 
     for (const frame of framesOf(page)) {
       const controls = await frame.$$("a, button, input[type=submit], [role=button]").catch(() => []);

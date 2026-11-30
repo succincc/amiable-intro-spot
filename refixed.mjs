@@ -86,9 +86,39 @@ export const REFIXED = [
     why: "an Apply that opens a job board's sign-up page is handed to the person as that board's wall, nothing typed into it (selftest: own site sign-up)",
     note: /^No submit button found after filling \d+ fields\. The page offered: (?=[^;]*\bPost a job\b)(?=[^;]*\bLog in\b)[^;]*; [1-4] box\(es\)\./,
     ats: /^(none|)$/i,
-    at: "2026-11-30T20:00:00Z",
+    at: "2026-11-30T14:00:00Z",
   },
 ];
+
+/**
+ * Stops filed as a human check nobody saw — an invisible check's answer
+ * field on the page and the step refused, its cause not shown (review.mjs:
+ * "unproven") — where a later fix was for a cause of this program's that
+ * looks the same. Human checks are never retried as such (RETRYABLE_PARKED),
+ * so these are offered once each, by their own words, never one whose
+ * Submit was or may have been pressed (none of them reached a Submit).
+ */
+export const UNPROVEN = [
+  {
+    key: "icims-door",
+    why: "iCIMS: its email step's Next is no longer pressed with the email box empty before its own door fills it and accepts its notice (selftest: icims)",
+    note: /^The portal's first step ran its own invisible human check \(/,
+    ats: /^icims$/i,
+    at: "2026-11-30T14:00:00Z",
+  },
+];
+
+/** The fix an unproven human-check stop is to be offered once more for, or null. */
+export function unprovenOffer(row, fixes = UNPROVEN) {
+  if (!row || row.status !== "needs_help" || row.help_reason !== "captcha") return null;
+  if (row.applied_at || row.confirm_state || row.confirmed_at || row.submitted_at) return null;
+  if (sentPerhaps(row) || !mayOfferAgain(row)) return null;
+  const at = Date.parse(row.updated_at ?? "");
+  if (!Number.isFinite(at)) return null;
+  const note = String(row.last_error ?? "");
+  const ats = String(row.ats ?? "none");
+  return fixes.find((f) => f.note.test(note) && f.ats.test(ats) && at < Date.parse(f.at) && row.reoffered_for !== f.key) ?? null;
+}
 
 /** The fix whose stop a marked posting's note is, by its words and portal alone (no date), or null. */
 export function fixFor(job, fixes = REFIXED) {
