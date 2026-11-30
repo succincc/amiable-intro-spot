@@ -6628,8 +6628,9 @@ quiet.hideJob({ company: "ZQ" });
   check("deident: questions of a sensitive kind are never put to a model", [
     D.sensitiveQuestion("What is your gender?"), D.sensitiveQuestion("Have you ever been convicted of a felony?"), D.sensitiveQuestion("Do you have a disability?"),
     D.sensitiveQuestion("Are you a protected veteran?"), D.sensitiveQuestion("What is your visa status?"), D.sensitiveQuestion("Date of birth"), D.sensitiveQuestion("Why do you want to work here?"),
+    D.sensitiveQuestion("Years of medical device sales experience?") || D.sensitiveQuestion("Are you BLS certified for cardiac arrest response?"),
     D.promptQuestion("POSTING: we welcome veterans\nQUESTION:\nWhy us?"),
-  ], [true, true, true, true, true, true, false, "\nWhy us?"]);
+  ], [true, true, true, true, true, true, false, false, "\nWhy us?"]);
   const may = D.deidentify("May I join? may be.", D.personalFacts({ full_name: "May Li" }));
   check("deident: a name that is also a word is kept back as written and put back exactly (lower case untouched); a year range or a pay range is not a phone", [may.text, D.reidentify(may.text, may.map), D.deidentify("2019-2023 and 40,000-55,000", []).replaced], ["[[FIRST_NAME]] I join? may be.", "May I join? may be.", 0]);
 }
@@ -6671,7 +6672,8 @@ quiet.hideJob({ company: "ZQ" });
     check("answers boundary: the provider never sees the person's name, email or phone; identical requests are asked once", [saw.length, /Jane|jane\.doe|555-123-4567/.test(sent), /\[\[NAME\]\]/.test(sent), JSON.stringify(first) === JSON.stringify(again), an.privacyCounts().cacheHits >= 1], [1, false, true, true, true]);
     let refused = "";
     await an.askForAgent("Fill the form.\nQUESTION:\nAre you a protected veteran?", "k").catch((e) => { refused = String(e.message); });
-    check("answers boundary: a sensitive question is never sent to any model", [refused.startsWith("SENSITIVE"), saw.length], [true, 1]);
+    const mixed = await an.chooseOptions({ items: [{ question: "Do you have a disability?", options: ["Yes", "No"] }, ...items], resume, apiKey: "k" });
+    check("answers boundary: a sensitive question is never sent to any model; on a page of list questions it alone gets no pick", [refused.startsWith("SENSITIVE"), saw.length, mixed[0], mixed.slice(1).join("|"), saw.map(([, b]) => b).join(" ").includes("Do you have a disability")], [true, 1, null, first.join("|"), false]);
     // A revoked shared Gemini key: recorded, and the next free provider answers.
     process.env.GROQ_API_KEY = "gsk_" + "a".repeat(30);
     geminiStatus = 403;

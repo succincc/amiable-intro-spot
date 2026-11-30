@@ -39,9 +39,10 @@ const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+|\b(?:linkedin\.com|github\.co
  */
 const SENSITIVE_Q = [
   /\b(gender|sex|pronoun|race|ethnic|hispanic|latino|sexual orientation|transgender)\b/i,
-  /\b(disabilit|health condition|medical|pregnan)/i,
+  /\b(disabilit(y|ies)|health condition|medical condition|pregnan)/i,
   /\b(veteran|military service|protected veteran)\b/i,
-  /\b(criminal|convicted|conviction|felony|misdemeanou?r|arrest)/i,
+  // "criminal record", never "cardiac arrest" or "medical device".
+  /\b(criminal (record|history|conviction|background|offen[cs]e)|convicted|conviction|felony|felonies|misdemeanou?rs?|been arrested|sex offender)/i,
   /\b(visa (status|type|number)|immigration status|green card|alien (registration|number)|passport number|i-94|country of citizenship)\b/i,
   /\b(social security|ssn|date of birth|birth ?date|d\.?o\.?b\b)/i,
 ];

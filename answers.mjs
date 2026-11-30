@@ -530,6 +530,8 @@ export async function generateAnswer({
   if (!question || question.length < 5) return null;
   // A box for one fact is never given prose, by the model or anyone.
   if (oneFactBox(question)) return null;
+  // A question of a sensitive kind is the person's own, never a model's (deident.mjs).
+  if (sensitiveQuestion(question)) return null;
   // Every free model spent within the pause: the caller writes one without.
   if (modelSpent()) return null;
 
@@ -639,6 +641,7 @@ const PICK_RULES =
  */
 export async function chooseOption({ question, options, resume, apiKey }) {
   if (!apiKey || !question || !options?.length || !resume) return null;
+  if (sensitiveQuestion(question)) return null; // never a model's to pick (deident.mjs)
   if (modelSpent()) throw new Error("RATE_LIMIT");
 
   const list = options.slice(0, 30).map((o, i) => `${i + 1}. ${o}`).join("\n");
@@ -690,6 +693,16 @@ export async function chooseOption({ question, options, resume, apiKey }) {
  * null: nothing is chosen for it. One question goes by chooseOption.
  */
 export async function chooseOptions({ items, resume, apiKey }) {
+  // deident.mjs: a question of a sensitive kind is never put to a model; it
+  // gets no pick here (the person's own answer, or selfid.mjs's), and the
+  // rest of the page's list still goes in one request.
+  const touchy = (items ?? []).map((x) => sensitiveQuestion(x?.question));
+  if (touchy.some(Boolean)) {
+    const rest = (items ?? []).filter((_, i) => !touchy[i]);
+    const got = rest.length ? await chooseOptions({ items: rest, resume, apiKey }) : [];
+    let k = 0;
+    return (items ?? []).map((_, i) => (touchy[i] ? null : got[k++] ?? null));
+  }
   const list = (items ?? []).filter((x) => x?.question && x?.options?.length);
   if (!apiKey || !resume || !list.length || list.length !== (items ?? []).length) {
     return (items ?? []).map(() => null);
