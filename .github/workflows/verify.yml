@@ -418,3 +418,19 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs receiptgap.mjs
+      # The national employer catalogue (natcat.mjs): per way of finding
+      # employers (the public lists, discovery's own finds, the index lists,
+      # the map, the archive), employers added, verified, read, their way to
+      # apply, and eligible postings at them per 1,000 added; then what the
+      # next top-up would add from discovery's finds and the public lists
+      # (FDIC, IPEDS), and the free-plan budget at 20,000. Reads only (APPLY
+      # unset); counts only.
+      - name: The national catalogue, per way of finding employers, and the next top-up (report only)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          CATALOGUE_READ_LISTS: always
+        run: node natcat.mjs

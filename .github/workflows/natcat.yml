@@ -1,0 +1,83 @@
+name: natcat
+
+# The national employer catalogue (natcat.mjs): every employer discovery has
+# found a posting for that the shared list does not hold, then the public
+# lists (FDIC banks, IPEDS colleges and universities), handed to the
+# resolver a few hundred at a time, nearest the people here first. The
+# resolver (resolve.yml) checks each against its hiring system's own list
+# before it becomes a board that is read.
+#
+# From the clock every six hours. It saves only when the owner has switched
+# catalogue growth on (repository variable CATALOGUE_GROWTH = on), or when
+# started by hand with apply and by_hand both true; otherwise it reports.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Save the employers found (true), or only report (false)"
+        required: false
+        default: "false"
+      by_hand:
+        description: "Started by hand: save even while catalogue growth is off (with apply=true)"
+        required: false
+        default: "false"
+      max:
+        description: "At most this many employers this run"
+        required: false
+        default: "400"
+      sources:
+        description: "found (discovery's finds), fdic, ipeds; comma-separated"
+        required: false
+        default: "found,fdic,ipeds"
+      cold:
+        description: "Also write every public record read to the cold tier (Parquet by state, kept as an artifact)"
+        required: false
+        default: "false"
+
+concurrency:
+  group: applypilot-natcat
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  natcat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Grow the catalogue
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event.inputs.apply == 'true' && (vars.CATALOGUE_GROWTH == 'on' || github.event.inputs.by_hand == 'true') }}
+          CATALOGUE_MAX: ${{ github.event.inputs.max || '400' }}
+          CATALOGUE_SOURCES: ${{ github.event.inputs.sources || 'found,fdic,ipeds' }}
+          CATALOGUE_READ_LISTS: ${{ github.event.inputs.cold == 'true' && 'always' || '' }}
+          CATALOGUE_COLD_OUT: ${{ github.event.inputs.cold == 'true' && format('{0}/cold.ndjson', runner.temp) || '' }}
+        run: node natcat.mjs
+      # The cold tier: every public employer record read, as Parquet by
+      # state (zstd), kept as this run's artifact (free for a public
+      # repository; nothing private is in it). DuckDB on the runner.
+      - name: Cold tier as Parquet by state
+        if: github.event.inputs.cold == 'true'
+        run: |
+          if [ ! -s "$RUNNER_TEMP/cold.ndjson" ]; then echo "no records read this run"; exit 0; fi
+          python3 -m pip install -q duckdb==1.1.3
+          python3 -I -c "import duckdb,sys; t=sys.argv[1]; duckdb.sql(f\"copy (select * from read_json_auto('{t}/cold.ndjson')) to '{t}/cold' (format parquet, partition_by (state), compression zstd)\"); print(duckdb.sql(f\"select count(*) as records, count(distinct coalesce(domain, name)) as employers, count(distinct state) as states from read_parquet('{t}/cold/*/*.parquet', hive_partitioning=true)\").fetchall())" "$RUNNER_TEMP"
+          du -sh "$RUNNER_TEMP/cold"
+      - name: Keep the cold tier
+        if: github.event.inputs.cold == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-cold
+          path: ${{ runner.temp }}/cold
+          retention-days: 30
+          if-no-files-found: ignore

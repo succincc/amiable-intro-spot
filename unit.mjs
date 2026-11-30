@@ -7193,5 +7193,131 @@ if ((([a, b]) => a > 22 || (a === 22 && b >= 18))(process.versions.node.split(".
     C.coverage([{ status: "invited", test_kind: "personality", provider_key: "traitify", has_link: true }, { status: "invited", test_kind: "screening_questionnaire", has_link: true }, { status: "invited", test_kind: "unknown", source: "portal", has_link: true }]).totals,
   ], [false, "delegation_not_stated", true, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_delegation_not_stated", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
 }
+{
+  // natcat.mjs: the national catalogue from public lists and from discovery's own finds.
+  process.env.NATCAT_IMPORT_ONLY = "1";
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  const N = await import("./natcat.mjs");
+  const D = await import("./discover.mjs");
+  const W = await import("./loadtest/discover/world.mjs");
+  const cd = await import("./cadence.mjs");
+  const PF = await import("./prefilter.mjs");
+  const OR = await import("./origin.mjs");
+  const zl = await import("node:zlib");
+  const now = Date.UTC(2026, 10, 29, 12);
+  // A zip as the IPEDS download is one: one deflated CSV, read from its central directory.
+  const zipOf = (name, text) => {
+    const data = zl.deflateRawSync(Buffer.from(text, "latin1"));
+    const nm = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(text.length, 22); lh.writeUInt16LE(nm.length, 26);
+    const cdh = Buffer.alloc(46); cdh.writeUInt32LE(0x02014b50, 0); cdh.writeUInt16LE(20, 4); cdh.writeUInt16LE(20, 6); cdh.writeUInt16LE(8, 10); cdh.writeUInt32LE(data.length, 20); cdh.writeUInt32LE(text.length, 24); cdh.writeUInt16LE(nm.length, 28); cdh.writeUInt32LE(0, 42);
+    const cdOff = 30 + nm.length + data.length;
+    const eo = Buffer.alloc(22); eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(1, 8); eo.writeUInt16LE(1, 10); eo.writeUInt32LE(46 + nm.length, 12); eo.writeUInt32LE(cdOff, 16);
+    return Buffer.concat([lh, nm, data, cdh, nm, eo]);
+  };
+  const csv = 'UNITID,INSTNM,CITY,STABBR,WEBADDR,SECTOR,INSTSIZE,CYACTIVE,CLOSEDAT\r\n1,"Example State University, Main",Denver,CO,www.examplestate.test/,1,5,1,-2\r\n2,Example Closed College,Boise,ID,closed.test,2,1,2,2024\r\n3,Example System Office,Denver,CO,system.test,0,-2,1,-2\r\n4,Example Community College,Cheyenne,WY,https://excc.test,4,3,1,-2\r\n';
+  const ip = N.ipedsEmployers(N.csvRows(N.unzipText(zipOf("hd2023.csv", csv), /^hd\d{4}\.csv$/i)));
+  const fd = N.fdicEmployers({ data: [
+    { data: { NAME: "Example Savings Bank", WEBADDR: "www.examplesavings.test", STALP: "CO", NUMEMP: 420, ASSET: 900000 } },
+    { data: { NAME: "Example Prairie Bank", WEBADDR: "http://www.prairiebank.test", STALP: "KS", ASSET: 50000 } },
+    { data: { NAME: "Example Online Bank", WEBADDR: "", STALP: "UT" } },
+    { data: { NAME: "Example Trust of Maine", WEBADDR: "examplemainetrust.test", STALP: "ME", NUMEMP: 30 } },
+  ] });
+  check("natcat: the public lists read as employers — the FDIC's banks with their own web address, size and state; the IPEDS directory from its zip, open institutions only (a closed college and an administrative office set aside); each one's own domain", [
+    fd.map((e) => [e.domain, e.site, e.state, e.size]), ip.map((e) => [e.name, e.domain, e.state, e.size]),
+    N.domainOf("https://careers.acme.test/jobs/1"), N.domainOf("www.facebook.com/acme"), N.domainOf(""), N.csvRows('A,B\n"x, ""y""",2\n'),
+  ], [[["examplesavings.test", "https://examplesavings.test/careers", "CO", 420], ["prairiebank.test", "https://prairiebank.test/careers", "KS", 10], [null, null, "UT", 0], ["examplemainetrust.test", "https://examplemainetrust.test/careers", "ME", 30]],
+      [["Example State University, Main", "examplestate.test", "CO", 6000], ["Example Community College", "excc.test", "WY", 900]],
+      "acme.test", null, null, [{ A: 'x, "y"', B: "2" }]]);
+
+  // Discovery as it is: a round on the synthetic web, feeds only, with nothing catalogued.
+  const person = PF.personFrom({ home_lat: 39.74, home_lon: -104.99, home_state: "CO" }, { titles: ["store manager", "forklift operator", "library assistant", "cashier"], exclude_titles: ["intern"], radius_miles: 40, employment_types: ["full_time", "part_time"] });
+  const client = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch([]), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+  const gate = D.robotsGate(client, {}, { now: () => now, sleep: async () => {} });
+  const round = await D.discoverRound({ sites: [], feeds: W.FEEDS, person, gate, state: {}, now, held: { urls: new Set(), keys: new Set() } });
+  const saved = round.postings.map((p) => ({ ...D.asJobRow(p), score: 80, found_at: "2026-11-29T10:00:00Z" }));
+  // The catalogue holds none of these employers, and one bank it already has; then a board posting, a USAJOBS listing and a staffing board's own address.
+  const held = N.heldFrom({ candidates: [{ name: "Example Prairie Bank", careers_url: "https://www.prairiebank.test/careers" }], companies: [{ name: "Example Tech", ats: "greenhouse", token: "exampletech" }] });
+  const extra = [
+    { company: "Example Robotics", url: "https://boards.greenhouse.io/examplerobotics/jobs/1", source: "sweep", score: 50, found_at: "2026-11-28T10:00:00Z", location: "Denver, CO" },
+    { company: "Example Robotics", url: "https://boards.greenhouse.io/examplerobotics/jobs/2", source: "sweep", score: 40, found_at: "2026-11-27T10:00:00Z" },
+    { company: "Example Tech", url: "https://job-boards.greenhouse.io/exampletech/jobs/9", source: "quick" },
+    { company: "Department of Examples", url: "https://www.usajobs.gov/job/123", source: "usajobs" },
+    { company: "Example Plumbing", url: "https://jobs.examplestaffing.test/p/77", source: "discover:board" },
+    { company: "Example Savings Bank", url: "https://careers.examplesavings.test/job/1", source: "discover:employer_site", score: 85, found_at: "2026-11-29T08:00:00Z", location: "Golden, CO" },
+  ];
+  const first = N.fromPostings([...saved, ...extra], held, { bar: 70, now });
+  const again = N.fromPostings([...saved, ...extra], held, { bar: 70, now });
+  // The public list read after: the bank discovery found is not added twice, a subsidiary on its parent's domain neither.
+  const listTally = {};
+  const listFresh = N.freshFromList([...fd, { name: "Example Savings Mortgage", domain: "examplesavings.test", site: "https://examplesavings.test/careers", state: "CO", source: "fdic" }, ...ip], held, listTally);
+  check("natcat: discovery is left as it is — a round with nothing catalogued still saves every eligible posting (the employers' being uncatalogued filters nothing), and the hook adds each employer it found to the catalogue once: its own site or its board, never a listing site; a second pass adds none", [
+    round.postings.map((p) => [p.title, p.company, p.source_kind]).sort(), saved.every((r) => r.status === "new"),
+    first.fresh.map((r) => [r.name, r.careers_url, r.board ?? r.domain, r.state, r.postings, r.eligible]), first.tally, again.fresh.length, again.tally.held,
+  ], [[["Assistant Store Manager", "Beta Grocers", "board"], ["Library Assistant", "Example County", "government"], ["Store Manager, Parks Concessions", "Example City", "government"]], true,
+      [["Example County", "https://jobs.example-county.test/careers", "example-county.test", "CO", 1, 1], ["Beta Grocers", "https://careers.beta-grocers.test/careers", "beta-grocers.test", "CO", 1, 1],
+       ["Example City", "https://jobs.example-city.test/careers", "example-city.test", "CO", 1, 1], ["Example Robotics", "https://boards.greenhouse.io/examplerobotics", "greenhouse:examplerobotics", "CO", 2, 0],
+       ["Example Savings Bank", "https://careers.examplesavings.test/careers", "examplesavings.test", "CO", 1, 1]],
+      { postings: 9, employers: 8, held: 1, listing_only: 2, fresh: 5 }, 0, 6]);
+  const ctx = N.statesOf(["CO"]);
+  const q = N.queueOrder([...listFresh, ...first.fresh], { ...ctx, remote: false });
+  const rows = q.map(N.asCandidate);
+  check("natcat: the lists after discovery — a bank found both ways and a subsidiary on its parent's domain held once; the queue is discovery's finds first, then the people's state, the states around it, elsewhere; topped up, never flooded; each record says where it came from in words the resolver carries", [
+    listFresh.map((r) => r.name), listTally, q.map((r) => [r.source, r.state, r.prio.tier]),
+    N.roomFor(250, { backlog: 600, max: 400 }), N.roomFor(900), N.roomFor(0, { backlog: 600, max: 400 }),
+    rows[0].note.startsWith("found: discover government CO; catalogue priority "), OR.originOf(rows.at(-1).note), rows.every((r) => r.status === "pending"),
+    [...ctx.states], [...ctx.near].sort(),
+  ], [["Example Trust of Maine", "Example State University, Main", "Example Community College"], { held: 3, no_site: 1 },
+      [["found", "CO", "hot"], ["found", "CO", "hot"], ["found", "CO", "hot"], ["found", "CO", "hot"], ["found", "CO", "hot"], ["ipeds", "CO", "hot"], ["ipeds", "WY", "warm"], ["fdic", "ME", "dormant"]],
+      350, 0, 400, true, "list: fdic ME", true, ["CO"], ["AZ", "KS", "NE", "NM", "OK", "UT", "WY"]]);
+  const paths = { workday: { tier: 3, own: 4 }, greenhouse: { tier: 3, own: 2 }, paylocity: { tier: 2, own: 0 }, ashby: { tier: 3, own: 1 } };
+  const m = N.measure({
+    candidates: [
+      { name: "Example State University", status: "ok", ats: "workday", note: "browser: runs on workday; list: ipeds CO" },
+      { name: "Example Savings Bank", status: "ok", ats: "paylocity", note: "list: fdic CO; catalogue priority 70" },
+      { name: "Example Trust", status: "failed", note: "list: fdic ME" },
+      { name: "Example Robotics", status: "ok", ats: "ashby", note: "found: sweep CO" },
+      { name: "Example County", status: "pending", note: "found: discover government CO" },
+      { name: "Example Big Co", status: "ok", ats: "greenhouse", note: "index: a list of large companies" },
+      { name: "Example Diner", status: "ok", ats: null, note: "nothing recognised" },
+    ],
+    companies: [{ name: "Example State University", ats: "workday" }, { name: "Example Big Co", ats: "greenhouse" }],
+    jobs: [{ company: "Example State University", score: 80 }, { company: "Example State University", score: 85, applied_at: "2026-11-29" }, { company: "Example State University", score: 90, skip_reason: "52 mi away" }, { company: "Example Robotics", score: 75 }, { company: "Example Big Co", score: 40 }],
+    bar: 70, paths, held: new Set(["ashby"]),
+  });
+  check("natcat: measured per origin — added, verified, failed, waiting, read, each verified employer's way to apply (an adapter, the person for a held system, the universal agent behind the own-site hold for a system with no adapter or none), eligible postings at them and per 1,000 added", [
+    m.map((r) => [r.origin, r.added, r.verified, r.failed, r.pending, r.read, r.paths, r.eligible, r.sent, r.eligible_per_1000]),
+    N.pathFor("workday", paths), N.pathFor("paylocity", paths), N.pathFor("ashby", paths), N.pathFor(null, paths), N.pathFor("dayforce", paths),
+  ], [[["list: fdic", 2, 1, 1, 0, 0, { "universal agent pending verification (own-site hold)": 1 }, 0, 0, 0],
+       ["list: ipeds", 1, 1, 0, 0, 1, { "dedicated adapter": 1 }, 2, 1, 2000],
+       ["found: sweep", 1, 1, 0, 0, 0, { "handed to the person (held system)": 1 }, 1, 0, 1000],
+       ["found: discover", 1, 0, 0, 1, 0, {}, 0, 0, 0],
+       ["index", 1, 1, 0, 0, 1, { "dedicated adapter": 1 }, 0, 0, 0],
+       ["other", 1, 1, 0, 0, 0, { "universal agent pending verification (own-site hold)": 1 }, 0, 0, 0]],
+      "dedicated adapter", "universal agent pending verification (own-site hold)", "handed to the person (held system)", "universal agent pending verification (own-site hold)", "universal agent pending verification (own-site hold)"]);
+  // The owner's starting split by region, moved by evidence; the lists allocated by it after discovery's finds.
+  const regionRow = (source, state, score) => ({ source, state, prio: { score } });
+  const qq = [regionRow("found", "TX", 90), ...["NJ", "NJ", "NJ", "NJ", "NY", "PA", "MA", "VA", "FL", "CA", "CA", "CA", "CA", "CA"].map((st, i) => regionRow("fdic", st, 50 - i))];
+  const pick = N.allocate(qq, 10);
+  const moved = N.sharesFrom([{ state: "CA", weight: 20 }]);
+  const fr = N.funnel({
+    candidates: [{ name: "Example Bank", careers_url: "https://examplebank.test/careers", status: "ok" }, { name: "Example Bank Branch", careers_url: "https://www.examplebank.test/careers", status: "pending" }, { name: "Example College", careers_url: "https://college.test/careers", status: "failed" }],
+    companies: [{ name: "Example Bank", ats: "workday", token: "exbank", enabled: true }],
+    jobs: [{ company: "Example Bank", score: 9 }, { company: "Example Bank", score: 3 }, { company: "Uncatalogued Co", score: 9 }], bar: 7,
+  });
+  check("natcat: discovery's effort by region — the owner's starting split (NJ 35%, NY+PA 25%, rest of the Northeast 15%, Mid-Atlantic and Southeast 15%, the rest 10%) after discovery's own finds, room a region cannot fill going to the best left; the split moved by the people's places and eligible supply, half at most; the catalogue counted five ways apart", [
+    pick.map((r) => r.state), N.sharesFrom([]), moved, N.regionOf("nj"), N.regionOf("Pennsylvania"), N.regionOf(null), fr,
+  ], [["TX", "NJ", "NJ", "NJ", "NY", "PA", "MA", "VA", "NJ", "FL"], N.INITIAL_SHARE,
+      { nj: 0.175, ny_pa: 0.125, northeast: 0.075, midatlantic_southeast: 0.075, other: 0.55 }, "nj", "ny_pa", "other",
+      { records: 4, unique_employers: 2, verified_careers_pages: 2, actively_hiring: 1, vacancies: 2, eligible: 1 }]);
+  const twenty = N.budget(20000);
+  check("natcat: priority only orders reading — an employer far away is read rarely, not dropped; one answering 429s or failing is read less; 20,000 employers fit the free plans", [
+    N.priorityOf({ state: "CO", eligible: 2, postings: 3, days: 1, size: 500 }, ctx).tier, N.priorityOf({ state: "ME", source: "fdic", size: 30 }, ctx).tier,
+    N.priorityOf({ state: "CO", eligible: 2, postings: 3, days: 1, size: 500, limited: 3 }, ctx).score < N.priorityOf({ state: "CO", eligible: 2, postings: 3, days: 1, size: 500 }, ctx).score,
+    N.plausibleSite("beta grocers", "beta-grocers.test"), N.plausibleSite("example plumbing", "examplestaffing.test"), N.plausibleSite("university of central examples", "uce.test"),
+    twenty, twenty.mb < 250, Object.keys(N.SOURCES).every((k) => N.SOURCES[k].terms),
+  ], ["hot", "dormant", true, true, false, true,
+      { employers: 20000, boards: 7000, rows: 230000, mb: 80.6, reads_per_day: 14350, mb_per_day: 84, days_to_resolve: 10 }, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
