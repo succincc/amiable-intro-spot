@@ -292,3 +292,38 @@ export function postingLinks(html, base) {
   }
   return seen.size;
 }
+
+// ---------------------------------------------------------------------------
+// How fast, by kind of source
+
+const median = (xs) => {
+  const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
+  return s.length ? Math.round(s[Math.floor((s.length - 1) / 2)] * 10) / 10 : null;
+};
+
+/**
+ * Per kind of source, how old discovery's postings were when found and
+ * how long they then waited to be applied to, from the queue's own rows
+ * ({ source: "discover:<kind>", posted_at, found_at, applied_at }), and the
+ * rounds' own medians of how old an eligible posting was when met
+ * (by_source[kind].age_h). Hours; counts only.
+ */
+export function speedOf(rows = [], rounds = []) {
+  const by = {};
+  const at = (v) => Date.parse(v ?? "");
+  for (const r of rows ?? []) {
+    if (!String(r?.source ?? "").startsWith("discover:")) continue;
+    const kind = String(r.source).slice("discover:".length) || "feed";
+    const t = (by[kind] ??= { pf: [], fa: [], met: [] });
+    const p = at(r.posted_at), f = at(r.found_at), a = at(r.applied_at);
+    if (Number.isFinite(p) && Number.isFinite(f) && f >= p) t.pf.push((f - p) / HOUR);
+    if (Number.isFinite(f) && Number.isFinite(a) && a >= f) t.fa.push((a - f) / HOUR);
+  }
+  for (const r of rounds ?? []) for (const [kind, t] of Object.entries(r?.by_source ?? {})) {
+    if (kind === "stopped" || !Number.isFinite(Number(t?.age_h))) continue;
+    (by[kind] ??= { pf: [], fa: [], met: [] }).met.push(Number(t.age_h));
+  }
+  return Object.fromEntries(Object.entries(by).map(([k, t]) => [k, {
+    posted_found_h: median(t.pf), n_found: t.pf.length, found_applied_h: median(t.fa), n_applied: t.fa.length, met_h: median(t.met), rounds: t.met.length,
+  }]));
+}

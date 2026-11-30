@@ -5520,5 +5520,28 @@ quiet.hideJob({ company: "ZQ" });
       "employment type not chosen", true]);
 }
 
+// The quick reader's cadence constant, and how fast each kind of discovery's postings went.
+{
+  process.env.QUICK_IMPORT_ONLY = "1";
+  const Q = await import("./quick.mjs");
+  const cd = await import("./cadence.mjs");
+  const FO = await import("./discofocus.mjs");
+  const now = Date.UTC(2026, 10, 30, 15);
+  const st = { e: { a: { last: now - 3_600_000, first: now - 30 * 86_400_000, hits: [now - 5 * 86_400_000, now - 12 * 86_400_000] } } };
+  check("quick reader: its cadence constant comes from QUICK_CADENCE_K (1 to 4, 2 otherwise); at 1.4 an employer with a relevant posting every week or two is read every two hours, not three or four; the night still doubles it", [
+    [Q.cadenceK("1.4"), Q.cadenceK(""), Q.cadenceK("0.5"), Q.cadenceK("x")],
+    [cd.intervalFor({ rate: 0.6, k: 2 }), cd.intervalFor({ rate: 0.6, k: 1.4 }), cd.intervalFor({ rate: 0.6, k: 1.4, hourUtc: 5 })],
+    [cd.tiers(["a"], st, now), cd.tiers(["a"], st, now, { k: 1.4 })],
+  ], [[1.4, 2, 2, 2], [3, 2, 4], [{ "3h": 1 }, { "2h": 1 }]]);
+  const H = 3_600_000;
+  check("discover: how fast, per kind of source — posted to found and found to applied from the queue's own rows, and the rounds' own median age of an eligible posting when met", [
+    FO.speedOf([
+      { source: "discover:employer_site", posted_at: new Date(now - 10 * H).toISOString(), found_at: new Date(now - 6 * H).toISOString(), applied_at: new Date(now - 5 * H).toISOString() },
+      { source: "discover:employer_site", posted_at: new Date(now - 30 * H).toISOString(), found_at: new Date(now - 2 * H).toISOString(), applied_at: null },
+      { source: "workday", posted_at: new Date(now - 30 * H).toISOString(), found_at: new Date(now).toISOString() },
+    ], [{ by_source: { employer_site: { age_h: 30 }, stopped: { crashed: 1 } } }, { by_source: { employer_site: { age_h: 10 }, staffing: {} } }]),
+  ], [{ employer_site: { posted_found_h: 4, n_found: 2, found_applied_h: 1, n_applied: 1, met_h: 10, rounds: 2 } }]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -35,6 +35,7 @@ import { allRows } from "./pages.mjs";
 import { outcomes } from "./additional.mjs";
 import { decideMode, gateFor, WHEN_VALIDATED } from "./discogate.mjs";
 import { NOT_READ } from "./sysread.mjs";
+import { speedOf } from "./discofocus.mjs";
 guardLogs();
 
 /** The fourteen days' rounds added up, per kind of source. Pure. */
@@ -160,12 +161,14 @@ async function main() {
     // What was additional, and what became of what was saved.
     const add = additionalUp(rounds);
     let saved = {};
+    let speed = speedOf([], rounds);
     let bar = null;
     try {
       const [cfg] = (await db("search_config?select=auto_apply_score&limit=1")) ?? [];
       bar = cfg?.auto_apply_score ?? null;
-      const mine = await allRows(db, `jobs?source=like.discover:*&found_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}&select=source,score,applied_at,confirmed_at`, 20000);
+      const mine = await allRows(db, `jobs?source=like.discover:*&found_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}&select=source,score,applied_at,confirmed_at,posted_at,found_at`, 20000);
       saved = outcomes(mine, bar);
+      speed = speedOf(mine, rounds);
     } catch (e) {
       console.log(`  what became of what discovery saved: not read (${String(e?.message ?? e).slice(0, 60)})`);
     }
@@ -176,6 +179,8 @@ async function main() {
       console.log(`  ${kind}: found ${b.found}; another source's already ${b.another_source}; the same job twice in a round ${b.twice_in_a_round}; ours from an earlier round ${b.ours_already}; counted on an earlier round ${b.counted_before}; additional ${b.additional}; additional and eligible ${b.additional_eligible}; saved ${o.saved}, scored ${o.scored}, additional and qualified (at or above the bar) ${o.qualified}, applied ${o.applied}, confirmed ${o.confirmed}`);
       console.log(`      asked of sites ${b.asked} (${b.kb} KB): failed ${b.failed}, not there ${b.not_there}, refused ${b.refused}, asked to slow down ${b.limited}, lists not readable ${b.unreadable}, readers stopped ${b.crashed}`);
       if (Object.keys(b.sites).length) console.log(`      where each site's reading ended: ${JSON.stringify(Object.fromEntries(Object.entries(b.sites).sort((x, y) => y[1] - x[1])))}`);
+      const v = speed[kind];
+      if (v) console.log(`      how fast: an eligible posting's age when met, the rounds' median ${v.met_h ?? "-"} h over ${v.rounds} round(s); of what was saved, posted -> found median ${v.posted_found_h ?? "-"} h (n=${v.n_found}), found -> applied median ${v.found_applied_h ?? "-"} h (n=${v.n_applied})`);
     }
     if (!Object.keys(add.by).length) console.log("  nothing recorded yet by a run that counts it.");
     console.log(`the rules each run kept, 14 days: rounds with their own audit ${add.run.audited} of ${rounds.length}; addresses asked against a robots file ${add.run.violations}; robots files consulted ${add.run.robots_asked}; addresses left unasked because a robots file forbade them ${add.run.forbidden} (of those, the file could not be had ${add.run.unreachable}); hosts whose terms forbid programs, never asked ${add.run.terms}; left unasked over a budget ${add.run.over_budget}; answered from another person's round ${add.run.shared}; redirects followed, each site's file asked first ${add.run.redirects}; most requests at once to a host ${add.run.max_per_host}; runs stopped by an error ${add.run.stopped}`);

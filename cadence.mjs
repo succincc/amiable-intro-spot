@@ -118,11 +118,11 @@ export function plan(keys, state, now, { budget = Infinity, night, k } = {}) {
 }
 
 /** How many intervals' worth each step holds right now (for the run's report: counts only). */
-export function tiers(keys, state, now) {
+export function tiers(keys, state, now, { k = 2 } = {}) {
   const by = {};
   for (const key of keys) {
     const e = state.e?.[key];
-    const h = e && Number.isFinite(e.last) ? intervalFor({ rate: rateOf(e, now), errors: e.err ?? 0 }) : 0;
+    const h = e && Number.isFinite(e.last) ? intervalFor({ rate: rateOf(e, now), errors: e.err ?? 0, k }) : 0;
     by[`${h}h`] = (by[`${h}h`] ?? 0) + 1;
   }
   return by;

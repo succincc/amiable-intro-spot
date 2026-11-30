@@ -66,6 +66,10 @@ jobs:
           QUICK_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
           QUICK_OUT: ${{ runner.temp }}/quick.txt
           BUDGET_MINUTES: "15"
+          # Hours between reads at one relevant posting a week (cadence.mjs):
+          # 1.4 since 30 Nov (was 2), so the employers read every three hours
+          # are read every two. Applying's schedule is not touched.
+          QUICK_CADENCE_K: "1.4"
         run: |
           mkdir -p .quick
           node quick.mjs
