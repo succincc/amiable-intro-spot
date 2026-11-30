@@ -25,7 +25,7 @@ approved person.
 |---|---|---|
 | work_authorized | Yes | a United States citizenship |
 | needs_sponsorship | No | a United States citizenship |
-| over_18 | Yes | a date of birth 18 or more years ago |
+| over_18 | Yes | a date of birth 18 or more years ago; or the person's own total years of work (`years_experience`, a plain number) 18 or more: one cannot have worked 18 years without having lived 18. Nothing else (a graduation year, a resume's dates, a job title) is read as an age: none of them bounds it for certain |
 | can_background_check | Yes | nothing |
 | veteran_status | not a protected veteran | nothing (held: declined where the form allows; with `CANDIDATE_INTEL` on, not declined either: it is the person's standing choice to make, below) |
 | willing_to_relocate | No | nothing |

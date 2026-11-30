@@ -7424,5 +7424,133 @@ if (process.features?.typescript) {
     C.FIXED, shell, js, sim.chainDeaths, sim.minutesWithTwoClocks, sim.handOns > 3000,
   ], [true, ["clock", "yield", "clock", "clock", "yield", "clock"], ["clock", "yield", "clock", "clock", "yield", "clock"], 0, 0, true]);
 }
+{
+  process.env.WDPLACES_IMPORT_ONLY = "1";
+  const wd = await import("./wdplaces.mjs");
+  const URL1 = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Multiple/Analyst_R1";
+  const URL2 = "https://acme.wd5.myworkdayjobs.com/External/job/Multiple/Engineer_R2";
+  const URL3 = "https://other.wd1.myworkdayjobs.com/Careers/job/Multiple/Clerk_R3";
+  const detail = (main, more = [], country = "United States of America") => JSON.stringify({ jobPostingInfo: { location: main, additionalLocations: more, country: { descriptor: country } } });
+  const home = { lat: 39.7392, lon: -104.9903 };
+  const cfg = { radius_miles: 40, same_state_only: false };
+  const job = (id, url, extra = {}) => ({ id, status: "queued", score: 50, location: "3 Locations", remote: false, title: "Role", url, distance_miles: null, ...extra });
+  check("wdplaces: only unmeasured, not remote, a count of places, a Workday address", [
+    wd.needsResolving(job("a", URL1)), wd.needsResolving(job("a", URL1, { remote: true })), wd.needsResolving(job("a", URL1, { distance_miles: 12 })),
+    wd.needsResolving(job("a", URL1, { location: "Boulder, CO" })), wd.needsResolving(job("a", "https://jobs.example.com/x")),
+  ], [true, false, false, false, false]);
+  check("wdplaces: the budget goes to the queue first, best-rated first", wd.resolutionOrder([job("n", URL1, { status: "new", score: 99 }), job("q1", URL1, { score: 10 }), job("q2", URL2, { score: 80 }), job("r", URL3, { status: "review" })]).map((j) => j.id), ["q2", "q1", "r", "n"]);
+  check("wdplaces: Retry-After in seconds or as a date; a doubling wait without one; never past the cap or the tries", [
+    wd.backoffMs(429, "7", 0), wd.backoffMs(429, null, 0), wd.backoffMs(429, null, 2), wd.backoffMs(429, "600", 0), wd.backoffMs(429, "2", 3), wd.backoffMs(404, "2", 0), wd.backoffMs(503, null, 1),
+    wd.retryAfterMs(new Date(1_000_000 + 9000).toUTCString(), 1_000_000) >= 8000,
+  ], [7000, 4000, 16000, 45000, null, null, 8000, true]);
+
+  // A fake host: answers from a script per address; time moves only by sleep.
+  const fakeNet = (script) => {
+    let t = 0;
+    const asked = [];
+    const slept = [];
+    const fetchFn = async (url) => {
+      asked.push(url);
+      const next = (script[url] ?? []).shift() ?? { status: 404 };
+      return { status: next.status, ok: next.status >= 200 && next.status < 300, headers: { get: (h) => (h === "retry-after" ? next.retryAfter ?? null : null) }, text: async () => next.body ?? "" };
+    };
+    const sleep = async (ms) => { slept.push(ms); t += ms; };
+    return { fetchFn, sleep, now: () => t, asked, slept };
+  };
+  const cxs = (u) => wd.detailUrlOf({ url: u });
+  check("wdplaces: the cxs address of a posting", cxs(URL1), "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/job/Multiple/Analyst_R1");
+
+  // 1. Two 429s waited out as asked, then the record: one place in reach, the others not -> within (nearest).
+  {
+    const net = fakeNet({ [cxs(URL1)]: [{ status: 429, retryAfter: "5" }, { status: 429 }, { status: 200, body: detail("Seattle, WA", ["Boulder, CO", "Miami, FL"]) }] });
+    const reader = wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now, gapMs: 3000 });
+    const writes = [];
+    const out = await wd.resolvePass({ jobs: [job("q", URL1)], home, cfg, homeState: "CO", reader, cache: null, write: async (j, patch) => { writes.push([j.id, patch]); return true; } });
+    check("wdplaces: 429 waited out (Retry-After, then a doubling wait), asked three times, then read", [net.asked.length, net.slept.includes(5000), net.slept.includes(8000), reader.stats.waited, reader.stats.refused, out.read], [3, true, true, 2, 0, 1]);
+    check("wdplaces: one place in reach and others not: in reach, measured to the nearest, its places written", [out.within, out.withinQueued, writes.length, writes[0]?.[1]?.distance_miles <= 40, /;/.test(writes[0]?.[1]?.location ?? "")], [1, 1, 1, true, true]);
+  }
+  // 2. Every place beyond the radius: measured beyond (the claim leaves it); places abroad likewise.
+  {
+    const net = fakeNet({ [cxs(URL1)]: [{ status: 200, body: detail("Seattle, WA", ["Miami, FL"]) }], [cxs(URL2)]: [{ status: 200, body: detail("Toronto, Ontario", ["Vancouver, British Columbia"], "Canada") }] });
+    const reader = wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now });
+    const writes = [];
+    const out = await wd.resolvePass({ jobs: [job("far", URL1), job("abroad", URL2)], home, cfg, homeState: "CO", reader, cache: null, write: async (j, patch) => { writes.push([j.id, patch]); return true; } });
+    check("wdplaces: all far -> beyond with its distance; places abroad -> measured far, never in reach", [out.beyond, out.within, writes.find((w) => w[0] === "far")?.[1]?.distance_miles > 40, (writes.find((w) => w[0] === "abroad")?.[1]?.distance_miles ?? 1e9) > 40], [2, 0, true, true]);
+    check("wdplaces: one host asked a gap apart", net.slept.every((ms) => ms >= 3000) && net.slept.length >= 1, true);
+  }
+  // 3. A host that refuses every time: refused, and after three postings left for the next run (not hammered).
+  {
+    const always = Array.from({ length: 50 }, () => ({ status: 429 }));
+    const urls = ["R1", "R2", "R3", "R4", "R5"].map((r) => `https://acme.wd5.myworkdayjobs.com/External/job/Multiple/Role_${r}`);
+    const net = fakeNet(Object.fromEntries(urls.map((u) => [cxs(u), [...always]])));
+    const reader = wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now, budgetMs: 10 * 60_000 });
+    const out = await wd.resolvePass({ jobs: urls.map((u, i) => job(`h${i}`, u)), home, cfg, homeState: "CO", reader, cache: null, write: async () => { throw new Error("must not write"); } });
+    check("wdplaces: refused after every wait -> nothing measured, nothing written; host cooled after 3", [out.refused, out.deferred, out.within + out.beyond, reader.stats.cooled, net.asked.length], [3, 2, 0, 1, 12]);
+  }
+  // 4. The budget: one read, the rest left for the next run; the cache answers without asking again.
+  {
+    const net = fakeNet({ [cxs(URL1)]: [{ status: 200, body: detail("Boulder, CO") }], [cxs(URL3)]: [{ status: 200, body: detail("Boulder, CO") }] });
+    const reader = wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now, maxReads: 1 });
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const file = `${fs.mkdtempSync(`${os.tmpdir()}/wdp-`)}/c.json`;
+    const cache = wd.placeCache(file, { now: () => 1000 });
+    const out = await wd.resolvePass({ jobs: [job("q", URL1), job("q3", URL3)], home, cfg, homeState: "CO", reader, cache, write: null });
+    cache.save();
+    const again = wd.placeCache(file, { now: () => 2000 });
+    const net2 = fakeNet({});
+    const out2 = await wd.resolvePass({ jobs: [job("q", URL1)], home, cfg, homeState: "CO", reader: wd.pacedReader({ fetchFn: net2.fetchFn, sleep: net2.sleep, now: net2.now }), cache: again, write: null });
+    const stale = wd.placeCache(file, { now: () => 1000 + 4 * 86_400_000 });
+    check("wdplaces: budget of one read, the other left; counts only without APPLY; the cache answers next time, expires in three days", [out.read, out.deferred, out.within, out.written, out2.cached, net2.asked.length, out2.within, stale.size()], [1, 1, 1, 0, 1, 0, 1, 0]);
+  }
+  // 4b. Places this machine cannot read: written in place of the count (for measure.mjs's geocoder), no distance; their shape only.
+  {
+    const net = fakeNet({ [cxs(URL1)]: [{ status: 200, body: detail("Main Campus Building", ["North Plant"]) }] });
+    const writes = [];
+    const out = await wd.resolvePass({ jobs: [job("q", URL1)], home, cfg, homeState: "CO", reader: wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now }), cache: null, write: async (j, p) => { writes.push(p); return true; } });
+    check("wdplaces: unreadable places replace the count, no distance; shape reported without names", [out.unplaced, writes.length, "distance_miles" in (writes[0] ?? {}), /;/.test(writes[0]?.location ?? ""), JSON.stringify(out.unplacedShapes)], [1, 1, false, true, JSON.stringify({ "a a a": 1 })]);
+    check("wdplaces: shapes keep state codes and numbers only", [wd.shapeOfPlace("US-NY-Rochester 2"), wd.shapeOfPlace("Denver, CO")], ["a-ST-a 9", "a, ST"]);
+  }
+  // 5. The same-state rule, as measure.mjs: a nearest place in another state is not measured.
+  {
+    const net = fakeNet({ [cxs(URL1)]: [{ status: 200, body: detail("Cheyenne, WY", ["Seattle, WA"]) }] });
+    const writes = [];
+    const out = await wd.resolvePass({ jobs: [job("q", URL1)], home, cfg: { radius_miles: 200, same_state_only: true }, homeState: "CO", reader: wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now }), cache: null, write: async (j, p) => { writes.push(p); return true; } });
+    check("wdplaces: same-state rule kept: nearest in another state -> no distance written", [out.other_state, out.within, writes.some((p) => "distance_miles" in p)], [1, 0, false]);
+  }
+}
+{
+  process.env.FITWRITE_IMPORT_ONLY = "1";
+  const fw = await import("./fitwrite.mjs");
+  const desc = "Requirements: 3+ years of experience in inventory management. Proficiency in SQL. Preferred: Experience with Tableau.";
+  const person = { profile: { resume_text: "Analyst. SQL, Excel, inventory." }, roles: [], search: null };
+  const jobs = [
+    { id: "q1", status: "queued", score: 8, title: "Analyst", description: desc },
+    { id: "pressed", status: "queued", score: 8, title: "Analyst", description: desc, submitted_at: "2026-11-30T10:00:00Z" },
+    { id: "rev", status: "review", score: 8, title: "Analyst", description: desc },
+  ];
+  const p = fw.fitPatches(jobs, person, Date.parse("2026-11-30T12:00:00Z"));
+  check("fitwrite: only queued, unpressed postings; within the bound", [p.map((x) => x.id), p.every((x) => Math.abs(x.fit_rank) <= fw.FIT_BOUND)], [["q1"], true]);
+  const again = fw.fitPatches([{ ...jobs[0], fit_rank: p[0].fit_rank }], person, Date.parse("2026-11-30T12:00:00Z"));
+  check("fitwrite: an unchanged value is not written again", again.length, 0);
+  check("fitwrite: the column feature-detected (absent: nothing written)", [await fw.hasFitColumn(async () => { throw new Error("DB 400"); }), await fw.hasFitColumn(async () => [])], [false, true]);
+}
+{
+  const fg = await import("./factgate.mjs");
+  const base = { over_18: "Yes" };
+  const now = new Date("2026-11-30T12:00:00Z");
+  check("factgate: over_18 derived from 18+ years of work the person gave; not from fewer, a range, words or a date of birth under 18", [
+    fg.factClass("over_18", { ...base, years_experience: "20" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "18+" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "18 years" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "17.5" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "15-20" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "many" }, [], now),
+    fg.factClass("over_18", { ...base }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "20", date_of_birth: "2010-01-01" }, [], now),
+  ], ["derived", "derived", "derived", "unverified", "unverified", "unverified", "unverified", "unverified"]);
+  check("factgate: the held facts lose over_18 only by that rule; sponsorship, background check, veteran status, relocation stay the person's", fg.heldFacts({ work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", can_background_check: "Yes", veteran_status: "I am not a protected veteran", willing_to_relocate: "No", earliest_start: "Immediately", country: "United States", years_experience: "22" }, [], now).sort(),
+    ["can_background_check", "country", "earliest_start", "needs_sponsorship", "veteran_status", "willing_to_relocate", "work_authorized"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

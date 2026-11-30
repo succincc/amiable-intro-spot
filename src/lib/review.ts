@@ -324,6 +324,12 @@ export function provenanceOf(a: ReviewAnswerRow): Provenance | null {
   return "legacy";
 }
 
+/** The total years of work the person gave, as a plain number ("20", "20+", "18.5 years"), or NaN. Same rule as factgate.mjs yearsSaid. */
+export function yearsSaid(v: unknown): number {
+  const m = String(v ?? "").trim().match(/^(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)?$/i);
+  return m ? Number(m[1]) : NaN;
+}
+
 /** How far one profile fact can be trusted, and whether it contradicts another the person said. */
 export function factClass(
   field: string,
@@ -349,6 +355,9 @@ export function factClass(
       return age >= 18
         ? { cls: "derived", conflict: false }
         : { cls: "unverified", conflict: true };
+    // The person's own total years of work, 18 or more: they have lived at
+    // least that long (factgate.mjs yearsSaid, docs/DEFAULTS.md).
+    if (yearsSaid(p["years_experience"]) >= 18) return { cls: "derived", conflict: false };
   }
   if (
     (field === "work_authorized" || field === "needs_sponsorship") &&

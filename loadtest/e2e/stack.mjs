@@ -91,8 +91,20 @@ export async function stack(n, per, { extraSql = "", portalEnv = {} } = {}) {
   sh("psql", ["-U", "postgres", "-q", "-c", `drop database if exists ${DB} with (force)`, "-c", `create database ${DB}`]);
   sh("psql", ["-U", "postgres", "-d", DB, "-q", "-f", path.join(ROOT, "loadtest/supabase-shim.sql")]);
   psqlFile(`${TMP}/rebuild.sql`);
+  // E2E_MIGRATIONS=1: every migration since the baseline first, as production
+  // has them (plus any held one in the folder: to certify it before it is applied).
+  if (process.env.E2E_MIGRATIONS === "1") {
+    fs.writeFileSync(`${TMP}/migrations.sql`, fs.readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql") && f >= "20261128060000").sort()
+      .map((f) => fs.readFileSync(path.join(ROOT, "supabase/migrations", f), "utf8")).join("\n"));
+    psqlFile(`${TMP}/migrations.sql`);
+  }
   fs.writeFileSync(`${TMP}/seed.sql`, sh("node", [path.join(HERE, "seed.mjs"), String(n), String(per), `${TMP}/users.json`], { env: { ...process.env, PORTAL_URL: PORTAL } }));
   psqlFile(`${TMP}/seed.sql`);
+  // E2E_FIT_RANK=1: a spread of fit adjustments (-3..3) on every posting, so the claim's fit order is exercised.
+  if (process.env.E2E_FIT_RANK === "1") {
+    fs.writeFileSync(`${TMP}/fit.sql`, "update public.jobs set fit_rank = ((abs(hashtext(id::text)) % 601) - 300) / 100.0;");
+    psqlFile(`${TMP}/fit.sql`);
+  }
   if (extraSql) {
     fs.writeFileSync(`${TMP}/extra.sql`, extraSql);
     psqlFile(`${TMP}/extra.sql`);

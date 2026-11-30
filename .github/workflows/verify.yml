@@ -202,6 +202,8 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: |
           node forusers.mjs placeleft.mjs || echo "place not read: not reported this time"
+          # Counts only (no APPLY): what the Workday postings whose location is a count of places resolve to.
+          node forusers.mjs wdplaces.mjs || echo "postings in several places: not reported this time"
           node forusers.mjs supply.mjs || echo "supply: not reported this time"
       # Last: the panel's wiring, read from this checkout (no database, no
       # person): every name a page reaches for exists, every column the

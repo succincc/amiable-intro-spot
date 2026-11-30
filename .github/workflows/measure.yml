@@ -64,6 +64,21 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs block.mjs || echo "the blocks could not be carried out this time; the applier refuses those employers itself"
+      # Workday postings whose location is only "N Locations": their own
+      # public record read, paced and 429-aware, queued first, with its own
+      # budget, before measure.mjs spends its reads on the held ones
+      # (wdplaces.mjs). Writes only the places and the distance; the claim
+      # decides by the radius. Never holds the measuring back. No file cache
+      # here (a cache of a public repository can be read by others): the
+      # places written back to each posting are what is kept.
+      - name: Postings in several places, measured
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+        run: node forusers.mjs wdplaces.mjs || echo "postings in several places not placed this time; measure.mjs tries them as before"
       - name: Measure
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -128,6 +143,19 @@ jobs:
       # it waits for a round running now and never overlaps one; and under
       # each person's daily cap, which the applier reads before every claim.
       # Otherwise, or if anything is unreadable, the round as it always was.
+      # The fit adjustment for queued postings (fitwrite.mjs): ordering only,
+      # read by claim_next_job once migration 20261202130000 is applied
+      # (owner approval). Off unless the variable FIT_RANK_WRITE is 1; on a
+      # database without the column it writes nothing. Never holds applying back.
+      - name: Fit order for the queue
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          FIT_RANK_WRITE: ${{ vars.FIT_RANK_WRITE || '0' }}
+        run: node forusers.mjs fitwrite.mjs || echo "fit order not written this time; the claim orders by the rating as before"
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:
