@@ -7399,13 +7399,24 @@ if (process.features?.typescript) {
   const writes = [];
   const fakeDb = async (path, init) => { if (init?.method === "POST") { writes.push(JSON.parse(init.body)); return null; } return [{ at: "2026-11-02T00:00:00Z", cost_usd: 0.1 }]; };
   const body = JSON.stringify({ headline: "Operations Manager", summary: "Operations leader running distribution floors.", skills: { Tools: "Excel" }, experience: [{ company: "Fictional Freight Co.", title: "Operations Manager", dates: "Mar 2019 - Present", bullets: ["Ran daily operations for a 40-person distribution floor across two shifts.", "Cut late shipments by a third by rebuilding the dock schedule.", "Managed vendor relationships with 12 carriers."] }], education: [] });
-  const fakeFetch = async (url, init) => ({ ok: true, json: async () => ({ output_text: body, usage: { input_tokens: 1000, output_tokens: 500 }, _url: url, _auth: Boolean(init.headers.Authorization) }) });
+  const sentBodies = [];
+  const fakeFetch = async (url, init) => { sentBodies.push(init.body); return { ok: true, json: async () => ({ output_text: body, usage: { input_tokens: 1000, output_tokens: 500 }, _url: url, _auth: Boolean(init.headers.Authorization) }) }; };
   const pjob = { ...job, score: 9, description: job.description + "\n" + "x".repeat(200) };
   const prem = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: fakeDb, fetchImpl: fakeFetch, now });
   const capped = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: { ...sP, capUsd: 0.1 }, bar: 6, db: fakeDb, fetchImpl: async () => { throw new Error("must not be called"); }, now });
-  check("premium writer: on the person's own key within their limit, held to the same check as the free writer, its usage put on the ledger; at the limit nothing is called and the free method goes instead", [prem.mode, Boolean(prem.text), writes.length, writes[0]?.input_tokens, writes[0]?.cost_usd, capped.mode, capped.why], ["premium", true, 1, 1000, 0.003, "smart", "this month's limit is reached"]);
+  check("premium writer: on the person's own key within their limit, held to the same check as the free writer, its usage put on the ledger; at the limit nothing is called and the free method goes instead", [prem.mode, Boolean(prem.text), writes.length, writes[0]?.input_tokens, writes[0]?.cost_usd, capped.mode, capped.why, sentBodies.length, /person2@example\.test|555-010-0102|Avery Example/.test(sentBodies[0] ?? ""), prem.text.includes("person2@example.test")], ["premium", true, 1, 1000, 0.003, "smart", "this month's limit is reached", 1, false, true]);
   check("strengths: a named skill only where the person's own words carry it whole ('completed' does not carry 'compliance')", T.strengthsFor({ description: "Requirements: compliance, customer service, account opening" }, { experience: [{ title: "Banker", bullets: ["Completed account opening for customers and provided customer service daily."] }] }).includes("compliance"), false);
   const recOne = M.resumeRecordOf({ text: page, outcome: "chosen", verification: good, job: { ...job, tailored_resume: page }, record: rec });
+  const rp = R.recruiterProfile(rec, { opt_in: true });
+  const rpAll = R.recruiterProfile(rec, { opt_in: true, show_employers: true, show_contact: true });
+  check("recruiter profile: nothing without the person's opt-in; from the record only, titles as held; no employer, place or contact unless chosen", [
+    R.recruiterProfile(rec, {}), rp.titles, JSON.stringify(rp).includes("@"), JSON.stringify(rp).includes("Fictional Freight"), rpAll.experience[0].employer, rpAll.contact.email,
+  ], [null, ["Operations Manager", "Assistant Operations Manager"], false, false, "Fictional Freight Co.", "person2@example.test"]);
+  const C = await import("./cohorts.mjs");
+  const recs = C.resumeRecordsFrom([{ detail: { resumes: { a: { mode: "smart-written", read: { ok: true }, ess: [4, 5] } } } }, { detail: { resumes: { b: { mode: "smart-arranged", read: { ok: false } } } } }, { detail: {} }], [{ job_id: "a" }]);
+  const sentAt = "2026-11-01T12:00:00Z";
+  const cr = C.cohortReport({ jobs: [{ id: "a", status: "applied", applied_at: sentAt, title: "Operations Manager" }, { id: "b", status: "applied", applied_at: sentAt, title: "Teller" }, { id: "c", status: "applied", applied_at: sentAt, title: "Clerk" }], now: Date.parse("2026-11-30T00:00:00Z"), resumes: recs });
+  check("cohorts by resume: mode as sent (premium from the ledger), read-back and essential coverage, each application in one group; nothing concluded", [recs.a.mode, recs.b.mode, cr.some((l) => /resume mode \(as sent\)/.test(l)), cr.some((l) => /not recorded \(sent before resume records\)/.test(l)), cr.some((l) => /did not pass/.test(l)), cr.some((l) => /conclusion: none drawn/.test(l))], ["premium", "smart-arranged", true, true, true, true]);
   check("conversion record: the exact version, mode and read-back of the resume sent, counts and labels only", [typeof recOne.v, recOne.mode, recOne.read.ok, recOne.family, Object.keys(recOne).includes("text")], ["string", "smart-written", true, recOne.family, false]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

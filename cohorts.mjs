@@ -104,7 +104,28 @@ export const COHORTS = {
   "qualification match (resume to requirements)": (r) => (r.j.ats_match == null ? "not measured" : r.j.ats_match >= 80 ? "80%+" : r.j.ats_match >= 60 ? "60-79%" : "under 60%"),
   "applications to the same employer": (r) => { const n = r.perFirm[aliasFor(r.j.company)]; return n === 1 ? "the only one" : n <= 3 ? "2-3" : "4 or more"; },
   "where it was found": (r) => String(r.j.source ?? "not recorded").toLowerCase().slice(0, 24),
+  // What the resume sent was (resumemode.mjs, from the run's record): its mode and how it read back.
+  "resume mode (as sent)": (r) => (r.rec ? String(r.rec.mode ?? "not recorded") : "not recorded (sent before resume records)"),
+  "resume read-back": (r) => (!r.rec?.read ? "not recorded" : r.rec.read.ok ? "passed" : "did not pass (own resume sent)"),
+  "resume coverage of the essential requirements": (r) => {
+    const e = r.rec?.ess;
+    if (!Array.isArray(e) || !e[1]) return "not measured";
+    const p = e[0] / e[1];
+    return p >= 0.8 ? "80%+" : p >= 0.5 ? "50-79%" : "under 50%";
+  },
 };
+
+/**
+ * Each application's resume record (resumemode.mjs resumeRecordOf), from the
+ * apply runs' detail, newest last; a job on the premium ledger is premium
+ * whichever run sent it (written ahead of time by pretailor.mjs). Pure.
+ */
+export function resumeRecordsFrom(runs = [], usage = []) {
+  const out = {};
+  for (const run of runs ?? []) for (const [id, rec] of Object.entries(run?.detail?.resumes ?? {})) if (rec && typeof rec === "object") out[id] = rec;
+  for (const u of usage ?? []) if (u?.job_id && out[u.job_id]) out[u.job_id] = { ...out[u.job_id], mode: "premium", provider: "openai" };
+  return out;
+}
 
 /** The counts of one cohort. Pure. */
 export function tally(list, now = Date.now()) {
@@ -135,13 +156,13 @@ export function tallyLine(t) {
 }
 
 /** The report's lines. Pure, so it is tested. */
-export function cohortReport({ jobs = [], events = [], emails = [], bar = null, floor = null, now = Date.now(), days = 365 }) {
+export function cohortReport({ jobs = [], events = [], emails = [], bar = null, floor = null, now = Date.now(), days = 365, resumes = {} }) {
   const detail = new Map();
   for (const e of events ?? []) if (e.kind === "sent" && e.detail) detail.set(e.job_id, e.detail);
   const sent = (jobs ?? []).filter((j) => SENT.has(j.status) && ts(j.applied_at) !== null && now - ts(j.applied_at) <= days * DAY && ours(j, detail.get(j.id)));
   const perFirm = {};
   for (const j of sent) { const k = aliasFor(j.company); perFirm[k] = (perFirm[k] ?? 0) + 1; }
-  const rows = sent.map((j) => ({ j, s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor }));
+  const rows = sent.map((j) => ({ j, s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor, rec: resumes?.[j.id] ?? null }));
   const all = tally(rows, now);
   const lines = [`outcome cohorts, ${days} days, applications ApplyNow sent: ${tallyLine(all)}`];
   const allCi = wilson(all.judgedInterviews, all.judged);
@@ -304,7 +325,11 @@ async function main() {
   const [search] = (await rows("search_config?select=*&limit=1")) ?? [];
   const [profile] = (await rows("profile?select=*&limit=1")) ?? [];
   const floor = payPreference({ profile: profile ?? {}, search: search ?? null }).floor;
-  for (const line of cohortReport({ jobs, events, emails, bar: search?.auto_apply_score ?? null, floor, days })) console.log(line);
+  // The resume each application went with (runs.detail.resumes, from 2 Dec 2026) and the premium ledger, where there is one.
+  const runs = ((await first(`runs?select=resumes:detail->resumes&kind=eq.apply&started_at=gte.${from}&order=started_at.asc`)) ?? []).map((r) => ({ detail: { resumes: r?.resumes ?? {} } }));
+  const usage = (await first(`resume_usage?select=job_id&job_id=not.is.null&at=gte.${from}`).catch(() => null)) ?? [];
+  const resumes = resumeRecordsFrom(runs, usage);
+  for (const line of cohortReport({ jobs, events, emails, bar: search?.auto_apply_score ?? null, floor, days, resumes })) console.log(line);
 
   // The posting's text is on the row or in the catalogue (full_description, migration 20261128140000).
   const queued = (await first(

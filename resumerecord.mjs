@@ -307,3 +307,32 @@ export function resetRecordCaches() {
   ANALYSIS.clear();
   FAMILY_CACHE.clear();
 }
+
+/**
+ * A professional profile recruiters can find, from the record's verified
+ * facts only — and only when the person has opted in. Nothing is published
+ * here: this builds the text; where it is shown, and its revocation, is the
+ * panel's (docs/completion/st-resume.md). Contact details, employers and
+ * place appear only where the person chose to show them; titles are the
+ * ones they held, as written, which is how recruiters search.
+ */
+export function recruiterProfile(record, prefs = {}) {
+  if (prefs?.opt_in !== true) return null;
+  const work = (record?.work ?? []).filter((w) => w.position);
+  const titles = [...new Set(work.map((w) => String(w.position).trim()))];
+  const skills = [...new Set((record?.skills ?? []).flatMap((s) => s.keywords ?? []).map((k) => String(k).trim()).filter((k) => k && k.length <= 40))].slice(0, 20);
+  const b = record?.basics ?? {};
+  const place = [b.location?.city, b.location?.region].filter(Boolean).join(", ");
+  return {
+    headline: [titles[0], skills.slice(0, 3).join(" · ")].filter(Boolean).join(" | ").slice(0, 120),
+    summary: String(b.summary ?? "").slice(0, 600),
+    titles,
+    skills,
+    experience: work.map((w) => ({ title: w.position, ...(prefs.show_employers ? { employer: w.name } : {}), dates: w.x_dates })),
+    education: (record?.education ?? []).map((e) => ({ ...(prefs.show_schools ? { school: e.institution } : {}), degree: e.studyType })),
+    ...(prefs.show_location && place ? { location: place } : {}),
+    ...(prefs.show_contact ? { contact: { email: b.email || undefined, linkedin: b.profiles?.[0]?.url } } : {}),
+    open_to: Array.isArray(prefs.open_to) ? prefs.open_to.slice(0, 5) : [],
+    source: "verified record",
+  };
+}

@@ -347,6 +347,14 @@ jobs:
       - name: This lane's browser starts
         run: node -e "import('playwright').then(async ({chromium})=>{const b=await chromium.launch();await b.close();console.log('browser starts')})"
 
+      # The printed resume is also read back with pdfjs (resumeverify.mjs),
+      # the reader browser-based screeners use. Installed on its own, like
+      # Playwright, in about four seconds; where it cannot be, pdftotext
+      # reads the resume back instead and nothing else changes.
+      - name: Resume reader
+        continue-on-error: true
+        run: npm install --prefix "$HOME/pdfjs" --no-audit --no-fund --omit=optional pdfjs-dist@6.5.438 >/dev/null 2>&1 || echo "pdfjs not installed; pdftotext reads the resume back"
+
       - name: Apply
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co

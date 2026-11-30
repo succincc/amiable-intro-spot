@@ -23,6 +23,7 @@
 import { TAILOR_PROMPT, extractObject, checkAgainstSource, renderResume } from "./tailor.mjs";
 import { FENCE_RULE, fenced, asInformation } from "./untrusted.mjs";
 import { resumeVersion, qualificationCoverage, analyzePosting } from "./resumerecord.mjs";
+import { deidentify, reidentify, personalFacts, PLACEHOLDER_RULE } from "./deident.mjs";
 
 export const MODES = { original: "A", smart: "B", connected: "C", premium: "D" };
 
@@ -134,7 +135,10 @@ export async function premiumTailor({ job, profile, roles = "", key, settings, b
   const base = String(profile?.resume_text ?? "").trim();
   if (!base || String(job?.description ?? "").trim().length < 200) return { text: null, mode: "smart", why: "nothing to write from" };
   const source = base.slice(0, 8000) + (roles ? `\n\nALL ROLES HELD:\n${roles}` : "");
-  const input = premiumPrompt(job, source);
+  // What leaves is not who the person is (deident.mjs), on their own key too:
+  // the resume's contact lines never need to reach the writer.
+  const hidden = deidentify(premiumPrompt(job, source), personalFacts(profile));
+  const input = `${hidden.text}\n\n${PLACEHOLDER_RULE}`;
   const maxOutputTokens = 4000;
   let rows = null;
   try { rows = await db(`resume_usage?select=at,cost_usd&at=gte.${encodeURIComponent(new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString())}&limit=5000`); } catch { rows = null; }
@@ -151,7 +155,7 @@ export async function premiumTailor({ job, profile, roles = "", key, settings, b
   const cost = callCost(got.usage, settings);
   // Recorded whatever came back: it was spent.
   await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ job_id: job.id ?? null, provider: "openai", model: settings.model, input_tokens: got.usage.inputTokens, output_tokens: got.usage.outputTokens, cost_usd: Math.round(cost * 1e6) / 1e6 }) }).catch(() => {});
-  const checked = checkAgainstSource(extractObject(got.text), source, job.description ?? "");
+  const checked = checkAgainstSource(extractObject(reidentify(got.text, hidden.map)), source, job.description ?? "");
   if (!checked) return { text: null, mode: "smart", why: "what the premium writer returned could not be used", usage: got.usage, cost };
   const bullets = checked.data.experience.reduce((n, e) => n + e.bullets.length, 0);
   if (bullets < 3) return { text: null, mode: "smart", why: "too little survived the check against the source", usage: got.usage, cost };
