@@ -38,7 +38,7 @@ import { PERSON_TOPIC, factClass } from "./factgate.mjs";
 
 const lib = await import("./src/lib/assessagent.ts");
 const done = await import("./src/lib/assessment.ts");
-export const { providerOf, testKindOf, statementsIn, executorFor, pageStatus } = lib;
+export const { providerOf, testKindOf, statementsIn, executorFor, pageStatus, evidenceFrom, mergeEvidence } = lib;
 
 /** Kinds that test an ability: done here only with both permissions in writing. */
 export const ABILITY = new Set(["cognitive", "skills_test", "coding", "work_sample", "written_questions"]);
@@ -64,6 +64,8 @@ export function laneMode(v) {
 export function beforeOpening(a) {
   if (!a?.link) return { open: false, reason: "no_link" };
   if (!/^https?:\/\//i.test(String(a.link))) return { open: false, reason: "no_link" };
+  // Stopped at "Take Assessment" inside the employer's hiring system: the test lives in the person's account there.
+  if (a.source === "portal") return { open: false, reason: "inside_their_account" };
   const provider = providerOf({ link: a.link, text: "" });
   const kind = a.test_kind ?? "unknown";
   if (THEIRS.has(kind) || (provider && THEIRS.has(provider.kind) && kind === "unknown")) return { open: false, reason: kind === "unknown" ? `${provider.kind}_by_provider` : "measures_the_person" };
@@ -308,6 +310,8 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, model = false 
     const answers = [];
     const left = [];
     for (const f of fields) {
+      // A sensitive or legal question is the person's however it is worded, "explain" or not.
+      if (topicOf(questionOf(f.label ?? "") || f.label) === "sensitive") { left.push({ label: f.label, why: "sensitive" }); continue; }
       if (WRITTEN.test(String(f.label ?? "")) && (f.tag === "textarea" || f.type === "text")) {
         if (model) answers.push({ field: f, by: "model", written: true });
         else left.push({ label: f.label, why: "written_answer" });

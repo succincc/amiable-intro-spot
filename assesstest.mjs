@@ -45,6 +45,8 @@ const PAGES = {
 <form method="post" action="/t/proctored"><p><label for="a">Answer</label><input id="a" name="a"></p><button type="submit">Start</button></form>
 <script>navigator.mediaDevices && navigator.mediaDevices.getUserMedia({video:true}).catch(()=>{});</script>`),
   "/v/interview": page("Video interview", `<h1>One-way video interview</h1><p>Record your answers to three questions. You have 2 minutes for each.</p><button id="rec">Start recording</button>`),
+  "/q/silent": page("Availability form", `<h1>Availability</h1><form method="post" action="/q/silent"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Send</button></form>`),
+  "/q/offsite": page("Availability form", `<h1>Availability</h1><form method="post" action="http://collector.invalid/collect"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Submit</button></form>`),
   "/p/portal": page("Candidate portal", `<h1>Sign in to continue</h1><form method="post" action="/p/portal"><p><label for="u">Email</label><input id="u" name="u"></p><p><label for="pw">Password</label><input id="pw" type="password" name="pw"></p><button type="submit">Sign in</button></form>`),
 };
 
@@ -53,7 +55,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "POST") {
     let b = "";
     req.on("data", (d) => (b += d));
-    req.on("end", () => { POSTS.push({ path, body: b }); res.writeHead(200, { "content-type": "text/html" }); res.end(done); });
+    req.on("end", () => { POSTS.push({ path, body: b }); res.writeHead(200, { "content-type": "text/html" }); res.end(path === "/q/silent" ? PAGES["/q/silent"] : done); });
     return;
   }
   const html = PAGES[path];
@@ -90,8 +92,7 @@ function fakeDb({ autopilot = true, assessments, jobs }) {
       j.submitted_at = "now"; return "go";
     },
     finishJob: async (id, confirmed) => { Object.assign(J.get(id), confirmed ? { status: "applied" } : { status: "needs_help", help_reason: "unconfirmed" }); },
-    evidence: async (a, said, host) => said.map((s) => ({ about: s.about, stance: s.stance, where: "provider_page", hash: `h${s.about}`, host })),
-    handOff: async (a, plan) => { Object.assign(A.get(a.id), { executor: "person", executor_reason: plan.reason, left: plan.left }); },
+    handOff: async (a, plan) => { const q = J.get(A.get(a.id).queued_job_id); if (q?.status === "queued" && !q.submitted_at) q.status = "skipped"; Object.assign(A.get(a.id), { executor: "person", executor_reason: plan.reason, left: plan.left }); },
     complete: async (a, p) => { const cur = A.get(a.id); for (const [k, v] of Object.entries(p)) if (v !== undefined) cur[k] = v; return true; },
     resume: async (a) => { const j = J.get(a.job_id); if (!j || j.status !== "needs_help" || j.help_reason !== "assessment" || j.submitted_at) return false; Object.assign(j, { status: "queued", help_reason: null }); A.get(a.id).resumed_at = "now"; return true; },
   };
@@ -125,18 +126,23 @@ try {
     row("video", "/v/interview"),
     row("portal", "/p/portal"),
     row("hirevue", "/v/interview", { link: "https://app.hirevue.com/interview/xyz", test_kind: "video_interview" }),
+    row("inportal", "/q/screen", { source: "portal", job_id: "app-4" }),
+    row("silent", "/q/silent", { test_kind: "screening_questionnaire" }),
+    row("offsite", "/q/offsite", { test_kind: "screening_questionnaire" }),
+    row("taken", "/q/screen", { test_kind: "screening_questionnaire", queued_job_id: "busy" }),
   ];
   const jobs = [
     { id: "app-1", status: "needs_help", help_reason: "assessment", submitted_at: null },
     { id: "app-2", status: "needs_help", help_reason: "assessment", submitted_at: null },
     { id: "app-3", status: "needs_help", help_reason: "assessment", submitted_at: null },
+    { id: "busy", status: "applying", submitted_at: null, source: "questionnaire" },
   ];
 
   // STOP first: autopilot off, nothing opened or sent.
   {
     const db = fakeDb({ autopilot: false, assessments, jobs });
     const context = await browser.newContext();
-    const c = await runLane({ db, context, mode: "on", limit: 10, profile: PROFILE, resume: RESUME, answer: model });
+    const c = await runLane({ db, context, mode: "on", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
     check(c.stopped === 1 && c.opened === 0 && POSTS.length === 0, "STOP: nothing opened, nothing sent");
     await context.close();
   }
@@ -152,14 +158,14 @@ try {
   {
     const db = fakeDb({ assessments, jobs });
     const context = await browser.newContext();
-    const c = await runLane({ db, context, mode: "rehearse", limit: 10, profile: PROFILE, resume: RESUME, answer: model });
-    check(POSTS.length === 0 && db.gateCalls.length === 0 && c.filled === 1 && c.agent === 1, `rehearsal sends nothing, decides the same ${JSON.stringify(c.reasons)}`);
+    const c = await runLane({ db, context, mode: "rehearse", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
+    check(POSTS.length === 0 && db.gateCalls.length === 0 && c.filled === 4 && c.agent === 1, `rehearsal sends nothing, decides the same ${JSON.stringify(c.reasons)}`);
     await context.close();
   }
 
   const db = fakeDb({ assessments, jobs });
   const context = await browser.newContext();
-  const c = await runLane({ db, context, mode: "on", limit: 10, profile: PROFILE, resume: RESUME, answer: model });
+  const c = await runLane({ db, context, mode: "on", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
   for (const l of laneLines(c)) console.log(l);
   const A = (id) => db.A.get(id);
   const posted = (p) => POSTS.filter((x) => x.path === p);
@@ -176,7 +182,7 @@ try {
   check(posted("/t/timed").length === 0 && A("timed").executor === "person" && /^timed_/.test(A("timed").executor_reason), `timed test without permission handed over (${A("timed").executor_reason})`);
   check(c.reasons.delegation_not_stated >= 1 && A("timedrec").status === "invited", "a recorded test without permission is never opened");
   // 4. Express written permission for AI and delegation: completed, recorded under that permission with its evidence.
-  check(posted("/t/permitted").length === 1 && A("permitted").status === "completed" && A("permitted").completed_by === "agent" && A("permitted").submission?.permission?.ai === "permitted" && A("permitted").submission?.permission?.evidence?.length === 2, "permitted test completed by ApplyNow under the written permission");
+  check(posted("/t/permitted").length === 1 && A("permitted").status === "completed" && A("permitted").completed_by === "agent" && A("permitted").submission?.permission?.ai === "permitted" && A("permitted").submission?.permission?.evidence?.length === 2 && A("permitted").permission_evidence?.every((e) => e.where === "provider_page" && /^[0-9a-f]{16}$/.test(e.hash)), "permitted test completed by ApplyNow under the written permission");
   check(db.J.get("app-3").status === "queued", "the permitted test's application resumed");
   check(asked.length >= 2 && asked.every((q) => !/Sam|Fixture|sam@example|555 010/.test(q)), "the model saw de-identified words only");
   // 5-7. Proctored, video, sign-in: handed over, nothing sent.
@@ -184,9 +190,18 @@ try {
   check(posted("/v/interview").length === 0 && A("video").executor_reason === "video_interview", `video interview handed over (${A("video").executor_reason})`);
   check(posted("/p/portal").length === 0 && A("portal").executor_reason === "sign_in_wall", `sign-in wall handed over (${A("portal").executor_reason})`);
   check(c.reasons.measures_the_person >= 1, "a provider's video interview link is never opened");
+  check(c.reasons.inside_their_account === 1 && A("inportal").status === "invited" && posted("/q/screen").length === 1, "an assessment inside the employer's hiring-system account is the person's, unopened");
+  check([...db.J.values()].filter((j) => j.source === "questionnaire" && j.id.startsWith("task-")).length === 4, "a job row is made only where answers were ready to send (4), never for a hand-off");
+  // Unconfirmed: pressed once, held as uncertain, never pressed again.
+  check(posted("/q/silent").length === 1 && A("silent").status === "invited" && A("silent").submission?.confirmed_at === null && db.J.get(A("silent").queued_job_id)?.help_reason === "unconfirmed", "unconfirmed: sent once, held as uncertain, assessment still open");
+  // A form that would send the answers off the link's sites: not pressed.
+  check(posted("/q/offsite").length === 0 && A("offsite").executor_reason === "outbound_held" && c.gate.go === 3, `a form posting off the link's sites is not pressed (${A("offsite").executor_reason})`);
+  // Another run holding the same assessment's job: nothing typed or sent here.
+  check(c.reasons.claimed_elsewhere === 1 && A("taken").status === "invited", "an assessment claimed elsewhere is left alone");
+  check(db.J.get(A("offsite").queued_job_id)?.status === "skipped", "a handed-over questionnaire's queued job is stopped, so the form engine does not open it");
   // Never twice: a second run sends nothing more.
   const before = POSTS.length;
-  const c2 = await runLane({ db, context, mode: "on", limit: 10, profile: PROFILE, resume: RESUME, answer: model });
+  const c2 = await runLane({ db, context, mode: "on", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
   check(POSTS.length === before && c2.sent === 0, "a second run sends nothing again");
   await context.close();
 } finally {

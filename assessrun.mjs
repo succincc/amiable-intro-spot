@@ -32,7 +32,7 @@
 // Counts only in the log: never a link, an employer, a question or a value.
 // ============================================================================
 import "./quiet.mjs";
-import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, statementsIn } from "./assessexec.mjs";
+import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence } from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
 
@@ -112,8 +112,11 @@ async function fillAnswers(page, answers) {
 
 /** The submit control: the form's own, by its words. */
 async function submitControl(page) {
-  const c = page.locator("button[type=submit], input[type=submit], button:not([type])").filter({ hasNotText: /sign in|log ?in|back|cancel|save (for|and) later/i });
-  return (await c.count()) ? c.first() : null;
+  for (const sel of ["form:has(input, select, textarea) button[type=submit], form:has(input, select, textarea) input[type=submit]", "form:has(input, select, textarea) button:not([type])", "button[type=submit], input[type=submit]"]) {
+    const c = page.locator(sel).filter({ hasNotText: /sign in|log ?in|back|cancel|save (for|and) later|start recording/i });
+    if (await c.count()) return c.first();
+  }
+  return null;
 }
 
 /**
@@ -134,13 +137,12 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
     c.considered++;
     const first = beforeOpening(a);
     if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
-    // The assessment's own job row: the gate's record of this send.
-    const task = mode === "on" ? await db.taskJob(a) : { id: `rehearse:${a.id}`, url: a.link, apply_url: a.link };
-    if (!task) { c.handoff++; bump(c.reasons, "no_task_row"); continue; }
-    if (mode === "on" && !(await db.claim(task.id))) { bump(c.reasons, "claimed_elsewhere"); continue; }
-    const job = { id: task.id, url: a.link, apply_url: a.link };
+    // The window is held to the link's own sites before anything loads; nothing is claimed until there is something to send.
+    const job = { id: `assess:${a.id}`, url: a.link, apply_url: a.link };
     guard.begin(job, profile ?? {}, {});
     const page = await context.newPage();
+    let task = null;
+    const giveBack = async () => { if (task && mode === "on") await db.release(task.id); };
     try {
       await page.addInitScript(() => {
         // A camera or microphone asked for is noted and refused: never given here.
@@ -151,17 +153,17 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       await page.waitForTimeout(400);
       c.opened++;
       const snap = await snapshot(page);
-      if (!resp && !snap.text) { bump(c.reasons, "would_not_open"); c.handoff++; if (mode === "on") await db.release(task.id); continue; }
+      if (!resp && !snap.text) { bump(c.reasons, "would_not_open"); c.handoff++; continue; }
       const plan = planFor({ assessment: a, snap, facts, model: Boolean(answer) });
       bump(c.kinds, plan.kind ?? a.test_kind ?? "unknown");
       if (plan.method === "done" || plan.method === "expired") {
         bump(c.reasons, plan.reason);
-        if (mode === "on") { await db.release(task.id); if (plan.method === "done") { await db.complete(a, { status: "completed", completed_at: now().toISOString(), completed_by: "provider_page" }); if (await db.resume(a)) c.resumed++; } }
+        if (mode === "on" && plan.method === "done") { await db.complete(a, { status: "completed", completed_at: now().toISOString(), completed_by: "provider_page" }); if (await db.resume(a)) c.resumed++; }
         continue;
       }
       if (plan.method === "handoff") {
         c.handoff++; bump(c.reasons, plan.reason);
-        if (mode === "on") { await db.release(task.id); await db.handOff(a, plan); }
+        if (mode === "on") await db.handOff(a, plan);
         continue;
       }
       // Written answers (and a permitted test's items): the free model, from de-identified words only.
@@ -170,19 +172,22 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
         if (got === null || got === undefined || got === "" || (ans.field.options?.length && !ans.field.options.includes(got))) { ans.value = undefined; }
         else ans.value = got;
       }
-      if (plan.answers.some((x) => x.value === undefined)) { c.handoff++; bump(c.reasons, "model_gave_no_answer"); if (mode === "on") { await db.release(task.id); await db.handOff(a, { ...plan, reason: "model_gave_no_answer" }); } continue; }
+      if (plan.answers.some((x) => x.value === undefined)) { c.handoff++; bump(c.reasons, "model_gave_no_answer"); if (mode === "on") await db.handOff(a, { ...plan, reason: "model_gave_no_answer" }); continue; }
       bump(c.reasons, plan.reason);
       if (mode === "rehearse") { plan.method === "agent" ? c.agent++ : c.filled++; continue; }
+      // The assessment's own job row, claimed: the gate's record of this send (once only, across runs and lanes).
+      task = await db.taskJob(a);
+      if (!task || !(await db.claim(task.id))) { task = null; bump(c.reasons, "claimed_elsewhere"); continue; }
       const typed = await fillAnswers(page, plan.answers);
-      if (typed < plan.answers.length) { c.handoff++; bump(c.reasons, "could_not_fill"); await db.release(task.id); await db.handOff(a, { ...plan, reason: "could_not_fill" }); continue; }
+      if (typed < plan.answers.length) { c.handoff++; bump(c.reasons, "could_not_fill"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "could_not_fill" }); continue; }
       plan.method === "agent" ? c.agent++ : c.filled++;
       const control = await submitControl(page);
-      if (!control) { c.handoff++; bump(c.reasons, "no_submit"); await db.release(task.id); await db.handOff(a, { ...plan, reason: "no_submit" }); continue; }
+      if (!control) { c.handoff++; bump(c.reasons, "no_submit"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "no_submit" }); continue; }
       const off = await beforePress(job);
-      if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await db.release(task.id); await db.handOff(a, { ...plan, reason: "outbound_held" }); continue; }
+      if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "outbound_held" }); continue; }
       const verdict = await db.beginSubmit(task.id);
       bump(c.gate, verdict);
-      if (verdict !== "go") { if (verdict === "stopped") c.stopped++; await db.release(task.id); continue; }
+      if (verdict !== "go") { if (verdict === "stopped") c.stopped++; await giveBack(); task = null; continue; }
       await control.click({ timeout: 10000 }).catch(() => {});
       c.sent++;
       await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
@@ -190,12 +195,17 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       const after = await page.evaluate(() => document.body?.innerText?.slice(0, 8000) ?? "").catch(() => "");
       const confirmed = confirmedAfter(after);
       confirmed ? c.confirmed++ : c.unconfirmed++;
-      const evidence = plan.method === "agent" ? await db.evidence(a, statementsIn(snap.text), snap.url) : [];
       const at = now().toISOString();
+      // The written permission the completion rests on: the invitation's, kept on the record, and the page's own words, hashed.
+      let host = null;
+      try { host = new URL(snap.url).hostname; } catch { host = null; }
+      const evidence = plan.method === "agent" ? mergeEvidence(a.permission_evidence, await evidenceFrom(snap.text, "provider_page", host, now())) : [];
       await db.finishJob(task.id, confirmed);
-      await db.complete(a, completionPatch({ plan, evidence, at, confirmed, method: plan.method }), plan);
+      task = null;
+      await db.complete(a, { ...completionPatch({ plan, evidence, at, confirmed, method: plan.method }), ...(plan.method === "agent" ? { permission_evidence: evidence } : {}) }, plan);
       if (confirmed && (await db.resume(a))) c.resumed++;
     } finally {
+      await giveBack();
       await page.close().catch(() => {});
       guard.end(job);
       outboundForget(job);
@@ -235,20 +245,23 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
   return {
     autopilot: async () => (await req("profile?select=autopilot&limit=1")).rows?.[0]?.autopilot ?? null,
     profile: async () => (await req("profile?select=*&limit=1")).rows?.[0] ?? null,
-    openAssessments: async () => (await req("assessments?select=id,job_id,link,test_kind,kind,provider_key,ai_stance,delegation,executor,queued_job_id,submission,due_at,status&status=in.(invited,reminded)&link=not.is.null&order=due_at.asc.nullslast&limit=50")).rows ?? [],
+    openAssessments: async () => (await req("assessments?select=id,job_id,link,source,test_kind,kind,provider_key,ai_stance,delegation,permission_evidence,executor,queued_job_id,submission,due_at,status&status=in.(invited,reminded)&link=not.is.null&order=due_at.asc.nullslast&limit=50")).rows ?? [],
     taskJob: async (a) => {
       if (a.queued_job_id) { const r = await req(`jobs?select=id,status,submitted_at&id=eq.${a.queued_job_id}`); if (r.rows?.[0]) return r.rows[0]; }
       const made = await req("jobs?on_conflict=url", { method: "POST", headers: { Prefer: "return=representation,resolution=ignore-duplicates" }, body: JSON.stringify({ url: a.link, apply_url: a.link, title: "Follow-up questionnaire", company: "an employer", source: "questionnaire", remote: true, posted_at: new Date().toISOString(), score: 10, status: "queued" }) });
       const row = made.rows?.[0] ?? (await req(`jobs?select=id,status&url=eq.${encodeURIComponent(a.link)}&limit=1`)).rows?.[0];
-      if (row?.id) await patch(`assessments?id=eq.${a.id}&queued_job_id=is.null`, { queued_job_id: row.id });
+      if (row?.id) { await patch(`assessments?id=eq.${a.id}&queued_job_id=is.null`, { queued_job_id: row.id }); a.queued_job_id ??= row.id; }
       return row ?? null;
     },
     claim: async (id) => ((await patch(`jobs?id=eq.${id}&status=eq.queued&submitted_at=is.null`, { status: "applying" })).rows?.length ?? 0) === 1,
     release: async (id) => { await patch(`jobs?id=eq.${id}&status=eq.applying&submitted_at=is.null`, { status: "queued" }); },
     beginSubmit: async (id) => { const r = await req("rpc/begin_submit", { method: "POST", body: JSON.stringify({ p_job: id, p_watched: true }) }); return r.error ? "unknown" : String(r.rows ?? "unknown"); },
     finishJob: async (id, confirmed) => { await patch(`jobs?id=eq.${id}`, confirmed ? { status: "applied", applied_at: new Date().toISOString(), help_reason: null } : { status: "needs_help", help_reason: "unconfirmed" }); },
-    evidence: async () => [],
-    handOff: async (a, plan) => { await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, { executor: "person", executor_reason: String(plan.reason).slice(0, 60) }); },
+    handOff: async (a, plan) => {
+      // The questionnaire's queued job, where the hourly pass made one, is stopped too: the form engine does not open what was handed over, and the pass then keeps it the person's (form_stopped).
+      if (a.queued_job_id) await patch(`jobs?id=eq.${a.queued_job_id}&status=eq.queued&submitted_at=is.null&send_hold=is.null`, { status: "skipped" });
+      await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, { executor: "person", executor_reason: String(plan.reason).slice(0, 60) });
+    },
     complete: async (a, p, plan) => {
       const body = drop({ ...p, ...(plan?.method === "agent" ? { ai_stance: "permitted", delegation: "permitted", test_kind: plan.kind } : {}) });
       let r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, body);
