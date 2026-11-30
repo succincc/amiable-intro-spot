@@ -176,7 +176,10 @@ export function checkAgainstSource(data, source, posting = "") {
   };
   const removed = { roles: 0, bullets: 0, schools: 0 };
   const unsupported = { skills: 0, bullets: 0, summary: 0, headline: 0 };
-  const postingTerms = posting ? [...new Set(requirementTerms(posting, 60, "").map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t)))] : [];
+  // The terms an employer screens for: named skills, tools and credentials,
+  // and words of the requirement sections (weight 3 and up in ats.mjs); a
+  // word only in the posting's general text is not held against a line.
+  const postingTerms = posting ? [...new Set(requirementTerms(posting, 60, "").filter((t) => t.weight >= 3).map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t)))] : [];
   const invents = (line) => postingTerms.length > 0 && unsupportedTerms(line, source, postingTerms).length > 0;
 
   const experience = [];

@@ -96,8 +96,12 @@ export function postingSections(description) {
       preferred.add(l);
     } else if (MUST_WORDS.test(l) && l.length <= 300) essential.add(l);
   }
-  for (const l of preferred) essential.delete(l);
-  return { essential: [...essential], preferred: [...preferred], read };
+  // One line once, however each reader tidied it.
+  const key = (l) => String(l).toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const pref = new Map([...preferred].map((l) => [key(l), l]));
+  const ess = new Map();
+  for (const l of essential) if (!pref.has(key(l)) && !ess.has(key(l))) ess.set(key(l), l);
+  return { essential: [...ess.values()], preferred: [...pref.values()], read };
 }
 
 const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
