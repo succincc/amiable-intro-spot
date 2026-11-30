@@ -34,8 +34,13 @@ async function readResumeFile(file: File): Promise<string> {
   }
   if (name.endsWith(".pdf") || file.type === "application/pdf") {
     const pdfjs = await import("pdfjs-dist");
-    const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
-    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    const worker: { default?: unknown; WorkerMessageHandler?: unknown } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+    // A build hands back the worker's address. A server that hands back the
+    // worker module itself (seen on the mock stack's dev server) used to fail
+    // every PDF with "Invalid `workerSrc` type."; pdf.js then runs that module
+    // on this page instead (its own fallback, globalThis.pdfjsWorker).
+    if (typeof worker.default === "string") pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    else if (worker.WorkerMessageHandler) (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
     const pages: string[] = [];
     for (let i = 1; i <= pdf.numPages; i++) {
