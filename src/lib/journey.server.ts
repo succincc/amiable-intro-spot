@@ -223,7 +223,10 @@ export async function setRunning(
       unmet: [],
     };
   }
-  const woke = await wake().catch(() => false);
+  // The first full reading is asked for only when START switches autopilot
+  // on, not on every press while it is already on: each one starts every
+  // discovery job at once (watch.yml's backfill, itself at most every 30 min).
+  const woke = facts.profile.autopilot ? false : await wake().catch(() => false);
   return { ok: true, running: true, said: START_SAYS, backfill: woke ? "started" : "not started" };
 }
 

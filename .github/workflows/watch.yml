@@ -86,6 +86,15 @@ jobs:
           ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
         run: |
           set -uo pipefail
+          # A first full reading (START's backfill) at most every 30 minutes:
+          # another asked for sooner reads only what is due, like a tick.
+          if [ "${FORCE}" = "true" ]; then
+            prev=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?event=repository_dispatch&per_page=30" --jq "[.workflow_runs[] | select(.display_title == \"backfill\" and .id != ${RUN_ID})][0].created_at // empty" 2>/dev/null || true)
+            if [ -n "$prev" ] && [ $(( $(date -u +%s) - $(date -u -d "$prev" +%s) )) -lt 1800 ]; then
+              echo "a first full reading was asked for under 30 minutes ago; this run starts only what is due"
+              FORCE=false
+            fi
+          fi
           # One chain, not two. A run started by the timer or by hand while a
           # chain is alive has nothing to do; the run a chain starts for
           # itself is the chain, and carries on.

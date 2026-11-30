@@ -368,6 +368,10 @@ describe("the journey, read with the person's own session", () => {
     const started = await setRunning(a.db, true, async () => (woke++, true));
     expect(started).toMatchObject({ ok: true, running: true, backfill: "started" });
     expect(woke).toBe(1);
+    // START pressed again while running: no second full reading is asked for.
+    const again = await setRunning(a.db, true, async () => (woke++, true));
+    expect(again).toMatchObject({ ok: true, running: true, backfill: "not started" });
+    expect(woke).toBe(1);
     expect(store["profile"]!.find((p) => p["user_id"] === A)).toMatchObject({
       autopilot: true,
       auto_reply: true,
