@@ -41,6 +41,7 @@
  */
 import { GRACE_MS, intervalFor, rateOf } from "./cadence.mjs";
 import { boardKeyOf } from "./additional.mjs";
+import { baseDomain, systemOfUrl } from "./atsid.mjs";
 import { STATE_CODE, readLocation, townAt } from "./geo.mjs";
 
 const HOUR = 3_600_000;
@@ -192,9 +193,10 @@ export function boardRowOf(url) {
   const seg = u.pathname.split("/").filter(Boolean);
   const m = host.match(/^([a-z0-9_-]+)\.(wd\d+)\.myworkdayjobs\.com$/);
   if (m) {
-    if (seg[0] === "wday") return seg[1] === "cxs" && seg[3] ? { ats: "workday", token: m[1], pod: m[2], site: seg[3] } : null;
+    const ok = (x) => /^[A-Za-z0-9_-]{1,80}$/.test(x ?? "");
+    if (seg[0] === "wday") return seg[1] === "cxs" && ok(seg[3]) ? { ats: "workday", token: m[1], pod: m[2], site: seg[3] } : null;
     const site = seg.find((s) => !/^[a-z]{2}([-_][A-Za-z]{2})?$/.test(s));
-    if (!site || /^(job|jobs|details|login|userHome|search)$/i.test(site)) return null;
+    if (!ok(site) || /^(job|jobs|details|login|userHome|search)$/i.test(site)) return null;
     return { ats: "workday", token: m[1], pod: m[2], site };
   }
   if (/^boards-api\.greenhouse\.io$/.test(host)) {
@@ -208,7 +210,8 @@ export function boardRowOf(url) {
   const k = boardKeyOf(u.href);
   if (!k || k.startsWith("host|") || k.startsWith("workday|")) return null;
   const [ats, token] = k.split("|");
-  if (!token || /^(embed|v1|static|assets|api|j|oneclick-ui|sr-jobs)$/i.test(token)) return null;
+  // A board's name as the systems write it: never anything a page could smuggle into an address or a filter.
+  if (!token || !/^[a-z0-9][a-z0-9_.-]{0,80}$/i.test(token) || /^(embed|v1|static|assets|api|j|oneclick-ui|sr-jobs)$/i.test(token)) return null;
   return { ats, token, pod: null, site: null };
 }
 
@@ -415,6 +418,13 @@ export function jsonAfter(html, marker) {
  * asked of Phenom itself: this is the employer's page, as its robots file
  * allows. Empty where the page carries none.
  */
+function applyOk(raw, origin) {
+  let a, o;
+  try { a = new URL(String(raw ?? "")); o = new URL(origin); } catch { return false; }
+  if (a.protocol !== "https:" || a.username || a.password) return false;
+  return baseDomain(a.hostname) === baseDomain(o.hostname) || !!systemOfUrl(a.href);
+}
+
 export function phenomJobs(html, base) {
   const ddo = jsonAfter(html, "phApp.ddo =") ?? jsonAfter(html, "phApp.ddo=");
   if (!ddo || typeof ddo !== "object") return [];
@@ -440,7 +450,8 @@ export function phenomJobs(html, base) {
     if (!id || !title || seen.has(id) || !/^[A-Za-z0-9_.-]{2,80}$/.test(id)) continue;
     seen.add(id);
     const slug = title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
-    const apply = /^https?:\/\//i.test(String(j?.applyUrl ?? "")) ? String(j.applyUrl) : null;
+    // The application address only where it is the employer's own site or a known hiring system's.
+    const apply = applyOk(j?.applyUrl, origin) ? String(j.applyUrl) : null;
     const where = String(j?.cityStateCountry ?? j?.location ?? [j?.city, j?.state, j?.country].filter(Boolean).join(", ")).trim() || null;
     out.push({
       id, title, url: `${origin}${prefix}/job/${encodeURIComponent(id)}/${slug}`, ...(apply ? { apply_url: apply } : {}),
