@@ -294,9 +294,24 @@ site, 2.0 s each, verdict "no stop criterion met".
 
 So the only lane where a rehearsal can reach a form today is `none`.
 
-### The next rehearsal: exact dispatch (after this branch is on main)
+### The next rehearsal: exact dispatch
 
-    gh workflow run verify.yml          # last step: the pool, lane none, "a trial's 4"
+**While `apply.yml` sets `OWN_SITE_HOLD: "1"` (main since 30 Nov, until the
+engine's own pages have outbound protection), no round opens a posting on
+an employer's own site, a trial's included, and lane `none` is exactly
+those.** A trial run puts nothing of them back (`reofferable` skips what
+the holds leave unopened; so does Ashby while `HOLD_SYSTEMS` holds it). With
+the holds on, no lane has a parked posting a trial can take: the only way
+a trial meets a form is a fresh posting of lane `other` that the engine
+stops on at an entry condition (the owner has one queued, a JazzHR posting,
+a system whose last three postings ended at a human check):
+
+    gh workflow run apply.yml -f ats=other -f max_jobs=10 -f agent_trial=2     # holds on: low odds
+
+Once the own-site hold is lifted (the security agent's outbound protection
+merged and verified), the run that reaches the two small first screens:
+
+    gh workflow run verify.yml          # last step: the pool; lane none should say "a trial's 2" with nothing "left unopened"
     gh workflow run apply.yml -f ats=none -f max_jobs=15 -f agent_trial=4
 
 `agent_trial=4` so that the two small first screens are reached even if
@@ -318,7 +333,7 @@ by the reader.
 
 | Step | Ready? | Why |
 |---|---|---|
-| (a) Rehearsal trials (nothing sent) | **Yes**, after this branch is on main | Every bound holds on the real workflow (three rehearsals, nothing sent, nothing let through); 22 of 22 hostile pages held; on fifteen system-shaped forms the reader sent 15 with 1 wrong field of 124, the answer stack's own; it now has a lane with forms to read (none: 2 parked small first screens). A rehearsal of an email-first form checks one box only (no press after typing). |
+| (a) Rehearsal trials (nothing sent) | **Yes**, after this branch is on main; **but no real form is within reach while `OWN_SITE_HOLD` is set** (the pool is lane `none`) | Every bound holds on the real workflow (three rehearsals, nothing sent, nothing let through); 22 of 22 hostile pages held; on fifteen system-shaped forms the reader sent 15 with 1 wrong field of 124, the answer stack's own; it now has a lane with forms to read (none: 2 parked small first screens). A rehearsal of an email-first form checks one box only (no press after typing). |
 | (b) One posting, sent | **Not yet; conditional** | Only after a rehearsal has filled a real form and the owner has held its "Filled: ..." note against the page with no wrong field. Until then the reader's accuracy on real pages is unknown, and the pool of real forms it can reach is two. |
 | (c) Broader operation (`AGENT_FALLBACK=1`, or trials for other people) | **No** | No real form filled yet. The engine's own failures on these systems are mostly after a press (the reader never takes those) or at human checks and sign-ins (never anyone's to pass): the reader's reach is small until the engine itself stops before pressing on what it cannot read. A week of production gives a handful of postings at its entry conditions. Re-assess after step 3 (five sent, read against the employers' confirmations) with no stop criterion met. |
 
@@ -377,6 +392,13 @@ none of it is production evidence.
 - Peer connections are taken away in the page, not in the browser.
 
 ## Owner decisions
+
+0. (30 Nov afternoon) Whether a trial may let the sealed reader, and not
+   the engine, open held own-site postings while `OWN_SITE_HOLD` is set:
+   the reader's window already refuses every host off the posting's own
+   sites at the socket, which is the protection the hold waits for on the
+   engine's pages. Not built: it would skip the engine's first pass and its
+   entry conditions. Recommended: no; lift the hold first.
 
 1. Start the trial (steps 0 to 3), after the corrective migration.
 2. Whether the engine's own filler, on postings at an employer's own site,
