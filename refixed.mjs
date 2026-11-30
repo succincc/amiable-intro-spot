@@ -102,7 +102,11 @@ export const UNPROVEN = [
   {
     key: "icims-door",
     why: "iCIMS: its email step's Next is no longer pressed with the email box empty before its own door fills it and accepts its notice (selftest: icims)",
-    note: /^The portal's first step ran its own invisible human check \(/,
+    // Both wordings the door has used: production's six iCIMS stops carry
+    // the older one ("…ran its own human check on the visit and did not let
+    // the email through."; verify 46423677814 attempts, and the 16:00 round
+    // of 30 Nov offered the eleven Eightfold ones and none of these).
+    note: /^The portal's first step ran its own (?:invisible human check \(|human check on the visit and did not let the email through\.)/,
     ats: /^icims$/i,
     at: "2026-11-30T14:00:00Z",
   },
@@ -125,6 +129,33 @@ export function unprovenOffer(row, fixes = UNPROVEN) {
   const note = String(row.last_error ?? "");
   const ats = String(row.ats ?? "none");
   return fixes.find((f) => f.note.test(note) && f.ats.test(ats) && at < Date.parse(f.at) && row.reoffered_for !== f.key) ?? null;
+}
+
+/** The words the employer-wide human-check rule (apply.mjs) sets a queued posting out with. */
+export const SET_OUT_MARK = "This employer's portal asked for a human check on";
+
+/**
+ * A posting offered once after a fix for an unseen human check that the
+ * employer-wide human-check rule then set out again before any attempt:
+ * its employer's "established" checks were the very stops the fix answered
+ * (30 Nov, 16:00 round: the eleven Eightfold postings offered for
+ * door-email-step, all set back out unopened within the same round). Put
+ * back once more under the same fix, never one attempted since its offer,
+ * one with a press on record, or one set out long after it was offered.
+ * Returns the fix, or null.
+ */
+export function setOutAfterOffer(row, fixes = UNPROVEN) {
+  if (!row || row.status !== "needs_help" || row.help_reason !== "captcha") return null;
+  if (!String(row.last_error ?? "").startsWith(SET_OUT_MARK)) return null;
+  if ((row.attempts ?? 0) !== 0) return null;
+  if (row.applied_at || row.confirm_state || row.confirmed_at || row.submitted_at) return null;
+  if (sentPerhaps(row) || !mayOfferAgain(row)) return null;
+  const fix = fixes.find((f) => f.key === row.reoffered_for);
+  if (!fix) return null;
+  const off = Date.parse(row.reoffered_at ?? "");
+  const up = Date.parse(row.updated_at ?? "");
+  if (!Number.isFinite(off) || !Number.isFinite(up) || up < off || up - off > 2 * 86_400_000) return null;
+  return fix;
 }
 
 /** The fix whose stop a marked posting's note is, by its words and portal alone (no date), or null. */

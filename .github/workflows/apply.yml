@@ -443,10 +443,15 @@ jobs:
           OWN_SITE_HOLD: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.submit != 'true' && github.event.inputs.as_scheduled != 'true') && '0' || '1' }}
           # Held by name (apply.mjs HOLD_SYSTEMS): Ashby answers Submit with a
           # picture challenge, leaving each attempt's fate unknown (30 Nov 2026).
-          HOLD_SYSTEMS: "ashby"
+          # BambooHR and JazzHR the same (30 Nov, production record over 30
+          # days): BambooHR 7 of 9 attempts "pressed submit; the portal
+          # answered with a captcha challenge", 0 sent; JazzHR 3 of 3
+          # attempts stopped on a human check ("please verify." after the
+          # press), 0 sent.
+          HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
           # And handed to the person unopened (syshandoff.mjs): the person can
           # apply on their own device, where the check is theirs to answer.
-          HANDOFF_SYSTEMS: "ashby"
+          HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"
           # The fast lane alone (fastlane.mjs): a round the hand-on after
           # scoring started for fresh qualified postings.
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}

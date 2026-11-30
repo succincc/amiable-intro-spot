@@ -69,7 +69,7 @@ export function trialPool(rows, { owner = true } = {}) {
   // As a trial would see the pool once apply.yml's holds are lifted; the
   // postings those holds keep unopened today are counted apart (heldNow).
   const env = { AGENT_TRIAL: String(TRIAL_MAX) };
-  const holdsNow = { OWN_SITE_HOLD: "1", HOLD_SYSTEMS: "ashby" };
+  const holdsNow = { OWN_SITE_HOLD: "1", HOLD_SYSTEMS: "ashby,bamboohr,jazzhr" };
   const lanes = {};
   const lane = (k) => (lanes[k] ??= { parked: 0, eligible: 0, heldNow: 0, queued: 0, systems: {}, shapes: {}, eligibleBy: {}, queuedBy: {} });
   for (const r of rows ?? []) {

@@ -38,9 +38,16 @@ export function workdayDetailUrl(jobUrl) {
   let u;
   try { u = new URL(jobUrl); } catch { return null; }
   if (!/\.myworkday(?:jobs|site)\.com$/i.test(u.hostname)) return null;
-  const tenant = u.hostname.split(".")[0];
+  let tenant = u.hostname.split(".")[0];
   const parts = u.pathname.split("/").filter(Boolean);
   if (/^[a-z]{2}(-[A-Za-z]{2})?$/.test(parts[0] ?? "")) parts.shift();
+  // myworkdaysite.com names the tenant in the path, not the host
+  // (wd5.myworkdaysite.com/en-US/recruiting/{tenant}/{site}/job/...).
+  if (/\.myworkdaysite\.com$/i.test(u.hostname)) {
+    if (parts[0] !== "recruiting" || !parts[1]) return null;
+    tenant = parts[1];
+    parts.splice(0, 2);
+  }
   const at = parts.indexOf("job");
   if (at !== 1) return null;
   return `${u.origin}/wday/cxs/${tenant}/${parts[0]}/${parts.slice(1).join("/")}`;

@@ -1424,8 +1424,9 @@ quiet.hideJob({ company: "ZQ" });
     /last_error=like\.\*\$\{encodeURIComponent\(AI_SPENT_MARK\)\}\*` \+\s*`&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}`[\s\S]{0,400}\.filter\(\(r\) => !sentPerhaps\(r\)\)\.filter\(mayOfferAgain\)/.test(stale),
     // The fourth: human-check stops nobody saw, offered once after a fix
     // for a cause that looks the same (refixed.mjs unprovenOffer, which
-    // asks sentPerhaps and mayOfferAgain too).
-  ], [4, true, true, true, true, true, true]);
+    // asks sentPerhaps and mayOfferAgain too). The fifth: those offered for
+    // such a fix and set straight back out unopened (setOutAfterOffer).
+  ], [5, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
@@ -5459,7 +5460,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
   ], [true, true, true, true, true, true]);
 }
 
@@ -6080,7 +6081,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
   ], [true, true, true, true, true, true]);
 }
 {
@@ -6200,8 +6201,8 @@ quiet.hideJob({ company: "ZQ" });
     unprovenOffer({ ...unseen, last_error: "Entered the email on the portal's first step; it then asked for a human check (hcaptcha widget, seen)." }),
     unprovenOffer({ ...unseen, help_reason: "unconfirmed" }), UNPROVEN.length,
     unprovenOffer({ ...unseen, ats: "eightfold", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." })?.key,
-    unprovenOffer({ ...unseen, ats: "icims", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." }),
-  ], ["icims-door", null, null, null, null, null, null, 2, "door-email-step", null]);
+    unprovenOffer({ ...unseen, ats: "icims", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." })?.key,
+  ], ["icims-door", null, null, null, null, null, null, 2, "door-email-step", "icims-door"]);
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the reveal never presses iCIMS's email-step Next with the box empty; the unseen-check stops are put back only through unprovenOffer, never one with a press", [
@@ -6334,6 +6335,115 @@ quiet.hideJob({ company: "ZQ" });
     once, stillOne, twice, shown.empty, FO.resting(shown, now + H), FO.resting(wanted, now + H), FO.resting({ read: now, far: 2 }, now + H), FO.noteOutcome(null, "its page is not there"), afterRest,
     FO.hotTiers({ s: { a: { read: now, empty: 2 }, b: { read: now, empty: 2, sys: { where: { list: "https://x.test/rss" } } } } }, now + H).resting,
   ], [false, 1, [2, true, false], 0, false, false, true, null, [false, 1, false], 1]);
+}
+{
+  process.env.CATALOGUE_IMPORT_ONLY = "1";
+  const cat = await import("./catalogue.mjs");
+  check("catalogue: an employer's name is one key whatever its suffix or case", [cat.employerKey("Acme, Inc."), cat.employerKey("ACME LLC"), cat.employerKey("The Acme Group"), cat.employerKey("Smith & Sons Co.")], ["acme", "acme", "acme", "smith and sons"]);
+  check("catalogue: bands against the person's radius", [cat.bandOf(3, 25), cat.bandOf(25, 25), cat.bandOf(40, 25), cat.bandOf(80, 25), cat.bandOf(300, 25), cat.bandOf(null, 25), cat.bandOf(30, 50)], ["within 25 mi", "within 25 mi", "25-50 mi", "50-100 mi", "beyond 100 mi", "not placed", "within 50 mi"]);
+  check("catalogue: eligible is at the bar and not set aside for place", [cat.eligible({ score: 7 }, 5), cat.eligible({ score: 4 }, 5), cat.eligible({ score: 8, skip_reason: "workday / 37 mi away (limit 25)" }, 5), cat.eligible({ score: 8, skip_reason: "closed" }, 5), cat.eligible({ score: 8 }, null)], [true, false, false, true, false]);
+  const { rows, candidates } = cat.catalogueRows({
+    companies: [{ name: "Acme Inc", ats: "greenhouse", enabled: true }, { name: "Idle Co", ats: "lever", enabled: true }],
+    candidates: [{ name: "Regional Hospital", ats: null, status: "failed" }, { name: "Acme", ats: "greenhouse", status: "ok" }, { name: "Breezy Shop", ats: "breezy", status: "ok" }, { name: "County Clinic", ats: "breezy", status: "pending" }, { name: "Quiet Oracle Shop", ats: null, status: "ok", note: "browser: runs on oracle at x, read by its own job" }],
+    jobs: [
+      { company: "Acme", ats: "greenhouse", distance_miles: 10, score: 7, applied_at: "2026-11-30T00:00:00Z", attempts: 1 },
+      { company: "ACME, Inc.", ats: "greenhouse", distance_miles: 60, score: 3 },
+      { company: "Regional Hospital", ats: "oracle", distance_miles: 12, score: 8 },
+      { company: "Regional Hospital", ats: "oracle", distance_miles: null, score: 6, attempts: 1 },
+      { company: "Breezy Shop", ats: "breezy", distance_miles: 30, score: 9 },
+      { company: "Faraway Remote", ats: "eightfold", distance_miles: null, remote: true, score: 6, attempts: 1 },
+      { company: "County Clinic", ats: "breezy", distance_miles: 5, score: 2 },
+    ],
+    radius: 25, bar: 5, readSystems: ["breezy", "oracle"], known: ["oracle", "breezy"], isSent: (j) => Boolean(j.applied_at),
+  });
+  check("catalogue: within reach is up to twice the person's radius, whatever the radius", [cat.bandRank(cat.bandOf(90, 60), 60), cat.bandRank(cat.bandOf(150, 100), 100), cat.bandRank(cat.bandOf(60, 20), 20), cat.bandRank(cat.bandOf(30, 20), 20), cat.bandRank("remote", 20)], [1, 1, 2, 1, 1]);
+  const line = (r) => `${r.system}|${r.band}|${r.reader}:${r.employers},${r.found},${r.eligible},${r.tried},${r.sent}`;
+  check("catalogue: one row per system, band and reader, nearest posting decides the band", rows.map(line), [
+    "breezy|within 25 mi|found elsewhere only:1,1,0,0,0",
+    "breezy|25-50 mi|careers page read:1,1,1,0,0",
+    "eightfold|remote|found elsewhere only:1,1,1,1,0",
+    "greenhouse|within 25 mi|board watched:1,2,1,1,1",
+    "lever|no posting in the window|board watched:1,0,0,0,0",
+    "oracle|within 25 mi|found elsewhere only:1,2,2,1,0",
+    "oracle|no posting in the window|careers page read:1,0,0,0,0",
+  ]);
+  check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1, "ok|25-50 mi": 1, "pending|within 25 mi": 1, "ok|no posting in the window": 1 });
+  check("catalogue: a careers page's system from its resolver note, known names only", [cat.namedSystem({ note: "browser: runs on icims at careers-x.icims.com, read by its own job" }, ["icims", "taleo"]), cat.namedSystem({ note: "browser: runs on taleo (enterprise) at x" }, ["taleo"]), cat.namedSystem({ note: "runs on Acme Secret Portal" }, ["icims"]), cat.namedSystem({ ats: "workday", note: "" }, []), cat.namedSystem({ note: "" }, [])], ["icims", "taleo", null, "workday", null]);
+  check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["breezy", 1, 1], ["eightfold", 1, 1]]);
+}
+{
+  const fs = await import("node:fs");
+  const H = await import("./syshandoff.mjs");
+  const wf = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const held = (wf.match(/\n\s+HOLD_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
+  const handed = (wf.match(/\n\s+HANDOFF_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
+  check("apply.yml: BambooHR and JazzHR are held by name and handed to the person unopened, as Ashby is", [H.handoffSystems(held), H.handoffSystems(handed)], [["ashby", "bamboohr", "jazzhr"], ["ashby", "bamboohr", "jazzhr"]]);
+  const notes = ["bamboohr", "jazzhr"].map((s) => H.handoffNote(s));
+  check("syshandoff: BambooHR's and JazzHR's notes name the system, say nothing was typed or sent, and only one never opened counts as handed over", [
+    /^BambooHR: handed to you unopened\./.test(notes[0]), /^JazzHR: handed to you unopened\./.test(notes[1]), notes.every((n) => /Nothing was typed or sent/.test(n)),
+    H.handedOver({ last_error: notes[0] }, "bamboohr"), H.handedOver({ last_error: notes[1] }, "jazzhr"), H.handedOver({ last_error: notes[1], applied_at: "2026-11-30T04:00:00Z" }, "jazzhr"), H.handedOver({ last_error: notes[0] }, "jazzhr"),
+  ], [true, true, true, true, true, false, false]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
+}
+{
+  const P = await import("./placing.mjs");
+  check("placing: a Workday posting's own data is asked for on myworkdayjobs.com and on myworkdaysite.com alike", [
+    P.workdayDetailUrl("https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Trenton-NJ/Clerk_R1"),
+    P.workdayDetailUrl("https://wd5.myworkdaysite.com/en-US/recruiting/acme/External/job/Trenton-NJ/Clerk_R1"),
+    P.workdayDetailUrl("https://wd1.myworkdaysite.com/recruiting/acme/External/job/Clerk_R2"),
+    P.workdayDetailUrl("https://wd1.myworkdaysite.com/en-US/acme/job/x"),
+  ], ["https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/Trenton-NJ/Clerk_R1", "https://wd5.myworkdaysite.com/wday/cxs/acme/External/job/Trenton-NJ/Clerk_R1", "https://wd1.myworkdaysite.com/wday/cxs/acme/External/job/Clerk_R2", null]);
+  process.env.UNPLACED_IMPORT_ONLY = "1";
+  const U = await import("./unplaced.mjs");
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const a = U.unplacedFacts({ ats: "workday", location: "2 Locations", url: "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Trenton-NJ/Clerk_R1", posted_at: "2026-11-27T12:00:00Z" }, now);
+  const b = U.unplacedFacts({ ats: "icims", location: "", url: "", posted_at: null }, now);
+  check("unplaced: an unplaced posting said by shape and kind only", [a.shape, a.vague, a.detail, a.urlKind, a.posted, b.shape, b.detail, b.urlKind, b.posted, U.placeShape("Trenton, NJ")], ["9 a", true, "own system can be asked", "myworkdayjobs", "0-7 d", "(empty)", "no way to ask its own system", "no link", "undated", "a, ST"]);
+  check("unplaced: what a Workday posting's own data says, by kind", [
+    U.workdayAnswer(200, { jobPostingInfo: { location: "Trenton, NJ", additionalLocations: ["Princeton, NJ"], canApply: true, country: { descriptor: "United States of America" } } }),
+    U.workdayAnswer(404, null),
+    U.workdayAnswer(200, { error: "x" }).posting,
+  ], [{ status: "200", posting: true, places: 2, placed: 2, canApply: "yes", country: "US" }, { status: "404", posting: false, places: 0, placed: 0, canApply: "-" }, false]);
+}
+{
+  const L = await import("./lanes.mjs");
+  const { RETRYABLE_PARKED, MARK } = await import("./refixed.mjs");
+  const f = L.WORK_FILTERS;
+  check("lanes: queued, in hand and review count; parked incomplete only when not marked as the same stop twice; an emailed code only under three attempts", [
+    f[0], f.some((x) => /help_reason=in\.\([^)]*incomplete/.test(x)), f.some((x) => /help_reason=eq\.incomplete&or=\(last_error\.is\.null,last_error\.not\.like\.\*the%20same%20again%20after%20a%20retry\*\)/.test(x)),
+    f.some((x) => /help_reason=eq\.email_verification&attempts=lt\.3/.test(x)), f.some((x) => /help_reason=in\.\(dry_run,registered\)/.test(x)),
+    RETRYABLE_PARKED.includes("incomplete"), MARK, encodeURIComponent(MARK),
+  ], ["status=in.(queued,applying,review)", false, true, true, true, true, "the same again after a retry", "the%20same%20again%20after%20a%20retry"]);
+}
+{
+  const R = await import("./refixed.mjs");
+  const row = { status: "needs_help", help_reason: "captcha", attempts: 0, reoffered_for: "door-email-step", reoffered_at: "2026-11-30T16:24:30Z", updated_at: "2026-11-30T16:26:00Z",
+    last_error: "This employer's portal asked for a human check on 4 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand." };
+  check("refixed: offered for a fix and set straight back out unopened is put back under the same fix; never one attempted, pressed, not offered, offered for another kind of fix, or set out days later", [
+    R.setOutAfterOffer(row)?.key, R.setOutAfterOffer({ ...row, attempts: 1 }), R.setOutAfterOffer({ ...row, submitted_at: "2026-11-30T16:25:00Z" }),
+    R.setOutAfterOffer({ ...row, reoffered_for: null }), R.setOutAfterOffer({ ...row, reoffered_for: "sf-registration" }),
+    R.setOutAfterOffer({ ...row, updated_at: "2026-12-03T16:26:00Z" }), R.setOutAfterOffer({ ...row, last_error: "The portal's first step ran its own human check on the visit and did not let the email through." }),
+    R.setOutAfterOffer({ ...row, status: "queued" }), row.last_error.startsWith(R.SET_OUT_MARK),
+  ], ["door-email-step", null, null, null, null, null, null, null, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the employer-wide human-check rule passes over a posting offered for a fix; set-out re-offers are put back only through setOutAfterOffer, unattempted and never pressed", [
+    /jobs\?status=eq\.queued&company=eq\.\$\{encodeURIComponent\(name\)\}\$\{REOFFER_COLUMN\.on \? "&reoffered_for=is\.null" : ""\}/.test(src),
+    /\.filter\(\(r\) => setOutAfterOffer\(r\)\)/.test(src),
+    /jobs\?id=eq\.\$\{r\.id\}&status=eq\.needs_help&help_reason=eq\.captcha&attempts=eq\.0\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+  ], [true, true, true]);
+}
+{
+  process.env.MEASURE_IMPORT_ONLY = "1";
+  const M = await import("./measure.mjs");
+  check("measure: a 429 is waited out as the host asks (at most 15 s), twice at most; nothing else is asked again", [M.waitAfter(429, null, 0), M.waitAfter(429, "2", 1), M.waitAfter(429, "60", 0), M.waitAfter(429, null, 2), M.waitAfter(200, null, 0), M.waitAfter(404, "5", 0), M.waitAfter(503, null, 0)], [3000, 2000, 15000, null, null, null, null]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./measure.mjs", import.meta.url), "utf8");
+  check("measure: one host is asked at most once in POSTING_READ_GAP_MS, and the reads keep to a time budget", [
+    /const gap = \(lastAsked\.get\(host\) \?\? 0\) \+ HOST_GAP_MS - Date\.now\(\);/.test(src), /lastAsked\.set\(host, Date\.now\(\)\);/.test(src),
+    /const readsLeft = \(\) => reads < MAX_READS && \(!firstRead \|\| Date\.now\(\) - firstRead < READ_BUDGET_MS\);/.test(src),
+  ], [true, true, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

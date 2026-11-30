@@ -251,20 +251,54 @@ async function locate(place) {
 // ---------------------------------------------------------------------------
 const MAX_READS = Number(process.env.MAX_POSTING_READS ?? 300);
 let reads = 0;
-const readsLeft = () => reads < MAX_READS;
+// The reads stop after READ_BUDGET_MS of reading too (pacing below can
+// make a run of them slow); what is left is read on the next run.
+const READ_BUDGET_MS = Number(process.env.POSTING_READ_BUDGET_MS ?? 8 * 60_000);
+let firstRead = 0;
+const readsLeft = () => reads < MAX_READS && (!firstRead || Date.now() - firstRead < READ_BUDGET_MS);
+// One host is asked at most once in HOST_GAP_MS, and a "too many requests"
+// (429) is waited out as the host asks (Retry-After, at most 15 s) and asked
+// again, twice at most. 30 Nov: thirty fresh Workday postings whose list
+// says only "N Locations" were asked for their places a quarter-second
+// apart, all at one host; every answer was 429 (verify 46461622777), so
+// none was ever placed and no claim could take them.
+const HOST_GAP_MS = Number(process.env.POSTING_READ_GAP_MS ?? 1500);
+const lastAsked = new Map();
+const PACED = { waited: 0, refused: 0 };
+/** How long to wait before asking again after an answer, or null not to ask again. Pure. */
+export function waitAfter(status, retryAfter, attempt, tries = 3) {
+  if (status !== 429 || attempt + 1 >= tries) return null;
+  const s = Number(retryAfter);
+  return Math.min(15_000, Number.isFinite(s) && s > 0 ? s * 1000 : 3000 * (attempt + 1));
+}
 async function fetchText(url, accept) {
   if (!readsLeft()) return null;
   reads++;
-  try {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(15_000),
-      headers: { Accept: accept, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-    });
-    await new Promise((r) => setTimeout(r, 250));
-    if (!res.ok) return null;
-    return (await res.text()).slice(0, 3_000_000);
-  } catch {
-    return null;
+  firstRead ||= Date.now();
+  let host = "";
+  try { host = new URL(url).host; } catch { return null; }
+  for (let attempt = 0; ; attempt++) {
+    const gap = (lastAsked.get(host) ?? 0) + HOST_GAP_MS - Date.now();
+    if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+    lastAsked.set(host, Date.now());
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+        headers: { Accept: accept, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+      });
+      await new Promise((r) => setTimeout(r, 250));
+      const wait = waitAfter(res.status, res.headers.get("retry-after"), attempt);
+      if (wait != null) {
+        PACED.waited++;
+        await new Promise((r) => setTimeout(r, wait));
+        continue;
+      }
+      if (res.status === 429) PACED.refused++;
+      if (!res.ok) return null;
+      return (await res.text()).slice(0, 3_000_000);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -609,7 +643,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
       console.log(`unplaced postings already tried with this reading of the map and left alone until it changes: ${waiting?.length ?? 0}${(waiting?.length ?? 0) >= 1000 ? " or more" : ""}; new to this reading and tried now: ${held.length}`);
     } catch { /* a count only */ }
     console.log(`set aside as unplaceable, tried again: ${JSON.stringify(again)}`);
-    console.log(`placed beyond the field's plain reading, by how: ${JSON.stringify(placedMore)}; postings' own systems read: ${reads}`);
+    console.log(`placed beyond the field's plain reading, by how: ${JSON.stringify(placedMore)}; postings' own systems read: ${reads}; "too many requests" waited out ${PACED.waited}, still refused ${PACED.refused}`);
     console.log(`  of ${again.held}: ${again.within} are within reach and go back to be rated; ${again.beyond} are placed and too far (now said so); ${again.abroad ?? 0} are in another country (now said so); ${again.held - again.within - again.beyond - (again.abroad ?? 0)} still cannot be placed and stay held`);
     const top = [...shapes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
     if (top.length) console.log(`  still unplaced, by shape (a = a word, 9 = a number, ST = a state): ${JSON.stringify(top.map(([sh, n]) => `${sh} x${n}`))}`);

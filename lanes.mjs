@@ -27,6 +27,23 @@ export const LEADER = "workday@0of3";
 /** The lane a portal's jobs fall to, as apply.mjs reads them. */
 export const laneOf = (ats) => (ats == null || ats === "" ? "none" : NAMED.includes(String(ats)) ? String(ats) : "other");
 
+/**
+ * What counts as work waiting for a lane: anything queued, in hand or held
+ * for review; and of the parked, only what a round itself puts back. A
+ * posting parked as incomplete and marked as stopping the same way twice is
+ * not put back by a round (apply.mjs requeueStaleParked passes over it), so
+ * it starts no lane: two Greenhouse lanes, the oracle lane and the own-site
+ * lane were starting every round of 30 Nov for such postings and finding
+ * nothing (19, 11 and 10 lane runs, 00:00-15:00 UTC). A posting waiting on
+ * an emailed code is put back only below three attempts (requeueAwaitingMail).
+ */
+export const WORK_FILTERS = [
+  "status=in.(queued,applying,review)",
+  "status=eq.needs_help&help_reason=in.(dry_run,registered)",
+  "status=eq.needs_help&help_reason=eq.email_verification&attempts=lt.3",
+  `status=eq.needs_help&help_reason=eq.incomplete&or=(last_error.is.null,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)`,
+];
+
 /** The lanes to start, given the kinds of lane with work. Anything unsure starts everything. */
 export function lanesFor(kinds, sure = true) {
   if (!sure) return ALL;
@@ -66,7 +83,7 @@ async function main() {
     }
     // A fresh-only round (fastlane.mjs) works the fast lane alone: only the
     // lanes with a posting in it start. No bar to compare with, nothing in it.
-    let filters = ["status=in.(queued,applying,review)", "status=eq.needs_help&help_reason=in.(dry_run,incomplete,email_verification,registered)"];
+    let filters = WORK_FILTERS;
     if (process.env.FRESH_ONLY === "true") {
       const cfg = await fetch(`${SUPABASE_URL}/rest/v1/search_config?select=auto_apply_score&limit=1`, { headers });
       if (!cfg.ok) throw new Error(`search_config ${cfg.status}`);

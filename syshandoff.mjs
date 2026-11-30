@@ -20,6 +20,15 @@
 
 const NAMES = { ashby: "Ashby", bamboohr: "BambooHR", jazzhr: "JazzHR", lever: "Lever", smartrecruiters: "SmartRecruiters" };
 
+/**
+ * Systems ever handed over this way (apply.yml HANDOFF_SYSTEMS): when one
+ * is named in neither HANDOFF_SYSTEMS nor HOLD_SYSTEMS any more, its
+ * postings handed over unopened are offered again (none was ever opened).
+ * BambooHR and JazzHR from 30 Nov: BambooHR 7 of 9 attempts answered at
+ * Submit by a captcha challenge, JazzHR 3 of 3 stopped on a human check.
+ */
+export const HANDED_BEFORE = ["ashby", "bamboohr", "jazzhr"];
+
 /** The systems named in a comma list (apply.yml HANDOFF_SYSTEMS), lower case, known names only. */
 export function handoffSystems(list) {
   return [...new Set(String(list ?? "").toLowerCase().split(",").map((x) => x.trim()).filter((x) => /^[a-z0-9_-]{2,30}$/.test(x)))];
