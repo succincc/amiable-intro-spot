@@ -106,6 +106,13 @@ export const UNPROVEN = [
     ats: /^icims$/i,
     at: "2026-11-30T14:00:00Z",
   },
+  {
+    key: "door-email-step",
+    why: "Eightfold portals met by the same email-first door (icimsDoor, its older words): the door now watches ten seconds after Next, so a challenge drawn late is seen and said, not guessed (selftest: icims)",
+    note: /^The portal's first step ran its own human check on the visit and did not let the email through\./,
+    ats: /^eightfold$/i,
+    at: "2026-11-30T14:00:00Z",
+  },
 ];
 
 /** The fix an unproven human-check stop is to be offered once more for, or null. */

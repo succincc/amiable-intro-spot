@@ -5579,7 +5579,9 @@ quiet.hideJob({ company: "ZQ" });
     unprovenOffer({ ...unseen, reoffered_for: "icims-door" }), unprovenOffer({ ...unseen, submitted_at: "2026-11-28T10:00:00Z" }),
     unprovenOffer({ ...unseen, last_error: "Entered the email on the portal's first step; it then asked for a human check (hcaptcha widget, seen)." }),
     unprovenOffer({ ...unseen, help_reason: "unconfirmed" }), UNPROVEN.length,
-  ], ["icims-door", null, null, null, null, null, null, 1]);
+    unprovenOffer({ ...unseen, ats: "eightfold", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." })?.key,
+    unprovenOffer({ ...unseen, ats: "icims", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." }),
+  ], ["icims-door", null, null, null, null, null, null, 2, "door-email-step", null]);
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the reveal never presses iCIMS's email-step Next with the box empty; the unseen-check stops are put back only through unprovenOffer, never one with a press", [

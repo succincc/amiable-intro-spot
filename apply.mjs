@@ -766,7 +766,7 @@ async function requeueStaleParked() {
   // times empty before its door filled it (30 Nov).
   if (!DRY_RUN) {
     const unseen = ((await db(
-      `jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.${encodeURIComponent("The portal's first step ran its own invisible human check")}*` +
+      `jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.${encodeURIComponent("The portal's first step ran its own")}*` +
         `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
         `&select=id,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=200`,
     ).catch(() => null)) ?? []).map((r) => [r, unprovenOffer(r)]).filter(([, f]) => f);
