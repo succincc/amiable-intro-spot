@@ -19,7 +19,30 @@ const { stopsOf, leftKind, machineStop } = await import("./answerpath.mjs");
 const { readLocation, townAt, STATE_CODE } = await import("./geo.mjs");
 const { vague } = await import("./placing.mjs");
 
+const { statementFor, factOfQuestion, PERSON_TOPIC } = await import("./factgate.mjs");
+const { questionKey } = await import("./normalize.mjs");
+
 const STATES = [...new Set(Object.values(STATE_CODE))];
+
+/**
+ * A saved answer an apply round leaves unused because the person did not
+ * say it (apply.mjs notTheirsNow), by why only: whose it is on record
+ * (answers.provenance) and what makes it the person's alone (a statement's
+ * wording, a person-only topic, or the fact it asks, named). Null where the
+ * round uses it. As apply.mjs reads it, but every fact named (the round
+ * withholds only the facts held that day). Pure.
+ */
+export function withheldWhy(a) {
+  const q = String(a?.question || a?.q_key || "");
+  if (!q) return null;
+  if (a?.provenance === "person" || (a?.provenance == null && /^about you:/i.test(q.trim()))) return null;
+  const who = a?.provenance ?? "not recorded";
+  const st = statementFor(q);
+  if (st) return `${who} | statement ${st}`;
+  if (PERSON_TOPIC.test(questionKey(q))) return `${who} | a person-only topic`;
+  const f = factOfQuestion(q);
+  return f ? `${who} | fact ${f}` : null;
+}
 /**
  * Why a queued posting's location gives no distance, by kind only (never
  * the words): what geo.mjs reads of it, and for a piece it cannot read,
@@ -131,6 +154,13 @@ async function main() {
     const why = {};
     for (const r of unmeasured) { const w = placeWhy(r.location, r.title); why[w] = (why[w] ?? 0) + 1; }
     console.log(`  queued with no distance measured (${unmeasured.length}), why, by the location's kind: ${JSON.stringify(sorted(why))}`);
+  }
+  {
+    // The saved answers a round leaves unused as not the person's (the "saved answer not used" count of each apply round).
+    const answers = await get("answers?confirmed=eq.true&select=id,q_key,question,provenance,generated").catch(() => get("answers?confirmed=eq.true&select=id,q_key,question").catch(() => []));
+    const why = {};
+    for (const a of answers) { const w = withheldWhy(a); if (w) why[w] = (why[w] ?? 0) + 1; }
+    console.log(`  saved answers confirmed on file ${answers.length}; left unused as not said by the person, by whose on record | why (a fact is withheld only while it is held): ${JSON.stringify(sorted(why))}`);
   }
   console.log(`  parked only on kinds that are the person's alone (prior employment, sponsorship, self-identification…; never answered here): ${s.onlyPersonKinds}; with an availability or schedule question ${s.withAvailability}, of those held by it alone ${s.availabilityAlone}`);
 }

@@ -7619,5 +7619,16 @@ if (process.features?.typescript) {
     [un.placeWhy("3 Locations"), un.placeWhy("Princeton-NJ"), un.placeWhy("US-NJ"), un.placeWhy("Springfield"), un.placeWhy("")],
     ["a count of places, the posting's record not read yet", "readable now (a town the list holds): measuring's next turn", "a state alone", "a town's name the list holds in 5 or more states, no state written", "no location on record"]);
 }
+{
+  // fc-thru: why a saved answer is left unused as not the person's, by kind only (unsent.mjs withheldWhy, as apply.mjs notTheirsNow).
+  process.env.UNSENT_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  check("unsent: the person's own answer is used; a legacy sponsorship answer and a legacy relatives answer are withheld, said by kind",
+    [un.withheldWhy({ question: "Will you now or in the future require visa sponsorship?", provenance: "person" }),
+      un.withheldWhy({ question: "Will you now or in the future require visa sponsorship?", provenance: "legacy" }),
+      un.withheldWhy({ question: "Do you have any relatives working for this company?", provenance: "legacy" }),
+      un.withheldWhy({ question: "How many years of retail experience do you have?", provenance: "legacy" })],
+    [null, "legacy | fact needs_sponsorship", "legacy | a person-only topic", null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
