@@ -31,6 +31,13 @@ const KEY = String(process.env.USAJOBS_KEY || "").trim();
 const KEY_EMAIL = String(process.env.USAJOBS_EMAIL || "").trim();
 const APPLY = process.env.APPLY === "true"; // off: look and report, write nothing
 const TITLES_PER_RUN = Number(process.env.TITLES_PER_RUN || 12);
+// The search service. Only a test on this machine (USAJOBS_TEST=1) may point
+// it elsewhere, and only at a loopback address: the key is never sent to any
+// other host.
+export function searchBase(env = process.env) {
+  const o = String(env.USAJOBS_API ?? "").trim();
+  return env.USAJOBS_TEST === "1" && /^http:\/\/127\.0\.0\.1:\d+\/api\/search$/.test(o) ? o : "https://data.usajobs.gov/api/search";
+}
 
 /** Does this title look like one the owner searches for? */
 export function wanted(title, titles, excludes) {
@@ -136,7 +143,7 @@ if (process.env.USAJOBS_IMPORT_ONLY !== "1") {
       q.set("Radius", String(radius));
     }
     try {
-      const res = await fetch(`https://data.usajobs.gov/api/search?${q}`, {
+      const res = await fetch(`${searchBase()}?${q}`, {
         headers: { Host: "data.usajobs.gov", "User-Agent": KEY_EMAIL, "Authorization-Key": KEY, Accept: "application/json" },
         signal: AbortSignal.timeout(25_000),
       });

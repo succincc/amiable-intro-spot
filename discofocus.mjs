@@ -22,8 +22,11 @@
  *      rotation comes back. Its maps, lists and pages are asked "only if
  *      changed", so a read of a quiet site costs a few requests and no body.
  *   2. A site whose postings, read twice, were all out of the person's
- *      reach (abroad, too far, another state) is left out of the rotation
- *      for two weeks: the requests go to sites nearer home.
+ *      reach (abroad, too far, another state), or whose page, read twice,
+ *      held nothing at all (no map, no links, no data, or gone), is left
+ *      out of the rotation for two weeks, and the next sites of the list
+ *      take its place in the run: the requests go to sites that may hold
+ *      something near home.
  *   3. A site on a system another job of the engine reads is handed to that
  *      job, in the form that job reads its employers from (a board row for
  *      quick.mjs, smartrecruiters.mjs and the sweep; "runs on X at host; way
@@ -59,7 +62,32 @@ export const FOCUS = {
   // Reads in a row with postings and none in reach, after which a site rests.
   farReads: 2,
   restDays: 14,
+  // Reads in a row that ended with nothing on the page at all (no map, no
+  // links, no data) or the page gone, after which a site rests as long.
+  // Production, 14 days to 30 Nov 16:00: 98 of 240 site reads for the owner
+  // and 109 of 240 for person 2 ended "nothing listed", 13 and 18 "its page
+  // is not there"; 7 and 3 read postings.
+  emptyReads: 2,
 };
+
+/** Where a site's reading ended with nothing on it at all: two in a row and it rests. */
+export const EMPTY_OUTCOMES = new Set(["nothing listed: no map of postings, no links, no data", "its page is not there"]);
+/** Where a site's reading ended having shown something: the count of empty reads starts over. */
+export const SHOWN_OUTCOMES = new Set(["postings read", "listed, none could be wanted or none read", "links to postings, none for a wanted title"]);
+
+/**
+ * A site's empty reads in a row, after this read's outcome (kept in its
+ * state as `empty`). An error, a refusal or "not changed" leaves the count
+ * as it was: they say nothing about what the site holds.
+ */
+export function noteOutcome(mine, outcome) {
+  if (!mine) return mine;
+  // Read again after a rest: the count starts over (two in a row again).
+  if ((mine.empty ?? 0) >= FOCUS.emptyReads) mine.empty = 0;
+  if (EMPTY_OUTCOMES.has(outcome)) mine.empty = (mine.empty ?? 0) + 1;
+  else if (SHOWN_OUTCOMES.has(outcome)) mine.empty = 0;
+  return mine;
+}
 
 /** Why a posting was set aside that says it is out of the person's reach. */
 export const OUT_OF_REACH = new Set(["abroad", "too far", "another state", "remote, not open to the person's state"]);
@@ -76,14 +104,22 @@ export function noteRound(mine, { now, eligible = 0, read = 0, far = 0 }) {
   mine.first ??= now;
   mine.hits = (mine.hits ?? []).filter((t) => now - t <= FOCUS.hitDays * DAY);
   for (let i = 0; i < Math.min(eligible, 10); i++) mine.hits.push(now);
+  // Read again after a rest: the count starts over (two in a row again).
+  if ((mine.far ?? 0) >= FOCUS.farReads) mine.far = 0;
   if (eligible > 0 || (read > far)) mine.far = 0;
   else if (read > 0 && far === read) mine.far = (mine.far ?? 0) + 1;
   return mine;
 }
 
-/** Whether a site rests: its last reads showed postings, all out of reach. */
+/**
+ * Whether a site rests: its last reads showed postings, all out of reach,
+ * or showed nothing at all (no map, no links, no data, or the page gone).
+ * A site that has shown something wanted never rests.
+ */
 export function resting(mine, now) {
-  return !!mine && (mine.far ?? 0) >= FOCUS.farReads && Number.isFinite(mine.read) && now - mine.read < FOCUS.restDays * DAY;
+  if (!mine || !Number.isFinite(mine.read) || now - mine.read >= FOCUS.restDays * DAY) return false;
+  if ((mine.hits ?? []).some((t) => now - t <= FOCUS.hitDays * DAY)) return false;
+  return (mine.far ?? 0) >= FOCUS.farReads || (mine.empty ?? 0) >= FOCUS.emptyReads;
 }
 
 /**
@@ -125,7 +161,7 @@ export function hotTiers(state, now = Date.now()) {
     const every = siteEvery(m, now);
     if (every) by[`${every}h`] = (by[`${every}h`] ?? 0) + 1;
   }
-  const rest = Object.values(state?.s ?? {}).filter((m) => resting(m, now)).length;
+  const rest = Object.values(state?.s ?? {}).filter((m) => !m?.sys?.where && resting(m, now)).length;
   return { every: by, resting: rest };
 }
 

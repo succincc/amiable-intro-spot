@@ -551,8 +551,8 @@ list).
    `profile` directly (`set({ ...STARTED })`) and its "pause" writes
    `autopilot: false`; `AutopilotCard`'s checkbox writes `profile.autopilot`.
    Replace all three with `setAutopilotRunning({ on })` and show a refusal
-   (`ok: false`: `said` and `unmet[].why`) in place. Keep `startBackfill()`
-   out of it: `setAutopilotRunning` already asks for the first reading.
+   (`ok: false`: `said` and `unmet[].why`) in place. There is no separate
+   backfill call: `setAutopilotRunning` already asks for the first reading.
 3. **"Skip" on a posting already sent.** In `/jobs`, hide "skip" and "block"'s
    status change when `status` is applied, interview, offer or rejected, or
    when `send_hold` is set, or `help_reason` is unconfirmed or interrupted
@@ -686,7 +686,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `reconsiderPosting` | `@/lib/reconsider.functions` | `{ jobId, confirm? }` | `{ state: "warning" \| "requeued" \| "refused" \| "gone", warning, confirmLabel, message, … }` |
 | `gmailStatus`, `gmailAuthUrl`, `gmailSync`, `gmailDisconnect` | `@/lib/engine.functions` | none; none; `{ query?, max? }`; none | section 3, step 2 |
 | `afterResume`, `addEligibleTitles` | `@/lib/setup.functions` | none | `{ titles, roles }`; `{ ok: true, titles, added }` or `{ ok: false, message }` |
-| `syncAnswers`, `startBackfill` | `@/lib/engine.functions` | none | `{ ok, message }` |
+| `syncAnswers` | `@/lib/engine.functions` | none | `{ ok, message }` |
 | `runSweep`, `runDiscovery`, `runScoring`, `runApplier` | same | `{ only? }`; none; none; `{ max_jobs?, dry_run? }` | `{ ok, message }` |
 | `addCompanyByUrl`, `verifyCandidates` | same | `{ url, name? }`; `{ limit?, retry?, retryBefore? }` | `{ ok, message }`; `{ ok, message, stats, … }` |
 | `aiKeyStatus`, `saveAiKey`, `clearAiKey`, `saveBackupKey`, `clearBackupKey` | `@/lib/aikey.functions` | none; `{ key }`; none; `{ key }`; none | section 3, step 4c |
