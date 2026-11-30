@@ -267,7 +267,8 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
       await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, { executor: "person", executor_reason: String(plan.reason).slice(0, 60) });
     },
     complete: async (a, p, plan) => {
-      const body = drop({ ...p, ...(plan?.method === "agent" ? { ai_stance: "permitted", delegation: "permitted", test_kind: plan.kind } : {}) });
+      // The kind the page showed goes on the record with who did it (the database keeps the form engine to questionnaires, ApplyNow's agent to permitted tests).
+      const body = drop({ ...p, ...(plan?.method === "agent" ? { ai_stance: "permitted", delegation: "permitted", test_kind: plan.kind } : plan?.method === "fill" ? { test_kind: "screening_questionnaire" } : {}) });
       let r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, body);
       // Before completed_by takes "agent" (20261201180000), the record says so in submission.by alone.
       if (r.error && body.completed_by === "agent") r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, drop({ ...body, completed_by: undefined }));

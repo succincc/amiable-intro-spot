@@ -88,6 +88,10 @@ const ev = [{ about: "ai", stance: "permitted", where: "provider_page", host: "s
 check(await a.complete(a2, { ...completionPatch({ plan: plan2, evidence: ev, at: new Date().toISOString(), confirmed: true, method: "agent" }), permission_evidence: ev }, plan2), "the permitted test's completion written (the database refuses completed_by 'agent' until it is allowed; the record says so in submission.by)");
 check(psql(`select status||' '||coalesce(completed_by,'-')||' '||executor||' '||ai_stance||' '||delegation||' '||(submission->>'by')||' '||jsonb_array_length(permission_evidence) from public.assessments where id='${aid(2)}'`) === "completed - agent permitted permitted applynow_agent 2", "recorded completed by ApplyNow under the written permission, with its evidence");
 
+// 1b. An invitation of unknown kind whose page was a questionnaire of facts: recorded as one.
+psql(`insert into public.assessments (id, user_id, message_id, link, status, invited_at, test_kind) values ('${aid(4)}', '${A}', 'lane-m4', 'https://forms.example.test/l5', 'invited', now(), 'unknown')`);
+check(await a.complete({ id: aid(4) }, completionPatch({ plan: plan1, at: new Date().toISOString(), confirmed: true, method: "fill" }), plan1) && psql(`select status||' '||test_kind||' '||executor from public.assessments where id='${aid(4)}'`) === "completed screening_questionnaire form_engine", "an unknown-kind invitation answered as a questionnaire is recorded as one");
+
 // 3. A hand-off: its queued job stopped, the assessment the person's.
 const a3 = mine.find((x) => x.id === aid(3));
 await a.handOff(a3, { reason: "sensitive_question" });
