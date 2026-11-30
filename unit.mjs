@@ -6627,6 +6627,7 @@ quiet.hideJob({ company: "ZQ" });
     { location: "Trenton, NJ", skip_reason: "40 mi away (limit 25)", score: 9 },
   ];
   const t = PL.tallyHeld(held, who, 5);
+  const senses = [PL.townSense("0456 Trenton", "NJ"), PL.townSense("Trenton", "CA"), PL.townSense("Plainsboro", "TX"), PL.townSense("Q7 Bldg 4", "NJ")];
   // Two shapes the reading of places did not take: a town and its state's
   // whole name with no comma, only where the list holds that town there; and
   // "+2 more" after a place, the places not named kept as unread so a far
@@ -6637,7 +6638,15 @@ quiet.hideJob({ company: "ZQ" });
   ], [
     [["Princeton, NJ"], [], []], [["Charleston, WV"], [], []], [[], [], ["Nowhereville New Jersey"]], [["Trenton, NJ"], [], ["2 more"]], [["Trenton, NJ"], [], ["3 more"]], [["Trenton, NJ"], [], []],
   ]);
-  check("place not read: the held postings judged by the current reading and the person's own radius; shapes carry no name", [t.held, t.over_bar, t.by, t.by_over_bar, t.own_state_alone, t.shapes, PL.shapeOf("Hybrid - Trenton, NJ 08608")], [6, 4, { "in reach": 1, "too far": 1, abroad: 1, remote: 1, "a state alone": 1, "still unread": 1 }, { "in reach": 1, "too far": 1, remote: 1, "a state alone": 1 }, 1, { ST: 1, "a9 a 9": 1 }, "a - a, ST 9"]);
+  // A store's number before a town ("0456 Plainsboro") read as the town,
+  // only where nothing else in the piece is a name and one state alone has
+  // the town (an ambiguous one stays unread); a street number beside a town
+  // still passed over; another country's postal code is abroad.
+  const A = (x) => { const r = readLocation(x); return [r.places.map((p) => p.name), r.unread.length, r.onlyAbroad]; };
+  check("place reading: a store number before a town; ambiguous towns stay unread; a street number beside a town passed over; foreign postal codes abroad", [
+    A("0456 Plainsboro"), A("Store 0456 Plainsboro"), A("0456 - Plainsboro"), A("0456 Trenton"), A("500 Lincoln, Trenton, NJ"), A("Reading, Berkshire RG1 1AA"), A("Hamilton ON L8P 4R5"),
+  ], [[["Plainsboro, NJ"], 0, false], [["Plainsboro, NJ"], 0, false], [["Plainsboro, NJ"], 0, false], [[], 1, false], [["Trenton, NJ"], 0, false], [[], 0, true], [[], 0, true]]);
+  check("place not read: the held postings judged by the current reading and the person's own radius; shapes carry no name", [t.held, t.over_bar, t.by, t.by_over_bar, t.own_state_alone, t.shapes, PL.shapeOf("Hybrid - Trenton, NJ 08608"), t.unread_sense, senses], [6, 4, { "in reach": 1, "too far": 1, abroad: 1, remote: 1, "a state alone": 1, "still unread": 1 }, { "in reach": 1, "too far": 1, remote: 1, "a state alone": 1 }, 1, { ST: 1, "a9 a 9": 1 }, "a - a, ST 9", { "names no town": 1 }, ["a town in several states, the person's among them", "a town in several states, not the person's", "a town in one state, another", "names no town"]]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

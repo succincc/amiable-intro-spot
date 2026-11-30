@@ -97,6 +97,9 @@ const ABROAD = new RegExp(`\\b(${[
   // Countries by their three letters, as Workday writes them at the end of a location.
   "gbr", "ind", "cri", "mex", "deu", "fra", "irl", "phl", "aus", "bra", "chn", "jpn", "sgp", "esp", "ita", "nld", "pol", "isr", "che", "swe", "arg", "col",
 ].join("|")})\\b`, "i");
+// A postal code of another country closing a place: Canada's "M5V 3L9",
+// the United Kingdom's "SW1A 1AA" (written in capitals, as they are posted).
+const POSTCODE_ABROAD = /\b(?:[A-Z]\d[A-Z] ?\d[A-Z]\d|[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2})\s*$/;
 // Great cities abroad that employers write with no country after them.
 const ABROAD_CITY = /\b(london|toronto|vancouver|montreal|mississauga|ottawa|calgary|phuket|dublin|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|gurgaon|gurugram|noida|new delhi|delhi|paris|berlin|munich|amsterdam|madrid|barcelona|sydney|melbourne|tokyo|shanghai|beijing|shenzhen|manila|krakow|warsaw|prague|budapest|bucharest|tel aviv|dubai|sao paulo|são paulo|mexico city|guadalajara|bogota|bogotá|zurich|stockholm|copenhagen|lisbon|cork|edinburgh|manchester|kuala lumpur|bangkok|seoul|taipei|cairo|lagos|nairobi|johannesburg|cape town)\b/i;
 
@@ -224,20 +227,28 @@ function onePlace(piece) {
     }
   }
   const names = [];
+  // "0456 Trenton": a store's or a site's number before a name. Read only
+  // where nothing else in the piece is a name (a street's number is passed
+  // over when a town is written beside it).
+  const numbered = [];
   for (let i = 0; i < bits.length; i++) {
     const b = bits[i];
     if (i === stateAt) continue;
     // "Edison NJ Distribution Center", "Princeton NJ"
     const inside = b.match(/^(.*?\S)\s+([A-Z]{2})\b(.*)$/);
     if (inside && CODES.has(inside[2]) && !state) { state = inside[2]; names.push(inside[1]); continue; }
-    if (/^\d/.test(b)) continue; // a street address, a store number
+    if (/^\d/.test(b)) { const rest = b.replace(/^#?\d+[A-Za-z]?\s*[-–:#]?\s*/, "").trim(); if (/^[A-Za-z][A-Za-z .'’-]{2,}$/.test(rest)) numbered.push(rest); continue; } // a street address, a store number
     names.push(b);
   }
+  if (!names.length) names.push(...numbered);
   const tries = [];
   for (const n of names) {
     tries.push(n);
     const bare = n.replace(WORDS_AROUND, " ").replace(/\s*#?\d+\s*$/, "").replace(/\s+/g, " ").trim();
     if (bare && bare !== n) tries.push(bare);
+    // "Store 0456 Trenton": the number left at the front once the word before it is gone.
+    const unnumbered = bare.replace(/^#?\d+\s+/, "").trim();
+    if (unnumbered && unnumbered !== bare && /^[A-Za-z]/.test(unnumbered)) tries.push(unnumbered);
   }
   for (const n of tries) {
     const also = ALSO[key(n)];
@@ -346,7 +357,7 @@ export function readLocation(location, more = {}) {
       const got = onePlace(p);
       if (got?.lat != null) { if (!places.some((x) => x.name === got.name)) places.push(got); }
       else if (got?.stateOnly) { states.add(got.stateOnly); for (const t of got.towns ?? []) if (!towns.includes(t)) towns.push(t); }
-      else if (ABROAD.test(p) || ABROAD_CITY.test(p)) abroad.push(p);
+      else if (ABROAD.test(p) || ABROAD_CITY.test(p) || POSTCODE_ABROAD.test(p)) abroad.push(p);
       else unread.push(p);
     }
   };

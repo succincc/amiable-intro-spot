@@ -25,7 +25,7 @@
 import { guardLogs } from "./quiet.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readLocation, nearest, STATE_CODE } from "./geo.mjs";
+import { readLocation, nearest, townAt, STATE_CODE } from "./geo.mjs";
 import { allRows } from "./pages.mjs";
 guardLogs();
 
@@ -61,9 +61,26 @@ export function judgeHeld(job, person) {
   return { verdict: "still unread" };
 }
 
+const AROUND = /\b(greater|metro(politan)?|area|region|downtown|hq|headquarters|office|campus|site|plant|store|branch|location|facility|center|centre|warehouse|distribution|corporate|regional|hybrid|remote|on-?site|onsite)\b/gi;
+
+/**
+ * For a field still unread: whether its words, without numbers and the
+ * words around a place, are a town's name, and in how many states: none
+ * (not a town), one, or several (the person's among them or not). Which
+ * state is meant is never chosen here.
+ */
+export function townSense(location, state = null) {
+  const words = String(location ?? "").replace(/\([^)]*\)/g, " ").replace(/[#\d]+/g, " ").replace(AROUND, " ").replace(/[^A-Za-z .'’-]/g, " ").replace(/\s+/g, " ").trim().replace(/^[-. ]+|[-. ]+$/g, "");
+  if (words.length < 3) return "names no town";
+  const states = [...new Set(Object.values(STATE_CODE))].filter((st) => townAt(words, st));
+  if (!states.length) return "names no town";
+  if (states.length === 1) return states[0] === state ? "a town in one state, the person's" : "a town in one state, another";
+  return state && states.includes(state) ? "a town in several states, the person's among them" : "a town in several states, not the person's";
+}
+
 /** The tally over a person's held rows. */
 export function tallyHeld(rows, person, bar = null) {
-  const out = { held: 0, over_bar: 0, by: {}, by_over_bar: {}, own_state_alone: 0, shapes: {} };
+  const out = { held: 0, over_bar: 0, by: {}, by_over_bar: {}, by_reason: {}, own_state_alone: 0, unread_sense: {}, unread_sense_over_bar: {}, shapes: {} };
   for (const j of rows ?? []) {
     if (!PLACE_NOT_READ.test(String(j.skip_reason ?? ""))) continue;
     out.held++;
@@ -72,6 +89,14 @@ export function tallyHeld(rows, person, bar = null) {
     const v = judgeHeld(j, person);
     out.by[v.verdict] = (out.by[v.verdict] ?? 0) + 1;
     if (over) out.by_over_bar[v.verdict] = (out.by_over_bar[v.verdict] ?? 0) + 1;
+    const reason = String(j.skip_reason ?? "").match(PLACE_NOT_READ)?.[1]?.toLowerCase() ?? "other";
+    const r = (out.by_reason[reason] ??= {});
+    r[v.verdict] = (r[v.verdict] ?? 0) + 1;
+    if (v.verdict === "still unread") {
+      const sense = townSense(j.location, person.state);
+      out.unread_sense[sense] = (out.unread_sense[sense] ?? 0) + 1;
+      if (over) out.unread_sense_over_bar[sense] = (out.unread_sense_over_bar[sense] ?? 0) + 1;
+    }
     if (v.verdict === "a state alone" && person.state && v.states.includes(person.state)) out.own_state_alone++;
     if (v.verdict === "still unread" || v.verdict === "a state alone") {
       const sh = shapeOf(j.location);
@@ -114,6 +139,8 @@ async function report() {
   console.log(`place not read, 30 days: ${t.held} posting(s) held; over the person's bar ${t.over_bar}; by reason ${JSON.stringify(byReason)}; by system ${JSON.stringify(Object.fromEntries(Object.entries(byAts).sort((a, b) => b[1] - a[1]).slice(0, 8)))}`);
   console.log(`  the current reading of the field alone (no text, no geocoder, the person's radius and home as they stand): ${JSON.stringify(t.by)}`);
   console.log(`  of those over the bar: ${JSON.stringify(t.by_over_bar)}; a state alone that is the person's own: ${t.own_state_alone}`);
+  console.log(`  by reason on record: ${JSON.stringify(t.by_reason)}`);
+  console.log(`  still unread, what its words are: ${JSON.stringify(t.unread_sense)}; of those over the bar ${JSON.stringify(t.unread_sense_over_bar)}`);
   const top = Object.entries(t.shapes).sort((a, b) => b[1] - a[1]).slice(0, 25);
   console.log(`  still unread or a state alone, by shape (a = a word, 9 = a number, ST = a state): ${JSON.stringify(top.map(([s, n]) => `${s} x${n}`))}`);
 }
