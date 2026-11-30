@@ -29,6 +29,7 @@ import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
+import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { wholeRefused } from "./wording.mjs";
 import { readAgain, allRows } from "./pages.mjs";
@@ -610,7 +611,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1730,6 +1731,16 @@ const readLabel = (el) => {
         .trim();
       if (q.length > 3) out = q.slice(0, 160).toLowerCase();
     }
+  }
+  // Lever's own questions ("cards"): the box says only "Type your response"
+  // and cards[<id>][field0]; the question is the card's label beside it.
+  // Two such boxes read as one unanswerable question (production, 30 Nov).
+  // Boxes only: a radio's or tick's label is its option.
+  if (/[0-9a-f]{12,}/i.test(out) && !/^(radio|checkbox)$/i.test(el.type ?? "")) {
+    const card = el.closest("li.application-question, .application-question");
+    const lab = card?.querySelector(".application-label");
+    const q = ((lab ?? card)?.innerText ?? "").replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+    if (q.length > 3 && !/^type your response$/i.test(q)) out = q.slice(0, 160).toLowerCase();
   }
   return out;
 };
@@ -14068,7 +14079,10 @@ async function applyToJobOnce(context, job, profile, answers) {
       // Every input as before (a hidden one included: what follows reads a
       // page by them), and the drawn controls besides.
       const controls = await form.$$(`input, textarea, select, ${FIELD_SELECTOR}`).catch(() => []);
-      if (controls.length === 0) {
+      // An account step whose only control is a picker (Workday's language
+      // list) and whose boxes are drawn after "Sign in with email" (signinstep.mjs).
+      const bareSignIn = controls.length > 0 && filled === 0 && !blockedBy.length && signInStepShape(await readSignInStep(page)) !== "";
+      if (controls.length === 0 || bareSignIn) {
         // A step that is nothing but "Take Assessment": the employer's own
         // test, which is the applicant's to sit. Everything before it is
         // filled in and kept by the portal.
@@ -14095,7 +14109,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         // render, not a posting without a form. Registering is the answer to
         // that, and reporting "no fields at all" sent six of them to the
         // attention queue instead.
-        const looksLikeWall = await page
+        const looksLikeWall = bareSignIn || await page
           .evaluate(() => /sign ?in|log ?in|create account/i.test(document.title ?? ""))
           .catch(() => false);
         // Not when a screen of the application has just refused to move on:
@@ -14108,7 +14122,9 @@ async function applyToJobOnce(context, job, profile, answers) {
           );
           // A page read while it was still being drawn looks the same. Give
           // it a few seconds; fields that turn up mean there was no wall.
-          const late = await until(
+          // (A bare sign-in step was read with no box shown: its hidden
+          // inputs are not boxes that turned up late.)
+          const late = bareSignIn ? null : await until(
             async () => ((await form.$$("input, textarea, select").catch(() => [])).length > 0 ? true : null),
             8000,
             1000,
@@ -14139,6 +14155,15 @@ async function applyToJobOnce(context, job, profile, answers) {
               status: "needs_help",
               help_reason: "login",
               note: account.reason === "security_questions" ? SECURITY_QUESTIONS_NOTE : `This portal's sign-in rendered no fields at all: ${account.reason}`.slice(0, 300),
+            };
+          }
+          // The account step, and account creation off: said as that.
+          if (bareSignIn) {
+            return {
+              status: "needs_help",
+              help_reason: "login",
+              filled,
+              note: "This portal needs an account. Turn on account creation in Settings to let the applier register.",
             };
           }
         }

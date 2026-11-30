@@ -88,6 +88,13 @@ export const REFIXED = [
     ats: /^(none|)$/i,
     at: "2026-11-30T14:00:00Z",
   },
+  {
+    key: "workday-account-step",
+    why: "Workday's Create Account/Sign In step drawn as a chooser (its boxes behind Sign in with email, a language picker its one control) is taken as the wall it is (selftest: workday sign-in step)",
+    note: /^No submit button found after filling 0 fields\./,
+    ats: /^workday$/i,
+    at: "2026-11-30T19:40:17Z",
+  },
 ];
 
 /**

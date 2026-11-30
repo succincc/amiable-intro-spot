@@ -7103,5 +7103,69 @@ quiet.hideJob({ company: "ZQ" });
     P.writtenSound("I worked at Acme Parts from 2019 to 2021 providing customer service.", { resume: res + "- customer service at the counter\n", job: j }),
   ], [true, false, true]);
 }
+{
+  // Workday's Create Account/Sign In step drawn as a chooser (production,
+  // 30 Nov: 16 claims "no submit button found after filling 0 fields").
+  const { signInStepShape } = await import("./signinstep.mjs");
+  const chooser = {
+    title: "Dock Lead",
+    step: "current step 1 of 6 Create Account/Sign In",
+    headings: ["Dock Lead", "Sign In"],
+    buttons: ["English", "Sign In", "Search for Jobs", "Sign in with Apple", "Sign in with Google", "Sign in with LinkedIn", "Sign in with email", "Back to Job Posting"],
+    boxes: 0,
+  };
+  check("signinstep: the account step is told by its progress step, by its heading with a way in by email, and never with boxes drawn or by the header's Sign In alone", [
+    signInStepShape(chooser),
+    signInStepShape({ ...chooser, step: "" }),
+    signInStepShape({ ...chooser, boxes: 2 }),
+    // The posting's own page: the header's Sign In and nothing else.
+    signInStepShape({ title: "Dock Lead", step: "", headings: ["Dock Lead"], buttons: ["Sign In", "Apply", "Apply Manually"], boxes: 0 }),
+    // Only third parties' ways in: not a wall this program can use.
+    signInStepShape({ ...chooser, step: "", buttons: ["Sign In", "Sign in with Google", "Continue with LinkedIn"] }),
+    signInStepShape({ ...chooser, step: "current step 2 of 6 My Information" }),
+    signInStepShape({ title: "Sign In", step: "", headings: [], buttons: [], boxes: 0 }),
+    signInStepShape(null),
+  ], ["step", "heading", "", "", "", "heading", "title", ""]);
+}
+{
+  // platforms.mjs: "defect or portal fault" said by shape, so the person's
+  // own questions are not counted as this program's defects.
+  const P = await import("./platforms.mjs");
+  const f = (last_error, help_reason = "error") => P.faultShape({ last_error, help_reason });
+  check("platforms: a defect or portal fault is split by shape — an account step, a screen refused over the person's own questions, the portal's try-later", [
+    f("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Sign In | button/button/on/Sign in with Google; 0 box(es)."),
+    f("No submit button found after filling 14 fields."),
+    f("Filled 9 fields, then the portal refused to move past this screen over: Error-Have you previously worked for this organization?"),
+    f("Filled 9 fields, then the portal refused to move past this screen over: Error-Have you previously worked for this organization?; Error-Preferred shift"),
+    f("Filled 4 fields, then the portal refused to move past this screen over 3 question(s) with no answer on file (they are on the Answers page). Stopped on: Will you now, or in the future, require visa sponsorship?; Do you have a non-compete o; do you have any relatives currently employed by the company?"),
+    f("Please try again later [the same again after a retry: not retried again]"),
+    f("The run working on this stopped before it finished", "interrupted"),
+    P.stopClass({ last_error: "No submit button found after filling 0 fields.", help_reason: "error" }),
+    P.NAMED_SYSTEMS.length,
+  ], [
+    "no submit button, 0 fields, an account step on show",
+    "no submit button, after N fields",
+    "screen refused, only over the person's own questions",
+    "screen refused, the person's questions and others",
+    "screen refused, only over the person's own questions",
+    "the portal: try again later",
+    "run interrupted",
+    "defect or portal fault",
+    22,
+  ]);
+}
+{
+  // The Workday postings marked after the account step's "no submit button"
+  // are offered once after its fix; never another system's, never after N fields.
+  const { refixedStop } = await import("./refixed.mjs");
+  const marked = (ats, n, updated_at = "2026-11-30T19:20:02Z") => ({ ats, updated_at, last_error: `No submit button found after filling ${n} fields. The page offered: button//on/English | button//on/Sign In; 0 box(es). [the same again after a retry: not retried again]` });
+  check("refixed: a Workday posting marked after the account step's \"no submit button\" is offered once for the fix; not another system's, not one with fields filled, not one marked after the fix or offered for it already", [
+    refixedStop(marked("workday", 0))?.key,
+    refixedStop(marked("greenhouse", 0))?.key ?? null,
+    refixedStop(marked("workday", 7))?.key ?? null,
+    refixedStop(marked("workday", 0, "2026-11-30T21:00:00Z"))?.key ?? null,
+    refixedStop({ ...marked("workday", 0), reoffered_for: "workday-account-step" })?.key ?? null,
+  ], ["workday-account-step", null, null, null, null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
