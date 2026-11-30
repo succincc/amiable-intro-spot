@@ -13,7 +13,7 @@
 import "./quiet.mjs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { reofferable, trialScope, fallbackFits, SMALL_FIRST, LIST_REFUSED, ACCOUNT_FIRST, AGENT_MARK, unreadable, TRIAL_MAX, TRIAL_REOFFER_EACH } from "./agent.mjs";
+import { reofferable, heldFromRounds, trialScope, fallbackFits, SMALL_FIRST, LIST_REFUSED, ACCOUNT_FIRST, AGENT_MARK, unreadable, TRIAL_MAX, TRIAL_REOFFER_EACH } from "./agent.mjs";
 import { mayOfferAgain, sentPerhaps } from "./submitgate.mjs";
 
 /** The lanes of apply.yml a hand-started run takes by name (its `ats` input); anything else with a system named is "other". */
@@ -66,9 +66,12 @@ export function stopShape(row) {
  * takes nothing. Pure.
  */
 export function trialPool(rows, { owner = true } = {}) {
+  // As a trial would see the pool once apply.yml's holds are lifted; the
+  // postings those holds keep unopened today are counted apart (heldNow).
   const env = { AGENT_TRIAL: String(TRIAL_MAX) };
+  const holdsNow = { OWN_SITE_HOLD: "1", HOLD_SYSTEMS: "ashby" };
   const lanes = {};
-  const lane = (k) => (lanes[k] ??= { parked: 0, eligible: 0, queued: 0, systems: {}, shapes: {}, eligibleBy: {}, queuedBy: {} });
+  const lane = (k) => (lanes[k] ??= { parked: 0, eligible: 0, heldNow: 0, queued: 0, systems: {}, shapes: {}, eligibleBy: {}, queuedBy: {} });
   for (const r of rows ?? []) {
     if (!r) continue;
     const L = lane(laneOf(r));
@@ -84,7 +87,7 @@ export function trialPool(rows, { owner = true } = {}) {
     // (trialDecision, Submit never pressed).
     const pre = ["no_form", "error", "incomplete"].includes(r.help_reason) && !r.applied_at && !r.confirm_state && !r.confirmed_at && !r.submitted_at;
     const takes = owner && pre && reofferable(r, { env, mayOffer: (x) => !sentPerhaps(x) && mayOfferAgain(x) });
-    if (takes) { L.eligible++; L.eligibleBy[key] = (L.eligibleBy[key] ?? 0) + 1; }
+    if (takes) { L.eligible++; L.eligibleBy[key] = (L.eligibleBy[key] ?? 0) + 1; if (heldFromRounds(r, holdsNow)) L.heldNow++; }
   }
   return lanes;
 }
@@ -102,7 +105,7 @@ export function poolLines(lanes, { owner = true } = {}) {
   out.push(`fall-back reader trial pool: ${owner ? `${all} parked posting(s) a trial would put back for itself, across ${names.filter((k) => lanes[k].eligible).length} lane(s)` : "another person's round: a trial takes nothing here (the owner's round only)"}`);
   for (const k of names) {
     const L = lanes[k];
-    out.push(`  lane ${k}: parked ${L.parked}, of them a trial's ${L.eligible}${L.eligible ? ` (${listed(L.eligibleBy)})` : ""}; queued now ${L.queued}${L.queued ? ` (${listed(L.queuedBy)})` : ""}`);
+    out.push(`  lane ${k}: parked ${L.parked}, of them a trial's ${L.eligible}${L.eligible ? ` (${listed(L.eligibleBy)})` : ""}${L.heldNow ? `, of which ${L.heldNow} left unopened by every round while apply.yml sets OWN_SITE_HOLD or HOLD_SYSTEMS (a trial can reach them only once the hold is lifted)` : ""}; queued now ${L.queued}${L.queued ? ` (${listed(L.queuedBy)})` : ""}`);
     out.push(`    parked, by system and the engine's stop: ${listed(L.shapes)}`);
     if (owner && L.eligible) out.push(`    a trial on lane ${k} (apply.yml -f ats=${k} -f agent_trial=N) puts back up to ${TRIAL_REOFFER_EACH} for each place, the best match first: ${Math.min(L.eligible, TRIAL_REOFFER_EACH)} at N=1, ${Math.min(L.eligible, 2 * TRIAL_REOFFER_EACH)} at N=2, ${Math.min(L.eligible, TRIAL_MAX * TRIAL_REOFFER_EACH)} at N=${TRIAL_MAX}`);
   }

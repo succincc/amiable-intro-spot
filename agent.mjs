@@ -256,9 +256,20 @@ const READER_WALL = /\[fall-back reader: (human check|sign-in|private detail ask
  */
 export const ACCOUNT_FIRST = /^(workday|successfactors|taleo|icims|ukg|oracle|adp|paycom|dayforce)$/i;
 
+/** Whether a round leaves this posting unopened (apply.mjs OWN_SITE_HOLD and HOLD_SYSTEMS, as apply.yml sets them). Pure. */
+export function heldFromRounds(r, env = process.env) {
+  if (env.OWN_SITE_HOLD === "1" && trialScope(r ?? {}) === "own") return true;
+  const held = new Set(String(env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+  return held.has(String(r?.ats ?? "").toLowerCase().trim());
+}
+
 /** Whether a trial run may put this parked posting back for itself (trialReoffer, one row). Pure. */
 export function reofferable(r, { env = process.env, mayOffer = () => false } = {}) {
   if (!r || r.status !== "needs_help" || mayOffer(r) !== true) return false;
+  // Not what a round would leave unopened anyway (apply.yml OWN_SITE_HOLD:
+  // an employer's own site or an unknown system; HOLD_SYSTEMS: a system
+  // held by name): put back, it would only wait in the queue.
+  if (heldFromRounds(r, env)) return false;
   if (READER_WALL.test(String(r.last_error ?? "")) || ACCOUNT_FIRST.test(String(r.ats ?? "").trim())) return false;
   return trialDecision({ env, job: r, outcome: { status: "needs_help", help_reason: r.help_reason, note: r.last_error } }).take;
 }

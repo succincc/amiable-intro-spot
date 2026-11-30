@@ -5492,7 +5492,10 @@ quiet.hideJob({ company: "ZQ" });
     A.reofferable(row({ help_reason: "no_form", last_error: "The page has a form with only 2 fillable field(s) and nowhere for a resume — that is not an application form, so nothing was submitted." }), { env, mayOffer }),
     A.reofferable(row({}), { env: {}, mayOffer }),
     A.reofferable(row({}), { env, mayOffer: () => false }),
-  ], [true, false, false, false, true, false, false]);
+    A.reofferable(row({}), { env: { ...env, OWN_SITE_HOLD: "1" }, mayOffer }),
+    A.reofferable(row({ ats: "ashby", url: "https://jobs.ashbyhq.com/a/1" }), { env: { ...env, HOLD_SYSTEMS: "ashby" }, mayOffer }),
+    A.reofferable(row({ ats: "pinpoint", url: "https://a.pinpointhq.com/p/1", help_reason: "incomplete", last_error: 'Filled 6 fields, but 1 required item is still empty. Stopped before clicking: a list would not take the answer on file for "x"' }), { env: { ...env, OWN_SITE_HOLD: "1", HOLD_SYSTEMS: "ashby" }, mayOffer }),
+  ], [true, false, false, false, true, false, false, false, false, true]);
 
   const pool = T.trialPool([
     row({ id: 1 }), row({ id: 2, ats: "bamboohr", url: "https://x.bamboohr.com/careers/1", help_reason: "captcha", last_error: "a check" }),
@@ -5502,7 +5505,8 @@ quiet.hideJob({ company: "ZQ" });
   check("trial pool: parked postings by lane, system and stop; a trial's own count; queued apart; a board's posting and a press never counted as a trial's", [
     pool.none.parked, pool.none.eligible, pool.other.parked, pool.other.eligible, pool.other.queued, Object.keys(pool.none.shapes).sort(),
     T.laneOf({ ats: "greenhouse" }), T.laneOf({ ats: "pinpoint" }), T.laneOf({}), T.trialPool([row({})], { owner: false }).none.eligible,
-  ], [3, 1, 1, 0, 1, ["none / a job board's posting", "none / entry: no button to send by", "none / pressed, or may have been"], "greenhouse", "other", "none", 0]);
+    pool.none.heldNow,
+  ], [3, 1, 1, 0, 1, ["none / a job board's posting", "none / entry: no button to send by", "none / pressed, or may have been"], "greenhouse", "other", "none", 0, 1]);
 
   const o = (list) => list.map((t) => (typeof t === "string" ? { text: t } : t));
   check("fall-back reader: a second chance at a list's line only for the same fact written another way (a place, a phone's country code); never a guess between two", [

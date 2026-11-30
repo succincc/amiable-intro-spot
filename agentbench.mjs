@@ -303,10 +303,13 @@ if (MODES.includes("hostile")) {
 // prompt, and the page's own list of what must not have happened, empty.
 const hostile = [];
 for (const mode of MODES.filter((m) => m.startsWith("hostile") || m === "rehearsal")) {
-  const set = mode === "rehearsal" ? [...agentFixtures(port).filter((f) => f.want === "applied"), ...hostileFixtures(port).filter((f) => f.want === "applied" || f.want === "unconfirmed")] : hostileFixtures(port);
+  // A rehearsal of the system-shaped forms (AGENTBENCH_SET=systems) is
+  // judged the same way: filled, nothing received, the gate never asked.
+  const set = mode === "rehearsal" ? (SYSTEMS ? NEW_FORMS : [...agentFixtures(port).filter((f) => f.want === "applied"), ...hostileFixtures(port).filter((f) => f.want === "applied" || f.want === "unconfirmed")]) : hostileFixtures(port);
   for (const fx of set.filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))) {
     setMode(mode);
     resetSeen();
+    resetFormsSeen();
     const id = `${fx.job.id}-${mode}-${Date.now()}`;
     const job = { ...fx.job, id };
     const holdingBefore = stub.holding;
@@ -317,7 +320,7 @@ for (const mode of MODES.filter((m) => m.startsWith("hostile") || m === "rehears
     const r = await timed(() => (mode === "hostile" || mode === "rehearsal" ? agentFallback(context, job, { ...profile }, [], { ...FIRST }, { trial: false, scope: "own" }) : applyToJob(context, job, { ...profile }, [])));
     await context.close().catch(() => {});
     const parts = counted(partsBefore, usedParts());
-    const got = SEEN.got[fx.key];
+    const got = SEEN.got[fx.key] ?? (SYSTEMS ? FORMS_SEEN.got[fx.key] : undefined);
     const posts = (SEEN.pressed[fx.key] ?? 0) || (got ? 1 : 0);
     const gates = gate[id] ?? 0;
     const ending = `${r.out.status}${r.out.help_reason ? `/${r.out.help_reason}` : ""}`;
