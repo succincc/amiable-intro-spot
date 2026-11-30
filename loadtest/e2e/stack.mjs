@@ -102,6 +102,8 @@ export async function stack(n, per, { extraSql = "", portalEnv = {} } = {}) {
   psqlFile(`${TMP}/seed.sql`);
   // E2E_FIT_RANK=1: a spread of fit adjustments (-3..3) on every posting, so the claim's fit order is exercised.
   if (process.env.E2E_FIT_RANK === "1") {
+    // The ranking migration is held for the owner (docs/completion): applied here only, to certify it.
+    psqlFile(path.join(ROOT, "docs/completion/20261202130000_fit_rank_order.sql"));
     fs.writeFileSync(`${TMP}/fit.sql`, "update public.jobs set fit_rank = ((abs(hashtext(id::text)) % 601) - 300) / 100.0;");
     psqlFile(`${TMP}/fit.sql`);
   }

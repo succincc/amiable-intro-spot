@@ -27,9 +27,10 @@ insert into public.profile (id, user_id, full_name) values
   (1, '00000000-0000-4000-8000-0000000000c4', 'Other Example')
 on conflict do nothing;
 
--- 1. Notices are not live as shipped, and nobody signed out can ask.
+-- 1. Notices are live as shipped since 20261201150000 (the gate passed on
+-- every recorded row, 30 Nov 2026), and nobody signed out can ask.
 do $$ begin
-  if public.urgent_notices_live() then raise exception 'FAIL: notices are live as shipped'; end if;
+  if public.urgent_notices_live() is not true then raise exception 'FAIL: notices are not live with every migration applied'; end if;
 end $$;
 begin;
 set local role anon;
@@ -56,7 +57,7 @@ insert into public.urgent_notices (message_id, kind, asked, action, link, receiv
 insert into public.notice_prefs (reminders) values (1);
 insert into public.scheduling_prefs (earliest_min, latest_min) values (600, 960);
 do $$ begin
-  if not public.urgent_notices_live() is false then raise exception 'FAIL: a signed-in person could not ask whether notices are live'; end if;
+  if public.urgent_notices_live() is null then raise exception 'FAIL: a signed-in person could not ask whether notices are live'; end if;
   begin
     insert into public.urgent_notices (message_id, kind, received_at) values ('cm-m1', 'deadline', now());
     raise exception 'FAIL: one message was recorded twice';
