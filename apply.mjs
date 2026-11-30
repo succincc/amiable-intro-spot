@@ -15490,7 +15490,15 @@ const main = async () => {
       process.exit(0);
     }
     if (profileRow.autopilot === true) {
-      DRY_RUN = false;
+      // A run started by hand without "submit" is a rehearsal for everybody
+      // it reaches. It was sending for any other person whose autopilot was
+      // on, whatever the run had been asked for: only a timed round, or a
+      // run told to submit, sends for them.
+      if (DRY_RUN && process.env.RESPECT_AUTOPILOT !== "true") {
+        console.log("Autopilot is on; this run was started by hand as a rehearsal, so forms are filled and nothing is sent.");
+      } else {
+        DRY_RUN = false;
+      }
       AUTOPILOT_WATCHED = true;
       console.log("Autopilot is on.");
     }

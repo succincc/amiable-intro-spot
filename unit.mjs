@@ -5424,7 +5424,10 @@ quiet.hideJob({ company: "ZQ" });
     (fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/if \(DRY_RUN\) REHEARSED\.add\(/g) ?? []).length,
     /if \(REHEARSED\.has\(row\.id\)\) continue;/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
     /if \(REHEARSED\.has\(got\.id\)\) \{ parked\.push\(got\); break; \}/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
-  ], [[], [], [], [], ["a", "b"], ["a", "b", "h", "i"], ["a", "b", "h", "i", "j", "k"], [], [], 2, "string", true, 3, true, true]);
+    // A run started by hand without "submit" sends for nobody, whatever their autopilot says: only a timed round or a run told to submit turns the rehearsal off.
+    /if \(DRY_RUN && process\.env\.RESPECT_AUTOPILOT !== "true"\) \{\n\s+console\.log\("Autopilot is on; this run was started by hand as a rehearsal[^\n]+\n\s+\} else \{\n\s+DRY_RUN = false;/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+    (fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/\bDRY_RUN = false;/g) ?? []).length,
+  ], [[], [], [], [], ["a", "b"], ["a", "b", "h", "i"], ["a", "b", "h", "i", "j", "k"], [], [], 2, "string", true, 3, true, true, true, 1]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
