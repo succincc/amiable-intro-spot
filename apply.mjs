@@ -162,6 +162,15 @@ let DRY_RUN = process.env.DRY_RUN === "true";
  */
 const OWN_SITE_HOLD = process.env.OWN_SITE_HOLD === "1";
 /**
+ * Hiring systems held the same way, by name (apply.yml HOLD_SYSTEMS, comma
+ * separated). Ashby since 30 Nov 2026: its form answers the press of Submit
+ * with a picture challenge, which is never got round, so every attempt left
+ * an application of unknown fate that may never be sent again (9 of them).
+ * Held until the engine can tell before pressing, or hands these over.
+ */
+const HOLD_SYSTEMS = new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+const heldSystem = (row) => HOLD_SYSTEMS.has(String(row?.ats ?? "").toLowerCase());
+/**
  * The final Submit (submitgate.mjs). Set up in main(): whether the switch is
  * followed (watched), whether the database has begin_submit (rpc) and
  * jobs.submitted_at (column). Kept for the round: which postings had their
@@ -16407,6 +16416,7 @@ const main = async () => {
               // own site or a system nobody here knows is left queued, never
               // opened by the engine's unguarded browser.
               if (OWN_SITE_HOLD && trialScope(row) === "own") { HELD_OWN.add(row.id); continue; }
+              if (heldSystem(row)) { HELD_OWN.add(row.id); continue; }
               if (BUSY_COMPANIES.has(companyOf(row)) || CLAIMING.has(companyOf(row))) continue;
               // An employer whose form stopped one application in this run
               // will stop the next for the same reason — and a portal that
@@ -16500,6 +16510,7 @@ const main = async () => {
             // nothing more is asked of the queue by this worker.
             if (REHEARSED.has(got.id)) { parked.push(got); break; }
             if (OWN_SITE_HOLD && trialScope(got) === "own") { HELD_OWN.add(got.id); parked.push(got); break; }
+            if (heldSystem(got)) { HELD_OWN.add(got.id); parked.push(got); break; }
             if (!want || String(got.ats ?? "").toLowerCase() === want) { job = got; if (DRY_RUN) REHEARSED.add(got.id); break; }
             parked.push(got);
           }
@@ -16909,7 +16920,7 @@ const main = async () => {
       );
     }
     if (HELD_OWN.size) {
-      console.log(`held, not opened: ${HELD_OWN.size} posting(s) on an employer's own site or an unknown system, until outbound protection covers the engine's pages (OWN_SITE_HOLD)`);
+      console.log(`held, not opened: ${HELD_OWN.size} posting(s) on an employer's own site, an unknown system${HOLD_SYSTEMS.size ? ` or a system held by name (${[...HOLD_SYSTEMS].join(", ")})` : ""} (OWN_SITE_HOLD, HOLD_SYSTEMS)`);
       used("own-site posting held until outbound protection", HELD_OWN.size);
     }
     if (LAST_LOOK.resumes) used("resume writing and claims checked before sending", LAST_LOOK.resumes);
