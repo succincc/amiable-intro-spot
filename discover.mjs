@@ -61,12 +61,14 @@ import { dateOf, normalizePosting, rawFromJobPosting } from "./postingnorm.mjs";
 import { eligible, listing, personFrom, titleTest } from "./prefilter.mjs";
 import { canonicalUrl, mergeSame } from "./samejob.mjs";
 import { postedFrom } from "./postdate.mjs";
+import { normalizeEmployment } from "./employment.mjs";
 import { readLocation } from "./geo.mjs";
 import { allRows } from "./pages.mjs";
 import { neverRead } from "./terms.mjs";
 import { READERS, locate } from "./sysread.mjs";
 import { countedBefore, emptyHeld, heldFromSets, holderOf, pruneCounted, readBoards, remember, HELD_DAYS } from "./additional.mjs";
 import { decideMode, gateFor, savesKind } from "./discogate.mjs";
+import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteRound, phenomJobs, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
 
 process.env.JOBPOSTING_IMPORT_ONLY = "1";
 const { postingsIn, jobLinks, listLink } = await import("./jobposting.mjs");
@@ -363,9 +365,9 @@ export async function takeItems(items, src, ctx, { complete = true, pages = ctx.
   for (const it of [...items].sort((a, b) => when(b) - when(a))) {
     tally.listed++;
     const place = it.location ? readLocation(it.location, { title: it.title, remote: it.remote === true }) : null;
-    const v = listing(person, { words: it.title, posted: dateOf(it.posted, now), closes: dateOf(it.closes, now), place, remote: it.remote === true }, now);
+    const v = listing(person, { words: it.title, posted: dateOf(it.posted, now), closes: dateOf(it.closes, now), place, remote: it.remote === true, types: it.employment ? normalizeEmployment(it.employment) : null }, now);
     if (!v.keep) { bump(tally, v.why); tally.listed_out++; continue; }
-    let raw = { ...it, company: it.company ?? src.company ?? null, source_kind: src.source_kind ?? "feed", source: src.source ?? `feed:${src.kind ?? "xml"}`, ats: src.ats ?? null, employer_domain: src.employer_domain ?? null };
+    let raw = { ...it, company: it.company ?? src.company ?? null, source_kind: src.source_kind ?? "feed", source: src.source ?? `feed:${src.kind ?? "xml"}`, ats: src.ats ?? null, employer_domain: src.employer_domain ?? null, site_key: src.site_key ?? null };
     // Its own page only where the list left out its place or its text, its
     // title is one that is wanted (a whole title, unlike an address's
     // words, decides), and the queue does not hold it already.
@@ -425,7 +427,7 @@ async function readSystem(name, where, site, ctx, mine, kind = null) {
   const sctx = { ...ctx, tally: t };
   const got = await reader.read(where, site, { list: lister(sctx, (mine.lists ??= {})) });
   if (got.answer?.unreadable) t.unreadable++;
-  const out = await takeItems(got.items ?? [], { source_kind: k, source: `system:${name}`, company: site.name ?? null, ats: name, employer_domain: site.domain ?? null }, sctx, { complete: got.complete !== false, seen: (mine.seen ??= {}) });
+  const out = await takeItems(got.items ?? [], { source_kind: k, source: `system:${name}`, company: site.name ?? null, ats: name, employer_domain: site.domain ?? null, site_key: site.key ?? null }, sctx, { complete: got.complete !== false, seen: (mine.seen ??= {}) });
   if (out.left) for (const kept of Object.values(mine.lists)) delete kept.val;
   return out;
 }
@@ -451,17 +453,23 @@ export async function readSite(site, ctx) {
   const st = (ctx.state.s ??= {});
   const mine = (st[site.key ?? site.url] ??= { maps: {}, seen: {} });
   mine.lists ??= {};
+  // Who the site is, so a site that shows something wanted can be read
+  // again on its own cadence (discofocus.mjs), not only on its turn.
+  if (!site.listOnly && site.url) mine.site = { name: site.name ?? mine.site?.name ?? null, url: site.url, domain: site.domain ?? null, id: site.id ?? mine.site?.id ?? null };
   const raws = [];
   const take = (html, url) => {
     for (const p of postingsIn(html)) {
       const raw = rawFromJobPosting(p, url, site.name);
       if (!raw.posted) raw.posted = postedFrom(html, now)?.at ?? null;
-      raws.push({ ...raw, source_kind: "employer_site", source: "jobposting", employer_domain: site.domain });
+      raws.push({ ...raw, source_kind: "employer_site", source: "jobposting", employer_domain: site.domain, site_key: site.key ?? null });
     }
   };
+  let handon = null;
   const end = (outcome, system = null, feeds = []) => {
     tally.sites[outcome] = (tally.sites[outcome] ?? 0) + 1;
-    return { raws, system, feeds, outcome };
+    if (site.hot) tally.hot = (tally.hot ?? 0) + 1;
+    mine.read = now;
+    return { raws, system, feeds, outcome, handon };
   };
   const late = () => Date.now() > (ctx.deadline ?? Infinity);
   let system = null;
@@ -525,6 +533,44 @@ export async function readSite(site, ctx) {
   // to the list. Not where a known system is named: its list is its own.
   let listed = 0;
   let same = first.notModified ? 1 : 0;
+
+  // 2b. A Phenom career site (the employer's own site, which no reader
+  // here asks for its list): its openings are written into its own page's
+  // data, the search's first page; the person's titles are asked of the
+  // site's own search, two at most (discofocus.mjs phenomJobs).
+  if (!stop && !late() && ((html !== null && (system?.best?.name === "phenom" || /phApp\.ddo\s*=/.test(html))) || (html === null && mine.phenom))) {
+    let items = html !== null ? phenomJobs(html, base) : [];
+    let listAt = items.length ? base : mine.phenom ?? null;
+    if (!items.length && html !== null && !listAt) {
+      const list = listLink(html, base);
+      if (list && list !== base && !neverRead(list)) listAt = list;
+    }
+    if (!items.length && listAt) {
+      const r = await get(listAt, { headers: pageHeaders, tally });
+      if (r.status === 200 && typeof r.text === "string") {
+        tally.fetched++;
+        listAt = r.url ?? listAt;
+        items = phenomJobs(r.text.slice(0, limits.pageBytes), listAt);
+      } else if (!blocked(r) && r.status !== 404 && r.status !== 410) tally.errors++;
+    }
+    if (items.length || listAt) {
+      let u = null;
+      try { u = new URL(listAt ?? base); } catch { /* not an address */ }
+      for (const t of u && /search/i.test(u.pathname) ? person.titles.slice(0, 2) : []) {
+        if (late()) break;
+        u.searchParams.set("keywords", t);
+        const r = await get(u.href, { headers: pageHeaders, tally });
+        if (r.status !== 200 || typeof r.text !== "string") continue;
+        tally.fetched++;
+        for (const it of phenomJobs(r.text.slice(0, limits.pageBytes), u.href)) if (!items.some((x) => x.id === it.id)) items.push(it);
+      }
+    }
+    if (items.length) {
+      mine.phenom = listAt ?? base;
+      raws.push(...(await takeItems(items, { source_kind: "employer_site", source: "phenom", company: site.name ?? null, employer_domain: site.domain ?? null, site_key: site.key ?? null }, ctx, { seen: mine.seen })));
+      return end(raws.length ? "postings read" : "listed, none could be wanted or none read", system, feeds);
+    }
+  }
   if (html !== null && !raws.length && !links.length && !system?.best) {
     const list = listLink(html, base);
     if (list && list !== base && !neverRead(list) && !late()) {
@@ -556,7 +602,14 @@ export async function readSite(site, ctx) {
       } else if (!blocked(r)) tally.errors++;
     }
   }
-  links = links.filter((u) => !(now - (mine.seen[u] ?? -Infinity) < 7 * DAY)).slice(0, limits.pagesPerSite);
+  links = links.filter((u) => !(now - (mine.seen[u] ?? -Infinity) < 7 * DAY));
+  // A link whose address names a place out of reach is not followed.
+  links = links.filter((u) => {
+    const place = placeOfUrl(u);
+    const v = place ? listing(person, { place }, now) : null;
+    if (v && !v.keep) { bump(tally, v.why); return false; }
+    return true;
+  }).slice(0, limits.pagesPerSite);
 
   // 4. The site's maps: those its robots file names, and the usual one;
   // then those of the employer's other addresses its page links to (its
@@ -598,7 +651,8 @@ export async function readSite(site, ctx) {
         // Already read, and unchanged since: not read again.
         const prev = mine.seen[e.loc];
         if (prev !== undefined && (e.lastmod === null || prev >= e.lastmod)) { bump(tally, "unchanged since read"); tally.listed_out++; continue; }
-        const v = listing(person, { words: slugWords(e.loc), lastmod: e.lastmod }, now);
+        // The place its address names, where it names one (discofocus.mjs slugPlace).
+        const v = listing(person, { words: slugWords(e.loc), lastmod: e.lastmod, place: placeOfUrl(e.loc) }, now);
         if (!v.keep) { bump(tally, v.why); tally.listed_out++; continue; }
         candidates.push(e);
       }
@@ -643,14 +697,21 @@ export async function readSite(site, ctx) {
   for (const f of feeds.slice(0, 1)) {
     if (late() || neverRead(f)) break;
     const got = await readFeed({ url: f, kind: "rss", source_kind: "employer_site", company: site.name }, ctx, mine.lists);
-    raws.push(...got.map((x) => ({ ...x, employer_domain: site.domain })));
+    raws.push(...got.map((x) => ({ ...x, employer_domain: site.domain, site_key: site.key ?? null })));
   }
   // What was seen more than five weeks ago is let go.
   for (const [u, t] of Object.entries(mine.seen)) if (now - t > 35 * DAY) delete mine.seen[u];
+  // A known system discover does not read: the job that reads it is handed
+  // the site, where the page gives the system's address (discofocus.mjs).
+  if (!stop && !raws.length && !listed && !links.length && system?.best && READERS[system.best.name]) return end("its system's list not found on the page", system, feeds);
+  if (!stop && !raws.length && !listed && !links.length && system?.best) {
+    handon = { ...handOn(system.best, { name: site.name, note: site.note }, ctx.boards), system: system.best.name, id: site.id ?? null };
+    return end(HANDON_OUTCOME[handon.how], system, feeds);
+  }
   const outcome = stop ?? (raws.length ? "postings read"
     : listed || links.length ? "listed, none could be wanted or none read"
-    : system?.best ? "a known system with no reader here"
     : same ? "not changed since read"
+    : html !== null && postingLinks(html, base) ? "links to postings, none for a wanted title"
     : "nothing listed: no map of postings, no links, no data");
   return end(outcome, system, feeds);
 }
@@ -702,6 +763,7 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
   const unfamiliar = {};
   const feedsFound = [];
   const raws = [];
+  const handons = [];
   const pages = new Map();
   const ctxFor = (k) => ({ get: gate.get, rules: gate.rules, person, state, now, limits, tally: tallyFor(k), tallyFor, deadline, held: index, boards, pages });
   for (const site of sites.slice(0, limits.sites)) {
@@ -710,6 +772,7 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     t.sources++;
     const got = await readSite(site, ctxFor("employer_site")).catch(() => { t.crashed++; return { raws: [], system: null, feeds: [] }; });
     raws.push(...got.raws);
+    if (got.handon) handons.push(got.handon);
     if (got.system?.best) systems[got.system.best.name] = (systems[got.system.best.name] ?? 0) + 1;
     else if (got.system) for (const u of got.system.unfamiliar.slice(0, 1)) unfamiliar[u.host] = (unfamiliar[u.host] ?? 0) + 1;
     for (const f of got.feeds) if (!feedsFound.includes(f)) feedsFound.push(f);
@@ -728,19 +791,33 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     tallyFor(k).sources++;
     raws.push(...(await readFeed(src, ctxFor(k)).catch(() => { tallyFor(k).crashed++; return []; })));
   }
-  // Normalised, judged on what each page or item says.
+  // Normalised, judged on what each page or item says; what each site
+  // gave is kept with it, for its own cadence (discofocus.mjs).
   const all = [];
   const pass = [];
+  const bySite = {};
+  const ages = {};
   for (const raw of raws) {
     const t = tallyFor(raw.source_kind ?? "feed");
     const p = normalizePosting(raw, { now });
     t.postings++;
+    const g = raw.site_key ? (bySite[raw.site_key] ??= { read: 0, eligible: 0, far: 0 }) : null;
+    if (g) g.read++;
     if (!p) { bump(t, "unreadable"); continue; }
     all.push(p);
     const v = eligible(person, p, now);
-    if (!v.keep) { bump(t, v.why); continue; }
+    if (!v.keep) { bump(t, v.why); if (g && OUT_OF_REACH.has(v.why)) g.far++; continue; }
     t.eligible++;
+    if (g) g.eligible++;
+    // How old an eligible posting was when this reader met it, by kind.
+    const posted = Date.parse(p.posted_at ?? "");
+    if (Number.isFinite(posted) && posted <= now) (ages[raw.source_kind ?? "feed"] ??= []).push((now - posted) / HOUR);
     pass.push(p);
+  }
+  for (const [key, g] of Object.entries(bySite)) noteRound(state.s?.[key], { now, ...g });
+  for (const [k, list] of Object.entries(ages)) {
+    const sorted = [...list].sort((a, b) => a - b);
+    tallyFor(k).age_h = Math.round(sorted[Math.floor((sorted.length - 1) / 2)] * 10) / 10;
   }
   // One per job across sources, then what the queue already holds, and
   // what a known-system reader reads for this person itself.
@@ -790,7 +867,7 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     max_per_host: gate.client?.counts?.maxPerHost ?? 0, forbidden: c.forbidden ?? 0, unreachable: c.unreachable ?? 0, terms: c.terms ?? 0,
     over_budget: c.over_budget ?? 0, shared: c.shared ?? 0, redirects: c.redirects ?? 0,
   };
-  return { postings, by, run, systems, unfamiliar, feedsFound };
+  return { postings, by, run, systems, unfamiliar, feedsFound, handons };
 }
 
 /** A normalised posting as a row of the jobs table. */
@@ -853,6 +930,7 @@ export function siteOf(r) {
   return {
     key: crypto.createHash("sha256").update(String(url)).digest("hex").slice(0, 20), name: r.name, url, domain,
     system: on ? on[1].toLowerCase().trim() : null, systemUrl: on ? `https://${on[2].toLowerCase()}/` : null,
+    id: r.id ?? null, note: r.note ?? null,
   };
 }
 
@@ -890,6 +968,10 @@ export const ASKED = ["save", "report"].includes(process.env.DISCOVER_MODE) ? pr
 export const MODE = ASKED === "save" ? "save" : "report";
 const OFF = String(process.env.DISCOVER_SAVE ?? "").toLowerCase() === "false";
 const BUDGET_MS = Number(process.env.BUDGET_MINUTES || 12) * 60_000;
+/** Runs a day (discover.yml says), for the rotation's turn and the month's cost. */
+const RUNS_A_DAY = Number(process.env.DISCOVER_RUNS_A_DAY || 4);
+/** Of a run's sites from the rotation, the share taken from those found near somebody. */
+const NEAR_SHARE = Math.min(1, Math.max(0, Number(process.env.DISCOVER_NEAR_SHARE || 0.75)));
 const STATE_DIR = process.env.DISCOVER_STATE_DIR || "";
 const SHARE_DIR = process.env.DISCOVER_SHARE_DIR || "";
 const STATE_KEY = process.env.DISCOVER_STATE_KEY || process.env.QUICK_STATE_KEY || "";
@@ -978,7 +1060,8 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   const base = "company_candidates?or=(status.eq.failed,note.ilike.*list%20not%20read*)";
   const near = `${base}&or=(note.ilike.*in%20reach*,note.ilike.*near%20home*)`;
   const cols = "select=id,name,careers_url,resolved_url,note&order=checked_at.asc.nullsfirst,id.asc";
-  const turn = Math.floor(started / (6 * HOUR));
+  // One turn a run (discofocus.mjs turnOf), however many runs a day.
+  const turn = turnOf(started, RUNS_A_DAY);
   const rows = [];
   const part = async (q, take) => {
     const n = await count(q).catch(() => 0);
@@ -988,14 +1071,20 @@ async function round({ started, db, count, record, dbKbSoFar }) {
     // Past the end of the list: the rest from its start.
     if (s.offset + s.limit > n) for (const r of (await db(`${q}&${cols}&offset=0&limit=${s.offset + s.limit - n}`).catch(() => [])) ?? []) if (!rows.some((x) => x.id === r.id)) rows.push(r);
   };
-  await part(near, Math.floor(LIMITS.sites / 2));
+  // Near home first: three in four of a run's sites from those found near
+  // somebody (DISCOVER_NEAR_SHARE), the rest from the whole list.
+  await part(near, Math.floor(LIMITS.sites * NEAR_SHARE));
   await part(base, LIMITS.sites - rows.length);
   hideNames(rows.map((r) => r.name));
-  const turnSites = rows.slice(0, LIMITS.sites).map(siteOf).filter((s) => s.domain);
+  // A site whose postings, read twice, were all out of reach rests two weeks.
+  const turnAll = rows.slice(0, LIMITS.sites).map(siteOf).filter((s) => s.domain);
+  const turnSites = turnAll.filter((x) => !resting(state.s?.[x.key], started));
   // And every run, the list of each site already known to be on a system that publishes one.
   const lists = knownLists(state, turnSites, LIMITS.systemSites);
-  hideNames(lists.map((x) => x.name).filter(Boolean));
-  const sites = [...turnSites, ...lists];
+  // And each site that has shown something wanted, on its own cadence.
+  const hot = hotSites(state, [...turnSites, ...lists], { max: FOCUS.maxHot, now: started, hourUtc: new Date(started).getUTCHours() });
+  hideNames([...lists, ...hot].map((x) => x.name).filter(Boolean));
+  const sites = [...hot, ...turnSites, ...lists];
   // Feeds the person has added (discovery_sources); none until the table is there.
   const sources = (await db("discovery_sources?enabled=eq.true&select=id,url,kind,source_kind,label,field_map,split_title&limit=200").catch(() => [])) ?? [];
   const feeds = sources.map((s) => ({ id: s.id, url: s.url, kind: s.kind, source_kind: s.source_kind, map: s.field_map ?? {}, splitTitle: !!s.split_title, company: s.label ?? null }));
@@ -1024,6 +1113,36 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   const gate = robotsGate(client, shared, { limits: LIMITS, share });
   const found = await discoverRound({ sites, feeds, person, gate, state, now: started, heldIndex, boards, deadline: started + BUDGET_MS, limits: { ...LIMITS, sites: sites.length } });
   share.save();
+
+  // Sites on a system another job reads, handed to that job (discofocus.mjs):
+  // only in a round that saves for employer sites; a report round counts.
+  const handed = { would: 0, board: 0, note: 0, there: 0, refused: 0, owners: 0 };
+  const handing = savesKind(decision, "employer_site") && String(process.env.DISCOVER_HANDON ?? "").toLowerCase() !== "false";
+  for (const h of found.handons.filter((x) => x.how === "board" || x.how === "note")) {
+    handed.would++;
+    if (!handing) continue;
+    try {
+      if (h.how === "board") {
+        const r = h.row;
+        const where = `ats=eq.${encodeURIComponent(r.ats)}&token=eq.${encodeURIComponent(r.token)}&${r.site ? `site=eq.${encodeURIComponent(r.site)}` : "site=is.null"}`;
+        const have = (await db(`companies?${where}&select=id&limit=1`)) ?? [];
+        // Known from now on as read by its job, until the day's list of boards is read again.
+        const known = () => { if (state.b?.keys && !state.b.keys.includes(`${r.ats}|${r.token}`)) state.b.keys.push(`${r.ats}|${r.token}`); };
+        if (have.length) { handed.there++; known(); continue; }
+        const site = sites.find((x) => x.id && x.id === h.id);
+        await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ ats: r.ats, token: r.token, pod: r.pod ?? null, site: r.site ?? null, name: site?.name ?? r.token, enabled: true, careers_url: site?.url ?? null, last_error: null }]) });
+        handed.board++;
+        known();
+      } else if (h.id && process.env.AP_ACT_AS) {
+        // The shared list is the owner's to write (its row-level security):
+        // the owner's round, first in every run, hands it on for everyone.
+        handed.owners++;
+      } else if (h.id) {
+        await db(`company_candidates?id=eq.${encodeURIComponent(h.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ note: h.note }) });
+        handed.note++;
+      }
+    } catch { handed.refused++; }
+  }
 
   let saved = 0;
   const toSave = found.postings.filter((p) => savesKind(decision, p.source_kind ?? "feed")).slice(0, 150);
@@ -1057,6 +1176,11 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   console.log(`  whether it saves: ${decision.why}; kinds that save: ${JSON.stringify(decision.saves === null ? "every kind" : decision.saves)}`);
   for (const [k, v] of Object.entries(gateNow.kinds)) console.log(`  gate, ${k}: ${v.pass ? "passes" : "does not pass"} over ${v.rounds} round(s) (eligible ${v.eligible}, asked ${v.asked}, failures ${Math.round(v.fail_share * 100)}%)${v.why.length ? `; ${JSON.stringify(v.why)}` : ""}`);
   for (const [k, t] of Object.entries(found.by)) console.log(`  ${k}: ${JSON.stringify(compact(t))}`);
+  // What the round gave, in the terms that matter: additional and eligible, saved, and how old.
+  for (const [k, t] of Object.entries(found.by)) console.log(`  result, ${k}: listed ${t.listed}, postings read ${t.postings}, eligible ${t.eligible}, additional ${t.additional}, additional and eligible ${t.additional_eligible}, saved ${t.saved}, median age of the eligible when met ${t.age_h ?? "-"} h`);
+  const tiers = hotTiers(state, started);
+  console.log(`  sites read again for what they showed: ${hot.length} this run; sites on each cadence ${JSON.stringify(tiers.every)}; resting (postings all out of reach) ${tiers.resting}, left out this run ${turnAll.length - turnSites.length}`);
+  console.log(`  handed to the job that reads their system: ${handing ? `${handed.board} board(s) added, ${handed.note} note(s) written, ${handed.there} already there, ${handed.owners} left to the owner's round, ${handed.refused} refused` : `none (${savesKind(decision, "employer_site") ? "switched off: DISCOVER_HANDON=false" : "report only for employer sites"}); would hand on ${handed.would}`}; by what was found ${JSON.stringify(found.handons.reduce((a, h) => ({ ...a, [h.how]: (a[h.how] ?? 0) + 1 }), {}))}`);
   console.log(`  budgets: requests ${client.counts.requests} of ${LIMITS.requests}, to one host at most ${LIMITS.perHost} and ${client.counts.maxPerHost} at once (limit 2); from sites ${run.kb} KB of ${LIMITS.kb}; from the database ${run.db_kb} KB; left unasked over a budget ${gate.counts.over_budget}; answered from another person's round ${gate.counts.shared}`);
   console.log(`  systems named on employers' pages: ${JSON.stringify(Object.values(found.systems).length)} kinds, ${Object.values(found.systems).reduce((a, b) => a + b, 0)} sites; hosts of systems not known here: ${Object.keys(found.unfamiliar).length}`);
   console.log(`  a month of such runs, for this person: ${JSON.stringify(cost)}`);
@@ -1070,6 +1194,9 @@ async function round({ started, db, count, record, dbKbSoFar }) {
     systems: found.systems, unfamiliar: Object.fromEntries(Object.entries(found.unfamiliar).slice(0, 50)), feeds_found: found.feedsFound.length,
   });
   console.log(ok ? "discover: this run's counts recorded." : "discover: this run's counts not recorded (the table is not there yet, or refused).");
+  // What was saved goes to be measured and scored at once (discover.yml's
+  // last step), not at measuring's next turn: the run says so in a file.
+  if (process.env.DISCOVER_OUT && saved > 0) { try { fs.appendFileSync(process.env.DISCOVER_OUT, `saved=${saved}\n`); } catch { /* measured at its next turn */ } }
 }
 
 // Run only when started itself, never when another script imports its parts.

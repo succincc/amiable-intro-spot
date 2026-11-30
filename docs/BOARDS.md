@@ -393,6 +393,42 @@ people, neither with a board among their sources (the `major-boards.yml`
 run of 29 Nov 20:00 UTC); two postings of one person stopped because their
 apply link was a job board's (the `verify.yml` run of 29 Nov 16:53 UTC).
 
+### The counted-only numbers, 30 Nov 2026, and what follows
+
+`major-boards.yml` runs 46338079892 (01:59 UTC) and 46378119579 (08:00 UTC),
+both people: "board postings not yet sent, newly looked at: 0"; "the wider
+reading (off: counted only, nothing changed by it): 0 more would reach the
+employer's own application"; tenant lookup "postings whose employer has one
+on record 0". `boardreport.mjs` (`verify.yml` 46424013936): linkedin,
+indeed, ziprecruiter, monster, glassdoor found 0 each in 30 days.
+
+So turning `BOARD_WIDER` on today changes nothing: no board posting reaches
+the queue since the board automation was removed. It is safe to turn on
+(it is counted-only off, fixture-tested, 0 wrong routes of 50) and it will
+matter only once board postings arrive again: from a person's own job-board
+alert emails (`src/lib/alerts.server.ts`, read for employers' names) or
+from ZipRecruiter's search (employers' names only). **Owner decision**, not
+a code change: whether to set `BOARD_WIDER=on` (and publish migration
+20261130200500 first, which it needs).
+
+## Practical value of the boards, 30 Nov 2026 (what would add eligible postings)
+
+| Source | Free and permitted for a program acting for a candidate | In production now | What it would add |
+|---|---|---|---|
+| ZipRecruiter's own search (`api.ziprecruiter.com/mcp`, `search_jobs`, read-only, no sign-in per ZipRecruiter's own `llms.txt` *(indexed 30 Nov)* <https://api.ziprecruiter.com/llms.txt>) | Yes, as its published door for assistants; no key exists or is needed | Off: the repository variable `ZIPRECRUITER` is not `on` ("ziprecruiter: no key set or switched off, skipped" in `feeds.yml`, 30 Nov); GitHub's runners were refused (403) on both tries in Nov | Employers' names only, five a call, which the resolver then places on their own systems; postings arrive through those systems' readers. Worth one more try (`ZIPRECRUITER=on`): a refusal costs one request and is not asked again for a week |
+| LinkedIn, Indeed, Monster, Glassdoor | No candidate API or connector a third party may use (table above) | Nothing read | Nothing, by their terms |
+| USAJOBS (official API, federal postings) | Yes: a free key, on request, for any developer | **Not reading**: "No USAJOBS key is set (USAJOBS_KEY and USAJOBS_EMAIL); nothing read" (`usajobs.yml` run 46419357262, both people); "usajobs: found 0" in `coverage.mjs` | Every federal posting near the person, by the official API. **Owner action:** request the key at developer.usajobs.gov and set the two secrets |
+| Adzuna, Jooble (aggregators' developer APIs, `feeds.mjs`) | Free developer keys; their postings point back to the aggregator, so they are used for employers' names | Keys not set ("adzuna: no key set or switched off, skipped") | Employers' names for the resolver; owner's choice |
+| CareerOneStop Jobs API (US Department of Labor; postings from the National Labor Exchange, i.e. state job banks and employers' own sites) | Free, but every new request is reviewed by the NLx Research Hub's governance board *(indexed 30 Nov)* <https://cloudfront.careeronestop.org/Developers/WebAPI/jobs-api-updates.aspx> | Not built: no access, and no reader is written against an answer nobody here has seen | The widest official source of state and local postings near a person. **Owner option:** apply through the NLx data request form for a job-search application; a reader follows once a key and its documented answer exist |
+| Remote boards with public feeds (Remotive, RemoteOK, Himalayas, Jobicy, We Work Remotely, Working Nomads) | Yes (their own APIs or feeds) | Read by `feeds.yml`: 961 read, 68 matching titles and fresh, 9 new employers (30 Nov) | Remote postings only |
+
+**The strongest supported way to more eligible postings** is not a board:
+it is the employers' own systems, near the person, read often. That is
+what was built on 30 Nov (`docs/DISCOVERY.md`, "the second pass"): a site
+that showed an eligible posting is read again every two to twelve hours, a
+site on a system another reader reads is handed to that reader, and
+discovery comes round every two hours instead of six.
+
 ## Operational functionality per board
 
 | Board | Works now | Hand-off only | Not permitted (not done, no code) |

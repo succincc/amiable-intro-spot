@@ -24,7 +24,7 @@ name: discover
 # Each run's counts go to discovery_rounds; discoreport.mjs reports them
 # (a step of verify.yml).
 #
-# Started by watch.yml every six hours. What it knows between runs is kept
+# Started by watch.yml every two hours (every six until 30 Nov). What it knows between runs is kept
 # in this repository's cache, sealed with a key from its secrets; what one
 # person's round was told by a site is kept for the next person's for the
 # length of the run only (the runner's own temporary folder, sealed too).
@@ -65,6 +65,7 @@ jobs:
           key: discover-state-${{ github.run_id }}
           restore-keys: discover-state-
       - name: Read employers' sites and feeds
+        id: read
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -76,11 +77,14 @@ jobs:
           DISCOVER_STATE_DIR: .discover
           DISCOVER_SHARE_DIR: ${{ runner.temp }}
           DISCOVER_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
-          DISCOVER_RUNS_A_DAY: "4"
+          # Every two hours (watch.yml): one turn of the rotation a run.
+          DISCOVER_RUNS_A_DAY: "12"
+          DISCOVER_OUT: ${{ runner.temp }}/discover-out.txt
         run: |
           mkdir -p .discover
           echo "asked: ${DISCOVER_MODE}; off switch: ${DISCOVER_SAVE:-not set}"
           node forusers.mjs discover.mjs
+          if grep -q '^saved=[1-9]' "${DISCOVER_OUT}" 2>/dev/null; then echo "handon=1" >> "$GITHUB_OUTPUT"; else echo "handon=0" >> "$GITHUB_OUTPUT"; fi
       - name: Keep what this run knew for the next (sealed)
         if: always() && hashFiles('.discover/*.bin') != ''
         uses: actions/cache/save@v4
@@ -96,3 +100,12 @@ jobs:
           gh cache list --repo "${{ github.repository }}" --key discover-state- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' 2>/dev/null \
             | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" >/dev/null 2>&1 || true
           echo "older kept states let go"
+      # What a saving round saved is measured and scored now, not at
+      # measuring's next turn (every two hours): found -> qualified in
+      # minutes. No application round is started from here (then_apply
+      # false): the hourly round takes what qualified, as scheduled.
+      - name: Hand on to measuring
+        if: steps.read.outputs.handon == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=false -f fresh_only=true || echo "could not start measuring"

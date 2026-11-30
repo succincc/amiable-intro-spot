@@ -3829,7 +3829,7 @@ quiet.hideJob({ company: "ZQ" });
     verdict([rd(1, "save", { employer_site: ok(0, { mode: "save", failed: 30 }) }), rd(7, "save", { employer_site: ok(0, { mode: "save" }) })]),
     (() => { const g = G.gateFor([rd(1, "report", { employer_site: ok(2), staffing: ok(0) }), rd(7, "report", { employer_site: ok(1), staffing: ok(0, { unreadable: 30 }) })], { now }); return [g.kinds.employer_site.pass, g.kinds.staffing.pass]; })(),
   ], [
-    [false, false, ["a round without the run's own audit (written before the gate)", "1 report round(s), 2 needed", "no eligible posting in its report rounds"]],
+    [false, false, ["only rounds without the run's own audit (written before the gate): not counted", "0 report round(s), 2 needed", "no eligible posting in its report rounds"]],
     [true, false, []],
     [false, false, ["1 report round(s), 2 needed"]],
     [false, false, ["no eligible posting in its report rounds"]],
@@ -3930,10 +3930,13 @@ quiet.hideJob({ company: "ZQ" });
     pick((t) => t.postings), pick((t) => t.additional), pick((t) => t.additional_eligible), pick((t) => t.dup_source), pick((t) => t.dup_own),
     one.r.by.employer_site.out["on a board already read"], one.r.by.employer_system.held, pick((t) => t.failed), pick((t) => t.crashed), one.r.by.employer_site.sites,
     Object.values(one.r.by).reduce((a, t) => a + t.asked, 0) === one.client.counts.requests,
-  ], [{ employer_site: 4, education: 2, employer_system: 4, staffing: 2, government: 2 }, { employer_site: 3, education: 2, employer_system: 3, staffing: 2, government: 2 }, { employer_site: 3, education: 1, employer_system: 3, staffing: 1, government: 1 },
+    // The staffing firm's contract-to-hire posting (the person chose full and
+    // part time) is set aside on what its list says, before it is read.
+    one.r.by.staffing.out["employment type not chosen"],
+  ], [{ employer_site: 4, education: 2, employer_system: 4, staffing: 1, government: 2 }, { employer_site: 3, education: 2, employer_system: 3, staffing: 1, government: 2 }, { employer_site: 3, education: 1, employer_system: 3, staffing: 1, government: 1 },
       { employer_site: 1, education: 0, employer_system: 0, staffing: 0, government: 0 }, { employer_site: 0, education: 0, employer_system: 1, staffing: 0, government: 0 },
       1, 1, { employer_site: 0, education: 0, employer_system: 0, staffing: 0, government: 0 }, { employer_site: 0, education: 0, employer_system: 0, staffing: 0, government: 0 },
-      { "its system's own list read": 6, "its robots file forbids the page": 1, "postings read": 4 }, true]);
+      { "its system's own list read": 6, "its robots file forbids the page": 1, "postings read": 4 }, true, 1]);
   check("discover: the second round asks robots of nobody, every list, feed and map with its validator, counts nothing additional twice, and finds nothing new", [
     asked2.filter((a) => a.url.endsWith("/robots.txt")).length, asked2.filter((a) => a.inm).length, two.client.counts.notModified, two.r.postings.length,
     Object.values(two.r.by).reduce((a, t) => a + t.additional, 0), asked2.length < asked1.length / 2, two.r.by.employer_site.sites["not changed since read"],
@@ -5457,5 +5460,136 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true, true, true, true]);
 }
 
+{
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  const D = await import("./discover.mjs");
+  const FO = await import("./discofocus.mjs");
+  const P = await import("./prefilter.mjs");
+  const cd = await import("./cadence.mjs");
+  const AD = await import("./additional.mjs");
+  const W = await import("./loadtest/discover/world.mjs");
+  const H = 3_600_000;
+  const now = Date.UTC(2026, 10, 30, 15);
+  const st = { s: {
+    busy: { site: { name: "Example Diner", url: "https://www.example-diner.test/careers", domain: "example-diner.test" }, hits: [now - 2 * H, now - 30 * H, now - 50 * H], first: now - 10 * 24 * H, read: now - 3 * H },
+    quiet: { site: { name: "Example Florist", url: "https://www.example-florist.test/jobs", domain: "example-florist.test" }, hits: [now - 20 * 24 * H], first: now - 25 * 24 * H, read: now - 3 * H },
+    never: { site: { name: "Example Movers", url: "https://careers.example-movers.test/", domain: "example-movers.test" }, read: now - 3 * H },
+    sys: { site: { name: "Example Hospital", url: "https://x.test/", domain: "x.test" }, sys: { name: "taleo", where: { list: "https://x.test/rss" } }, hits: [now - H], read: now - 3 * H },
+    far: { site: { name: "Example Abroad", url: "https://www.example-abroad.test/", domain: "example-abroad.test" }, far: 2, read: now - 24 * H },
+  } };
+  const mine = { read: now };
+  FO.noteRound(mine, { now, read: 4, far: 4 });
+  const far1 = mine.far;
+  FO.noteRound(mine, { now: now + 1, read: 3, far: 3 });
+  const far2 = [mine.far, FO.resting(mine, now + 2 * H)];
+  FO.noteRound(mine, { now: now + 2, read: 2, far: 1, eligible: 1 });
+  check("discover focus: a site that showed a wanted posting is read again on its own cadence (two to twelve hours, as often as it shows them), one that never did waits for its turn, one read through its system's list is not counted twice; a site whose postings were all out of reach, twice, rests two weeks and is back once one is in reach; one turn of the rotation a run", [
+    FO.hotSites(st, [], { now }).map((x) => x.key), FO.siteEvery(st.s.busy, now), FO.siteEvery(st.s.quiet, now), FO.siteEvery(st.s.never, now),
+    FO.hotSites(st, [{ key: "busy" }], { now }).length, FO.hotSites(st, [], { now, max: 0 }).length,
+    far1, far2, mine.far, mine.hits.length, FO.resting(st.s.far, now), FO.resting(st.s.far, now + 15 * 24 * H),
+    FO.turnOf(Date.UTC(2026, 10, 30, 13), 12) !== FO.turnOf(Date.UTC(2026, 10, 30, 15), 12), FO.turnOf(Date.UTC(2026, 10, 30, 13), 4) === FO.turnOf(Date.UTC(2026, 10, 30, 15), 4),
+    FO.hotSites(st, [], { now })[0].hot,
+  ], [["busy"], 2, 4, null, 0, 0, 1, [2, true], 0, 1, true, false, true, true, true]);
+  check("discover focus: a site on a system another job reads is handed to that job in the form it reads (a board row for quick.mjs, the resolver's note for adp.mjs, ukg.mjs, boards.mjs and the rest), only where the page gives the system's address and a board's name looks like the employer's; one already read there is left; a system nothing reads is named as such", [
+    FO.handOn({ name: "greenhouse", urls: ["https://job-boards.greenhouse.io/exampleoutfitters/jobs/12"] }, { name: "Example Outfitters" }),
+    FO.handOn({ name: "greenhouse", urls: ["https://boards.greenhouse.io/webagency"] }, { name: "Example Outfitters" }).how,
+    FO.handOn({ name: "greenhouse", urls: ["https://boards.greenhouse.io/examplecorp"] }, { name: "Example Corp" }, AD.readBoards([{ ats: "greenhouse", token: "examplecorp" }], [])).how,
+    FO.handOn({ name: "workday", urls: ["https://exco.wd5.myworkdayjobs.com/en-US/External"] }, { name: "Example Co" }).row,
+    FO.handOn({ name: "adp", urls: ["https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-1111&ccId=19000101_000001"] }, { name: "Example Diner", note: "browser: nothing recognised" }),
+    FO.handOn({ name: "adp", urls: ["https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-1111"] }, { name: "Example Diner", note: "browser: runs on adp at workforcenow.adp.com, which the applier does not handle yet" }).how,
+    FO.handOn({ name: "bamboohr", urls: [] }, { name: "Example Diner" }).how,
+    FO.handOn({ name: "dayforce", urls: ["https://jobs.dayforcehcm.com/en-US/exampleco/CANDIDATEPORTAL"] }, { name: "Example Co" }).how,
+    FO.plausibleBoard("Example Outfitters", "lever", "exampleoutfitters"), FO.plausibleBoard("Example Outfitters", "lever", "acme"),
+    FO.postingLinks('<a href="/careers/">Careers</a><a href="/jobs/search">Search</a><a href="/jobs/12345-line-cook">Line cook</a><a href="/careers/apply?jobId=77">Dishwasher</a><a href="/about">About</a>', "https://www.example-diner.test/careers"),
+  ], [{ how: "board", reader: "quick.mjs", row: { ats: "greenhouse", token: "exampleoutfitters", pod: null, site: null } }, "not_theirs", "read",
+      { ats: "workday", token: "exco", pod: "wd5", site: "External" },
+      { how: "note", reader: "adp.mjs", note: "discover: runs on adp at workforcenow.adp.com; way in https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-1111&ccId=19000101_000001" },
+      "read", "no_address", "unread", true, false, 2]);
+
+  // Through a whole round: a careers page that names Greenhouse and links its board.
+  const pages = {
+    "https://www.example-outfitters2.test/robots.txt": [404, "", "text/html"],
+    "https://www.example-outfitters2.test/careers": [200, '<html><body><h1>Join us</h1><script src="https://boards.greenhouse.io/embed/job_board/js?for=exampleoutfitters"></script><div id="grnhse_app"></div></body></html>', "text/html"],
+    "https://www.example-outfitters2.test/sitemap.xml": [404, "", "text/html"],
+    "https://www.example-cafe.test/robots.txt": [404, "", "text/html"],
+    "https://www.example-cafe.test/jobs": [200, '<html><body><a href="/jobs/4411-barista-lead">Barista lead</a><a href="/jobs/4412-pastry-chef">Pastry chef</a></body></html>', "text/html"],
+    "https://www.example-cafe.test/sitemap.xml": [404, "", "text/html"],
+  };
+  const log = [];
+  const client = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(log, pages), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+  const state = {};
+  const gate = D.robotsGate(client, state, { now: () => now, sleep: async () => {}, limits: D.LIMITS });
+  const person = P.personFrom({ home_lat: 39.74, home_lon: -104.99, home_state: "CO" }, { titles: ["store manager", "cashier"], radius_miles: 40 });
+  const sites = [
+    { key: "o2", name: "Example Outfitters", url: "https://www.example-outfitters2.test/careers", domain: "example-outfitters2.test", id: "c-1", note: "browser: refused" },
+    { key: "cafe", name: "Example Cafe", url: "https://www.example-cafe.test/jobs", domain: "example-cafe.test", id: "c-2" },
+  ];
+  // A map whose postings name their places in their addresses: only the one in reach is fetched.
+  pages["https://www.example-grocer.test/robots.txt"] = [200, "User-agent: *\nAllow: /\nSitemap: https://www.example-grocer.test/jobs-sitemap.xml\n", "text/plain"];
+  pages["https://www.example-grocer.test/careers"] = [200, "<html><body><h1>Careers</h1></body></html>", "text/html"];
+  pages["https://www.example-grocer.test/jobs-sitemap.xml"] = [200, `<?xml version="1.0"?><urlset><url><loc>https://www.example-grocer.test/job/101/store-manager-denver-co</loc><lastmod>2026-11-29</lastmod></url><url><loc>https://www.example-grocer.test/job/102/store-manager-miami-fl</loc><lastmod>2026-11-29</lastmod></url><url><loc>https://www.example-grocer.test/job/103/store-manager-pune-india</loc><lastmod>2026-11-29</lastmod></url></urlset>`, "application/xml"];
+  pages["https://www.example-grocer.test/job/101/store-manager-denver-co"] = [200, "<html><body>x</body></html>", "text/html"];
+  sites.push({ key: "grocer", name: "Example Grocer", url: "https://www.example-grocer.test/careers", domain: "example-grocer.test", id: "c-3" });
+  const r = await D.discoverRound({ sites, feeds: [], person, gate, state, now, heldIndex: AD.emptyHeld(), boards: new Set(), limits: D.LIMITS });
+  // A Phenom career site: its openings in its own page's data, and its own search asked for the person's titles.
+  {
+    const ddo = (jobs) => `<html><head><script>var phApp = phApp || {"x":1};\nphApp.ddo = {"siteConfig":{"a":"}"},"eagerLoadRefineSearch":{"status":200,"hits":${jobs.length},"data":{"jobs":${JSON.stringify(jobs)}}}};\n</script></head><body><script src="https://cdn.phenompeople.com/x.js"></script></body></html>`;
+    const job = (id, title, where, extra = {}) => ({ jobSeqNo: id, title, cityStateCountry: where, postedDate: "2026-11-29T00:00:00.000+0000", type: "Full time", descriptionTeaser: "Runs the store.", applyUrl: `https://example-retail2.wd5.myworkdayjobs.com/en-US/ext/job/${id}`, ...extra });
+    const web = {
+      "https://careers.example-retail2.test/robots.txt": [200, "User-agent: *\nAllow: /\n", "text/plain"],
+      "https://careers.example-retail2.test/us/en": [200, '<html><head><script src="https://cdn.phenompeople.com/x.js"></script><script>var phApp = phApp || {};</script></head><body><a href="/us/en/search-results">Search all jobs</a></body></html>', "text/html"],
+      "https://careers.example-retail2.test/us/en/search-results": [200, ddo([job("ER1", "Store Manager", "Denver, Colorado, United States"), job("ER2", "Store Manager", "Miami, Florida, United States")]), "text/html"],
+      "https://careers.example-retail2.test/us/en/search-results?keywords=store+manager": [200, ddo([job("ER1", "Store Manager", "Denver, Colorado, United States"), job("ER3", "Assistant Store Manager", "Aurora, Colorado, United States")]), "text/html"],
+      "https://careers.example-retail2.test/us/en/search-results?keywords=cashier": [200, ddo([]), "text/html"],
+      "https://careers.example-retail2.test/sitemap.xml": [404, "", "text/html"],
+    };
+    const plog = [];
+    const pc = cd.politeClient({ perHost: 2, gapMs: 0, total: 6, fetchImpl: W.fakeFetch(plog, web), userAgent: D.USER_AGENT, groups: [], sleep: async () => {} });
+    const pstate = {};
+    const pg = D.robotsGate(pc, pstate, { now: () => now, sleep: async () => {}, limits: D.LIMITS });
+    const pr = await D.discoverRound({ sites: [{ key: "ret", name: "Example Retail", url: "https://careers.example-retail2.test/us/en", domain: "example-retail2.test" }], feeds: [], person, gate: pg, state: pstate, now, heldIndex: AD.emptyHeld(), boards: new Set(), limits: D.LIMITS });
+    const items = FO.phenomJobs(web["https://careers.example-retail2.test/us/en/search-results"][1], "https://careers.example-retail2.test/us/en/search-results");
+    check("discover focus: a Phenom career site is read from its own page's data (the search's first page) and its own search asked for the person's titles; each opening's own page on the employer's site, its application address, place and date; one out of reach is set aside before its page is fetched", [
+      items.map((x) => [x.id, x.url, x.apply_url.startsWith("https://example-retail2.wd5"), x.location, x.posted, x.employment]),
+      pr.by.employer_site.sites, pr.by.employer_site.listed, pr.by.employer_site.out["too far"], plog.filter((a) => /\/job\//.test(a.url)).map((a) => a.url.split("/job/")[1]).sort(),
+      FO.jsonAfter('x = {"a":"}{","b":[1,{"c":2}]}; y', "x ="), FO.jsonAfter("no data here", "phApp.ddo ="), FO.phenomJobs("<html></html>", "https://x.test/"),
+    ], [[["ER1", "https://careers.example-retail2.test/us/en/job/ER1/Store-Manager", true, "Denver, Colorado, United States", "2026-11-29T00:00:00.000+0000", "Full time"],
+         ["ER2", "https://careers.example-retail2.test/us/en/job/ER2/Store-Manager", true, "Miami, Florida, United States", "2026-11-29T00:00:00.000+0000", "Full time"]],
+        { "postings read": 1 }, 3, 1, ["ER1/Store-Manager", "ER3/Assistant-Store-Manager"], { a: "}{", b: [1, { c: 2 }] }, null, []]);
+  }
+  check("discover focus: a place named in a posting's own address is read before its page is fetched — a town only where the list of towns has it in the state after it, a country only where it is abroad — and a posting out of reach is never fetched", [
+    ["https://careers.x.test/job/12345/store-manager-denver-co", "https://x.test/jobs/fort-collins-colorado/cashier/77", "https://x.test/job/R1/Manager-in-Training", "https://x.test/us/en/job/R2/Cashier-Bengaluru-India",
+      "https://x.test/job/new-york-ny-store-manager", "https://x.test/careers/acme-co-cashier-123", "https://x.test/job?location=Aurora%2C%20CO&id=4", "https://x.test/job/shift-lead-12345", "not an address"].map(FO.slugPlace),
+    log.filter((a) => /example-grocer\.test\/job\//.test(a.url)).map((a) => a.url.split("/job/")[1]), [r.by.employer_site.out["too far"], r.by.employer_site.out.abroad],
+  ], [["Denver, CO", "Fort Collins, CO", null, "India", "New York, NY", null, "Aurora, CO", null, null], ["101/store-manager-denver-co"], [1, 1]]);
+  check("discover focus, a round: the Greenhouse site is handed on as a board for quick.mjs (in a saving round), the cafe with postings for other titles is told apart from a page with nothing, each site is kept with who it is for its own cadence, and an employment type the person did not choose is set aside on the list's word", [
+    r.handons.map((h) => [h.how, h.system, h.id, h.row?.token]), r.by.employer_site.sites,
+    [state.s.o2.site.id, state.s.cafe.site.url, Number.isFinite(state.s.cafe.read)],
+    P.listing(P.personFrom({}, { titles: ["cashier"], employment_types: ["full_time"] }), { words: "Cashier", types: ["contract"] }).why,
+    P.listing(P.personFrom({}, { titles: ["cashier"], employment_types: ["full_time"] }), { words: "Cashier", types: ["full_time"] }).keep,
+  ], [[["board", "greenhouse", "c-1", "exampleoutfitters"]], { "on a system another job reads: handed on": 1, "links to postings, none for a wanted title": 1, "listed, none could be wanted or none read": 1 }, ["c-1", "https://www.example-cafe.test/jobs", true],
+      "employment type not chosen", true]);
+}
+{
+  process.env.QUICK_IMPORT_ONLY = "1";
+  const Q = await import("./quick.mjs");
+  const cd = await import("./cadence.mjs");
+  const FO = await import("./discofocus.mjs");
+  const now = Date.UTC(2026, 10, 30, 15);
+  const st = { e: { a: { last: now - 3_600_000, first: now - 30 * 86_400_000, hits: [now - 5 * 86_400_000, now - 12 * 86_400_000] } } };
+  check("quick reader: its cadence constant comes from QUICK_CADENCE_K (1 to 4, 2 otherwise); at 1.4 an employer with a relevant posting every week or two is read every two hours, not three or four; the night still doubles it", [
+    [Q.cadenceK("1.4"), Q.cadenceK(""), Q.cadenceK("0.5"), Q.cadenceK("x")],
+    [cd.intervalFor({ rate: 0.6, k: 2 }), cd.intervalFor({ rate: 0.6, k: 1.4 }), cd.intervalFor({ rate: 0.6, k: 1.4, hourUtc: 5 })],
+    [cd.tiers(["a"], st, now), cd.tiers(["a"], st, now, { k: 1.4 })],
+  ], [[1.4, 2, 2, 2], [3, 2, 4], [{ "3h": 1 }, { "2h": 1 }]]);
+  const H = 3_600_000;
+  check("discover: how fast, per kind of source — posted to found and found to applied from the queue's own rows, and the rounds' own median age of an eligible posting when met", [
+    FO.speedOf([
+      { source: "discover:employer_site", posted_at: new Date(now - 10 * H).toISOString(), found_at: new Date(now - 6 * H).toISOString(), applied_at: new Date(now - 5 * H).toISOString() },
+      { source: "discover:employer_site", posted_at: new Date(now - 30 * H).toISOString(), found_at: new Date(now - 2 * H).toISOString(), applied_at: null },
+      { source: "workday", posted_at: new Date(now - 30 * H).toISOString(), found_at: new Date(now).toISOString() },
+    ], [{ by_source: { employer_site: { age_h: 30 }, stopped: { crashed: 1 } } }, { by_source: { employer_site: { age_h: 10 }, staffing: {} } }]),
+  ], [{ employer_site: { posted_found_h: 4, n_found: 2, found_applied_h: 1, n_applied: 1, met_h: 10, rounds: 2 } }]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

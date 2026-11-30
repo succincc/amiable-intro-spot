@@ -100,7 +100,7 @@ Production numbers: the public log of verify.yml run 46312237822 (platforms.mjs:
 | paycor | ats | 1 recognised only | none | named only | none | none proven | production: none yet |
 | peoplefluent | ats | 1 recognised only | none | named only | none | none proven | production: none yet |
 | peoplesoft | ats | 1 recognised only | none | its list is a form posted back inside a session | none | none proven | production: none yet |
-| phenom | ats | 1 recognised only | none | read as the employer's own site: its map and JobPosting data | none | none proven | production: none yet |
+| phenom | ats | 1 recognised only | none | read as the employer's own site: its map, its JobPosting data and the openings its own page carries (discofocus.mjs) | none | none proven | production: none yet |
 | radancy | ats | 1 recognised only | none | read as the employer's own site: its map and JobPosting data | none | none proven | production: none yet |
 | rippling | ats | 1 recognised only | none | its public list carries no date a posting went up | none | none proven | production: none yet |
 | selectminds | ats | 1 recognised only | none | named only | none | none proven | production: none yet |

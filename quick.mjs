@@ -331,7 +331,7 @@ export async function sweepDue({ employers, state, client, now = Date.now(), rel
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, parallel) }, work));
-  return { by, samples, planned: planned.keys.length, due: planned.due, deferred: planned.deferred, tiers: tiers([...byKey.keys()], state, now) };
+  return { by, samples, planned: planned.keys.length, due: planned.due, deferred: planned.deferred, tiers: tiers([...byKey.keys()], state, now, { k: k ?? 2 }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +347,8 @@ const STATE_KEY = process.env.QUICK_STATE_KEY || "";
 const BOARDS_FOR_MS = 24 * HOUR;
 
 /** A person's place in the state, never their id. */
+/** The cadence's constant from its setting: 1 to 4, 2 where it is not set or not a number. */
+export const cadenceK = (v) => { const k = Number(v); return Number.isFinite(k) && k >= 1 && k <= 4 ? k : 2; };
 const personTag = (id) => (id ? crypto.createHash("sha256").update(`quick:${id}`).digest("hex").slice(0, 16) : "owner");
 
 async function main() {
@@ -513,6 +515,11 @@ async function main() {
   const run = await sweepDue({
     employers, state, client, now: started, relevant, onFresh,
     budget: Number(process.env.QUICK_REQUESTS || 1500), parallel: 6, deadline: started + BUDGET_MS,
+    // Hours at one relevant posting a week (cadence.mjs intervalFor): 2 as
+    // first shipped; quick.yml sets 1.4 since 30 Nov, so an employer with a
+    // relevant posting every week or two is read every two hours, not three
+    // (Workday's wait was median 3.0 h, p90 4.0 h on 30 Nov).
+    k: cadenceK(process.env.QUICK_CADENCE_K),
   });
   const summary = {
     people: people.length, employers: employers.length, due: run.due, read: run.planned, deferred: run.deferred,

@@ -109,7 +109,7 @@ export function eligible(person, p, now = Date.now()) {
 
 /**
  * Before a page is fetched: what a map or a list says of it.
- *   { words, lastmod, posted, location, remote, place }
+ *   { words, lastmod, posted, location, remote, place, types }
  * Words are the title or the address's words; an address whose words are
  * only an id says nothing, and is kept for its page to say. A map's lastmod
  * is when the page last changed, never earlier than when it went up: a page
@@ -125,6 +125,12 @@ export function listing(person, x, now = Date.now()) {
   if (Number.isFinite(x.posted) || Number.isFinite(x.closes)) {
     const a = ageTest(x.posted, x.closes, now, { requireDate: false });
     if (!a.keep) return a;
+  }
+  // The employment type, where the list states one (a feed's own field):
+  // a type the person did not choose is out before its page is fetched.
+  if (Array.isArray(x.types) && x.types.length) {
+    const t = typeTest(person, x.types);
+    if (!t.keep) return t;
   }
   if (x.place) {
     const p = placeTest(person, x.place, x.remote);
