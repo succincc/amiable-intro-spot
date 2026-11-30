@@ -20,7 +20,7 @@ Production evidence: verify run 46424403108 on this branch (30 Nov 13:05 UTC), c
 ## Checks (final)
 
 `node unit.mjs` 601 passed; `npx vitest run` 796 passed (baseline 773); `npx tsc --noEmit` clean;
-engine eslint clean; selftest: see hand-back.
+engine eslint clean; `APPLY_SELFTEST=1 node selftest.mjs` all 38 passed; e2e `run.mjs 3 4` exit 0; `noextension.mjs 3 3` exit 0; `loadtest/e2e/comms.mjs 3` 8/8.
 
 ## Note for integration
 
