@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Cursor, ErrorLine, Section } from "@/components/mission-control/async-state";
 import { emptyQuestionnaireDraft, questionnaireDraftReducer } from "@/components/mission-control/questionnaire-draft";
-import { reviewItemDisabled } from "@/components/mission-control/review-card-state";
+import { partitionReviewItems, reviewItemDisabled } from "@/components/mission-control/review-card-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { listReview, saveReview } from "@/lib/review.functions";
@@ -48,12 +48,17 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
     : mode === "questions"
       ? [...GROUPS.filter((g) => g.key === "question"), ...GROUPS.filter((g) => g.key !== "question")]
       : GROUPS;
-  const totalVisible = orderedGroups.reduce((n, g) => n + q.data.items.filter(g.match).length, 0);
+  const visibleItems = q.data.items.filter((item) => orderedGroups.some((g) => g.match(item)));
+  const { main, inUseAnswers, cutItems } = partitionReviewItems(visibleItems);
+  const totalVisible = visibleItems.length;
 
   return (
     <Section title={title}>
       {feedback ? <p role="status" className="break-words text-sm text-success">{feedback}</p> : null}
       {!q.data.ready ? <p className="text-xs text-muted-foreground">This list opens after the next update.</p> : null}
+      {totalVisible > 0 ? (
+        <p className="text-sm font-medium">{main.length} answers would send {q.data.waitingPostings} applications</p>
+      ) : null}
       {totalVisible === 0 ? (
         <p className="text-sm text-muted-foreground">
           {mode === "questions" ? "No questions. Nothing is waiting on you." : "Nothing to confirm. Nothing is assumed for you."}
@@ -61,8 +66,9 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
       ) : null}
       <div className="space-y-5">
         {orderedGroups.map((group) => {
-          const items = q.data.items.filter(group.match);
-          if (!items.length) return null;
+          const items = main.filter(group.match);
+          const showInUse = group.key === "answer" && inUseAnswers.length > 0;
+          if (!items.length && !showInUse) return null;
           return (
             <div key={group.key} className="space-y-3">
               <h3 className="text-sm font-medium">{group.title}</h3>
@@ -70,9 +76,36 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
               {items.map((item) => (
                 <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
               ))}
+              {showInUse ? (
+                <details className="border border-border bg-card p-3">
+                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
+                    {inUseAnswers.length} answers already in use — look over when convenient
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    {inUseAnswers.map((item) => (
+                      <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
             </div>
           );
         })}
+        {cutItems.length > 0 ? (
+          <details className="border border-border bg-card p-3">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
+              Questions we will read in full on the next attempt
+            </summary>
+            <div className="mt-3 space-y-3">
+              <p className="break-words text-xs text-muted-foreground">
+                The employer's form cut these short; ApplyNow re-reads each one whole on its next try. You can still answer one you recognise.
+              </p>
+              {cutItems.map((item) => (
+                <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
+              ))}
+            </div>
+          </details>
+        ) : null}
       </div>
       {mode !== "setup" ? <KnowledgeSummary /> : null}
     </Section>
@@ -123,8 +156,15 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
       onSubmit={(event) => { event.preventDefault(); void submit(draft.answer); }}>
       <fieldset disabled={disabled || draft.saving} className="min-w-0 space-y-3">
         <div className="space-y-2">
-          {item.employer ? <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-1 text-xs text-cyan">{item.employer}</span> : null}
+          {(item.employer || item.frees > 0) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {item.employer ? <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-1 text-xs text-cyan">{item.employer}</span> : null}
+              {item.frees > 0 ? <span className="inline-block border border-border px-2 py-0.5 text-xs text-muted-foreground">frees {item.frees}</span> : null}
+            </div>
+          ) : null}
           <h4 id={`${id}-question`} className="break-words text-sm font-medium">{item.question}</h4>
+          {item.source === "statement" ? <p className="break-words text-xs text-muted-foreground">One answer for every application that asks this, at any employer.</p> : null}
+          {item.sensitive === true ? <p className="break-words text-xs text-muted-foreground">Only you can answer this; ApplyNow never guesses it.</p> : null}
           {item.onFile !== null ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
           {(item.source === "fact" || item.source === "statement" || isSelfId) && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
           {item.source === "question" ? <p className="text-xs text-muted-foreground">frees {item.frees} of {item.blocks}</p> : null}

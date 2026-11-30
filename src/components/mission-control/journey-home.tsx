@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { supabase } from "@/integrations/supabase/client";
 import { getJourney, getActivity, setAutopilotRunning, recordHandledMyself } from "@/lib/journey.functions";
 import { setNoticeHandled } from "@/lib/notices.functions";
+import { listAssessments, setAssessmentDone } from "@/lib/assessments.functions";
 import type { JourneyResult } from "@/lib/journey.server";
 import { relTime, useRealtimeInvalidate } from "@/hooks/use-mission-control";
 import { Cursor, ErrorLine } from "./async-state";
@@ -173,8 +174,9 @@ const ICONS = { sent: Send, confirmed: MailCheck, question: CircleHelp, handoff:
 const BOOKED_KIND: Record<string, string> = { in_person: "in person", phone: "phone", virtual: "video" };
 
 function ActivityHome({ journey }: { journey: JourneyResult }) {
-  const qc = useQueryClient(); const load = useServerFn(getActivity); const stop = useServerFn(setAutopilotRunning); const handled = useServerFn(recordHandledMyself); const handleNotice = useServerFn(setNoticeHandled);
+  const qc = useQueryClient(); const load = useServerFn(getActivity); const stop = useServerFn(setAutopilotRunning); const handled = useServerFn(recordHandledMyself); const handleNotice = useServerFn(setNoticeHandled); const loadAssessments = useServerFn(listAssessments); const markAssessment = useServerFn(setAssessmentDone);
   const q = useQuery({ queryKey: ["activity"], queryFn: () => load({ data: { days: 14, limit: 100 } }), refetchInterval: 60_000, refetchOnWindowFocus: true });
+  const assessmentsQ = useQuery({ queryKey: ["assessments"], queryFn: () => loadAssessments(), refetchInterval: 60_000, refetchOnWindowFocus: true });
   const [limit, setLimit] = useState(20); const [confirmStop, setConfirmStop] = useState(false); const [busy, setBusy] = useState(false); const [applyYourselfOpen, setApplyYourselfOpen] = useState(false);
   async function stopNow() {
     setBusy(true);
@@ -190,8 +192,19 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
     try { const result = await handleNotice({ data: { id, how } }); toast(result.said); await q.refetch(); void qc.invalidateQueries({ queryKey: ["notices"] }); }
     catch (error) { toast.error(error instanceof Error ? error.message : "Could not update notice."); }
   }
+  async function finishAssessment(id: string, what: "done" | "not_needed") {
+    try {
+      const result = await markAssessment({ data: { id, what } });
+      toast(result.said);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["assessments"] }), qc.invalidateQueries({ queryKey: ["activity"] })]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update assessment.");
+    }
+  }
 
-  const needsItems = (q.data?.items ?? []).filter((item) => item.needsYou);
+  const openAssessments = (assessmentsQ.data?.rows ?? []).filter((row) => row.status === "invited" || row.status === "reminded");
+  const showAssessments = openAssessments.length > 0;
+  const needsItems = (q.data?.items ?? []).filter((item) => item.needsYou && !(showAssessments && item.kind === "assessment"));
   const activityItems = (q.data?.items ?? []).filter((item) => !item.needsYou);
   const offerItems = needsItems.filter((item) => item.kind === "offer");
 
@@ -218,9 +231,9 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       ) : (
         <>
-          {q.data.needsYou > 0 ? (
+          {needsItems.length > 0 ? (
             <section className="space-y-3">
-              <h2 className="text-sm font-medium">Needs you ({q.data.needsYou})</h2>
+              <h2 className="text-sm font-medium">Needs you ({needsItems.length})</h2>
               <div className="space-y-2">
                 {needsItems.map((item, index) => {
                   const Icon = ICONS[item.kind];
@@ -341,6 +354,34 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
                   ))}
                 </div>
               ) : null}
+            </section>
+          ) : null}
+
+          {assessmentsQ.isPending ? (
+            <div aria-busy="true" className="h-14 animate-pulse bg-muted" />
+          ) : assessmentsQ.error ? (
+            <ErrorLine error={assessmentsQ.error} onRetry={() => void assessmentsQ.refetch()} />
+          ) : showAssessments ? (
+            <section className="space-y-3">
+              <h2 className="text-sm font-medium">Assessments ({openAssessments.length})</h2>
+              <div className="divide-y divide-border border border-border bg-card">
+                {openAssessments.map((row) => (
+                  <div key={row.id} className="min-w-0 space-y-2 p-3 text-sm">
+                    <p className="break-words font-medium">{row.job?.title ?? "Assessment"}</p>
+                    {row.job?.company ? <p className="break-words text-xs text-muted-foreground">{row.job.company}</p> : null}
+                    <p className="break-words text-xs text-muted-foreground">{row.due_text ? `Due ${row.due_text}` : "No deadline given"}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {row.link && row.link.startsWith("https://") ? (
+                        <Button asChild className="h-auto min-h-11 max-w-full whitespace-normal">
+                          <a href={row.link} target="_blank" rel="noopener noreferrer">Open</a>
+                        </Button>
+                      ) : null}
+                      <Button type="button" variant="outline" className="min-h-11" onClick={() => void finishAssessment(row.id, "done")}>I've done it</Button>
+                      <Button type="button" variant="outline" className="min-h-11" onClick={() => void finishAssessment(row.id, "not_needed")}>Not needed</Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </section>
           ) : null}
 

@@ -608,6 +608,9 @@ function AgentBlock() {
 
   return (
     <Block title="Optional: Chrome extension" open={false}>
+      <p className="text-xs text-muted-foreground">
+        Optional. Applying runs on ApplyNow's servers; the extension only helps you with postings you apply to yourself (a human check or a sign-in only you can pass).
+      </p>
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
         <div><div className="text-muted-foreground">status</div><div className={online ? "text-success" : "text-muted-foreground"}>{online ? "● online" : "○ offline"}</div></div>
         <div><div className="text-muted-foreground">state</div>{agent?.state ?? "idle"}</div>
@@ -624,15 +627,13 @@ function AgentBlock() {
 5. pin the ApplyNow icon, click it
 6. sign in with the same email + password you use here
    (the database address is already filled in${origin ? `; panel: ${origin}` : ""})
-7. tick "dry run" → START APPLYING to watch it fill forms safely
-8. untick dry run → START APPLYING to submit for real
 
-for the postings marked "needs you — human check":
-9. click APPLY TO MY BY-HAND LIST. each one opens in front of you.
+for postings you apply to yourself (human checks or sign-ins):
+7. open your by-hand list in the extension. each posting opens in front of you.
    where the site asks you to prove you are a person, do — the form
-   behind it is then filled from your profile, your resume attached,
-   and it is sent. a question nothing on file answers is ringed in
-   orange for you to answer.
+   behind it is filled from your profile with your resume attached for
+   you to review and submit. a question nothing on file answers is
+   ringed in orange for you to answer.
    (already installed? download again and press the reload arrow on
    the extension's card to get this.)`}</pre>
     </Block>

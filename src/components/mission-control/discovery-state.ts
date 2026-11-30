@@ -32,6 +32,7 @@ export const DISCOVERY_COLUMNS = [
 export function sumDiscovery(rounds: DiscoveryRound[]) {
   const sources: Record<string, Record<string, number>> = {};
   const modes: Record<string, "save" | "report"> = {};
+  const ages: Record<string, number[]> = {};
   const systems: Record<string, number> = {};
   const unfamiliar: Record<string, number> = {};
   let stoppedEarly = false;
@@ -44,11 +45,29 @@ export function sumDiscovery(rounds: DiscoveryRound[]) {
       const target = sources[key] ??= {};
       for (const column of DISCOVERY_COLUMNS) target[column.key] = (target[column.key] ?? 0) + (Number(entry[column.key]) || 0);
       modes[key] = entry["mode"] === "save" ? "save" : "report";
+      const rawAge = entry["age_h"];
+      if (typeof rawAge === "number" && Number.isFinite(rawAge)) {
+        (ages[key] ??= []).push(rawAge);
+      }
     }
     for (const [target, values] of [[systems, round.systems], [unfamiliar, round.unfamiliar]] as const) {
       for (const [key, value] of Object.entries(object(values))) target[key] = (target[key] ?? 0) + (Number(value) || 0);
     }
   }
+  const ageMedianH: Record<string, number | null> = {};
+  for (const key of Object.keys(sources)) {
+    const list = ages[key];
+    if (!list || list.length === 0) {
+      ageMedianH[key] = null;
+      continue;
+    }
+    const sorted = [...list].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 === 1
+      ? (sorted[mid] ?? 0)
+      : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+    ageMedianH[key] = Math.round(median);
+  }
   const top = (values: Record<string, number>) => Object.entries(values).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  return { sources, modes, stoppedEarly, systems: top(systems), unfamiliar: top(unfamiliar) };
+  return { sources, modes, ageMedianH, stoppedEarly, systems: top(systems), unfamiliar: top(unfamiliar) };
 }

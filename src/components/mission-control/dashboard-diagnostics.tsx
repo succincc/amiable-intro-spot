@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 
 import { Btn, Cursor, Empty, ErrorLine, Section, inputCls } from "@/components/mission-control/async-state";
 import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
@@ -21,7 +22,14 @@ import {
   confirmationGap, parseDailyCap, useAutopilot, useEmailStats, useAgent, useJobsByStatus, useRealtimeInvalidate, useRuns, useStats,
 } from "@/hooks/use-mission-control";
 import { runApplier, runDiscovery, runScoring, runSweep } from "@/lib/engine.functions";
-import { setAutopilotRunning } from "@/lib/journey.functions";
+import { recordHandledMyself, setAutopilotRunning } from "@/lib/journey.functions";
+
+const SYSTEM_HANDOFF_RE = /^(Ashby|BambooHR|JazzHR): handed to you unopened\./;
+function systemHandoffReason(lastError: string | null | undefined): string | null {
+  if (!lastError || !SYSTEM_HANDOFF_RE.test(lastError)) return null;
+  const dot = lastError.indexOf(".");
+  return dot >= 0 ? lastError.slice(0, dot + 1) : lastError;
+}
 
 function DiagnosticsSection({ title, children }: { title: string; children: ReactNode }) {
  return <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">{title}</summary><div className="pb-4">{children}</div></details>;
@@ -65,9 +73,24 @@ export function DashboardDiagnostics() {
   const score = useServerFn(runScoring);
   const apply = useServerFn(runApplier);
   const sweep = useServerFn(runSweep);
+  const handled = useServerFn(recordHandledMyself);
   const [busy, setBusy] = useState<"discover" | "score" | "apply" | null>(null);
   const [log, setLog] = useState<Log>(null);
   const [dryRun, setDryRun] = useState(false);
+
+  async function markHandled(jobId: string, outcome: "applied" | "not_applying") {
+    try {
+      const res = await handled({ data: { jobId, outcome } });
+      toast(res.said);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["jobs"] }),
+        qc.invalidateQueries({ queryKey: ["activity"] }),
+        qc.invalidateQueries({ queryKey: ["stats"] }),
+      ]);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not record this.");
+    }
+  }
   const lastApply = runs.data?.find((r) => r.kind === "apply");
   const lastApplyAt = lastApply?.ended_at ?? lastApply?.started_at ?? null;
   const recentApply = !!lastApplyAt && Date.now() - new Date(lastApplyAt).getTime() < 6 * 3600_000;
@@ -119,6 +142,9 @@ export function DashboardDiagnostics() {
           <div className="text-xs text-muted-foreground">
             Optional extension: <span className={agent?.online && agent.version !== "cloud-agent" ? "text-success" : "text-muted-foreground"}>{extensionLabel}</span>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Optional. Applying runs on ApplyNow's servers; the extension only helps you with postings you apply to yourself (a human check or a sign-in only you can pass).
+          </p>
           {!agent?.online && !recentApply && !(Number(s?.applied_today ?? 0) > 0) ? (
             <p className="border-l-2 border-warning pl-2 text-xs text-warning">
               No applications submitted yet. Press RUN APPLY, or wait for the scheduled run.
@@ -187,7 +213,7 @@ export function DashboardDiagnostics() {
           </div>
         ) : null}
         <p className="text-xs text-muted-foreground">
-          everything runs in the cloud — no browser or extension needed. press RUN APPLY to apply automatically on employers' own application sites (also runs hourly on autopilot).
+          Optional. Applying runs on ApplyNow's servers; the extension only helps you with postings you apply to yourself (a human check or a sign-in only you can pass). Press RUN APPLY to apply automatically on employers' own application sites (also runs hourly on autopilot).
         </p>
       </DiagnosticsSection>
 
@@ -196,19 +222,35 @@ export function DashboardDiagnostics() {
           <Empty>nothing needs you.</Empty>
         ) : (
           <div className="divide-y divide-border border border-border">
-            {help.data.map((j) => (
-              <div key={j.id} className="flex flex-wrap items-center gap-2 px-2 py-2 text-xs">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">{j.title}</div>
-                  <div className="text-muted-foreground">{j.company}</div>
-                  <EmploymentTypeTags types={j.employment_type} className="mt-1" />
-                  {j.last_error ? <div className="text-destructive">{j.last_error}</div> : null}
+            {help.data.map((j) => {
+              const handoffReason = systemHandoffReason(j.last_error);
+              return (
+                <div key={j.id} className="flex flex-wrap items-center gap-2 px-2 py-2 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm">{j.title}</div>
+                    <div className="text-muted-foreground">{j.company}</div>
+                    <EmploymentTypeTags types={j.employment_type} className="mt-1" />
+                    {handoffReason ? (
+                      <div className="break-words text-muted-foreground">{handoffReason}</div>
+                    ) : j.last_error ? (
+                      <div className="text-destructive">{j.last_error}</div>
+                    ) : null}
+                  </div>
+                  <span className={`border px-1 ${tagColor(j.help_reason)}`}>
+                    {handoffReason ?? (j.help_reason === "apply_yourself" ? "Apply on the job board yourself" : j.help_reason ?? "error")}
+                  </span>
+                  <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="border border-border px-2 py-1 uppercase">open</a>
+                  {handoffReason ? (
+                    <>
+                      <Btn onClick={() => void markHandled(j.id, "applied")}>I applied</Btn>
+                      <Btn onClick={() => void markHandled(j.id, "not_applying")}>Not applying</Btn>
+                    </>
+                  ) : (
+                    <ReconsiderControl jobId={j.id} label="done" />
+                  )}
                 </div>
-                <span className={`border px-1 ${tagColor(j.help_reason)}`}>{j.help_reason === "apply_yourself" ? "Apply on the job board yourself" : j.help_reason ?? "error"}</span>
-                <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="border border-border px-2 py-1 uppercase">open</a>
-                <ReconsiderControl jobId={j.id} label="done" />
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </DiagnosticsSection>

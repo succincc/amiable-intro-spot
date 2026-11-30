@@ -12,9 +12,9 @@ export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
     meta: [
       { title: "Settings · ApplyNow" },
-      { name: "description", content: "Profile, resume, search rules, companies and the Chrome agent." },
+      { name: "description", content: "Profile, resume, search rules and companies." },
       { property: "og:title", content: "Settings · ApplyNow" },
-      { property: "og:description", content: "Profile, resume, search rules, companies and the Chrome agent." },
+      { property: "og:description", content: "Profile, resume, search rules and companies." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
