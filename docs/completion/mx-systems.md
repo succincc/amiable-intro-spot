@@ -61,10 +61,64 @@ Ranking (supply x feasibility x value), what limits each:
 6. iCIMS, UKG, ADP, SmartRecruiters, Ashby, BambooHR, JazzHR: a genuine
    external check or account wall at the door (2c).
 
+## Workday "defect or portal fault", by shape (verify 46498118040 on this branch, owner, 30 d)
+
+134 in all: no submit button after 0 fields 53 (15 with the account step in
+their note: fixed, 2a; 38 older notes written before the page's evidence was
+kept, likely the same step, unverified), a screen refused only over the
+person's own questions 30, the person's questions and others 31, other items
+14 (relatives, non-compete, conflict-of-interest questions among them: counted
+as the person's from fbb3c9b on), no submit button after N fields 2, gave up 2,
+interrupted 2. So about 61-75 of the 134 are the person's own answers, not
+engine defects; 53 are the account step. `refixed.mjs` "workday-account-step"
+offers the marked ones once after the fix (never a pressed one); the unmarked
+are offered again by requeueStaleParked because apply.mjs changed. Postings
+older than 14 days are not claimed (laneWindow).
+
+Other systems' faults: oracle 5 (no submit button 0 fields 2, interrupted 2,
+page named problems 1), eightfold 5 (the portal: try again later), ashby 1,
+own site 1, successfactors 1, ukg 1 (page did not load), bamboohr 2, adp 1.
+
 ## Tests (synthetic)
 
-- `node unit.mjs`: 700 passed (baseline 698; +2 checks).
-- Selftest, the two new cases: each FAIL on f27c370 with the production note,
-  PASS on this branch.
+- `node unit.mjs`: 701 passed (baseline 698; +3 checks: signinstep shape,
+  faultShape/NAMED_SYSTEMS, the REFIXED entry).
+- Selftest, new: "workday sign-in step" and "lever cards" each FAIL on f27c370
+  with the production note and PASS here; "workday sign-in step, account
+  creation off" PASS. Regression (targeted): workday (4 + 3 former-default
+  cases), account, ukg (2), adp, security questions, own site sign-up, portal
+  down/ashby/successfactors: all PASS (16 of 16 with the new ones).
 - eslint (engine config) on every changed .mjs: clean. `node coverage.mjs check`:
   the written table is what the code says (lever now tier 3: a selftest form sent).
+- code-review skill (low) on f27c370..HEAD: returned no findings (it may not
+  have read this worktree); the diff was reviewed by hand: no value typed or
+  pressed by the new code, no third party's sign-in reachable (ensureAccount's
+  guard), the reporter prints coarse labels only.
+
+## Reader rehearsal (task 3): the exact dispatch, after this branch is on main
+
+Owner's lane `none`: 5 own-site postings queued, held unopened by
+OWN_SITE_HOLD on timed rounds (the engine cannot otherwise reach them);
+trialpool (verify 46487607109): 0 parked postings a trial would put back. A run
+started by hand without `submit` sets OWN_SITE_HOLD 0, is a rehearsal for
+everyone, and exits for person 2 (autopilot off, lane none) before opening
+anything.
+
+    gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/apply.yml/dispatches \
+      -f ref=main -f 'inputs[ats]=none' -f 'inputs[max_jobs]=6' -f 'inputs[agent_trial]=3'
+
+(`submit`, `as_scheduled`, `fresh_only`, `agent_trial_everyone` left out =
+false; `quick` left out so the fixture gate runs first.)
+
+Read in the `apply (none)` lane log, owner's round: `fall-back reader trial:
+at most 3 posting(s) in this run (a rehearsal: filled, never sent)`; per
+posting taken `fall-back reader: needs_help/dry_run; … N request(s) off the
+employer's sites refused (by kind), 0 let through, N private box(es) never
+typed into`; the run's `outbound:` line `… page navigations off the sites
+refused N, landed off them 0; typing refused in a frame off the sites N;
+presses held N`; `submit gate: 0 pressed`. Then verify.yml: agenttrial.mjs and
+outboundreport.mjs. In the panel, each rehearsed posting's note "Dry run: the
+fall-back reader filled N fields … Filled: <box> (<source>)" held against the
+posting's own page. Stop on: any "let through" above 0, "landed off them"
+above 0, any Submit pressed, or a box filled from anything but the profile and
+the answers on file.
