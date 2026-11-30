@@ -28,8 +28,10 @@
 //
 // Reads only; counts and durations only. No employer, title or text.
 import "./quiet.mjs";
-import { FAST_HOURS } from "./fastlane.mjs";
+import { FAST_HOURS, isFastLane } from "./fastlane.mjs";
 import { DAY, eventTimes, gapH, ours, sentBy, share, since, signedIn, spread } from "./reporting.mjs";
+import { heldFromRounds } from "./agent.mjs";
+import { FRESH_DAYS } from "./fresh.mjs";
 
 const HOUR = 3_600_000;
 
@@ -88,7 +90,7 @@ export function roundOf(starts, at) {
 }
 
 /** The report's lines. Pure, so it is tested. */
-export function latency({ jobs, events, runs, bar, now = Date.now(), days = 14 }) {
+export function latency({ jobs, events, runs, bar, now = Date.now(), days = 14, env = {} }) {
   const ev = eventTimes(events);
   const inWin = (x) => x !== null && now - x <= days * DAY && x <= now;
   const starts = (runs ?? []).filter((r) => (r.kind ?? "apply") === "apply").map((r) => t(r.started_at)).filter((x) => x !== null).sort((a, b) => a - b);
@@ -166,24 +168,130 @@ export function latency({ jobs, events, runs, bar, now = Date.now(), days = 14 }
       lines.push(`  fast lane, ${days} days (qualified within ${FAST_HOURS} h of going up, at or above the bar): ${lane.length} posting(s) ${JSON.stringify(out)}`);
       lines.push(`    qualified -> sent: ${spread(toSent)}; within an hour ${share(out["sent within 1 h"], lane.length)} of the lane`);
       lines.push(`    posted -> sent: ${spread(postedToSent)}`);
+      // Actionable: what a timed round may open and has not closed: not held
+      // from timed rounds (apply.yml OWN_SITE_HOLD, HOLD_SYSTEMS), and not
+      // set out for the person or closed. Sent, queued or in hand.
+      const act = lane.filter(({ j, x }) => actionable(j, x, env));
+      const actFast = act.filter(({ x }) => x.sent !== null && x.sent >= x.qualified && gapH(x.qualified, x.sent) <= 1).length;
+      lines.push(`    actionable (not held from timed rounds, not set out or closed): ${act.length}; sent within 1 h of qualification ${share(actFast, act.length)}; held from timed rounds ${lane.filter(({ j }) => heldFromRounds(j, env)).length}`);
     }
   }
+  lines.push(...bySystem(all, { inWin, env }));
   return lines;
+}
+
+/** A posting's hiring system as a word: its ats, or "own site" where none is named. */
+export const systemOf = (j) => {
+  const k = String(j?.ats ?? "").toLowerCase().trim();
+  // A system's own word, never anything longer a row might hold.
+  return !k ? "own site" : /^[a-z0-9_-]{1,24}$/.test(k) ? k : "other";
+};
+
+/** Whether a fast-lane posting is one a timed round may still act on, or acted on. Pure. */
+export function actionable(j, x, env = {}) {
+  if (heldFromRounds(j, env)) return false;
+  if (x.sent !== null) return true;
+  return j.status === "queued" || j.status === "applying";
+}
+
+/** The stages again, one line per hiring system with anything in the window: where each system's time goes. Pure. */
+export function bySystem(all, { inWin, env = {} } = {}) {
+  const groups = new Map();
+  for (const a of all) {
+    const k = systemOf(a.j);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(a);
+  }
+  const rows = [...groups.entries()]
+    .map(([k, list]) => {
+      const sent = list.filter(({ x }) => inWin(x.sent));
+      const qualified = list.filter(({ x }) => inWin(x.qualified));
+      return { k, list, sent, qualified };
+    })
+    .filter((r) => r.sent.length || r.qualified.length)
+    .sort((a, b) => b.sent.length - a.sent.length || b.qualified.length - a.qualified.length);
+  const out = [`  by hiring system (${rows.length}; each stage median, p90, n): qualified -> claimed | claimed -> sent | sent -> confirmed | qualified -> sent; sent within 1 h of qualification`];
+  for (const r of rows.slice(0, 14)) {
+    const pick = (f) => spread(r.list.map(({ x }) => f(x)).filter((h) => Number.isFinite(h) && h >= 0)).replace(/^median /, "").replace(/ \(small sample\)/, "*");
+    const qc = pick((x) => (inWin(x.claimed) ? gapH(x.qualified, x.claimed) : NaN));
+    const cs = pick((x) => (inWin(x.sent) && x.lastClaim !== null ? gapH(x.lastClaim, x.sent) : NaN));
+    const sc = pick((x) => (inWin(x.sent) && x.confirmed !== null ? gapH(x.sent, x.confirmed) : NaN));
+    const qs = pick((x) => (inWin(x.sent) && x.qualified !== null && x.sent >= x.qualified ? gapH(x.qualified, x.sent) : NaN));
+    const withinHour = r.sent.filter(({ x }) => x.qualified !== null && x.sent >= x.qualified && gapH(x.qualified, x.sent) <= 1).length;
+    const held = r.list.some(({ j }) => heldFromRounds(j, env)) ? " [held from timed rounds]" : "";
+    out.push(`    ${r.k}${held}: qualified ${r.qualified.length}, sent ${r.sent.length}; ${qc} | ${cs} | ${sc} | ${qs}; within 1 h ${share(withinHour, r.sent.length)}`);
+  }
+  if (rows.length > 14) out.push(`    and ${rows.length - 14} more system(s), each with less`);
+  out.push("    (* small sample)");
+  return out;
+}
+
+/**
+ * Why a queued posting is not opened by the next timed round: the first
+ * reason that applies, in the order the round asks (apply.mjs, the lane's
+ * claim query and its holds). "claimable" is what the round would take,
+ * subject to the day's cap and one employer at a time. Pure.
+ */
+export function queueReason(j, { env = {}, now = Date.now(), radius = 0 } = {}) {
+  if (j.submitted_at) return "Submit pressed before (never claimed again)";
+  if (j.send_hold) return "held as possibly sent";
+  if (heldFromRounds(j, env)) return String(env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).includes(systemOf(j)) ? "held: hiring system held by name" : "held: own site or unknown system";
+  if (Number(j.attempts) >= 3) return "tried 3 times";
+  // The person's radius, with apply.mjs's three miles of give: a posting
+  // not remote and not yet measured is left by the claim's own filter.
+  const r = Number(radius) > 0 ? Number(radius) + 3 : 0;
+  if (r > 0 && j.remote !== true) {
+    if (j.distance_miles === null || j.distance_miles === undefined) return "no distance measured yet (the radius filter leaves it)";
+    if (Number(j.distance_miles) > r) return "beyond the radius";
+  }
+  const posted = Date.parse(j.posted_at ?? "");
+  if (!Number.isFinite(posted)) return systemOf(j) === "workday" ? "claimable" : "no posted date (outside the freshness rule)";
+  if (posted < now - FRESH_DAYS * DAY) return `posted more than ${FRESH_DAYS} days ago`;
+  return "claimable";
+}
+
+/** The queue now, by reason and by system. Pure. */
+export function queueNow(rows, { env = {}, now = Date.now(), bar = null, radius = 0 } = {}) {
+  const why = {};
+  const sys = {};
+  let fresh = 0;
+  for (const j of rows ?? []) {
+    const r = queueReason(j, { env, now, radius });
+    why[r] = (why[r] ?? 0) + 1;
+    const k = systemOf(j);
+    (sys[k] ??= { queued: 0, claimable: 0 }).queued++;
+    if (r === "claimable") {
+      sys[k].claimable++;
+      if (isFastLane(j, bar, now)) fresh++;
+    }
+  }
+  const top = Object.entries(sys).sort((a, b) => b[1].queued - a[1].queued).slice(0, 12).map(([k, v]) => `${k} ${v.queued}/${v.claimable}`).join(", ");
+  return [
+    `  queued now: ${(rows ?? []).length}; why a timed round would not open each: ${JSON.stringify(why)}; claimable in the fast lane ${fresh}`,
+    `    by hiring system (queued/claimable): ${top || "none"}`,
+  ];
 }
 
 async function main() {
   const days = Math.max(1, Math.min(60, Number(process.env.LATENCY_DAYS || 14) || 14));
   const { all, rows, first } = await signedIn();
   const from = since(days + 3);
-  const base = "id,status,score,posted_at,found_at,scored_at,tailored_at,applied_at,confirmed_at,attempts,apply_mode";
+  const base = "id,status,score,ats,url,apply_url,posted_at,found_at,scored_at,tailored_at,applied_at,confirmed_at,attempts,apply_mode";
   const window = `&or=(found_at.gte.${from},scored_at.gte.${from},applied_at.gte.${from},updated_at.gte.${from})&order=id.asc`;
   // submitted_at is newer (20261129090000); without it the rest still reads.
   const jobs = await first(`jobs?select=${base},submitted_at${window}`, `jobs?select=${base}${window}`);
   if (!jobs) throw new Error("the postings cannot be read");
   const events = await all(`job_events?select=job_id,kind,at&at=gte.${from}&order=id.asc`);
   const runs = (await all(`runs?select=kind,started_at&kind=eq.apply&started_at=gte.${from}&order=started_at.asc`)) ?? [];
-  const [cfg] = (await rows("search_config?select=auto_apply_score&limit=1")) ?? [];
-  for (const line of latency({ jobs, events, runs, bar: cfg?.auto_apply_score, days })) console.log(line);
+  const [cfg] = (await rows("search_config?select=auto_apply_score,radius_miles&limit=1")) ?? (await rows("search_config?select=auto_apply_score&limit=1")) ?? [];
+  // The holds a timed round runs under (apply.yml; verify.yml passes the same).
+  const env = { OWN_SITE_HOLD: process.env.OWN_SITE_HOLD ?? "", HOLD_SYSTEMS: process.env.HOLD_SYSTEMS ?? "" };
+  for (const line of latency({ jobs, events, runs, bar: cfg?.auto_apply_score, days, env })) console.log(line);
+  const qbase = "id,ats,url,apply_url,posted_at,score,attempts,remote,distance_miles";
+  const queued = await first(`jobs?select=${qbase},submitted_at,send_hold&status=eq.queued&order=id.asc`, `jobs?select=${qbase}&status=eq.queued&order=id.asc`);
+  const radius = Number(process.env.RADIUS_MILES || 0) || Number(cfg?.radius_miles ?? 0);
+  if (queued) for (const line of queueNow(queued, { env, bar: cfg?.auto_apply_score, radius })) console.log(line);
+  else console.log("  queued now: cannot be read");
 }
 
 if (process.argv[1]?.endsWith("latency.mjs")) main().catch((e) => { console.error(`latency: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

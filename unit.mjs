@@ -6906,5 +6906,128 @@ quiet.hideJob({ company: "ZQ" });
     [200, 401, 403, 429, 503, "timeout", null].map(R.stateOf), lines.length, lines[0].startsWith("1 person: 1350 request(s) a day each, model help for about 81"), lines[4].startsWith("30 people: 45 request(s) a day each, model help for about 2"),
   ], [["valid", "revoked", "revoked", "quota-exhausted", "outage", "outage", "not set"], 5, true, true]);
 }
+{
+  // shards.mjs: the long synthetic checks in parts at once, every case once.
+  const S = await import("./shards.mjs");
+  const items = [{ k: "a" }, { k: "b" }, { k: "b" }, { k: "c" }, { k: "d" }, { k: "e" }, { k: "a" }];
+  const parts = [0, 1, 2].map((i) => S.pickShard(items, (x) => x.k, `${i}/3`));
+  const flat = parts.flat();
+  check("shards: a partition of the cases (each once), same key in one part and in order, no part or a bad part = every case, the parts' counts add up or the run fails", [
+    flat.length === items.length && items.every((x) => flat.filter((y) => y === x).length === 1),
+    parts.map((p) => p.map((x) => x.k).join("")),
+    S.pickShard(items, (x) => x.k, undefined).length, S.pickShard(items, (x) => x.k, "3/3").length, S.pickShard(items, (x) => x.k, "x").length,
+    S.partSaid("noise\nself-test part 1/4: ran 12 of 47\nmore"), S.partsComplete([{ ran: 20, of: 47 }, { ran: 27, of: 47 }]),
+    S.partsComplete([{ ran: 20, of: 47 }, { ran: 26, of: 47 }]), S.partsComplete([{ ran: 47, of: 47 }, null]), S.partsComplete([]),
+  ], [true, ["ada", "bbe", "c"], 7, 7, 7, { ran: 12, of: 47 }, true, false, false, false]);
+  // A case whose own code names another case's posting goes with it (selftest's "stop" reads "selftest-leaves").
+  const cs = [{ id: "leaves", t: "" }, { id: "x1", t: "" }, { id: "stop", t: 'gateAsked["leaves"] >= 1' }, { id: "x2", t: "" }, { id: "x3", t: "" }];
+  const lk = S.linkedKeys(cs, (c) => c.id, (c) => c.t);
+  const lp = [0, 1].map((i) => S.pickShard(cs, lk, `${i}/2`).map((c) => c.id).join(","));
+  check("shards: a case that reads another case's posting is kept in its part and after it", [lk(cs[2]) === lk(cs[0]), lk(cs[1]) === lk(cs[0]), lp], [true, false, ["leaves,stop,x2", "x1,x3"]]);
+  // Both long checks are split this way in checks.yml, and nothing of them is left behind in a job of its own.
+  const fs = await import("node:fs");
+  const wf = fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8");
+  const st = fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8");
+  check("shards: checks.yml runs every fixture and every hostile page in parts; selftest and agentbench take TEST_SHARD; the proof the round keeps is still keyed on the applying code", [
+    /node shards\.mjs 4 selftest\.mjs/.test(wf), /node shards\.mjs 3 agentbench\.mjs/.test(wf), /AGENTBENCH_MODES: hostile-engine/.test(wf), /node outboundtest\.mjs/.test(wf),
+    /pickShard\(every, linkedKeys\(every, \(x\) => x\.job\?\.id \?\? x\.name, /.test(st),
+    /hashFiles\('\*\.mjs', '\*\.json', 'loadtest\/\*\*'\)/.test(fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8")),
+  ], [true, true, true, true, true, true]);
+  // The proof checks.yml leaves for the round's gate is the gate's own: the same key, word for word, saved only after every part passed, under the switch the round runs with.
+  const ay = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const keys = (t) => [...new Set((t.match(/key: selftest-proved-[^\n]+/g) ?? []).map((k) => k.trim()))];
+  check("shards: checks.yml saves the round's selftest proof under the gate's exact key, only when every part passed, with the round's CANDIDATE_INTEL", [
+    keys(ay).length, keys(wf).length, keys(wf)[0] === keys(ay)[0],
+    /if: \$\{\{ steps\.selftest\.outputs\.passed == '1' \}\}\n\s+continue-on-error: true\n\s+uses: actions\/cache\/save@v4/.test(wf),
+    /CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}\n\s+run: \|\n\s+node shards\.mjs 4 selftest\.mjs\n\s+mkdir -p ~\/selftest-proved/.test(wf),
+  ], [1, 1, true, true, true]);
+}
+{
+  // latency.mjs: each stage by hiring system, the actionable fast lane, and why the queue waits.
+  const L = await import("./latency.mjs");
+  const now = Date.parse("2026-11-30T20:00:00Z");
+  const at = (h) => new Date(now - h * 3_600_000).toISOString();
+  const env = { OWN_SITE_HOLD: "1", HOLD_SYSTEMS: "ashby,bamboohr,jazzhr" };
+  const jobs = [
+    { id: "a", status: "applied", score: 8, ats: "greenhouse", url: "https://boards.greenhouse.io/x/jobs/1", posted_at: at(10), found_at: at(9), scored_at: at(8.9), applied_at: at(8.5) },
+    { id: "b", status: "applied", score: 8, ats: "greenhouse", url: "https://boards.greenhouse.io/x/jobs/2", posted_at: at(10), found_at: at(9), scored_at: at(9), applied_at: at(6) },
+    { id: "c", status: "queued", score: 8, ats: "ashby", url: "https://jobs.ashbyhq.com/x/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+    { id: "d", status: "queued", score: 8, ats: null, url: "https://careers.example.com/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+    { id: "e", status: "queued", score: 8, ats: "workday", url: "https://x.wd1.myworkdayjobs.com/a/job/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+    { id: "f", status: "skipped", score: 8, ats: "lever", url: "https://jobs.lever.co/x/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+  ];
+  const lines = L.latency({ jobs, events: [], runs: [], bar: 5, now, days: 14, env });
+  const find = (w) => lines.find((l) => l.includes(w)) ?? "";
+  const q = L.queueNow([
+    jobs[2], jobs[3], jobs[4],
+    { id: "g", ats: "lever", url: "https://jobs.lever.co/x/2", posted_at: at(24 * 40), score: 8, attempts: 0 },
+    { id: "h", ats: "lever", url: "https://jobs.lever.co/x/3", posted_at: null, score: 8, attempts: 0 },
+    { id: "i", ats: "lever", url: "https://jobs.lever.co/x/4", posted_at: at(3), score: 8, attempts: 3 },
+    { id: "j", ats: "workday", url: "https://x.wd1.myworkdayjobs.com/a/job/2", posted_at: null, score: 3, attempts: 0 },
+  ], { env, now, bar: 5 });
+  check("latency: by hiring system, the actionable fast lane (held systems and own sites apart), and the queue by why a timed round leaves it", [
+    find("actionable (not held").includes("actionable (not held from timed rounds, not set out or closed): 3; sent within 1 h of qualification 33% (1 of 3); held from timed rounds 2"),
+    /greenhouse: qualified 2, sent 2;.*within 1 h 50% \(1 of 2\)/.test(find("    greenhouse")), find("    ashby").includes("[held from timed rounds]"), find("    own site").includes("[held from timed rounds]"),
+    q[0].includes('"held: hiring system held by name":1') && q[0].includes('"held: own site or unknown system":1') && q[0].includes('"posted more than 30 days ago":1') && q[0].includes('"no posted date (outside the freshness rule)":1') && q[0].includes('"tried 3 times":1') && q[0].includes('"claimable":2'),
+    q[0].includes("claimable in the fast lane 1"), q[1].includes("workday 2/2"),
+    L.queueReason({ ats: "greenhouse", submitted_at: at(1), posted_at: at(1) }, { env, now }), L.queueReason({ ats: "greenhouse", send_hold: "uncertain", posted_at: at(1) }, { env, now }),
+    [null, 27, 29, undefined].map((d) => L.queueReason({ ats: "workday", posted_at: at(1), distance_miles: d, remote: d === undefined }, { env, now, radius: 25 })),
+  ], [true, true, true, true, true, true, true, "Submit pressed before (never claimed again)", "held as possibly sent",
+    ["no distance measured yet (the radius filter leaves it)", "claimable", "beyond the radius", "claimable"]]);
+  // verify.yml hands the reporter the holds apply.yml rounds run under.
+  const fs = await import("node:fs");
+  const vy = fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8");
+  const ay = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const held = (t) => (t.match(/HOLD_SYSTEMS: "([^"]*)"/) ?? [])[1];
+  check("latency: verify.yml's reporter runs under apply.yml's holds", [held(vy) === held(ay) && Boolean(held(ay)), /OWN_SITE_HOLD: "1"/.test(vy)], [true, true]);
+}
+{
+  // scorecard.mjs: the rounds with an error, by kind and by cause, in fixed words.
+  const S = await import("./scorecard.mjs");
+  const now = Date.parse("2026-11-30T20:00:00Z");
+  const at = (h) => new Date(now - h * 3_600_000).toISOString();
+  const runs = [
+    { kind: "apply", status: "done", errors: 0, started_at: at(1) },
+    { kind: "apply", status: "done", errors: 2, started_at: at(2) },
+    { kind: "discover", status: "error", errors: 1, message: "Sign-in failed 400", started_at: at(3) },
+    { kind: "discover", status: "done", errors: 3, started_at: at(3), problems: ["greenhouse:acmetoken — 404 Not Found", "lever:other — HTTP 429", "SomeFeed — fetch failed", "remotive — HTTP 429"] },
+    { kind: "score", status: "failed", errors: 1, message: "", started_at: at(4) },
+    { kind: "apply", status: "done", errors: 5, started_at: at(24 * 9) },
+  ];
+  const errored = [{ last_error: "page.goto: Timeout 45000ms exceeded.", updated_at: at(2) }, { last_error: "Target page, context or browser has been closed", updated_at: at(2) }, { last_error: "Gave up after 600s on this form.", updated_at: at(2) }, { last_error: "x", updated_at: at(24 * 9) }];
+  const r = S.roundErrors({ runs, errored }, now, 7);
+  check("scorecard: rounds with an error by kind and cause, the error text never printed", [
+    r[0].startsWith("  rounds with an error, 7 days: 4 of 5;"), r[0].includes("apply 1 of 2 (ended failed 0; ended done with errors counted 1, 2 error(s) in all)"), r[0].includes("discover 2 of 2 (ended failed 1; ended done with errors counted 1"),
+    r[1], r[2], r[3], r[4], /45000|acmetoken|SomeFeed/.test(r.join("\n")),
+    S.causeOf("net::ERR_NAME_NOT_RESOLVED at https://x"), S.causeOf("Frame was detached"), S.causeOf(""), S.causeOf("weird"),
+    S.causeOf("HTTP 400 from Some Employer"), S.causeOf("SyntaxError: something about Some Employer"), S.causeOf("This operation was aborted"),
+  ], [true, true, true,
+    "    of them: rounds that stopped with an error 40% (2 of 5); application rounds where an application threw 20% (1 of 5); rounds that finished but could not read some source 20% (1 of 5)",
+    '    rounds that stopped with an error, by what they said: {"the database or sign-in":1,"nothing said":1}',
+    '    sources a finished round could not read, by kind: {"greenhouse":1,"lever":1,"a whole-market source":1,"remotive (whole-market)":1}; by cause: {"a model\'s limit or a source\'s rate limit":2,"the board or feed is gone (404/410)":1,"the address would not open":1}',
+    '    postings set out as an error in the window, by what was said: {"a page or wait timed out":1,"the page, window or browser closed under it":1,"the day\'s time budget or a form\'s own budget":1}',
+    false, "the address would not open", "a frame went away mid-step", "nothing said", "something else",
+    "HTTP 400", "a SyntaxError", "a page or wait timed out"]);
+}
+{
+  // phases.mjs: where an application's minutes go, in the round's own log; counts and seconds only.
+  const P = await import("./phases.mjs");
+  const fs = await import("node:fs");
+  const recs = [
+    { start: 0, system: "workday", marks: { opened: 3000, "resume ready": 9000, "form filled": 60000, "Submit returned": 61000, ended: 70000 }, status: "applied" },
+    { start: 0, system: "own site", marks: { opened: 2000, ended: 30000 }, status: "needs_help" },
+    { start: 0, system: "lever", marks: { opened: 1000 } },
+  ];
+  const out = P.phaseSummary(recs);
+  P.phaseStart("t1", "Some Employer Inc", 0); P.phase("t1", "opened", 5); P.phase("t1", "opened", 9); P.phase("t1", "made up", 9); P.phaseEnd("t1", "applied", 20); P.phaseEnd("t1", "threw", 30);
+  const mine = P.phaseSummary().join("\n");
+  check("phases: each phase from the last mark reached, unfinished applications left out, the first mark kept, the first ending kept, a system's own word only", [
+    P.phaseGaps(recs[0]), P.phaseGaps(recs[1]),
+    out[0].startsWith("phases of the 2 application(s) this round (1 sent): opened median 3s"), out[1].includes("workday median 70s") && out[1].includes("own site median 30s"),
+    out[2], mine.includes("other median 0s"), /Some Employer/.test(mine),
+    /import \{ phaseStart, phase, phaseEnd, phaseSummary \} from "\.\/phases\.mjs"/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [{ opened: 3, "resume ready": 6, "form filled": 51, "Submit returned": 1, ended: 9, whole: 70 }, { opened: 2, ended: 28, whole: 30 }, true, true,
+    "  of those sent: form filled median 51s, p90 51s, n=1*; whole median 70s, p90 70s, n=1*", true, false, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

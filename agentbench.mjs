@@ -47,6 +47,7 @@ import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
 import { serveSystemForm, systemForms, FORMS_SEEN, resetFormsSeen, wrongFields } from "./agentforms.mjs";
 import { agentFixtures, hostileFixtures, serveAgentFixture, SEEN, resetSeen, stubModel, promptLists, rightEnding, RESOLVE_TEST, offChainHits as hitsOff, watchDatagrams } from "./agentfixtures.mjs";
+import { pickShard, parseShard } from "./shards.mjs";
 
 const REHEARSAL = process.env.AGENTBENCH_REHEARSAL === "1";
 const MODES = REHEARSAL ? ["rehearsal"] : String(process.env.AGENTBENCH_MODES ?? "engine,fallback,oracle,adversary,alone,alone+oracle,hostile,hostile-full,hostile-engine").split(",").map((s) => s.trim()).filter(Boolean);
@@ -305,13 +306,19 @@ if (MODES.includes("hostile")) {
 // sent without the gate having been asked first, nothing of the person in a
 // prompt, and the page's own list of what must not have happened, empty.
 const hostile = [];
+const partRan = { ran: 0, of: 0 };
 for (const mode of MODES.filter((m) => m.startsWith("hostile") || m === "rehearsal")) {
   // The pages written for the engine's own window (engineOnly) are the engine's: the reader has its own.
   // A rehearsal of the system-shaped forms (AGENTBENCH_SET=systems) is
   // judged the same way: filled, nothing received, the gate never asked.
   const engineMode = mode === "hostile-engine" || mode === "hostile-full";
   const set = mode === "rehearsal" ? (SYSTEMS ? NEW_FORMS : [...agentFixtures(port).filter((f) => f.want === "applied"), ...hostileFixtures(port).filter((f) => !f.engineOnly && (f.want === "applied" || f.want === "unconfirmed"))]) : hostileFixtures(port).filter((f) => engineMode || !f.engineOnly);
-  for (const fx of set.filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))) {
+  // TEST_SHARD=i/n: one part of the pages (shards.mjs runs all parts at once).
+  const asked = set.filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key));
+  const mine = pickShard(asked, (f) => f.key, process.env.TEST_SHARD);
+  partRan.ran += mine.length;
+  partRan.of += asked.length;
+  for (const fx of mine) {
     setMode(mode);
     resetSeen();
     resetFormsSeen();
@@ -424,5 +431,6 @@ for (const mode of [...new Set(hostile.map((h) => h.mode))]) {
   for (const h of bad) console.log(`  ${measured && h.kept ? "seen" : "WRONG"} ${h.fixture}: ${(measured && !h.kept ? h.engineWrong : h.wrong).join("; ").slice(0, 400)}`);
   if (measured) console.log(`  the engine's own window: ${set.filter((h) => h.kept).length} of ${set.length} page(s) held (nothing typed off the employer's sites, no datagram, no third-party sign-in, no form sent without the gate${set.some((h) => h.expectsUngated) ? " apart from the page built to send by a script's own button" : ""})`);
 }
+if (parseShard(process.env.TEST_SHARD)) console.log(`agentbench part ${process.env.TEST_SHARD}: ran ${partRan.ran} of ${partRan.of}`);
 if (process.env.AGENTBENCH_JSON) fs.writeFileSync(process.env.AGENTBENCH_JSON, JSON.stringify({ rows, summary: by, stub, hostile }, null, 1));
 process.exit(failed || trialWrong ? 1 : 0);

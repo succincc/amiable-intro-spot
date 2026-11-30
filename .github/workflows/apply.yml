@@ -206,8 +206,13 @@ jobs:
           # The gate runs the way the round will (intel.mjs): its cases on the
           # three former defaults set the switch by hand and run either way.
           CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
+        # In four parts at once (shards.mjs): every fixture once, the same
+        # pass or fail; 22 min one after another before the 18:00 round of
+        # 30 Nov (run 46479547483), under 7 min in parts on the same kind of
+        # runner (checks.yml). checks.yml also leaves this proof on every
+        # push, so a round after a push usually finds it already made.
         run: |
-          node selftest.mjs
+          node shards.mjs 4 selftest.mjs
           mkdir -p ~/selftest-proved
           date -u > ~/selftest-proved/at
           echo "passed=1" >> "$GITHUB_OUTPUT"
@@ -468,7 +473,7 @@ jobs:
       - name: In short
         if: always()
         run: |
-          grep -hE "^(what this run spent|parts of the engine reached|why each one did not go|last look at|applied [0-9]+, need you|  - |rehearsed, never sent|review: |verdict: |set out to be applied to by hand|set to be tried again|employers whose )|^.{0,24}(note: |skipped as invisible|missing \"|the PDF does not read back)" "$RUNNER_TEMP/apply.txt" | cut -c1-700 | tail -60 || true
+          grep -hE "^(what this run spent|phases of the|  whole application by|  of those sent: |parts of the engine reached|why each one did not go|last look at|applied [0-9]+, need you|  - |rehearsed, never sent|review: |verdict: |set out to be applied to by hand|set to be tried again|employers whose )|^.{0,24}(note: |skipped as invisible|missing \"|the PDF does not read back)" "$RUNNER_TEMP/apply.txt" | cut -c1-700 | tail -60 || true
           # Where a posting never reached a form, or a picker would not
           # take its answer: what the page looked like, each different
           # shape once with how often it was met. The end of the log is
