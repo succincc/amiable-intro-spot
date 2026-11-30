@@ -30,6 +30,7 @@ import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { wholeRefused } from "./wording.mjs";
 import { readAgain, allRows } from "./pages.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -604,7 +605,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -14023,7 +14024,12 @@ async function applyToJobOnce(context, job, profile, answers) {
       // A screen of the application that refused to move on is the
       // application, whatever it is drawn with (formkit.mjs): said as that
       // before anything below reads it as a page with no form.
-      if (blockedBy.length) return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String)]);
+      if (blockedBy.length) {
+        // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
+        const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
+        if (whole.length) await recordUnknowns(whole).catch(() => {});
+        return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
+      }
       // Workday draws a screen of questions with buttons that open lists and
       // groups of role=radio, and no input among them: those are fields.
       // Every input as before (a hidden one included: what follows reads a
@@ -14192,7 +14198,12 @@ async function applyToJobOnce(context, job, profile, answers) {
       // screen refused to advance, and the portal named the fields it was
       // unhappy with — report THAT, not the absence of a button we were
       // never going to reach.
-      if (blockedBy.length) return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String)]);
+      if (blockedBy.length) {
+        // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
+        const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
+        if (whole.length) await recordUnknowns(whole).catch(() => {});
+        return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
+      }
       // Say what there is to press. "No submit button" on a form that took
       // eighteen answers means the button is there under a name or a shape
       // this does not look for, and only the page can say which.
