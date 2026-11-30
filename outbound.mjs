@@ -55,6 +55,7 @@ import "./quiet.mjs";
 import dns from "node:dns";
 import { allowedUrl, chainOf, humanCheckUrl, requestKind, trialScope } from "./agent.mjs";
 import { RETRYABLE_PARKED } from "./refixed.mjs";
+import { FENCE, FENCE_WHY, fenceRefuses } from "./testfence.mjs";
 
 // ---------------------------------------------------------------------------
 // Where the engine may go
@@ -401,6 +402,7 @@ export async function protectContext(context, { count = null, gated = null } = {
       OUTBOUND.sockets++;
       const job = guard.current;
       const u = String(ws.url()).replace(/^ws/i, "http");
+      if (fenceRefuses(u, "websocket")) return ws.close({ code: 1008, reason: "refused" });
       if (!job || onChain(u, job.chain)) return ws.connectToServer();
       OUTBOUND.requests++; OUTBOUND.offChain++; OUTBOUND.refused++;
       tally("websocket", false, "refused", job);
@@ -432,6 +434,8 @@ export function outboundForget(job) { JOBS.delete(job?.id); }
 async function decide(guard, route) {
   const req = route.request();
   const url = req.url();
+  // A test account's window reaches the test sites only (testfence.mjs), posting or none.
+  if (fenceRefuses(url, req.isNavigationRequest() ? "navigation" : "request")) return route.abort("blockedbyclient");
   if (!/^https?:/i.test(url)) return route.fallback();
   const ps = stateOfRequest(guard, req);
   const job = ps.job;
@@ -675,6 +679,12 @@ export function typedIn(text) { return TYPED_KEYS.in(text); }
  * a submit control's, is another site's.
  */
 export async function beforePress(job) {
+  // A test account presses Submit on a test site only, whatever else is known.
+  if (FENCE.on) {
+    const st0 = outboundState(job);
+    const tops = st0 ? [...st0.pages].filter((p) => !p.isClosed()).map((p) => p.url()) : [];
+    if (!tops.length || tops.some((t) => fenceRefuses(t, "press"))) return FENCE_WHY;
+  }
   const st = outboundState(job);
   if (!st) return null;
   if (st.stop) return st.stop;

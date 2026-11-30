@@ -46,6 +46,7 @@ import { chromium } from "playwright";
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey, usePersonalFacts } from "./answers.mjs";
 import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
+import { holdToFixtures, fenceFor, fenceLine } from "./testfence.mjs";
 import { protectContext, beforePress, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
@@ -15797,6 +15798,8 @@ async function recordUnknowns(all) {
 // ---------------------------------------------------------------------------
 const main = async () => {
   const [profileRow] = await db("profile?id=eq.1&select=*");
+  // A test account's round goes to the test sites only (testfence.mjs); one-way.
+  holdToFixtures(fenceFor({ profileEmail: profileRow?.email }));
   {
     // The person's employment-type choices, once a run (employment.mjs): none chosen, nothing filtered.
     const [c] = (await db("search_config?select=employment_types,employment_unknown&limit=1").catch(() => null)) ?? [];
@@ -17304,6 +17307,7 @@ const main = async () => {
     if (!DRY_RUN) console.log(gateSummary(SUBMIT.counts, SUBMIT.pressedAt, SUBMIT.stopSeenAt));
     // What the window refused and let through off the posting's sites, by kind (outbound.mjs).
     for (const line of outboundLines()) console.log(line);
+    if (fenceLine()) console.log(fenceLine());
 
     // Where things stand, at the end where it is read: what is still waiting
     // within reach and fresh, by portal and by employer, and what has gone

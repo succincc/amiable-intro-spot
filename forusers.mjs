@@ -22,6 +22,9 @@ import os from "node:os";
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
 import "./quiet.mjs";
+import { isTestEmail } from "./testfence.mjs";
+/** People whose sign-in address is a test address: their rounds carry AP_TEST_ACCOUNT=1. */
+export const TEST_IDS = new Set();
 const QUIET = new URL("./quiet.mjs", import.meta.url).href;
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -148,7 +151,7 @@ export async function others(fetchImpl = fetch) {
     const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
     const ready = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/workspaces_ready`, { method: "POST", headers, body: "{}" });
     if (!ready.ok || (await ready.json()) !== true) return [];
-    const list = await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id&order=created_at.asc&limit=100`, { headers });
+    const list = await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id,email&order=created_at.asc&limit=100`, { headers });
     if (!list.ok) return [];
     const out = [];
     for (const m of await list.json()) {
@@ -159,6 +162,8 @@ export async function others(fetchImpl = fetch) {
       const rows = has.ok ? await has.json() : [];
       if (rows.length) {
         out.push(id);
+        // A sign-in address on a test domain: that round is held to the test sites (testfence.mjs).
+        if (isTestEmail(m?.email)) TEST_IDS.add(id);
         if (rows[0]?.autopilot === true) ACTIVE.others++;
       }
     }
@@ -189,6 +194,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     const env = { ...process.env };
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
+    if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
     // provision.mjs: how many people share the free models today (the owner and those with START on).
     env.AP_PEOPLE = String(1 + ACTIVE.others);
     if (script === "apply.mjs" && rest.length) env.RUN_BUDGET_MIN = String(share);
@@ -228,6 +234,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
+      if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
       env.AP_PEOPLE = String(1 + ACTIVE.others);
       const child = spawn(process.execPath, ["--import", QUIET, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];

@@ -23,7 +23,9 @@ export const removeMember = createServerFn({ method: "POST" })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: row } = await (supabaseAdmin as any).from("members").select("user_id").eq("user_id", id).maybeSingle();
     if (!row) return { ok: false as const, message: "Not a person on the list." };
-    const gone = await supabaseAdmin.auth.admin.deleteUser(id);
-    if (gone.error) return { ok: false as const, message: gone.error.message };
+    // Rows with no reference to the login and the person's files first, then the login (memberpurge.server.ts).
+    const { purgePerson } = await import("@/lib/memberpurge.server");
+    const done = await purgePerson(supabaseAdmin, id, (who) => supabaseAdmin.auth.admin.deleteUser(who));
+    if (!done.ok) return { ok: false as const, message: `Not removed yet: ${done.problems.join("; ")}` };
     return { ok: true as const };
   });

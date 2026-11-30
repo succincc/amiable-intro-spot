@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { testClaims } from "@/lib/testfence";
 import type {
   ActivityResult,
   HandledResult,
@@ -64,7 +65,8 @@ export const setAutopilotRunning = createServerFn({ method: "POST" })
   .inputValidator((d: { on: boolean }) => ({ on: d?.on === true }))
   .handler(async ({ context, data }): Promise<SwitchResult> => {
     const { setRunning } = await import("@/lib/journey.server");
-    return setRunning(session(context), data.on, wakeBackfill);
+    // A test account never starts a real workflow (testfence.ts): its START is recorded, nothing is woken.
+    return setRunning(session(context), data.on, testClaims((context as { claims?: unknown }).claims) ? async () => false : wakeBackfill);
   });
 
 export const getActivity = createServerFn({ method: "POST" })

@@ -19,6 +19,7 @@
 // What comes back is counts.
 // ============================================================================
 
+import { googleBase } from "@/lib/testfence";
 import { ABOUT_ASSESSMENT, refill, type FillMail } from "@/lib/assessfill";
 import { LINKS_MARK } from "@/lib/maillinks";
 
@@ -34,7 +35,7 @@ async function readAgain(supabase: any, gmailId: string): Promise<string | null>
     const { extractText } = await import("@/lib/gmail.server");
     const token = await getAccessToken(supabase);
     if (!token) return null;
-    const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(gmailId)}?format=full`, {
+    const res = await fetch(`${googleBase("https://gmail.googleapis.com/gmail/v1/users/me", "GMAIL_STANDIN_URL")}/messages/${encodeURIComponent(gmailId)}?format=full`, {
       signal: AbortSignal.timeout(15_000),
       headers: { Authorization: `Bearer ${token}` },
     });

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { testClaims, TEST_REFUSAL } from "@/lib/testfence";
 
 /** RUN DISCOVERY — pulls every enabled free feed into `jobs`. */
 /**
@@ -403,6 +404,8 @@ export const runApplier = createServerFn({ method: "POST" })
     if (!count) {
       return { ok: false as const, message: "Queue is empty. Run discovery, then scoring." };
     }
+    // A test account never starts a real workflow (testfence.ts).
+    if (testClaims((context as { claims?: unknown }).claims)) return { ok: false as const, message: TEST_REFUSAL };
     const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
       method: "POST",
       headers: {
@@ -467,6 +470,8 @@ export const runSweep = createServerFn({ method: "POST" })
       };
     }
     const only = data.only ?? "both";
+    // A test account never starts a real workflow (testfence.ts).
+    if (testClaims((context as { claims?: unknown }).claims)) return { ok: false as const, message: TEST_REFUSAL };
     const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
       method: "POST",
       headers: {
@@ -512,11 +517,13 @@ export const runSweep = createServerFn({ method: "POST" })
  */
 export const syncAnswers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
     const token = process.env["GITHUB_TOKEN"];
     const repo = process.env["GITHUB_REPO"];
     if (!token || !repo) return { ok: false as const };
     try {
+      // A test account never starts a real workflow (testfence.ts).
+      if (testClaims((context as { claims?: unknown }).claims)) return { ok: false as const };
       const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
         method: "POST",
         headers: {

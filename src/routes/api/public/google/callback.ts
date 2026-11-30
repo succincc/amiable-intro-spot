@@ -1,3 +1,4 @@
+import { googleBase } from "@/lib/testfence";
 import { createFileRoute } from "@tanstack/react-router";
 
 /**
@@ -62,7 +63,7 @@ export const Route = createFileRoute("/api/public/google/callback")({
         // can show it and a wrong-account connection is obvious.
         let email: string | null = null;
         try {
-          const who = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+          const who = await fetch(googleBase("https://www.googleapis.com/oauth2/v2/userinfo", "GOOGLE_USERINFO_STANDIN_URL"), {
             headers: { Authorization: `Bearer ${token.access_token}` },
           });
           if (who.ok) email = (await who.json())?.email ?? null;

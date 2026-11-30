@@ -7321,5 +7321,32 @@ if (process.features?.typescript) {
   ], ["hot", "dormant", true, true, false, true,
       { employers: 20000, boards: 7000, rows: 230000, mb: 80.6, reads_per_day: 14350, mb_per_day: 84, days_to_resolve: 10 }, true, true]);
 }
+{
+  // testfence.mjs: test accounts (reserved test domains) held to the fixtures; a real account never.
+  const tf = await import("./testfence.mjs");
+  check("testfence: reserved test domains", ["a@example.test", "b@x.example", "c@y.invalid", "d@example.com", "e@example.org", "f@example.net", "g@h.localhost"].map((e) => tf.isTestEmail(e, {})), [true, true, true, true, true, true, true]);
+  check("testfence: real addresses are not", ["a@gmail.com", "b@examples.com", "c@example.co", "d@test.com", "e@co.test.com", "", "x"].map((e) => tf.isTestEmail(e, {})), [false, false, false, false, false, false, false]);
+  check("testfence: allowlists", [tf.isTestEmail("q@corp.dev", { TEST_ACCOUNT_DOMAINS: "corp.dev" }), tf.isTestEmail("one@gmail.com", { TEST_ACCOUNT_EMAILS: "one@gmail.com" })], [true, true]);
+  check("testfence: fixture addresses", ["http://127.0.0.1:56812/apply/1", "http://localhost:3000/x", "http://[::1]:80/", "data:text/html,x", "https://boards.greenhouse.io/x", "https://employer.example.com/x", "http://127.0.0.2.nip.io/", "ftp://127.0.0.1/"].map((u) => tf.fixtureUrl(u, {})), [true, true, true, true, false, false, false, false]);
+  check("testfence: listed fixture host", tf.fixtureUrl("https://portal.fixture.test/a", { TEST_FIXTURE_HOSTS: "portal.fixture.test" }), true);
+  check("testfence: whose round", [
+    tf.fenceFor({ env: { AP_TEST_ACCOUNT: "1" } }),
+    tf.fenceFor({ env: {}, signInEmail: "c@example.test" }),
+    tf.fenceFor({ env: {}, profileEmail: "c@example.test" }),
+    tf.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@example.test" } }),
+    tf.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@example.test", AP_ACT_AS: "x" } }),
+    tf.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@gmail.com" }, profileEmail: "owner@gmail.com" }),
+  ], [true, true, true, true, false, false]);
+  // The hold: off, nothing refused; on, everything but the fixtures refused and counted; never lifted.
+  const was = { ...tf.FENCE, by: { ...tf.FENCE.by } };
+  tf.FENCE.on = false; tf.FENCE.refused = 0; tf.FENCE.by = {};
+  check("testfence: a real account's round refuses nothing", tf.fenceRefuses("https://boards.greenhouse.io/acme/jobs/1", "navigation", {}), false);
+  tf.holdToFixtures(true);
+  tf.holdToFixtures(false);
+  check("testfence: held, one-way", tf.FENCE.on, true);
+  check("testfence: held refuses off-fixture, allows fixtures", [tf.fenceRefuses("https://boards.greenhouse.io/acme/jobs/1", "navigation", {}), tf.fenceRefuses("http://127.0.0.1:56812/apply/1", "navigation", {}), tf.fenceRefuses("https://assess.example.com/t", "assessment", {})], [true, false, true]);
+  check("testfence: counted by kind", [tf.FENCE.refused, tf.FENCE.by.navigation, tf.FENCE.by.assessment, /2 refused/.test(tf.fenceLine())], [2, 1, 1, true]);
+  Object.assign(tf.FENCE, was);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

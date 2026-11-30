@@ -35,6 +35,7 @@ import "./quiet.mjs";
 import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence } from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
+import { fenceRefuses, holdToFixtures, fenceFor } from "./testfence.mjs";
 
 const COUNTS = () => ({ open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, gate: {}, reasons: {}, kinds: {} });
 const bump = (o, k) => { o[k] = (o[k] ?? 0) + 1; };
@@ -138,6 +139,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
     const first = beforeOpening(a);
     if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
     // The window is held to the link's own sites before anything loads; nothing is claimed until there is something to send.
+    // A test account opens assessments on the test sites only (testfence.mjs).
+    if (fenceRefuses(a.link, "assessment")) { bump(c.reasons, "test_account_off_fixture"); c.handoff++; continue; }
     const job = { id: `assess:${a.id}`, url: a.link, apply_url: a.link };
     guard.begin(job, profile ?? {}, {});
     const page = await context.newPage();
@@ -290,6 +293,7 @@ async function main() {
   const limit = Math.max(0, Math.min(10, Number(process.env.ASSESS_LIMIT || 3) || 3));
   const db = await restDb();
   const profile = await db.profile();
+  holdToFixtures(fenceFor({ profileEmail: profile?.email }));
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();

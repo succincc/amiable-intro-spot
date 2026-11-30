@@ -10,15 +10,41 @@
 
 import { getAccessToken } from "@/lib/google.server";
 import { withLinks, withoutLinks } from "@/lib/maillinks";
+import { addressesIn, googleBase, testSendAllowed, TEST_REFUSAL } from "@/lib/testfence";
+import { isTestAccount } from "@/lib/testfence.server";
 
-const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+const REAL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
+// The local stand-in only on a test stack with a loopback address (testfence.ts).
+const api = () => googleBase(REAL_API, "GMAIL_STANDIN_URL");
+
+/** The To, Cc and Bcc addresses of a raw message, read from its own headers. */
+export function rawRecipients(raw: string): string[] {
+  const text = Buffer.from(String(raw).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  const head = text.split(/\r?\n\r?\n/)[0] ?? "";
+  const unfolded = head.replace(/\r?\n[ \t]+/g, " ");
+  const out: string[] = [];
+  for (const line of unfolded.split(/\r?\n/)) {
+    const m = /^(to|cc|bcc)\s*:\s*(.*)$/i.exec(line);
+    if (m) out.push(...addressesIn(m[2]));
+  }
+  return out;
+}
+
+/**
+ * A test account sends only to test addresses (testfence.ts): read from the
+ * message's own headers, whatever built it. A reason, or null to send.
+ */
+async function testSendRefusal(supabase: any, raw: string): Promise<string | null> {
+  if (!(await isTestAccount(supabase))) return null;
+  return testSendAllowed(true, rawRecipients(raw)) ? null : TEST_REFUSAL;
+}
 
 async function gmail(token: string, path: string, init?: RequestInit) {
   // A fetch with no timeout can hang forever, and because the panel's button
   // waits on the whole sync, one stalled request leaves it reading "syncing…"
   // with no error and no end. Fifteen seconds is far longer than Gmail needs
   // and far shorter than a user will stare at a spinner.
-  const res = await fetch(`${API}${path}`, {
+  const res = await fetch(`${api()}${path}`, {
     ...init,
     signal: AbortSignal.timeout(15_000),
     headers: {
@@ -382,10 +408,13 @@ export async function sendReply(
 
   const subject = /^re:/i.test(opts.subject) ? opts.subject : `Re: ${opts.subject}`;
   try {
+    const raw = buildRaw(opts.to, subject, opts.body, opts.messageIdHeader);
+    const refused = await testSendRefusal(supabase, raw);
+    if (refused) return { ok: false, error: refused };
     await gmail(token, "/messages/send", {
       method: "POST",
       body: JSON.stringify({
-        raw: buildRaw(opts.to, subject, opts.body, opts.messageIdHeader),
+        raw,
         ...(opts.threadId ? { threadId: opts.threadId } : {}),
       }),
     });
@@ -451,9 +480,12 @@ export async function sendToSelf(
     const me = await gmail(token, "/profile");
     const to = typeof me?.emailAddress === "string" ? me.emailAddress : "";
     if (!to) return { ok: false, error: "could not read the connected address" };
+    const raw = buildRaw(to, subject.replace(/[\r\n]+/g, " ").slice(0, 150), body);
+    const refused = await testSendRefusal(supabase, raw);
+    if (refused) return { ok: false, error: refused };
     await gmail(token, "/messages/send", {
       method: "POST",
-      body: JSON.stringify({ raw: buildRaw(to, subject.replace(/[\r\n]+/g, " ").slice(0, 150), body) }),
+      body: JSON.stringify({ raw }),
     });
     return { ok: true };
   } catch (e) {
@@ -541,11 +573,12 @@ export async function sendWithAttachment(
   const token = await getAccessToken(supabase);
   if (!token) return { ok: false, error: "Gmail is not connected" };
   try {
+    const raw = buildRawWithAttachment(opts.to, opts.subject, opts.body, opts.attachment, opts.cc);
+    const refused = await testSendRefusal(supabase, raw);
+    if (refused) return { ok: false, error: refused };
     await gmail(token, "/messages/send", {
       method: "POST",
-      body: JSON.stringify({
-        raw: buildRawWithAttachment(opts.to, opts.subject, opts.body, opts.attachment, opts.cc),
-      }),
+      body: JSON.stringify({ raw }),
     });
     return { ok: true };
   } catch (e) {

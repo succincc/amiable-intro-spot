@@ -36,6 +36,7 @@ import http from "node:http";
 
 const PORT = Number(process.env.PORTAL_PORT || 4010);
 const submissions = [];
+const assessed = [];
 const refused = [];
 // Sign-ins, by address and outcome; cookies refused as expired; sessions in force.
 const signins = [];
@@ -64,8 +65,11 @@ ${error ? `<p class="error" role="alert">${error}</p>` : ""}
   <p><button type="submit">Sign In</button></p>
 </form></body></html>`;
 
-const form = (n, extra = "", kind = extra ? "?captcha" : "") => `<!doctype html><html><head><title>Store Associate ${n}</title></head><body>
-<h1>Store Associate</h1><p>Synthetic Employer ${n} is hiring a Store Associate in Remote. Retail experience preferred.</p>
+// PORTAL_TITLES (JSON {posting: {title, company}}) names a posting's role and employer; Store Associate otherwise.
+const TITLES = (() => { try { return JSON.parse(process.env.PORTAL_TITLES || "{}"); } catch { return {}; } })();
+const roleOf = (n) => TITLES[n]?.title ?? "Store Associate";
+const form = (n, extra = "", kind = extra ? "?captcha" : "") => `<!doctype html><html><head><title>${roleOf(n)} ${n}</title></head><body>
+<h1>${roleOf(n)}</h1><p>${TITLES[n]?.company ?? `Synthetic Employer ${n}`} is hiring a ${roleOf(n)} in Remote. ${TITLES[n] ? "Relevant experience preferred." : "Retail experience preferred."}</p>
 ${extra}
 <form id="application-form" method="post" action="/submit/${n}${kind}" enctype="multipart/form-data">
   <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
@@ -88,6 +92,16 @@ http
     if (url.pathname === "/_started") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(started));
     if (url.pathname === "/_opened") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(opened));
     if (url.pathname === "/_signins") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ signins, staleCookies, expiredSubmits }));
+    // A fixture assessment (/assess/<n>): two questions and a Submit; every submission kept (/_assess).
+    const am = /^\/assess\/(\d+)$/.exec(url.pathname);
+    if (am && req.method === "GET") return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><title>Skills assessment ${am[1]}</title></head><body><h1>Skills assessment</h1><p>Untimed. AI assistance is permitted for this assessment, and it may be completed by an assistant on the candidate's behalf.</p><form method="post" action="/assess/${am[1]}"><fieldset><legend>Which is a spreadsheet program?</legend><label><input type="radio" name="q1" value="a">A word processor</label><label><input type="radio" name="q1" value="b">Microsoft Excel</label></fieldset><fieldset><legend>What does CRM stand for?</legend><label><input type="radio" name="q2" value="a">Customer relationship management</label><label><input type="radio" name="q2" value="b">Central resource map</label></fieldset><button type="submit">Submit assessment</button></form></body></html>`);
+    if (am && req.method === "POST") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      assessed.push({ assessment: am[1], answers: Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString())), at: Date.now() });
+      return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Assessment submitted</h1><p>Thank you. Your responses have been recorded.</p></body></html>`);
+    }
+    if (url.pathname === "/_assess") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(assessed));
     if (!m) return res.writeHead(404).end("not found");
     const n = m[2];
     if (m[1] === "submit") started.push({ posting: n, at: Date.now() });
@@ -117,8 +131,8 @@ http
       if (USES && ++sessions.get(s.sid).uses >= USES) sessions.delete(s.sid);
       const raw = Buffer.concat(chunks).toString("latin1");
       const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
-      submissions.push({ posting: n, email: field("email"), first: field("first_name"), authorized: field("authorized"), resume: /filename="[^"]+"/.test(raw), signedInAs: s.email, at: Date.now() });
-      return res.writeHead(200, html).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Store Associate. Our team will review it and be in touch.</p></body></html>`);
+      submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), resume: /filename="[^"]+"/.test(raw), signedInAs: s.email, at: Date.now() });
+      return res.writeHead(200, html).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for ${roleOf(n)}. Our team will review it and be in touch.</p></body></html>`);
     }
     if (m[1] === "signin") return res.writeHead(404).end("not found");
     if (m[1] === "apply") {
@@ -144,8 +158,8 @@ http
     }
     const raw = Buffer.concat(chunks).toString("latin1");
     const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
-    submissions.push({ posting: n, email: field("email"), first: field("first_name"), authorized: field("authorized"), resume: /filename="[^"]+"/.test(raw), at: Date.now() });
-    const thanks = () => { if (!res.destroyed) res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Store Associate. Our team will review it and be in touch.</p></body></html>`); };
+    submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), resume: /filename="[^"]+"/.test(raw), at: Date.now() });
+    const thanks = () => { if (!res.destroyed) res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for ${roleOf(n)}. Our team will review it and be in touch.</p></body></html>`); };
     // The employer has it; the confirmation comes late (or, the browser
     // gone, never).
     if (url.searchParams.has("slow")) return void setTimeout(thanks, SLOW_MS);

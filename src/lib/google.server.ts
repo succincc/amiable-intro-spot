@@ -12,8 +12,11 @@
 // reconnect. So a null refresh token never replaces a real one.
 // ============================================================================
 
+import { googleBase } from "@/lib/testfence";
+
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
+// The local stand-in only on a test stack with a loopback address (testfence.ts).
+const TOKEN_URL_REAL = "https://oauth2.googleapis.com/token";
 
 /**
  * Read mail, and send it. Deliberately not modify or full access, which
@@ -113,7 +116,7 @@ type TokenResponse = {
 };
 
 async function postToken(params: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch(TOKEN_URL, {
+  const res = await fetch(googleBase(TOKEN_URL_REAL, "GOOGLE_TOKEN_STANDIN_URL"), {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(params).toString(),
