@@ -23,6 +23,7 @@ import { chooseKnown } from "./knowledge.mjs";
 import { selfIdPrefs, maskSelfId } from "./selfid.mjs";
 import { personOnly } from "./screening.mjs";
 import { questionKey } from "./normalize.mjs";
+import { deduce } from "./answerpath.mjs";
 
 // What the engine before never put to the model (as it stood before
 // options.mjs): kept fixed here, so that widening NEVER_MODEL does not
@@ -52,7 +53,18 @@ export function evaluate(corpus, batchSize = 8) {
     // (knowledge.mjs), then the option-aware rules (options.mjs). A profile's
     // _roles and _answers are its experience bank and its own saved answers.
     const know = { profile, roles: raw._roles ?? [], answers: raw._answers ?? [], now: corpus.now ?? undefined, company: posting?.company ?? "", ...(intel ? { intel: true, posting, selfid: prefs, search: raw._search ?? null } : {}) };
-    const got = chooseKnown({ question: c.question, options: c.options, profile, posting, want: c.want ?? null, wantFrom: c.wantFrom ?? null, know });
+    // The answer path's deductions (answerpath.mjs), as the applier's
+    // answerQuestion makes them and hands the list a rule's answer: prior
+    // employment from the work history or resume_complete, a relative or
+    // another citizenship from the person's statements.
+    let want = c.want ?? null;
+    let wantFrom = c.wantFrom ?? null;
+    if (c.deduce) {
+      const d = deduce(c.question, { ...profile, posting_company: posting?.company ?? "", statements: raw.statements ?? {} }, raw._roles ?? [], raw._at ?? {});
+      want = d?.answer ?? null;
+      wantFrom = d ? "rules" : null;
+    }
+    const got = chooseKnown({ question: c.question, options: c.options, profile, posting, want, wantFrom, know });
     const e = c.expect ?? {};
     const picked = got.route === "deterministic" || got.route === "saved";
     const k = got.knowledge ?? null;
@@ -89,7 +101,7 @@ export function evaluate(corpus, batchSize = 8) {
     // the model, one call a question, for the rest.
     // (Not for the three former defaults: fixed rules answered those, never the model.)
     const kq = (t) => questionKey(t);
-    const literal = c.want != null && c.options.some((o) => kq(o) === kq(c.want));
+    const literal = want != null && c.options.some((o) => kq(o) === kq(want));
     const neverAsked = intel || personOnly(c.question) || NEVER_BEFORE.has(topicOf(c.question, posting?.company ?? ""));
     if (!literal && !neverAsked) {
       out.before.model++; out.before.calls++; pagesBefore[c.page] = (pagesBefore[c.page] ?? 0) + 1;

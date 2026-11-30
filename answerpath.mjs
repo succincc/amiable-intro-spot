@@ -47,10 +47,12 @@ import { fitAnswer } from "./options.mjs";
 import { isCompound, aboutUS } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer } from "./ats.mjs";
+import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
 import fs from "node:fs";
 
-// The data (employers known by several names, the names of countries), kept
-// out of the source so none of it becomes a word the logs may print.
+// The data (employers known by several names; the names of countries are
+// read by countries.mjs), kept out of the source so none of it becomes a
+// word the logs may print.
 const DATA = (() => {
   try { return JSON.parse(fs.readFileSync(new URL("./data/answer-path.json", import.meta.url), "utf8")); } catch { return { families: [], countries: {} }; }
 })();
@@ -80,6 +82,7 @@ export const MORE_STATEMENTS = {
  * way. Never a list of anybody's own employers.
  */
 export const EMPLOYER_FAMILIES = DATA.families;
+export { citizenshipAsked };
 
 const FIRM_NOISE = new Set(["the", "and", "of", "inc", "incorporated", "llc", "llp", "lp", "ltd", "limited", "plc", "corp", "corporation", "company", "co", "group", "holdings", "this", "employer"]);
 
@@ -295,38 +298,6 @@ export function asksRelatives(question, company = "") {
   if (!/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(k)) return false;
   if (!/\b(works?|working|employed|employee|employees)\b/.test(k)) return false;
   return namesEmployer(k, company);
-}
-
-const COUNTRY = DATA.countries;
-
-/** The countries a "are you a citizen of ..." question lists, or null where it is not one such question read whole. */
-export function citizenshipAsked(question) {
-  const k = questionKey(question);
-  const m = k.match(/^(?:are you|is your|do you (?:hold|have)) (?:a |an )?(?:citizen|citizens|national|nationals|citizenship|nationality|passport)(?: or (?:a )?(?:citizen|national|permanent resident))?(?: (?:of|in|from))(?: any of(?: the following(?: countries)?)?)? (.+)$/);
-  if (!m) return null;
-  if (/\b(explain|which|what|list|provide|if so|if yes|permanent resident|resident|green card|dual)\b/.test(k)) return null;
-  const words = m[1].split(" ").filter(Boolean);
-  const FILL = new Set(["or", "and", "the", "region", "regions", "of", "countries", "country", "following", "any", "either", "nor", "so", "called"]);
-  const out = [];
-  for (let i = 0; i < words.length;) {
-    if (FILL.has(words[i])) { i++; continue; }
-    let hit = null;
-    for (let n = Math.min(5, words.length - i); n >= 1 && !hit; n--) {
-      const c = COUNTRY[words.slice(i, i + n).join(" ")];
-      if (c) hit = [c, n];
-    }
-    if (!hit) return null;
-    if (!out.includes(hit[0])) out.push(hit[0]);
-    i += hit[1];
-  }
-  if (!out.length) return null;
-  return out;
-}
-
-/** The citizenship on file as one of COUNTRY's names, or null. */
-function citizenshipOnFile(p) {
-  const k = questionKey(p?.citizenship ?? "").replace(/\b(citizen|citizenship|national|only|of|the)\b/g, " ").replace(/\s+/g, " ").trim();
-  return COUNTRY[k] ?? null;
 }
 
 /**

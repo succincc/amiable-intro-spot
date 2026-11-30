@@ -15944,12 +15944,12 @@ const main = async () => {
       const c = Object.entries(SELF.prefs).filter(([k]) => k !== "hispanic").reduce((t, [, v]) => { t[v?.choice ?? "none"] = (t[v?.choice ?? "none"] ?? 0) + 1; return t; }, {});
       console.log(`self-identification, the person's standing choices: ${c.own ?? 0} their own words, ${c.decline ?? 0} decline, ${c.ask ?? 0} ask each time, ${c.none ?? 0} not chosen; ${INTEL ? "nothing is chosen for them where none is made" : "the form's own way of declining still stands in for a choice not made (CANDIDATE_INTEL is not 1)"}`);
     }
-    HOLD.statements = statementsFrom(marks ?? []);
     // And the answer path's own statements, with when each was said (answerpath.mjs).
     HOLD.more = statementsWithTimes(marks ?? []);
+    HOLD.statements = { ...HOLD.more.said, ...statementsFrom(marks ?? []) };
     HOLD.marks = marks ?? [];
     if (!HOLD.marksRead && gateReady) console.log("default facts: the review's record is not in this database yet, so nothing is held for confirmation");
-    else console.log(`default facts held for the person's confirmation: ${HOLD.held.length}${HOLD.held.length ? ` (${HOLD.held.join(", ")})` : ""}; statements answered: ${Object.keys(HOLD.statements).length} of 4`);
+    else console.log(`default facts held for the person's confirmation: ${HOLD.held.length}${HOLD.held.length ? ` (${HOLD.held.join(", ")})` : ""}; statements answered: ${Object.keys(statementsFrom(HOLD.marks)).length} of 4${Object.keys(HOLD.statements).length > Object.keys(statementsFrom(HOLD.marks)).length ? ` (and ${Object.keys(HOLD.statements).length - Object.keys(statementsFrom(HOLD.marks)).length} of the answer path's)` : ""}`);
     if (HOLD.held.length) used("default fact held for the person's confirmation", HOLD.held.length);
   }
   // With CANDIDATE_INTEL on, each self-identification column holds what the
