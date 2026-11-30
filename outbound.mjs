@@ -66,7 +66,7 @@ import { RETRYABLE_PARKED } from "./refixed.mjs";
  * applicant tracking used by many employers under its own domain.
  */
 export const MORE_ATS =
-  /(^|\.)(brassring\.com|csod\.com|avature\.net|recruitingbypaycor\.com|applicantpro\.com|hrmdirect\.com|isolvedhire\.com|clearcompany\.com|peopleadmin\.com|governmentjobs\.com|schooljobs\.com|usajobs\.gov|jobappnetwork\.com|hiringthing\.com|applicantstack\.com|zohorecruit\.com|comeet\.com)$/i;
+  /(^|\.)(ukg\.com|myworkday\.com|brassring\.com|csod\.com|avature\.net|recruitingbypaycor\.com|applicantpro\.com|hrmdirect\.com|isolvedhire\.com|clearcompany\.com|peopleadmin\.com|governmentjobs\.com|schooljobs\.com|usajobs\.gov|jobappnetwork\.com|hiringthing\.com|applicantstack\.com|zohorecruit\.com|comeet\.com)$/i;
 const JOB_BOARD = /(^|\.)(linkedin|indeed|ziprecruiter|glassdoor|monster|simplyhired|careerbuilder|dice)\.[a-z.]+$/i;
 
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ""; } };
@@ -194,6 +194,14 @@ export class Needles {
       if (v.length >= 4 && !/^\d{1,4}$/.test(v)) this.add(v);
     }
     return this;
+  }
+  /** How many of the person's values are in this text (up to `most`). */
+  count(text, most = 2) {
+    if (!this.res.length || !text) return 0;
+    const reads = readings(text);
+    let n = 0;
+    for (const re of this.res) if (reads.some((t) => re.test(t)) && ++n >= most) break;
+    return n;
   }
   /** Whether any of the person's values is in this text, read every way it may be written. */
   in(text) {
@@ -426,7 +434,9 @@ async function decide(guard, route) {
       // The person's details to the employer's own site before the gate was
       // asked: a press that was not the final Submit sent them (a "Continue"
       // that sends). Counted; the posting is then never tried again from here.
-      if (withBody && !gateAsked(job.id)) { job.ungatedSends++; onCount("outbound: the person's details sent to the employer's own site before the final Submit's gate"); }
+      // Two of the person's values at least (a name and an email, say): an
+      // application's details, not one value looked up as it is typed.
+      if (withBody && !gateAsked(job.id) && job.needles.count(`${url}\n${body}`) >= 2) { job.ungatedSends++; onCount("outbound: the person's details sent to the employer's own site before the final Submit's gate"); }
       return await hopByHop(route, job, { method, navigation, main });
     }
     return route.fallback();
