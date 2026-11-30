@@ -308,6 +308,11 @@ a system whose last three postings ended at a human check):
 
     gh workflow run apply.yml -f ats=other -f max_jobs=10 -f agent_trial=2     # holds on: low odds
 
+(Verify run 46432038800 on this branch, 30 Nov, read the pool with the
+holds in view: lane none, a trial's 2, "of which 2 left unopened by every
+round while apply.yml sets OWN_SITE_HOLD"; lane other, a trial's 0, queued
+12: UKG 11, JazzHR 1.)
+
 Once the own-site hold is lifted (the security agent's outbound protection
 merged and verified), the run that reaches the two small first screens:
 
