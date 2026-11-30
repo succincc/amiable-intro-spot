@@ -267,7 +267,7 @@ function tally(category, carried, verdict, job) {
 }
 /** The counts as lines (no value, no address, no host). */
 export function outboundLines(counts = OUTBOUND) {
-  const lines = [`outbound: ${counts.requests} request(s) read, ${counts.offChain} to a host off the posting's sites, ${counts.refused} refused; redirects checked hop by hop ${counts.hops} (refused ${counts.hopRefused}); page navigations off the sites refused ${counts.navRefused}, landed off them ${counts.landedOff}; typing refused in a frame off the sites ${counts.typedRefused}; presses held ${counts.pressesHeld}; applications stopped ${counts.stops}`];
+  const lines = [`outbound: ${counts.requests} request(s) read, ${counts.offChain} to a host off the posting's sites, ${counts.refused} refused; redirects checked hop by hop ${counts.hops} (refused ${counts.hopRefused}); page navigations off the sites refused ${counts.navRefused}, landed off them ${counts.landedOff}; typing refused in a frame off the sites ${counts.typedRefused}; presses held ${counts.pressesHeld}; applications stopped ${counts.stops}${Object.keys(counts.hopStatus ?? {}).length ? `; the employer's answers to the hop-by-hop requests by status ${JSON.stringify(counts.hopStatus)}` : ""}`];
   for (const [k, n] of Object.entries(counts.by).sort((a, b) => b[1] - a[1])) lines.push(`  ${k}: ${n}`);
   return lines;
 }
@@ -318,8 +318,11 @@ function bindPage(guard, page, job) {
       if (off && !ps.offChain) {
         OUTBOUND.landedOff++;
         onCount("outbound: a page landed off the posting's sites");
-        if (!byEngine && !(ps.typed || ps.job.typed)) ps.job.held ??= "The application link went on to a site that is not the employer's or its hiring system's; nothing was typed there and Submit was not pressed.";
-        if (ps.typed || ps.job.typed) {
+        // After typing on this page: the application stops. Another page of
+        // the posting with nothing typed on it (a link from the mailbox opened
+        // in a tab of its own) is not a stop: nothing is typed there either.
+        if (!byEngine && !ps.typed) ps.job.held ??= "The application link went on to a site that is not the employer's or its hiring system's; nothing was typed there and Submit was not pressed.";
+        if (ps.typed) {
           ps.job.stop ??= "After details were typed, the application page went on to a site that is not the employer's or its hiring system's. Stopped there; nothing more was typed and Submit was not pressed.";
           OUTBOUND.stops++;
           onCount("outbound: application stopped, the page left the posting's sites after typing");
@@ -632,7 +635,7 @@ export async function beforePress(job) {
   for (const page of st.pages) {
     if (page.isClosed()) continue;
     const top = page.url();
-    if (/^https?:/i.test(top) && !onChain(top, st.chain)) return "The form's page is on a site that is not the employer's or its hiring system's; Submit was not pressed.";
+    if (/^https?:/i.test(top) && !onChain(top, st.chain) && PAGE.get(page)?.typed) return "The form's page is on a site that is not the employer's or its hiring system's; Submit was not pressed.";
     for (const f of page.frames()) {
       const fu = framePageUrl(f);
       if (fu && !onChain(fu, st.chain)) continue;
@@ -708,9 +711,10 @@ export function bannerFacts(el) {
 export function outboundOutcome(job, outcome, pressed = false) {
   const st = outboundState(job);
   if (!st || !outcome || outcome.status === "applied" || pressed) return outcome;
-  const why = st.stop ?? st.held;
-  if (!why) return outcome;
-  return { ...outcome, status: "needs_help", help_reason: outcome.help_reason && outcome.status === "needs_help" && !st.stop ? outcome.help_reason : "error", note: `${why} ${String(outcome.note ?? "")}`.trim().slice(0, 300) };
+  if (st.stop) return { ...outcome, status: "needs_help", help_reason: "error", note: `${st.stop} ${String(outcome.note ?? "")}`.trim().slice(0, 300) };
+  // A box refused or a link that left, on a posting parked anyway: said first in its note.
+  if (st.held && outcome.status === "needs_help" && !String(outcome.note ?? "").startsWith(st.held)) return { ...outcome, note: `${st.held} ${String(outcome.note ?? "")}`.trim().slice(0, 300) };
+  return outcome;
 }
 
 /** A posting's counts by kind, for its own record (true/false of the person's data only). */
