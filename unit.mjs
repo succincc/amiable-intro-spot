@@ -6239,7 +6239,7 @@ quiet.hideJob({ company: "ZQ" });
   check("catalogue: eligible is at the bar and not set aside for place", [cat.eligible({ score: 7 }, 5), cat.eligible({ score: 4 }, 5), cat.eligible({ score: 8, skip_reason: "workday / 37 mi away (limit 25)" }, 5), cat.eligible({ score: 8, skip_reason: "closed" }, 5), cat.eligible({ score: 8 }, null)], [true, false, false, true, false]);
   const { rows, candidates } = cat.catalogueRows({
     companies: [{ name: "Acme Inc", ats: "greenhouse", enabled: true }, { name: "Idle Co", ats: "lever", enabled: true }],
-    candidates: [{ name: "Regional Hospital", ats: null, status: "failed" }, { name: "Acme", ats: "greenhouse", status: "ok" }, { name: "Breezy Shop", ats: "breezy", status: "ok" }, { name: "County Clinic", ats: "breezy", status: "pending" }],
+    candidates: [{ name: "Regional Hospital", ats: null, status: "failed" }, { name: "Acme", ats: "greenhouse", status: "ok" }, { name: "Breezy Shop", ats: "breezy", status: "ok" }, { name: "County Clinic", ats: "breezy", status: "pending" }, { name: "Quiet Oracle Shop", ats: null, status: "ok", note: "browser: runs on oracle at x, read by its own job" }],
     jobs: [
       { company: "Acme", ats: "greenhouse", distance_miles: 10, score: 7, applied_at: "2026-11-30T00:00:00Z", attempts: 1 },
       { company: "ACME, Inc.", ats: "greenhouse", distance_miles: 60, score: 3 },
@@ -6249,7 +6249,7 @@ quiet.hideJob({ company: "ZQ" });
       { company: "Faraway Remote", ats: "eightfold", distance_miles: null, remote: true, score: 6, attempts: 1 },
       { company: "County Clinic", ats: "breezy", distance_miles: 5, score: 2 },
     ],
-    radius: 25, bar: 5, readSystems: ["breezy"], isSent: (j) => Boolean(j.applied_at),
+    radius: 25, bar: 5, readSystems: ["breezy", "oracle"], known: ["oracle", "breezy"], isSent: (j) => Boolean(j.applied_at),
   });
   check("catalogue: within reach is up to twice the person's radius, whatever the radius", [cat.bandRank(cat.bandOf(90, 60), 60), cat.bandRank(cat.bandOf(150, 100), 100), cat.bandRank(cat.bandOf(60, 20), 20), cat.bandRank(cat.bandOf(30, 20), 20), cat.bandRank("remote", 20)], [1, 1, 2, 1, 1]);
   const line = (r) => `${r.system}|${r.band}|${r.reader}:${r.employers},${r.found},${r.eligible},${r.tried},${r.sent}`;
@@ -6260,8 +6260,9 @@ quiet.hideJob({ company: "ZQ" });
     "greenhouse|within 25 mi|board watched:1,2,1,1,1",
     "lever|no posting in the window|board watched:1,0,0,0,0",
     "oracle|within 25 mi|found elsewhere only:1,2,2,1,0",
+    "oracle|no posting in the window|careers page read:1,0,0,0,0",
   ]);
-  check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1, "ok|25-50 mi": 1, "pending|within 25 mi": 1 });
+  check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1, "ok|25-50 mi": 1, "pending|within 25 mi": 1, "ok|no posting in the window": 1 });
   check("catalogue: a careers page's system from its resolver note, known names only", [cat.namedSystem({ note: "browser: runs on icims at careers-x.icims.com, read by its own job" }, ["icims", "taleo"]), cat.namedSystem({ note: "browser: runs on taleo (enterprise) at x" }, ["taleo"]), cat.namedSystem({ note: "runs on Acme Secret Portal" }, ["icims"]), cat.namedSystem({ ats: "workday", note: "" }, []), cat.namedSystem({ note: "" }, [])], ["icims", "taleo", null, "workday", null]);
   check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["breezy", 1, 1], ["eightfold", 1, 1]]);
 }

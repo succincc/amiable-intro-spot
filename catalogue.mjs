@@ -77,12 +77,13 @@ export function eligible(j, bar) {
  * candidates   [{ name, ats, status }]
  * jobs         [{ company, ats, remote, distance_miles, score, skip_reason, applied_at, apply_mode, attempts }]
  * readSystems  systems a reader here reads from a resolved careers page (atsid.mjs readers)
+ * known        system names atsid.mjs knows, for a careers page's resolver note
  * isSent       (job) => whether ApplyNow sent it (reporting.mjs ours)
  *
  * Returns rows { system, band, reader, employers, found, eligible, tried, sent }
  * and per-candidate-status counts by band.
  */
-export function catalogueRows({ companies = [], candidates = [], jobs = [], radius = 25, bar = null, readSystems = [], isSent = (j) => Boolean(j.applied_at) } = {}) {
+export function catalogueRows({ companies = [], candidates = [], jobs = [], radius = 25, bar = null, readSystems = [], known = [], isSent = (j) => Boolean(j.applied_at) } = {}) {
   const emp = new Map();
   const get = (name) => {
     const k = employerKey(name);
@@ -101,7 +102,7 @@ export function catalogueRows({ companies = [], candidates = [], jobs = [], radi
     if (!e) continue;
     // A resolved one outranks one still waiting or failed for the same name.
     const rank = { ok: 0, pending: 1, failed: 2, skipped: 3 };
-    if (e.cand == null || (rank[c.status] ?? 4) < (rank[e.cand] ?? 4)) { e.cand = c.status ?? "-"; e.candAts = c.ats ?? e.candAts; }
+    if (e.cand == null || (rank[c.status] ?? 4) < (rank[e.cand] ?? 4)) { e.cand = c.status ?? "-"; e.candAts = namedSystem(c, known) ?? e.candAts; }
   }
   for (const j of jobs) { const e = get(j.company); if (e) e.jobs.push(j); }
   const reads = new Set(readSystems.map((s) => String(s).toLowerCase()));
@@ -205,7 +206,7 @@ if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("cata
   const companies = await all("companies?select=name,ats,enabled&order=id.asc");
   const candidates = await all("company_candidates?select=name,ats,status,note&order=id.asc");
   const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,remote,distance_miles,score,skip_reason,applied_at,apply_mode,attempts&order=id.asc`);
-  const { rows, candidates: cands } = catalogueRows({ companies, candidates, jobs, radius, bar, readSystems: READ_HERE, isSent: (j) => ours(j) });
+  const { rows, candidates: cands } = catalogueRows({ companies, candidates, jobs, radius, bar, readSystems: READ_HERE, known: CATALOGUE.map((c) => c.name), isSent: (j) => ours(j) });
 
   console.log(`catalogue, ${DAYS} days: employers ${rows.reduce((n, r) => n + r.employers, 0)} (boards watched ${companies.filter((c) => c.enabled !== false).length}, careers pages on the shared list ${candidates.length}); postings found ${jobs.length}; radius ${radius} mi; the person's bar ${bar ?? "not set"}`);
   console.log("  system | band | reader: employers, found, eligible, tried, sent");
