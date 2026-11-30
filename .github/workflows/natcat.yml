@@ -94,7 +94,10 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          APPLY: ${{ github.event.inputs.apply == 'true' && (vars.CATALOGUE_GROWTH == 'on' || github.event.inputs.by_hand == 'true') }}
+          # Growth is on unless the repository variable CATALOGUE_GROWTH says off
+          # (30 Nov 2026: the first 200 imported employers went through the
+          # resolver); each run still adds at most its max, with a backlog cap.
+          APPLY: ${{ github.event.inputs.apply == 'true' && ((vars.CATALOGUE_GROWTH || 'on') == 'on' || github.event.inputs.by_hand == 'true') }}
           CATALOGUE_MAX: ${{ github.event.inputs.max || '400' }}
           CATALOGUE_SOURCES: ${{ github.event.inputs.sources || 'found,fdic,ipeds' }}
           CATALOGUE_READ_LISTS: ${{ github.event.inputs.cold == 'true' && 'always' || '' }}

@@ -210,7 +210,7 @@ jobs:
           indexes.yml|720|apply=true
           crawl.yml|24|apply=true
           nearby.yml|72|apply=true
-          natcat.yml|6|apply=true
+          natcat.yml|6|apply=true,cold_in=true,max=400
           outreach.yml|6|mode=send
           summary.yml|20|dry=false|12
           "
