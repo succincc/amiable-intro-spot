@@ -42,6 +42,8 @@ export const STATE_CODE = {
   wisconsin: "WI", wyoming: "WY", "district of columbia": "DC", "puerto rico": "PR",
 };
 const CODES = new Set(Object.values(STATE_CODE));
+// The states' whole names, longest first ("west virginia" before "virginia").
+const STATE_NAMES = Object.keys(STATE_CODE).sort((a, b) => b.length - a.length);
 const stateOf = (t) => {
   const s = String(t ?? "").trim();
   if (/^[A-Za-z]{2}$/.test(s) && CODES.has(s.toUpperCase())) return s.toUpperCase();
@@ -191,6 +193,15 @@ function onePlace(piece) {
   // "US NJ Princeton", "NJ Princeton": the state's letters first, with only
   // a space after them, and the town after that.
   { const m = s.match(/^(?:(?:US|USA)\s+)?([A-Z]{2})\s+([A-Za-z].*)$/); if (m && CODES.has(m[1]) && !/,/.test(m[2])) s = `${m[2]}, ${m[1]}`; }
+  // "Princeton New Jersey": a town and its state's whole name with no comma
+  // between them. Only where the list holds that town in that state.
+  if (!/[,:]|\s[-–—]\s/.test(s)) {
+    for (const name of STATE_NAMES) {
+      if (s.length <= name.length + 1 || s.slice(-name.length - 1).toLowerCase() !== ` ${name}`) continue;
+      const town = s.slice(0, -name.length - 1).trim();
+      if (townAt(town, STATE_CODE[name])) { s = `${town}, ${STATE_CODE[name]}`; break; }
+    }
+  }
   // Its parts, whichever way round: "Florham Park, NJ", "NJ - Florham Park - 100 Park Ave", "US-NJ-Princeton".
   // "US-NJ-Florham Park-100 Park Ave": hyphens with no room around them, in a string that opens with a country or a state.
   if (/^(?:usa?-)?[A-Z]{2}-\S/.test(s)) s = s.replace(/-/g, ", ");
@@ -339,7 +350,12 @@ export function readLocation(location, more = {}) {
       else unread.push(p);
     }
   };
-  take(raw);
+  // "Princeton, NJ +2 more", "Princeton, NJ and 3 other locations": the
+  // places not named are places still unread, so a far one named is never
+  // taken as the whole answer.
+  const moreOf = raw.match(/\s*(?:\+\s*(\d+)\s*more(?:\s+locations?)?|\band\s+(\d+)\s+(?:other|more)\s+locations?)\s*$/i);
+  take(moreOf ? raw.slice(0, moreOf.index) : raw);
+  if (moreOf) unread.push(`${moreOf[1] ?? moreOf[2]} more`);
 
   // Where the field names no town, the posting's own words may: "Location:
   // Parsippany, NJ", "based in our Austin, TX office". Only a town with its

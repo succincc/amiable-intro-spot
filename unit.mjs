@@ -6627,6 +6627,16 @@ quiet.hideJob({ company: "ZQ" });
     { location: "Trenton, NJ", skip_reason: "40 mi away (limit 25)", score: 9 },
   ];
   const t = PL.tallyHeld(held, who, 5);
+  // Two shapes the reading of places did not take: a town and its state's
+  // whole name with no comma, only where the list holds that town there; and
+  // "+2 more" after a place, the places not named kept as unread so a far
+  // one named is never the whole answer.
+  const G = (x) => { const r = readLocation(x); return [r.places.map((p) => p.name), r.states, r.unread]; };
+  check("place reading: \"Town Statename\" placed only where the list holds the town there; \"+N more\" kept as unread", [
+    G("Princeton New Jersey"), G("Charleston West Virginia"), G("Nowhereville New Jersey"), G("Trenton, NJ +2 more"), G("Trenton, NJ and 3 other locations"), G("Trenton, NJ"),
+  ], [
+    [["Princeton, NJ"], [], []], [["Charleston, WV"], [], []], [[], [], ["Nowhereville New Jersey"]], [["Trenton, NJ"], [], ["2 more"]], [["Trenton, NJ"], [], ["3 more"]], [["Trenton, NJ"], [], []],
+  ]);
   check("place not read: the held postings judged by the current reading and the person's own radius; shapes carry no name", [t.held, t.over_bar, t.by, t.by_over_bar, t.own_state_alone, t.shapes, PL.shapeOf("Hybrid - Trenton, NJ 08608")], [6, 4, { "in reach": 1, "too far": 1, abroad: 1, remote: 1, "a state alone": 1, "still unread": 1 }, { "in reach": 1, "too far": 1, remote: 1, "a state alone": 1 }, 1, { ST: 1, "a9 a 9": 1 }, "a - a, ST 9"]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
