@@ -17,7 +17,16 @@ export type ReviewResult = {
   /** False until the database holds who said each answer (migration 20261129110000): then only parked questions can be saved. */
   ready: boolean;
   items: ReviewItem[];
+  /** Postings parked on a question for the person; more than answering the items shown sends (use unlockedByShown for that). */
   waitingPostings: number;
+  /** Postings every one of whose questions is among the items shown (not cut short): answering them sends these. */
+  unlockedByShown: number;
+  /** Postings some of whose questions are shown, that also wait on something else (a cut-short or unshown question, a sign-in). */
+  partlyResolvedByShown: number;
+  /** Postings waiting only on questions the form cut short, which ApplyNow re-reads whole. */
+  waitingOnCut: number;
+  /** Postings none of whose blockers is shown here (a skipped fact or question, an account or human check). */
+  otherBlockers: number;
   answeredStillWaiting: number;
   requiredToUnblock: number;
   facts: Record<string, ReviewClass>;
@@ -37,6 +46,10 @@ export const listReview = createServerFn({ method: "POST" })
       ready,
       items: review.entries.map(publicItem),
       waitingPostings: review.waitingPostings,
+      unlockedByShown: review.unlockedByShown,
+      partlyResolvedByShown: review.partlyResolvedByShown,
+      waitingOnCut: review.waitingOnCut,
+      otherBlockers: review.otherBlockers,
       answeredStillWaiting: review.answeredStillWaiting,
       requiredToUnblock: review.requiredToUnblock,
       facts: review.facts,

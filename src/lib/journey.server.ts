@@ -409,7 +409,9 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     (async () => {
       const { loadReview } = await import("@/lib/review.server");
       const { review: r } = await loadReview(db);
-      return { waiting: r.requiredToUnblock, postings: r.waitingPostings };
+      // The applications answering the questions shown sends now, not every
+      // one parked (review.ts unlockedByShown): never more than it does.
+      return { waiting: r.requiredToUnblock, postings: r.unlockedByShown };
     })(),
     // What cannot wait (urgent_notices), once notices are live: only rows the
     // pass has marked live are shown, so a database that only records shows none.

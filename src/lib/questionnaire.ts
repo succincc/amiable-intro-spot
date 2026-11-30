@@ -713,7 +713,17 @@ export type Questionnaire = {
   waitingPostings: number;
   /** Of those, the ones whose every question is answered, waiting for the applier to go back to them. */
   answeredStillWaiting: number;
+  /**
+   * Per posting parked on a question for the person: the groups (keys) it
+   * still waits on, and whether it also stopped on an account or human check
+   * that no answer settles (review.ts counts what answering unlocks from it).
+   */
+  blocking: Array<{ jobId: string; keys: string[]; account: boolean }>;
 };
+
+/** A stop no answer of the person's settles: a sign-in, an account, a human check. */
+const ACCOUNT_STOP =
+  /password|passcode|verification code|\bpin\b|captcha|human check|not a robot|sign[ -]?in\b|log[ -]?in\b|create (an |your )?account/i;
 
 /** A posting parked on a missing answer that was never sent: the only kind a questionnaire is for. */
 export function parkedOnAnswer(j: WaitingJob): boolean {
@@ -774,12 +784,15 @@ export function buildQuestionnaire(input: {
   const open = new Map<string, Set<string>>(); // job -> the groups it still waits on
   let waitingPostings = 0;
   let answeredStillWaiting = 0;
+  const blockingOut: Questionnaire["blocking"] = [];
 
   for (const j of input.jobs) {
     if (!parkedOnAnswer(j)) continue;
-    const stops = stopItems(j.last_error).filter((s) => forPerson(s.item));
+    const all = stopItems(j.last_error);
+    const stops = all.filter((s) => forPerson(s.item));
     if (!stops.length) continue;
     waitingPostings++;
+    const account = all.some((s) => !forPerson(s.item) && ACCOUNT_STOP.test(s.item));
     const company = j.company ?? null;
     const blocking = new Set<string>();
     for (const s0 of stops) {
@@ -923,6 +936,7 @@ export function buildQuestionnaire(input: {
     }
     open.set(j.id, blocking);
     if (!blocking.size) answeredStillWaiting++;
+    else blockingOut.push({ jobId: j.id, keys: [...blocking], account });
   }
 
   const out: Group[] = [];
@@ -977,7 +991,7 @@ export function buildQuestionnaire(input: {
   out.sort(
     (a, b) => b.blocks - a.blocks || b.frees - a.frees || a.question.localeCompare(b.question),
   );
-  return { groups: out, waitingPostings, answeredStillWaiting };
+  return { groups: out, waitingPostings, answeredStillWaiting, blocking: blockingOut };
 }
 
 /**

@@ -278,6 +278,8 @@ export type FeedItem = {
   dueText?: string | null;
   due?: string | null;
   noticeId?: string;
+  /** On an item for one assessment: its id (assessments.id), the one key it is shown under. */
+  assessmentId?: string;
 };
 
 export type FeedCounts = Record<FeedKind, number>;
@@ -392,7 +394,7 @@ export function buildFeed(input: {
   jobs: JobRow[];
   emails: EmailRow[];
   assessments: AssessmentRow[];
-  /** Questions to answer and postings they hold (the review's counts). */
+  /** Questions to answer, and the postings answering those shown sends now (the review's counts). */
   questions: { waiting: number; postings: number };
   since: string;
   limit?: number;
@@ -556,7 +558,11 @@ export function buildFeed(input: {
       title: `${plural(input.questions.waiting, "question")} to answer`,
       employer: null,
       jobId: null,
-      action: `Answer once; ${plural(input.questions.postings, "application")} then go${input.questions.postings === 1 ? "es" : ""} out`,
+      // postings: what answering the questions shown sends now (review.ts unlockedByShown).
+      action:
+        input.questions.postings > 0
+          ? `Answer once; ${plural(input.questions.postings, "application")} then go${input.questions.postings === 1 ? "es" : ""} out`
+          : "Answer once; each application waiting on them goes out when all its questions are answered",
       link: "/review",
     });
   }
@@ -603,10 +609,15 @@ export function buildFeed(input: {
     items.push(urgentItem(n, (n.job_id ? byId.get(n.job_id)?.company : null) ?? null));
   }
 
+  // One item per assessment, however many times its row was read.
+  const seenAssessment = new Set<string>();
   for (const a of input.assessments) {
     if (a.status !== "invited" && a.status !== "reminded") continue;
+    if (!a.id || seenAssessment.has(a.id)) continue;
+    seenAssessment.add(a.id);
     const job = a.job_id ? byId.get(a.job_id) : undefined;
     items.push({
+      assessmentId: a.id,
       kind: "assessment",
       needsYou: true,
       at: a.invited_at,

@@ -47,37 +47,22 @@ export type AssessmentRow = {
   nudges?: number;
 };
 
-/** Open ones first (soonest due first), then the rest, newest first. */
+/**
+ * Open ones first (soonest due first), then the rest, newest first. A
+ * database error is raised for the panel to show (assessments-read.ts);
+ * `ready` is false only while the table is not there yet.
+ */
 export const listAssessments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const cols =
-      "id,job_id,provider,kind,ai_stance,link,due_text,due_at,status,practice,ready,invited_at,completed_at,job:jobs(title,company)";
-    const read = (select: string) =>
+  .handler(async ({ context }): Promise<{ rows: AssessmentRow[]; ready: boolean }> => {
+    const { readAssessments } = await import("@/lib/assessments-read");
+    return readAssessments((select) =>
       context.supabase
         .from("assessments" as never)
         .select(select)
         .order("invited_at", { ascending: false })
-        .limit(100);
-    const agent = "provider_key,test_kind,executor,executor_reason,permission_evidence,brief,page_status,completed_by,resumed_at,source";
-    let { data, error } = await read(`${cols},delegation,${agent},due_from,closed_reason,early_reminded_at,reminded_at,final_reminded_at,nudges`);
-    // Before the deadline columns' migration is applied, the rest still shows.
-    if (error) ({ data, error } = await read(`${cols},delegation,${agent}`));
-    // Before the assessment agent's migration is applied, the rest still shows.
-    if (error) ({ data, error } = await read(`${cols},delegation`));
-    // Before the delegation column's migration is applied, the rest still shows.
-    if (error) ({ data, error } = await read(cols));
-    // Before the table exists, there is nothing to show rather than an error.
-    if (error) return { rows: [] as AssessmentRow[], ready: false };
-    const rows = (data ?? []) as unknown as AssessmentRow[];
-    const open = (r: AssessmentRow) => r.status === "invited" || r.status === "reminded";
-    rows.sort((a, b) => {
-      if (open(a) !== open(b)) return open(a) ? -1 : 1;
-      if (open(a))
-        return (Date.parse(a.due_at ?? "") || Infinity) - (Date.parse(b.due_at ?? "") || Infinity);
-      return Date.parse(b.invited_at) - Date.parse(a.invited_at);
-    });
-    return { rows, ready: true };
+        .limit(100),
+    );
   });
 
 /**
