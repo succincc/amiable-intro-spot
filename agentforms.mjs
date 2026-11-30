@@ -360,7 +360,7 @@ function reactSelect(input, n, options) {
   const open = () => {
     if (menu) return; menu = document.createElement("div"); menu.id = "react-select-" + n + "-listbox"; menu.setAttribute("role", "listbox"); menu.className = "select__menu";
     const draw = () => { const q = input.value.toLowerCase(); menu.innerHTML = options.filter((o) => o.toLowerCase().includes(q)).map((o, i) => '<div role="option" id="react-select-' + n + '-option-' + i + '" class="select__option">' + o + "</div>").join("") || '<div class="select__menu-notice">No options</div>';
-      menu.querySelectorAll("[role=option]").forEach((el) => el.addEventListener("mousedown", (e) => { e.preventDefault(); box.dataset.value = el.textContent; box.querySelector(".select__placeholder").textContent = el.textContent; input.value = ""; close(); })); };
+      menu.querySelectorAll("[role=option]").forEach((el) => el.addEventListener("mousedown", (e) => { e.preventDefault(); box.dataset.value = el.textContent; box.querySelector(".select__placeholder, .select__single-value").outerHTML = '<div class="select__single-value">' + el.textContent + "</div>"; input.value = ""; close(); })); };
     draw(); input._draw = draw; box.after(menu); input.setAttribute("aria-expanded", "true"); input.setAttribute("aria-controls", menu.id); };
   input.addEventListener("focus", open); input.addEventListener("mousedown", open);
   input.addEventListener("input", () => { open(); input._draw(); }); input.addEventListener("blur", () => setTimeout(close, 150));

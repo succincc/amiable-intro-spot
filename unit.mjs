@@ -5511,9 +5511,11 @@ quiet.hideJob({ company: "ZQ" });
     A.secondChance(o([{ text: "+1", value: "US" }, { text: "+1 CA", value: "CA" }, { text: "+44", value: "GB" }]), "United States", "Country code")?.value,
     A.secondChance(o(["+1 Canada", "+1 United States minor outlying islands", "+44"]), "Canada", "Country code"),
     A.secondChance(o(["New Jersey, United States"]), "Princeton, NJ", "Your favourite place?"),
+    A.secondChance(o(["Newark, NJ", "New York, NY", "Remote"]), "Princeton, NJ", "Where are you located?"),
+    A.secondChance(o(["Princeton, NJ area", "New York, NY"]), "Princeton, NJ", "Which area are you based in?")?.text,
     A.secondChance(o(["Yes", "No"]), "Yes", "Are you authorized?"),
     ["Subscribe", "Sign up", "Get job alerts", "Join our newsletter", "Notify me", "Submit application"].map((w) => A.classifyControl({ kind: "button", text: w }, { fields: 2 })),
-  ], ["New Jersey, United States", "+1 United States", "US", null, null, null, ["never", "never", "never", "never", "never", "submit"]]);
+  ], ["New Jersey, United States", "+1 United States", "US", null, null, null, "Princeton, NJ area", null, ["never", "never", "never", "never", "never", "submit"]]);
 
   check("fall-back reader: a box whose names disagree about what it asks is never typed into; a private detail in any of its names holds it; a phone retyped in its other shape once", [
     A.namesDisagree({ names: ["First name", "Email address"] }), A.namesDisagree({ names: ["Phone *", "Phone number"] }), A.namesDisagree({ names: ["Phone *", "Country code"] }),

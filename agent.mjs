@@ -954,6 +954,9 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     return true;
   };
+  // A button that sends its form when pressed (a button in a form with no
+  // type, or of type submit): never pressed as an answer or to open a list.
+  const sendsForm = (el) => (el.tagName === "BUTTON" && Boolean(el.form) && (el.getAttribute("type") || "submit").toLowerCase() === "submit") || (el.tagName === "INPUT" && /^(submit|image)$/i.test(el.getAttribute("type") || ""));
   // An element's own document or open shadow root: its label and the
   // words it names by id are looked for there first.
   const rootOf = (e) => (e && e.getRootNode ? e.getRootNode() : document);
@@ -1024,7 +1027,10 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     if (!NAME_PART.test(part)) return own;
     const fs = e.closest("fieldset, [role=group]");
     const head = fs ? txt(fs.querySelector("legend")?.innerText || fs.getAttribute("aria-label") || (fs.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, fs)).filter(Boolean).map((x) => x.innerText).join(" ")) : "";
-    if (!/\bname\b/i.test(head) || /\bname\b/i.test(part)) return own;
+    // Only under a plain heading for the applicant's own name ("Name",
+    // "Full name", "Your name"): "Emergency contact name" or "Mother's
+    // maiden name" over "First" and "Last" is somebody else's.
+    if (!/^(your |full |legal |applicant'?s? |candidate'?s? )?(full )?name\s*\*?\s*:?\s*\*?$/i.test(head) || /\bname\b/i.test(part)) return own;
     return `${part.split(/\s+/)[0]} name${/\*/.test(own + head) ? " *" : ""}`;
   };
   const required = (e) => e.required || e.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelOf(e) || near(e));
@@ -1082,16 +1088,22 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     }
     if (role === "combobox" || e.getAttribute("aria-haspopup") === "listbox") {
       if (tag === "input" && !role && e.getAttribute("aria-haspopup") !== "listbox") continue;
+      if (sendsForm(e)) continue;
       const list = byId(e.getAttribute("aria-controls"), e) || byId(e.getAttribute("aria-owns"), e);
       const options = list ? Array.from(list.querySelectorAll("[role=option]")).map((o) => ({ text: txt(o.innerText) || txt(o.getAttribute("aria-label")) })).filter((o) => o.text) : [];
       const holds = txt(e.value ?? e.innerText);
       // A searchable list drawn round an input (its choice shown beside the
       // input, not in it, and its options written only while it is open):
       // what the list's own box shows now, where it is not a placeholder.
-      const unset = /^(select|choose|please (select|choose)|search|type to search|--|-\s*select|start typing)\b/i;
-      const control = tag === "input" ? e.closest('[class*="control" i], [class*="select" i]') ?? e.parentElement?.parentElement : null;
-      const shows = control ? txt(control.innerText) : "";
-      const filled = (Boolean(holds) && !unset.test(holds) && (options.some((o) => o.text === holds) || (!list && tag !== "input"))) || (tag === "input" && Boolean(shows) && !unset.test(shows) && shows !== txt(labelOf(e)));
+      const unset = /^(select|choose|please|search|type to|find|start typing|pick|--|\u2014|\u2013|-\s*select|none)\b|^[-\u2013\u2014\s]*$|(\.\.\.|\u2026)\s*$/i;
+      const asked = txt(labelOf(e)).replace(/[*:]/g, "").trim().toLowerCase();
+      // What the list's own box shows: a leaf of it that is not its
+      // placeholder, not its label and not the input (a choice shown beside
+      // the input, as searchable lists draw it).
+      const control = tag === "input" ? e.closest('[class*="control" i]') ?? e.parentElement : null;
+      const leaves = control ? Array.from(control.querySelectorAll("*")).filter((x) => x !== e && !x.children.length && !x.closest("label, [role=listbox]") && !/placeholder/i.test(String(x.className))).map((x) => txt(x.innerText)).filter(Boolean) : [];
+      const chosenLeaf = leaves.some((t) => !unset.test(t) && !/\*/.test(t) && t.replace(/[*:]/g, "").trim().toLowerCase() !== asked);
+      const filled = (Boolean(holds) && !unset.test(holds) && (options.some((o) => o.text === holds) || (!list && tag !== "input" && holds.replace(/[*:]/g, "").trim().toLowerCase() !== asked))) || (tag === "input" && chosenLeaf);
       entries.push({ n: mark(e), kind: "combobox", label: labelOf(e) || near(e), required: required(e), filled, options, list: Boolean(list) });
       continue;
     }
@@ -1119,6 +1131,7 @@ function readInPage({ start, fieldSelector, maxBoxes, maxControls }) {
     toggles.get(box).push(b);
   }
   for (const [box, members] of toggles) {
+    if (members.some(sendsForm)) continue;
     if (members.length < 2 || members.length > 12 || !members.some(shown) || members.some((m) => !txt(m.innerText || m.getAttribute("aria-label")) || txt(m.innerText).length > 60)) continue;
     for (const m of members) m.setAttribute("data-apn-toggle", "1");
     const question = txt(box.getAttribute("aria-label")) || txt((box.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => byId(id, box)).filter(Boolean).map((x) => x.innerText).join(" ")) || txt(box.querySelector("legend")?.innerText) || near(box);
@@ -1252,6 +1265,9 @@ async function doFill(page, e, value, pick) {
   return false;
 }
 
+/** The United States' states and their two-letter codes (a place written either way). */
+const US_STATES = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
+
 /**
  * A list's line for an answer the caller's own chooser found no line for,
  * where the same fact is plainly written another way in the list, and only
@@ -1267,7 +1283,16 @@ export function secondChance(options, value, label) {
   if (!want || !(options ?? []).length) return null;
   if (/,\s*[A-Za-z]{2,}\s*$/.test(want) && /\b(based|located|location|live|living|reside|city|region|area|where are you)\b/i.test(asked)) {
     const i = placeOption(options.map((o) => o.text), want);
-    if (i >= 0) return options[i];
+    // Only a line that names the person's own town, or their state and no
+    // town at all: never another town of the same state.
+    if (i >= 0) {
+      const line = plain(options[i].text).toLowerCase();
+      const town = want.split(",")[0].trim().toLowerCase();
+      const code = want.split(",").pop().trim().toUpperCase();
+      const state = (US_STATES[code] ?? code).toLowerCase();
+      const first = line.split(",")[0].trim();
+      if (line.includes(town) || first === state || first === code.toLowerCase()) return options[i];
+    }
   }
   if (/\b(country|dial(l)?ing|calling) code\b|\bphone (country|prefix)\b|\bcountry\b.*\bphone\b/i.test(asked) && /^(united states( of america)?|usa?|u\.s\.(a\.)?)$/i.test(want)) {
     const one = (o) => /(^|[^\d+])\+1(?!\d)/.test(` ${o.text}`) || String(o.value ?? "") === "+1";
@@ -1288,43 +1313,51 @@ export function secondChance(options, value, label) {
  */
 async function pickInList(e, l, value, pick) {
   const frame = e.frame;
+  const norm = (t) => seen(t).toLowerCase();
   const optionsNow = async () => {
     const id = (await l.getAttribute("aria-controls").catch(() => null)) || (await l.getAttribute("aria-owns").catch(() => null));
     const scope = id ? frame.locator(`[id="${id}"]`) : frame.locator("[role=listbox]:visible").first();
-    const texts = await scope.locator("[role=option]").evaluateAll((xs) => xs.filter((x) => x.getBoundingClientRect().height > 0).map((x) => (x.innerText || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 400)).catch(() => []);
-    return { scope, list: texts.map((t) => ({ text: seen(t).slice(0, 300), shown: t })) };
+    const texts = await scope.locator("[role=option]").evaluateAll((xs) => xs.map((x) => (x.getBoundingClientRect().height > 0 ? (x.innerText || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim() : "")).slice(0, 400)).catch(() => []);
+    // Each line with its place among the options as the page has them, so
+    // the one pressed is the one chosen, never one that merely contains it.
+    return { scope, list: texts.map((t, i) => ({ text: seen(t).slice(0, 300), shown: t, at: i })).filter((o) => o.text) };
+  };
+  let typed = false;
+  const giveUp = async () => {
+    if (typed) await l.fill("", { timeout: 2000 }).catch(() => {});
+    await l.press("Escape").catch(() => {});
+    return false;
   };
   await l.click({ timeout: 4000 }).catch(() => {});
   await sleep(300);
   let { scope, list } = await optionsNow();
-  if (!list.length && e.options?.length) list = e.options.map((o) => ({ text: o.text, shown: o.shown ?? o.text }));
   // A searchable list that shows nothing until it is typed into: the
-  // answer's first words typed into its own box, then its lines read.
+  // answer's first words typed into its own box, then its lines read. What
+  // was typed is taken out again where no line is chosen.
   if (!list.length && (await l.evaluate((x) => x.tagName === "INPUT").catch(() => false))) {
+    typed = true;
     await l.fill(String(value).split(/[,(]/)[0].trim().slice(0, 40), { timeout: 3000 }).catch(() => {});
     await sleep(600);
     ({ scope, list } = await optionsNow());
   }
   const chosen = list.length ? pick(list, value, e.label) ?? secondChance(list, value, e.label) : null;
-  if (!chosen) {
-    await l.press("Escape").catch(() => {});
-    return false;
-  }
-  const opt = scope.locator("[role=option]").filter({ hasText: chosen.shown ?? chosen.text }).first();
-  if (!(await opt.count().catch(() => 0))) { await l.press("Escape").catch(() => {}); return false; }
+  if (!chosen || !Number.isInteger(chosen.at)) return await giveUp();
+  const opt = scope.locator("[role=option]").nth(chosen.at);
+  if (norm(await opt.innerText().catch(() => "")) !== norm(chosen.shown ?? chosen.text)) return await giveUp();
   await opt.click({ timeout: 4000 }).catch(() => {});
   await sleep(250);
-  // Read back: the box itself, or the list's own box round it, shows the line.
-  const holds = await l.evaluate((x) => {
-    // A list still open beside the box says every line: its words are not
-    // the box's.
-    const own = (el) => { let t = el.innerText ?? ""; for (const lb of el.querySelectorAll("[role=listbox], [role=option]")) t = t.replace(lb.innerText ?? "", ""); return t; };
-    const parts = [x.value ?? "", own(x)];
-    let p = x.parentElement;
-    for (let d = 0; p && d < 3; d++, p = p.parentElement) parts.push(own(p));
-    return parts.join(" | ");
-  }).catch(() => "");
-  return seen(holds).toLowerCase().includes(plain(chosen.text).toLowerCase());
+  // Read back: the box's own value or words, or one piece of the list's own
+  // box that says exactly the line (never the question's words round it).
+  const want = norm(chosen.text);
+  const ok = await l.evaluate((x, w) => {
+    const n = (t) => String(t ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+    if (n(x.value) === w || n(x.innerText) === w || n(x.querySelector?.(".val, [class*=value i]")?.innerText) === w) return true;
+    const control = x.closest('[class*="control" i]') ?? x.parentElement;
+    if (!control) return false;
+    return Array.from(control.querySelectorAll("*")).some((y) => y !== x && !y.children.length && !y.closest("label, [role=listbox]") && n(y.innerText) === w);
+  }, want).catch(() => false);
+  if (!ok && typed) await l.fill("", { timeout: 2000 }).catch(() => {});
+  return ok;
 }
 
 /** Whether the screen changed after a press: address, or what is on it. */
@@ -1948,7 +1981,11 @@ export async function runAgent(page, ctx) {
         { const t = tripped(); if (t) return end(t); }
         if (a.op === "fill") {
           const ok = await doFill(page, e, a.value, ctx.pick).catch(() => false);
-          if (ok && a.retry) { counts.retyped = (counts.retyped ?? 0) + 1; continue; }
+          if (ok && a.retry) {
+            counts.retyped = (counts.retyped ?? 0) + 1;
+            if (String(a.value).trim().length >= 4) state.typed.add(String(a.value).trim());
+            continue;
+          }
           if (ok) {
             counts.filled++; state.filled++;
             const source = a.source ?? ctx.sourceOf?.(a.asked ?? e.label) ?? "the answer stack";
@@ -1989,6 +2026,8 @@ export async function runAgent(page, ctx) {
           state.revisits = (state.revisits ?? 0) + 1;
           counts.revisits = (counts.revisits ?? 0) + 1;
           counts.steps--;
+          // Not a screen of its own: the screens' bound is kept for screens.
+          step--;
           continue;
         }
       }

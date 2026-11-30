@@ -10409,6 +10409,11 @@ async function applyToJobFree(context, job, profile, answers) {
  */
 async function markAnsweredOnFile(job, profile, answers, engine) {
   if (engine?.help_reason !== "incomplete" || !(trialCap(process.env.AGENT_TRIAL) || agentOn()) || fallbackFits(engine, job)) return;
+  // Not where nothing could take it anyway: a job board's posting, another
+  // person's round or a timed round in a trial (trialDecision, asked as if
+  // the boxes were answered).
+  if (trialScope(job) === "board") return;
+  if (trialCap(process.env.AGENT_TRIAL) && !trialDecision({ job, outcome: { ...engine, answeredOnFile: true } }).take) return;
   const all = await stackAnswersAll(engine.note, (await agentAnswerer(profile, job, answers)).answer).catch(() => false);
   if (all) Object.defineProperty(engine, "answeredOnFile", { value: true, enumerable: false });
 }
