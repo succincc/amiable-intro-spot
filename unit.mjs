@@ -7406,6 +7406,14 @@ if (process.features?.typescript) {
     const stale = wd.placeCache(file, { now: () => 1000 + 4 * 86_400_000 });
     check("wdplaces: budget of one read, the other left; counts only without APPLY; the cache answers next time, expires in three days", [out.read, out.deferred, out.within, out.written, out2.cached, net2.asked.length, out2.within, stale.size()], [1, 1, 1, 0, 1, 0, 1, 0]);
   }
+  // 4b. Places this machine cannot read: written in place of the count (for measure.mjs's geocoder), no distance; their shape only.
+  {
+    const net = fakeNet({ [cxs(URL1)]: [{ status: 200, body: detail("Main Campus Building", ["North Plant"]) }] });
+    const writes = [];
+    const out = await wd.resolvePass({ jobs: [job("q", URL1)], home, cfg, homeState: "CO", reader: wd.pacedReader({ fetchFn: net.fetchFn, sleep: net.sleep, now: net.now }), cache: null, write: async (j, p) => { writes.push(p); return true; } });
+    check("wdplaces: unreadable places replace the count, no distance; shape reported without names", [out.unplaced, writes.length, "distance_miles" in (writes[0] ?? {}), /;/.test(writes[0]?.location ?? ""), JSON.stringify(out.unplacedShapes)], [1, 1, false, true, JSON.stringify({ "a a a": 1 })]);
+    check("wdplaces: shapes keep state codes and numbers only", [wd.shapeOfPlace("US-NY-Rochester 2"), wd.shapeOfPlace("Denver, CO")], ["a-ST-a 9", "a, ST"]);
+  }
   // 5. The same-state rule, as measure.mjs: a nearest place in another state is not measured.
   {
     const net = fakeNet({ [cxs(URL1)]: [{ status: 200, body: detail("Cheyenne, WY", ["Seattle, WA"]) }] });

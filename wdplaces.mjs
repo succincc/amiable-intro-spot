@@ -126,6 +126,8 @@ export function pacedReader({ fetchFn = fetch, sleep = (ms) => new Promise((r) =
         return { status: "refused" };
       }
       h.refusedInRow = 0;
+      // An answer: the host is eased back towards the ordinary gap.
+      h.gap = Math.max(gapMs, Math.round(h.gap / 2));
       if (!res.ok) { stats.failed++; return { status: "failed", code: res.status }; }
       try {
         const json = JSON.parse((await res.text()).slice(0, 3_000_000));
@@ -156,6 +158,11 @@ export function placeCache(file, { ttlMs = 3 * 86_400_000, now = () => Date.now(
   };
 }
 
+const STATE_CODES = new Set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR".split(" "));
+/** A place by its shape only (a = a word, 9 = a number, ST = a state code): never a name. Pure. */
+export function shapeOfPlace(s) {
+  return String(s ?? "").slice(0, 60).replace(/[A-Za-z][A-Za-z.'&]*/g, (w) => (STATE_CODES.has(w) ? "ST" : "a")).replace(/\d+/g, "9").replace(/\s+/g, " ").trim();
+}
 const stateOfName = (n) => (String(n ?? "").match(/,\s*([A-Z]{2})$/) ?? [])[1] ?? null;
 const milesBetween = (a, b, c, d) => {
   const R = 3958.8, r = Math.PI / 180;
@@ -169,7 +176,11 @@ const milesBetween = (a, b, c, d) => {
  * -> { verdict: "within"|"beyond"|"other_state"|"abroad"|"unplaced", location, best }
  */
 export function judge(job, got, home, { radius, sameState = false, homeState = null }) {
-  const location = betterLocation(job.location, got);
+  // The record's own places, where this machine reads them better than the
+  // field; and where it reads none of them, still written in place of a mere
+  // count ("3 Locations"), so measure.mjs's geocoder can try each as written.
+  const location = betterLocation(job.location, got)
+    ?? (vague(job.location) && got?.places?.length ? got.places.slice(0, 8).join("; ") : null);
   if (!location) return { verdict: "unplaced", location: null, best: null };
   const read = readLocation(location, { title: job.title });
   const best = nearest(read, home);
@@ -203,6 +214,11 @@ export async function resolvePass({ jobs, home, cfg, homeState, reader, cache, w
     }
     const v = judge(job, got, home, { radius, sameState, homeState });
     out[v.verdict]++;
+    if (v.verdict === "unplaced") {
+      out.unplacedShapes ??= {};
+      const shape = got?.places?.length ? shapeOfPlace(got.places[0]) : "(no place in the record)";
+      out.unplacedShapes[shape] = (out.unplacedShapes[shape] ?? 0) + 1;
+    }
     if (v.verdict === "within" && job.status === "queued") out.withinQueued++;
     if (!write) continue;
     if (v.verdict === "within" || v.verdict === "beyond") {
@@ -261,5 +277,6 @@ if (isMain && env.WDPLACES_IMPORT_ONLY !== "1") {
   cache.save();
   console.log(`location resolution (Workday postings whose location is a count of places; ${APPLY ? "writing" : "counts only, nothing written"}): candidates ${out.candidates} ${JSON.stringify(out.byStatus)}; from the cache ${out.cached}; read ${out.read}; refused after every wait (429) ${out.refused}; failed ${out.failed}; left for the next run ${out.deferred}`);
   console.log(`  placed by the person's radius and rules: within ${out.within} (of them queued ${out.withinQueued}), beyond ${out.beyond}, nearest in another state under the same-state rule ${out.other_state}, abroad only ${out.abroad}, still not placed ${out.unplaced}; written ${out.written}`);
+  if (out.unplacedShapes) console.log(`  read but not placed here, by the shape of the record's first place (a = a word, 9 = a number, ST = a state code): ${JSON.stringify(Object.entries(out.unplacedShapes).sort((a, b) => b[1] - a[1]).slice(0, 12))}`);
   console.log(`  pacing: reads ${reader.stats.reads}, "too many requests" waited out ${reader.stats.waited} (${Math.round(reader.stats.waitedMs / 1000)} s), refused ${reader.stats.refused}, hosts left for the next run ${reader.stats.cooled}`);
 }
