@@ -35,10 +35,12 @@ jobs:
       - name: Ask the panel whether anything is due
         env:
           APP_URL: https://applynow.lol
+          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
         run: |
           set -uo pipefail
           code=$(curl -sS -o /tmp/tick.json -w '%{http_code}' --max-time 90 \
             -X POST "${APP_URL}/api/public/cron/tick" \
+            -H "x-engine-key: ${ENGINE_API_KEY}" \
             -H "Content-Type: application/json" -d '{}' || echo "000")
           echo "the panel answered ${code}"
           # Nothing from the panel's answer is printed as it came: this log

@@ -73,7 +73,8 @@ export const CAPABILITIES = [
   { id: "message:LOGIN", what: "the extension's own sign-in with the panel's email and password", kind: "local" },
   { id: "message:LOGOUT", what: "the extension's own sign-out", kind: "local" },
   { id: "alarm:hb", what: "the extension's heartbeat in the agent table", kind: "server", by: [{ file: "apply.mjs" }], note: "the cloud applier writes the same row as cloud-agent; the health check reads the last run as well as the heartbeat" },
-  { id: "alarm:clock", what: "asks the panel's clock route every ten minutes while the browser is open", kind: "server", by: [{ workflow: "watch.yml" }, { tick: "watch" }, { tick: "mail" }, { tick: "health" }, { tick: "calls" }], note: "a spare: the watch job asks the same route on every run, six chances an hour" },
+  // alarm:clock is gone (extension 1.4.4): the clock route answers only the
+  // engine's key, which no browser holds; watch.yml, mail.yml and crumbs.yml ask it.
   { id: "content:FILL", what: "fill a form in the open tab from the profile and answers", kind: "server", by: [{ file: "apply.mjs" }, { file: "formkit.mjs" }] },
   { id: "content:SUBMIT", what: "press Submit in the open tab", kind: "server", by: [{ file: "submitgate.mjs" }] },
   { id: "content:VERIFY", what: "read the page after Submit for a confirmation", kind: "server", by: [{ file: "apply.mjs" }] },

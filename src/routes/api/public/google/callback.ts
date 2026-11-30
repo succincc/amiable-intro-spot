@@ -26,8 +26,17 @@ export const Route = createFileRoute("/api/public/google/callback")({
           });
 
         // The user pressed Cancel, or Google refused.
+        // Only Google's short error code is passed on, never free text from
+        // the address: anybody can send a person a link to this route.
         if (error)
-          return back(error === "access_denied" ? "You cancelled the connection." : error, false);
+          return back(
+            error === "access_denied"
+              ? "You cancelled the connection."
+              : /^[a-z_]{1,40}$/.test(error)
+                ? `Google refused the connection (${error}).`
+                : "Google refused the connection.",
+            false,
+          );
         if (!code) return back("Google sent no authorisation code.", false);
 
         const { supabaseAdmin: everybody } = await import("@/integrations/supabase/client.server");

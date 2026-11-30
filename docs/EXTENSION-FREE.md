@@ -103,7 +103,7 @@ counts it apart (`reporting.mjs sentBy`).
 | `STATUS`, `TEST` | Popup counts and a sign-in check | `getActivity` and `getJourney` | server |
 | `LOGIN`, `LOGOUT` | The extension's own sign-in | n/a | local |
 | alarm `hb` | Heartbeat in `agent` | `apply.mjs` writes the same row as `cloud-agent`. The health check reads the last server round as well as the heartbeat | server |
-| alarm `clock` | Posts to `/api/public/cron/tick` every 10 minutes while the browser is open | A spare only. `watch.yml` asks the same route on every run, and the route starts the next run itself | server |
+| alarm `clock` (removed in 1.4.4) | Posted to `/api/public/cron/tick` every 10 minutes while the browser was open | Gone: the clock route answers only the engine's key (`x-engine-key`), which no browser holds. `watch.yml` asks the route on every run and the route starts the next run itself; `mail.yml` and `crumbs.yml` are the spares | server |
 | content `FILL`, `ATTACH`, `CLICK_APPLY`, `CLICK_NEXT`, `INSPECT`, `STATE` | Reads and fills the open form | `apply.mjs`, `formkit.mjs`, `pageshape.mjs` (Playwright on the runner) | server |
 | content `SUBMIT`, `VERIFY` | Presses Submit, reads the confirmation | `submitgate.mjs`, `apply.mjs` | server |
 | content `RING` | Highlights an unanswered question in the by-hand tab | The question waits in the review (`listReview` / `saveReview`) and is answered once for every posting | handoff |
@@ -174,7 +174,7 @@ session cookies from Chrome into `site_accounts`, for a scheduled job that
 signed in to those accounts with a stealth script. Two binding rules forbid
 that: "never automate a person's LinkedIn/Indeed/ZipRecruiter … account
 against those platforms' terms" and "no stealth/fingerprint evasion". It
-was never moved to the server, and it is now gone (extension 1.4.2; since 1.4.3 the extension no longer applies on its own at all,
+was never moved to the server, and it is now gone (extension 1.4.2; since 1.4.3 the extension no longer applies on its own at all, and since 1.4.4 it keeps no clock,
 `docs/BOARDS.md`): the message and the button are deleted, the extension
 asks for no board's host and keeps its page script off every board domain,
 the board runner and its stealth helpers are deleted, the Settings card is

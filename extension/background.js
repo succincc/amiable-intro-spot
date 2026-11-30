@@ -838,20 +838,11 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
 
 // Keep the heartbeat alive so the panel can show agent status.
 chrome.alarms.create("hb", { periodInMinutes: 1 });
-// A clock of its own, while the browser is open and the person signed in:
-// the panel's address the database's timer also asks (it takes no key and
-// does only what is due), so a stopped database timer or GitHub timer is
-// not the only thing that would start the next round.
-chrome.alarms.create("clock", { periodInMinutes: 10 });
+// The extension no longer keeps a clock of its own (1.4.4): the panel's
+// clock route answers only the engine's key, which no browser holds, and the
+// GitHub watch job keeps the time. An older extension's alarm is cleared.
+chrome.alarms.clear("clock").catch(() => {});
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name === "clock") {
-    try {
-      const { session } = await chrome.storage.local.get("session");
-      if (session) await fetch("https://applynow.lol/api/public/cron/tick", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    } catch {
-      /* the panel's own clocks are the main ones; this is a spare */
-    }
-    return;
-  }
+  if (alarm.name === "clock") return;
   if (running) heartbeat();
 });

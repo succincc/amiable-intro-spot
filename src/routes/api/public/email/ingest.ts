@@ -22,10 +22,8 @@ export const Route = createFileRoute("/api/public/email/ingest")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const expected = process.env["ENGINE_API_KEY"];
-        if (!expected || request.headers.get("x-engine-key") !== expected) {
-          return new Response("Unauthorized", { status: 401 });
-        }
+        const { engineKeyOk, unauthorized } = await import("@/lib/enginekey.server");
+        if (!engineKeyOk(request.headers)) return unauthorized();
 
         let payload: any;
         try {

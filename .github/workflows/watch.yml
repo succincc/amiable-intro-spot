@@ -82,6 +82,8 @@ jobs:
           LINK: ${{ github.event.inputs.link }}
           FORCE: ${{ github.event.action == 'backfill' }}
           APP_URL: https://applynow.lol
+          # The engine's key: the panel's clock route answers only the engine (tick.ts).
+          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
         run: |
           set -uo pipefail
           # One chain, not two. A run started by the timer or by hand while a
@@ -287,6 +289,7 @@ jobs:
           ask() {
             code=$(curl -sS -o /tmp/tick.json -w '%{http_code}' --max-time 120 \
               -X POST "${APP_URL}/api/public/cron/tick" \
+              -H "x-engine-key: ${ENGINE_API_KEY}" \
               -H "Content-Type: application/json" -d "$1" || echo "000")
             # Which things were done and a few counts; never the mail.
             echo "mail: the panel answered ${code} $(head -c 300 /tmp/tick.json 2>/dev/null | safe || true)"
@@ -308,7 +311,7 @@ jobs:
               for g in $(seq 0 $((MAIL_GROUPS - 1))); do
                 (
                   code=$(curl -sS -o "/tmp/tick-$g.json" -w '%{http_code}' --max-time 120 \
-                    -X POST "${APP_URL}/api/public/cron/tick" -H "Content-Type: application/json" \
+                    -X POST "${APP_URL}/api/public/cron/tick" -H "x-engine-key: ${ENGINE_API_KEY}" -H "Content-Type: application/json" \
                     -d "{\"patient\":true,\"rest\":true,\"shard\":$g,\"shards\":$MAIL_GROUPS}" || echo "000")
                   echo "$code" > "/tmp/tick-$g.code"
                 ) &

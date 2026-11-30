@@ -25,8 +25,8 @@ of it):
 - `src/lib/assessfill.ts`, `assessfill.server.ts`, `assessagent*.ts`:
   assessment links and deadlines filled from the person's own mail.
 - `src/lib/caller.ts`, `dial.ts`: the optional call's wording.
-- `public/applypilot-extension.zip`: version **1.4.3** (the extension no
-  longer applies on its own; it only helps with postings the person applies
+- `public/applypilot-extension.zip`: version **1.4.4** (the extension no
+  longer applies on its own and keeps no clock; it only helps with postings the person applies
   to themselves). It ships as it is.
 
 ## 3. Six small interface changes

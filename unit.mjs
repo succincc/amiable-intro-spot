@@ -6533,5 +6533,38 @@ quiet.hideJob({ company: "ZQ" });
     a("Are you willing to work at this location?", { location: "Aurora, CO; Austin, TX" }),
   ], ["Yes", "No", null, null, "Yes", null, null, null, null, null, null]);
 }
+{
+  // The clock route answers only the engine's key (tick.ts, 30 Nov 2026).
+  // Every scheduler that asks it sends the key from the Actions secrets, in
+  // a header, never in the address; the extension never asks it; and every
+  // engine route under /api/public checks the key with the constant-time
+  // helper before its first await of anything else.
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const rd = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const callers = [".github/workflows/watch.yml", ".github/workflows/mail.yml"].map((p) => {
+    const y = rd(p);
+    // Each curl with its continuation lines (a line ending in a backslash).
+    const curls = [...y.matchAll(/curl(?:[^\n\\]|\\(?!\n)|\\\n)*/g)].map((m) => m[0]).filter((c) => /\/api\/public\/cron\/tick/.test(c));
+    return curls.length > 0 && curls.every((c) => /-H "x-engine-key: \$\{ENGINE_API_KEY\}"/.test(c)) && /ENGINE_API_KEY: \$\{\{ secrets\.ENGINE_API_KEY \}\}/.test(y);
+  });
+  const crumbs = rd("crumbs.mjs");
+  const crumbsYml = rd(".github/workflows/crumbs.yml");
+  const ext = rd("extension/background.js") + rd("extension/content.js");
+  const routes = readdirSync(new URL("src/routes/api/public/", import.meta.url), { recursive: true }).map(String).filter((f) => f.endsWith(".ts"));
+  const open = new Set(["access/request.ts", "google/callback.ts"]);
+  const guarded = routes.filter((f) => !open.has(f)).every((f) => {
+    const src = rd(`src/routes/api/public/${f}`);
+    const hs = [...src.matchAll(/\b(?:GET|POST|PUT|PATCH|DELETE): async \(\{ request \}\) => \{\n[^\n]*\n[^\n]*\n/g)];
+    return hs.length > 0 && hs.every((h) => /engineKeyOk\(request\.headers\)\) return unauthorized\(\)/.test(h[0])) && !/!== expected/.test(src);
+  });
+  check("clock route: every scheduler sends the engine's key in a header; the extension never asks; every engine route checks it first", [
+    ...callers,
+    /headers: \{ "x-engine-key": process\.env\.ENGINE_API_KEY \}/.test(crumbs) && /ENGINE_API_KEY: \$\{\{ secrets\.ENGINE_API_KEY \}\}/.test(crumbsYml),
+    /cron\/tick/.test(ext),
+    /[?&]x-engine-key=|engine_key=/i.test(rd(".github/workflows/watch.yml") + rd(".github/workflows/mail.yml") + crumbs),
+    guarded,
+    routes.length,
+  ], [true, true, true, false, false, true, 11]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -8,10 +8,8 @@ export const Route = createFileRoute("/api/public/cron/sweep")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const expected = process.env["ENGINE_API_KEY"];
-        if (!expected || request.headers.get("x-engine-key") !== expected) {
-          return new Response("Unauthorized", { status: 401 });
-        }
+        const { engineKeyOk, unauthorized } = await import("@/lib/enginekey.server");
+        if (!engineKeyOk(request.headers)) return unauthorized();
         // Either part on its own, or both. Hosts cap how long a single
         // request may run, and discovery followed by scoring can exceed that
         // on a large queue — at which point the request is killed partway and

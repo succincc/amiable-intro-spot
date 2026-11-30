@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 /**
- * "Anything due?" — asked every few minutes, by anyone.
+ * "Anything due?" — asked every few minutes, by the engine alone.
  *
  * Asked once an hour by the watch job on GitHub, which keeps the time for
  * the whole system. (The database asked every five minutes for one
@@ -20,17 +20,19 @@ import { createFileRoute } from "@tanstack/react-router";
  *          rounds running, is anything going out. The owner is emailed
  *          when the answer changes.
  *
- * No key is asked for, on purpose: a key the database had to hold would have
- * to be written into a migration in a public repository. It is safe without
- * one because asking changes nothing about WHEN things happen. Each thing is
- * claimed in the database before it is done — "mail, if it was last done
- * more than fifty minutes ago" — in a single statement, so a thousand callers
- * in a minute get one read of the mailbox between them, the same as one
- * caller would. And nothing comes back but which of the two were done and a
- * few counts: no mail, no names.
+ * Only the engine may ask (30 Nov 2026): every request must carry the
+ * engine's shared key in `x-engine-key` (ENGINE_API_KEY, the same key every
+ * other engine route asks for; enginekey.server.ts), and one without it is
+ * answered 401 before anything is read, sent or woken. It used to take
+ * anybody's request, which could make the panel read mailboxes, place due
+ * calls and wake the GitHub job. Each thing is still claimed in the database
+ * before it is done — "mail, if it was last done more than fifty minutes
+ * ago" — in a single statement, so callers at once get one reading between
+ * them, and nothing comes back but which were done and a few counts.
  *
- *   GET or POST /api/public/cron/tick
+ *   GET or POST /api/public/cron/tick   (header x-engine-key)
  *   -> { "ok": true, "mail": "done" | "not due" | "failed", "watch": … }
+ *   -> 401 { "ok": false, "error": "unauthorized" } without the key
  */
 // Every half hour, at the owner's asking: an invitation is answered inside
 // thirty minutes. Each read wakes the database, which is billed for the
@@ -373,9 +375,16 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
 export const Route = createFileRoute("/api/public/cron/tick")({
   server: {
     handlers: {
-      // A plain visit — the outside timer's, or anybody's — is not patient.
-      GET: async () => Response.json(await tick()),
+      // Only with the engine's key, checked before anything else is touched.
+      // A plain visit with it is not patient.
+      GET: async ({ request }) => {
+        const { engineKeyOk, unauthorized } = await import("@/lib/enginekey.server");
+        if (!engineKeyOk(request.headers)) return unauthorized();
+        return Response.json(await tick());
+      },
       POST: async ({ request }) => {
+        const { engineKeyOk, unauthorized } = await import("@/lib/enginekey.server");
+        if (!engineKeyOk(request.headers)) return unauthorized();
         let said: { patient?: unknown; rest?: unknown } = {};
         try {
           said = ((await request.json()) as typeof said) ?? {};

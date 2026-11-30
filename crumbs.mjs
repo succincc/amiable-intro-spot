@@ -160,7 +160,9 @@ const beats = (await db("heartbeat?select=name,at").catch(() => [])) ?? [];
 console.log(`turns last taken (min ago): ${JSON.stringify(Object.fromEntries(beats.map((b) => [b.name, Math.round((Date.now() - Date.parse(b.at)) / 60000)])))}`);
 if (!process.env.AP_ACT_AS) {
   try {
-    const res = await fetch("https://applynow.lol/api/public/cron/tick", { method: "POST", signal: AbortSignal.timeout(60_000) });
+    // The clock route answers only the engine's key (tick.ts); without it, nothing is asked.
+    if (!process.env.ENGINE_API_KEY) throw new Error("no engine key in this run; the clock route was not asked");
+    const res = await fetch("https://applynow.lol/api/public/cron/tick", { method: "POST", headers: { "x-engine-key": process.env.ENGINE_API_KEY }, signal: AbortSignal.timeout(60_000) });
     console.log(`tick: HTTP ${res.status} ${plain(await res.text())}`);
   } catch (e) { console.log(`tick: ${plain(e?.message ?? e)}`); }
 }
