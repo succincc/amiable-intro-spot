@@ -6311,5 +6311,19 @@ quiet.hideJob({ company: "ZQ" });
   ], [{ status: "200", posting: true, places: 2, placed: 2, canApply: "yes", country: "US" }, { status: "404", posting: false, places: 0, placed: 0, canApply: "-" }, false]);
 }
 
+// ---------------------------------------------------------------------------
+// The gate: a parked posting starts a lane only where a round puts it back
+// ---------------------------------------------------------------------------
+{
+  const L = await import("./lanes.mjs");
+  const { RETRYABLE_PARKED, MARK } = await import("./refixed.mjs");
+  const f = L.WORK_FILTERS;
+  check("lanes: queued, in hand and review count; parked incomplete only when not marked as the same stop twice; an emailed code only under three attempts", [
+    f[0], f.some((x) => /help_reason=in\.\([^)]*incomplete/.test(x)), f.some((x) => /help_reason=eq\.incomplete&or=\(last_error\.is\.null,last_error\.not\.like\.\*the%20same%20again%20after%20a%20retry\*\)/.test(x)),
+    f.some((x) => /help_reason=eq\.email_verification&attempts=lt\.3/.test(x)), f.some((x) => /help_reason=in\.\(dry_run,registered\)/.test(x)),
+    RETRYABLE_PARKED.includes("incomplete"), MARK, encodeURIComponent(MARK),
+  ], ["status=in.(queued,applying,review)", false, true, true, true, true, "the same again after a retry", "the%20same%20again%20after%20a%20retry"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
