@@ -539,6 +539,13 @@ describe("the journey, read with the person's own session", () => {
         status: "applied",
         apply_mode: "by_hand",
       });
+    // The same press sent again (a retry after an answer lost offline), or
+    // the other button pressed late: nothing changes, nothing counts twice.
+    const was = { ...store["jobs"]!.find((j) => j["id"] === jid(7))! };
+    const retried = await recordHandled(a.db, jid(7), "applied");
+    const late = await recordHandled(a.db, jid(7), "not_applying");
+    expect([retried.ok, late.ok]).toEqual([false, false]);
+    expect(store["jobs"]!.find((j) => j["id"] === jid(7))).toEqual(was);
     const after = await readActivity(a.db, 14);
     // ApplyNow's own count has not moved; the person's two are theirs.
     expect(after.counts).toMatchObject({ sent: 3, confirmed: 1, handoff: 0 });
