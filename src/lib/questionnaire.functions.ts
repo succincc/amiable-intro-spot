@@ -112,6 +112,7 @@ async function load(supabase: Db) {
     profile: qi.profile,
     statements: qi.statements,
     held: qi.held,
+    statementTimes: qi.statementTimes,
   });
 }
 

@@ -37,6 +37,8 @@
 // One question under its several writings: the engine's normalize.mjs
 // questionKey, word for word.
 // --------------------------------------------------------------------------
+import { MORE_STATEMENT_LABELS, moreSettles, moreStatementFor } from "./answerpath.ts";
+
 const NUMBER_WORDS: Array<[string, string]> = [
   ["twenty one", "21"],
   ["twenty five", "25"],
@@ -438,7 +440,7 @@ export const STATEMENT_LABELS: Record<string, string> = {
   debarment:
     "Have you ever been debarred, excluded, suspended, sanctioned or disqualified by a government agency or a licensing board, or are you the subject of a pending inquiry or investigation?",
   resume_complete:
-    "Does your resume list every employer you have ever worked for (as an employee, a contractor or an intern), up to today?",
+    "Does your resume list every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), up to today, including the larger company any of them belonged to?",
 };
 const FOLLOW_UP =
   /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify))\b/;
@@ -737,9 +739,12 @@ export function buildQuestionnaire(input: {
   statements?: Record<string, string>;
   /** The default facts held for the person's confirmation (review.ts): blank in `profile` already. */
   held?: readonly string[];
+  /** When the person answered each statement (review_marks.at), where known. */
+  statementTimes?: Record<string, string>;
 }): Questionnaire {
   const profile = input.profile;
   const statements = input.statements ?? {};
+  const statementTimes = input.statementTimes ?? {};
   const held = input.held ?? [];
   const waiting = input.answers.filter((a) => blank(a.answer));
   const given = input.answers.filter((a) => !blank(a.answer) && a.confirmed === true);
@@ -792,9 +797,28 @@ export function buildQuestionnaire(input: {
       const cut = s.cut && !(fullKeys.length === 1);
       const field = profileFieldFor(key);
       const age = ageThreshold(key);
-      const st = field ? null : statementFor(key);
+      const narrow = field ? null : statementFor(key);
+      // Every other wording one answer of the person's settles (answerpath.ts):
+      // prior employment however a form puts it, a relative here, a
+      // citizenship of the countries listed. Never from a stop cut short.
+      const more =
+        field || narrow || cut ? null : moreStatementFor(s.item, company ?? "", profile);
+      const st = narrow ?? more;
       // Settled by the person's answer to the statement it is one wording of.
-      if (st && statementSettles(st, statements[st], profile?.["resume_text"], company)) continue;
+      if (narrow && statementSettles(narrow, statements[narrow], profile?.["resume_text"], company))
+        continue;
+      if (
+        more &&
+        moreSettles(
+          more,
+          s.item,
+          company ?? "",
+          statements[more],
+          profile?.["resume_text"],
+          statementTimes[more],
+        )
+      )
+        continue;
       let id: string;
       let saveTo: "profile" | "answer" | "statement" = "answer";
       let profileField: string | null = null;
@@ -892,7 +916,8 @@ export function buildQuestionnaire(input: {
       ? PROFILE_FIELDS[g.profileField]
       : g.statement
         ? {
-            label: STATEMENT_LABELS[g.statement] ?? top.question,
+            label:
+              STATEMENT_LABELS[g.statement] ?? MORE_STATEMENT_LABELS[g.statement] ?? top.question,
             kind: "yesno" as Kind,
             options: ["No", "Yes"],
           }

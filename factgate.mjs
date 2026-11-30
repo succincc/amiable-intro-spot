@@ -188,7 +188,7 @@ export const STATEMENTS = {
       !/\b(school|student|academic|convict\w*|criminal|crime|driver|driving|drivers)\b/.test(k),
   },
   resume_complete: {
-    label: "Does your resume list every employer you have ever worked for (as an employee, a contractor or an intern), up to today?",
+    label: "Does your resume list every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), up to today, including the larger company any of them belonged to?",
     asks: (k) =>
       /^(have|did|are|were|do) you (ever |previously |currently |now |ever previously |also )*(been )?(worked|work|working|employed|been employed|interned|done contract work|provided (any )?contract work|worked as an? (contractor|consultant|intern|temporary worker|contingent worker))( (full time|part time|as an? (employee|contractor|intern|consultant)))? (for|at|by|with) this employer$/.test(k),
     inverse: true,

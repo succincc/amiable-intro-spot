@@ -3418,7 +3418,7 @@ quiet.hideJob({ company: "ZQ" });
     /\.filter\(\(a\) => \{ const drop = notTheirsNow\(a\);/.test(src),
     /!\/\^about you \/i\.test\(String\(a\.q_key \?\? ""\)\) && !notTheirsNow\(a\)/.test(src),
     /noteWithFacts\(patch\.last_error, \(item\) => heldFor\(item, job\)\)/.test(src),
-    /\? previousWorker\(profile\)/.test(src) && !/previousworker\|previouslyworked\|formeremployee\|rehire\/i\.test\(String\((groupId|gid) \?\? ""\)\)\)\s*\? "No"/.test(src),
+    /\? previousWorker\(profile, (question|label)\)/.test(src) && !/previousworker\|previouslyworked\|formeremployee\|rehire\/i\.test\(String\((groupId|gid) \?\? ""\)\)\)\s*\? "No"/.test(src),
     /return p\.willing_to_relocate \?\? "No"/.test(src),
     /\?\? "Communication"/.test(src),
     /return m \? String\(Number\(m\[1\]\)\) : "1";/.test(src),

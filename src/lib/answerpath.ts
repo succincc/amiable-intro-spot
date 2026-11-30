@@ -1,0 +1,353 @@
+// ============================================================================
+// answerpath.ts: the panel's copy of the engine's answer path (answerpath.mjs)
+// where the review needs it, so that one answer of the person's is asked
+// once for every wording and every employer it settles.
+//
+//  - Prior employment, in every wording Workday and the rest use ("employed
+//    by X or any of its companies", "with us as a Former Employee,
+//    Contingent Worker...", "otherwise provided services to X"): one item,
+//    the statement resume_complete, wherever the narrower reading
+//    (questionnaire.ts statementFor) does not already make it one. Settled
+//    "No" only where the person said their resume lists every employer and
+//    it names none of this employer's names; a question about the
+//    employer's other companies only where they said so in the wording that
+//    asks of the larger company (GROUP_WORDING_AT).
+//  - A relative at this employer: one item, the statement "relatives".
+//  - A citizenship of the countries a form lists: one item, the statement
+//    "other_citizenship", where the citizenship on file is not among them.
+//
+// Pure. Held to the engine by src/lib/answerpath.test.ts on
+// loadtest/answer-path.json. The database's own copy of the statements
+// (question_statement) still reads the narrower wordings; the applier's
+// round puts back the postings these settle (answerback.mjs).
+// ============================================================================
+import { questionKey } from "./questionnaire.ts";
+
+export const GROUP_WORDING_AT = "2026-11-30T14:00:00Z";
+
+export const MORE_STATEMENT_LABELS: Record<string, string> = {
+  relatives:
+    "Does a relative or a member of your household work for any employer you apply to through ApplyNow? (Answer Yes if you are not sure: each employer's question then comes to you.)",
+  other_citizenship:
+    "Do you hold the citizenship of any country other than the one in your profile?",
+};
+
+/** As answerpath.mjs EMPLOYER_FAMILIES, word for word (answerpath.test.ts). */
+export const EMPLOYER_FAMILIES: string[][] = [
+  ["pricewaterhousecoopers", "pwc"],
+  ["ernst and young", "ey"],
+  ["kpmg"],
+  ["deloitte"],
+  ["m and t bank", "m and t", "manufacturers and traders trust", "wilmington trust"],
+  ["elevance health", "anthem", "carelon", "wellpoint"],
+  ["meta platforms", "meta", "facebook", "instagram", "whatsapp"],
+  ["alphabet", "google", "youtube", "waymo"],
+  ["jpmorgan chase", "jpmorgan", "jp morgan", "chase bank", "jp morgan chase"],
+  ["bank of america", "merrill lynch", "merrill"],
+  ["unitedhealth group", "unitedhealthcare", "united healthcare", "optum"],
+  ["cvs health", "cvs pharmacy", "cvs", "aetna", "caremark"],
+  ["cigna", "the cigna group", "evernorth", "express scripts"],
+  ["amazon", "amazon web services", "aws", "whole foods market", "whole foods", "zappos"],
+  ["walmart", "sams club", "sam s club"],
+  ["kroger", "ralphs", "fred meyer", "harris teeter", "king soopers", "smiths food and drug"],
+  ["albertsons", "safeway", "vons", "jewel osco", "acme markets", "shaws"],
+  ["ahold delhaize", "stop and shop", "food lion", "giant food", "hannaford"],
+  ["marriott", "marriott international", "starwood", "sheraton", "westin", "ritz carlton"],
+  ["yum brands", "taco bell", "kfc", "pizza hut"],
+  ["pepsico", "frito lay", "quaker oats", "gatorade"],
+  ["microsoft", "linkedin", "github"],
+  ["oracle", "cerner"],
+  ["salesforce", "slack technologies", "tableau"],
+  ["ibm", "red hat"],
+  ["citigroup", "citi", "citibank"],
+  ["morgan stanley", "e trade", "etrade"],
+  ["raytheon", "rtx", "pratt and whitney", "collins aerospace"],
+  ["booz allen hamilton", "booz allen"],
+  ["lockheed martin"],
+  ["wells fargo"],
+  ["capital one"],
+  ["humana"],
+  ["hca healthcare", "hca"],
+  ["state farm"],
+  ["allstate"],
+];
+
+const FIRM_NOISE = new Set([
+  "the", "and", "of", "inc", "incorporated", "llc", "llp", "lp", "ltd", "limited", "plc", "corp",
+  "corporation", "company", "co", "group", "holdings", "this", "employer",
+]);
+const GENERIC_TAIL = new Set([
+  "bank", "health", "healthcare", "financial", "services", "us", "usa", "america", "international",
+  "global", "corporate", "worldwide", "enterprises", "systems", "technologies", "solutions",
+]);
+
+export function firmWords(name: unknown): string[] {
+  return questionKey(name)
+    .split(" ")
+    .filter((w) => w && !FIRM_NOISE.has(w));
+}
+const joined = (w: string[]) => w.join(" ");
+function hasWords(text: string[], words: string[]): boolean {
+  if (!words.length) return false;
+  for (let i = 0; i + words.length <= text.length; i++)
+    if (words.every((w, j) => text[i + j] === w)) return true;
+  return false;
+}
+
+export function namesOf(names: string[]): string[][] {
+  const out: string[][] = [];
+  const add = (w: string[]) => {
+    if (w.length && !out.some((o) => joined(o) === joined(w))) out.push(w);
+  };
+  for (const n of names) {
+    const w = firmWords(n);
+    add(w);
+    for (const fam of EMPLOYER_FAMILIES) {
+      const fw = fam.map(firmWords);
+      if (
+        fw.some(
+          (f) =>
+            joined(f) === joined(w) ||
+            (f.length >= 2 && hasWords(w, f)) ||
+            (w.length >= 2 && joined(f).length >= 4 && hasWords(f, w)),
+        )
+      )
+        fw.forEach(add);
+    }
+  }
+  return out;
+}
+
+export function sameFirm(a: string, b: string): boolean {
+  const wa = firmWords(a);
+  const wb = firmWords(b);
+  if (!wa.length || !wb.length) return false;
+  if (joined(wa) === joined(wb)) return true;
+  const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  if (s.every((w, i) => l[i] === w) && joined(s).length >= 2) return true;
+  const fa = namesOf([a]).map(joined);
+  return namesOf([b]).some((n) => fa.includes(joined(n)));
+}
+
+export function employerNames(company: string): string[][] {
+  const own = firmWords(company);
+  const out = namesOf([company]);
+  const t = own.slice();
+  while (t.length > 1 && GENERIC_TAIL.has(t[t.length - 1] ?? "")) t.pop();
+  if (t.length && joined(t) !== joined(own) && t.join("").length >= 2) out.push(t);
+  return out;
+}
+
+export function namesEmployer(k: string, company: string): boolean {
+  if (/\bthis employer\b/.test(k)) return true;
+  if (!firmWords(company).length) return false;
+  const words = firmWords(k);
+  return employerNames(company).some((n) => hasWords(words, n));
+}
+
+function employmentKey(question: string, company: string): string {
+  return questionKey(question, company)
+    .replace(/\b(with|for|by|at|to|of) us\b/g, "$1 this employer")
+    .replace(/\bour (bank|organization|group|firm|team|company)\b/g, "this employer")
+    .replace(/\bthis employer s\b/g, "this employer");
+}
+
+const FOLLOW_UP =
+  /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
+const NOT_EMPLOYMENT =
+  /\b(applied|interview\w*|referred|relatives?|family|household|related to|spouse|partner|competitor|client|customer|vendor|supplier|agency|government|federal|state of|public|military|union|board|director|officer|shareholder|stock|investor|volunteer\w*|student|school|university|college)\b/;
+const CAPACITY_WORDS = new Set([
+  "a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal",
+  "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers",
+  "contractor", "contractors", "consultant", "consultants", "intern", "interns", "co", "op", "coop",
+  "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before",
+  "previously", "past", "the", "ever", "now", "currently", "of", "either", "including",
+]);
+const LEAD_OK = new Set([
+  ...CAPACITY_WORDS, "been", "employed", "worked", "work", "working", "interned", "done", "provided",
+  "performed", "services", "service", "contract", "engaged", "by", "for", "at", "with", "to",
+  "anytime", "time", "also", "still", "presently", "recently", "within", "last", "years", "year",
+  "months", "12", "24", "5", "3", "2", "1",
+]);
+const GROUP_TAIL =
+  /\s+(?:or|and|and or|including)?\s*(?:any|one)?\s*(?:of\s+)?(?:its|their|the)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
+
+export type Prior = { names: string[]; group: boolean; variant: "any" | "current" | "capacity" };
+
+/** As answerpath.mjs priorEmployment. */
+export function priorEmployment(question: string, company = ""): Prior | null {
+  const k = employmentKey(question, company);
+  if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
+  if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime"))) return null;
+  if (
+    !/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(
+      k,
+    )
+  )
+    return null;
+  let body = k;
+  let group = false;
+  const g = body.match(GROUP_TAIL);
+  if (g && g.index !== undefined) {
+    group = true;
+    body = `${body.slice(0, g.index)}${body.slice(g.index + g[0].length)}`.replace(/\s+/g, " ").trim();
+  }
+  const m = body.match(/^(.*)\b(?:for|at|by|with|to|of)\s+(.+?)$/);
+  if (!m) return null;
+  let entity = m[2] ?? "";
+  let tail = "";
+  const asAt = entity.search(/\s(as|in any capacity|in the past|before|previously|ever|now|currently)\b/);
+  if (asAt >= 0) {
+    tail = entity.slice(asAt).trim();
+    entity = entity.slice(0, asAt).trim();
+  }
+  if (tail && !tail.split(" ").every((w) => CAPACITY_WORDS.has(w))) return null;
+  const head = m[1] ?? "";
+  const leadWords = head
+    .replace(/^(have|had|were|are|did|do|has|is) you\b/, "")
+    .replace(/,/g, " ")
+    .split(" ")
+    .filter(Boolean);
+  if (!leadWords.every((w) => LEAD_OK.has(w))) return null;
+  const residue = entity.replace(/\bthis employer\b/g, " ").replace(/\s+/g, " ").trim();
+  const isThis = /\bthis employer\b/.test(entity);
+  if (!isThis && !residue) return null;
+  if (residue && !(company && sameFirm(residue, company))) return null;
+  if (residue && residue.split(" ").length > 6) return null;
+  const names = [company, residue].filter((n) => firmWords(n).length);
+  if (!names.length) return null;
+  const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
+  const current =
+    /\b(currently|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
+  const plain = all
+    .replace(
+      /\b(worked|work|working) as an? (contractor|consultant|intern|temp|temporary worker|contingent worker|seasonal worker)\b/g,
+      " ",
+    )
+    .replace(/\bas an? (contractor|consultant|intern|temp|temporary worker|contingent worker)\b/g, " ");
+  const generic =
+    /\b(employed|employee|worked|work|working|done (any )?work|provided (any )?services|performed (any )?services|been engaged)\b/.test(
+      plain,
+    );
+  return { names, group, variant: current ? "current" : generic ? "any" : "capacity" };
+}
+
+/** As answerpath.mjs asksRelatives. */
+export function asksRelatives(question: string, company = ""): boolean {
+  const k = employmentKey(question, company);
+  if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
+  if (
+    /\b(explain|describe|details?|name|names|relationship|who|which|what|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(
+      k,
+    )
+  )
+    return false;
+  if (
+    !/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(
+      k,
+    )
+  )
+    return false;
+  if (!/\b(works?|working|employed|employee|employees)\b/.test(k)) return false;
+  return namesEmployer(k, company);
+}
+
+const COUNTRY: Record<string, string> = {
+  us: "us", america: "us", "united states": "us",
+  cuba: "cuba", iran: "iran", "north korea": "north korea", dprk: "north korea", syria: "syria",
+  russia: "russia", "russian federation": "russia", belarus: "belarus", venezuela: "venezuela",
+  china: "china", "peoples republic of china": "china", prc: "china", sudan: "sudan",
+  myanmar: "myanmar", burma: "myanmar", ukraine: "ukraine", crimea: "ukraine",
+  "crimea region of ukraine": "ukraine", donetsk: "ukraine", luhansk: "ukraine",
+  "the crimea region of ukraine": "ukraine", canada: "canada", mexico: "mexico", india: "india",
+  "united kingdom": "united kingdom", uk: "united kingdom", germany: "germany", france: "france",
+  israel: "israel", afghanistan: "afghanistan", iraq: "iraq", libya: "libya", somalia: "somalia",
+  yemen: "yemen", lebanon: "lebanon", eritrea: "eritrea", nicaragua: "nicaragua", macau: "macau",
+  "hong kong": "hong kong",
+};
+const COUNTRY_FILL = new Set([
+  "or", "and", "the", "region", "regions", "of", "countries", "country", "following", "any",
+  "either", "nor", "so", "called",
+]);
+
+/** As answerpath.mjs citizenshipAsked. */
+export function citizenshipAsked(question: string): string[] | null {
+  const k = questionKey(question);
+  const m = k.match(
+    /^(?:are you|is your|do you (?:hold|have)) (?:a |an )?(?:citizen|citizens|national|nationals|citizenship|nationality|passport)(?: or (?:a )?(?:citizen|national|permanent resident))?(?: (?:of|in|from))(?: any of(?: the following(?: countries)?)?)? (.+)$/,
+  );
+  if (!m) return null;
+  if (/\b(explain|which|what|list|provide|if so|if yes|permanent resident|resident|green card|dual)\b/.test(k))
+    return null;
+  const words = (m[1] ?? "").split(" ").filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; ) {
+    if (COUNTRY_FILL.has(words[i] ?? "")) {
+      i++;
+      continue;
+    }
+    let hit: [string, number] | null = null;
+    for (let n = Math.min(5, words.length - i); n >= 1 && !hit; n--) {
+      const c = COUNTRY[words.slice(i, i + n).join(" ")];
+      if (c) hit = [c, n];
+    }
+    if (!hit) return null;
+    if (!out.includes(hit[0])) out.push(hit[0]);
+    i += hit[1];
+  }
+  return out.length ? out : null;
+}
+
+export function citizenshipOnFile(citizenship: unknown): string | null {
+  const k = questionKey(citizenship)
+    .replace(/\b(citizen|citizenship|national|only|of|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return COUNTRY[k] ?? null;
+}
+
+/**
+ * The statement a stopped question is one wording of, beyond the narrower
+ * reading of questionnaire.ts statementFor: "resume_complete" for every
+ * prior-employment wording, "relatives", "other_citizenship" (where the
+ * citizenship on file is not among the countries listed); null otherwise.
+ */
+export function moreStatementFor(
+  question: string,
+  company: string,
+  profile: Record<string, unknown> | null,
+): string | null {
+  if (priorEmployment(question, company)) return "resume_complete";
+  if (asksRelatives(question, company)) return "relatives";
+  const listed = citizenshipAsked(question);
+  if (listed) {
+    const own = citizenshipOnFile(profile?.["citizenship"]);
+    return own && !listed.includes(own) ? "other_citizenship" : null;
+  }
+  return null;
+}
+
+/**
+ * Whether the person's answer to that statement settles the question: as
+ * answerpath.mjs deducePrior's "No" and moreStatementAnswer.
+ */
+export function moreSettles(
+  id: string,
+  question: string,
+  company: string,
+  said: string | null | undefined,
+  resume: unknown,
+  at: string | null | undefined,
+): boolean {
+  if (!said) return false;
+  if (id === "resume_complete") {
+    const q = priorEmployment(question, company);
+    if (!q || said !== "Yes") return false;
+    const names = namesOf(q.names);
+    const words = questionKey(resume).split(" ");
+    if (names.some((n) => joined(n).length < 3 || hasWords(words, n))) return false;
+    if (q.group && !(at && Date.parse(at) >= Date.parse(GROUP_WORDING_AT))) return false;
+    return true;
+  }
+  return said === "No";
+}
