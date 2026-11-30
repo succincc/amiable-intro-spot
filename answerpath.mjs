@@ -803,7 +803,9 @@ export function everyWholeAnswered(stop, company = "", ctx = {}) {
   const stopKey = questionKey(stop?.item ?? "", company);
   if (!stopKey || !stop?.cut) return null;
   const keys = new Set();
-  for (const a of [...(ctx.wordings ?? []), ...(ctx.waiting ?? []), ...(ctx.answers ?? [])]) {
+  // The whole writings the applier recorded (answers rows), as the review reads them; never a note's
+  // stop or a posting's sentence, which may themselves be cut or not a form's question.
+  for (const a of [...(ctx.wordings ?? []).filter((w) => !w?.from || w.from === "answers"), ...(ctx.waiting ?? []), ...(ctx.answers ?? [])]) {
     for (const t of [a?.question, a?.q_key]) {
       const k = t ? questionKey(t, company) : "";
       if (k && k !== stopKey && keyMatches(stopKey, true, k)) keys.add(k);
