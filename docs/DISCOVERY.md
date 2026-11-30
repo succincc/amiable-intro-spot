@@ -328,6 +328,30 @@ passes the gate.
    `WHEN_VALIDATED` to `"save"`. The first kinds save two rounds after
    they first show something eligible.
 
+### After the second pass (30 Nov)
+
+1. A report round on the branch (or on main after merge):
+   `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/discover.yml/dispatches -f ref=<branch> -f 'inputs[mode]=report'`.
+   Per person, expect: `robots` `"violations":0`; `gate, employer_site:
+   passes over N round(s)` for the person whose audited rounds held an
+   eligible posting (person 1 on 30 Nov); `result, employer_site: listed …,
+   postings read …, eligible …, additional …, additional and eligible …,
+   saved 0, median age of the eligible when met … h`; `sites read again for
+   what they showed: 0 this run` on the first run of this code (no site has
+   shown anything under it yet) and `sites on each cadence {…}` naming the
+   sites that showed something; `handed to the job that reads their system:
+   none (report only for employer sites); would hand on N`; among `sites`
+   the new reasons ("on a system another job reads: …", "links to postings,
+   none for a wanted title"). A second report round two hours later: `sites
+   read again for what they showed: H this run` with H at least the sites
+   that showed an eligible posting in the first.
+2. Then `verify.yml`: discoreport's `how fast:` line per kind.
+3. After merge, the first scheduled run saves for a kind that passes (person
+   1's employer sites on 30 Nov); it hands each site on a read system to its
+   job, and starts `measure.yml` when it saved something. Read in the
+   following `adp.yml` / `ukg.yml` / `quick.yml` logs whether the employers
+   handed on are read (their counts of employers grow by those).
+
 ## Lovable prompts
 
 **Discovery card** (replaces the table in "Discovery (last 14 days)"):
