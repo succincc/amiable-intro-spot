@@ -6650,7 +6650,7 @@ quiet.hideJob({ company: "ZQ" });
     { kind: "apply", status: "done", errors: 0, started_at: at(1) },
     { kind: "apply", status: "done", errors: 2, started_at: at(2) },
     { kind: "discover", status: "error", errors: 1, message: "Sign-in failed 400", started_at: at(3) },
-    { kind: "discover", status: "done", errors: 3, started_at: at(3), problems: ["greenhouse:acmetoken — 404 Not Found", "lever:other — HTTP 429", "SomeFeed — fetch failed"] },
+    { kind: "discover", status: "done", errors: 3, started_at: at(3), problems: ["greenhouse:acmetoken — 404 Not Found", "lever:other — HTTP 429", "SomeFeed — fetch failed", "remotive — HTTP 429"] },
     { kind: "score", status: "failed", errors: 1, message: "", started_at: at(4) },
     { kind: "apply", status: "done", errors: 5, started_at: at(24 * 9) },
   ];
@@ -6664,7 +6664,7 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, true, true,
     "    of them: rounds that stopped with an error 40% (2 of 5); application rounds where an application threw 20% (1 of 5); rounds that finished but could not read some source 20% (1 of 5)",
     '    rounds that stopped with an error, by what they said: {"the database or sign-in":1,"nothing said":1}',
-    '    sources a finished round could not read, by kind: {"greenhouse":1,"lever":1,"a whole-market source":1}; by cause: {"the board or feed is gone (404/410)":1,"a model\'s limit or a source\'s rate limit":1,"the address would not open":1}',
+    '    sources a finished round could not read, by kind: {"greenhouse":1,"lever":1,"a whole-market source":1,"remotive (whole-market)":1}; by cause: {"a model\'s limit or a source\'s rate limit":2,"the board or feed is gone (404/410)":1,"the address would not open":1}',
     '    postings set out as an error in the window, by what was said: {"a page or wait timed out":1,"the page, window or browser closed under it":1,"the day\'s time budget or a form\'s own budget":1}',
     false, "the address would not open", "a frame went away mid-step", "nothing said", "something else",
     "HTTP 400", "a SyntaxError", "a page or wait timed out"]);

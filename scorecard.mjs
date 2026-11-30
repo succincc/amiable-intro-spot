@@ -128,7 +128,9 @@ export function sourceKind(problem) {
   const m = head.match(/^([a-z][a-z0-9_-]{1,24}):/);
   if (m) return m[1];
   if (/^insert:/.test(head)) return "saving";
-  return "a whole-market source";
+  // A whole-market source is named in the code (discover.server.ts globals: remotive, remoteok, usajobs).
+  const word = head.trim().match(/^[a-z][a-z0-9_-]{1,24}$/)?.[0];
+  return word ? `${word} (whole-market)` : "a whole-market source";
 }
 /** The cause of an error, as one of a few fixed phrases. Pure. */
 export function causeOf(text) {

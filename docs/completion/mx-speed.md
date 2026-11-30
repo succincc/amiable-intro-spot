@@ -17,4 +17,10 @@ Owner: fast lane 851; actionable 89, sent within 1 h of qualification 22% (20 of
 
 Other person: fast lane 502, actionable 335, within 1 h 1% (5 of 335); queued 5529 (claimable 4084, held by system name 1121 [ashby], own site 122, >30 days 167, undated 35). Their rounds log "Autopilot is off" (apply run 46490515210, workday@0of3): the queue is not worked because the person's own switch is off, not for speed.
 
+## Production (verify 46500319842, 30 Nov 19:56 UTC): why the queue waits, and the errored rounds
+
+Owner queue 102: claimable 18 (eightfold 11, greenhouse 4, workday 3), no distance measured 60 (all Workday, 59 posted within 7 days, location "N Locations"; Workday's own data answered 429 to 33 of 40 asks in unplaced.mjs), beyond the radius 16, own site held 5, tried 3 times 3; claimable in the fast lane 2. So the round's MAX_JOBS 60 and the 300/day cap leave capacity unused (5 sent in 24 h): the claim is bound by placement and holds, not by budget.
+
+Rounds with an error (owner 50 of 1778): rounds that stopped with an error 0; apply rounds where an application threw 3 (0.17%); discovery rounds that finished but could not read some source 47 (sources: whole-market 84, workable 46, lever 21, workday 5; causes: rate limit 47, 5xx 2, unclassified 107 — split by status code / error type from verify run 3). Other person 40 of 658: discover 39 (same shape), score 1 stopped. The <1% target is met for rounds that stop or throw; the 3%/6% is discovery sources failing inside rounds that finish.
+
 Conclusion: claimed→sent is 2-3 min and the round wait minutes; the hour is lost to (a) postings no timed round may open (holds, autopilot off), (b) answers/human checks (most rounds "applied 0, need you N"), (c) after a code push, the 22-min gate self-test that also queued the fresh round behind it (fixed by 3).
