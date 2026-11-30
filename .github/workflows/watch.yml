@@ -386,7 +386,7 @@ jobs:
             echo "waiting ${left} s, then starting the next run"
             sleep "$left"
           fi
-          if gh workflow run watch.yml --repo "$REPO" -f link=true; then
+          if gh api -X POST "repos/$REPO/actions/workflows/watch.yml/dispatches" -f ref=main -f "inputs[link]=true" >/dev/null; then
             echo "handed on: the next run is started"
           else
             echo "the next run could not be started; GitHub's own timer and the panel are the way back in"
