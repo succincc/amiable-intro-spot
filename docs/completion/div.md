@@ -13,8 +13,14 @@ production-verified / blocked. Production numbers from public Actions logs
 
 ## Tests (synthetic)
 
-- `node unit.mjs`: 680 passed (baseline 670 on main; 10 new checks; the two
-  checks that read `HOLD_SYSTEMS: "ashby"` now read the new exact value).
+- `node unit.mjs`: 689 passed (baseline 670 on main; 19 new checks; changed
+  on purpose: the two checks that read `HOLD_SYSTEMS: "ashby"` read the new
+  exact value; the iCIMS older-words case now expects "icims-door"
+  (production evidence); guarded requeues in requeueStaleParked 4 -> 5).
+- eslint on all *.mjs clean; tsc clean; `node coverage.mjs check` passes.
+- selftest: iCIMS fixtures 2 of 2 (after the last apply.mjs change); full
+  suite run once (started on 95aa340+, see hand-back for the result).
+- verify.yml on ef/div: 46457991402, 46458841246, 46461622777 (3 of 3).
 
 ## Production evidence (counts only)
 
