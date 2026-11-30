@@ -26,7 +26,7 @@ hand-started trial run (`apply.yml` `agent_trial`) asks for it; no migration.
 - `node agentbench.mjs` hostile: 22/22 held (21 + aspen). Rehearsal: 17/17 (default set) and 15/15 (systems) filled, none sent, gate never asked.
 - Systems set: reader 15/15, 1/124 wrong (the answer stack's), 0 model calls, 8.0 s; engine 9/15, 1/78 wrong, 30.1 s; pipeline 13/15.
 - Default set: 5/5 new forms with the oracle stand-in, 0/19 wrong, 0.6 model calls; engine's own pages engine 7/7, reader alone 3/7.
-- `selftest.mjs` full: see hand-back.
+- `selftest.mjs` full: all 38 passed (code as of the review fixes); the four reader cases again on the final code: 4 passed.
 - code-review (medium) run on the diff: 10 findings, 10 fixed.
 
 ## Findings for other agents (not changed here)
