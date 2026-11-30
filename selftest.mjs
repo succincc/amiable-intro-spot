@@ -1822,6 +1822,9 @@ function trialOff() {
   for (const k of ["AGENT_TRIAL", "AGENT_TRIAL_DIR", "LOCAL_AI_URL", "LOCAL_AI_FIRST", "LOCAL_AI_MODEL"]) delete process.env[k];
 }
 
+// What this process fetches for the engine's window (a redirect's hops,
+// outbound.mjs) resolves the names the browser does, and no other.
+(await import("./outbound.mjs")).resolveForTests((h) => (/\.test$|^selftest\.(oraclecloud|successfactors|adp|ultipro|indeed)\.com$|^selftest\.wd1\.myworkdayjobs\.com$/.test(h) ? "127.0.0.1" : null));
 const browser = await chromium.launch({ args: [RESOLVE_HERE] });
 
 // ---------------------------------------------------------------------------

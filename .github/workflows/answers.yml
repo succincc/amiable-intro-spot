@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$HOME/pw" && cd "$HOME/pw"
           npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright@1.49.0
+          npm install --no-audit --no-fund playwright@1.63.0
           ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: Go through the questions
         env:

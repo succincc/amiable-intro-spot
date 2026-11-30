@@ -344,7 +344,7 @@ listed). It is now counted on every round (`apply.mjs` `watchOwnSite`,
   other two rounds none; the lane records carried the counters and the peak
   memory; `forusers.mjs agenttrial.mjs` read them back through the database
   API with its verdict.
-- **The reader's window under the Playwright the runners pin** (1.49.0, in
+- **The reader's window under the Playwright the runners pinned then** (1.49.0, in
   a scratch directory, driving the Chromium installed here): ten of the
   hostile pages, 0 requests to a host off the employer's sites, web sockets
   refused and counted, no service worker.

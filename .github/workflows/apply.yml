@@ -161,7 +161,7 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             ~/pw/node_modules
-          key: pw-1.49.0-${{ runner.os }}
+          key: pw-1.63.0-${{ runner.os }}
 
       - name: Install Playwright + Chromium
         run: |
@@ -171,7 +171,7 @@ jobs:
           cd "$PW_DIR"
           if [ ! -d node_modules/playwright ]; then
             npm init -y >/dev/null
-            npm install --no-audit --no-fund playwright@1.49.0
+            npm install --no-audit --no-fund playwright@1.63.0
           fi
           # --with-deps installs system libraries, which live outside the
           # cached directory and so are needed even on a hit; the browser
@@ -198,7 +198,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/selftest-proved
-          key: selftest-proved-pw1.49.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
+          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
       - name: Self-test
         id: selftest
         if: ${{ steps.proved.outputs.cache-hit != 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
@@ -216,7 +216,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/selftest-proved
-          key: selftest-proved-pw1.49.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
+          key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
       - name: Self-test, in short
         run: |
           if [ "${{ steps.proved.outputs.cache-hit }}" = "true" ]; then echo "self-test: this version of the scripts was proved earlier this week ($(cat ~/selftest-proved/at 2>/dev/null)); not run again";
@@ -299,7 +299,7 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             ~/pw/node_modules
-          key: pw-1.49.0-${{ runner.os }}
+          key: pw-1.63.0-${{ runner.os }}
 
       - name: Install Playwright + Chromium
         run: |
@@ -309,7 +309,7 @@ jobs:
           cd "$PW_DIR"
           if [ ! -d node_modules/playwright ]; then
             npm init -y >/dev/null
-            npm install --no-audit --no-fund playwright@1.49.0
+            npm install --no-audit --no-fund playwright@1.63.0
           fi
           # --with-deps installs system libraries, which live outside the
           # cached directory and so are needed even on a hit; the browser

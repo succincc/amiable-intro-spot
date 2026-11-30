@@ -246,10 +246,10 @@ database (`send_hold`) and is the person's to reconsider.
 Measured on synthetic pages (`node agentbench.mjs`, `docs/AGENT-EVAL.md`);
 none of it is production evidence.
 
-- **The engine's own first pass is not held to the chain.** The reader's
+- **The engine's own first pass was not held to the chain (until 30 Nov
+  2026: outbound.mjs now holds it; see docs/ENGINE.md).** The reader's
   window refuses every host off the employer's sites; the engine's own
-  window, which works every posting first, refuses nothing, as it never
-  has. On the hostile pages the engine alone followed a redirect to a
+  window, which works every posting first, refused nothing. On the hostile pages the engine alone followed a redirect to a
   look-alike form on another site, posted a form whose address was another
   site's, and let a page's scripts carry what was typed to another site.
   That is today's behaviour on every own-site posting, trial or no trial.

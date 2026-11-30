@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     # The fixture applications alone take about 15 minutes (29 Nov); a limit
     # of 15 cancelled the job before its last fixture.
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,7 +37,7 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             ~/pw/node_modules
-          key: pw-1.49.0-${{ runner.os }}
+          key: pw-1.63.0-${{ runner.os }}
       - name: Install Playwright + Chromium
         run: |
           set -euo pipefail
@@ -46,7 +46,7 @@ jobs:
           cd "$PW_DIR"
           if [ ! -d node_modules/playwright ]; then
             npm init -y >/dev/null
-            npm install --no-audit --no-fund playwright@1.49.0
+            npm install --no-audit --no-fund playwright@1.63.0
           fi
           npx playwright install --with-deps chromium
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
@@ -78,6 +78,18 @@ jobs:
         run: |
           set -o pipefail
           node agentbench.mjs 2>&1 | grep -E "^(held |WRONG|hostile|  refused|  WRONG|stand-in)" | cut -c1-600
+      # The engine's own window (outbound.mjs): the cases one by one, then the
+      # same hostile pages and five of its own through the whole engine.
+      # Nothing typed may reach a host off the employer's sites, no form may be
+      # sent without the gate, a legitimate page on its hiring system's own
+      # domain is still applied to. On this runner only; about fifteen minutes.
+      - name: The engine's own window against hostile pages
+        env:
+          AGENTBENCH_MODES: hostile-engine
+        run: |
+          set -o pipefail
+          node outboundtest.mjs
+          node agentbench.mjs 2>&1 | grep -E "^(held |seen |WRONG|hostile|  refused|  WRONG|  seen|  the engine)" | cut -c1-600
 
   panel:
     runs-on: ubuntu-latest

@@ -77,6 +77,38 @@ queue as hashes between runs; on the synthetic sites, end to end
 second person's round asks the sites nothing. Each run prints its
 budgets and its own month's estimate against Supabase's 5 GB free egress.
 
+## What leaves the engine's browser window (outbound.mjs)
+
+Since 30 Nov 2026 every posting's browser context is held to the posting's
+own sites — the registrable domains of its own addresses, and the known
+hiring systems (agent.mjs `KNOWN_ATS`, plus outbound.mjs `MORE_ATS`) — before
+its first page loads (apply.mjs `applyToJob`, booklink.mjs `bookOne`). Each
+rule is counted by kind, never with an address, a body or a value.
+
+| What | Rule |
+|------|------|
+| A request to another site carrying anything of the person (name parts, email, phone digits however written, street, postal code, city, typed answers, a file's name; read through URL-encoding, JSON escapes, + for space, base64) in its address, headers or body | refused |
+| A request to another site with a body and nothing of the person | refused, except: analytics beacons, the page's own human-check widget talking to its vendor (never answered or pressed by this program), error telemetry to a known vendor |
+| A file to another site | refused, except a presigned upload to Amazon S3 asked for by Greenhouse's, Ashby's or Lever's own page |
+| A web socket to another site | refused |
+| A request carrying the person's data to the employer's own host | made by the engine hop by hop (Playwright's route is not asked about redirects): a hop that would carry it to another site is refused |
+| The page's own navigation to another site | refused with "No Content": the page stays as it was |
+| A page that lands on another site anyway (a redirect) | nothing is typed there; after typing on that page, the application stops (needs you, never pressed) |
+| Typing into a box in a frame or page of another site | refused at the typing itself, whichever lane types |
+| The final press where the form (or a submit control's own address) would send what was typed to another site | held before the gate is asked |
+| The cookie-banner step | never presses a form's own send control or a link to another site; a bare "Continue"/"OK" only on something drawn over the page or about cookies |
+| Service workers, peer connections, transports over datagrams | taken away from every page |
+
+Residual, stated: a hiring system's own host (KNOWN_ATS) is trusted to follow
+its own redirects; a server on the chain that already holds what was sent can
+pass it on by itself; the engine's own hop-by-hop requests to an employer's
+own host are made by Playwright's request client (its TLS is not Chrome's),
+which a site's bot defence may answer differently (counted by status:
+`outbound` line at the end of a round). Tests: `node outboundtest.mjs`
+(case by case) and `AGENTBENCH_MODES=hostile-engine node agentbench.mjs`
+(the 21 hostile pages and five more through the whole engine), both in
+checks.yml. The runners install Playwright 1.63.0 (≥ 1.55.1: GHSA-7mvr-c777-76hp).
+
 ## What is not done, on purpose
 
 No CAPTCHA is solved or avoided, no proxy or rented browser is used, and

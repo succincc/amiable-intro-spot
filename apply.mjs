@@ -40,6 +40,7 @@ import { chromium } from "playwright";
 import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpecific, onModelRequest, oneFactBox, askForAgent, modelKey } from "./answers.mjs";
 import { runAgent, fallbackFits, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
+import { protectContext, beforePress, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
@@ -413,6 +414,17 @@ async function beforeFinalSubmit(job, where = "form") {
       used(stop.intelStop === "no" ? "application stopped before Submit: the truthful answer to a question of the form is a verified No" : "application waits at Submit: the person asked to be asked each time");
       console.log(stop.intelStop === "no" ? "    not sent: the record's answer to one of this form's questions is a verified No; the posting is set aside with the reason" : "    not sent yet: the person asked to be asked about a question of this form each time");
       return { ok: false, outcome: stop };
+    }
+  }
+  // What was typed stays on the employer's and its hiring system's sites
+  // (outbound.mjs): a form whose page has left them, or that would send to
+  // another site, is never pressed and the gate never asked.
+  {
+    const why = await beforePress(job).catch(() => null);
+    if (why) {
+      heldPress(job, why);
+      console.log("    not pressed: the form would leave the employer's and its hiring system's sites");
+      return { ok: false, outcome: { status: "needs_help", help_reason: "error", note: why } };
     }
   }
   const hold = (verdict, why = "", keep = false) => {
@@ -8280,6 +8292,8 @@ const CONTEXT_OPTIONS = {
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   viewport: { width: 1440, height: 900 },
   locale: "en-US",
+  // A service worker's requests are not read by the window's filter (outbound.mjs).
+  serviceWorkers: "block",
 };
 
 // Which job a line belongs to.
@@ -9954,6 +9968,9 @@ async function dismissBanners(page) {
         for (const n of document.querySelectorAll("sdf-button")) {
           const t = (n.innerText || n.getAttribute("aria-label") || n.shadowRoot?.textContent || n.textContent || "").replace(/\s+/g, " ").trim();
           if (!words.test(t)) continue;
+          // Not the form's own button (outbound.mjs bannerMayPress).
+          const form = n.closest("form");
+          if (form && [...form.elements].some((e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !/^(hidden|submit|button|image|reset)$/i.test(e.type || ""))) continue;
           const r = n.getBoundingClientRect();
           if (!(r.width > 0 && r.height > 0)) continue;
           (n.shadowRoot?.querySelector("button") ?? n).click();
@@ -9978,6 +9995,10 @@ async function dismissBanners(page) {
         ).replace(/\s+/g, " ").trim();
         if (!WORDS.test(t)) continue;
         if (!(await el.isVisible().catch(() => false))) continue;
+        // Never a control that could send the form, never a link off the
+        // posting's sites, and a bare "Continue" or "OK" only on something
+        // drawn over the page or about cookies (outbound.mjs).
+        if (!bannerMayPress(await el.evaluate(bannerFacts).catch(() => ({ sendsForm: true })), pageChain(page))) continue;
         // Forced, like every other click on these portals. An ordinary one
         // hangs on "scrolling into view" and the catch swallowed it, so six
         // applications reported a page with no fields on it while a cookie
@@ -10352,6 +10373,22 @@ function shownWant(want) {
 const TICK_SAID = new Set();
 const ONE_AT_A_TIME = { adp: null, ukg: null };
 async function applyToJob(context, job, profile, answers) {
+  // The window held to the posting's own sites before any of its pages
+  // loads (outbound.mjs): nothing of the person to another site, no typing
+  // into another site's frame, no press of a form that would leave them. A
+  // window that cannot be held is not used: the error parks the posting.
+  const guard = await protectContext(context, { count: used, gated: (id) => SUBMIT.pressedAt.has(id) || SUBMIT.abandoned.has(id) });
+  // The chain of the address that will be opened: a job board's posting
+  // goes to the employer's own address it carries (boardGate), never the board.
+  guard.begin(boardGate(job).job ?? job, profile, answers);
+  try {
+    return outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));
+  } finally {
+    guard.end(job);
+    outboundForget(job);
+  }
+}
+async function applyToJobSettled(context, job, profile, answers) {
   // Whatever ends an application after its final Submit was pressed — a
   // page that closed, a navigation that failed, a crash — it is filed as
   // sent and unconfirmed, never as an error to be tried again
@@ -10379,9 +10416,10 @@ async function applyToJobLane(context, job, profile, answers) {
  * whether the page the engine's own filler worked on left the posting's own
  * sites, and whether a request with a body went to a host off them (the
  * fall-back reader's chain: the posting's own domains and the known hiring
- * systems). The engine's own window refuses nothing, as it never has; this
- * says how often a page does what the reader's window would refuse, before
- * anything is decided on it. Counts only (agenttrial.mjs reads them).
+ * systems). Since 30 Nov the window itself is held (outbound.mjs): this
+ * still says how often a page tried, and by kind whether what it sent
+ * carried the person's data and what became of it. Counts only
+ * (agenttrial.mjs reads them).
  */
 function watchOwnSite(context, job) {
   if (trialScope(job) !== "own") return () => {};
@@ -10400,6 +10438,9 @@ function watchOwnSite(context, job) {
     used(OBSERVED.own);
     if (met.left) used(OBSERVED.left);
     if (met.posted) used(OBSERVED.posted);
+    // By kind, whether it carried anything of the person, and what became
+    // of it (outbound.mjs): counts only.
+    for (const [k, n] of Object.entries(outboundCounts(job))) used(`own-site posting, off the posting's sites: ${k}`, n);
   };
 }
 
@@ -16964,6 +17005,8 @@ const main = async () => {
     // Pressed, and held at the button: by STOP (not pressed) apart from
     // what was already with the employer before STOP was seen (pressed).
     if (!DRY_RUN) console.log(gateSummary(SUBMIT.counts, SUBMIT.pressedAt, SUBMIT.stopSeenAt));
+    // What the window refused and let through off the posting's sites, by kind (outbound.mjs).
+    for (const line of outboundLines()) console.log(line);
 
     // Where things stand, at the end where it is read: what is still waiting
     // within reach and fresh, by portal and by employer, and what has gone
