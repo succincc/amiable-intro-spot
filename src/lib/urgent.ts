@@ -47,6 +47,16 @@ export const REMIND_AFTER_H = [12, 24] as const;
 export const MAX_REMINDERS = 2;
 /** A message older than this, never acted on, is no longer chased. */
 export const STALE_DAYS = 14;
+/**
+ * A first notice is EMAILED only while its message is this new. An older one
+ * (above all the backlog recorded while notices were not live, which the
+ * first live reading would otherwise send at once) is shown in the panel
+ * only, and never reminded. With at most six emails a person a reading
+ * (urgent.server.ts), switching notices on cannot flood anybody.
+ */
+export const EMAIL_WITHIN_H = 72;
+/** No reminder about a message older than this, unless a time it states is still ahead. */
+export const REMIND_WITHIN_H = 120;
 
 export type Urgent = {
   kind: UrgentKind;
@@ -285,12 +295,18 @@ export function inQuietHours(prefs: NoticePrefs, zone: string, at: Date): boolea
  * within an hour of the last message.
  */
 export function reminderDue(
-  n: { kind: string; state: string; noticed_at: string | null; reminders: number; last_reminded_at: string | null; due_at?: string | null },
+  n: { kind: string; state: string; noticed_at: string | null; reminders: number; last_reminded_at: string | null; due_at?: string | null; received_at?: string | null; noticed_by?: string | null; email_state?: string | null },
   prefs: NoticePrefs,
   zone: string,
   now: Date,
 ): 0 | 1 | 2 {
   if (n.state !== "open" || !n.noticed_at || n.kind === "assessment") return 0;
+  // Shown in the panel only because it was already old when first told (a backlog): never reminded by email.
+  const got = ms(n.received_at);
+  if (n.noticed_by === "feed" && n.email_state === "off" && Number.isFinite(got) && ms(n.noticed_at) - got > EMAIL_WITHIN_H * 3_600_000) return 0;
+  // An old message is not chased, unless a time it states is still ahead.
+  const stated = ms(n.due_at);
+  if (Number.isFinite(got) && now.getTime() - got > REMIND_WITHIN_H * 3_600_000 && !(Number.isFinite(stated) && stated > now.getTime())) return 0;
   const sent = Math.max(0, Math.min(MAX_REMINDERS, Math.round(Number(n.reminders) || 0)));
   if (sent >= Math.min(MAX_REMINDERS, prefs.reminders)) return 0;
   const base = ms(sent === 0 ? n.noticed_at : n.last_reminded_at);

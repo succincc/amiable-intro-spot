@@ -505,7 +505,9 @@ export function nudgeWanted(a: { status: string; executor?: string | null; due_a
   const age = now.getTime() - Date.parse(a.invited_at ?? "");
   if (!Number.isFinite(age) || age > 14 * 86_400_000) return 0;
   const sent = Math.max(0, Math.round(Number(a.nudges) || 0));
-  if (sent === 0 && age >= 48 * 3_600_000) return 1;
+  // The first note only while it is still the first two to five days: an
+  // older one left open (the backlog when notices are switched on) gets none.
+  if (sent === 0 && age >= 48 * 3_600_000 && age < 120 * 3_600_000) return 1;
   if (sent === 1 && age >= 120 * 3_600_000 && now.getTime() - Date.parse(a.nudged_at ?? "") >= 48 * 3_600_000) return 2;
   return 0;
 }

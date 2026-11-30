@@ -133,6 +133,40 @@ describe("the pass that gets what cannot wait in front of the person", () => {
     expect(sent[0]!.body).toContain("Link:     https://calendly.com/northwind/interview-30");
   });
 
+  it("records a told and an untold message read in one pass: written together, as the database writes them (production, 30 Nov: nothing recorded)", async () => {
+    const told = email("m1", { subject: "Pick a time", body: "Please pick a time for your interview: https://calendly.com/northwind/interview-30", notified_at: iso(-0.4), moment: "pick_a_time" });
+    const asked = email("m2", { thread_id: "t-m2", from_addr: "casey@fabrikam-foods.test", job_id: null });
+    const db = fakeDb(world([told, asked]), { rules });
+    // PostgREST writes an array as one statement over the union of its rows'
+    // columns: a column one row names and another does not is NULL for that
+    // other (supabase-js sends no "missing=default"), and one refused row
+    // refuses them all. email_state is NOT NULL.
+    const from = db.from;
+    (db as any).from = (t: string) => {
+      const q = from(t);
+      if (t !== "urgent_notices") return q;
+      const up = q.upsert;
+      return {
+        ...q,
+        upsert: (v: any, o: any) => {
+          if (!Array.isArray(v)) return up(v, o);
+          const cols = [...new Set(v.flatMap((r: any) => Object.keys(r)))];
+          const rows = v.map((r: any) => Object.fromEntries(cols.map((c) => [c, c in r ? r[c] : null])));
+          if (rows.some((r: any) => r.email_state === null)) {
+            const refused: any = { select: () => refused, then: (ok: any, bad: any) => Promise.resolve({ data: null, error: { message: 'null value in column "email_state" violates not-null constraint' } }).then(ok, bad) };
+            return refused;
+          }
+          return up(rows, o);
+        },
+      };
+    };
+    expect(await runUrgent(db, T0, deps(false))).toMatchObject({ recorded: 2 });
+    expect(db.tables["urgent_notices"]!.map((n: any) => [n.message_id, n.mode, n.email_state, n.noticed_by ?? null])).toEqual([
+      ["m1", "live", "sent", "moment_email"],
+      ["m2", "recorded", "none", null],
+    ]);
+  });
+
   it("a link not yet told is left for the older notice while it still may tell it, and told here once that time has gone", async () => {
     const fresh = email("m1", { subject: "Pick a time", body: "Please pick a time: https://calendly.com/northwind/interview-30", received_at: iso(-2) });
     const old = email("m2", { thread_id: "t-m2", from_addr: "casey@fabrikam-foods.test", job_id: null, subject: "Pick a time", body: "Please pick a time: https://cal.com/fabrikam/interview", received_at: iso(-43) });
@@ -215,6 +249,37 @@ describe("the pass that gets what cannot wait in front of the person", () => {
     expect((await runUrgent(db, at(0.5), deps(true))).noticed).toBe(3);
     expect(sent).toHaveLength(9);
     expect(new Set(sent.map((s) => s.subject)).size).toBe(9);
+  });
+
+  it("switch-on: what was recorded while not live is emailed only where its message is up to 72 hours old, six a reading; older ones are shown, never emailed or reminded", async () => {
+    // Recorded over four days while not live: four new enough to email, three a backlog.
+    const hoursOld = [2, 10, 30, 60, 80, 100, 150];
+    const many = hoursOld.map((h, i) => email(`m${i}`, { thread_id: `t${i}`, from_addr: `recruiter${i}@employer${i}.test`, job_id: null, received_at: iso(-h) }));
+    const db = fakeDb(world(many), { rules });
+    // Recording happens while each was new (judged within 72 hours): replay that, as the passes did.
+    for (const h of [...hoursOld].sort((a, b) => b - a)) await runUrgent(db, at(-h + 0.3), deps(false));
+    expect(db.tables["urgent_notices"]).toHaveLength(7);
+    expect(db.tables["urgent_notices"]!.every((n: any) => n.mode === "recorded" && !n.noticed_at)).toBe(true);
+    expect(sent).toEqual([]);
+    // The first live reading.
+    const first = await runUrgent(db, T0, deps(true));
+    expect(sent).toHaveLength(4);
+    expect(first.noticed).toBe(7);
+    const by = (id: string) => db.tables["urgent_notices"]!.find((n: any) => n.message_id === id);
+    for (const id of ["m0", "m1", "m2", "m3"]) expect(by(id)).toMatchObject({ noticed_by: "email", email_state: "sent", mode: "live" });
+    for (const id of ["m4", "m5", "m6"]) expect(by(id)).toMatchObject({ noticed_by: "feed", email_state: "off", mode: "live" });
+    // Readings over the next days: reminders for the four emailed (two each at most), never for the backlog.
+    for (let h = 1; h <= 60; h += 1) await runUrgent(db, at(h), deps(true));
+    const about = (id: string) => sent.filter((s) => s.body.includes(`recruiter${id.slice(1)}@`)).length;
+    for (const id of ["m4", "m5", "m6"]) expect(about(id)).toBe(0);
+    for (const id of ["m0", "m1", "m2", "m3"]) expect(about(id)).toBeLessThanOrEqual(3);
+    // Never more than six in one reading, whatever was waiting.
+    const nine = Array.from({ length: 9 }, (_, i) => email(`n${i}`, { thread_id: `u${i}`, from_addr: `hr${i}@firm${i}.test`, job_id: null, received_at: iso(-5) }));
+    const db2 = fakeDb(world(nine), { rules });
+    await runUrgent(db2, at(-4.5), deps(false));
+    sent = [];
+    expect((await runUrgent(db2, T0, deps(true))).noticed).toBe(6);
+    expect(sent).toHaveLength(6);
   });
 
   it("the person marks one done or sets it aside from the panel: no more reminders, and only an open one changes", async () => {

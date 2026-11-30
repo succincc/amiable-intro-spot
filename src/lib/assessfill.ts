@@ -98,7 +98,7 @@ export const ABOUT_ASSESSMENT = /\b(?:assessment|skills? test|questionnaire|surv
  * the same application, and mail from its provider. `own` is the person's
  * address: what they or this program sent is never read as the employer's.
  */
-export function refill(a: FillRecord, invite: FillMail | null, related: FillMail[], opts: { zone: string; now: Date; own?: string }): Fill {
+export function refill(a: FillRecord, invite: FillMail | null, related: FillMail[], opts: { zone: string; now: Date; own?: string | undefined }): Fill {
   const out: Fill = { patch: {}, filled: [], from: {} };
   const own = String(opts.own ?? "").toLowerCase();
   const invited = ms(a.invited_at) || ms(invite?.received_at) || opts.now.getTime();

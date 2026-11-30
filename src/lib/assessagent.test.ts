@@ -320,6 +320,55 @@ describe("the assessment agent's pass", () => {
     expect(sent.length).toBe(1);
   });
 
+  it("fills what a record lacks from the person's own stored mail, once: an invitation stored without its links read again from Gmail, a portal stop's due date and provider from later mail about the application, done from that mail", async () => {
+    const reads: string[] = [];
+    const readMail = async (id: string) => (reads.push(id), id === "m1" ? "Please complete the online assessment within 3 days. Click the button below to begin.\n\n[Links in this message]\nBegin assessment: https://app.testgorilla.com/invite/abc" : null);
+    const db = fakeDb({
+      assessments: [
+        record({ id: "a1", message_id: "m1", job_id: "j1" }),
+        record({ id: "a2", message_id: "portal:j2", job_id: "j2", source: "portal", link: "https://jobs.example.test/apply/2", invited_at: "2026-11-30T15:00:00Z" }),
+        record({ id: "a3", message_id: "portal:j3", job_id: "j3", source: "portal", link: "https://jobs.example.test/apply/3", invited_at: "2026-11-29T15:00:00Z" }),
+        record({ id: "a4", message_id: "portal:j4", job_id: "j4", source: "portal", link: "https://jobs.example.test/apply/4", invited_at: "2026-11-30T15:00:00Z" }),
+      ],
+      emails: [
+        invite("m1", "Complete your assessment", "Please complete the online assessment within 3 days. Click the button below to begin.", { job_id: "j1", received_at: "2026-11-30T15:00:00Z" }),
+        invite("r2", "Reminder: your assessment", "Your assessment expires in 2 days. Complete it here: https://tts.traitify.com/assess/xyz", { job_id: "j2", from_addr: "no-reply@traitify.com", received_at: "2026-12-01T09:00:00Z" }),
+        invite("d3", "Assessment completed", "Thank you for completing the online assessment. We have received your results.", { job_id: "j3", received_at: "2026-11-30T20:00:00Z" }),
+        invite("q4", "One more step", "Please complete the short screening questionnaire about your availability: https://forms.example.test/q/4", { job_id: "j4", received_at: "2026-11-30T16:00:00Z" }),
+      ],
+      jobs: [
+        { id: "j1", title: "Clerk", company: "Example Co", status: "applied" },
+        { id: "j2", title: "Clerk", company: "Example Co", status: "needs_help", help_reason: "assessment" },
+        { id: "j3", title: "Clerk", company: "Example Co", status: "needs_help", help_reason: "assessment", submitted_at: null, send_hold: null },
+        { id: "j4", title: "Clerk", company: "Example Co", status: "needs_help", help_reason: "assessment" },
+      ],
+      profile: [{ id: 1, notify_moments: true, email: "sam@example.test" }],
+    });
+    const out = await runAssessmentAgent(db, NOW, { ...deps(), readMail });
+    expect(out.relinked).toBe(1);
+    const [a1, a2, a3, a4] = db.tables["assessments"]!;
+    // Read again once, its links kept beneath its words; the link and the stated date taken.
+    expect(reads).toEqual(["m1"]);
+    expect(db.tables["emails"]![0].body).toContain("[Links in this message]");
+    expect(a1).toMatchObject({ link: "https://app.testgorilla.com/invite/abc", provider_key: "testgorilla", due_text: "within 3 days" });
+    expect(Date.parse(a1.due_at)).toBe(Date.parse("2026-12-03T15:00:00Z"));
+    // The portal stop: the reminder's date (2 days from its own arrival), its provider and kind; the posting's link kept.
+    expect(a2).toMatchObject({ link: "https://jobs.example.test/apply/2", provider_key: "traitify", test_kind: "personality", due_from: "stated" });
+    expect(Date.parse(a2.due_at)).toBe(Date.parse("2026-12-03T09:00:00Z"));
+    // Done, from mail about the application; the application waiting on it goes back in the queue.
+    expect(a3).toMatchObject({ status: "completed", completed_by: "employer_email" });
+    expect(db.tables["jobs"]!.find((j) => j.id === "j3")).toMatchObject({ status: "queued", help_reason: null });
+    // A questionnaire first read in other mail stays the person's: never the form engine's from here.
+    expect(a4).toMatchObject({ executor: "person" });
+    expect(a4.test_kind).not.toBe("screening_questionnaire");
+    expect(db.tables["jobs"]!.some((j) => j.source === "questionnaire")).toBe(false);
+    // Idempotent: a second pass reads nothing again and fills nothing.
+    const again = await runAssessmentAgent(db, NOW, { ...deps(), readMail });
+    expect(reads).toEqual(["m1"]);
+    expect(again.relinked ?? 0).toBe(0);
+    expect(again.filled ?? 0).toBe(0);
+  });
+
   it("does nothing before its migration is applied", async () => {
     const db: any = { from: () => ({ select: () => ({ limit: async () => ({ data: null, error: { message: "column test_kind does not exist" } }) }) }) };
     expect((await runAssessmentAgent(db, NOW, deps())).state).toBe("not migrated");
