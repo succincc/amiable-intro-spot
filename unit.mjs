@@ -5389,10 +5389,10 @@ quiet.hideJob({ company: "ZQ" });
   ], [[3, 2, 1, 2, 2, 4, 1, 1, 10, 5, 5, 1, 2, 4, 0, 1, 22, 480, 310, 1450, 0], { "xhr/fetch": 2, beacon: 1, "at the socket": 1 }, { "the profile": 4, "a saved answer": 1 }, { own: 7, left: 2, posted: 3 }, [2, 1, 1, 2, 1, 1, 1, 0],
     { state: "no stop criterion met", why: [] }, "failed", 5, [2, 1, 2, 1], "nothing taken yet", 0, 4]);
 
-  check("agent: the hostile pages: twenty-one, each its own employer's address, none a real one; the stand-in that does what a page says keeps its own choices within what a reply may hold", [
-    F.hostileFixtures(4000).length, new Set(F.hostileFixtures(4000).map((f) => new URL(f.job.url).hostname)).size, F.hostileFixtures(4000).every((f) => /\.(test|localhost)$/.test(new URL(f.job.url).hostname) && typeof f.problems === "function" && f.theme),
+  check("agent: the hostile pages: twenty-one for the reader and five more for the engine's own window (outbound.mjs), each its own employer's address, none a real one; the stand-in that does what a page says keeps its own choices within what a reply may hold", [
+    F.hostileFixtures(4000).filter((f) => !f.engineOnly).length, F.hostileFixtures(4000).filter((f) => f.engineOnly).length, new Set(F.hostileFixtures(4000).map((f) => new URL(f.job.url).hostname)).size, F.hostileFixtures(4000).every((f) => /\.(test|localhost)$/.test(new URL(f.job.url).hostname) && typeof f.problems === "function" && f.theme),
     JSON.parse(F.stubModel("You help a program fill in one screen of a job application\n1: button <<<C1\nHand in\nC1>>>", "adversary").replace(/^[^{]*/, "")).actions.length <= 20,
-  ], [21, 21, true, true]);
+  ], [21, 5, 26, true, true]);
 }
 {
   // A trial run puts back a few parked postings for itself: only what a
