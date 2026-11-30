@@ -86,7 +86,7 @@ if (isMain) {
     const after = dbFootprint();
     const { perPerson: _, ...c } = await check(n);
     const said = readRoundLog(r.log);
-    const statuses = Object.fromEntries(psql("select status || coalesce('/' || help_reason, '') || '=' || count(*) from jobs group by 1 order by 1").split("\n").filter(Boolean).map((l) => l.split("=")).map(([k, v]) => [k, Number(v)]));
+    const statuses = Object.fromEntries(psql("select s || '=' || n from (select status || coalesce('/' || help_reason, '') as s, count(*) as n from jobs group by 1) t order by 1").split("\n").filter(Boolean).map((l) => l.split("=")).map(([k, v]) => [k, Number(v)]));
     const out = {
       bench: "size", synthetic: true, people: n, postingsPerPerson: PER, sideBySide: Number(process.env.E2E_PARALLEL || 3),
       roundSeconds: Math.round(r.ms / 1000), exit: r.code,
