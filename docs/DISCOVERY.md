@@ -221,6 +221,66 @@ the code against it.
 | A redirect's target was fetched without its own robots file being asked | Redirects were followed by the client | Followed one step at a time through the gate |
 | The request budget (1,200) was declared and never applied | No check | Applied, with a share per host and one for bytes |
 
+## Production evidence, 30 Nov 2026, and the second pass
+
+Four report rounds (`discover.yml` runs 46309676730, 46330021903,
+46366833271, 46419341985: 29 Nov 21:00 to 30 Nov 12:30 UTC) and
+`verify.yml` run 46424013936 (13:00 UTC, branch `ov/disc`, the reporters
+only), two people.
+
+| 14 days, employer sites | person 1 | person 2 |
+|---|---|---|
+| sites read / listed / set aside before a fetch | 160 / 21,099 / 2,837 | 160 / 2,232 / 1,112 |
+| pages fetched / postings read | 190 / 47 | 142 / 20 |
+| eligible / additional / additional and eligible | 5 / 33 / 3 | 0 / 11 / 0 |
+| set aside after reading | too far 22, abroad 8, another state 2, older 51 | too far 8, abroad 7, another state 2, older 3 |
+| where a site's reading ended | nothing listed 55, no answer 21, known system 12, not there 9, listed none wanted 9, postings read 6, refused 6 | nothing listed 66, no answer 18, not there 14, known system 8 |
+| systems named on the pages | phenom 5, adp 4, ukg 3, taleo 2, paycom, applicantpro, paradox, radancy, workday 1 each | adp 4, ukg 3, phenom 3, paycom, applicantpro |
+| gate | lacks only "a round without the run's own audit" | that, and nothing eligible |
+
+Why so little was eligible, read from those counts:
+
+1. **A site came round once in twelve days.** Forty of about two thousand
+   a run, four runs a day. The round of 12:30 found the first eligible
+   postings (5, 3 of them additional) at a median age of days: the sites
+   that had them were not to be read again before mid-December.
+2. **The sites were often the wrong ones for the person.** The shared list
+   holds national employers as well as those near home; their maps list
+   thousands (21,099 entries from 160 sites), most for other titles, and of
+   what was read 32 of 47 (person 1) and 17 of 20 (person 2) were set aside
+   as too far, abroad or in another state.
+3. **A third of the sites list nothing a program can read** (no map of
+   postings, no JobPosting data, no links for a wanted title); how many of
+   those have postings for other titles was not counted.
+4. **Sites on a system another job reads ended there.** 20 of the 320
+   site-reads named a hiring system discover does not read itself, most of
+   them read by another job of the engine (adp.mjs, ukg.mjs, quick.mjs)
+   once the shared list says where: nothing told that job.
+5. **The gate held a sound kind back.** The 29 Nov round, written before
+   the gate, failed every kind as "a round without the run's own audit"
+   for as long as it stayed among the newest four; person 1's employer
+   sites had otherwise passed (three audited rounds, 5 eligible, 0%
+   failures).
+
+What was changed (`discofocus.mjs`, `discover.mjs`, `discogate.mjs`):
+
+| Change | Where |
+|---|---|
+| A round without the run's own audit is not counted either way: only audited rounds are judged, and two are still needed | `discogate.mjs` |
+| A site that has shown an eligible posting is read again on its own cadence (`cadence.mjs`: two to twelve hours, as often as it shows them), first in the run, up to `DISCOVER_HOT_SITES` (40) a run; maps, lists and pages "only if changed" | `discofocus.mjs` `hotSites`, `noteRound` |
+| A site whose postings were all out of reach on two reads in a row rests two weeks | `discofocus.mjs` `resting` |
+| Three in four of a run's rotation from sites found near somebody (was one in two; `DISCOVER_NEAR_SHARE`) | `discover.mjs` |
+| Every two hours (was six): `watch.yml` `discover.yml|2`, `DISCOVER_RUNS_A_DAY` 12; one turn of the rotation a run, so a site comes round in about four days, not twelve | `watch.yml`, `discover.yml`, `discofocus.mjs` `turnOf` |
+| A list's own employment type sets a posting aside before its page is fetched (as title, age and place already did); pay is not used to set anything aside here (`pay.mjs` judges it at application, from the person's own floor) | `prefilter.mjs` `listing` |
+| A site on a system another job reads is handed to that job in the form it reads: a `companies` row for quick.mjs, smartrecruiters.mjs and the sweep (only where the board's name looks like the employer's, as the resolver checks); the shared list's note "runs on X at host; way in address" for adp.mjs, ukg.mjs, icims.mjs, oracle.mjs, successfactors.mjs and boards.mjs. Only in a round that saves for employer sites (`DISCOVER_HANDON=false` turns it off); a report round counts what it would hand on | `discofocus.mjs` `handOn`, `discover.mjs` |
+| Each site's reading now ends in a reason that says which: "on a system another job reads: handed on / read there already / its address not on the page / a board not the employer's", "on a system nothing here reads", "its system's list not found on the page", "links to postings, none for a wanted title" | `discover.mjs` `readSite` |
+| Each run prints, per kind of source, listed, postings read, eligible, additional, additional and eligible, saved, and the median age of an eligible posting when met; `discoreport.mjs` adds, per kind, posted -> found and found -> applied from the queue's own rows | `discover.mjs`, `discoreport.mjs`, `discofocus.mjs` `speedOf` |
+
+The quick reader (known systems, hourly) was changed too: `QUICK_CADENCE_K`
+1.4 in `quick.yml` (was 2 in code), so the 901 employers read every three
+hours are read every two. Its own measure on 30 Nov: Workday's wait median
+3.0 h, p90 4.0 h; requests median 264 a run of 1,500 allowed.
+
 ## Synthetic evidence (nothing here is production)
 
 - `node unit.mjs`: 495 checks pass (477 before this work), on two
