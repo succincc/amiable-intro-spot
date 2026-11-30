@@ -20,6 +20,7 @@ import "./quiet.mjs";
 process.env.ATTEMPTS_IMPORT_ONLY = "1";
 const { reasonShape } = await import("./attempts.mjs");
 const { autonomous, ours, sentBy } = await import("./reporting.mjs");
+const { stopItems } = await import("./formkit.mjs");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -73,6 +74,42 @@ export function stopClass(j) {
   if (/no submit button|refused to move past|gave up after|please try again later|interrupted|stopped before it finished/.test(e) || ["error", "no_form", "interrupted"].includes(h)) return "defect or portal fault";
   if (/closed|no longer|gone/.test(e) || j.status === "skipped") return "closed or skipped";
   return "other";
+}
+
+export const NAMED_SYSTEMS = ["workday", "oracle", "greenhouse", "eightfold", "successfactors", "icims", "ashby", "lever", "workable", "smartrecruiters", "ukg", "adp", "taleo", "dayforce", "avature", "brassring", "cornerstone", "jobvite", "paylocity", "bamboohr", "jazzhr", "pinpoint"];
+
+// Kinds of item only the person can answer (formkit.mjs itemKind): a
+// screen the portal refused over these waits on them, not on a defect.
+const PERSON_KINDS = new Set(["previous employment", "sponsorship", "work authorisation", "citizenship or clearance", "self-identification", "age", "background", "private detail"]);
+
+/**
+ * A "defect or portal fault" (stopClass) said more narrowly, from the
+ * record's own words: which of them is this program's to fix, which a
+ * screen refused over the person's own questions, which the portal's.
+ * Coarse labels only; nothing of the note is repeated.
+ */
+export function faultShape(j) {
+  const h = String(j.help_reason ?? "");
+  const e = String(j.last_error ?? "");
+  const m = e.match(/no submit button found after filling (\d+) fields?/i);
+  if (m) {
+    if (m[1] !== "0") return "no submit button, after N fields";
+    return /sign in with|sign in\b|create account/i.test(e) ? "no submit button, 0 fields, an account step on show" : "no submit button, 0 fields";
+  }
+  if (/refused to move past/i.test(e)) {
+    const kinds = stopItems(e);
+    if (!kinds.length) return "screen refused, nothing named";
+    if (kinds.every((k) => PERSON_KINDS.has(k))) return "screen refused, only over the person's own questions";
+    if (kinds.some((k) => PERSON_KINDS.has(k))) return "screen refused, the person's questions and others";
+    return "screen refused, other items";
+  }
+  if (/please try again later/i.test(e)) return "the portal: try again later";
+  if (h === "interrupted" || /interrupted|stopped before it finished/i.test(e)) return "run interrupted";
+  if (/gave up after/i.test(e)) return "gave up after retries";
+  if (h === "no_form") return "no form reached";
+  if (/timeout|exceeded|net::|page\.goto/i.test(e)) return "page did not load";
+  if (/issue|required|please enter/i.test(e)) return "the page named problems";
+  return "other error";
 }
 
 /**
@@ -210,6 +247,14 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     const fs = median(sent.filter((j) => j.found_at).map((j) => (Date.parse(j.applied_at) - Date.parse(j.found_at)) / 3_600_000).filter((h) => h >= 0));
     console.log(`  ${ats}: employers watched ${watched[ats] ?? 0}; found ${list.length}; set aside ${JSON.stringify(aside)}; below the bar ${below}; qualified ${qualified}; ${sendLine(counts)}; confirmed by the employer ${confirmed.length} of what ApplyNow sent; confirmation emails linked ${confByAts[ats] ?? 0}`);
     if (Object.keys(stops).length) console.log(`      not sent, why: ${JSON.stringify(stops)}`);
+    // The four stages apart, per system: found, attempts (each claim, not
+    // each posting), submissions by ApplyNow, the employer's confirmations.
+    console.log(`      tracking: discovered ${list.length}; eligible ${qualified}; attempts ${tried.reduce((n, j) => n + (j.attempts ?? 0), 0)} on ${tried.length} posting(s); submissions ${sent.length}; employer confirmations ${confirmed.length}`);
+    {
+      const faults = {};
+      for (const j of tried.filter((x) => !x.applied_at && stopClass(x) === "defect or portal fault")) { const c = faultShape(j); faults[c] = (faults[c] ?? 0) + 1; }
+      if (Object.keys(faults).length) console.log(`      defect or portal fault, by shape: ${JSON.stringify(Object.fromEntries(Object.entries(faults).sort((a, b) => b[1] - a[1])))}`);
+    }
     // Qualified and never tried: where each stands, so a system whose
     // qualified postings are never opened says why.
     {
@@ -223,6 +268,9 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
     }
     console.log(`      posted -> found ${hrs(pf)}; found -> sent ${hrs(fs)}`);
   }
+  // The hiring systems this program names, said even where nothing was found,
+  // so a system with no supply reads as zero and not as missing.
+  console.log(`named hiring systems with no posting found in the window: ${JSON.stringify(NAMED_SYSTEMS.filter((s) => !(by.get(s)?.length)))}`);
   const otherShapes = {};
   for (const j of jobs) if (setAsideClass(j.skip_reason) === "other") { const sh = reasonShape(j.skip_reason).slice(0, 60); otherShapes[sh] = (otherShapes[sh] ?? 0) + 1; }
   console.log(`set aside as "other", by the shape of the reason: ${JSON.stringify(Object.fromEntries(Object.entries(otherShapes).sort((a, b) => b[1] - a[1]).slice(0, 12)))}`);

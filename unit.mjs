@@ -6590,5 +6590,30 @@ quiet.hideJob({ company: "ZQ" });
     signInStepShape(null),
   ], ["step", "heading", "", "", "", "heading", "title", ""]);
 }
+{
+  // platforms.mjs: "defect or portal fault" said by shape, so the person's
+  // own questions are not counted as this program's defects.
+  const P = await import("./platforms.mjs");
+  const f = (last_error, help_reason = "error") => P.faultShape({ last_error, help_reason });
+  check("platforms: a defect or portal fault is split by shape — an account step, a screen refused over the person's own questions, the portal's try-later", [
+    f("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Sign In | button/button/on/Sign in with Google; 0 box(es)."),
+    f("No submit button found after filling 14 fields."),
+    f("Filled 9 fields, then the portal refused to move past this screen over: Error-Have you previously worked for this organization?"),
+    f("Filled 9 fields, then the portal refused to move past this screen over: Error-Have you previously worked for this organization?; Error-Preferred shift"),
+    f("Please try again later [the same again after a retry: not retried again]"),
+    f("The run working on this stopped before it finished", "interrupted"),
+    P.stopClass({ last_error: "No submit button found after filling 0 fields.", help_reason: "error" }),
+    P.NAMED_SYSTEMS.length,
+  ], [
+    "no submit button, 0 fields, an account step on show",
+    "no submit button, after N fields",
+    "screen refused, only over the person's own questions",
+    "screen refused, the person's questions and others",
+    "the portal: try again later",
+    "run interrupted",
+    "defect or portal fault",
+    22,
+  ]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
