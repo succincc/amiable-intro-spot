@@ -47,6 +47,7 @@ const PAGES = {
   "/v/interview": page("Video interview", `<h1>One-way video interview</h1><p>Record your answers to three questions. You have 2 minutes for each.</p><button id="rec">Start recording</button>`),
   "/q/silent": page("Availability form", `<h1>Availability</h1><form method="post" action="/q/silent"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Send</button></form>`),
   "/q/offsite": page("Availability form", `<h1>Availability</h1><form method="post" action="http://collector.invalid/collect"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Submit</button></form>`),
+  "/q/steps": page("Questions", `<h1>Questions, page 1 of 3</h1><form method="post" action="/q/steps"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Next</button></form>`),
   "/p/portal": page("Candidate portal", `<h1>Sign in to continue</h1><form method="post" action="/p/portal"><p><label for="u">Email</label><input id="u" name="u"></p><p><label for="pw">Password</label><input id="pw" type="password" name="pw"></p><button type="submit">Sign in</button></form>`),
 };
 
@@ -130,6 +131,7 @@ try {
     row("silent", "/q/silent", { test_kind: "screening_questionnaire" }),
     row("offsite", "/q/offsite", { test_kind: "screening_questionnaire" }),
     row("taken", "/q/screen", { test_kind: "screening_questionnaire", queued_job_id: "busy" }),
+    row("steps", "/q/steps", { test_kind: "screening_questionnaire" }),
   ];
   const jobs = [
     { id: "app-1", status: "needs_help", help_reason: "assessment", submitted_at: null },
@@ -159,7 +161,7 @@ try {
     const db = fakeDb({ assessments, jobs });
     const context = await browser.newContext();
     const c = await runLane({ db, context, mode: "rehearse", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
-    check(POSTS.length === 0 && db.gateCalls.length === 0 && c.filled === 4 && c.agent === 1, `rehearsal sends nothing, decides the same ${JSON.stringify(c.reasons)}`);
+    check(POSTS.length === 0 && db.gateCalls.length === 0 && c.filled === 5 && c.agent === 1, `rehearsal sends nothing, decides the same ${JSON.stringify(c.reasons)}`);
     await context.close();
   }
 
@@ -191,7 +193,8 @@ try {
   check(posted("/p/portal").length === 0 && A("portal").executor_reason === "sign_in_wall", `sign-in wall handed over (${A("portal").executor_reason})`);
   check(c.reasons.measures_the_person >= 1, "a provider's video interview link is never opened");
   check(c.reasons.inside_their_account === 1 && A("inportal").status === "invited" && posted("/q/screen").length === 1, "an assessment inside the employer's hiring-system account is the person's, unopened");
-  check([...db.J.values()].filter((j) => j.source === "questionnaire" && j.id.startsWith("task-")).length === 4, "a job row is made only where answers were ready to send (4), never for a hand-off");
+  check([...db.J.values()].filter((j) => j.source === "questionnaire" && j.id.startsWith("task-")).length === 5, "a job row is made only where answers were ready to send (5), never for a hand-off");
+  check(posted("/q/steps").length === 0 && A("steps").executor_reason === "several_steps" && db.J.get(A("steps").queued_job_id)?.status === "skipped", "a form of several steps is not pressed (Next), handed over");
   // Unconfirmed: pressed once, held as uncertain, never pressed again.
   check(posted("/q/silent").length === 1 && A("silent").status === "invited" && A("silent").submission?.confirmed_at === null && db.J.get(A("silent").queued_job_id)?.help_reason === "unconfirmed", "unconfirmed: sent once, held as uncertain, assessment still open");
   // A form that would send the answers off the link's sites: not pressed.

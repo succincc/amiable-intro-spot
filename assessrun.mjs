@@ -183,6 +183,9 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       plan.method === "agent" ? c.agent++ : c.filled++;
       const control = await submitControl(page);
       if (!control) { c.handoff++; bump(c.reasons, "no_submit"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "no_submit" }); continue; }
+      // One page, one Submit: a Next or Begin would be pressed into a page not yet read, so a form of several steps is the person's.
+      const words = String((await control.innerText().catch(() => "")) || (await control.getAttribute("value").catch(() => "")) || "");
+      if (/\b(next|continue|begin|start|proceed)\b/i.test(words) && !/\b(submit|send|finish|complete)\b/i.test(words)) { c.handoff++; bump(c.reasons, "several_steps"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "several_steps" }); continue; }
       const off = await beforePress(job);
       if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "outbound_held" }); continue; }
       const verdict = await db.beginSubmit(task.id);
@@ -193,7 +196,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
       await page.waitForTimeout(600);
       const after = await page.evaluate(() => document.body?.innerText?.slice(0, 8000) ?? "").catch(() => "");
-      const confirmed = confirmedAfter(after);
+      // Thanks the page already said before Submit is not a confirmation.
+      const confirmed = confirmedAfter(after) && !confirmedAfter(snap.text);
       confirmed ? c.confirmed++ : c.unconfirmed++;
       const at = now().toISOString();
       // The written permission the completion rests on: the invitation's, kept on the record, and the page's own words, hashed.
