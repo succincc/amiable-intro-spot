@@ -135,6 +135,19 @@ jobs:
             others=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?per_page=20" \
               --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and (${busy}) and ((now - (.created_at | fromdateiso8601)) < 1200))] | length" 2>/dev/null || echo 0)
           fi
+          # A second look, for a run the chain started for itself. A run seen
+          # busy may only have been on its way out: one the timer, the panel
+          # or a hand started a moment before, which gave way to the chain's
+          # previous run and is ending. Giving way to it left no clock until
+          # GitHub's own timer came, hours later (clocksim.mjs). Ninety
+          # seconds on, only an OLDER run (a lower id) still running keeps
+          # the clock; of two chains at once, the older one goes on.
+          if [ "${LINK}" = "true" ] && [ "${others:-0}" -gt 0 ]; then
+            echo "another run was busy (${others}); a second look in 90 s"
+            sleep 90
+            others=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?per_page=20" \
+              --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .id < ${RUN_ID} and (${busy}) and ((now - (.created_at | fromdateiso8601)) < 1200))] | length" 2>/dev/null || echo 0)
+          fi
           if [ "${others:-0}" -gt 0 ]; then
             echo "the clock is already running (${others} other run); nothing to do."
             echo "The clock is already running; this run did nothing." >> "$GITHUB_STEP_SUMMARY"
