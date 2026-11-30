@@ -7552,5 +7552,35 @@ if (process.features?.typescript) {
   check("factgate: the held facts lose over_18 only by that rule; sponsorship, background check, veteran status, relocation stay the person's", fg.heldFacts({ work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", can_background_check: "Yes", veteran_status: "I am not a protected veteran", willing_to_relocate: "No", earliest_start: "Immediately", country: "United States", years_experience: "22" }, [], now).sort(),
     ["can_background_check", "country", "earliest_start", "needs_sponsorship", "veteran_status", "willing_to_relocate", "work_authorized"]);
 }
-console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
+{
+  // ADP's career-centre lists: asked at a spaced pace, a 429 waited out once
+  // (Retry-After, bounded), a second ending the asking for the round; the
+  // lists shared by the job's later rounds (adppace.mjs).
+  const ap = await import("./adppace.mjs");
+  check("adppace: Retry-After read as seconds or a date, bounded; none is a minute", [
+    ap.retryAfterMs("30"), ap.retryAfterMs("900"), ap.retryAfterMs(""), ap.retryAfterMs("Mon, 30 Nov 2026 23:00:10 GMT", { now: Date.parse("2026-11-30T23:00:00Z") }), ap.retryAfterMs("soon"),
+  ], [30_000, 120_000, 60_000, 10_000, 60_000]);
+  const answers = [200, 429, 200, 429, 429, 200];
+  const slept = [];
+  let t = 0;
+  const fake = async () => { const s = answers.shift() ?? 200; return { status: s, text: async () => (s === 200 ? "{\"jobRequisitions\":[]}" : "slow down"), headers: { get: (h) => (h === "retry-after" && s === 429 ? "5" : null) } }; };
+  const { ask, state } = ap.pacedAsker({ fetchImpl: fake, sleep: async (ms) => { slept.push(ms); t += ms; }, gap: 1000, now: () => t });
+  const got = [];
+  for (let i = 0; i < 5; i++) got.push((await ask("https://example.test/list")).status);
+  check("adppace: spaced asks; one 429 waited out and asked again; a 429 straight after the wait ends the round's asking without another request", [got, state.asked, state.waited, state.slowed, slept.filter((ms) => ms === 5000).length], [[200, 200, 429, 429, 429], 5, 2, true, 2]);
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/adppace-`);
+  const file = ap.cacheFile({ ADP_CACHE_DIR: dir });
+  let now = 1000;
+  const c1 = ap.openCache(file, { now: () => now });
+  c1.put(`list:${ap.centreKey({ cid: "ABC", ccId: "1" })}`, [{ itemID: "9" }]);
+  c1.save();
+  const c2 = ap.openCache(file, { now: () => now + 60_000 });
+  const c3 = ap.openCache(file, { now: () => now + 4 * 3600_000 });
+  fs.writeFileSync(`${dir}/broken.json`, "{not json");
+  check("adppace: a list asked for in one round is read by the next round of the job; an old one is not; a broken file is no cache", [c2.get("list:abc|1")?.length, c3.get("list:abc|1"), ap.openCache(`${dir}/broken.json`).get("list:abc|1")], [1, undefined, undefined]);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+console.log(failed ?`unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
