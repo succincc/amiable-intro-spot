@@ -4579,8 +4579,8 @@ quiet.hideJob({ company: "ZQ" });
     /function lastResort\(label, p, job\) \{\n  const l = String\(label \?\? ""\);\n[^\n]*\n  if \(knowledgeBlocks\(l, knowCtx\(p\)\)\) return null;/.test(src),
     (src.match(/chooseKnown\(\{/g) ?? []).length, (src.match(/chooseByMeaning\(\{/g) ?? []).length,
     /KNOW\.answers = everyAnswer;/.test(src) && /await allRoles\(\);\n  if \(LEADS_THE_ROUND\) await keepKnowledge\(p\)/.test(src),
-    // Five readers of a list, each through the record (the sixth was the job boards' own form, removed with it).
-  ], [true, true, true, 5, 0, true]);
+    // Six readers of a list, each through the record (Ashby's Yes/No buttons the sixth; the job boards' own form, removed, was one before).
+  ], [true, true, true, 6, 0, true]);
 }
 {
   const A = await import("./agent.mjs");
