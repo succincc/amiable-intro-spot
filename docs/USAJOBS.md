@@ -10,7 +10,10 @@ repository secret, name `USAJOBS_KEY`, value the key. That is all.
 (USAJOBS checks the key together with the address it was issued to. That
 address is taken from the sign-in email secret already there,
 `APPLYPILOT_EMAIL`. Only if the key was requested with a different address,
-add a second secret `USAJOBS_EMAIL` with that address.)
+add a second secret `USAJOBS_EMAIL` with that address. The address goes
+only to USAJOBS's own search service, in the `User-Agent` header its
+documentation asks for; with a key it does not match, the first ask is
+refused and the run stops.)
 
 Nothing else changes. `watch.yml` already starts `usajobs.yml` every 12 hours
 with `apply=true`; until the key is set, each run prints "No USAJOBS key is

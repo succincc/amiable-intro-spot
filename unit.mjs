@@ -6596,7 +6596,7 @@ quiet.hideJob({ company: "ZQ" });
     L("Supply Technician", "Trenton, NJ"), L("Inventory Specialist", "Hybrid - New Brunswick, NJ"), L("Supply Technician II", "US-NJ-Princeton"),
     L("Inventory Specialist", "Remote - US", { remote: true }), L("Supply Technician", null), L("Inventory Specialist", "Princeton, New Jersey, United States"),
     L("Supply Technician", "NJ"), L("Inventory Specialist", "Trenton, NJ", { closes: now + 5 * D }), L("Supply Technician", "Ewing Township, NJ; Miami, FL"),
-    L("Supply Technician", "Lawrenceville, NJ", { types: ["full_time"] }),
+    L("Supply Technician", "Lawrenceville, NJ", { types: ["full_time"] }), L("Inventory Specialist", "Miami, FL +2 more"),
   ];
   const unwanted = [
     L("Supervisory Supply Technician", "Trenton, NJ"), L("Registered Nurse", "Trenton, NJ"), L("Software Engineer", "Remote - US", { remote: true }),
@@ -6610,7 +6610,7 @@ quiet.hideJob({ company: "ZQ" });
   const aside = unwanted.map((x) => PF.listing(person, x, now)).filter((r) => !r.keep);
   const why = {};
   for (const r of aside) why[r.why] = (why[r.why] ?? 0) + 1;
-  check("precision: a list's own words set aside 15 of 25 real-shaped postings before a page is fetched (60% of the fetches), and none of the 10 eligible", [kept, aside.length, why], [10, 15, { "title not wanted": 5, "too far": 2, abroad: 2, "older than the window": 1, closed: 1, "employment type not chosen": 1, "another state": 1, "unchanged for longer than the window": 1, "remote, not open to the person's state": 1 }]);
+  check("precision: a list's own words set aside 15 of 26 real-shaped postings before a page is fetched (58% of the fetches), and none of the 11 that may be eligible", [kept, aside.length, why], [11, 15, { "title not wanted": 5, "too far": 2, abroad: 2, "older than the window": 1, closed: 1, "employment type not chosen": 1, "another state": 1, "unchanged for longer than the window": 1, "remote, not open to the person's state": 1 }]);
 
   // The postings held for a place not read: what the current reading of
   // places makes of them, by the person's own radius (placeleft.mjs).

@@ -54,7 +54,7 @@ export function shapeOf(s) {
 export function judgeHeld(job, person) {
   const read = readLocation(job.location, { title: job.title, remote: job.remote });
   const here = nearest(read, person.home);
-  if (here) return { verdict: here.miles <= person.radius ? "in reach" : "too far", miles: here.miles };
+  if (here && (here.miles <= person.radius || !read.unread.length)) return { verdict: here.miles <= person.radius ? "in reach" : "too far", miles: here.miles };
   if (read.onlyAbroad) return { verdict: "abroad" };
   if (job.remote === true || read.mode === "remote") return { verdict: "remote" };
   if (read.states.length && !read.unread.length) return { verdict: "a state alone", states: read.states };
