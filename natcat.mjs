@@ -577,11 +577,17 @@ export function originState(note) {
  * (the cold tier's public records: candidates), verified careers pages
  * (the resolver found the system and its own list answered; state from
  * the record's origin, else from its first posting placed in a state), and actively hiring (a verified careers page AND a
- * posting found in the window placed in that state). Pure.
+ * posting found in the window placed in that state), and actionable
+ * vacancies (a posting in the window, placed in the region, at a verified
+ * employer, eligible for the person (catalogue.eligible: the score bar met,
+ * not set aside for place), not yet sent, on a supported path: a dedicated
+ * adapter, never a held system or the own-site hold; pathFor). Pure.
  *   cold   natcold.py's manifest.regions { NJ: { locations, employers, employers_with_website }, ... }
+ *   bar    the person's score bar (null: nothing counts as eligible)
+ *   paths, held   as pathFor takes them
  */
 export const EAST_COAST = ["NJ", "NY", "PA", "CT", "MA", "RI", "NH", "VT", "ME", "DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL"];
-export function byRegionReport({ cold = {}, candidates = [], companies = [], jobs = [] } = {}) {
+export function byRegionReport({ cold = {}, candidates = [], companies = [], jobs = [], bar = null, paths = {}, held } = {}) {
   const groups = { NJ: ["NJ"], NY: ["NY"], PA: ["PA"], east_coast: EAST_COAST };
   const verifiedAt = new Map();
   for (const c of candidates) {
@@ -592,6 +598,7 @@ export function byRegionReport({ cold = {}, candidates = [], companies = [], job
   }
   const verifiedKeys = new Set([...verifiedAt.keys(), ...companies.filter((c) => c.enabled !== false && c.ats && c.token).map((c) => employerKey(c.name)).filter(Boolean)]);
   const hiringAt = new Map();
+  const actionableAt = new Map();
   for (const j of jobs) {
     const k = employerKey(j.company);
     if (!k || !verifiedKeys.has(k)) continue;
@@ -599,6 +606,7 @@ export function byRegionReport({ cold = {}, candidates = [], companies = [], job
     if (!st) continue;
     if (!hiringAt.has(st)) hiringAt.set(st, new Set());
     hiringAt.get(st).add(k);
+    if (!j.applied_at && eligible(j, bar) && pathFor(j.ats, paths, held) === "dedicated adapter") actionableAt.set(st, (actionableAt.get(st) ?? 0) + 1);
     // A verified employer whose record names no state is placed where its postings are.
     if (!verifiedAt.has(k)) verifiedAt.set(k, st);
   }
@@ -610,6 +618,7 @@ export function byRegionReport({ cold = {}, candidates = [], companies = [], job
     out[g] = {
       business_locations: c?.locations ?? null, unique_employers: c?.employers ?? null, with_website: c?.employers_with_website ?? null,
       verified_careers_pages: [...verifiedAt.values()].filter((s) => sts.includes(s)).length, actively_hiring: hiring.size,
+      actionable_vacancies: sts.reduce((n, s) => n + (actionableAt.get(s) ?? 0), 0),
     };
   }
   return out;
@@ -683,7 +692,7 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     const { rowsFromHere } = await import("./coverage.mjs");
     const paths = Object.fromEntries(rowsFromHere().rows.map((r) => [r.system, { tier: r.tier, own: r.path?.own ?? 0 }]));
     const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const jobs30 = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at,location&order=id.asc`).catch(() => []);
+    const jobs30 = await allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at,location,ats&order=id.asc`).catch(() => allRows(db, `jobs?found_at=gte.${encodeURIComponent(since30)}&select=company,score,skip_reason,applied_at,location&order=id.asc`)).catch(() => []);
     const heldSystems = new Set(String(process.env.HOLD_SYSTEMS || "ashby,bamboohr,jazzhr").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
     const f = funnel({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null });
     console.log(`catalogue, counted apart: records ${f.records}; unique employers ${f.unique_employers}; verified careers pages ${f.verified_careers_pages}; actively hiring (a posting in 30 d) ${f.actively_hiring}; vacancies ${f.vacancies}, eligible ${f.eligible}`);
@@ -692,8 +701,9 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     }
     // NJ, NY, PA and the East Coast apart: the cold tier's public records (candidates) beside what is verified and hiring.
     const manifest = coldManifest();
-    const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30 });
-    for (const [g, r] of Object.entries(rep)) console.log(`by region ${g.toLowerCase()}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}`);
+    const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems });
+    for (const [g, r] of Object.entries(rep)) console.log(`by region ${g.toLowerCase()}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}; actionable vacancies (eligible, not yet sent, dedicated adapter) ${r.actionable_vacancies}`);
+    if (manifest?.minimised) console.log(`cold tier minimised: ${manifest.minimised.person_like_dropped} person-like record(s) dropped of ${manifest.minimised.records_before}; nj ${Object.values(manifest.minimised.person_like_by_state?.NJ ?? {}).reduce((a, b) => a + b, 0)}, ny ${Object.values(manifest.minimised.person_like_by_state?.NY ?? {}).reduce((a, b) => a + b, 0)}, pa ${Object.values(manifest.minimised.person_like_by_state?.PA ?? {}).reduce((a, b) => a + b, 0)}`);
   } catch (e) {
     console.log(`measure: not read (${String(e?.message ?? e).slice(0, 60)})`);
   }

@@ -28,10 +28,24 @@
 #                            for natcat.mjs to hand to the resolver
 #   delta-<ST>.parquet       records new or changed since --prev
 #   manifest.json            counts by source and state, sizes, times,
-#                            bytes read, licence check, per-file hashes
+#                            bytes read, licence check, per-file hashes,
+#                            what minimisation dropped
+#   NOTICE.txt, LICENSE-CDLA-Permissive-2.0.txt   attribution and licences
+#   SHA256SUMS               every file's checksum (the restore test)
+#
+# MINIMISED before anything is written (the files are published): only what
+# employer discovery needs is kept: business name, own website DOMAIN (never
+# the full address of a page), city, state, ZIP3, category, size/brand/
+# confidence (business attributes), source, licence, attribution, record id
+# and hash. Never kept: street address, 5-digit ZIP, coordinates, county,
+# phone numbers, emails, social handles (Overture's phones/emails/socials are
+# never read). Records that look like an individual rather than a business
+# are dropped (PERSON_RULE below), counted by state and reason.
 #
 #   python3 -I natcold.py --out DIR [--prev DIR] [--states NJ,NY,PA]
 #        [--sources overture,fdic,ipeds,ncua,cms] [--seconds 2400]
+#   python3 -I natcold.py --verify DIR     the restore test: every file's
+#        checksum and record hash against the manifest, counts, no personal column
 # Counts only are printed.
 import argparse, csv, gzip, hashlib, io, json, os, re, sys, threading, time, urllib.error, urllib.request, zipfile
 
@@ -67,6 +81,176 @@ CLASS = [
 NOT_OWN_SQL = r"(^|\.)(facebook|instagram|twitter|x|linkedin|yelp|google|youtube|wixsite|squarespace|weebly|godaddysites|blogspot|wordpress|wikipedia|linktr|tiktok)\.[a-z.]+$"
 
 BYTES = {"http": 0, "requests": 0, "limited": 0}
+
+# PERSON_RULE: a record is dropped as an individual rather than a business when
+# it has NO own business domain (no website, or only a social/listing page),
+# its name holds no digit, '&', '@', '+', '/' or '#', and, after honorifics
+# (Dr, Mr, Mrs, Ms, Prof, Rev) and professional credentials (MD, DDS, CPA,
+# Esq, LCSW, ... and Jr/Sr/II/III) are taken off, it is 2-4 words of letters
+# only with no business word (inc, llc, services, salon, insurance, ...), AND
+# either (a) an honorific or credential was there ("Jane Doe DDS") or (b) its
+# first word is a common given name ("Mary Smith"). Overture records only (the
+# FDIC/IPEDS/NCUA/CMS lists hold institutions). A record without its own
+# domain never reaches the resolver's shortlist, so a business wrongly taken
+# for a person costs the discovery nothing it could have checked.
+CREDS = "md|do|dds|dmd|dpm|dc|od|phd|psyd|edd|lcsw|lpc|lmft|lmhc|lcpc|cpa|cfp|chfc|clu|ea|esq|rn|np|pa-c|aprn|fnp|fnp-c|dnp|dpt|pt|ot|otr|lac|lmt|cmt|rd|ld|slp|ccc-slp|aud|faap|facs|jd|mba|ms|ma|msw|crna|cnm|ibclc|jr|sr|ii|iii|iv"
+HONOR = "dr|mr|mrs|ms|miss|prof|rev"
+BIZ = ("inc|incorporated|llc|llp|pllc|lp|ltd|pc|pa|corp|corporation|co|company|companies|group|grp|associates|assoc|partners|partnership|services|service|svc|solutions|center|centre|centers|clinic|clinics|office|offices|practice|agency|studio|studios|shop|shoppe|store|stores|market|mart|salon|spa|nails|nail|bar|grill|cafe|deli|pizza|pizzeria|restaurant|kitchen|bakery|diner|tavern|pub|inn|hotel|motel|lodge|suites|"
+       "auto|automotive|motors|motor|repair|repairs|collision|tire|tires|construction|contractors|contractor|contracting|builders|building|homes|realty|realtors|real|estate|properties|property|insurance|financial|finance|investments|wealth|tax|taxes|accounting|bookkeeping|law|legal|lawyers|attorneys|firm|dental|dentistry|orthodontics|medical|medicine|health|healthcare|care|wellness|family|home|house|hall|"
+       "school|academy|institute|university|college|foundation|church|ministries|ministry|bank|credit|union|trust|capital|holdings|enterprises|enterprise|industries|international|global|america|american|usa|us|national|county|city|state|of|the|and|at|for|by|in|on|management|consulting|consultants|design|designs|media|productions|photography|photo|events|event|travel|transport|transportation|"
+       "logistics|supply|supplies|systems|technologies|technology|tech|labs|lab|works|plaza|mall|square|place|landscaping|lawn|plumbing|roofing|painting|painters|cleaning|cleaners|heating|cooling|air|electric|electrical|hvac|towing|moving|movers|storage|rentals|rental|sales|wholesale|distributors|distribution|imports|farm|farms|gardens|garden|nursery|kennel|kennels|vet|veterinary|animal|pet|pets|"
+       "hospital|pharmacy|drugs|optical|eye|vision|therapy|rehab|fitness|gym|yoga|pilates|dance|music|art|arts|gallery|books|boutique|collection|fashion|beauty|barber|barbershop|tattoo|liquor|wine|wines|spirits|brewery|brewing|club|team|crew|brothers|bros|sons|daughters|kids|childcare|daycare|learning|tutoring|staffing|"
+       "printing|signs|graphics|marketing|advertising|computer|computers|software|web|digital|wireless|mobile|cellular|communications|security|alarm|locksmith|glass|windows|doors|floors|flooring|carpet|kitchens|baths|cabinets|furniture|appliance|appliances|mattress|jewelers|jewelry|florist|flowers|catering|foods|food|meats|seafood|produce|grocery|"
+       "funeral|chapel|cemetery|memorial|apartments|village|station|express|depot|outlet|warehouse|factory|mill|plant|energy|oil|gas|fuel|solar|water|waste|environmental|engineering|engineers|architects|architecture|surveying|labs|research|testing|diagnostics|imaging|radiology|pediatrics|orthopedics|cardiology|dermatology|associates")
+# Common U.S. given names (Social Security Administration popular names, decades 1940s-2000s, abridged).
+GIVEN = set("""james john robert michael william david richard joseph thomas charles christopher daniel matthew anthony mark donald steven paul andrew joshua kenneth kevin brian george timothy ronald edward jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin samuel gregory alexander frank patrick raymond jack dennis jerry tyler aaron jose adam nathan henry douglas zachary peter kyle ethan walter noah jeremy christian keith roger terry gerald harold sean austin carl arthur lawrence dylan jesse jordan bryan billy joe bruce gabriel logan albert willie alan juan wayne elijah randy roy vincent ralph eugene russell bobby mason philip louis
+mary patricia jennifer linda elizabeth barbara susan jessica sarah karen lisa nancy betty margaret sandra ashley kimberly emily donna michelle carol amanda dorothy melissa deborah stephanie rebecca sharon laura cynthia kathleen amy angela shirley anna brenda pamela emma nicole helen samantha katherine christine debra rachel carolyn janet catherine maria heather diane ruth julie olivia joyce virginia victoria kelly lauren christina joan evelyn judith megan andrea cheryl hannah jacqueline martha gloria teresa ann sara madison frances kathryn janice jean abigail alice judy sophia grace denise amber doris marilyn danielle beverly isabella theresa diana natalie brittany charlotte marie kayla alexis lori
+jane jon jim tom bill bob mike dave dan steve chris matt tony joe ken greg rick ron ed jeff pat ray jerry carl al fred ted sam ben nick alex max tim kim pam sue liz beth jen jenny jess katie kate kathy cathy debbie deb barb peggy patty nan meg molly holly kelly tracy stacy wendy dawn tina gina lynn ann anne annie ellen eileen carla rosa ana luis carlos jorge miguel pedro manuel ricardo fernando francisco javier sergio eduardo roberto alejandro raul mario hector oscar ruben angel rafael julio cesar marco antonio diego andres lucia carmen elena sofia isabel gabriela adriana veronica claudia monica patricia yolanda guadalupe rosa
+priya raj amit sanjay ravi anil vijay sunil rahul deepak suresh ramesh ajay arjun vikram neha pooja anita sunita kavita rekha meena divya shreya wei li ming jun hui yan lei chen min jin hyun soo young sung kenji yuki hiroshi akira mohammed muhammad ahmed ali hassan omar fatima aisha yusuf ibrahim mustafa khalid tariq samir nadia leila yasmin
+""".split())
+
+
+def drop_people(con, table="loc"):
+    """PERSON_RULE on `table` (location_id, source, name, domain, state): drops the
+    person-like records, returns {state: {reason: n}}."""
+    n0 = "regexp_replace(lower(name), '[.]', '', 'g')"
+    cred_any = f"(regexp_matches({n0}, '(^|[\\s,])({CREDS})([\\s,]|$)') or regexp_matches({n0}, '^({HONOR})\\s'))"
+    n1 = f"regexp_replace({n0}, '^({HONOR})\\s+', '')"
+    n2 = f"regexp_replace(regexp_replace({n1}, '(^|[\\s,])({CREDS})([\\s,]|$)', ' ', 'g'), '(^|[\\s,])({CREDS})([\\s,]|$)', ' ', 'g')"
+    n3 = f"trim(regexp_replace({n2}, '[\\s,]+', ' ', 'g'))"
+    con.execute("create or replace temp table given_names (n varchar)")
+    con.executemany("insert into given_names values (?)", [(g,) for g in sorted(GIVEN)])
+    con.execute(f"""create or replace temp table person_like as
+      select location_id, state, case when has_cred then 'credential or honorific' else 'given name' end as reason from (
+        select location_id, state, {cred_any} as has_cred, {n3} as n3
+        from {table}
+        where source = 'overture' and domain is null and not regexp_matches(coalesce(name, ''), '[0-9&@+/#]')) t
+      where regexp_matches(n3, '^[a-z''-]+( [a-z''-]+){{1,3}}$')
+        and not regexp_matches(' ' || n3 || ' ', ' ({BIZ}) ')
+        and (has_cred or split_part(n3, ' ', 1) in (select n from given_names))""")
+    out = {}
+    for st, reason, n in con.execute("select state, reason, count(*) from person_like group by 1, 2 order by 1, 2").fetchall():
+        out.setdefault(st, {})[reason] = n
+    con.execute(f"delete from {table} where location_id in (select location_id from person_like)")
+    con.execute("drop table person_like")
+    return out
+
+
+# Never written: what would say where a person is or how to reach them.
+PERSONAL_COLUMNS = ["website", "address", "zip", "lat", "lon", "county", "phones", "phone", "emails", "email", "socials", "social"]
+CDLA_URL = "https://cdla.dev/permissive-2-0/"
+
+
+def notices(out, man):
+    """NOTICE.txt (attribution for every source) and the CDLA-Permissive-2.0 text (fetched; else its address)."""
+    rel = man.get("licences", {}).get("overture", {}).get("release", "?")
+    lines = [
+        "Employer catalogue, cold tier: public business records (candidates only: not verified employers, not actively hiring).",
+        "",
+        "Overture Maps places (files loc-cdla-*.parquet and the Overture records in emp-*.parquet, shortlist.ndjson.gz):",
+        f"  Contains data from the Overture Maps Foundation (https://overturemaps.org), places theme, release {rel},",
+        f"  made available under the Community Data License Agreement - Permissive, Version 2.0 (CDLA-Permissive-2.0, {CDLA_URL}).",
+        "  The licence text is in LICENSE-CDLA-Permissive-2.0.txt. Each record names its upstream dataset in the column 'dataset'",
+        "  and carries its licence and attribution in the columns 'licence' and 'attribution'. See https://docs.overturemaps.org/attribution/.",
+        "  This derived data is provided AS IS, without warranties, as the licence provides; changes made: fields reduced (minimised),",
+        "  records filtered to business categories and East Coast states, person-like listings removed, employers grouped by domain.",
+        "",
+        "FDIC BankFind Suite (institutions and branches), NCES IPEDS directory (HD), NCUA call report data, CMS Provider Data Catalog:",
+        "  works of the U.S. federal government, not subject to copyright in the United States (17 U.S.C. 105); public domain.",
+        "  Source and dataset recorded on each record. No endorsement by these agencies is implied.",
+        "",
+        "No OpenStreetMap-derived data is included (its ODbL share-alike terms would bind this database).",
+        "",
+        "Personal data minimisation: only business name, own website domain, city, state, ZIP3, category, size/brand/confidence,",
+        "source, licence, attribution, record id and hash are kept. No street address, 5-digit ZIP, coordinates, phone, email",
+        "or social handle. Listings that look like an individual rather than a business (no own website; a person's name with a",
+        "credential/honorific or a common given name, no business word) are removed; counts in manifest.json 'minimised'.",
+    ]
+    with open(os.path.join(out, "NOTICE.txt"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    text = None
+    try:
+        page = get(CDLA_URL, tries=2, max_bytes=2 << 20).decode("utf-8", "replace")
+        body = re.sub(r"(?is)<(script|style|nav|header|footer)[^>]*>.*?</\1>", " ", page)
+        body = re.sub(r"(?i)<br\s*/?>|</(p|h[1-6]|li|div)>", "\n", body)
+        body = re.sub(r"<[^>]+>", " ", body)
+        body = re.sub(r"&nbsp;", " ", body).replace("&amp;", "&").replace("&quot;", '"').replace("&#39;", "'").replace("&rsquo;", "'")
+        body = "\n".join(re.sub(r"[ \t]+", " ", l).strip() for l in body.splitlines())
+        body = re.sub(r"\n{3,}", "\n\n", body).strip()
+        if "Permissive" in body and len(body) > 2000:
+            text = body
+    except Exception:
+        text = None
+    with open(os.path.join(out, "LICENSE-CDLA-Permissive-2.0.txt"), "w") as f:
+        f.write((text or f"Community Data License Agreement - Permissive, Version 2.0\nThe full text: {CDLA_URL}") + f"\n\n(Retrieved from {CDLA_URL})\n")
+    man["licence_text_fetched"] = bool(text)
+
+
+def sha256sums(out):
+    names = sorted(f for f in os.listdir(out) if os.path.isfile(os.path.join(out, f)) and f != "SHA256SUMS")
+    with open(os.path.join(out, "SHA256SUMS"), "w") as f:
+        for n in names:
+            h = hashlib.sha256()
+            with open(os.path.join(out, n), "rb") as g:
+                for b in iter(lambda: g.read(1 << 20), b""):
+                    h.update(b)
+            f.write(f"{h.hexdigest()}  {n}\n")
+
+
+def verify(d):
+    """The restore test: the files in d (downloaded from the release or an artifact)
+    checked against their checksums and the manifest's record hashes and counts,
+    and for any personal column. Returns (ok, report)."""
+    import duckdb
+    man = json.load(open(os.path.join(d, "manifest.json")))
+    rep = {"files": 0, "checksum_ok": 0, "checksum_bad": [], "hash_ok": 0, "hash_bad": [], "missing": [], "personal_columns": [], "locations": 0, "employers": 0}
+    sums = {}
+    if os.path.exists(os.path.join(d, "SHA256SUMS")):
+        for l in open(os.path.join(d, "SHA256SUMS")):
+            h, _, n = l.strip().partition("  ")
+            sums[n] = h
+    for n, h in sums.items():
+        p = os.path.join(d, n)
+        if not os.path.exists(p):
+            if not n.startswith("delta-"):
+                rep["missing"].append(n)
+            continue
+        x = hashlib.sha256()
+        with open(p, "rb") as g:
+            for b in iter(lambda: g.read(1 << 20), b""):
+                x.update(b)
+        rep["files"] += 1
+        (rep.__setitem__("checksum_ok", rep["checksum_ok"] + 1) if x.hexdigest() == h else rep["checksum_bad"].append(n))
+    con = duckdb.connect()
+    for b, want in (man.get("files") or {}).items():
+        p = os.path.join(d, b).replace("'", "''")
+        if not os.path.exists(os.path.join(d, b)):
+            if b not in rep["missing"]:
+                rep["missing"].append(b)
+            continue
+        try:
+            cols = [r[0] for r in con.execute(f"describe select * from read_parquet('{p}')").fetchall()]
+            rep["personal_columns"] += [f"{b}:{c}" for c in cols if c in PERSONAL_COLUMNS]
+            if b.startswith("loc-"):
+                got = con.execute(f"select md5(string_agg(rec_hash, '' order by location_id)), count(*) from read_parquet('{p}')").fetchone()
+                rep["locations"] += got[1]
+            else:
+                got = con.execute(f"select md5(string_agg(employer_key || ':' || locations::varchar || ':' || coalesce(domain, ''), '' order by employer_key)), count(*) from read_parquet('{p}')").fetchone()
+                rep["employers"] += got[1]
+        except Exception:
+            got = (None, 0)
+        (rep.__setitem__("hash_ok", rep["hash_ok"] + 1) if got[0] == want else rep["hash_bad"].append(b))
+    lg = os.path.join(d, "loc-*.parquet").replace("'", "''")
+    if rep["locations"] and not rep["hash_bad"]:
+        # Rebuilt from the files alone: per region, as natcat reads them.
+        for g, sts in (("NJ", ["NJ"]), ("NY", ["NY"]), ("PA", ["PA"]), ("east_coast", EAST)):
+            r = con.execute(f"select count(*), count(distinct employer_key) from read_parquet('{lg}') where state in ({','.join(repr(x) for x in sts)})").fetchone()
+            rep.setdefault("regions", {})[g] = {"locations": r[0], "employers": r[1]}
+    tot = man.get("totals", {})
+    rep["counts_match"] = rep["locations"] == tot.get("locations") and rep["employers"] == tot.get("employers")
+    ok = not rep["checksum_bad"] and not rep["hash_bad"] and not rep["missing"] and not rep["personal_columns"] and rep["counts_match"] and rep["hash_ok"] > 0
+    return ok, rep
+
 
 
 def rx_bytes():
@@ -319,13 +503,21 @@ def read_overture(con, states, seconds, out_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="")
+    ap.add_argument("--verify", default="", help="the restore test on a downloaded directory")
     ap.add_argument("--prev", default="")
     ap.add_argument("--states", default=",".join(EAST))
     ap.add_argument("--sources", default="overture,fdic,ipeds,ncua,cms")
     ap.add_argument("--seconds", type=int, default=2400)
     ap.add_argument("--shortlist", type=int, default=25000)
     a = ap.parse_args()
+    if a.verify:
+        ok, r = verify(a.verify)
+        print(f"restore test: {'PASS' if ok else 'FAIL'}; files {r['files']}, checksums ok {r['checksum_ok']}, bad {len(r['checksum_bad'])}; record hashes ok {r['hash_ok']}, bad {len(r['hash_bad'])}; missing {len(r['missing'])}; locations {r['locations']}, employers {r['employers']}, counts match {r['counts_match']}; personal columns {len(r['personal_columns'])}")
+        print(f"rebuilt from the files, by region: {json.dumps(r.get('regions', {}))}")
+        sys.exit(0 if ok else 1)
+    if not a.out:
+        ap.error("--out is required")
     import duckdb
     states = [s.strip().upper() for s in a.states.split(",") if re.match(r"^\s*[A-Za-z]{2}\s*$", s)]
     want = [s.strip() for s in a.sources.split(",") if s.strip() in LIC]
@@ -398,8 +590,24 @@ def main():
     st_list = ",".join(f"'{s}'" for s in states)
     con.execute(f"create table loc as select * from ({' union all '.join(parts)}) t(location_id, source, source_id, lic, licence, attribution, dataset, name, website, domain, category, state, zip, zip3, county, city, address, lat, lon, size_hint, brand, confidence) where state in ({st_list}) and coalesce(name, '') <> ''")
     con.execute("update loc set zip = nullif(zip, ''), zip3 = nullif(zip3, '')")
+    # Minimised before anything is written: person-like listings dropped, then
+    # every column that would say where a person is or how to reach them.
+    t_min = time.time()
+    before = dict(con.execute("select state, count(*) from loc group by 1").fetchall())
+    people = drop_people(con, "loc")
+    for c in ("website", "address", "zip", "lat", "lon", "county"):
+        con.execute(f"alter table loc drop column {c}")
+    dropped = sum(sum(v.values()) for v in people.values())
+    man["minimised"] = {
+        "rule": "PERSON_RULE in natcold.py: no own business domain; name of 2-4 words of letters only, no business word, no digit or '&'; with a credential/honorific or a common given name first. Overture records only.",
+        "kept_columns": "name, domain, category, state, zip3, city, size_hint, brand, confidence, source, source_id, location_id, licence, attribution, dataset, rec_hash, employer_key",
+        "dropped_columns": "website (full address; the domain is kept), address, zip (5-digit; ZIP3 kept), lat, lon, county; phones, emails and socials are never read",
+        "person_like_dropped": dropped, "person_like_by_state": people, "records_before": sum(before.values()),
+        "share_dropped": round(dropped / max(1, sum(before.values())), 5), "seconds": round(time.time() - t_min, 1),
+    }
+    print(f"minimised: {dropped} person-like record(s) dropped of {sum(before.values())} ({round(100 * dropped / max(1, sum(before.values())), 2)}%); NJ {sum(people.get('NJ', {}).values())}, NY {sum(people.get('NY', {}).values())}, PA {sum(people.get('PA', {}).values())}; street address, 5-digit ZIP, coordinates, county and full web address not kept", flush=True)
     con.execute("alter table loc add column rec_hash varchar")
-    con.execute("update loc set rec_hash = md5(concat_ws('|', name, website, category, zip, address, city, size_hint::varchar))")
+    con.execute("update loc set rec_hash = md5(concat_ws('|', name, domain, category, zip3, city, size_hint::varchar, brand))")
     # A source's id held once (a place read twice where boxes or files overlap): the same row chosen every run.
     dup_ids = con.execute("select count(*) - count(distinct location_id) from loc").fetchone()[0]
     if dup_ids:
@@ -415,7 +623,7 @@ def main():
     con.execute("create table est as select employer_key, arg_max(state, n) as state, list(state order by n desc) as states from es group by 1")
     con.execute(f"""create table emp as
       select g.*, est.state, est.states from (
-        select employer_key, min(name) as name, min(domain) as domain, min(website) as website,
+        select employer_key, min(name) as name, min(domain) as domain,
           count(*) as locations, list(distinct source) as sources, list(distinct lic) as lics,
           min(category) as category, arg_max(case {classes} else 'other' end, case {weights} else 0.4 end) as class, max(case {weights} else 0.4 end) as class_weight,
           max(size_hint) as size_hint, max(confidence) as confidence, min(brand) as brand
@@ -508,10 +716,14 @@ def main():
     con.close()
     import shutil
     shutil.rmtree(work, ignore_errors=True)
+    notices(a.out, man)
     with open(os.path.join(a.out, "manifest.json"), "w") as f:
         json.dump(man, f, indent=1)
+    sha256sums(a.out)
+    ok, vr = verify(a.out)
+    print(f"restore test on the files as written: {'PASS' if ok else 'FAIL'} (record hashes ok {vr['hash_ok']}, checksums ok {vr['checksum_ok']}, personal columns {len(vr['personal_columns'])})", flush=True)
     print(f"licences: {json.dumps(man['licences'])}")
-    print(json.dumps({k: man[k] for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes", "duplicate_ids_dropped")}), flush=True)
+    print(json.dumps({k: man.get(k) for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes", "duplicate_ids_dropped", "minimised")}), flush=True)
     for so, sts in by_src.items():
         print(f"by source {so}: {sum(sts.values())} location(s); NJ {sts.get('NJ', 0)}, NY {sts.get('NY', 0)}, PA {sts.get('PA', 0)}")
     for st, r in by_state.items():

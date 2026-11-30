@@ -35,14 +35,22 @@ on:
         description: "Optional: try these instead of the list — Name|https://…,Name|https://…"
         required: false
         default: ""
+      probe:
+        description: "The cheap pass before the browser (careersprobe.mjs): on, or off"
+        required: false
+        default: "on"
   # Daily, a smaller batch. It was weekly, which meant an employer the feeds
   # or a job alert found on a Tuesday could not be applied to until the next
   # Monday — by which time a two-week-old posting is most of the way to
   # stale. New names are always looked at first; the rest of each batch goes
   # to whichever employers have waited longest since their last visit, so a
   # site that refused one week is still tried again the next.
+  # Twice a day, 400 each (30 Nov 2026: 150 a day left 1,200 cold-tier
+  # employers eight days in the queue). The cheap pass (plain requests, one
+  # at a time per host) settles part of each batch before any browser visit.
   schedule:
     - cron: "17 9 * * *"
+    - cron: "47 20 * * *"
 
 concurrency:
   group: applypilot-resolve
@@ -88,7 +96,8 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
-          MAX_CANDIDATES: ${{ github.event.inputs.max || '150' }}
+          MAX_CANDIDATES: ${{ github.event.inputs.max || '400' }}
+          PROBE: ${{ github.event.inputs.probe || 'on' }}
           ONLY_SYSTEM: ${{ github.event.inputs.system }}
         # The addresses asked for by hand are read here, from the request
         # itself: given above as a setting they would be printed at the top

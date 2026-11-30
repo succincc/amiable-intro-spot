@@ -7414,8 +7414,8 @@ if (process.features?.typescript) {
   ], [
     [["examplehealth.test", "https://examplehealth.test/careers", "NJ", "cold-overture", 300], ["eriebank.test", "https://eriebank.test/careers", "PA", "cold-fdic", 210]], ["examplehealth.test"], 1,
     "examplehealth.test", true, "PA",
-    { business_locations: 100, unique_employers: 60, with_website: 30, verified_careers_pages: 1, actively_hiring: 1 }, 1,
-    { business_locations: null, unique_employers: null, with_website: null, verified_careers_pages: 0, actively_hiring: 0 }, 2, 3,
+    { business_locations: 100, unique_employers: 60, with_website: 30, verified_careers_pages: 1, actively_hiring: 1, actionable_vacancies: 0 }, 1,
+    { business_locations: null, unique_employers: null, with_website: null, verified_careers_pages: 0, actively_hiring: 0, actionable_vacancies: 0 }, 2, 3,
   ]);
 }
 {
@@ -7707,6 +7707,75 @@ if (process.features?.typescript) {
   const o = C.craftResume(rec, odd, BENCH_PEOPLE[0].profile);
   check("resume craft: unsupported posting terms (SAP, Kubernetes, hiring) never appear", [/SAP|Kubernetes|[Hh]iring|[Rr]ecruit/.test(o.text), /[Ii]nventory control/.test(o.data.skills["Relevant to this role"] ?? "")], [false, true]);
   check("resume craft: no record roles -> null (the applier falls back)", [C.craftResume({ work: [], basics: {}, skills: [] }, job, {})], [null]);
+}
+{
+  // careersprobe: the resolver's cheap pass (plain requests, robots.txt honoured, per-host pacing, cheapest look first).
+  const cp = await import("./careersprobe.mjs");
+  // resolve.mjs's atsFrom loads the browser; the two shapes these checks need, as it reads them.
+  const atsFrom = (raw) => {
+    let u;
+    try { u = new URL(raw); } catch { return null; }
+    if (/greenhouse\.io$/.test(u.hostname) && u.searchParams.get("for")) return { ats: "greenhouse", token: u.searchParams.get("for") };
+    if (u.hostname === "boards.greenhouse.io" && u.pathname.split("/")[1]) return { ats: "greenhouse", token: u.pathname.split("/")[1] };
+    if (/(^|\.)workforcenow\.adp\.com$/.test(u.hostname)) return { other: "adp", host: u.hostname };
+    return null;
+  };
+  const robots = cp.robotsRules("User-agent: *\nDisallow: /private\nAllow: /private/careers\nSitemap: https://acme.test/sitemap.xml\n\nUser-agent: OtherBot\nDisallow: /\n");
+  check("careersprobe: robots.txt read for this tool or '*' (longest rule wins, Allow on a tie); its sitemaps kept", [cp.allowed(robots.rules, "/careers"), cp.allowed(robots.rules, "/private/x"), cp.allowed(robots.rules, "/private/careers/1"), robots.sitemaps, cp.allowed(cp.robotsRules("User-agent: applynow\nDisallow: /\nUser-agent: *\nDisallow:\n").rules, "/careers")], [true, false, true, ["https://acme.test/sitemap.xml"], false]);
+  check("careersprobe: JobPosting in JSON-LD counted with the newest date (graph and lists too); a broken block skipped", [
+    cp.jobPostingsIn('<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"JobPosting","datePosted":"2026-11-20"},{"@type":"JobPosting","datePosted":"2026-11-28"}]}</script><script type="application/ld+json">{bad</script>'),
+    cp.jobPostingsIn("<p>no markup</p>"),
+  ], [{ count: 2, newest: "2026-11-28" }, { count: 0, newest: null }]);
+  const site = {
+    "https://acme.test/robots.txt": { status: 200, text: "User-agent: *\nDisallow: /admin\n" },
+    "https://acme.test/careers": { status: 404, text: "" },
+    "https://acme.test/": { status: 200, text: '<a href="/about">About</a><a href="/join-our-team">Join our team</a>' },
+    "https://acme.test/join-our-team": { status: 200, text: '<iframe src="https://boards.greenhouse.io/embed/job_board?for=acmeco"></iframe>' },
+  };
+  const asked = [];
+  const fetchText = async (u) => { asked.push(u); const r = site[u]; if (!r) throw new Error("no such page"); return { ...r, url: u }; };
+  const r1 = await cp.probe({ careers_url: "https://acme.test/careers" }, { fetchText, atsFrom });
+  check("careersprobe: robots, the listed address, the front page, then its careers link: a Greenhouse board found in 4 plain requests", [r1.feeds, r1.requests, r1.careersUrl, asked], [[{ ats: "greenhouse", token: "acmeco" }], 4, "https://acme.test/join-our-team", ["https://acme.test/robots.txt", "https://acme.test/careers", "https://acme.test/", "https://acme.test/join-our-team"]]);
+  const r2 = await cp.probe({ careers_url: "https://shop.test/careers" }, { fetchText: async (u) => (u.endsWith("robots.txt") ? { status: 404, text: "", url: u } : { status: 200, url: u, text: '<a href="https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=x">Apply</a>' }), atsFrom });
+  const refusedAsk = [];
+  const r3 = await cp.probe({ careers_url: "https://no.test/careers" }, { fetchText: async (u) => { refusedAsk.push(u); return { status: u.endsWith("robots.txt") ? 404 : 403, text: "", url: u }; }, atsFrom });
+  check("careersprobe: a system the applier only names (ADP) kept for its adapter's queue; a refusal (403) ends the pass at that host", [[...r2.others.keys()], cp.queueNote("adp", "workforcenow.adp.com"), cp.queueNote("taleo", "x"), r3.refused, refusedAsk.length], [["adp"], "runs on adp at workforcenow.adp.com, queued for its adapter", null, "HTTP 403", 2]);
+  const r4 = await cp.probe({ careers_url: "https://bot.test/careers" }, { fetchText: async (u) => (u.endsWith("robots.txt") ? { status: 200, text: "User-agent: *\nDisallow: /\n", url: u } : { status: 200, text: "x", url: u }), atsFrom });
+  check("careersprobe: robots.txt that says no is obeyed (only robots.txt itself asked)", [r4.robotsNo, r4.requests], [true, 1]);
+  // Per-host pacing: two requests to one host are spaced; another host is not held up.
+  let t = 0;
+  const times = [];
+  const pf = cp.paced(async (u) => { times.push([new URL(u).hostname, t]); return { status: 200, text: "", url: u }; }, { gapMs: 1500, now: () => t, sleep: async (ms) => { t += ms; } });
+  await Promise.all([pf("https://a.test/1"), pf("https://a.test/2"), pf("https://b.test/1")]);
+  check("careersprobe: one request at a time per host, at least the gap apart", times.filter(([h]) => h === "a.test").map(([, x]) => x), [0, 1500]);
+  const ordered = cp.orderForResolver([
+    { id: 1, status: "failed", checked_at: "2026-11-01", note: "list: cold-overture NJ; catalogue priority 90" },
+    { id: 2, status: "pending", checked_at: null, note: "list: cold-overture FL; catalogue priority 95" },
+    { id: 3, status: "pending", checked_at: null, note: "list: cold-overture NJ; catalogue priority 40" },
+    { id: 4, status: "pending", checked_at: null, note: "list: fdic PA; catalogue priority 70" },
+    { id: 5, status: "pending", checked_at: null, note: "list: cold-overture NJ; catalogue priority 60" },
+  ]).map((c) => c.id);
+  check("careersprobe: never-looked-at first, then NJ, NY/PA, the East Coast, then natcat's priority", ordered, [5, 3, 4, 2, 1]);
+  check("careersprobe: the adapter queue counted from the notes (ADP, Paylocity, UKG)", cp.adapterQueue([{ note: "browser: runs on adp at workforcenow.adp.com, which the applier does not handle yet" }, { note: "probe: runs on ukg at x.ultipro.com, queued for its adapter" }, { note: "browser: runs on taleo at x" }, { note: null }]), { adp: 1, paylocity: 0, ukg: 1 });
+  const pre = await cp.prepass([{ id: "a", careers_url: "https://acme.test/careers" }, { id: "b", careers_url: "https://boards.greenhouse.io/acmeco" }], { fetchText, atsFrom, concurrency: 4 });
+  check("careersprobe: the pass over a list leaves an address that is already a board to the resolver", [[...pre.keys()], pre.get("a").feeds.length], [["a"], 1]);
+  // natcat: the fourth number apart.
+  process.env.NATCAT_IMPORT_ONLY = "1";
+  const nc = await import("./natcat.mjs");
+  const rep = nc.byRegionReport({
+    cold: { NJ: { locations: 10, employers: 8, employers_with_website: 5 } },
+    candidates: [{ name: "Acme", status: "ok", note: "list: cold-overture NJ" }, { name: "Held Co", status: "ok", note: "list: cold-overture NJ" }],
+    companies: [{ name: "Acme", ats: "greenhouse", token: "acme", enabled: true }],
+    jobs: [
+      { company: "Acme", location: "Newark, NJ", score: 8, ats: "greenhouse", applied_at: null },
+      { company: "Acme", location: "Newark, NJ", score: 8, ats: "greenhouse", applied_at: "2026-11-29" },
+      { company: "Acme", location: "Newark, NJ", score: 3, ats: "greenhouse", applied_at: null },
+      { company: "Held Co", location: "Trenton, NJ", score: 9, ats: "ashby", applied_at: null },
+      { company: "Acme", location: "Austin, TX", score: 9, ats: "greenhouse", applied_at: null },
+    ],
+    bar: 7, paths: { greenhouse: { tier: 3, own: 1 } }, held: new Set(["ashby"]),
+  });
+  check("natcat: four numbers apart by region — cold records, verified careers pages, actively hiring, and actionable vacancies (eligible, not yet sent, on a dedicated adapter; a held system and another state's posting not counted)", [rep.NJ.business_locations, rep.NJ.verified_careers_pages, rep.NJ.actively_hiring, rep.NJ.actionable_vacancies, rep.east_coast.actionable_vacancies], [10, 2, 2, 1, 1]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

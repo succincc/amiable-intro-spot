@@ -25,6 +25,7 @@ import { originOf } from "./origin.mjs";
 import { identify, systemOfUrl, unfamiliarIn } from "./atsid.mjs";
 import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
+import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue } from "./careersprobe.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 import { chromium } from "playwright";
@@ -41,6 +42,10 @@ const MAX = Number(process.env.MAX_CANDIDATES || 400);
 const WORKERS = Math.max(1, Number(process.env.WORKERS || 4));
 const BUDGET_MS = Number(process.env.BUDGET_MINUTES || 50) * 60_000;
 const PER_SITE_MS = 80_000;
+// The cheap pass (careersprobe.mjs): plain requests, many employers at once,
+// one at a time per host, before any browser visit. PROBE=off turns it off.
+const PROBE = process.env.PROBE !== "off";
+const PROBE_CONCURRENCY = Math.max(1, Number(process.env.PROBE_CONCURRENCY || 12));
 // For trying it against a handful of addresses without a database:
 //   RESOLVE_URLS="Target|https://jobs.target.com/,Stripe|https://stripe.com/jobs"
 const LOCAL = String(process.env.RESOLVE_URLS || "").trim();
@@ -807,6 +812,8 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     try {
       const all = await allRows(db, "company_candidates?select=status,ats,note");
       console.log(`census: ${JSON.stringify(census(all))}`);
+      // Employers on a system an adapter is being built for: kept, by their note, for that adapter.
+      console.log(`adapter queue (employers seen on ADP, Paylocity, UKG; read once their adapter is in READ_SYSTEMS): ${JSON.stringify(adapterQueue(all))}`);
     } catch (e) {
       console.log(`census: could not be read (${String(e.message).slice(0, 60)})`);
     }
@@ -825,13 +832,22 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         (process.env.ONLY_SYSTEM
           ? `company_candidates?status=in.(failed,pending)&note=ilike.*runs%20on%20${encodeURIComponent(process.env.ONLY_SYSTEM)}*`
           : `company_candidates?or=(status.eq.pending,and(status.eq.failed,checked_at.lt.${weekAgo}),and(status.eq.failed,note.ilike.*HTTP%2040*,checked_at.lt.${FRONT_PAGE_TRIED_FROM}))`) +
-          `&select=id,name,careers_url,note&order=checked_at.asc.nullsfirst&limit=${MAX}`,
+          `&select=id,name,careers_url,note,status,checked_at&order=checked_at.asc.nullsfirst&limit=${process.env.ONLY_SYSTEM ? MAX : MAX * 3}`,
       // Should the database not take the question as put, the plain one is asked: everything not yet placed.
       ).catch(() => db(`company_candidates?status=in.(failed,pending)&select=id,name,careers_url,note&order=checked_at.asc.nullsfirst&limit=${MAX}`))) ?? [];
+    // Never looked at first, as before; among those the people's regions (NJ, then NY/PA, then the East Coast), then natcat's priority.
+    list = orderForResolver(list).slice(0, MAX);
   }
   hideNames(list.map((c) => c.name));
   console.log(`${list.length} employer(s) to look at; ${APPLY && !LOCAL ? "saving what is found" : "report only"}.`);
 
+  // The cheap pass first: what it settles never opens a browser.
+  const probeStarted = Date.now();
+  const probed = PROBE ? await prepass(list, { fetchText: plainFetch(), atsFrom, concurrency: PROBE_CONCURRENCY, budgetMs: Math.min(15 * 60_000, BUDGET_MS / 3) }).catch(() => new Map()) : new Map();
+  if (PROBE) {
+    const v = [...probed.values()];
+    console.log(`cheap pass: ${v.length} of ${list.length} employer(s) in ${Math.round((Date.now() - probeStarted) / 1000)} s, ${v.reduce((n, r) => n + r.requests, 0)} request(s); a hiring system seen at ${v.filter((r) => r.feeds.length).length}, another system at ${v.filter((r) => !r.feeds.length && r.others.size).length}; JobPosting markup at ${v.filter((r) => r.postings.count).length}; refused ${v.filter((r) => r.refused).length}; robots.txt said no at ${v.filter((r) => r.robotsNo).length}`);
+  }
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const started = Date.now();
   const tally = { found: 0, other: 0, nothing: 0, blocked: 0, unverified: 0, skipped: 0 };
@@ -870,6 +886,21 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
       if (named && !named.other) {
         seen = { feeds: [named], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: null };
       }
+      // The cheap pass's answer: a hiring system it saw whose own list answers for this employer,
+      // or a system the applier only names; a refusal is honoured (no browser visit to that host).
+      const pr = probed.get(c.id);
+      if (!seen && pr?.feeds.length) {
+        const ok = await bestFeed(pr.feeds, c.name).catch(() => null);
+        if (ok) {
+          tally.probe = (tally.probe ?? 0) + 1;
+          seen = { feeds: [ok.feed], others: pr.others, hosts: pr.hosts, pages: pr.requests, final: pr.careersUrl ?? c.careers_url, blocked: null, via: "probe" };
+        }
+      }
+      if (!seen && pr && !pr.feeds.length && pr.others.size) {
+        tally.probe = (tally.probe ?? 0) + 1;
+        seen = { feeds: [], others: pr.others, hosts: pr.hosts, pages: pr.requests, final: pr.careersUrl ?? c.careers_url, blocked: null, via: "probe" };
+      }
+      if (!seen && pr?.refused) seen = { feeds: [], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: pr.refused };
       // The quick way first: the hiring systems the applier already works
       // on are asked for this employer by name. That is a handful of plain
       // requests against a browser visit of a minute or more, and for a
@@ -943,7 +974,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
             }
             await save(c, {
               status: "ok", ats: t.ats, token: t.token, pod: t.pod ?? null, site: t.site ?? null,
-              resolved_url: seen.final, note: `found with a browser (${best.count} openings)`,
+              resolved_url: seen.final, note: `${seen.via === "probe" ? "found by the cheap pass" : "found with a browser"} (${best.count} openings)`,
             });
           } catch (e) {
             lines.push(`     could not save ${c.name}: ${String(e.message).slice(0, 90)}`);
@@ -985,7 +1016,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         const READ = READ_SYSTEMS.includes(top);
         await save(c, {
           status: READ ? "ok" : "failed", resolved_url: seen.final,
-          note: `browser: runs on ${top}${at ? ` at ${at}` : ""}${READ ? ", read by its own job" : ", which the applier does not handle yet"}${seen.ways?.get(top) ? `; way in ${seen.ways.get(top)}` : ""}`.slice(0, 380),
+          note: `${seen.via === "probe" ? "probe" : "browser"}: ${READ ? `runs on ${top}${at ? ` at ${at}` : ""}, read by its own job` : (queueNote(top, at) ?? `runs on ${top}${at ? ` at ${at}` : ""}, which the applier does not handle yet`)}${seen.ways?.get(top) ? `; way in ${seen.ways.get(top)}` : ""}`.slice(0, 380),
         });
         continue;
       }
@@ -1031,7 +1062,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         status: "failed", resolved_url: seen.final,
         note: seen.blocked
           ? `browser: the careers site refused the visit (${seen.blocked})`
-          : `browser: no application system recognised after ${seen.pages} page(s)${seen.unfamiliar?.length ? `; unfamiliar: ${seen.unfamiliar.slice(0, 2).join(", ")}` : ""}`,
+          : `browser: no application system recognised after ${seen.pages} page(s)${seen.unfamiliar?.length ? `; unfamiliar: ${seen.unfamiliar.slice(0, 2).join(", ")}` : ""}${pr?.postings?.count ? `; own careers page with ${pr.postings.count} JobPosting(s), newest ${pr.postings.newest ?? "undated"}` : ""}`,
       });
     }
   }
