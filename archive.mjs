@@ -157,10 +157,27 @@ export function pack(lines, codec = "gzip") {
   return { gz, codec, sha256: sha256Hex(raw), rawBytes: raw.length, bytes: gz.length };
 }
 
-/** A stored file's text: gzip by its first two bytes, otherwise brotli. Throws on anything else. */
+/**
+ * A stored file's text: gzip by its first two bytes, otherwise brotli. Throws
+ * on anything else. Every brotli file written with the 16 MB window begins
+ * with 0x1f, and about one in 576 also has 0x8b second (the meta-block
+ * length), so the gzip signature alone does not decide: a file that does not
+ * open as gzip is tried as brotli before it is refused. Either way the hash
+ * of the text inside is what is checked.
+ */
 export function decompress(buf) {
   const b = Buffer.from(buf);
-  if (b[0] === 0x1f && b[1] === 0x8b) return zlib.gunzipSync(b);
+  if (b[0] === 0x1f && b[1] === 0x8b) {
+    try {
+      return zlib.gunzipSync(b);
+    } catch (gzErr) {
+      try {
+        return zlib.brotliDecompressSync(b);
+      } catch {
+        throw gzErr;
+      }
+    }
+  }
   try {
     return zlib.brotliDecompressSync(b);
   } catch {
