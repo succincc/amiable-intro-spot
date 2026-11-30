@@ -64,6 +64,25 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs block.mjs || echo "the blocks could not be carried out this time; the applier refuses those employers itself"
+      # Workday postings whose location is only "N Locations": their own
+      # public record read, paced and 429-aware, queued first, with its own
+      # budget, before measure.mjs spends its reads on the held ones
+      # (wdplaces.mjs). Writes only the places and the distance; the claim
+      # decides by the radius. Never holds the measuring back.
+      - name: Postings in several places, placed from their own record
+        uses: actions/cache@v4
+        with:
+          path: .cache/wdplaces.json
+          key: wdplaces-${{ github.run_id }}
+          restore-keys: wdplaces-
+      - name: Postings in several places, measured
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+        run: node forusers.mjs wdplaces.mjs || echo "postings in several places: not placed this time; measure.mjs tries them as before"
       - name: Measure
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
