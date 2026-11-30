@@ -90,7 +90,7 @@ describe("assessgap: why no due date, and what the backfill would fill", () => {
   it("says why, per record, and the backfill fills each gap once", () => {
     const lines: string[] = assessGap({ assessments, emails, profile: { email: "sam@example.test" }, now: NOW, lib: glib });
     expect(lines[0]).toBe('assessments open, 60 days: 4 of 4; by where recorded {"email":2,"portal":2}; no due date 4; no link 1');
-    expect(find(lines, "why no due date")).toBe('why no due date {"the invitation states no deadline":1,"the invitation states one (the backfill takes it)":1,"recorded at the employer\'s page; mail about it states one (the backfill takes it)":1,"recorded at the employer\'s page; no mail about the application":1}');
+    expect(find(lines, "why no due date")).toBe('why no due date {"the invitation states no deadline":1,"the invitation states one (the backfill takes it)":1,"recorded at the employer\'s page; mail about its assessment states one (the backfill takes it)":1,"recorded at the employer\'s page; no mail about its assessment":1}');
     expect(find(lines, "why no link")).toBe('why no link {"stored before links were kept (no links section): read again once from Gmail":1}');
     expect(find(lines, "the backfill")).toContain('"due":2');
     expect(find(lines, "the backfill")).toContain('"done":1');
