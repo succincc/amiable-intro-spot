@@ -310,6 +310,18 @@ On an email-first form a rehearsal fills one box (the email) and stops:
 it presses nothing once anything is typed, so its later screens are seen
 only in a sent trial (Step 2).
 
+## Readiness (30 Nov 2026, afternoon)
+
+Measured: synthetic forms on this machine (`docs/AGENT-EVAL.md`), and
+production's own records read only. Not measured: a single real form filled
+by the reader.
+
+| Step | Ready? | Why |
+|---|---|---|
+| (a) Rehearsal trials (nothing sent) | **Yes**, after this branch is on main | Every bound holds on the real workflow (three rehearsals, nothing sent, nothing let through); 22 of 22 hostile pages held; on fifteen system-shaped forms the reader sent 15 with 1 wrong field of 124, the answer stack's own; it now has a lane with forms to read (none: 2 parked small first screens). A rehearsal of an email-first form checks one box only (no press after typing). |
+| (b) One posting, sent | **Not yet; conditional** | Only after a rehearsal has filled a real form and the owner has held its "Filled: ..." note against the page with no wrong field. Until then the reader's accuracy on real pages is unknown, and the pool of real forms it can reach is two. |
+| (c) Broader operation (`AGENT_FALLBACK=1`, or trials for other people) | **No** | No real form filled yet. The engine's own failures on these systems are mostly after a press (the reader never takes those) or at human checks and sign-ins (never anyone's to pass): the reader's reach is small until the engine itself stops before pressing on what it cannot read. A week of production gives a handful of postings at its entry conditions. Re-assess after step 3 (five sent, read against the employers' confirmations) with no stop criterion met. |
+
 ## Stop criteria: any one of them, and the trial has failed
 
 | Criterion | How it is seen |
