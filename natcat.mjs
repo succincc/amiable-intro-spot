@@ -576,7 +576,7 @@ export function originState(note) {
  * another: business locations, unique employers and those with a website
  * (the cold tier's public records: candidates), verified careers pages
  * (the resolver found the system and its own list answered; state from
- * the record's origin), and actively hiring (a verified careers page AND a
+ * the record's origin, else from its first posting placed in a state), and actively hiring (a verified careers page AND a
  * posting found in the window placed in that state). Pure.
  *   cold   natcold.py's manifest.regions { NJ: { locations, employers, employers_with_website }, ... }
  */
@@ -599,6 +599,8 @@ export function byRegionReport({ cold = {}, candidates = [], companies = [], job
     if (!st) continue;
     if (!hiringAt.has(st)) hiringAt.set(st, new Set());
     hiringAt.get(st).add(k);
+    // A verified employer whose record names no state is placed where its postings are.
+    if (!verifiedAt.has(k)) verifiedAt.set(k, st);
   }
   const out = {};
   for (const [g, sts] of Object.entries(groups)) {
@@ -691,7 +693,7 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     // NJ, NY, PA and the East Coast apart: the cold tier's public records (candidates) beside what is verified and hiring.
     const manifest = coldManifest();
     const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30 });
-    for (const [g, r] of Object.entries(rep)) console.log(`by region ${g}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}`);
+    for (const [g, r] of Object.entries(rep)) console.log(`by region ${g.toLowerCase()}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}`);
   } catch (e) {
     console.log(`measure: not read (${String(e?.message ?? e).slice(0, 60)})`);
   }

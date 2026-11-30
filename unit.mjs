@@ -7362,7 +7362,7 @@ if (process.features?.typescript) {
     [["examplehealth.test", "https://examplehealth.test/careers", "NJ", "cold-overture", 300], ["eriebank.test", "https://eriebank.test/careers", "PA", "cold-fdic", 210]], ["examplehealth.test"], 1,
     "examplehealth.test", true, "PA",
     { business_locations: 100, unique_employers: 60, with_website: 30, verified_careers_pages: 1, actively_hiring: 1 }, 1,
-    { business_locations: null, unique_employers: null, with_website: null, verified_careers_pages: 0, actively_hiring: 0 }, 2, 2,
+    { business_locations: null, unique_employers: null, with_website: null, verified_careers_pages: 0, actively_hiring: 0 }, 2, 3,
   ]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
