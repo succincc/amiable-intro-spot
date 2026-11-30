@@ -82,6 +82,8 @@ export const SHOWN_OUTCOMES = new Set(["postings read", "listed, none could be w
  */
 export function noteOutcome(mine, outcome) {
   if (!mine) return mine;
+  // Read again after a rest: the count starts over (two in a row again).
+  if ((mine.empty ?? 0) >= FOCUS.emptyReads) mine.empty = 0;
   if (EMPTY_OUTCOMES.has(outcome)) mine.empty = (mine.empty ?? 0) + 1;
   else if (SHOWN_OUTCOMES.has(outcome)) mine.empty = 0;
   return mine;
@@ -102,6 +104,8 @@ export function noteRound(mine, { now, eligible = 0, read = 0, far = 0 }) {
   mine.first ??= now;
   mine.hits = (mine.hits ?? []).filter((t) => now - t <= FOCUS.hitDays * DAY);
   for (let i = 0; i < Math.min(eligible, 10); i++) mine.hits.push(now);
+  // Read again after a rest: the count starts over (two in a row again).
+  if ((mine.far ?? 0) >= FOCUS.farReads) mine.far = 0;
   if (eligible > 0 || (read > far)) mine.far = 0;
   else if (read > 0 && far === read) mine.far = (mine.far ?? 0) + 1;
   return mine;
@@ -157,7 +161,7 @@ export function hotTiers(state, now = Date.now()) {
     const every = siteEvery(m, now);
     if (every) by[`${every}h`] = (by[`${every}h`] ?? 0) + 1;
   }
-  const rest = Object.values(state?.s ?? {}).filter((m) => resting(m, now)).length;
+  const rest = Object.values(state?.s ?? {}).filter((m) => !m?.sys?.where && resting(m, now)).length;
   return { every: by, resting: rest };
 }
 

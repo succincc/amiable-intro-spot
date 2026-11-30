@@ -6261,21 +6261,26 @@ quiet.hideJob({ company: "ZQ" });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${srv.address().port}`;
   const run = (env) => new Promise((resolve) => {
-    const p = spawn(process.execPath, ["forusers.mjs", "usajobs.mjs"], { cwd: new URL(".", import.meta.url), env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_ACTIONS: "true", SUPABASE_URL: base, SUPABASE_ANON_KEY: "fixture-anon", APPLYPILOT_EMAIL: "owner.fixture@mail.test", APPLYPILOT_PASSWORD: "fixture-pass-9", USAJOBS_API: `${base}/api/search`, TITLES_PER_RUN: "2", ...env } });
+    const p = spawn(process.execPath, ["forusers.mjs", "usajobs.mjs"], { cwd: new URL(".", import.meta.url), env: { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_ACTIONS: "true", SUPABASE_URL: base, SUPABASE_ANON_KEY: "fixture-anon", APPLYPILOT_EMAIL: "owner.fixture@mail.test", APPLYPILOT_PASSWORD: "fixture-pass-9", USAJOBS_TEST: "1", USAJOBS_API: `${base}/api/search`, TITLES_PER_RUN: "2", ...env } });
     let out = "";
+    const timer = setTimeout(() => p.kill("SIGKILL"), 60_000);
     p.stdout.on("data", (c) => { out += c; });
     p.stderr.on("data", (c) => { out += c; });
-    p.on("close", (code) => resolve({ code, out }));
+    p.on("close", (code) => { clearTimeout(timer); resolve({ code, out }); });
   });
-  const saving = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
-  const first = seen.search[0] ?? {};
-  const rows = seen.saved[0]?.rows ?? [];
-  const reportOnly = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "false" });
-  const savedAfterReport = seen.saved.length;
-  const askedBefore = seen.search.length;
-  const noKey = await run({ USAJOBS_KEY: "", USAJOBS_EMAIL: "", APPLY: "true" });
-  const refused = await run({ USAJOBS_KEY: "wrong-key", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
-  srv.close();
+  let saving, first, rows, reportOnly, savedAfterReport, askedBefore, noKey, refused;
+  try {
+    saving = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
+    first = seen.search[0] ?? { q: {} };
+    rows = seen.saved[0]?.rows ?? [];
+    reportOnly = await run({ USAJOBS_KEY: "fixture-key-0123", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "false" });
+    savedAfterReport = seen.saved.length;
+    askedBefore = seen.search.length;
+    noKey = await run({ USAJOBS_KEY: "", USAJOBS_EMAIL: "", APPLY: "true" });
+    refused = await run({ USAJOBS_KEY: "wrong-key", USAJOBS_EMAIL: "keyholder.fixture@mail.test", APPLY: "true" });
+  } finally {
+    srv.close();
+  }
   const printed = [saving.out, reportOnly.out, noKey.out, refused.out].join("\n");
   check("usajobs: with a key, the documented headers, the person's place and radius; saved as the person's own, source and ats usajobs; report-only writes nothing; no key asks nothing; a refused key is asked once; nothing secret printed", [
     saving.code, first.key, first.ua, first.q.LocationName, first.q.Radius, first.q.Keyword, first.q.ResultsPerPage,
@@ -6286,7 +6291,7 @@ quiet.hideJob({ company: "ZQ" });
     noKey.code, /No USAJOBS key is set/.test(noKey.out),
     refused.code, seen.search.length - askedBefore, /"errors":\{"HTTP 401":1\}/.test(refused.out),
     /fixture-key-0123|keyholder\.fixture|owner\.fixture|Fixtureville|Fixture Depot|fixture-pass/.test(printed),
-    usajobs.searchBase({ USAJOBS_API: "https://elsewhere.test/api/search" }), usajobs.searchBase({}),
+    usajobs.searchBase({ USAJOBS_TEST: "1", USAJOBS_API: "https://elsewhere.test/api/search" }), usajobs.searchBase({}), usajobs.searchBase({ USAJOBS_API: "http://127.0.0.1:9/api/search" }),
   ], [
     0, "fixture-key-0123", "keyholder.fixture@mail.test", "Fixtureville, New Jersey", "28", "Supply Technician", "100",
     [["https://www.usajobs.gov/job/1", "usajobs", "usajobs", "new", false, true, 40.2]],
@@ -6296,7 +6301,7 @@ quiet.hideJob({ company: "ZQ" });
     0, true,
     0, 1, true,
     false,
-    "https://data.usajobs.gov/api/search", "https://data.usajobs.gov/api/search",
+    "https://data.usajobs.gov/api/search", "https://data.usajobs.gov/api/search", "https://data.usajobs.gov/api/search",
   ]);
 }
 {
@@ -6320,9 +6325,15 @@ quiet.hideJob({ company: "ZQ" });
   const shown = { ...empty };
   FO.noteOutcome(shown, "links to postings, none for a wanted title");
   const wanted = { read: now, empty: 3, hits: [now - 5 * 24 * H] };
-  check("discover focus: a site whose page held nothing at all, twice, rests two weeks; an error or 'not changed' leaves the count; something shown starts it over; a site that showed a wanted posting never rests", [
-    once, stillOne, twice, shown.empty, FO.resting(shown, now + H), FO.resting(wanted, now + H), FO.resting({ read: now, far: 2 }, now + H), FO.noteOutcome(null, "its page is not there"),
-  ], [false, 1, [2, true, false], 0, false, false, true, null]);
+  const after = { read: now - 15 * 24 * H, empty: 2 };
+  const afterRest = [FO.resting(after, now)];
+  FO.noteOutcome(after, "nothing listed: no map of postings, no links, no data");
+  after.read = now;
+  afterRest.push(after.empty, FO.resting(after, now + H));
+  check("discover focus: a site whose page held nothing at all, twice, rests two weeks; an error or 'not changed' leaves the count; something shown starts it over; after a rest it takes two in a row again; a site that showed a wanted posting never rests; a site read through its system's list is not counted resting", [
+    once, stillOne, twice, shown.empty, FO.resting(shown, now + H), FO.resting(wanted, now + H), FO.resting({ read: now, far: 2 }, now + H), FO.noteOutcome(null, "its page is not there"), afterRest,
+    FO.hotTiers({ s: { a: { read: now, empty: 2 }, b: { read: now, empty: 2, sys: { where: { list: "https://x.test/rss" } } } } }, now + H).resting,
+  ], [false, 1, [2, true, false], 0, false, false, true, null, [false, 1, false], 1]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

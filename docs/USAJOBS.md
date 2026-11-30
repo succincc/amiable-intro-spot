@@ -32,9 +32,9 @@ by HTTP status. A refused key (401/403) stops the run after the first ask.
 
 `unit.mjs`, check "usajobs: with a key, ...": `usajobs.mjs` is started
 exactly as the workflow starts it, against a stand-in search service and a
-stand-in database on this machine (loopback only; `USAJOBS_API` is honoured
-only for `http://127.0.0.1:<port>/api/search`, so the key can never be sent
-anywhere else). It shows the key and email go only in the two documented
+stand-in database on this machine (`USAJOBS_API` is honoured only with
+`USAJOBS_TEST=1` and only for `http://127.0.0.1:<port>/api/search`, so the
+key can never be sent anywhere else). It shows the key and email go only in the two documented
 headers; the person's place and radius are in the query; of three answers
 one is saved (one excluded title, one unwanted title), as the person's own
 row with `source`/`ats` `usajobs`, status `new` and the closing date; a
