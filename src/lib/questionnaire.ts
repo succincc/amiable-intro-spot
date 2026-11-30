@@ -801,13 +801,25 @@ export function buildQuestionnaire(input: {
       const s = machine === s0.item ? s0 : { item: machine, cut: false };
       const stopKey = questionKey(s.item, company ?? "");
       if (!stopKey) continue;
-      // Answered already, in any writing: not asked again.
-      if (
-        given.some((a) =>
-          keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k) && !notTheirs(a, k, held)),
-        )
-      )
-        continue;
+      // Answered already, in any writing: not asked again. A stop cut
+      // short only where every whole writing on record its start can be is
+      // answered (answerpath.mjs everyWholeAnswered): one answered of two
+      // that start alike says nothing of which it is, and the posting would
+      // be counted as answered while it waits (mx/answers, 30 Nov 2026).
+      const answeredBy = given.filter((a) =>
+        keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k) && !notTheirs(a, k, held)),
+      );
+      if (answeredBy.length) {
+        if (!s.cut) continue;
+        const answeredKeys = new Set(answeredBy.flatMap((a) => keysOf(a, company)));
+        const unanswered = input.answers.filter(
+          (a) =>
+            !answeredBy.includes(a) &&
+            keysOf(a, company).some((k) => k !== stopKey && keyMatches(stopKey, true, k)) &&
+            !keysOf(a, company).some((k) => answeredKeys.has(k)),
+        );
+        if (!unanswered.length) continue;
+      }
       // The full writing, where the applier recorded the question as it met it.
       const rows = waiting.filter((a) =>
         keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k)),

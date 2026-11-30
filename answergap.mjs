@@ -27,7 +27,7 @@ export function shapeOf(question, company = "") {
     .map((w) => (w === "EMPLOYER" ? "this employer" : VOCAB.has(w) ? w : "_"))
     .join(" ")
     .replace(/(?:_ )+_/g, "_")
-    .slice(0, 140);
+    .replace(/^(.{100}).{8,}(.{44})$/, "$1 … $2");
 }
 
 /**

@@ -264,7 +264,7 @@ const THIS_FIELD = /\b(list|dates?|when|where|explain|describe|details? here|in 
 export function coreQuestion(question, company = "") {
   const raw = String(question ?? "");
   const at = raw.indexOf("?");
-  if (at < 0) return { text: raw, followUp: false };
+  if (at < 0) return twice(raw, company);
   const first = raw.slice(0, at + 1);
   const fk = questionKey(first, company);
   let rest = questionKey(raw.slice(at + 1), company);
@@ -272,7 +272,31 @@ export function coreQuestion(question, company = "") {
   // The same question again, once or more (a label read twice).
   while (fk && rest.startsWith(fk)) rest = rest.slice(fk.length).trim();
   if (!rest) return { text: first, followUp: false };
-  return INSTRUCTION.test(rest) && OTHER_FIELDS.test(rest) && !THIS_FIELD.test(rest) ? { text: first, followUp: true } : { text: raw, followUp: false };
+  // The same again after a word or two (a name, "required"), perhaps cut short.
+  {
+    const rw = rest.split(" ");
+    for (let j = 0; j <= 3 && j < rw.length; j++) {
+      const again = rw.slice(j).join(" ");
+      if (rw.length - j >= 6 && `${fk} `.startsWith(`${again} `) && !BETWEEN_NOT.test(rw.slice(0, j).join(" "))) return { text: first, followUp: false };
+    }
+  }
+  return INSTRUCTION.test(rest) && OTHER_FIELDS.test(rest) && !THIS_FIELD.test(rest) ? { text: first, followUp: true } : twice(raw, company);
+}
+
+// A label read twice with a word or two between the copies (a name, "required"):
+// the question as far as both copies say it, where what lies between holds
+// no time, condition or figure. Otherwise the label as it is.
+const BETWEEN_NOT = /\b(in|last|past|months?|years?|since|during|within|before|after|as|when|while|if|unless|except|excluding|not|only|or|and|any|other)\b|\d/;
+function twice(raw, company) {
+  const w = questionKey(raw, company).split(" ");
+  for (let i = 6; i + 6 <= w.length; i++) {
+    if (w.slice(i, i + 6).join(" ") !== w.slice(0, 6).join(" ")) continue;
+    let n = 0;
+    while (n < i && i + n < w.length && w[n] === w[i + n]) n++;
+    const between = w.slice(n, i);
+    if (n >= 6 && between.length <= 3 && !BETWEEN_NOT.test(between.join(" "))) return { text: w.slice(0, n).join(" "), followUp: false };
+  }
+  return { text: raw, followUp: false };
 }
 
 export function priorEmployment(question, company = "") {
