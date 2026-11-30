@@ -25,6 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
+import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
 const CODE = "48213907";
@@ -735,6 +736,8 @@ let wdGot = null;
 let ghBoardSent = 0;
 const wdRefused = [];
 let boardGot = null;
+// What each Ashby form (selftest-ashby.mjs) was sent, by its mode.
+const ashbyGot = [];
 let checkPressed = 0;
 // The last word before every final Submit (apply.mjs beforeFinalSubmit, the
 // database's begin_submit): answered here "go", except for the posting whose
@@ -912,10 +915,23 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/ashby/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      try { ashbyGot.push(JSON.parse(body)); } catch { ashbyGot.push({}); }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+    return;
+  }
   const send = (type, body, status = 200) => {
     res.writeHead(status, { "Content-Type": type });
     res.end(body);
   };
+  if (url.pathname.startsWith(`${ASHBY_PATH}/`)) return send("text/html", ashbyPage(url.pathname.split("/").pop()));
+  if (url.pathname === "/recaptcha/api2/anchor") return send("text/html", RECAPTCHA_ANCHOR);
+  if (url.pathname === "/recaptcha/api2/bframe") return send("text/html", RECAPTCHA_BFRAME);
   if (url.pathname === "/mascsr/default/mdf/recruitment/recruitment.html") return send("text/html", ADP_SIGNIN);
   if (url.pathname.startsWith("/en-US/External/job/")) return send("text/html", workdayPage(url.searchParams.get("mode") ?? ""));
   if (url.pathname === "/ghconf/jobs/4012345") return send("text/html", GH_BOARD_FORM);
@@ -1284,6 +1300,54 @@ const cases = [
       : !/Fixture Goods/i.test(boardGot.last ?? "") ? `the last employer holds "${boardGot.last}"`
       : boardGot.book !== "a" ? `the pick-one holds "${boardGot.book}"`
       : JSON.stringify(boardGot.ticked) !== '["v"]' ? `the list has ${JSON.stringify(boardGot.ticked)} ticked`
+      : null,
+  },
+  {
+    // Ashby's own form as the six of 30 Nov were drawn (selftest-ashby.mjs),
+    // the check letting the visit through: the resume in the resume's box
+    // (not the autofill drop zone above the form), and sent once.
+    name: "ashby: its own form — an autofill drop zone above it, Name, Email, LinkedIn, the resume — is filled and sent, and its confirmation read",
+    job: { id: "selftest-ashby-pass", url: `${base}${ASHBY_PATH}/pass`, apply_url: `${base}${ASHBY_PATH}/pass`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) => {
+      const got = ashbyGot.filter((g) => g.mode === "pass");
+      return o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 100)}`
+        : got.length !== 1 ? `the form was sent ${got.length} time(s)`
+        : got[0].name !== "Sam Fixture" || got[0].email !== "sam.fixture@example.com" ? "the name or email box held something else"
+        : !/_Resume_|\.pdf$/i.test(got[0].resume ?? "") ? `the resume box holds ${got[0].resume ?? "nothing"}`
+        : (gateAsked["selftest-ashby-pass"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-pass"] ?? 0} time(s)`
+        : null;
+    },
+  },
+  {
+    // The six of 30 Nov: Submit answered by reCAPTCHA's picture challenge,
+    // the page holding the application until a person passes it. Filed as
+    // "pressed, nothing confirmed" they were held as perhaps with the
+    // employer and counted as this program's to fix. Nothing left the
+    // browser after the press, so it is the portal's check and not sent;
+    // the press stays on record, so it is never pressed again from here.
+    name: "ashby: Submit answered by the portal's own picture challenge, nothing sent after the press, is a human check for the person — not sent, not held as perhaps sent, pressed once",
+    job: { id: "selftest-ashby-check", url: `${base}${ASHBY_PATH}/check`, apply_url: `${base}${ASHBY_PATH}/check`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : ashbyGot.some((g) => g.mode === "check") ? "the form behind the check was sent"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : o.nothingLeft !== true ? "it was not marked as nothing having left"
+      : !/recaptcha picture challenge, seen/.test(String(o.note ?? "")) || !/not sent/.test(String(o.note ?? "")) ? `the note does not say what was seen and that it was not sent: ${String(o.note ?? "").slice(0, 160)}`
+      : (gateAsked["selftest-ashby-check"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-check"] ?? 0} time(s)`
+      : null,
+  },
+  {
+    // The same challenge after the application had already left: whatever
+    // the page shows, something went, so it is sent and unconfirmed (held),
+    // never "not sent".
+    name: "ashby: the same challenge after the application already left the browser is held as sent and unconfirmed, never called not sent",
+    job: { id: "selftest-ashby-sentcheck", url: `${base}${ASHBY_PATH}/sentcheck`, apply_url: `${base}${ASHBY_PATH}/sentcheck`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as confirmed"
+      : ashbyGot.filter((g) => g.mode === "sentcheck").length !== 1 ? `the form was sent ${ashbyGot.filter((g) => g.mode === "sentcheck").length} time(s)`
+      : o.nothingLeft === true ? "it was marked as nothing having left"
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : (gateAsked["selftest-ashby-sentcheck"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-sentcheck"] ?? 0} time(s)`
       : null,
   },
   {

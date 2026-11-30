@@ -22,6 +22,7 @@ import { passwordFits, makePassword } from "./passwords.mjs";
 import { employmentVerdict } from "./employment.mjs";
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
+import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -105,6 +106,10 @@ export function originOf(outcome) {
   const why = String(outcome?.help_reason ?? "");
   const note = String(outcome?.note ?? outcome?.skip_reason ?? "").toLowerCase();
   if (why === "captcha") return "a human check, seen on the page";
+  // Pressed, and the portal answered with its own check: the portal's
+  // decision, whether or not anything went (30 Nov: Ashby's 6 of 6 were
+  // counted as this program's to fix).
+  if (why === "unconfirmed" && /\(needs_help\/captcha\b/.test(String(outcome?.note ?? ""))) return "a human check, seen on the page";
   if (/no longer|closed|expired|not accepting|been filled|taken down|older than \d+ days|posting is gone/.test(note)) return "the listing has gone";
   if (/already applied/.test(note)) return "already applied";
   if (why === "owner_signin" || why === "assessment" || why === "private_detail") return "the owner's own step";
@@ -9418,7 +9423,12 @@ async function uploadKind(el) {
       return { own, around };
     })
     .catch(() => ({ own: "", around: "" }));
-  const kindOf = (t) => (isCoverLetter(t) ? "cover" : /resume|\bcv\b|curriculum/i.test(t) ? "resume" : null);
+  // A drop zone that reads a resume to fill the form in ("Autofill from
+  // resume", Ashby's, above every one of its forms) is not the form's
+  // resume box, though it names a resume: the resume put there left the
+  // form's own Resume empty ("Missing entry for required field: Resume").
+  const AUTOFILL = /auto-?fill|autocomplete (the )?(form|application)|parse (your|my|a) (resume|cv)|import (from )?(your |my )?(resume|cv)|pre-?fill/i;
+  const kindOf = (t) => (isCoverLetter(t) ? "cover" : AUTOFILL.test(t) ? "autofill" : /resume|\bcv\b|curriculum/i.test(t) ? "resume" : null);
   return kindOf(said.own) ?? kindOf(said.around) ?? "unsaid";
 }
 
@@ -9580,7 +9590,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // first box whatever that box was for.
   if (fileInputs.length > 1) {
     const kinds = await Promise.all(fileInputs.map((el) => uploadKind(el)));
-    const pick = kinds.indexOf("resume") >= 0 ? kinds.indexOf("resume") : kinds.findIndex((k) => k !== "cover");
+    const pick = kinds.indexOf("resume") >= 0 ? kinds.indexOf("resume") : kinds.findIndex((k) => k !== "cover" && k !== "autofill") >= 0 ? kinds.findIndex((k) => k !== "cover" && k !== "autofill") : kinds.findIndex((k) => k !== "cover");
     if (pick > 0) fileInputs = [fileInputs[pick], ...fileInputs.filter((_, i) => i !== pick)];
   } else if (fileInputs.length === 1 && (await uploadKind(fileInputs[0])) === "cover") {
     // The only box on this screen is for a letter; the resume is not put in it.
@@ -10323,16 +10333,37 @@ function shownWant(want) {
 }
 const TICK_SAID = new Set();
 const ONE_AT_A_TIME = { adp: null, ukg: null };
+// What left the browser after a press, per posting in hand (leftafter.mjs):
+// requests by kind and class of host only, never an address or a body.
+const LEAVING = new Map();
+/**
+ * A stop that says nothing left after the press is believed only if that is
+ * still so when the application has ended: anything that went out since,
+ * however late, and it is filed as sent and unconfirmed like any other.
+ */
+function stillNothingLeft(outcome, job) {
+  if (outcome?.nothingLeft !== true) return outcome;
+  const at = SUBMIT.pressedAt.get(job?.id);
+  const counts = at ? LEAVING.get(job.id)?.since(at) : null;
+  if (nothingLeft(counts)) return outcome;
+  console.log(`    something left the browser after the press after all (${JSON.stringify(counts)}); filed as sent and unconfirmed`);
+  return { ...outcome, nothingLeft: false };
+}
 async function applyToJob(context, job, profile, answers) {
   // Whatever ends an application after its final Submit was pressed — a
   // page that closed, a navigation that failed, a crash — it is filed as
   // sent and unconfirmed, never as an error to be tried again
   // (submitgate.mjs settleAfterPress). Before the press, as it ended.
+  const leaving = job?.id ? watchLeaving(context) : null;
+  if (leaving) LEAVING.set(job.id, leaving);
   try {
-    return settleAfterPress(await applyToJobLane(context, job, profile, answers), submitPressed(job));
+    return settleAfterPress(stillNothingLeft(await applyToJobLane(context, job, profile, answers), job), submitPressed(job));
   } catch (e) {
     if (!submitPressed(job)) throw e;
     return settleAfterPress({ status: "needs_help", help_reason: "error", note: String(e?.message ?? e).split("\n")[0].slice(0, 200) }, true);
+  } finally {
+    leaving?.stop();
+    if (leaving && LEAVING.get(job.id) === leaving) LEAVING.delete(job.id);
   }
 }
 async function applyToJobLane(context, job, profile, answers) {
@@ -14920,11 +14951,25 @@ async function applyToJobOnce(context, job, profile, answers) {
     // not one receipt for any of them. An application is claimed only on
     // evidence; without it the honest answer is that nobody knows.
     if (await visibleCaptcha(page)) {
+      // The check came up after the press. Whether the application went
+      // with it is read from what left the browser since (leftafter.mjs):
+      // a page that waits on the check's token sends nothing until a
+      // person passes it (Ashby, 30 Nov: 6 of 6). Only where nothing at
+      // all left is it said not to have been sent; otherwise it stays
+      // sent and unconfirmed (submitgate.mjs settleAfterPress).
+      const seenCheck = (await captchaSeen(page).catch(() => null)) ?? "a check";
+      const at = SUBMIT.pressedAt.get(job.id);
+      const counts = at ? LEAVING.get(job.id)?.since(at) : null;
+      const none = nothingLeft(counts);
+      console.log(`    after the press the portal put up its own human check (${seenCheck}); what left the browser since, by kind: ${JSON.stringify(counts)}${none ? " — nothing that could carry the application" : ""}`);
       return {
         status: "needs_help",
         help_reason: "captcha",
         filled,
-        note: `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${(await captchaSeen(page).catch(() => null)) ?? "a check"}).`,
+        ...(none ? { nothingLeft: true } : {}),
+        note: none
+          ? `Filled ${filled} fields and pressed Submit; the portal answered with a captcha challenge (${seenCheck}, seen) and held the application in the page: nothing left the browser after the press but the check's own traffic, so it was not sent. Open the posting and apply by hand.`
+          : `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${seenCheck}).`,
       };
     }
 

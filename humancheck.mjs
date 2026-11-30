@@ -22,10 +22,17 @@ export async function captchaSeen(page) {
   for (const frame of page.frames()) {
     const shown = await frame
       .evaluate(() => {
+        // Shown means a person could see it: of a size, inside the page (a
+        // check's frame parked at top:-10000px waits there unseen), and no
+        // box around it made transparent (reCAPTCHA hides its challenge's
+        // holder by opacity as well as visibility).
         const big = (e) => {
           const r = e.getBoundingClientRect();
           const st = getComputedStyle(e);
-          return r.width > 40 && r.height > 40 && st.visibility !== "hidden" && st.display !== "none" && st.opacity !== "0";
+          if (!(r.width > 40 && r.height > 40 && st.visibility !== "hidden" && st.display !== "none" && st.opacity !== "0")) return false;
+          if (r.bottom + window.scrollY <= 0 || r.right + window.scrollX <= 0) return false;
+          for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).opacity === "0") return false;
+          return true;
         };
         const sel =
           ".g-recaptcha, .h-captcha, .cf-turnstile, iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], iframe[title*='challenge' i]";

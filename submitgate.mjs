@@ -90,8 +90,9 @@ export function heldOutcome(verdict, where = "form") {
  * pressed. Not pressed: as it ended. Pressed: applied only on the
  * employer's confirmation; refused by the form on its fields (formRefused,
  * the form still standing) as it ended, so it can be put right and sent;
- * anything else is sent and unconfirmed, with what was seen kept in the
- * note.
+ * a human check put up after the press with nothing sent after it
+ * (nothingLeft) as it ended; anything else is sent and unconfirmed, with
+ * what was seen kept in the note.
  */
 export function settleAfterPress(outcome, pressed) {
   const o = outcome ?? { status: "needs_help", help_reason: "error", note: "no outcome" };
@@ -99,6 +100,11 @@ export function settleAfterPress(outcome, pressed) {
   if (o.status === "applied") return o;
   if (o.status === "needs_help" && o.help_reason === "unconfirmed") return o;
   if (o.formRefused === true && o.status === "needs_help") return o;
+  // The portal answered the press with its own human check and nothing that
+  // could carry the application left the browser after it (apply.mjs reads
+  // that from the requests, leftafter.mjs): not sent, the person's to pass.
+  // The press stays on the record, so it is never pressed again from here.
+  if (o.nothingLeft === true && o.status === "needs_help" && o.help_reason === "captcha") return o;
   const was = `${o.status}${o.help_reason ? `/${o.help_reason}` : ""}`;
   const said = String(o.note ?? o.skip_reason ?? "").replace(/\s+/g, " ").trim().slice(0, 220);
   return {
