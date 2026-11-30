@@ -143,7 +143,7 @@ async function main() {
   // counted apart below.
   const waiting = answers.filter((a) => !String(a.answer ?? "").trim());
   // A question cut short is also completed from any other writing of the person's record (wording.mjs): its wording only.
-  const base = { roles, answers: confirmed, waiting, wordings: wordingRows({ answers }, stopsOf), search: search ?? null, model: false };
+  const base = { roles, answers: confirmed, waiting, wordings: wordingRows({ answers, notes: jobs.map((j) => j.last_error) }, stopsOf), search: search ?? null, model: false };
   const now = { ...base, profile: { ...asVerified(profileRow, held), statements: said }, at };
   const after = { ...base, profile: { ...profileRow, statements: { ...SETTLING, ...said } }, at: { ...Object.fromEntries(Object.keys(SETTLING).map((k) => [k, GROUP_WORDING_AT])), ...at } };
   const all = { ...after, profile: { ...after.profile, statements: { ...MORE, ...after.profile.statements } } };

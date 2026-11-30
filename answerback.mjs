@@ -34,7 +34,7 @@ export async function answerableBack(o) {
   const waiting = (await allRows(db, "answers?or=(answer.is.null,answer.eq.)&select=q_key,question,options", 4000).catch(() => [])) ?? [];
   // Every writing of the person's own record a question cut short may be completed from (wording.mjs): wording only.
   const everyRow = (await allRows(db, "answers?select=q_key,question,options", 6000).catch(() => [])) ?? [];
-  const wordings = wordingRows({ answers: everyRow }, stopsOf);
+  const wordings = wordingRows({ answers: everyRow, notes: rows.map((r) => r.last_error) }, stopsOf);
   const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))

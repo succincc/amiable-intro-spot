@@ -191,7 +191,8 @@ async function main() {
   const said = { ...said0, ...statementsFrom(marks) };
   const confirmed = answers.filter((a) => a.confirmed === true);
   const waiting = answers.filter((a) => !String(a.answer ?? "").trim());
-  const sources = { answers, audits, notes, descriptions };
+  // Earlier notes: the posting reconsiderations kept, and every parked posting's own (another posting may name the same question whole).
+  const sources = { answers, audits, notes: [...notes, ...jobs.map((j) => j.last_error)], descriptions };
   const wordings = wordingRows(sources, stopsOf);
   const base = { roles, answers: confirmed, waiting, search: search ?? null, model: false };
   const now = { ...base, profile: { ...asVerified(profileRow, held), statements: said }, at };
@@ -215,7 +216,7 @@ async function main() {
       if (!found) bump(bySource, "nowhere");
     }
   }
-  console.log(`answer audit: parked postings ${jobs.length}; stops kept cut short ${cutStops}; completed from: ${Object.entries(bySource).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}; wording sources: answers rows ${answers.length}, past application questions ${wordings.filter((w) => w.from === "past applications").length}, earlier notes ${notes.length}, posting texts ${descriptions.length}`);
+  console.log(`answer audit: parked postings ${jobs.length}; stops kept cut short ${cutStops}; completed from: ${Object.entries(bySource).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}; wording sources: answers rows ${answers.length}, past application questions ${wordings.filter((w) => w.from === "past applications").length}, earlier notes ${notes.length + jobs.length}, posting texts ${descriptions.length}`);
 
   for (const [name, ctx] of [["now (record as it is, every wording source)", nowW], ["after every one-time statement and held fact", all]]) {
     const r = audit(jobs, ctx);
