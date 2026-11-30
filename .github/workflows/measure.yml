@@ -28,6 +28,10 @@ on:
         description: "Start a round only for fresh qualified postings, never a full one (set by the hourly quick reader; leave false)"
         required: false
         default: "false"
+      revisit_state_rule:
+        description: "Read again what the same-state rule set aside while it was on (the owner's decision; with apply=true, placed ones in reach go back to be rated and far ones say how far)"
+        required: false
+        default: "false"
   schedule:
     # Every two hours: discovery now brings postings in six times a day, and
     # one that has not been measured cannot be applied to.
@@ -67,6 +71,8 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          # Off unless asked for by name (measure.mjs: "done when asked for by name").
+          REVISIT_STATE_RULE: ${{ github.event.inputs.revisit_state_rule == 'true' && '1' || '0' }}
         run: node forusers.mjs measure.mjs
       # Each open posting's employment type recorded, and what a person did
       # not choose set aside, before any model reads it (employment.mjs).
