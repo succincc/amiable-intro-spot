@@ -38,7 +38,10 @@ describe("secrets sealed at rest", () => {
   it("an altered value does not open", async () => {
     const keys = await sealKeys({ SEAL_KEY: keyB64() });
     const s = await seal("x", "call_keys.voice_key", keys);
-    const bent = `${s.slice(0, -2)}${s.endsWith("A") ? "B" : "A"}${s.slice(-1)}`;
+    // A character whose every bit counts (the last ones of base64 can carry
+    // unused bits, so changing them sometimes changed nothing: a flaky test).
+    const at = s.length - 6;
+    const bent = `${s.slice(0, at)}${s[at] === "A" ? "B" : "A"}${s.slice(at + 1)}`;
     await expect(open(bent, "call_keys.voice_key", keys)).rejects.toBeInstanceOf(SealError);
   });
   it("a key the server does not hold is said, not guessed", async () => {
