@@ -120,7 +120,29 @@ export function noticeCheck({ notices, emails = [], profile = {}, sched = null, 
     for (const n of open) inc(senders, addr(mailOf.get(String(n.message_id))?.from_addr) || "unknown");
     return Object.values(senders).some((k) => k > 1);
   }).length;
+  // What those conversations are: who told each (the older moments.server.ts notice, already live, or this pass), the kinds, and whether they are one application and one link.
+  let twiceLine = null;
+  {
+    const twice = threads.filter((g) => {
+      const senders = {};
+      for (const n of g.filter(told)) inc(senders, addr(mailOf.get(String(n.message_id))?.from_addr) || "unknown");
+      return Object.values(senders).some((k) => k > 1);
+    });
+    if (twice.length) {
+      const by = {}, kinds = {}, shape = {};
+      for (const g of twice) {
+        const tt = g.filter(told);
+        for (const n of tt) { inc(by, n.noticed_by ? String(n.noticed_by) : `not told yet (${n.state})`); inc(kinds, String(n.kind)); }
+        const jobs = new Set(tt.map((n) => n.job_id ?? "none"));
+        const links = new Set(tt.map((n) => n.link ?? "none"));
+        const openNow = tt.filter((n) => n.state === "open").length;
+        inc(shape, `${jobs.size === 1 ? "one application" : "several applications"}, ${links.size === tt.length ? "a link each" : "a link shared"}, open now ${openNow}, told by this pass ${tt.filter((n) => n.noticed_by && n.noticed_by !== "moment_email").length}`);
+      }
+      twiceLine = `    told twice by one sender: who told ${JSON.stringify(by)}; kinds ${JSON.stringify(kinds)}; each ${JSON.stringify(shape)}`;
+    }
+  }
   lines.push(`  once: rows for one message (must be 0) ${dupMessages}; conversations with more than one row ${threads.filter((g) => g.length > 1).length}, with more than one told or open ${threads.filter((g) => g.filter(told).length > 1).length}, of those from one sender (must be 0) ${sameSender}; applications with more than one open row of one kind ${jobsSameKind.filter((g) => g.filter((n) => n.state === "open").length > 1).length}`);
+  if (twiceLine) lines.push(twiceLine);
 
   // Wrong by a fixed rule.
   const wrong = {};
