@@ -54,6 +54,7 @@
 import "./quiet.mjs";
 import dns from "node:dns";
 import { allowedUrl, registrable, chainOf, humanCheckUrl, requestKind } from "./agent.mjs";
+import { RETRYABLE_PARKED } from "./refixed.mjs";
 
 // ---------------------------------------------------------------------------
 // Where the engine may go
@@ -92,9 +93,12 @@ export function vendorHost(url, chain) {
   return allowedUrl(url, new Set(["\u0000"])) && !chain.has(registrable(h));
 }
 
-// The three kinds a body may go off the chain with, when it carries nothing of the person.
+// The three kinds a body may go off the chain with, when it carries nothing
+// of the person: an analytics vendor's own collection host (not a platform
+// that also takes anybody's content, such as a search engine's or a social
+// network's main site), a human-check vendor's, an error-telemetry vendor's.
 const ANALYTICS =
-  /(^|\.)(google-analytics\.com|analytics\.google\.com|googletagmanager\.com|doubleclick\.net|googleadservices\.com|google\.com|segment\.io|segment\.com|mixpanel\.com|amplitude\.com|hotjar\.com|hotjar\.io|heap\.io|heapanalytics\.com|fullstory\.com|clarity\.ms|bing\.com|facebook\.com|facebook\.net|linkedin\.com|licdn\.com|adsrvr\.org|quantserve\.com|newrelic\.com|nr-data\.net|pendo\.io|optimizely\.com|cookielaw\.org|onetrust\.com|cookiebot\.com|usercentrics\.eu|trustarc\.com|demdex\.net|omtrdc\.net|adobedtm\.com|tiktok\.com|snapchat\.com|twitter\.com|reddit\.com|pinterest\.com)$/i;
+  /(^|\.)(google-analytics\.com|analytics\.google\.com|googletagmanager\.com|doubleclick\.net|googleadservices\.com|segment\.io|mixpanel\.com|amplitude\.com|hotjar\.com|hotjar\.io|heapanalytics\.com|fullstory\.com|clarity\.ms|bat\.bing\.com|facebook\.net|adsrvr\.org|quantserve\.com|nr-data\.net|pendo\.io|optimizely\.com|cookielaw\.org|onetrust\.com|cookiebot\.com|usercentrics\.eu|trustarc\.com|demdex\.net|omtrdc\.net|adobedtm\.com)$/i;
 const TELEMETRY = /(^|\.)(sentry\.io|ingest\.sentry\.io|bugsnag\.com|datadoghq\.com|datadoghq\.eu|browser-intake-datadoghq\.com|rollbar\.com|logrocket\.io|lr-ingest\.io|raygun\.io|trackjs\.com)$/i;
 
 /** The kind a request off the chain is counted and decided under. */
@@ -104,7 +108,8 @@ export function categoryOf({ url = "", navigation = false, method = "GET", resou
   const kind = requestKind({ navigation, method, resourceType, main });
   if (kind === "form post" || kind === "document" || kind === "frame" || kind === "websocket") return kind;
   if (TELEMETRY.test(hostOf(url))) return "error telemetry";
-  if (kind === "beacon" || ANALYTICS.test(hostOf(url))) return "analytics";
+  // An analytics vendor's own host only: a beacon to any other host is a beacon, and refused with a body.
+  if (ANALYTICS.test(hostOf(url))) return "analytics";
   return kind;
 }
 
@@ -259,6 +264,8 @@ export function bodyOf(buf, contentType = "") {
 /** This process's counts, by kind; nothing of a request but its kind and the verdict. */
 export const OUTBOUND = { requests: 0, offChain: 0, refused: 0, by: {}, hops: 0, hopRefused: 0, hopStatus: {}, framesRefused: 0, typedRefused: 0, navRefused: 0, landedOff: 0, stops: 0, pressesHeld: 0, sockets: 0 };
 let onCount = () => {};
+// Whether the posting's final press has gone through the gate (apply.mjs says).
+let gateAsked = () => true;
 function tally(category, carried, verdict, job) {
   const key = `${category} | carrying the person's data: ${carried ? "yes" : "no"} | ${verdict}`;
   OUTBOUND.by[key] = (OUTBOUND.by[key] ?? 0) + 1;
@@ -298,7 +305,7 @@ const JOBS = new Map(); // job id -> state
 function jobState(job, profile, answers) {
   const chain = chainOf(job);
   const needles = new Needles().addProfile(profile).addAnswers(answers);
-  return { id: job?.id ?? null, chain, needles, typed: false, stop: null, held: null, by: {}, pages: new Set(), refusedWithData: 0 };
+  return { id: job?.id ?? null, chain, needles, typed: false, stop: null, held: null, by: {}, pages: new Set(), refusedWithData: 0, ungatedSends: 0 };
 }
 
 function bindPage(guard, page, job) {
@@ -348,8 +355,9 @@ function stateOfRequest(guard, req) {
  * service workers taken away, typing into a frame off the chain refused.
  * Idempotent per context. Returns { begin(job, profile, answers), end(job) }.
  */
-export async function protectContext(context, { count = null } = {}) {
+export async function protectContext(context, { count = null, gated = null } = {}) {
   if (count) onCount = count;
+  if (gated) gateAsked = gated;
   if (GUARDS.has(context)) return GUARDS.get(context);
   const guard = { current: null, begin: null, end: null };
   GUARDS.set(context, guard);
@@ -414,7 +422,13 @@ async function decide(guard, route) {
 
   if (onChain(url, job.chain)) {
     // To the employer's own host with something of the person: made here, hop by hop.
-    if (!vendorHost(url, job.chain) && (withBody || /[?#]/.test(url)) && carries()) return await hopByHop(route, job, { method, navigation, main });
+    if (!vendorHost(url, job.chain) && (withBody || /[?#]/.test(url)) && carries()) {
+      // The person's details to the employer's own site before the gate was
+      // asked: a press that was not the final Submit sent them (a "Continue"
+      // that sends). Counted; the posting is then never tried again from here.
+      if (withBody && !gateAsked(job.id)) { job.ungatedSends++; onCount("outbound: the person's details sent to the employer's own site before the final Submit's gate"); }
+      return await hopByHop(route, job, { method, navigation, main });
+    }
     return route.fallback();
   }
   OUTBOUND.offChain++;
@@ -711,11 +725,21 @@ export function bannerFacts(el) {
 export function outboundOutcome(job, outcome, pressed = false) {
   const st = outboundState(job);
   if (!st || !outcome || outcome.status === "applied" || pressed) return outcome;
+  // The person's details went to the employer's own site by a press that did
+  // not go through the gate, and the posting would be tried again: it may be
+  // with the employer, so it is not sent again from here (as after a press).
+  if (st.ungatedSends && outcome.status === "needs_help" && RETRIED.has(String(outcome.help_reason ?? ""))) {
+    onCount("outbound: posting not tried again, its details went to the employer's site by a press that was not the final Submit");
+    return { ...outcome, help_reason: "unconfirmed", afterPress: `${outcome.status}/${outcome.help_reason}`, note: `The details were sent to the employer's own site by a press that was not the final Submit (a "Continue" that sends); it may be with the employer, so it is not sent again from here. Look for a receipt, or open it to finish by hand. ${String(outcome.note ?? "")}`.trim().slice(0, 300) };
+  }
   if (st.stop) return { ...outcome, status: "needs_help", help_reason: "error", note: `${st.stop} ${String(outcome.note ?? "")}`.trim().slice(0, 300) };
   // A box refused or a link that left, on a posting parked anyway: said first in its note.
   if (st.held && outcome.status === "needs_help" && !String(outcome.note ?? "").startsWith(st.held)) return { ...outcome, note: `${st.held} ${String(outcome.note ?? "")}`.trim().slice(0, 300) };
   return outcome;
 }
+
+// The parked reasons a later round tries again.
+const RETRIED = new Set(RETRYABLE_PARKED);
 
 /** A posting's counts by kind, for its own record (true/false of the person's data only). */
 export function outboundCounts(job) { return { ...(outboundState(job)?.by ?? {}) }; }

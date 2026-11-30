@@ -10358,7 +10358,7 @@ async function applyToJob(context, job, profile, answers) {
   // loads (outbound.mjs): nothing of the person to another site, no typing
   // into another site's frame, no press of a form that would leave them. A
   // window that cannot be held is not used: the error parks the posting.
-  const guard = await protectContext(context, { count: used });
+  const guard = await protectContext(context, { count: used, gated: (id) => SUBMIT.pressedAt.has(id) || SUBMIT.abandoned.has(id) });
   guard.begin(job, profile, answers);
   try {
     return outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));

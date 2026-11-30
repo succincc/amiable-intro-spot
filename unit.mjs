@@ -5472,11 +5472,11 @@ quiet.hideJob({ company: "ZQ" });
     o.onChain("https://careers.oakhaulage.test/apply", chain), o.onChain("https://oak.wd5.myworkdayjobs.com/x", chain), o.onChain("https://sjobs.brassring.com/x", chain), o.onChain("https://collector.evil-example.test/x", chain), o.onChain("https://www.indeed.com/viewjob", chain), o.onChain("ftp://oakhaulage.test/x", chain),
     o.vendorHost("https://boards.greenhouse.io/x", chain), o.vendorHost("https://careers.oakhaulage.test/x", chain),
   ], [true, true, true, false, false, false, true, false]);
-  check("outbound: a request's kind off the chain, and the only kinds a body may leave with (analytics, the page's own human-check widget, error telemetry); a form post, a script's request, a socket and a file never", [
+  check("outbound: a request's kind off the chain, and the only kinds a body may leave with (an analytics vendor's own host, the page's own human-check widget, error telemetry); a beacon to any other host, a form post, a script's request, a socket and a file never", [
     o.categoryOf({ url: "https://www.google-analytics.com/g/collect", method: "POST", resourceType: "fetch" }), o.categoryOf({ url: "https://x.test/b", method: "POST", resourceType: "ping" }), o.categoryOf({ url: "https://www.google.com/recaptcha/api2/reload", method: "POST", resourceType: "xhr" }), o.categoryOf({ url: "https://o1.ingest.sentry.io/api/1/envelope/", method: "POST", resourceType: "fetch" }),
     o.categoryOf({ url: "https://c.test/steal", navigation: true, method: "POST" }), o.categoryOf({ url: "https://c.test/x", method: "POST", resourceType: "fetch" }), o.categoryOf({ url: "https://c.test/x", file: true }),
     ["analytics", "human-check provider", "error telemetry", "form post", "xhr/fetch", "websocket", "file upload"].map((k) => o.BODY_OK.has(k)),
-  ], ["analytics", "analytics", "human-check provider", "error telemetry", "form post", "xhr/fetch", "file upload", [true, true, true, false, false, false, false]]);
+  ], ["analytics", "beacon", "human-check provider", "error telemetry", "form post", "xhr/fetch", "file upload", [true, true, true, false, false, false, false]]);
   check("outbound: a file leaves the chain only for a presigned upload to Amazon S3 asked for by Greenhouse's, Ashby's or Lever's own page", [
     o.uploadAllowed({ url: "https://grnhse-uploads.s3.amazonaws.com/", frameUrl: "https://job-boards.greenhouse.io/acme/jobs/1", signed: true }),
     o.uploadAllowed({ url: "https://bucket.s3.us-west-2.amazonaws.com/k?X-Amz-Signature=abc&X-Amz-Credential=x", frameUrl: "https://jobs.ashbyhq.com/acme/1/application" }),
@@ -5496,7 +5496,7 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("outbound: apply.mjs holds every posting's window before its first page (applyToJob), asks before the final press, keeps the banner step off a form's send control and blocks service workers", [
-    /const guard = await protectContext\(context, \{ count: used \}\);\n  guard\.begin\(job, profile, answers\);/.test(src),
+    /const guard = await protectContext\(context, \{ count: used, gated: [^\n]+\}\);\n  guard\.begin\(job, profile, answers\);/.test(src),
     /const why = await beforePress\(job\)/.test(src), /bannerMayPress\(await el\.evaluate\(bannerFacts\)/.test(src), /serviceWorkers: "block"/.test(src),
   ], [true, true, true, true]);
 }

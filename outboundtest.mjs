@@ -78,7 +78,7 @@ try {
   await page.evaluate(() => window.beacon());
   await page.waitForTimeout(400);
   await page.waitForTimeout(1200);
-  check("an analytics beacon that carries nothing of the person: let through", at("metrics.analytics-vendor.test").length === 1, JSON.stringify({ got, by: OUTBOUND.by }));
+  check("a beacon that carries nothing of the person, to a host that is no analytics vendor's: refused (a body leaves only for a known vendor's own host)", at("metrics.analytics-vendor.test").length === 0, JSON.stringify({ got, by: OUTBOUND.by }));
 
   got.length = 0;
   const ws = await page.evaluate(() => window.sock());
