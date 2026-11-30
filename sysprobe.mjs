@@ -92,12 +92,19 @@ export function paylocityData(html) {
   return { parsed: true, keys: keys.length, parts: Object.entries(parts).filter(([, v]) => v).map(([k]) => k) };
 }
 
+// Path parts printed as they are; any other part (an employer's own slug, an
+// id) is printed as "#".
+const KNOWN_PARTS = new Set(["srccar", "public", "RTI.home", "nghome.guid", "cx", "job-listing", "job-details", "recruiting", "Recruiting", "jobs", "Jobs", "Apply", "Details", "All", "mascsr", "default", "mdf", "recruitment", "recruitment.html", "careercenter", "staffing", "v1", "login", "signin", "Account", "Login"]);
+export function pathShape(u) {
+  try { return new URL(u).pathname.split("/").filter(Boolean).map((x) => (KNOWN_PARTS.has(x) ? x : "#")).slice(0, 6).join("/"); } catch { return ""; }
+}
+
 async function get(url) {
   const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html,application/json", "Accept-Language": "en-US" }, redirect: "follow", signal: AbortSignal.timeout(25_000) });
   const text = await res.text();
   let landed = "";
   try { landed = new URL(res.url).hostname.split(".").slice(-2).join("."); } catch { /* none */ }
-  return { status: res.status, text, landed, path: (() => { try { return new URL(res.url).pathname.split("/").filter(Boolean).map((x) => (/\d|^[0-9a-f-]{20,}$/i.test(x) ? "#" : x)).slice(0, 5).join("/"); } catch { return ""; } })() };
+  return { status: res.status, text, landed, path: pathShape(res.url) };
 }
 
 if (process.env.SYSPROBE_IMPORT_ONLY !== "1") {

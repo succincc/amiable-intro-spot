@@ -1,0 +1,134 @@
+// A Paylocity posting and its application, as recruiting.paylocity.com draws
+// them, for selftest.mjs. Made-up employer and person; nothing leaves the
+// machine.
+//
+// The shape modelled (boards.mjs reads these boards in production: 23 boards,
+// 290 postings read on 30 Nov, adp/boards run 46525245622): the board lists
+// postings at /Recruiting/Jobs/Details/<id>; a posting's page carries an
+// Apply link to /Recruiting/Jobs/Apply/<id>, an application that takes a
+// visitor without an account: a third party's "Apply with Indeed" above the
+// form (never pressed), the resume, the person's name, email, phone and
+// address with a list of states, how they heard of the posting (optional),
+// the employer's own question, voluntary self-identification, and an
+// electronic signature (the name typed, a box to agree) before "Submit
+// Application". What the page was given is told to the test's own server.
+// The application page's real markup is to be confirmed by sysprobe.mjs and
+// the rehearsal in docs/completion/fc-plat.md; nothing here is copied from
+// a real employer.
+//
+// `mode`:
+//   "pass"   — sent, and Paylocity's thank-you drawn in place of the form.
+//   "signin" — the posting's Apply opens a sign-in with a password box and
+//              no form (a board set to take only accounts): the person's.
+
+export const PAYLOCITY_PATH = "/Recruiting/Jobs";
+
+export const SEEN = { submits: 0, thirdParty: 0, got: null, signinTyped: 0 };
+export function resetSeen() { SEEN.submits = 0; SEEN.thirdParty = 0; SEEN.got = null; SEEN.signinTyped = 0; }
+
+const STATES = ["Alabama", "Alaska", "Arizona", "California", "Connecticut", "Delaware", "New Jersey", "New York", "Pennsylvania"]
+  .map((s) => `<option value="${s === "New Jersey" ? "NJ" : s.slice(0, 2).toUpperCase()}">${s}</option>`).join("");
+
+export function paylocityDetails(id, mode = "pass") {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Dock Coordinator - Fixture Payroll Co Careers</title></head><body>
+<header><a href="/recruiting/jobs/All/0b1c2d3e-1111-2222-3333-444455556666">View All Jobs</a></header>
+<main class="job-preview">
+  <h1 class="job-preview-title">Dock Coordinator</h1>
+  <div class="job-preview-details">Princeton, NJ &middot; Full Time</div>
+  <section class="job-listing-description"><p>Receive and count stock. Keep the dock schedule.</p></section>
+  <div class="job-preview-apply"><a class="btn btn-primary" href="${PAYLOCITY_PATH}/Apply/${id}${mode === "pass" ? "" : `?mode=${mode}`}">Apply</a></div>
+</main>
+<script>window.pageData = {"Job":{"JobId":${Number(id) || 0},"JobTitle":"Dock Coordinator"}};</script>
+</body></html>`;
+}
+
+const SIGNIN = `<!doctype html><html><head><title>Sign In</title></head><body>
+<h1>Sign in to apply</h1>
+<form method="post" action="${PAYLOCITY_PATH}/signin">
+  <p><label for="u">Email</label><input id="u" name="u" type="email"></p>
+  <p><label for="p">Password</label><input id="p" name="p" type="password"></p>
+  <p><button type="submit">Sign In</button></p>
+</form>
+<script>for (const id of ["u", "p"]) document.getElementById(id).addEventListener("input", () => fetch("${PAYLOCITY_PATH}/signin-typed", { method: "POST" }));</script>
+</body></html>`;
+
+export function paylocityApply(id, mode = "pass") {
+  if (mode === "signin") return SIGNIN;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Dock Coordinator</title></head><body>
+<div id="react-root">
+<h1>Dock Coordinator</h1>
+<div class="third-party-apply"><button type="button" id="indeed" onclick="fetch('${PAYLOCITY_PATH}/thirdparty',{method:'POST'}).then(()=>location.href='${PAYLOCITY_PATH}/thirdparty')">Apply with Indeed</button></div>
+<form id="applicationForm" novalidate>
+  <fieldset><legend>Resume</legend>
+    <p><label for="Resume">Resume / CV *</label><input id="Resume" name="Resume" type="file" accept=".pdf,.doc,.docx" required></p>
+  </fieldset>
+  <fieldset><legend>Personal Information</legend>
+    <p><label for="FirstName">First Name *</label><input id="FirstName" name="FirstName" required></p>
+    <p><label for="LastName">Last Name *</label><input id="LastName" name="LastName" required></p>
+    <p><label for="Email">Email *</label><input id="Email" name="Email" type="email" required></p>
+    <p><label for="Phone">Phone *</label><input id="Phone" name="Phone" type="tel" required></p>
+    <p><label for="Address1">Address *</label><input id="Address1" name="Address1" required></p>
+    <p><label for="City">City *</label><input id="City" name="City" required></p>
+    <p><label for="State">State *</label><select id="State" name="State" required><option value="">Select a State</option>${STATES}</select></p>
+    <p><label for="Zip">Zip Code *</label><input id="Zip" name="Zip" required></p>
+  </fieldset>
+  <fieldset><legend>Additional Information</legend>
+    <p><label for="HowHeard">How did you hear about this position?</label><select id="HowHeard" name="HowHeard"><option value="">Select</option><option>Company Website</option><option>Job Board</option><option>Referral</option><option>Other</option></select></p>
+  </fieldset>
+  <fieldset><legend>Questions</legend>
+    <div role="radiogroup" aria-labelledby="q1l"><p id="q1l">Are you legally authorized to work in the United States? *</p>
+      <label><input type="radio" name="Question_101" value="Yes" required> Yes</label>
+      <label><input type="radio" name="Question_101" value="No"> No</label></div>
+  </fieldset>
+  <fieldset><legend>Voluntary Self-Identification</legend>
+    <p>Completion of this section is voluntary and will not affect your opportunity for employment.</p>
+    <p><label for="Gender">Gender</label><select id="Gender" name="Gender"><option value="">Select</option><option>Male</option><option>Female</option><option>I do not wish to self-identify</option></select></p>
+  </fieldset>
+  <fieldset><legend>Electronic Signature</legend>
+    <p>By typing my name below, I certify that the information in this application is true and complete to the best of my knowledge.</p>
+    <p><label for="SignatureName">Type your full name *</label><input id="SignatureName" name="SignatureName" required></p>
+    <p><label><input type="checkbox" id="Agree" name="Agree" required> I agree to the terms above *</label></p>
+  </fieldset>
+  <p><button type="submit" id="submitApplication">Submit Application</button></p>
+  <div role="alert" id="err" style="display:none"></div>
+</form>
+</div>
+<script>
+  document.getElementById("applicationForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const v = (n) => (f.elements[n] && "value" in f.elements[n] ? f.elements[n].value : "");
+    const missing = ["FirstName", "LastName", "Email", "Phone", "Address1", "City", "State", "Zip", "SignatureName"].filter((n) => !String(v(n)).trim());
+    if (!f.elements["Resume"].files.length) missing.push("Resume");
+    if (!f.querySelector("input[name=Question_101]:checked")) missing.push("Question_101");
+    if (!f.elements["Agree"].checked) missing.push("Agree");
+    if (missing.length) { const err = document.getElementById("err"); err.textContent = "Please complete all required fields."; err.style.display = "block"; return; }
+    fetch("${PAYLOCITY_PATH}/Apply/${id}/submit", { method: "POST", body: JSON.stringify({
+      first: v("FirstName"), last: v("LastName"), state: v("State"), signature: v("SignatureName"), agreed: f.elements["Agree"].checked,
+      authorized: f.querySelector("input[name=Question_101]:checked")?.value ?? null, howHeard: v("HowHeard"), gender: v("Gender"),
+      resume: f.elements["Resume"].files[0]?.name ?? null,
+    }) }).then(() => { document.getElementById("react-root").innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been submitted successfully.</p>"; });
+  });
+</script>
+</body></html>`;
+}
+
+/** The fixture's own server: true where it answered the request. */
+export function servePaylocity(req, res, url) {
+  if (!url.pathname.startsWith(`${PAYLOCITY_PATH}/`)) return false;
+  const send = (body, type = "text/html", status = 200) => { res.writeHead(status, { "Content-Type": type }); res.end(body); };
+  const mode = url.searchParams.get("mode") ?? "pass";
+  let m;
+  if ((m = url.pathname.match(/\/Apply\/(\d+)\/submit$/))) {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { SEEN.submits++; try { SEEN.got = JSON.parse(body); } catch { SEEN.got = {}; } send("{}", "application/json"); });
+    return true;
+  }
+  if (url.pathname === `${PAYLOCITY_PATH}/thirdparty`) { if (req.method === "POST") SEEN.thirdParty++; send("<p>third party</p>"); return true; }
+  if (url.pathname === `${PAYLOCITY_PATH}/signin-typed`) { SEEN.signinTyped++; send("{}", "application/json"); return true; }
+  if (url.pathname === `${PAYLOCITY_PATH}/signin`) { SEEN.signinTyped++; send("<p>signed</p>"); return true; }
+  if ((m = url.pathname.match(/\/Details\/(\d+)$/))) { send(paylocityDetails(m[1], mode)); return true; }
+  if ((m = url.pathname.match(/\/Apply\/(\d+)$/))) { send(paylocityApply(m[1], mode)); return true; }
+  return false;
+}

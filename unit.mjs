@@ -7582,5 +7582,17 @@ if (process.features?.typescript) {
   check("adppace: a list asked for in one round is read by the next round of the job; an old one is not; a broken file is no cache", [c2.get("list:abc|1")?.length, c3.get("list:abc|1"), ap.openCache(`${dir}/broken.json`).get("list:abc|1")], [1, undefined, undefined]);
   fs.rmSync(dir, { recursive: true, force: true });
 }
+{
+  // The research probe prints shapes only: boxes by kind, markers, and path
+  // parts it knows; an employer's own slug or an id is "#" (sysprobe.mjs).
+  process.env.SYSPROBE_IMPORT_ONLY = "1";
+  const sp = await import("./sysprobe.mjs");
+  const sh = sp.pageShape(`<form><input name="a"><input type="hidden" name="h"><input type="password"><input type="file"><div class="g-recaptcha"></div><button>Sign In</button></form>`, 200);
+  check("sysprobe: a page's shape (boxes by kind, hidden left out, markers) and a path with the employer's slug and ids masked", [
+    sh.forms, sh.inputs, sh.markers.includes("passwordBox"), sh.markers.includes("recaptcha"), sh.markers.includes("signIn"),
+    sp.pathShape("https://myjobs.adp.com/acmebank/cx/job-listing"), sp.pathShape("https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4411"),
+    sp.paylocityData(`<script>window.pageData = {"Job":{"JobId":1},"Questions":[],"ElectronicSignature":true};</script>`)?.parts, sp.paylocityData("<p>none</p>"),
+  ], [1, { text: 1, password: 1, file: 1 }, true, true, true, "#/cx/job-listing", "Recruiting/Jobs/Apply/#", ["questions", "signature"], null]);
+}
 console.log(failed ?`unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
