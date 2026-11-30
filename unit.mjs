@@ -7435,5 +7435,27 @@ if (process.features?.typescript) {
   check("fitwrite: an unchanged value is not written again", again.length, 0);
   check("fitwrite: the column feature-detected (absent: nothing written)", [await fw.hasFitColumn(async () => { throw new Error("DB 400"); }), await fw.hasFitColumn(async () => [])], [false, true]);
 }
+
+// ---------------------------------------------------------------------------
+// over_18 from the person's own total years of work (factgate.mjs): 18 or
+// more years worked is 18 or more years lived; nothing else is read as an age.
+// ---------------------------------------------------------------------------
+{
+  const fg = await import("./factgate.mjs");
+  const base = { over_18: "Yes" };
+  const now = new Date("2026-11-30T12:00:00Z");
+  check("factgate: over_18 derived from 18+ years of work the person gave; not from fewer, a range, words or a date of birth under 18", [
+    fg.factClass("over_18", { ...base, years_experience: "20" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "18+" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "18 years" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "17.5" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "15-20" }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "many" }, [], now),
+    fg.factClass("over_18", { ...base }, [], now),
+    fg.factClass("over_18", { ...base, years_experience: "20", date_of_birth: "2010-01-01" }, [], now),
+  ], ["derived", "derived", "derived", "unverified", "unverified", "unverified", "unverified", "unverified"]);
+  check("factgate: the held facts lose over_18 only by that rule; sponsorship, background check, veteran status, relocation stay the person's", fg.heldFacts({ work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", can_background_check: "Yes", veteran_status: "I am not a protected veteran", willing_to_relocate: "No", earliest_start: "Immediately", country: "United States", years_experience: "22" }, [], now).sort(),
+    ["can_background_check", "country", "earliest_start", "needs_sponsorship", "veteran_status", "willing_to_relocate", "work_authorized"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

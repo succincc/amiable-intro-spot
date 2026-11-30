@@ -98,10 +98,22 @@ export function factClass(field, p, marks = [], now = new Date()) {
   if (field === "over_18") {
     const age = ageFrom(p.date_of_birth, now);
     if (age !== null) return age >= 18 ? "derived" : "unverified";
+    // The person's own total years of work, 18 or more: they have lived at
+    // least that long (docs/DEFAULTS.md). Nothing else is read as an age.
+    if (yearsSaid(p.years_experience) >= 18) return "derived";
   }
   if ((field === "work_authorized" || field === "needs_sponsorship") && /^(united states|usa?$|u\.s\.?)/i.test(String(p.citizenship ?? "").trim())) return "derived";
   if (field === "country" && usState(p.state)) return "derived";
   return "unverified";
+}
+
+/**
+ * The total years of work the person gave, as a plain number ("20", "20+",
+ * "18.5 years"), or NaN for anything else (a range, words, blank). Pure.
+ */
+export function yearsSaid(v) {
+  const m = String(v ?? "").trim().match(/^(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)?$/i);
+  return m ? Number(m[1]) : NaN;
 }
 
 /** The facts held for the person's confirmation: at their default, never confirmed, implied by nothing they said. */
