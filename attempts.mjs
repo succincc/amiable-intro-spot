@@ -112,6 +112,8 @@ if (process.env.ATTEMPTS_IMPORT_ONLY !== "1") {
           /says something is required/.test(e) ? "says required" : "",
           /shows an error/.test(e) ? "an error" : "",
           /asks for a code/.test(e) ? "asks for a code" : "",
+          // What left the browser after the press (apply.mjs, leftafter.mjs).
+          /Nothing that could carry it left the browser/.test(e) ? "nothing left the browser" : /request\(s\) left the browser/.test(e) ? "requests left the browser" : "",
         ].filter(Boolean).join(", ");
         held[k] = (held[k] ?? 0) + 1;
       }

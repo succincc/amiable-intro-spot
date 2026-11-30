@@ -25,6 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
+import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
 const CODE = "48213907";
@@ -735,6 +736,55 @@ let wdGot = null;
 let ghBoardSent = 0;
 const wdRefused = [];
 let boardGot = null;
+// A careers page whose "Apply now" opens a job board's own sign-up page, on
+// another site, in a new tab (30 Nov, lane "none": two postings, each typed into and filed as
+// "No submit button found"). Anything typed into the board's boxes is
+// counted.
+const SIGNUP_POSTING = `<!doctype html><html><head><title>Support Specialist</title></head><body>
+<header><a href="/jobs">Jobs</a> <input type="search" placeholder="Search jobs"> <input type="text" placeholder="Location"></header>
+<h1>Support Specialist</h1><p>Remote. Help customers by email and chat; keep the help centre up to date.</p>
+<p><a href="/signup-board/sign-up?user_type=&redirect_url=" target="_blank">Apply now</a></p></body></html>`;
+const SIGNUP_BOARD = `<!doctype html><html><head><title>Sign up</title></head><body>
+<nav><a href="/payroll">Global Payroll</a> <a href="/resume">Build your resume</a> <a href="/insurance">Health insurance</a> <a href="/post">Post a job →</a> <a href="/signup-board/log-in">Log in</a></nav>
+<h2>Sign up to apply to remote jobs on the #1 remote work board</h2>
+<div><input type="text" id="u" placeholder="Choose a username..."></div>
+<div><input type="text" id="e" placeholder="Type your email..."></div>
+<p><a href="/signup-board/log-in">Already a member? Log in</a></p>
+<p><a href="/signup-board/next" class="cta">Get started</a></p>
+<script>for (const b of document.querySelectorAll("input")) b.addEventListener("input", () => fetch("/signup/typed", { method: "POST" }));</script>
+</body></html>`;
+let signupTyped = 0;
+// iCIMS's first step (an email, a notice to accept, Next) behind an invisible
+// hCaptcha whose challenge is drawn five seconds after Next: six real stops
+// in the week to 30 Nov were called an unseen check, cause not shown, for a
+// look taken at 3.5 s.
+const ICIMS_DOOR = `<!doctype html><html><head><title>Stock Lead</title></head><body>
+<h1>Stock Lead</h1><p>Please enter your information to continue.</p>
+<form id="loginForm"><p><label for="em">Email Address</label><input type="email" name="css_loginName" id="em"></p>
+<p><input type="checkbox" id="acc" name="acceptPrivacy"><label for="acc">I accept the privacy policy</label></p>
+<p><input type="submit" value="Next"></p></form>
+<textarea name="h-captcha-response" id="h-captcha-response-0abc" style="display:none"></textarea>
+<div id="hc" style="visibility:hidden;position:absolute;top:-10000px;left:0"><iframe src="/hcaptcha/challenge#frame=challenge" title="Main content of the hCaptcha challenge" style="width:400px;height:600px" frameborder="0"></iframe></div>
+<script>
+const PASS = location.search.includes("mode=pass");
+document.getElementById("loginForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/icims/next", { method: "POST" });
+  if (!PASS) { setTimeout(() => { const h = document.getElementById("hc"); h.style.visibility = "visible"; h.style.top = "20px"; }, 5000); return; }
+  if (!document.getElementById("em").value || !document.getElementById("acc").checked) { return; }
+  document.body.innerHTML = '<h1>Stock Lead</h1><form id="app"><p><label for="fn">First Name *</label><input id="fn" required></p><p><label for="ln">Last Name *</label><input id="ln" required></p><p><label for="ph">Phone *</label><input id="ph" type="tel" required></p><p><label for="cv">Resume *</label><input id="cv" type="file"></p><p><button type="submit">Submit Application</button></p></form>';
+  document.getElementById("app").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    fetch("/icims/got", { method: "POST", body: JSON.stringify({ first: document.getElementById("fn").value, phone: document.getElementById("ph").value, resume: document.getElementById("cv").files[0]?.name ?? null }) });
+    setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been submitted.</p>"; }, 1200);
+  });
+});
+</script>
+</body></html>`;
+let icimsNext = 0;
+let icimsGot = null;
+// What each Ashby form (selftest-ashby.mjs) was sent, by its mode.
+const ashbyGot = [];
 let checkPressed = 0;
 // The last word before every final Submit (apply.mjs beforeFinalSubmit, the
 // database's begin_submit): answered here "go", except for the posting whose
@@ -912,10 +962,35 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === "/icims/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { icimsGot = JSON.parse(body); } catch { icimsGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/icims/next") { icimsNext++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/icims/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(ICIMS_DOOR); }
+  if (url.pathname === "/hcaptcha/challenge") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>Please click each image containing a bus</p>"); }
+  if (url.pathname === "/signup/typed") { signupTyped++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/signup-posting/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_POSTING.replace('href="/signup-board/', `href="http://localhost:${server.address().port}/signup-board/`)); }
+  if (url.pathname === "/signup-board/sign-up") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(SIGNUP_BOARD); }
+  if (url.pathname === "/ashby/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      try { ashbyGot.push(JSON.parse(body)); } catch { ashbyGot.push({}); }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+    return;
+  }
   const send = (type, body, status = 200) => {
     res.writeHead(status, { "Content-Type": type });
     res.end(body);
   };
+  if (url.pathname.startsWith(`${ASHBY_PATH}/`)) return send("text/html", ashbyPage(url.pathname.split("/").pop()));
+  if (url.pathname === "/recaptcha/api2/anchor") return send("text/html", RECAPTCHA_ANCHOR);
+  if (url.pathname === "/recaptcha/api2/bframe") return send("text/html", RECAPTCHA_BFRAME);
   if (url.pathname === "/mascsr/default/mdf/recruitment/recruitment.html") return send("text/html", ADP_SIGNIN);
   if (url.pathname.startsWith("/en-US/External/job/")) return send("text/html", workdayPage(url.searchParams.get("mode") ?? ""));
   if (url.pathname === "/ghconf/jobs/4012345") return send("text/html", GH_BOARD_FORM);
@@ -1284,6 +1359,112 @@ const cases = [
       : !/Fixture Goods/i.test(boardGot.last ?? "") ? `the last employer holds "${boardGot.last}"`
       : boardGot.book !== "a" ? `the pick-one holds "${boardGot.book}"`
       : JSON.stringify(boardGot.ticked) !== '["v"]' ? `the list has ${JSON.stringify(boardGot.ticked)} ticked`
+      : null,
+  },
+  {
+    name: "icims: its email step let through, the application behind it is filled and sent once",
+    job: { id: "selftest-icims-pass", url: `${base}/icims/job?mode=pass`, apply_url: `${base}/icims/job?mode=pass`, title: "Stock Lead", company: "Door Co", ats: "icims", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    check: () =>
+      !icimsGot ? "the application was never sent"
+      : icimsGot.first !== "Sam" || !/7325550100|732.?555.?0100/.test(icimsGot.phone ?? "") ? "the name or phone box held something else"
+      : !icimsGot.resume ? "no resume in its box"
+      : (gateAsked["selftest-icims-pass"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-icims-pass"] ?? 0} time(s)`
+      : null,
+  },
+  {
+    name: "icims: its email step is filled and its notice accepted before Next is pressed once; a challenge drawn a few seconds later is a human check seen, set out for the person — never an unseen check",
+    before: () => { icimsNext = 0; },
+    job: { id: "selftest-icims-door", url: `${base}/icims/job`, apply_url: `${base}/icims/job`, title: "Stock Lead", company: "Door Co", ats: "icims", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : icimsNext !== 1 ? `the email step's Next was pressed ${icimsNext} time(s), not once with the email in it`
+      : (gateAsked["selftest-icims-door"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-icims-door"]} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 140)}`
+      : !/asked for a human check \(hcaptcha [a-z]+, seen\)/.test(String(o.note ?? "")) ? `the note does not say the check was seen: ${String(o.note ?? "").slice(0, 160)}`
+      : null,
+  },
+  {
+    name: "own site: an Apply that opens a job board's sign-up page is the board's wall — handed to the person, nothing typed into it, nothing pressed, never this program's to fix",
+    job: { id: "selftest-signup", url: `${base}/signup-posting/job`, apply_url: `${base}/signup-posting/job`, title: "Support Specialist", company: "Signup Co", ats: null, location: "Princeton, NJ", description: "Requirements: customer support by email and chat." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : signupTyped !== 0 ? `${signupTyped} keystroke(s) went into the board's boxes`
+      : (gateAsked["selftest-signup"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-signup"]} time(s)`
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/only from a signed-in account/.test(String(o.note ?? "")) ? `the note does not say whose wall it is: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    // Ashby's own form as the six of 30 Nov were drawn (selftest-ashby.mjs),
+    // the check letting the visit through: the resume in the resume's box
+    // (not the autofill drop zone above the form), and sent once.
+    name: "ashby: its own form — an autofill drop zone above it, Name, Email, LinkedIn, the resume — is filled and sent, and its confirmation read",
+    job: { id: "selftest-ashby-pass", url: `${base}${ASHBY_PATH}/pass`, apply_url: `${base}${ASHBY_PATH}/pass`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "pass");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)`
+        : got[0].name !== "Sam Fixture" || got[0].email !== "sam.fixture@example.com" ? "the name or email box held something else"
+        : !/_Resume_|\.pdf$/i.test(got[0].resume ?? "") ? `the resume box holds ${got[0].resume ?? "nothing"}`
+        : (gateAsked["selftest-ashby-pass"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-pass"] ?? 0} time(s)`
+        : null;
+    },
+  },
+  {
+    name: "ashby: a required Yes/No drawn as two plain buttons is answered from the record and the form sent",
+    job: { id: "selftest-ashby-questions", url: `${base}${ASHBY_PATH}/questions`, apply_url: `${base}${ASHBY_PATH}/questions`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "questions");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)`
+        : got[0].auth !== "Yes" ? `the work authorisation question holds ${JSON.stringify(got[0].auth)}`
+        : (gateAsked["selftest-ashby-questions"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-questions"] ?? 0} time(s)`
+        : null;
+    },
+  },
+  {
+    name: "ashby: a required Yes/No that nothing on file answers is set out as the person's question, by its own words; nothing sent",
+    job: { id: "selftest-ashby-asks", url: `${base}${ASHBY_PATH}/asks`, apply_url: `${base}${ASHBY_PATH}/asks`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : ashbyGot.some((g) => g.mode === "asks") ? "the form was sent"
+      : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 140)}`
+      : !/leading distributed compliance teams/i.test(String(o.note ?? "")) ? `the note does not name the question: ${String(o.note ?? "").slice(0, 140)}`
+      : null,
+  },
+  {
+    name: "ashby: its confirmation box, worded by the employer without thanks or receipt, is read as the confirmation",
+    job: { id: "selftest-ashby-done", url: `${base}${ASHBY_PATH}/done`, apply_url: `${base}${ASHBY_PATH}/done`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "done");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)` : (gateAsked["selftest-ashby-done"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-done"] ?? 0} time(s)` : null;
+    },
+  },
+  {
+    // The six of 30 Nov: Submit answered by reCAPTCHA's picture challenge,
+    // the page holding the application until a person passes it. Whether
+    // it went is not known from the page, so it is held as sent and
+    // unconfirmed, never sent again; the note says what was seen and that
+    // nothing left the browser after the press, as evidence only.
+    name: "ashby: Submit answered by the portal's own picture challenge is held as sent and unconfirmed, pressed once, the note saying what was seen and that nothing left the browser",
+    job: { id: "selftest-ashby-check", url: `${base}${ASHBY_PATH}/check`, apply_url: `${base}${ASHBY_PATH}/check`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : ashbyGot.some((g) => g.mode === "check") ? "the form behind the check was sent"
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/needs_help\/captcha: .*recaptcha picture challenge/.test(String(o.note ?? "")) || !/Nothing that could carry the application left the browser/.test(String(o.note ?? "")) ? `the note does not say what was seen and what left: ${String(o.note ?? "").slice(0, 200)}`
+      : (gateAsked["selftest-ashby-check"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-check"] ?? 0} time(s)`
+      : null,
+  },
+  {
+    // The same challenge after the application had already left: held the
+    // same way, and its note says a request went out.
+    name: "ashby: the same challenge after the application already left the browser is held as sent and unconfirmed, the note saying a request left",
+    job: { id: "selftest-ashby-sentcheck", url: `${base}${ASHBY_PATH}/sentcheck`, apply_url: `${base}${ASHBY_PATH}/sentcheck`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as confirmed"
+      : ashbyGot.filter((g) => g.mode === "sentcheck").length !== 1 ? `the form was sent ${ashbyGot.filter((g) => g.mode === "sentcheck").length} time(s)`
+      : !/request\(s\) left the browser after the press/.test(String(o.note ?? "")) ? `the note does not say a request left: ${String(o.note ?? "").slice(0, 200)}`
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : (gateAsked["selftest-ashby-sentcheck"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-sentcheck"] ?? 0} time(s)`
       : null,
   },
   {

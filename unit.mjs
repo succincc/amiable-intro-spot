@@ -1422,7 +1422,10 @@ quiet.hideJob({ company: "ZQ" });
     // The third: postings that waited on a spent free-model allowance,
     // offered again after six hours under the same guards.
     /last_error=like\.\*\$\{encodeURIComponent\(AI_SPENT_MARK\)\}\*` \+\s*`&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}`[\s\S]{0,400}\.filter\(\(r\) => !sentPerhaps\(r\)\)\.filter\(mayOfferAgain\)/.test(stale),
-  ], [3, true, true, true, true, true, true]);
+    // The fourth: human-check stops nobody saw, offered once after a fix
+    // for a cause that looks the same (refixed.mjs unprovenOffer, which
+    // asks sentPerhaps and mayOfferAgain too).
+  ], [4, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
@@ -4582,8 +4585,8 @@ quiet.hideJob({ company: "ZQ" });
     /function lastResort\(label, p, job\) \{\n  const l = String\(label \?\? ""\);\n[^\n]*\n  if \(knowledgeBlocks\(l, knowCtx\(p\)\)\) return null;/.test(src),
     (src.match(/chooseKnown\(\{/g) ?? []).length, (src.match(/chooseByMeaning\(\{/g) ?? []).length,
     /KNOW\.answers = everyAnswer;/.test(src) && /await allRoles\(\);\n  if \(LEADS_THE_ROUND\) await keepKnowledge\(p\)/.test(src),
-    // Five readers of a list, each through the record (the sixth was the job boards' own form, removed with it).
-  ], [true, true, true, 5, 0, true]);
+    // Six readers of a list, each through the record (Ashby's Yes/No buttons the sixth; the job boards' own form, removed, was one before).
+  ], [true, true, true, 6, 0, true]);
 }
 {
   const A = await import("./agent.mjs");
@@ -5644,7 +5647,7 @@ quiet.hideJob({ company: "ZQ" });
     /const st = statementAnswer\(label, p\);\n    if \(st\) return st;\n  \}\n[\s\S]{0,400}const d = deduce\(label, /.test(src),
     /\? previousWorker\(profile, question\)/.test(src) && /\? previousWorker\(profile, label\)/.test(src),
     /if \(!DRY_RUN && LEADS_THE_ROUND\) await answerableBack\(\{ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer,[^\n]*sentPerhaps, mayOfferAgain/.test(src),
-    /"answerpath\.mjs", "answerback\.mjs"\];/.test(src),
+    /const APPLYING_CODE = \[[^\]]*"answerpath\.mjs", "answerback\.mjs"/.test(src),
     /help_reason=eq\.incomplete&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null&send_hold=is\.null/.test(fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8")),
   ], [true, true, true, true, true]);
   // The counts reporter: counts and kinds, never words.
@@ -6079,6 +6082,133 @@ quiet.hideJob({ company: "ZQ" });
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+HOLD_SYSTEMS: "ashby"\n/.test(wf),
   ], [true, true, true, true, true, true]);
+}
+{
+  // A human check after Submit (Ashby, 30 Nov: 6 of 6). Whether the
+  // application went with it is not known from the page: it is sent and
+  // unconfirmed, held, never sent again, whatever left the browser (said
+  // in the note as evidence only). No posting whose Submit was or may have
+  // been pressed is offered again by any fix.
+  const { requestClass, nothingLeft } = await import("./leftafter.mjs");
+  const { settleAfterPress, mayOfferAgain, pressEvidence } = await import("./submitgate.mjs");
+  const { markedOfferable, refixedStop, REFIXED, MARK } = await import("./refixed.mjs");
+  check("leftafter: each request by its class — the check's own, telemetry, a static part, or something that could carry an application", [
+    requestClass({ method: "POST", type: "xhr", url: "https://www.google.com/recaptcha/api2/reload?k=x" }),
+    requestClass({ method: "GET", type: "document", url: "https://www.google.com/recaptcha/api2/bframe?k=x", nav: true }),
+    requestClass({ method: "GET", type: "script", url: "https://www.gstatic.com/recaptcha/releases/x/recaptcha__en.js" }),
+    requestClass({ method: "POST", type: "fetch", url: "https://api.hcaptcha.com/getcaptcha/x" }),
+    requestClass({ method: "POST", type: "ping", url: "https://o1.ingest.sentry.io/api/1/envelope/" }),
+    requestClass({ method: "GET", type: "image", url: "https://jobs.ashbyhq.com/logo.png" }),
+    requestClass({ method: "POST", type: "fetch", url: "https://jobs.ashbyhq.com/api/non-user-graphql?op=x" }),
+    requestClass({ method: "GET", type: "fetch", url: "https://jobs.ashbyhq.com/api/x?email=y" }),
+    requestClass({ method: "GET", type: "document", url: "https://jobs.ashbyhq.com/x/y/application", nav: true }),
+    requestClass({ method: "GET", type: "script", url: "https://www.google.com/maps/x.js" }),
+    requestClass({ method: "POST", type: "fetch", url: "https://www.google.com/forms/x" }),
+    requestClass({ method: "POST", type: "fetch", url: "not a url" }),
+  ], ["check", "check", "check", "check", "telemetry", "static", "out", "out", "out", "static", "out", "out"]);
+  check("leftafter: nothing left only with no request out, no socket frame and no page open before the watch; nothing read is not nothing left", [
+    nothingLeft({ out: 0, check: 4, telemetry: 2, static: 3, sockets: 0 }), nothingLeft({ out: 1, check: 0, telemetry: 0, static: 0, sockets: 0 }),
+    nothingLeft({ out: 0, check: 0, telemetry: 0, static: 0, sockets: 1 }), nothingLeft({ out: 0, check: 0, telemetry: 0, static: 0, sockets: 0, before: 1 }),
+    nothingLeft(null), nothingLeft(undefined),
+  ], [true, false, false, false, false, false]);
+  const seenAfter = { status: "needs_help", help_reason: "captcha", filled: 3, note: "Filled 3 fields and pressed submit; the portal answered with a captcha challenge (recaptcha picture challenge). Nothing that could carry the application left the browser after the press." };
+  check("submitgate: a check after the press is sent and unconfirmed (held), whatever its note says of what left; before a press it is as it ended", [
+    settleAfterPress(seenAfter, true).help_reason, settleAfterPress({ ...seenAfter, nothingLeft: true }, true).help_reason, settleAfterPress(seenAfter, false).help_reason,
+  ], ["unconfirmed", "unconfirmed", "captcha"]);
+  // The rows as the database keeps them: the six of 30 Nov, and one settled
+  // under this change (its evidence in the note).
+  const old = "2026-11-30T04:23:57Z";
+  const held = { status: "needs_help", help_reason: "unconfirmed", ats: "ashby", submitted_at: old, updated_at: old, send_hold: "uncertain",
+    last_error: `Submit was pressed, and what followed was not a confirmation (needs_help/captcha: Filled 3 fields and pressed submit; the portal answered with a captcha challenge (recaptcha picture challenge).). It may be with the employer, so it is not sent again from here. [${MARK}: not retried again]` };
+  const heldNow = { ...held, last_error: `${settleAfterPress(seenAfter, true).note} [${MARK}: not retried again]` };
+  const anyFix = [{ key: "t", why: "t", note: /./, ats: /./, at: "2099-01-01T00:00:00Z" }];
+  check("refixed: an Ashby posting whose Submit was pressed and met the check is never offered again, by any fix, now or later, even with its press mark gone", [
+    markedOfferable(held), markedOfferable(heldNow), mayOfferAgain(held), mayOfferAgain(heldNow), pressEvidence(held), pressEvidence(heldNow),
+    markedOfferable({ ...held, submitted_at: null, send_hold: null }), markedOfferable({ ...heldNow, submitted_at: null, send_hold: null }),
+    Boolean(refixedStop(held, anyFix)) && markedOfferable(held),
+    REFIXED.every((f) => !(f.note.test(held.last_error) && markedOfferable(held))),
+  ], [false, false, false, false, true, true, false, false, false, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: a check after the press is the portal's in the run's verdict, and never kept from being sent-and-unconfirmed", [
+    /if \(why === "unconfirmed" && \/\\\(needs_help\\\/captcha\\b\/\.test\(String\(outcome\?\.note \?\? ""\)\)\) return "a human check, seen on the page";/.test(src),
+    /return settleAfterPress\(await applyToJobLane\(context, job, profile, answers\), submitPressed\(job\)\);/.test(src),
+    /nothingLeft: true/.test(src),
+  ], [true, true, false]);
+}
+{
+  // A job board's sign-up page where the application should be (30 Nov,
+  // lane "none"): the board's wall, by the page's own shape; an
+  // application's boxes, a password wall or a page that says nothing of
+  // signing up are not it.
+  const { signUpWall, SIGNUP_NOTE } = await import("./signupwall.mjs");
+  const { refixedStop, markedOfferable, MARK } = await import("./refixed.mjs");
+  const board = { path: "/sign-up", headings: ["Sign up to apply to remote jobs on the #1 remote work board"], boxes: [{ type: "text", said: "choose a username..." }, { type: "text", said: "type your email..." }], text: "Global Payroll Log in Sign up to apply ... Already a member? Log in" };
+  check("signupwall: a board's sign-up page is its wall; an application, a password wall, a search or a page that says nothing of signing up is not", [
+    Boolean(signUpWall(board)),
+    Boolean(signUpWall({ ...board, path: "/jobs/1" })),
+    Boolean(signUpWall({ ...board, headings: ["Remote jobs"] })),
+    signUpWall({ ...board, boxes: [...board.boxes, { type: "text", said: "first name" }] }),
+    signUpWall({ ...board, boxes: [...board.boxes, { type: "file", said: "resume" }] }),
+    signUpWall({ ...board, boxes: [...board.boxes, { type: "password", said: "password" }] }),
+    signUpWall({ ...board, boxes: [{ type: "search", said: "search jobs" }] }),
+    signUpWall({ ...board, text: "Sign up to apply" }),
+    signUpWall({ ...board, path: "/jobs/1", headings: ["Support Specialist"] }),
+    signUpWall({ ...board, boxes: [] }),
+    signUpWall(null),
+    /only from a signed-in account/.test(SIGNUP_NOTE) && /Nothing was typed/.test(SIGNUP_NOTE),
+  ], [true, true, true, null, null, null, null, null, null, null, null, true]);
+  const two = { status: "needs_help", help_reason: "error", ats: "none", updated_at: "2026-11-30T04:23:57Z",
+    last_error: `No submit button found after filling 1 fields. The page offered: a//on/Global Payroll | a//on/Build your resume | a//on/Health insurance | a//on/Post a job → | a//on/Log in; 2 box(es). [${MARK}: not retried again]` };
+  check("refixed: the two own-site postings stopped on a board's sign-up page are offered once more after the fix; one with its Submit pressed never is", [
+    refixedStop(two)?.key, markedOfferable(two), refixedStop({ ...two, reoffered_for: "board-signup-wall" }), markedOfferable({ ...two, submitted_at: "2026-11-30T04:23:57Z" }),
+  ], ["board-signup-wall", true, null, false]);
+}
+{
+  // A system whose Submit meets a human check for this browser (Ashby, 7 of
+  // 7 presses, 29–30 Nov), handed to the person unopened where
+  // HANDOFF_SYSTEMS names it; offered again, unopened ones only, once it is
+  // neither handed over nor held.
+  const H = await import("./syshandoff.mjs");
+  const { stopClass } = await import("./review.mjs");
+  const { mayOfferAgain, pressEvidence } = await import("./submitgate.mjs");
+  const note = H.handoffNote("ashby");
+  check("syshandoff: the systems named, the note, and only a posting never opened counts as handed over", [
+    H.handoffSystems(" Ashby, bamboohr,,ashby, x y ,"), /^Ashby: handed to you unopened\./.test(note), /Nothing was typed or sent/.test(note),
+    H.handedOver({ last_error: note }, "ashby"), H.handedOver({ last_error: note, submitted_at: "2026-11-30T04:00:00Z" }, "ashby"), H.handedOver({ last_error: "Submit was pressed" }, "ashby"),
+    stopClass("captcha", note), pressEvidence({ help_reason: "captcha", last_error: note }), mayOfferAgain({ help_reason: "captcha", last_error: note }),
+  ], [["ashby", "bamboohr"], true, true, true, false, false, "not shown on this posting: set out by an employer- or system-wide rule", false, true]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: postings of a system in HANDOFF_SYSTEMS go to the person unopened only from the queue and never one pressed; handed-over ones come back only when the system is neither handed over nor held", [
+    /const handing = handoffSystems\(process\.env\.HANDOFF_SYSTEMS\);/.test(src),
+    /jobs\?status=eq\.queued&ats=eq\.\$\{encodeURIComponent\(sys\)\}&applied_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+    /\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
+    /help_reason=eq\.captcha&ats=eq\.\$\{sys\}&last_error=like\.\$\{encodeURIComponent\(prefix\)\}\*&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+  ], [true, true, true, true]);
+}
+{
+  // iCIMS's email step: its Next is never pressed from the reveal with the
+  // email box empty; the six stops filed as an unseen check before that fix
+  // are offered once each, never one pressed, never twice for the fix.
+  const { unprovenOffer, UNPROVEN } = await import("./refixed.mjs");
+  const unseen = { status: "needs_help", help_reason: "captcha", ats: "icims", updated_at: "2026-11-28T10:00:00Z",
+    last_error: "The portal's first step ran its own invisible human check (hcaptcha, its answer field present, the email refused twice; the page said: nothing) and did not let the email through. Open it to finish — the resume for this posting is ready." };
+  check("refixed: an unseen iCIMS check stop from before the door fix is offered once; a seen check, another system, a later stop, one offered already or one with a press on record never is", [
+    unprovenOffer(unseen)?.key, unprovenOffer({ ...unseen, ats: "eightfold" }), unprovenOffer({ ...unseen, updated_at: "2026-12-01T00:00:00Z" }),
+    unprovenOffer({ ...unseen, reoffered_for: "icims-door" }), unprovenOffer({ ...unseen, submitted_at: "2026-11-28T10:00:00Z" }),
+    unprovenOffer({ ...unseen, last_error: "Entered the email on the portal's first step; it then asked for a human check (hcaptcha widget, seen)." }),
+    unprovenOffer({ ...unseen, help_reason: "unconfirmed" }), UNPROVEN.length,
+    unprovenOffer({ ...unseen, ats: "eightfold", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." })?.key,
+    unprovenOffer({ ...unseen, ats: "icims", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." }),
+  ], ["icims-door", null, null, null, null, null, null, 2, "door-email-step", null]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the reveal never presses iCIMS's email-step Next with the box empty; the unseen-check stops are put back only through unprovenOffer, never one with a press", [
+    /if \(door\) \{ trail\.push\(\{ attempt, icimsDoor: true, nothingToPress: true \}\); break; \}/.test(src),
+    /\.map\(\(r\) => \[r, unprovenOffer\(r\)\]\)\.filter\(\(\[, f\]\) => f\)/.test(src),
+    /jobs\?id=eq\.\$\{r\.id\}&status=eq\.needs_help&help_reason=eq\.captcha\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+  ], [true, true, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

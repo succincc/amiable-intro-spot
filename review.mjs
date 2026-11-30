@@ -62,7 +62,7 @@ export function stopClass(helpReason, note) {
   const n = String(note ?? "");
   if (r === "captcha") {
     if (/try again later|too many/i.test(n)) return "not a check: the portal's 'try again later'";
-    if (/^SmartRecruiters|asked for a human check on \d+ applications|held while one posting/i.test(n)) return "not shown on this posting: set out by an employer- or system-wide rule";
+    if (/^SmartRecruiters|^[A-Za-z]+: handed to you unopened\.|asked for a human check on \d+ applications|held while one posting/i.test(n)) return "not shown on this posting: set out by an employer- or system-wide rule";
     // A check's answer field on the page and the step not taken: the field
     // is proven, its being the cause is not (a box unticked or a defect
     // here would look the same).

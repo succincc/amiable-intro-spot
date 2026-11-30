@@ -22,6 +22,9 @@ import { passwordFits, makePassword } from "./passwords.mjs";
 import { employmentVerdict } from "./employment.mjs";
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
+import { watchLeaving, nothingLeft } from "./leftafter.mjs";
+import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
+import { handoffSystems, handoffNote as systemHandoffNote } from "./syshandoff.mjs";
 import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -66,7 +69,7 @@ import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
-import { refixedStop, markedOfferable, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
+import { refixedStop, markedOfferable, unprovenOffer, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
@@ -108,6 +111,10 @@ export function originOf(outcome) {
   const why = String(outcome?.help_reason ?? "");
   const note = String(outcome?.note ?? outcome?.skip_reason ?? "").toLowerCase();
   if (why === "captcha") return "a human check, seen on the page";
+  // Pressed, and the portal answered with its own check: the portal's
+  // decision, whether or not anything went (30 Nov: Ashby's 6 of 6 were
+  // counted as this program's to fix).
+  if (why === "unconfirmed" && /\(needs_help\/captcha\b/.test(String(outcome?.note ?? ""))) return "a human check, seen on the page";
   if (/no longer|closed|expired|not accepting|been filled|taken down|older than \d+ days|posting is gone/.test(note)) return "the listing has gone";
   if (/already applied/.test(note)) return "already applied";
   if (why === "owner_signin" || why === "assessment" || why === "private_detail") return "the owner's own step";
@@ -597,7 +604,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -766,6 +773,28 @@ async function requeueStaleParked() {
       }
       if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("marked postings offered once more after a fix for their stop", back); }
     }
+  }
+  // Filed as a human check nobody saw, where a later fix was for a cause of
+  // this program's that looks the same (refixed.mjs UNPROVEN): offered once
+  // each, never one pressed. iCIMS's email step, whose Next was pressed four
+  // times empty before its door filled it (30 Nov).
+  if (!DRY_RUN) {
+    const unseen = ((await db(
+      `jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.${encodeURIComponent("The portal's first step ran its own")}*` +
+        `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+        `&select=id,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=200`,
+    ).catch(() => null)) ?? []).map((r) => [r, unprovenOffer(r)]).filter(([, f]) => f);
+    let back = 0;
+    for (const [r, f] of unseen) {
+      const now = new Date().toISOString();
+      const ok = await db(`jobs?id=eq.${r.id}&status=eq.needs_help&help_reason=eq.captcha${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: now, ...(REOFFER_COLUMN.on ? { reoffered_for: f.key, reoffered_at: now } : {}) }),
+      }).then(() => true).catch(() => false);
+      if (ok) back++;
+    }
+    if (back) { console.log(`offered once more, a human check nobody saw after a fix for a cause of this program's that looks the same: ${back}`); used("unseen human-check stops offered once more after a fix", back); }
   }
   // Parked because every free model was at its limit while a list question
   // waited on one (AI_SPENT_MARK): offered once more after six hours, its
@@ -2432,7 +2461,16 @@ async function icimsDoor(page, profile) {
       page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {}),
       next.click({ timeout: 5000 }).catch(() => next.click({ force: true, timeout: 5000 }).catch(() => {})),
     ]);
-    await page.waitForTimeout(3500);
+    // Watched, not glanced at once: an invisible check's challenge is drawn
+    // a few seconds after Next, and a look at 3.5 s missed it, leaving the
+    // stop to be called an unseen check, its cause not shown (6 of 6 iCIMS
+    // stops in the week to 30 Nov read that way).
+    for (let waited = 0; waited < 10_000; waited += 500) {
+      await page.waitForTimeout(500);
+      if (waited >= 2500 && (await visibleCaptcha(page))) break;
+      const box = await frame.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
+      if (waited >= 2500 && (!box || !(await box.isVisible().catch(() => false)))) break;
+    }
     if (await visibleCaptcha(page)) {
       console.log("    icims: after the email step the portal asks for a human check; this application waits for the owner");
       return { stop: { status: "needs_help", help_reason: "captcha", note: `Entered the email on the portal's first step; it then asked for a human check (${(await captchaSeen(page).catch(() => null)) ?? "a check frame"}, seen). Open it to finish — the resume for this posting is ready.` } };
@@ -9460,7 +9498,12 @@ async function uploadKind(el) {
       return { own, around };
     })
     .catch(() => ({ own: "", around: "" }));
-  const kindOf = (t) => (isCoverLetter(t) ? "cover" : /resume|\bcv\b|curriculum/i.test(t) ? "resume" : null);
+  // A drop zone that reads a resume to fill the form in ("Autofill from
+  // resume", Ashby's, above every one of its forms) is not the form's
+  // resume box, though it names a resume: the resume put there left the
+  // form's own Resume empty ("Missing entry for required field: Resume").
+  const AUTOFILL = /auto-?fill|autocomplete (the )?(form|application)|parse (your|my|a) (resume|cv)|import (from )?(your |my )?(resume|cv)|pre-?fill/i;
+  const kindOf = (t) => (isCoverLetter(t) ? "cover" : AUTOFILL.test(t) ? "autofill" : /resume|\bcv\b|curriculum/i.test(t) ? "resume" : null);
   return kindOf(said.own) ?? kindOf(said.around) ?? "unsaid";
 }
 
@@ -9622,7 +9665,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // first box whatever that box was for.
   if (fileInputs.length > 1) {
     const kinds = await Promise.all(fileInputs.map((el) => uploadKind(el)));
-    const pick = kinds.indexOf("resume") >= 0 ? kinds.indexOf("resume") : kinds.findIndex((k) => k !== "cover");
+    const pick = kinds.indexOf("resume") >= 0 ? kinds.indexOf("resume") : kinds.findIndex((k) => k !== "cover" && k !== "autofill") >= 0 ? kinds.findIndex((k) => k !== "cover" && k !== "autofill") : kinds.findIndex((k) => k !== "cover");
     if (pick > 0) fileInputs = [fileInputs[pick], ...fileInputs.filter((_, i) => i !== pick)];
   } else if (fileInputs.length === 1 && (await uploadKind(fileInputs[0])) === "cover") {
     // The only box on this screen is for a letter; the resume is not put in it.
@@ -10185,6 +10228,19 @@ async function revealForm(page) {
     // it is looked for before every press, not once at the door.
     await dismissBanners(page).catch(() => {});
 
+    // iCIMS's email step is the application's first step, filled and sent
+    // by its own door (icimsDoor): its "Next" is never pressed from here
+    // with the email box empty. Four such presses set off the step's own
+    // invisible check before an email was ever typed (selftest: icims).
+    {
+      let door = false;
+      for (const f of framesOf(page)) {
+        const b = await f.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
+        if (b && (await b.isVisible().catch(() => false))) { door = true; break; }
+      }
+      if (door) { trail.push({ attempt, icimsDoor: true, nothingToPress: true }); break; }
+    }
+
     for (const frame of framesOf(page)) {
       const controls = await frame.$$("a, button, input[type=submit], [role=button]").catch(() => []);
       const matches = [];
@@ -10372,6 +10428,9 @@ function shownWant(want) {
 }
 const TICK_SAID = new Set();
 const ONE_AT_A_TIME = { adp: null, ukg: null };
+// What left the browser after a press, per posting in hand (leftafter.mjs):
+// requests by kind and class of host only, never an address or a body.
+const LEAVING = new Map();
 async function applyToJob(context, job, profile, answers) {
   // The window held to the posting's own sites before any of its pages
   // loads (outbound.mjs): nothing of the person to another site, no typing
@@ -10393,11 +10452,16 @@ async function applyToJobSettled(context, job, profile, answers) {
   // page that closed, a navigation that failed, a crash — it is filed as
   // sent and unconfirmed, never as an error to be tried again
   // (submitgate.mjs settleAfterPress). Before the press, as it ended.
+  const leaving = job?.id ? watchLeaving(context) : null;
+  if (leaving) LEAVING.set(job.id, leaving);
   try {
     return settleAfterPress(await applyToJobLane(context, job, profile, answers), submitPressed(job));
   } catch (e) {
     if (!submitPressed(job)) throw e;
     return settleAfterPress({ status: "needs_help", help_reason: "error", note: String(e?.message ?? e).split("\n")[0].slice(0, 200) }, true);
+  } finally {
+    leaving?.stop();
+    if (leaving && LEAVING.get(job.id) === leaving) LEAVING.delete(job.id);
   }
 }
 async function applyToJobLane(context, job, profile, answers) {
@@ -11333,6 +11397,34 @@ async function applyToJobOnce(context, job, profile, answers) {
       revealed = await revealForm(page);
       form = revealed.frame;
       page = revealed.page;
+    }
+
+    // A sign-up page where the application should be, on a site other than
+    // the posting's own that its Apply led to (a job board, signupwall.mjs):
+    // handed to the person as that board's wall before anything is typed
+    // into it. Read once the password wall above has had its wait, so a
+    // registration screen that draws its password a beat late is never
+    // taken for one.
+    const hereHost = (() => { try { return hostOf(form.url()); } catch { return hostOf(page.url()); } })();
+    const ownHosts = [job.url, job.apply_url].map((u) => hostOf(u)).filter(Boolean);
+    if (!wall && (!job.ats || job.ats === "none") && hereHost && !ownHosts.includes(hereHost)) {
+      const shape = await form
+        .evaluate(() => {
+          const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; };
+          const labelOf = (e) => (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText) || e.closest("label")?.innerText || "";
+          return {
+            path: location.pathname,
+            headings: Array.from(document.querySelectorAll("h1, h2, h3")).filter(vis).map((h) => (h.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120)).slice(0, 6),
+            boxes: Array.from(document.querySelectorAll("input, textarea, select")).filter(vis).map((e) => ({ type: e.tagName === "INPUT" ? (e.type || "text") : e.tagName === "SELECT" ? e.type : "textarea", said: [e.name, e.id, e.placeholder, e.getAttribute("aria-label"), labelOf(e)].filter(Boolean).join(" ").toLowerCase().slice(0, 160) })),
+            text: (document.body?.innerText ?? "").slice(0, 3000),
+          };
+        })
+        .catch(() => null);
+      const why = signUpWall(shape);
+      if (why) {
+        console.log(`    the page is a board's sign-up, not an application (${why}); handed to the person, nothing typed`);
+        return { status: "needs_help", help_reason: "login", note: SIGNUP_NOTE };
+      }
     }
 
     // Why a field was passed over, counted rather than narrated. "filled 0
@@ -13453,6 +13545,64 @@ async function applyToJobOnce(context, job, profile, answers) {
           }
         }
 
+        // Ashby's Yes/No questions: two plain buttons under the question's
+        // title, the answer kept in a hidden tick box beside them. Nothing
+        // here looked at them, so a required one stopped a form with the
+        // rest filled ("Missing entry for required field: Do you have
+        // experience …", 29 Nov). Answered from the same chain as any yes/no
+        // group; with no answer on file, set out as the person's question.
+        for (const entry of (await form.$$(".ashby-application-form-field-entry").catch(() => [])).slice(0, 40)) {
+          try {
+            const pair = await entry
+              .evaluate((n) => {
+                const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+                const bs = Array.from(n.querySelectorAll("button")).filter(shown);
+                const words = bs.map((b) => (b.innerText || "").replace(/\s+/g, " ").trim());
+                if (bs.length !== 2 || !/^yes$/i.test(words[0]) || !/^no$/i.test(words[1])) return null;
+                const on = (b) => b.getAttribute("aria-pressed") === "true" || /(^|[_\s-])(active|selected|checked)/i.test(String(b.className || ""));
+                const title = (n.querySelector(".ashby-application-form-question-title, label")?.innerText ?? "").replace(/\s+/g, " ").replace(/\*\s*$/, "").trim();
+                return { title: title.slice(0, 240), answered: bs.some(on) };
+              })
+              .catch(() => null);
+            if (!pair || pair.answered || !pair.title) continue;
+            const label = pair.title;
+            const ruled = answerQuestion(label, profile);
+            const savedHere = ruled == null ? lookupSaved(label) : null;
+            // As the yes/no groups above: the rules, a saved answer, the last
+            // resort, then defaultYesNo for a question in two words or more.
+            const want = ruled ?? savedHere ?? lastResort(label, profile, job) ?? (label.split(/\s+/).length >= 2 ? defaultYesNo(`${label} ?`, profile) : null);
+            const wantFrom = want == null ? null : ruled != null ? "rules" : savedHere != null ? (savedByModel(label) ? "generated" : "confirmed") : "rules";
+            const read = chooseKnown({ question: label, options: ["Yes", "No"], profile, posting: job, want, wantFrom, know: knowCtx(profile) });
+            if (read && !read.pick && (wantFrom === "generated" || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
+              console.log(`    yes/no buttons "${label.slice(0, 34)}": the record does not settle it (${read.rule})`);
+              unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
+              continue;
+            }
+            // "Yes, I am" is a yes; "Not applicable" is neither.
+            const said = String(read?.pick ?? want ?? "").trim().toLowerCase();
+            const target = /^yes\b/.test(said) ? "yes" : /^no\b/.test(said) ? "no" : said;
+            if (target !== "yes" && target !== "no") {
+              console.log(`    yes/no buttons "${label.slice(0, 34)}" has no answer on file`);
+              unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
+              continue;
+            }
+            let button = null;
+            for (const b of await entry.$$("button").catch(() => [])) {
+              if (((await b.innerText().catch(() => "")) || "").trim().toLowerCase() === target) { button = b; break; }
+            }
+            if (!button) continue;
+            await button.click({ timeout: 4000 }).catch(() => button.click({ force: true, timeout: 4000 }).catch(() => {}));
+            await page.waitForTimeout(250);
+            const took = await button
+              .evaluate((b) => b.getAttribute("aria-pressed") === "true" || /(^|[_\s-])(active|selected|checked)/i.test(String(b.className || "")))
+              .catch(() => false);
+            console.log(`    yes/no buttons "${label.slice(0, 30)}" -> "${target}"${took ? "" : " (did not take)"}`);
+            if (took) { filled++; used(read?.route === "saved" ? Q_SAVED : Q_RULES); }
+          } catch {
+            /* one widget must not end the application */
+          }
+        }
+
         // Nothing new was answered, so nothing new will be. Re-scanning a
         // screen that has already given up everything it has costs a minute
         // of a job's budget and changes nothing.
@@ -14609,6 +14759,9 @@ async function applyToJobOnce(context, job, profile, answers) {
       const formGone = await form.$$("input:not([type=hidden]), textarea, select").then((e) => e.length < 3).catch(() => true);
       const nowForm = (() => { try { return form.url(); } catch { return ""; } })();
       if (formGone && (confirmationAddress(urlBefore, page.url()) || (nowForm && confirmationAddress(formUrlBefore, nowForm)))) return "the portal's confirmation address";
+      // Ashby draws its confirmation in a box of its own class in place of
+      // the form, whatever words its employer put in it.
+      if (formGone && (await form.evaluate(() => { const c = document.querySelector(".ashby-application-form-success-container"); return Boolean(c && c.getBoundingClientRect().height > 0); }).catch(() => false))) return "Ashby's own confirmation";
       const home = hostOf(formUrlBefore) ?? "";
       for (const f of page.frames()) {
         if (f === form || f === page.mainFrame()) continue;
@@ -15030,11 +15183,22 @@ async function applyToJobOnce(context, job, profile, answers) {
     // not one receipt for any of them. An application is claimed only on
     // evidence; without it the honest answer is that nobody knows.
     if (await visibleCaptcha(page)) {
+      // The check came up after the press (Ashby, 30 Nov: 7 of 7). Whether
+      // the application went with it is not known from the page, so it is
+      // sent and unconfirmed, held, never sent again (settleAfterPress).
+      // What left the browser since the press (leftafter.mjs) is said in
+      // the note, as evidence for whoever settles it.
+      const seenCheck = (await captchaSeen(page).catch(() => null)) ?? "a check";
+      const at = SUBMIT.pressedAt.get(job.id);
+      const counts = at ? LEAVING.get(job.id)?.since(at) : null;
+      console.log(`    after the press the portal put up its own human check (${seenCheck}); what left the browser since, by kind: ${JSON.stringify(counts)}`);
       return {
         status: "needs_help",
         help_reason: "captcha",
         filled,
-        note: `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${(await captchaSeen(page).catch(() => null)) ?? "a check"}).`,
+        note:
+          `Filled ${filled} fields and pressed submit; the portal answered with a captcha challenge (${seenCheck}).` +
+          (counts ? (nothingLeft(counts) ? " Nothing that could carry the application left the browser after the press." : counts.out + counts.sockets > 0 ? ` ${counts.out + counts.sockets} request(s) left the browser after the press.` : "") : ""),
       };
     }
 
@@ -15154,6 +15318,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       }))
       .catch(() => null);
     console.log(`    what was clicked: ${JSON.stringify(clicked)}`);
+    // What left the browser after the press, by kind (leftafter.mjs): the
+    // evidence that settles a held posting later — a request that went out,
+    // or none. Said only; the posting stays sent and unconfirmed either way.
+    const leftCounts = SUBMIT.pressedAt.get(job.id) ? LEAVING.get(job.id)?.since(SUBMIT.pressedAt.get(job.id)) : null;
+    if (leftCounts) console.log(`    what left the browser after the press, by kind: ${JSON.stringify(leftCounts)}`);
 
     return {
       status: "needs_help",
@@ -15161,6 +15330,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       filled,
       note:
         `Clicked submit after filling ${filled} fields, but nothing confirmed it. ` +
+        (leftCounts ? (nothingLeft(leftCounts) ? "Nothing that could carry it left the browser after the press. " : leftCounts.out + leftCounts.sockets > 0 ? `${leftCounts.out + leftCounts.sockets} request(s) left the browser after the press. ` : "") : "") +
         `${stillOnForm ? "The form is still on screen" : "The form is gone"}; ` +
         `${page.url() === urlBefore ? "the page did not navigate" : "the page navigated"}. ` +
         // What the page itself showed at that moment, as counts and yes/no:
@@ -15759,6 +15929,35 @@ const main = async () => {
       if (back?.length) { console.log(`a system-wide human check let an application through after it was last seen: ${back.length} posting(s) set out unopened are offered again`); used("postings set out unopened offered again once the check was gone", back.length); }
     }
   } catch { /* the queue is as it was */ }
+  // A system whose Submit meets a human check for this browser, named in
+  // HANDOFF_SYSTEMS (apply.yml; syshandoff.mjs): its queued postings go to
+  // the person unopened, nothing typed or pressed. Named in neither that
+  // nor HOLD_SYSTEMS any more, the postings handed over that way are
+  // offered again (none was ever opened, so none can have been sent).
+  if (!DRY_RUN) {
+    const handing = handoffSystems(process.env.HANDOFF_SYSTEMS);
+    for (const sys of handing) {
+      try {
+        const out = await db(`jobs?status=eq.queued&ats=eq.${encodeURIComponent(sys)}&applied_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: systemHandoffNote(sys), updated_at: new Date().toISOString() }),
+        });
+        if (out?.length) { console.log(`handed to the person unopened, its Submit meeting a human check for this browser (${sys}, HANDOFF_SYSTEMS): ${out.length}`); used("posting handed to the person unopened: its system's Submit meets a human check", out.length); }
+      } catch { /* the queue is as it was */ }
+    }
+    for (const sys of ["ashby"].filter((s) => !handing.includes(s) && !HOLD_SYSTEMS.has(s))) {
+      try {
+        const prefix = systemHandoffNote(sys).split(".")[0];
+        const back = await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&ats=eq.${sys}&last_error=like.${encodeURIComponent(prefix)}*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,submitted_at,applied_at`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString() }),
+        });
+        if (back?.length) { console.log(`handed over unopened while ${sys} was held, offered again now that it is not: ${back.length}`); used("posting handed over unopened offered again once its system was no longer held", back.length); }
+      } catch { /* the queue is as it was */ }
+    }
+  }
   try {
     const gone = await db(`jobs?status=eq.queued&posted_at=lt.${encodeURIComponent(FRESH_SINCE)}`, {
       method: "PATCH",
