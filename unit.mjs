@@ -6280,5 +6280,31 @@ quiet.hideJob({ company: "ZQ" });
   ], ["cut short", "standing", "employer", "personal/legal", "optional", "calculable", "written", false]);
 }
 
+{
+  // Place questions by arithmetic (placeq.mjs): within N miles of a place
+  // from the person's home on file, with a margin; willing to work at a
+  // place only inside their own search area; never a move, a drive in
+  // minutes, a hybrid or remote arrangement, several places that disagree.
+  const G = await import("./placeq.mjs");
+  const profile = { home_lat: 39.74, home_lon: -104.99 };
+  const search = { radius_miles: 30 };
+  const near = { location: "Aurora, CO" };
+  const far = { location: "Colorado Springs, CO" };
+  const a = (q, posting, o = {}) => G.placeAnswer(q, { profile, posting, search, ...o })?.answer ?? null;
+  check("place: miles from home and the person's search area settle what they can; the rest stays the person's", [
+    a("Do you currently reside within 50 miles of this location?", near),
+    a("Do you live within a 25-mile radius of the job location?", far),
+    a("Do you reside within 60 miles of this location?", far),
+    a("Will you reside within 50 miles of this location?", near),
+    a("Are you willing to work at this location?", near),
+    a("Are you willing to work at this location?", far),
+    a("Are you willing to relocate to this location?", near),
+    a("Are you willing to work onsite 3 days per week at this location?", near),
+    a("Are you willing to work at this location?", near, { profile: {} }),
+    a("Are you willing to work at this location?", near, { search: {} }),
+    a("Are you willing to work at this location?", { location: "Aurora, CO; Austin, TX" }),
+  ], ["Yes", "No", null, null, "Yes", null, null, null, null, null, null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

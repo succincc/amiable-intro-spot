@@ -52,7 +52,7 @@ export function evaluate(corpus, batchSize = 8) {
     // The answer stack as the applier runs it: the record's knowledge first
     // (knowledge.mjs), then the option-aware rules (options.mjs). A profile's
     // _roles and _answers are its experience bank and its own saved answers.
-    const know = { profile, roles: raw._roles ?? [], answers: raw._answers ?? [], now: corpus.now ?? undefined, company: posting?.company ?? "", ...(intel ? { intel: true, posting, selfid: prefs, search: raw._search ?? null } : {}) };
+    const know = { profile, roles: raw._roles ?? [], answers: raw._answers ?? [], now: corpus.now ?? undefined, company: posting?.company ?? "", search: raw._search ?? null, ...(intel ? { intel: true, posting, selfid: prefs, search: raw._search ?? null } : {}) };
     // The answer path's deductions (answerpath.mjs), as the applier's
     // answerQuestion makes them and hands the list a rule's answer: prior
     // employment from the work history or resume_complete, a relative or

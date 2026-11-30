@@ -59,6 +59,7 @@
  * (loadtest/option-corpus.json, optioneval.mjs) and loadtest/knowledge-keys.json
  * (the panel's mirror, src/lib/knowledge.ts).
  */
+import { placeAnswer } from "./placeq.mjs";
 import { questionKey } from "./normalize.mjs";
 import { conditionsOf, conditionAnswer, OTHER_COUNTRY, CONDITION } from "./screening.mjs";
 import { ageFrom } from "./eligibility.mjs";
@@ -1263,6 +1264,13 @@ export function knowledgeAnswer(question, options = [], context = {}) {
       return { ...r, defer: true };
     }
   }
+  // Living within so many miles of a place, or working at a place inside
+  // the person's own search area: by arithmetic from their home on file
+  // (placeq.mjs), where it can; otherwise as before.
+  try {
+    const placed = placeAnswer(q, { profile: ctx.profile ?? {}, posting: ctx.posting ?? null, search: ctx.search ?? null });
+    if (placed) return done(out(placed.answer, "derived", placed.evidence, placed.rule), null);
+  } catch { /* as before */ }
   // About this employer: only the person's answer for this employer, never another's.
   if (aboutEmployer(q, company)) return done(unknown("about this employer: only the person's answer for it"));
 
