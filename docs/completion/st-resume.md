@@ -17,7 +17,7 @@ production (read-only logs) or synthetic (fictional fixtures), kept apart.
 | 4 | OpenAI: Sign in with ChatGPT; own API key | read the three pages; disabled config; own-key path with sealed storage, usage, strict caps | SIWC: BLOCKED (pages unreachable); own key: built, off | section "OpenAI" |
 | 5 | Free capacity | production share of model-unavailable fallbacks; less model use | measured (production); deterministic record path added | section "Production" |
 | 6 | Recruiter visibility | opt-in, revocable, verified facts only | server-side builder only (recruiterProfile); publishing not built | section "What remains" |
-| 7 | Conversion intelligence | per application: version, mode, provider/model, tokens, cost, coverage, extraction; cohorts by mode | implemented (runs.detail.resumes + resume_usage ledger; cohorts by mode/read-back/coverage) | unit "cohorts by resume", "conversion record" |
+| 7 | Conversion intelligence | per application: version, mode, provider/model, tokens, cost, coverage, extraction; cohorts by mode | implemented; reporter production-verified (verify.yml run 46525231803 on st/resume, success: the three new cohorts print on production, 245 + 9 applications all "not recorded (sent before resume records)", conclusion "none drawn") | unit "cohorts by resume", "conversion record" |
 | 8 | Benchmark | fictional only; claims 0 | done (free versions); premium not run (no key authorised) | `resumebench.mjs`; section "Benchmark" |
 
 Tests: `node unit.mjs` 773 passed (baseline 759); vitest
