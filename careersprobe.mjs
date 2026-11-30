@@ -375,6 +375,8 @@ if (process.argv[1]?.endsWith("careersprobe.mjs") && process.argv.includes("--be
   bench().then(() => process.exit(0), (e) => { console.error(`bench: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });
 }
 async function bench() {
+  // Nothing this prints names an employer or a place: see quiet.mjs.
+  (await import("./quiet.mjs")).guardLogs();
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const fs = await import("node:fs");
   const zlib = await import("node:zlib");
