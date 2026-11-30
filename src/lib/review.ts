@@ -521,8 +521,23 @@ export type ReviewCounts = {
 
 export type Review = {
   entries: ReviewEntry[];
-  /** Postings parked on a question for the person (the questionnaire's count). */
+  /** Postings parked on a question for the person (the questionnaire's count). Kept for compatibility: more than answering the items shown unlocks. */
   waitingPostings: number;
+  /**
+   * Of the postings still waiting on the person, by what the items shown
+   * (every entry but the cut-short questions) do for them. Each posting is in
+   * exactly one; together they are waitingPostings less answeredStillWaiting.
+   * unlockedByShown: every question it waits on is among the items shown, so
+   * answering them all sends it. partlyResolvedByShown: some are, and it also
+   * waits on something else (a cut-short question, one not shown, a sign-in).
+   * waitingOnCut: it waits only on questions the form cut short, which the
+   * applier re-reads whole. otherBlockers: none of what it waits on is shown
+   * (a held fact or question the person skipped, an account or human check).
+   */
+  unlockedByShown: number;
+  partlyResolvedByShown: number;
+  waitingOnCut: number;
+  otherBlockers: number;
   answeredStillWaiting: number;
   /** Distinct answers needed for every parked posting to go. */
   requiredToUnblock: number;
@@ -969,6 +984,41 @@ export function buildReview(input: {
       rowIds: p.rows.map((r) => r.id),
     });
   }
+  // What answering the items shown unlocks, posting by posting: the
+  // questionnaire's groups each item settles, against what each posting
+  // still waits on. An item's frees: the postings it alone fully unlocks.
+  const coveredBy = (e: ReviewEntry): string[] => {
+    if (e.knowledge) return e.knowledge.groups.map((g) => g.key);
+    if (e.group) return [e.group.key];
+    if (e.reason === "selfid_preference") {
+      const cat = e.key.slice("selfid:".length) as (typeof SELFID_CATEGORIES)[number];
+      const field = SELFID[cat]?.field;
+      return [questionKey(SELFID_ITEM[cat]), ...(field ? [`profile:${field}`] : [])];
+    }
+    if (e.source === "fact" && e.profileField) return [`profile:${e.profileField}`];
+    if (e.source === "statement" && e.statement) return [`statement:${e.statement}`];
+    return [];
+  };
+  const shownKeys = new Set<string>();
+  for (const e of entries) if (!e.cut) for (const k of coveredBy(e)) shownKeys.add(k);
+  const cutKeys = new Set(q.groups.filter((g) => g.cut && !shownKeys.has(g.key)).map((g) => g.key));
+  let unlockedByShown = 0;
+  let partlyResolvedByShown = 0;
+  let waitingOnCut = 0;
+  let otherBlockers = 0;
+  for (const b of q.blocking) {
+    const shown = b.keys.filter((k) => shownKeys.has(k)).length;
+    if (shown === b.keys.length && !b.account) unlockedByShown++;
+    else if (shown > 0) partlyResolvedByShown++;
+    else if (!b.account && b.keys.every((k) => cutKeys.has(k))) waitingOnCut++;
+    else otherBlockers++;
+  }
+  for (const e of entries) {
+    const keys = new Set(coveredBy(e));
+    if (!keys.size) continue;
+    e.frees = q.blocking.filter((b) => !b.account && b.keys.every((k) => keys.has(k))).length;
+  }
+
   entries.sort(
     (a, b) =>
       TIER[a.source] - TIER[b.source] ||
@@ -986,6 +1036,10 @@ export function buildReview(input: {
   return {
     entries,
     waitingPostings: q.waitingPostings,
+    unlockedByShown,
+    partlyResolvedByShown,
+    waitingOnCut,
+    otherBlockers,
     answeredStillWaiting: q.answeredStillWaiting,
     requiredToUnblock: q.groups.filter((g) => !g.onFile).length,
     facts,
