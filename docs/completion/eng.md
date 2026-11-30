@@ -29,7 +29,7 @@ Branch `ov/eng` from main d677e18 (main merged in at ce496ef, own-site hold). Ev
 | Workday | yes | yes (`quick.mjs`; 2974 found) | yes (4 forms sent, 2 end with the person) | yes: 324 tried, 168 sent, 122 confirmed | queue waits on the person's answers (answers agent); 68–74 parked |
 | Greenhouse | yes | yes (330 found) | yes (3 sent) | yes: 77 tried, 49 sent, 32 confirmed | 12 held unconfirmed; 11 answers |
 | Oracle | yes | yes (`oracle.mjs`) | yes (1 sent) | yes: 22 tried, 12 sent, 6 confirmed | 3 email-step invisible check (unproven cause) |
-| Eightfold | yes | yes (`boards.mjs`) | no fixture | yes: 22 tried, 6 sent, 6 confirmed | 11 "first step ran its own human check on the visit" (unproven: review.mjs), 5 "please try again later" (provider refusal); no page evidence in the retained logs to build a fixture from |
+| Eightfold | yes | yes (`boards.mjs`) | no fixture of its own (its email-first step goes through the same door as iCIMS) | yes: 22 tried, 6 sent, 6 confirmed | 11 stops written by `icimsDoor`'s older words ("ran its own human check on the visit", unproven): offered once after the door fix (`UNPROVEN` "door-email-step"); 5 "please try again later" (provider refusal) |
 | SuccessFactors | yes | yes | yes (1 sent, account made) | yes: 15 tried, 3 sent, 1 confirmed | registration refused on 2 portals after the fix; 5 walled in-run |
 | Own site (none) | yes | yes (`jobposting.mjs`) | yes (1 sent); board sign-up wall handed off (this branch) | 17 tried, 2 sent, 0 confirmed | OWN_SITE_HOLD=1 in production (outbound protection pending) |
 | Ashby | yes | yes (`quick.mjs`; 46 found, 869 on the board list) | yes: its own form shape sent (autofill zone, Yes/No buttons, confirmation box); a check after Submit held as perhaps sent | 3 tried, 1 sent, 0 confirmed (30 days); 8 of 8 presses since 29 Nov met the picture challenge | reCAPTCHA picture challenge at Submit for this browser; held on main (HOLD_SYSTEMS); hand-off ready (HANDOFF_SYSTEMS). Not got round. |
@@ -46,8 +46,9 @@ Branch `ov/eng` from main d677e18 (main merged in at ce496ef, own-site hold). Ev
 | Paylocity, Taleo | yes | reader, not yet seen in production | none | none | no supply |
 | Avature, BrassRing, Cornerstone, Dayforce | yes | no (feed cut / session / token) | none | none | no reader; no supply |
 
-## Checks (this branch)
+## Checks (this branch, final)
 
-- `node unit.mjs`: all 609 passed (baseline 601 + 8 new; main's own additions included).
-- targeted selftest: `ashby:` 3/3, `own site: an Apply that opens` 1/1.
-- full selftest, vitest, tsc, eslint: see the last checkpoint below.
+- `node unit.mjs`: all 613 passed (baseline 601; +12: leftafter, the held Ashby rows, sign-up wall, syshandoff, iCIMS/Eightfold re-offer; two counts raised for added guarded readers/requeues, none weakened).
+- `APPLY_SELFTEST=1 node selftest.mjs`: all 47 passed (38 baseline + 9 new: 6 Ashby, 1 own-site sign-up wall, 2 iCIMS).
+- `npx vitest run`: 773 passed. `npx tsc --noEmit -p .`: clean. `npx eslint … "*.mjs"`: clean. `node coverage.mjs check`: the written table is what the code says.
+- code-review (medium) on the diff: 5 important findings, all addressed (sign-up check after the password wait and off the posting's own site; "Email address"; pages open before the watch; strict membership line; Yes/No "Yes, I am" + defaultYesNo), 3 nits addressed.
