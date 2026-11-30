@@ -29,7 +29,7 @@ of it):
   longer applies on its own; it only helps with postings the person applies
   to themselves). It ships as it is.
 
-## 3. Four small interface changes
+## 3. Five small interface changes
 
 Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`,
 `extension/` or any `*.mjs`.
@@ -56,6 +56,22 @@ Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`,
    keep the "I applied" / "Not applying" buttons (`recordHandledMyself`).
    No new query.
 
+5. **Assessments on Home.** In `src/components/mission-control/journey-home.tsx`
+   (`ActivityHome`), add an "Assessments" section after "Interviews" and
+   before "Offers". Data: `listAssessments()` from `@/lib/assessments.functions`,
+   query key `["assessments"]`, refetch every 60 s and on window focus. Render
+   it only when a row has status `invited` or `reminded`; heading
+   "Assessments (N)". Per row: the job's title and company; "Due {due_text}"
+   when `due_text` is set, otherwise "No deadline given"; an "Open" button when
+   `link` starts with `https://` (new tab, `rel="noopener noreferrer"`); two
+   outline buttons "I've done it" and "Not needed" calling
+   `setAssessmentDone({ data: { id: row.id, what: "done" | "not_needed" } })`,
+   then toast `said` and invalidate `["assessments"]` and `["activity"]`.
+   Loading: one skeleton row; error: `ErrorLine` with retry. While this
+   section renders, leave `kind === "assessment"` items out of "Needs you" so
+   each assessment appears once. Tap targets at least 44 px, wrapping text,
+   no sideways scroll at 360 px.
+
 ## 4. Before you publish
 
 - `bun run build`, the application tests, `node unit.mjs`,
@@ -63,5 +79,7 @@ Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`,
 - Run the security scan; publish only with zero findings, otherwise copy the
   exact finding into your summary.
 - Publish from GitHub main at the commit that contains this file (or later).
+- After publishing, run `node panelcheck.mjs https://applynow.lol` and copy
+  its "release marker" line into your summary; it must say "published".
 - In your summary say separately: what was built, the test and scan results,
   and whether the live site was checked after publishing.
