@@ -260,7 +260,7 @@ def read_cms(states):
 
 def overture_release():
     xml = get("https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/?list-type=2&prefix=release/&delimiter=/").decode()
-    rels = sorted(re.findall(r"<Prefix>release/([0-9][^<]*)/</Prefix>", xml))
+    rels = sorted(re.findall(r"<Prefix>release/([0-9][0-9A-Za-z.-]*)/</Prefix>", xml))
     return rels[-1]
 
 
@@ -426,6 +426,14 @@ def main():
     with gzip.open(os.path.join(a.out, "shortlist.ndjson.gz"), "wt") as f:
         for n, d, st, so, ca, cl, lo, sz, pr in sl:
             f.write(json.dumps({"name": n, "domain": d, "state": st, "source": so, "category": ca, "class": cl, "locations": lo, "size": sz, "promise": pr}) + "\n")
+    short_by = {}
+    for st, so, n in con.execute(f"select state, sources[1], count(*) from (select * from emp where domain is not null order by promise desc limit {int(a.shortlist)}) group by 1, 2 order by 1, 2").fetchall():
+        short_by.setdefault(st, {})[so] = n
+    classes_by = {}
+    for st, cl, n in con.execute("select state, class, count(*) from emp group by 1, 2 order by 1, 3 desc").fetchall():
+        classes_by.setdefault(st, {})[cl] = n
+    man["shortlist_by_state"] = short_by
+    man["classes_by_state"] = classes_by
     write_s = round(time.time() - t2, 1)
     # What changed since the last snapshot (incremental: only new or changed records go out as a delta).
     changes = None
@@ -484,6 +492,8 @@ def main():
     print(json.dumps({k: man[k] for k in ("totals", "regions", "size_mb", "seconds", "query_ms", "http", "changes")}), flush=True)
     for so, sts in by_src.items():
         print(f"by source {so}: {sum(sts.values())} location(s); NJ {sts.get('NJ', 0)}, NY {sts.get('NY', 0)}, PA {sts.get('PA', 0)}")
+    for st, r in by_state.items():
+        print(f"state {st}: locations {r['locations']}, employers {r['employers']}, with website {r['employers_with_website']}; shortlist {sum(short_by.get(st, {}).values())}; kinds {json.dumps(classes_by.get(st, {}))}")
 
 
 if __name__ == "__main__":
