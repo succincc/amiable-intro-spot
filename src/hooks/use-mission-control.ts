@@ -138,7 +138,6 @@ export function useJobsByStatus(status: string, limit = 200) {
 }
 
 export function useAnswersNeedingCount() {
-  useRealtimeInvalidate("answers", [["answers"]]);
   return useQuery({
     queryKey: ["answers", "count"],
     refetchInterval: 60_000,

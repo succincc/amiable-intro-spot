@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Btn, Cursor, ErrorLine } from "./async-state";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { stamp } from "@/hooks/use-mission-control";
 import { gmailAuthUrl, gmailDisconnect, gmailStatus, gmailSync } from "@/lib/engine.functions";
 
@@ -14,6 +16,7 @@ export function GmailSettings() {
   const q = useQuery({ queryKey: ["gmail-connection"], queryFn: () => getStatus(), refetchInterval: 60_000 });
   const [busy, setBusy] = useState<"connect" | "sync" | "catchup" | "disconnect" | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   async function act(action: "connect" | "sync" | "catchup" | "disconnect") {
     if (busy) return;
@@ -39,6 +42,7 @@ export function GmailSettings() {
           qc.invalidateQueries({ queryKey: ["email-sync"] }),
           qc.invalidateQueries({ queryKey: ["emails"] }),
           qc.invalidateQueries({ queryKey: ["stats"] }),
+          qc.invalidateQueries({ queryKey: ["journey"] }),
         ]);
       }
     } catch (error) {
@@ -61,8 +65,18 @@ export function GmailSettings() {
           <div className="flex flex-wrap gap-2">
             <Btn variant="primary" disabled={busy !== null} onClick={() => void act("sync")}>{busy === "sync" ? "syncing…" : "SYNC NOW"}</Btn>
             <Btn disabled={busy !== null} onClick={() => void act("catchup")}>{busy === "catchup" ? "reading 60 days…" : "CATCH UP · 60d"}</Btn>
-            <Btn variant="danger" disabled={busy !== null} onClick={() => void act("disconnect")}>{busy === "disconnect" ? "disconnecting…" : "DISCONNECT"}</Btn>
+            <Btn variant="danger" disabled={busy !== null} onClick={() => setConfirmDisconnect(true)}>{busy === "disconnect" ? "disconnecting…" : "DISCONNECT"}</Btn>
           </div>
+          <Dialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
+            <DialogContent className="max-h-[90dvh] overflow-y-auto">
+              <DialogTitle>Disconnect Gmail?</DialogTitle>
+              <DialogDescription>Receipts, codes and replies will stop being read until you connect again.</DialogDescription>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => setConfirmDisconnect(false)}>Cancel</Button>
+                <Button type="button" variant="destructive" className="min-h-11" disabled={busy !== null} onClick={() => { setConfirmDisconnect(false); void act("disconnect"); }}>Disconnect</Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </>
       ) : <Btn variant="primary" disabled={busy !== null} onClick={() => void act("connect")}>{busy === "connect" ? "connecting…" : "CONNECT GMAIL"}</Btn>}
       {message ? <p role="status" className={`break-words ${message.ok ? "text-success" : "text-warning"}`}>{message.text}</p> : null}

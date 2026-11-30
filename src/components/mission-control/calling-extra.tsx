@@ -70,7 +70,7 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
         </select>
       </label>
       <p className="text-muted-foreground">Current jurisdiction: {q.data?.ok ? q.data.jurisdiction ?? "unset" : "unset"}</p>
-      <p className="text-muted-foreground">Every call says it is an automated assistant calling on your behalf and that it is recorded; where every party must agree, or when this is unset, the employer is invited to say no.</p>
+      <p className="text-muted-foreground">Every call says it is an automated assistant calling on your behalf and that it is recorded. Where every party must agree, when this is unset, or when it is set to US without a state, the employer is invited to say no.</p>
       <p className="text-muted-foreground">Phone calls cost money through your own accounts; free: rehearse calls in the browser, or use the call sheet to phone yourself.</p>
       <div className="flex flex-wrap gap-2">
         <Btn variant="primary" onClick={async () => {

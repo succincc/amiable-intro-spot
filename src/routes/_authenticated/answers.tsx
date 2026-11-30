@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { supabase } from "@/integrations/supabase/client";
-import { relTime, useRealtimeInvalidate, type Answer } from "@/hooks/use-mission-control";
+import { relTime, type Answer } from "@/hooks/use-mission-control";
 
 export const Route = createFileRoute("/_authenticated/answers")({
   head: () => ({
@@ -22,11 +22,11 @@ export const Route = createFileRoute("/_authenticated/answers")({
 
 function Answers() {
   const qc = useQueryClient();
-  useRealtimeInvalidate("answers", [["answers"]]);
   const [tab, setTab] = useState<"need" | "saved">("need");
   const [filter, setFilter] = useState("");
   const q = useQuery({
     queryKey: ["answers", "list"],
+    refetchInterval: 60_000,
     queryFn: async (): Promise<Answer[]> => {
       const { data, error } = await supabase.from("answers").select("*").order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;

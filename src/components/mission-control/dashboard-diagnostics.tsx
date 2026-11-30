@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, Empty, ErrorLine, Section, inputCls } from "@/components/mission-control/async-state";
@@ -9,18 +9,19 @@ import { StartCard } from "@/components/mission-control/start-card";
 import { RecordCard } from "@/components/mission-control/record-card";
 import { CallSheet } from "@/components/mission-control/call-sheet";
 import { AssessmentsCard } from "@/components/mission-control/assessments-card";
-import { QuestionnaireCard, questionnaireQueryOptions } from "@/components/mission-control/questionnaire-card";
-import { ReviewCard, reviewQueryOptions } from "@/components/mission-control/review-card";
+import { QuestionnaireCard } from "@/components/mission-control/questionnaire-card";
+import { JobReview } from "@/components/mission-control/job-review";
 import { ReconsiderControl } from "@/components/mission-control/reconsider-control";
 import { PastApplicationsCard } from "@/components/mission-control/past-applications-card";
+import { DiscoveryCard } from "@/components/mission-control/discovery-card";
+import { DiscoverySources } from "@/components/mission-control/discovery-sources";
 import { supabase } from "@/integrations/supabase/client";
 import {
   relTime, clockTime,
   confirmationGap, parseDailyCap, useAutopilot, useEmailStats, useAgent, useJobsByStatus, useRealtimeInvalidate, useRuns, useStats,
 } from "@/hooks/use-mission-control";
 import { runApplier, runDiscovery, runScoring, runSweep } from "@/lib/engine.functions";
-
-import { ApplyYourselfCard } from "./apply-yourself-card";
+import { setAutopilotRunning } from "@/lib/journey.functions";
 
 function DiagnosticsSection({ title, children }: { title: string; children: ReactNode }) {
  return <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">{title}</summary><div className="pb-4">{children}</div></details>;
@@ -38,6 +39,21 @@ export function DashboardDiagnostics() {
   const { data: agent } = useAgent();
   const stats = useStats();
   const emailStats = useEmailStats();
+  const byHand = useQuery({
+    queryKey: ["jobs", "by-hand-counts"],
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const [allRes, todayRes] = await Promise.all([
+        supabase.from("jobs").select("id", { count: "exact", head: true }).eq("apply_mode", "by_hand"),
+        supabase.from("jobs").select("id", { count: "exact", head: true }).eq("apply_mode", "by_hand").gte("applied_at", startOfToday.toISOString()),
+      ]);
+      if (allRes.error) throw allRes.error;
+      if (todayRes.error) throw todayRes.error;
+      return { total: allRes.count ?? 0, today: todayRes.count ?? 0 };
+    },
+  });
   // Sixty, not ten: one sweep is eleven discovery rounds, and with ten the
   // last application run fell off the end and the page said the agent had
   // never run on a day it had sent twenty-one.
@@ -55,10 +71,10 @@ export function DashboardDiagnostics() {
   const lastApply = runs.data?.find((r) => r.kind === "apply");
   const lastApplyAt = lastApply?.ended_at ?? lastApply?.started_at ?? null;
   const recentApply = !!lastApplyAt && Date.now() - new Date(lastApplyAt).getTime() < 6 * 3600_000;
-  const agentLabel = agent?.online && agent.version === "cloud-agent" ? "● cloud agent applying"
-    : agent?.online ? "● extension applying"
-    : recentApply ? `○ agent idle - last run ${relTime(lastApplyAt)}: ${lastApply?.message ?? ""}`
-    : "○ agent never run";
+  const lastApplyLabel = lastApplyAt
+    ? `${relTime(lastApplyAt)} ago${lastApply?.message ? `: ${lastApply.message}` : ""}`
+    : "none recorded";
+  const extensionLabel = agent?.online && agent.version !== "cloud-agent" ? "● online" : "○ not in use";
 
   async function run(kind: "discover" | "score" | "apply") {
     setBusy(kind);
@@ -92,57 +108,63 @@ export function DashboardDiagnostics() {
   const s = stats.data;
 
   return (
-    <div className="space-y-6">
-      <div className="text-sm">
-        <span className="text-primary">$</span> status{" "}
-        <span className={agent?.online ? "text-success" : "text-muted-foreground"}>{agentLabel}</span>
-        <span className="ml-4">queue <span className="text-cyan">{s?.queued ?? "…"}</span></span>
-      </div>
-      {!agent?.online && !recentApply && !(Number(s?.applied_today ?? 0) > 0) ? (
-        <p className="border-l-2 border-warning pl-2 text-xs text-warning">
-          No applications submitted yet. Press RUN APPLY, or wait for the scheduled run.
-        </p>
-      ) : null}
+    <div className="space-y-3">
+      <DiagnosticsSection title="Status">
+        <div className="space-y-2 text-sm">
+          <div>
+            <span className="text-muted-foreground">Last applying round:</span>{" "}
+            <span className={recentApply ? "text-success" : "text-muted-foreground"}>{lastApplyLabel}</span>
+            <span className="ml-4">queue <span className="text-cyan">{s?.queued ?? "…"}</span></span>
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Optional extension: <span className={agent?.online && agent.version !== "cloud-agent" ? "text-success" : "text-muted-foreground"}>{extensionLabel}</span>
+          </div>
+          {!agent?.online && !recentApply && !(Number(s?.applied_today ?? 0) > 0) ? (
+            <p className="border-l-2 border-warning pl-2 text-xs text-warning">
+              No applications submitted yet. Press RUN APPLY, or wait for the scheduled run.
+            </p>
+          ) : null}
+        </div>
+      </DiagnosticsSection>
 
-      <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">start</summary><StartCard /></details>
-
-      <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">record</summary><RecordCard /></details>
-
-
-      <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">questions holding up applications</summary><QuestionnaireCard /></details>
-
-      <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">call sheet</summary><CallSheet /></details>
-
-      <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">assessments</summary><AssessmentsCard /></details>
-
-      <details className="border-b border-border"><summary className="min-h-11 cursor-pointer py-3 text-sm">autopilot</summary><AutopilotCard /></details>
-
-      <ApplyYourselfCard />
+      <DiagnosticsSection title="Start, in detail"><StartCard /></DiagnosticsSection>
+      <DiagnosticsSection title="Autopilot and daily cap"><AutopilotCard /></DiagnosticsSection>
+      <DiagnosticsSection title="Your record"><RecordCard /></DiagnosticsSection>
+      <DiagnosticsSection title="Questions holding up applications"><QuestionnaireCard /></DiagnosticsSection>
+      <DiagnosticsSection title="Postings held for your yes"><JobReview /></DiagnosticsSection>
+      <DiagnosticsSection title="Assessments"><AssessmentsCard /></DiagnosticsSection>
       <DiagnosticsSection title="Review past applications"><PastApplicationsCard /></DiagnosticsSection>
-      <DiagnosticsSection title="pipeline">
-        {stats.isLoading ? <Cursor /> : stats.error ? <ErrorLine error={stats.error} /> : (
+
+      <DiagnosticsSection title="Pipeline">
+        {stats.isLoading ? <Cursor /> : stats.error ? <ErrorLine error={stats.error} onRetry={() => void stats.refetch()} /> : (
+          <div className="space-y-2">
           <div className="grid grid-cols-4 gap-px border border-border bg-border sm:grid-cols-8">
             {PIPE.map(([k, label]) => (
               <Link key={k} to="/jobs" search={{ status: PIPE_STATUS[k] ?? k }} className="bg-card px-2 py-2 hover:bg-accent">
                 <div className="text-xl">{s?.[k] ?? 0}</div>
-                <div className="text-[10px] text-muted-foreground">{label}</div>
+                <div className="text-xs text-muted-foreground">{k === "applied" ? "applications on record" : label}</div>
               </Link>
             ))}
+          </div>
+          {byHand.data ? <p className="text-xs text-muted-foreground">of which applied by you: {byHand.data.total}</p> : null}
           </div>
         )}
       </DiagnosticsSection>
 
-      <ConfirmationCard q={emailStats} />
+      <ConfirmationCard q={emailStats} byHandTotal={byHand.data?.total} />
 
-      <DiagnosticsSection title="today">
-        <div className="grid grid-cols-3 gap-4">
-          <Big n={s?.applied_today} label="applied today" />
-          <Big n={Math.max(s?.interviews ?? 0, emailStats.data?.interviews ?? 0)} label="interviews" />
-          <Big n={Math.max(s?.offers ?? 0, emailStats.data?.offers ?? 0)} label="offers" />
+      <DiagnosticsSection title="Today">
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-4">
+            <Big n={s?.applied_today} label="applications on record" />
+            <Big n={Math.max(s?.interviews ?? 0, emailStats.data?.interviews ?? 0)} label="interviews" />
+            <Big n={Math.max(s?.offers ?? 0, emailStats.data?.offers ?? 0)} label="offers" />
+          </div>
+          {byHand.data ? <p className="text-xs text-muted-foreground">of which applied by you: {byHand.data.today}</p> : null}
         </div>
       </DiagnosticsSection>
 
-      <DiagnosticsSection title="actions">
+      <DiagnosticsSection title="Run now">
         <div className="grid grid-cols-2 gap-2">
           <Btn variant="primary" disabled={!!busy} onClick={() => run("discover")}>
             {busy === "discover" ? <>running<span className="ap-cursor">_</span></> : "RUN DISCOVERY"}
@@ -169,7 +191,7 @@ export function DashboardDiagnostics() {
         </p>
       </DiagnosticsSection>
 
-      <DiagnosticsSection title={`needs you (${help.data?.length ?? 0})`}>
+      <DiagnosticsSection title={`Needs you (every reason) (${help.data?.length ?? 0})`}>
         {help.isLoading ? <Cursor /> : help.error ? <ErrorLine error={help.error} /> : !help.data?.length ? (
           <Empty>nothing needs you.</Empty>
         ) : (
@@ -191,7 +213,7 @@ export function DashboardDiagnostics() {
         )}
       </DiagnosticsSection>
 
-      <DiagnosticsSection title="log">
+      <DiagnosticsSection title="Log">
         {runs.isLoading ? <Cursor /> : runs.error ? <ErrorLine error={runs.error} /> : !runs.data?.length ? (
           <Empty>no runs yet. press RUN DISCOVERY.</Empty>
         ) : (
@@ -207,6 +229,10 @@ export function DashboardDiagnostics() {
           </div>
         )}
       </DiagnosticsSection>
+
+      <DiagnosticsSection title="Discovery (last 14 days)"><DiscoveryCard /></DiagnosticsSection>
+      <DiagnosticsSection title="Discovery sources"><DiscoverySources /></DiagnosticsSection>
+      <DiagnosticsSection title="Call sheet, call rehearsal"><CallSheet /></DiagnosticsSection>
     </div>
   );
 }
@@ -236,21 +262,22 @@ function tagColor(r: string | null) {
   return "border-destructive/60 text-destructive";
 }
 
-function ConfirmationCard({ q }: { q: ReturnType<typeof useEmailStats> }) {
+function ConfirmationCard({ q, byHandTotal }: { q: ReturnType<typeof useEmailStats>; byHandTotal?: number | undefined }) {
   const sent = q.data?.applications_sent ?? 0;
   const confirmed = q.data?.applications_confirmed ?? 0;
   const gap = confirmationGap(sent, confirmed);
   return (
-    <DiagnosticsSection title="confirmation gap">
+    <DiagnosticsSection title="Confirmation gap">
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : (
         <div className={`space-y-2 border p-3 ${gap.warn ? "border-warning" : "border-border"}`}>
           <div className="grid grid-cols-2 gap-4">
-            <Big n={sent} label="applications sent" />
+            <Big n={sent} label="applications on record" />
             <div>
               <div className={`text-3xl ${gap.warn ? "text-warning" : "text-success"}`}>{confirmed}</div>
-              <div className="text-[10px] text-muted-foreground">confirmed by employer</div>
+              <div className="text-xs text-muted-foreground">confirmed by employer</div>
             </div>
           </div>
+          {byHandTotal !== undefined ? <p className="text-xs text-muted-foreground">of which applied by you: {byHandTotal}</p> : null}
           {gap.warn ? (
             <p className="text-xs text-warning">
               {gap.missing} applications have no confirmation email. The applier may be reporting submissions that did not land.
@@ -264,11 +291,13 @@ function ConfirmationCard({ q }: { q: ReturnType<typeof useEmailStats> }) {
 
 function AutopilotCard() {
   const qc = useQueryClient();
+  const switchRunning = useServerFn(setAutopilotRunning);
   const q = useAutopilot();
   const [capInput, setCapInput] = useState("");
   const [savingAuto, setSavingAuto] = useState(false);
   const [capState, setCapState] = useState<{ k: "ok" | "err"; t: string } | null>(null);
   const [autoErr, setAutoErr] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ said: string; unmet: string[] } | null>(null);
 
   useEffect(() => {
     if (q.data) setCapInput(String(q.data.daily_cap));
@@ -277,14 +306,21 @@ function AutopilotCard() {
   async function toggleAutopilot(next: boolean) {
     setSavingAuto(true);
     setAutoErr(null);
-    const { error } = await supabase.from("profile").update({ autopilot: next }).eq("id", 1);
-    setSavingAuto(false);
-    if (error) {
-      setAutoErr(error.message);
-      return;
+    setRefusal(null);
+    try {
+      const res = await switchRunning({ data: { on: next } });
+      if (!res.ok) {
+        setRefusal({ said: res.said, unmet: res.unmet.map((u) => u.why) });
+      } else {
+        for (const key of ["journey", "activity", "start", "autopilot", "settings"]) {
+          void qc.invalidateQueries({ queryKey: [key] });
+        }
+      }
+    } catch (error) {
+      setAutoErr(error instanceof Error ? error.message : "Could not update Autopilot.");
+    } finally {
+      setSavingAuto(false);
     }
-    void qc.invalidateQueries({ queryKey: ["autopilot"] });
-    void qc.invalidateQueries({ queryKey: ["settings"] });
   }
 
   async function commitCap() {
@@ -314,11 +350,11 @@ function AutopilotCard() {
   const sentToday = q.data?.applications_today ?? 0;
 
   return (
-    <DiagnosticsSection title="autopilot">
+    <div>
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : (
         <div className={`grid gap-4 border p-4 sm:grid-cols-[1fr_220px] ${on ? "border-warning bg-warning/5" : "border-border bg-card"}`}>
           <div className="space-y-2">
-            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium">
               <input
                 type="checkbox"
                 checked={on}
@@ -330,13 +366,19 @@ function AutopilotCard() {
             </label>
             {on ? (
               <p className="text-xs text-warning">
-                Applications are being submitted without review. {sentToday} of {cap} sent today.
+                Applications are being submitted without review. {sentToday} of {cap} sent by ApplyNow today.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Nothing is submitted unless you press RUN APPLY.
+                Nothing is submitted unless you press RUN APPLY. {sentToday} of {cap} sent by ApplyNow today.
               </p>
             )}
+            {refusal ? (
+              <div role="alert" className="space-y-1 text-xs text-destructive">
+                <p>{refusal.said}</p>
+                {refusal.unmet.length ? <ul className="list-disc pl-4">{refusal.unmet.map((why) => <li key={why}>{why}</li>)}</ul> : null}
+              </div>
+            ) : null}
             {autoErr ? <ErrorLine error={autoErr} /> : null}
           </div>
 
@@ -360,6 +402,6 @@ function AutopilotCard() {
           </label>
         </div>
       )}
-    </DiagnosticsSection>
+    </div>
   );
 }

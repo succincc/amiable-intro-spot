@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 
 import { Cursor, Empty, ErrorLine, Section } from "@/components/mission-control/async-state";
-import { listAssessments, type AssessmentRow } from "@/lib/assessments.functions";
+import { Button } from "@/components/ui/button";
+import { listAssessments, setAssessmentDone, type AssessmentRow } from "@/lib/assessments.functions";
 import { AssessmentDetails } from "./assessment-details";
 
 const isOpen = (r: AssessmentRow) => r.status === "invited" || r.status === "reminded";
@@ -32,13 +34,32 @@ function delegationLabel(delegation: AssessmentRow["delegation"]) {
 }
 
 export function AssessmentsCard() {
+  const qc = useQueryClient();
   const fetchAssessments = useServerFn(listAssessments);
+  const markDone = useServerFn(setAssessmentDone);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ["assessments"],
     refetchInterval: 120_000,
     queryFn: () => fetchAssessments(),
   });
+
+  async function handleMark(id: string, what: "done" | "not_needed") {
+    if (what === "not_needed" && !window.confirm("Set this assessment aside? You will not be reminded about it.")) return;
+    setBusyId(id);
+    try {
+      const res = await markDone({ data: { id, what } });
+      toast(res.said);
+      await q.refetch();
+      void qc.invalidateQueries({ queryKey: ["activity"] });
+      void qc.invalidateQueries({ queryKey: ["notices"] });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update assessment.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   function toggleAnswer(key: string) {
     setRevealed((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -91,6 +112,10 @@ export function AssessmentsCard() {
                     </div>
 
                     <AssessmentDetails row={r} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" className="min-h-11" disabled={busyId === r.id} onClick={() => void handleMark(r.id, "done")}>I've done it</Button>
+                      <Button type="button" variant="outline" className="min-h-11" disabled={busyId === r.id} onClick={() => void handleMark(r.id, "not_needed")}>Not needed</Button>
+                    </div>
                     {ready.length ? (
                       <div className="space-y-1 border-l-2 border-border pl-2">
                         <div className="text-muted-foreground">ready</div>
@@ -141,6 +166,11 @@ export function AssessmentsCard() {
                 return (
                   <div key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <div className="w-full"><AssessmentDetails row={r} /></div>
+                    {r.status === "expired" ? (
+                      <div className="w-full py-1">
+                        <Button type="button" variant="outline" className="min-h-11" disabled={busyId === r.id} onClick={() => void handleMark(r.id, "done")}>I've done it</Button>
+                      </div>
+                    ) : null}
                     <span className={r.status === "completed" ? "text-success" : "text-muted-foreground"}>{r.status}</span>
                     <span>{r.provider || "assessment"}</span>
                     <span className="text-muted-foreground">· {formatKind(r.kind)}</span>

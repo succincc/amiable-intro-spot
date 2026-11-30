@@ -7,24 +7,48 @@ export function validateDiscoverySource(url: string, label: string) {
   if (!url.startsWith("https://")) throw new Error("URL must start with https://.");
   if (label.length > 120) throw new Error("Label must be 120 characters or fewer.");
 }
-export type DiscoveryRound = { mode: string; by_source: unknown; systems: unknown; unfamiliar: unknown };
+const BLOCKED_DISCOVERY_HOSTS = ["governmentjobs.com", "schooljobs.com", "linkedin.com", "indeed.com", "ziprecruiter.com", "monster.com", "glassdoor.com"] as const;
+export function isBlockedDiscoveryHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+    return BLOCKED_DISCOVERY_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+export type DiscoveryRound = { started_at?: string; mode: string; by_source: unknown; systems: unknown; unfamiliar: unknown };
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
-export const DISCOVERY_COLUMNS = ["listed", "listed_out", "eligible", "merged", "held", "qualified", "saved"] as const;
+export const DISCOVERY_COLUMNS = [
+  { key: "postings", label: "Found" },
+  { key: "dup_source", label: "Already from another source" },
+  { key: "dup_round", label: "Same job twice" },
+  { key: "dup_own", label: "Ours already" },
+  { key: "additional", label: "Additional" },
+  { key: "additional_eligible", label: "Additional and eligible" },
+  { key: "saved", label: "Saved" },
+] as const;
 export function sumDiscovery(rounds: DiscoveryRound[]) {
   const sources: Record<string, Record<string, number>> = {};
+  const modes: Record<string, "save" | "report"> = {};
   const systems: Record<string, number> = {};
   const unfamiliar: Record<string, number> = {};
+  let stoppedEarly = false;
   for (const round of rounds) {
-    for (const [key, value] of Object.entries(object(round.by_source))) {
+    const bySource = object(round.by_source);
+    if (bySource["stopped"]) stoppedEarly = true;
+    for (const [key, value] of Object.entries(bySource)) {
+      if (key === "stopped") continue;
+      const entry = object(value);
       const target = sources[key] ??= {};
-      for (const column of DISCOVERY_COLUMNS) target[column] = (target[column] ?? 0) + (Number(object(value)[column]) || 0);
+      for (const column of DISCOVERY_COLUMNS) target[column.key] = (target[column.key] ?? 0) + (Number(entry[column.key]) || 0);
+      modes[key] = entry["mode"] === "save" ? "save" : "report";
     }
     for (const [target, values] of [[systems, round.systems], [unfamiliar, round.unfamiliar]] as const) {
       for (const [key, value] of Object.entries(object(values))) target[key] = (target[key] ?? 0) + (Number(value) || 0);
     }
   }
   const top = (values: Record<string, number>) => Object.entries(values).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  return { sources, systems: top(systems), unfamiliar: top(unfamiliar), reportOnly: rounds.some((round) => round.mode === "report") };
+  return { sources, modes, stoppedEarly, systems: top(systems), unfamiliar: top(unfamiliar) };
 }

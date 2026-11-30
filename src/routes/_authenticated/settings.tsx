@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { SettingsControls } from "@/components/mission-control/settings-controls";
+import { getJourney } from "@/lib/journey.functions";
 export const Route = createFileRoute("/_authenticated/settings")({
   validateSearch: (search: Record<string, unknown>) => ({
     ...(typeof search["gmail"] === "string" ? { gmail: search["gmail"] } : {}),
@@ -22,9 +25,24 @@ export const Route = createFileRoute("/_authenticated/settings")({
 function Settings() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const rootNavigate = useNavigate();
+  const loadJourney = useServerFn(getJourney);
+  const journey = useQuery({ queryKey: ["journey"], queryFn: () => loadJourney(), refetchInterval: 60_000, refetchOnWindowFocus: true });
   const [gmailBanner, setGmailBanner] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (search.gmail === undefined && search.detail === undefined) return;
+    if (journey.isPending) return;
+    if (journey.data && !journey.data.running) {
+      void rootNavigate({
+        to: "/dashboard",
+        search: {
+          ...(search.gmail !== undefined ? { gmail: search.gmail } : {}),
+          ...(search.detail !== undefined ? { detail: search.detail } : {}),
+        },
+        replace: true,
+      });
+      return;
+    }
     if (search.gmail === "connected" || search.gmail === "failed") {
       setGmailBanner({ ok: search.gmail === "connected", text: search.detail ?? (search.gmail === "connected" ? "Gmail connected." : "Gmail connection failed.") });
     }
@@ -32,6 +50,6 @@ function Settings() {
       const { gmail: _gmail, detail: _detail, ...rest } = prev;
       return rest;
     }, replace: true });
-  }, [search.gmail, search.detail, navigate]);
+  }, [search.gmail, search.detail, journey.isPending, journey.data, navigate, rootNavigate]);
   return <SettingsControls gmailBanner={gmailBanner} />;
 }

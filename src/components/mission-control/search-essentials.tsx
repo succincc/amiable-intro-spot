@@ -62,7 +62,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
         </div>
       </Field>
       <Field label="home city"><TownField className={inputCls} value={homeCity} onType={setHomeCity} onChoose={(place) => setHomeCity([place.city, place.state].filter(Boolean).join(", "))} /></Field>
-      <Field label={`search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} note={`${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit`}>
+      <Field label={`search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} {...(stats.isPending ? {} : { note: `${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit` })}>
         <input type="range" min={0} max={100} className="w-full accent-primary" value={radius} onChange={(e) => set("radius_miles", Number(e.target.value))} />
       </Field>
       {technical ? <><div className="space-y-1">
@@ -109,7 +109,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
       <Field label="exclude companies"><Tags value={s.exclude_companies ?? []} onChange={(v) => set("exclude_companies", v)} /></Field>
       <Field label="no-go patterns"><Tags value={s.no_go_patterns ?? []} onChange={(v) => set("no_go_patterns", v)} /></Field>
       </> : null}
-      <Field label="sources">
+      {technical ? <Field label="sources">
         <div className="flex flex-wrap gap-3">
           {SOURCES.map((src) => (
             <label key={src} className="flex items-center gap-1">
@@ -119,15 +119,17 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
             </label>
           ))}
         </div>
-      </Field>
-      <p className="text-xs text-muted-foreground">ApplyNow never signs in to or applies on LinkedIn, Indeed, ZipRecruiter or Monster. Postings found there are applied to on the employer's own site when possible, otherwise listed for you to apply yourself.</p>
+      </Field> : null}
+      <p className="text-xs text-muted-foreground">ApplyNow never signs in to or applies on LinkedIn, Indeed, ZipRecruiter, Monster or Glassdoor. Postings found there are applied to on the employer's own site when possible, otherwise listed for you to apply yourself.</p>
       <SaveLine onSave={async () => {
-        if (!locs.length) throw new Error("add at least one location");
+        const effectiveLocs = locs.length ? locs : (!technical ? [(s.include_remote ?? true) ? "Remote" : (homeCity.trim() || "Remote")] : []);
+        if (!effectiveLocs.length) throw new Error("add at least one location");
         const cap = parseDailyCap(s.daily_cap);
         if (cap == null) throw new Error("daily cap must be between 1 and 1000");
         const { id: _id, updated_at: _u, ...rest } = s;
         const { error } = await supabase.from("search_config").update({
           ...rest,
+          locations: effectiveLocs,
           daily_cap: cap,
           employment_types: normalizeEmploymentTypes(s.employment_types),
           employment_unknown: s.employment_unknown ?? true,

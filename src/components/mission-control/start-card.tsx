@@ -7,8 +7,8 @@ import { Btn, Cursor, ErrorLine, Section } from "@/components/mission-control/as
 import { EmploymentTypesField, normalizeEmploymentTypes, type EmploymentTypeCode } from "@/components/mission-control/employment-types";
 import { supabase } from "@/integrations/supabase/client";
 import { aiKeyStatus } from "@/lib/aikey.functions";
-import { startBackfill } from "@/lib/engine.functions";
-import { STARTED, isStarted, readyToStart, setupSteps } from "@/lib/start";
+import { setAutopilotRunning } from "@/lib/journey.functions";
+import { isStarted, readyToStart, setupSteps } from "@/lib/start";
 
 /**
  * The first thing on the dashboard: what is left to set up, one button that
@@ -18,9 +18,10 @@ import { STARTED, isStarted, readyToStart, setupSteps } from "@/lib/start";
  */
 export function StartCard() {
   const qc = useQueryClient();
-  const backfill = useServerFn(startBackfill);
+  const switchRunning = useServerFn(setAutopilotRunning);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ said: string; unmet: string[] } | null>(null);
   const keyStatus = useServerFn(aiKeyStatus);
   const { access } = useRouteContext({ from: "/_authenticated" });
   const q = useQuery({
@@ -52,15 +53,24 @@ export function StartCard() {
     },
   });
 
-  async function set(patch: Record<string, boolean>) {
+  async function toggleRunning(on: boolean) {
     setBusy(true);
     setErr(null);
-    // The switches are newer than the generated types.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase.from("profile") as any).update(patch).eq("id", 1);
-    setBusy(false);
-    if (error) return setErr(error.message);
-    for (const key of ["start", "autopilot", "settings"]) void qc.invalidateQueries({ queryKey: [key] });
+    setRefusal(null);
+    try {
+      const res = await switchRunning({ data: { on } });
+      if (!res.ok) {
+        setRefusal({ said: res.said, unmet: res.unmet.map((u) => u.why) });
+      } else {
+        for (const key of ["journey", "activity", "start", "autopilot", "settings"]) {
+          void qc.invalidateQueries({ queryKey: [key] });
+        }
+      }
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Could not update Autopilot.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function updateEmployment(patch: { employment_types?: EmploymentTypeCode[] | null; employment_unknown?: boolean }) {
@@ -109,7 +119,7 @@ export function StartCard() {
                 ))}
               </div>
             ) : null}
-            <Btn disabled={busy} onClick={() => void set({ autopilot: false, auto_reply: false })}>pause</Btn>
+            <Btn disabled={busy} onClick={() => void toggleRunning(false)}>pause</Btn>
           </>
         ) : (
           <>
@@ -131,7 +141,7 @@ export function StartCard() {
                 onIncludeUnknownChange={(next) => void updateEmployment({ employment_unknown: next })}
               />
             </div>
-            <Btn variant="primary" className="w-full py-3 text-base" disabled={busy || !ready} onClick={() => void set({ ...STARTED }).then(() => backfill().catch(() => undefined))}>
+            <Btn variant="primary" className="w-full py-3 text-base" disabled={busy || !ready} onClick={() => void toggleRunning(true)}>
               {busy ? <>starting<span className="ap-cursor">_</span></> : "START"}
             </Btn>
             <p className="text-xs text-muted-foreground">
@@ -141,6 +151,12 @@ export function StartCard() {
             </p>
           </>
         )}
+        {refusal ? (
+          <div role="alert" className="space-y-1 text-xs text-destructive">
+            <p>{refusal.said}</p>
+            {refusal.unmet.length ? <ul className="list-disc pl-4">{refusal.unmet.map((why) => <li key={why}>{why}</li>)}</ul> : null}
+          </div>
+        ) : null}
         {err ? <ErrorLine error={err} /> : null}
       </div>
     </Section>

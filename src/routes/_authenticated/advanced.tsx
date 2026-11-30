@@ -15,7 +15,15 @@ function Advanced() {
   const { access } = Route.useRouteContext();
   return <div className="space-y-6"><h1 className="text-xl font-medium">Advanced</h1>
     <p className="text-sm text-muted-foreground">Technical controls and diagnostics. Autopilot runs without any of these; START and STOP are on Home.</p>
-    <div className="flex flex-wrap gap-3 text-sm text-primary"><Link to="/jobs" className="min-h-11 py-3 underline">Jobs</Link><Link to="/answers" className="min-h-11 py-3 underline">Answers</Link>{access === "owner" ? <Link to="/admin" className="min-h-11 py-3 underline">Admin</Link> : null}</div>
     <DashboardDiagnostics /><SettingsControls advanced isOwner={access === "owner"} />
+    <section className="space-y-2 border-t border-border pt-4">
+      <h2 className="text-sm font-medium">Links</h2>
+      <div className="flex flex-wrap gap-4 text-sm text-primary">
+        <Link to="/jobs" className="min-h-11 py-3 underline">Jobs</Link>
+        <Link to="/answers" className="min-h-11 py-3 underline">Answers</Link>
+        <Link to="/practice" className="min-h-11 py-3 underline">Practice</Link>
+        {access === "owner" ? <Link to="/admin" className="min-h-11 py-3 underline">Admin</Link> : null}
+      </div>
+    </section>
   </div>;
 }

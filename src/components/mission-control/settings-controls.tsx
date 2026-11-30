@@ -4,7 +4,7 @@ import { addEligibleTitles, afterResume } from "@/lib/setup.functions";
 import { cleanResumeText } from "@/lib/resume-parse";
 import { CallingExtra } from "@/components/mission-control/calling-extra";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
@@ -18,11 +18,15 @@ import {
   type Company, type Profile, type SearchConfig,
 } from "@/hooks/use-mission-control";
 import { addCompanyByUrl, syncAnswers } from "@/lib/engine.functions";
-import { listSiteAccounts, saveSiteAccount } from "@/lib/site-accounts.functions";
+import { listSiteAccounts, removeSiteAccount, saveSiteAccount } from "@/lib/site-accounts.functions";
 import { LargeEmployerImport } from "@/components/mission-control/large-employer-import";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { GmailSettings } from "@/components/mission-control/gmail-settings";
 import { InterviewCalendar } from "@/components/mission-control/interview-calendar";
 import { CommunicationCard } from "@/components/mission-control/communication-card";
+import { NoticesCard } from "@/components/mission-control/notices-card";
+import { SchedulingCard } from "@/components/mission-control/scheduling-card";
 import { ArchiveCard } from "@/components/mission-control/archive-card";
 import { extractResumeText, looksScanned } from "@/lib/resume-parse";
 import bridgeCode from "../../../gmail-bridge/Code.gs?raw";
@@ -33,6 +37,7 @@ import { SearchEssentials } from "./search-essentials";
 import { DiscoverySources } from "./discovery-sources";
 
 export function SettingsControls({ advanced = false, isOwner = false, gmailBanner = null }: { advanced?: boolean; isOwner?: boolean; gmailBanner?: { ok: boolean; text: string } | null }) {
+  const navigate = useNavigate();
   const q = useQuery({ queryKey: ["settings"], queryFn: async () => {
     const [p, s] = await Promise.all([supabase.from("profile").select("*").eq("id", 1).single(), supabase.from("search_config").select("*").eq("id", 1).single()]);
     if (p.error) throw p.error; if (s.error) throw s.error;
@@ -43,16 +48,28 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
   return <div className="space-y-3">
     {gmailBanner ? <p role="status" className={gmailBanner.ok ? "text-success" : "text-warning"}>{gmailBanner.text}</p> : null}
     {advanced ? <>
-      <AgentBlock /><ApplyingBlock initial={q.data.profile} /><ExperienceBlock /><CompaniesBlock isOwner={isOwner} />
+      <ApplyingBlock initial={q.data.profile} />
+      <ExperienceBlock />
+      <CompaniesBlock isOwner={isOwner} />
       <SearchEssentials technical initial={q.data.search} profile={q.data.profile} />
       <EmailBlock initial={q.data.profile} open={false} />
-      <Block title="writing key (free, 3 minutes)"><AiKey /></Block>
-      <Block title="calling (optional extra)"><CallingExtra initial={q.data.profile as unknown as Record<string, unknown>} /></Block>
+      <Block title="Writing key and backup key"><AiKey /></Block>
+      <Block title="Calling (optional, paid by the person)"><CallingExtra initial={q.data.profile as unknown as Record<string, unknown>} /></Block>
+      <AgentBlock />
+      <Block title="My archive"><ArchiveCard /></Block>
     </> : <>
-      <ProfileBlock initial={q.data.profile} /><ResumeUpload initial={q.data.profile} />
+      <ResumeUpload initial={q.data.profile} />
+      <Block title="Email" open><GmailSettings /></Block>
       <SearchEssentials key={`titles-${q.data.search.titles?.length ?? 0}`} initial={q.data.search} profile={q.data.profile} />
-      <Block title="email" open><GmailSettings /></Block>
-      <CommunicationCard /><DiscoverySources /><ArchiveCard />
+      <ProfileBlock initial={q.data.profile} />
+      <InterviewAvailabilityBlock initial={q.data.profile} />
+      <SchedulingCard />
+      <CommunicationCard />
+      <EmailMeBlock initial={q.data.profile} />
+      <NoticesCard />
+      <div className="pt-2">
+        <Btn className="min-h-11" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: "/", replace: true }); }}>Sign out</Btn>
+      </div>
     </>}
   </div>;
 }
@@ -98,7 +115,7 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
     <Block title="profile" open={contactOnly}>
       <div className="grid gap-3 sm:grid-cols-2">
         {TEXT_FIELDS.filter(([key]) => !contactOnly || ["full_name", "email", "phone"].includes(key)).map(([k, label]) => (
-          <Field key={k} label={label}>
+          <Field key={k} label={label} {...(k === "date_of_birth" ? { note: "Used only to work out whether you are 18 or over. Never typed into an employer's form." } : {})}>
             {k === "city" ? (
               // The town is chosen from a list as it is typed, and brings its
               // state, country and postal code with it.
@@ -345,8 +362,12 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
   const [acctPassword, setAcctPassword] = useState("");
   const [acctBusy, setAcctBusy] = useState(false);
   const [acctMsg, setAcctMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [shownPasswords, setShownPasswords] = useState<Record<string, boolean>>({});
+  const [confirmRemoveHost, setConfirmRemoveHost] = useState<string | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const saveAccountFn = useServerFn(saveSiteAccount);
   const listAccountsFn = useServerFn(listSiteAccounts);
+  const removeAccountFn = useServerFn(removeSiteAccount);
 
   async function saveAccount() {
     // Paste a whole job URL if you like; only the host matters, and typing
@@ -384,7 +405,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
   });
 
   return (
-    <Block title="applying" open={!createAccounts}>
+    <Block title="Applying: portal accounts" open={false}>
       <div className="space-y-1">
         <label className="flex items-center gap-2 text-xs">
           <input
@@ -458,10 +479,10 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
         ) : (
           <div className="space-y-2">
             {accounts.data.map((a) => (
-              <div key={a.host} className="border-b border-border pb-1 last:border-0">
-                <div className="break-all">{a.host}</div>
+              <div key={a.host} className="space-y-1 border-b border-border pb-2 last:border-0">
+                <div className="break-all font-medium">{a.host}</div>
                 <div className="text-muted-foreground">
-                  {a.email} · <span className="select-all break-all">{a.password}</span>
+                  {a.email} · <span className={shownPasswords[a.host] ? "select-all break-all" : ""}>{shownPasswords[a.host] ? a.password : "••••••••"}</span>
                 </div>
                 <div
                   className={
@@ -476,15 +497,44 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
                   {a.note ? ` — ${a.note}` : ""}
                   {a.session_updated_at ? " · session synced" : ""}
                 </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Btn className="min-h-11" onClick={() => setShownPasswords((prev) => ({ ...prev, [a.host]: !prev[a.host] }))}>
+                    {shownPasswords[a.host] ? "Hide" : "Show"}
+                  </Btn>
+                  <Btn variant="danger" className="min-h-11" onClick={() => setConfirmRemoveHost(a.host)}>
+                    Remove
+                  </Btn>
+                </div>
               </div>
             ))}
           </div>
         )}
-        <p className="text-muted-foreground">
-          Passwords are shown so you can sign in yourself. Anyone who can read this page can already
-          read your resume and inbox, so hiding them here would protect nothing.
-        </p>
       </div>
+      <Dialog open={confirmRemoveHost !== null} onOpenChange={(open) => { if (!open) setConfirmRemoveHost(null); }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogTitle>Remove saved portal account?</DialogTitle>
+          <DialogDescription>Remove the stored sign-in for {confirmRemoveHost ?? ""}?</DialogDescription>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setConfirmRemoveHost(null)}>Cancel</Button>
+            <Button type="button" variant="destructive" className="min-h-11" disabled={removeBusy} onClick={async () => {
+              if (!confirmRemoveHost) return;
+              setRemoveBusy(true);
+              try {
+                const res = await removeAccountFn({ data: { host: confirmRemoveHost } });
+                if (!res.ok) setAcctMsg({ ok: false, text: res.message });
+                else {
+                  setConfirmRemoveHost(null);
+                  void qc.invalidateQueries({ queryKey: ["site-accounts"] });
+                }
+              } catch (error) {
+                setAcctMsg({ ok: false, text: error instanceof Error ? error.message : "Could not remove account." });
+              } finally {
+                setRemoveBusy(false);
+              }
+            }}>Remove</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <div className="space-y-2 border border-border p-2 text-xs">
         <div className="text-muted-foreground">
@@ -525,6 +575,9 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
             {acctMsg.text}
           </p>
         ) : null}
+        <p className="text-muted-foreground">
+          For an employer's own careers portal only. A job board's sign-in (LinkedIn, Indeed, ZipRecruiter, Monster, Glassdoor) is never stored.
+        </p>
       </div>
     </Block>
   );
@@ -554,7 +607,7 @@ function AgentBlock() {
   }
 
   return (
-    <Block title="Optional: Chrome extension" open={!online}>
+    <Block title="Optional: Chrome extension" open={false}>
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
         <div><div className="text-muted-foreground">status</div><div className={online ? "text-success" : "text-muted-foreground"}>{online ? "● online" : "○ offline"}</div></div>
         <div><div className="text-muted-foreground">state</div>{agent?.state ?? "idle"}</div>
@@ -590,14 +643,93 @@ for the postings marked "needs you — human check":
 const BRIDGE_SETUP = (bridgeCode.match(/SETUP[\s\S]*?Executions, in the left sidebar\./)?.[0] ?? "")
   .split("\n").map((l) => l.replace(/^\s*\*\s?/, "")).join("\n");
 
+function InterviewAvailabilityBlock({ initial }: { initial: Profile }) {
+  const qc = useQueryClient();
+  const [availability, setAvailability] = useState(initial.availability ?? "");
+  const [availabilitySaved, setAvailabilitySaved] = useState(false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  return (
+    <Block title="When you can interview" open>
+      <InterviewCalendar
+        initialSlots={(initial as Profile & { availability_slots?: unknown }).availability_slots}
+        initialHolds={(initial as Profile & { interview_holds?: unknown }).interview_holds}
+        zone={String((initial as Profile & { timezone?: string | null }).timezone ?? "") || "America/New_York"}
+      />
+      <div className="space-y-1">
+        <label className="block text-xs" htmlFor="availability">when i can interview, in words</label>
+        <input
+          id="availability"
+          className={`${inputCls} min-h-11`}
+          placeholder="weekdays between 9am and 5pm Eastern, with a day's notice"
+          maxLength={300}
+          value={availability}
+          onChange={(e) => { setAvailability(e.target.value); setAvailabilitySaved(false); }}
+          onBlur={async () => {
+            setSaveErr(null);
+            const { error } = await supabase.from("profile").update({ availability: availability.trim() || null }).eq("id", 1);
+            if (error) setSaveErr(error.message); else { setAvailabilitySaved(true); void qc.invalidateQueries({ queryKey: ["settings"] }); }
+          }}
+        />
+        <p className="text-xs text-muted-foreground">written once, in your own words. if google calendar access was granted when gmail was connected, replies offer specific free hours inside these times — it sees only when you are busy, never what an event is. otherwise this is offered as it stands. left empty, replies say your schedule is flexible and ask them to name a time.{availabilitySaved ? " saved." : ""}</p>
+        {saveErr ? <ErrorLine error={saveErr} /> : null}
+      </div>
+    </Block>
+  );
+}
+
+function EmailMeBlock({ initial }: { initial: Profile }) {
+  const qc = useQueryClient();
+  const [dailySummary, setDailySummary] = useState(initial.daily_summary ?? false);
+  const [notify, setNotify] = useState((initial as Profile & { notify_moments?: boolean | null }).notify_moments !== false);
+  const [followUp, setFollowUp] = useState(initial.follow_up ?? false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  return (
+    <Block title="Email me" open>
+      <div className="space-y-1">
+        <label className="flex min-h-11 items-center gap-2 text-xs">
+          <input type="checkbox" checked={dailySummary} onChange={async (e) => {
+            const v = e.target.checked;
+            setDailySummary(v); setSaveErr(null);
+            const { error } = await supabase.from("profile").update({ daily_summary: v }).eq("id", 1);
+            if (error) { setDailySummary(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
+          }} />
+          email me a summary of each day
+        </label>
+        <p className="text-xs text-muted-foreground">off: nothing is sent. on: one email each morning to your own gmail — what was applied to in the last 24 hours, which replies are worth reading, what is stuck and why, and how much is waiting.</p>
+      </div>
+      <div className="space-y-1">
+        <label className="flex min-h-11 items-center gap-2 text-xs">
+          <input type="checkbox" checked={notify} onChange={async (e) => {
+            const v = e.target.checked;
+            setNotify(v); setSaveErr(null);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const { error } = await (supabase.from("profile") as any).update({ notify_moments: v }).eq("id", 1);
+            if (error) { setNotify(!v); setSaveErr(error.message); } else { void qc.invalidateQueries({ queryKey: ["settings"] }); void qc.invalidateQueries({ queryKey: ["notices"] }); }
+          }} />
+          email me when an interview is booked, an assessment arrives, or an offer comes
+        </label>
+        <p className="text-xs text-muted-foreground">on: one email to your own gmail for each. an interview comes with its time, how to join, a calendar file, and what the posting asks for beside your resume; a link to pick a time, an assessment and an offer are passed on as they are. also one if the system itself stops working. off: interviews are still marked on your calendar of windows, quietly.</p>
+      </div>
+      <div className="space-y-1">
+        <label className="flex min-h-11 items-center gap-2 text-xs">
+          <input type="checkbox" checked={followUp} onChange={async (e) => {
+            const v = e.target.checked;
+            setFollowUp(v); setSaveErr(null);
+            const { error } = await supabase.from("profile").update({ follow_up: v }).eq("id", 1);
+            if (error) { setFollowUp(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
+          }} />
+          email the employer after each application, with my resume attached
+        </label>
+        <p className="text-xs text-muted-foreground">off: nothing is sent. on: after an application goes in, a short note written for that role is sent from your gmail to the contact address the employer publishes on its own site. one per employer a month, at most 25 a day, and none where no address is published.</p>
+      </div>
+      {saveErr ? <ErrorLine error={saveErr} /> : null}
+    </Block>
+  );
+}
+
 function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
   const qc = useQueryClient();
   const [autoReply, setAutoReply] = useState(initial.auto_reply ?? false);
-  const [followUp, setFollowUp] = useState(initial.follow_up ?? false);
-  const [dailySummary, setDailySummary] = useState(initial.daily_summary ?? false);
-  const [notify, setNotify] = useState((initial as Profile & { notify_moments?: boolean | null }).notify_moments !== false);
-  const [availability, setAvailability] = useState(initial.availability ?? "");
-  const [availabilitySaved, setAvailabilitySaved] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const sync = useQuery({
@@ -615,7 +747,6 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
 
   return (
     <Block title="email" open={open}>
-      <GmailSettings />
       <div className="space-y-1" id="email-switches">
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={autoReply} onChange={async (e) => {
@@ -626,76 +757,8 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
           }} />
           send replies to interview requests without showing me first
         </label>
-        <p className="text-xs text-muted-foreground">off: drafts wait here. on: a reply to a scheduling request goes out within five minutes. offers and assessments always wait, whatever this is set to.</p>
+        <p className="text-xs text-muted-foreground">off: drafts wait here. on: a reply to a scheduling request goes out within about half an hour. offers and assessments always wait, whatever this is set to.</p>
         {saveErr ? <ErrorLine error={saveErr} /> : null}
-      </div>
-
-      <CommunicationCard />
-      <div className="space-y-1">
-        <div className="text-xs">interview calendar</div>
-        <InterviewCalendar
-          initialSlots={(initial as Profile & { availability_slots?: unknown }).availability_slots}
-          initialHolds={(initial as Profile & { interview_holds?: unknown }).interview_holds}
-          zone={String((initial as Profile & { timezone?: string | null }).timezone ?? "") || "America/New_York"}
-        />
-      </div>
-
-      <div className="space-y-1">
-        <label className="block text-xs" htmlFor="availability">when i can interview, in words</label>
-        <input
-          id="availability"
-          className="w-full border border-border bg-background px-2 py-1 text-xs"
-          placeholder="weekdays between 9am and 5pm Eastern, with a day's notice"
-          maxLength={300}
-          value={availability}
-          onChange={(e) => { setAvailability(e.target.value); setAvailabilitySaved(false); }}
-          onBlur={async () => {
-            setSaveErr(null);
-            const { error } = await supabase.from("profile").update({ availability: availability.trim() || null }).eq("id", 1);
-            if (error) setSaveErr(error.message); else { setAvailabilitySaved(true); void qc.invalidateQueries({ queryKey: ["settings"] }); }
-          }}
-        />
-        <p className="text-xs text-muted-foreground">written once, in your own words. if google calendar access was granted when gmail was connected, replies offer specific free hours inside these times — it sees only when you are busy, never what an event is. otherwise this is offered as it stands. left empty, replies say your schedule is flexible and ask them to name a time.{availabilitySaved ? " saved." : ""}</p>
-      </div>
-
-      <div className="space-y-1">
-        <label className="flex items-center gap-2 text-xs">
-          <input type="checkbox" checked={followUp} onChange={async (e) => {
-            const v = e.target.checked;
-            setFollowUp(v); setSaveErr(null);
-            const { error } = await supabase.from("profile").update({ follow_up: v }).eq("id", 1);
-            if (error) { setFollowUp(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
-          }} />
-          email the employer after each application, with my resume attached
-        </label>
-        <p className="text-xs text-muted-foreground">off: nothing is sent. on: after an application goes in, a short note written for that role is sent from your gmail to the contact address the employer publishes on its own site. one per employer a month, at most 25 a day, and none where no address is published.</p>
-      </div>
-
-      <div className="space-y-1">
-        <label className="flex items-center gap-2 text-xs">
-          <input type="checkbox" checked={dailySummary} onChange={async (e) => {
-            const v = e.target.checked;
-            setDailySummary(v); setSaveErr(null);
-            const { error } = await supabase.from("profile").update({ daily_summary: v }).eq("id", 1);
-            if (error) { setDailySummary(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
-          }} />
-          email me a summary of each day
-        </label>
-        <p className="text-xs text-muted-foreground">off: nothing is sent. on: one email each morning to your own gmail — what was applied to in the last 24 hours, which replies are worth reading, what is stuck and why, and how much is waiting.</p>
-      </div>
-
-      <div className="space-y-1">
-        <label className="flex items-center gap-2 text-xs">
-          <input type="checkbox" checked={notify} onChange={async (e) => {
-            const v = e.target.checked;
-            setNotify(v); setSaveErr(null);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const { error } = await (supabase.from("profile") as any).update({ notify_moments: v }).eq("id", 1);
-            if (error) { setNotify(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
-          }} />
-          email me when an interview is booked, an assessment arrives, or an offer comes
-        </label>
-        <p className="text-xs text-muted-foreground">on: one email to your own gmail for each. an interview comes with its time, how to join, a calendar file, and what the posting asks for beside your resume; a link to pick a time, an assessment and an offer are passed on as they are. also one if the system itself stops working. off: interviews are still marked on your calendar of windows, quietly.</p>
       </div>
 
       <div className="space-y-1 border border-border p-2 text-xs">

@@ -17,35 +17,56 @@ export const reviewQueryOptions = queryOptions({
   staleTime: 30_000,
 });
 
-const GROUPS: Array<{ source: ReviewItem["source"]; title: string }> = [
-  { source: "fact", title: "Assumed on your behalf: please confirm" },
-  { source: "statement", title: "One answer for every application: please answer" },
-  { source: "question", title: "Applications waiting on you" },
-  { source: "answer", title: "Saved answers we can't confirm you gave" },
+const GROUPS: Array<{ key: string; title: string; subtitle?: string; match: (item: ReviewItem) => boolean }> = [
+  { key: "fact", title: "Assumed on your behalf: please confirm", match: (item) => item.source === "fact" && item.reason !== "selfid_preference" },
+  {
+    key: "selfid",
+    title: "Voluntary self-identification: your standing choice",
+    subtitle: "Optional. Choose once for each, or skip. If you skip, we leave these questions empty where a form allows it, and an application whose form insists on an answer waits for you. We never choose for you.",
+    match: (item) => item.reason === "selfid_preference",
+  },
+  { key: "statement", title: "One answer for every application: please answer", match: (item) => item.source === "statement" && item.reason !== "selfid_preference" },
+  { key: "question", title: "Applications waiting on you", match: (item) => item.source === "question" && item.reason !== "selfid_preference" },
+  { key: "answer", title: "Saved answers we can't confirm you gave", match: (item) => item.source === "answer" && item.reason !== "selfid_preference" },
 ];
 
-export function ReviewCard() {
+export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questions" }) {
   const load = useServerFn(listReview);
   const q = useQuery({ ...reviewQueryOptions, queryFn: () => load() });
   const [feedback, setFeedback] = useState<string | null>(null);
+  const title = mode === "setup" ? "What we will say for you" : mode === "questions" ? "Questions" : "Review what we send for you";
 
   if (q.isPending) {
-    return <Section title="Review what we send for you"><Cursor /></Section>;
+    return <Section title={title}><Cursor /></Section>;
   }
   if (q.error) {
-    return <Section title="Review what we send for you"><ErrorLine error={q.error} onRetry={() => void q.refetch()} /></Section>;
+    return <Section title={title}><ErrorLine error={q.error} onRetry={() => void q.refetch()} /></Section>;
   }
 
+  const orderedGroups = mode === "setup"
+    ? GROUPS.filter((g) => g.key !== "question")
+    : mode === "questions"
+      ? [...GROUPS.filter((g) => g.key === "question"), ...GROUPS.filter((g) => g.key !== "question")]
+      : GROUPS;
+  const totalVisible = orderedGroups.reduce((n, g) => n + q.data.items.filter(g.match).length, 0);
+
   return (
-    <Section title="Review what we send for you">
+    <Section title={title}>
       {feedback ? <p role="status" className="break-words text-sm text-success">{feedback}</p> : null}
+      {!q.data.ready ? <p className="text-xs text-muted-foreground">This list opens after the next update.</p> : null}
+      {totalVisible === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {mode === "questions" ? "No questions. Nothing is waiting on you." : "Nothing to confirm. Nothing is assumed for you."}
+        </p>
+      ) : null}
       <div className="space-y-5">
-        {GROUPS.map((group) => {
-          const items = q.data.items.filter((item) => item.source === group.source);
+        {orderedGroups.map((group) => {
+          const items = q.data.items.filter(group.match);
           if (!items.length) return null;
           return (
-            <div key={group.source} className="space-y-3">
+            <div key={group.key} className="space-y-3">
               <h3 className="text-sm font-medium">{group.title}</h3>
+              {group.subtitle ? <p className="break-words text-xs text-muted-foreground">{group.subtitle}</p> : null}
               {items.map((item) => (
                 <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
               ))}
@@ -53,7 +74,7 @@ export function ReviewCard() {
           );
         })}
       </div>
-      <KnowledgeSummary />
+      {mode !== "setup" ? <KnowledgeSummary /> : null}
     </Section>
   );
 }
@@ -66,6 +87,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
   const [error, setError] = useState<string | null>(null);
   const choices = item.kind === "choice" || item.kind === "yesno";
   const disabled = reviewItemDisabled(item.source, ready);
+  const isSelfId = item.reason === "selfid_preference";
 
   async function submit(answer: string, skip = false) {
     if (draft.saving || disabled || (!skip && !answer.trim())) return;
@@ -104,7 +126,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           {item.employer ? <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-1 text-xs text-cyan">{item.employer}</span> : null}
           <h4 id={`${id}-question`} className="break-words text-sm font-medium">{item.question}</h4>
           {item.onFile !== null ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
-          {(item.source === "fact" || item.source === "statement") && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
+          {(item.source === "fact" || item.source === "statement" || isSelfId) && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
           {item.source === "question" ? <p className="text-xs text-muted-foreground">frees {item.frees} of {item.blocks}</p> : null}
         </div>
         {choices ? (
@@ -136,7 +158,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           ) : null}
           {item.skippable && item.source !== "statement" ? (
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => void submit("", true)}>
-              Skip (I prefer not to say)
+              {isSelfId ? "Skip for now" : "Skip (I prefer not to say)"}
             </Button>
           ) : null}
         </div>

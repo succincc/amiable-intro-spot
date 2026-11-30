@@ -20,7 +20,14 @@ export const Route = createFileRoute("/_authenticated/inbox")({
   component: Inbox,
 });
 
-const CATS = ["interview", "offer", "action_needed", "rejection", "confirmation", "other"];
+const CATS: Array<{ key: string; label: string }> = [
+  { key: "interview", label: "Interviews" },
+  { key: "offer", label: "Offers" },
+  { key: "action_needed", label: "Needs a reply" },
+  { key: "rejection", label: "Not selected" },
+  { key: "confirmation", label: "Receipts" },
+  { key: "other", label: "Other" },
+];
 const COLOR: Record<string, string> = {
   action_needed: "bg-warning", interview: "bg-success", offer: "bg-cyan", rejection: "bg-destructive",
   confirmation: "bg-primary", other: "bg-muted-foreground",
@@ -55,19 +62,19 @@ function Inbox() {
     <div className="space-y-3">
       <div className="flex gap-1 overflow-x-auto pb-1 text-xs">
         {CATS.map((c) => {
-          const unread = all.filter((e) => e.category === c && !e.is_read).length;
+          const unread = all.filter((e) => e.category === c.key && !e.is_read).length;
           return (
-            <button key={c} onClick={() => setCat(cat === c ? null : c)} className={`whitespace-nowrap border px-2 py-1 ${cat === c ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
-              {c}{unread ? <span className="ml-1 text-warning">{unread}</span> : null}
+            <button type="button" key={c.key} onClick={() => setCat(cat === c.key ? null : c.key)} className={`min-h-11 whitespace-nowrap border px-3 py-2 ${cat === c.key ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
+              {c.label}{unread ? <span className="ml-1 text-warning">{unread}</span> : null}
             </button>
           );
         })}
       </div>
-      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} /> : !rows.length ? <Empty>no job email yet.</Empty> : (
+      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : !rows.length ? <Empty>No messages from employers yet.</Empty> : (
         <div className="divide-y divide-border border border-border text-xs">
           {rows.map((e) => (
             <div key={e.id}>
-              <button onClick={() => toggle(e.id, e.is_read)} className="flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-accent">
+              <button type="button" aria-expanded={open === e.id} onClick={() => toggle(e.id, e.is_read)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-accent">
                 <span className={`h-3 w-1.5 ${COLOR[e.category ?? "other"] ?? "bg-muted-foreground"}`} />
                 <span className={`w-32 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>{e.from_addr}</span>
                 <span className={`min-w-0 flex-1 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>{e.subject}</span>
@@ -76,15 +83,15 @@ function Inbox() {
                 <span className="w-8 text-right text-muted-foreground">{relTime(e.received_at)}</span>
               </button>
               {open === e.id ? (
-                <div className="space-y-2 bg-card p-2">
-                  <pre className="whitespace-pre-wrap">{e.body ?? e.snippet}</pre>
+                <div className="space-y-2 bg-card p-3">
+                  <div className="whitespace-pre-wrap break-words text-sm">{e.body ?? e.snippet}</div>
                   {e.reply_error?.startsWith("held:") ? (
-                    <div className="border border-warning/60 p-2 text-warning">Not sent automatically: {e.reply_error.slice(5).trim()}</div>
+                    <div className="break-words border border-warning/60 p-2 text-warning">Not sent automatically: {e.reply_error.slice(5).trim()}</div>
                   ) : null}
                   {e.reply_state === "failed" && e.reply_error === "sending" ? (
-                    <div className="border border-warning/60 p-2 text-warning">This may already have been sent; check your Gmail Sent folder</div>
+                    <div className="break-words border border-warning/60 p-2 text-warning">This may already have been sent; check your Gmail Sent folder</div>
                   ) : e.reply_state === "failed" && e.reply_error && !e.reply_error.startsWith("held:") ? (
-                    <div className="border border-destructive/60 p-2 text-destructive">reply failed: {e.reply_error}</div>
+                    <div className="break-words border border-destructive/60 p-2 text-destructive">Reply failed: {e.reply_error}</div>
                   ) : null}
                   {e.reply_draft && e.reply_state !== "sent" && !(e.reply_state === "failed" && e.reply_error === "sending") ? (
                     <ReplyEditor key={e.id + (e.reply_draft ?? "")} id={e.id} draft={e.reply_draft} state={e.reply_state} onDone={() => void qc.invalidateQueries({ queryKey: ["emails"] })} />
@@ -119,12 +126,14 @@ function ReplyEditor({ id, draft, state, onDone }: { id: string; draft: string; 
   }
   return (
     <div className="space-y-2 border border-border p-2">
-      <div className="text-muted-foreground">reply draft{state === "approved" ? " — queued, the Gmail bridge sends it within 5 minutes" : ""}</div>
+      <div className="break-words text-muted-foreground">
+        {state === "approved" ? "Queued. It is sent by the next mail round, within about half an hour." : "Reply draft"}
+      </div>
       <textarea rows={8} className={inputCls} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="flex flex-wrap gap-2">
-        <Btn variant="primary" disabled={busy || !text.trim()} onClick={() => save({ reply_draft: text, reply_state: "approved", reply_error: null, reply_by: "person" })}>send</Btn>
-        <Btn disabled={busy} onClick={() => save({ reply_state: "none", reply_draft: null, reply_error: "discarded" })}>discard</Btn>
-        <Btn disabled={busy} onClick={() => save({ reply_draft: null })}>rewrite</Btn>
+        <Btn variant="primary" className="min-h-11" disabled={busy || !text.trim()} onClick={() => save({ reply_draft: text, reply_state: "approved", reply_error: null, reply_by: "person" })}>Send</Btn>
+        <Btn className="min-h-11" disabled={busy} onClick={() => save({ reply_state: "none", reply_draft: null, reply_error: "discarded" })}>Discard</Btn>
+        <Btn className="min-h-11" disabled={busy} onClick={() => save({ reply_draft: null })}>Rewrite</Btn>
       </div>
       {err ? <ErrorLine error={err} /> : null}
     </div>

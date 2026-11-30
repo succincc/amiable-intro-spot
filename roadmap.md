@@ -51,3 +51,16 @@
 - [ ] Engineer follow-up: recordHandledMyself currently rejects apply_yourself jobs; permitted scope excludes changing the engine.
 - [ ] Engineer follow-up: sync-scripts.test.ts expects journey calls to remain unwired; permitted scope excludes editing this test.
 - [ ] Engineer follow-up: schemacheck reports jobs.full_description behind although the generated types include the computed full_description function, not a physical column.
+
+# LOVABLE-3.0 Part 2 and Part 3 (UI Overhaul)
+- [x] Part 2.1: Job boards copy and Glassdoor/opened updates (BOARDS.md prompts 1-3)
+- [x] Part 2.2: Discovery card new columns and Discovery sources new kinds + blocked-host warning (DISCOVERY.md)
+- [x] Part 2.3: Voluntary self-identification group in review-card.tsx (DEFAULTS.md)
+- [x] Part 2.4: Immediate notices, urgent feed items, scheduling prefs, book-from-links, assessments, calling copy (LOVABLE-COMMS.md prompts 1-6)
+- [x] Part 2.5: Sent application note styling in jobs.tsx
+- [x] Part 3 Prompt A: Shell navigation, badges, brand, running dot, defects 13.1 & 13.9
+- [x] Part 3 Prompt B: Setup 4-step flow + START, /settings gmail forwarding, defect 13.7
+- [x] Part 3 Prompt C: Home after START, truthful counts, booked interviews, offers, collapsed apply-yourself, defects 13.10 & 13.11
+- [x] Part 3 Prompt D: Questions (/review), Inbox (/inbox), Settings (/settings) section 8, defects 13.5 & 13.8
+- [x] Part 3 Prompt E: Advanced (/advanced) section 9 collapsible sections, defects 13.2, 13.3, 13.4, 13.6, section 12 wording
+- [x] Part 3 Prompt F: Final verification of LOVABLE-COMMS.md prompts 1-6 in final layout + section 16 checks

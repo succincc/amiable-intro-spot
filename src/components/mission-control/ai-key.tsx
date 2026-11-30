@@ -10,7 +10,7 @@ import { aiKeyStatus, clearAiKey, clearBackupKey, saveAiKey, saveBackupKey } fro
  * answers. Three minutes, no card. The page is told only whether one is
  * saved.
  */
-export function AiKey() {
+export function AiKey({ primaryOnly = false }: { primaryOnly?: boolean }) {
   const qc = useQueryClient();
   const status = useServerFn(aiKeyStatus);
   const save = useServerFn(saveAiKey);
@@ -29,6 +29,8 @@ export function AiKey() {
 
   return (
     <div className="space-y-3 text-xs">
+      {q.isPending ? <div aria-busy="true" className="h-14 animate-pulse bg-muted" /> : null}
+      {q.data?.ok === false ? <p role="alert" className="text-warning">{q.data.message}</p> : null}
       <p className="text-muted-foreground">
         the model that writes a resume for each posting and answers the open questions on forms is free, but its daily allowance belongs to a Google account. with your own key, your applications are written on your own allowance. free, no card.
       </p>
@@ -51,12 +53,13 @@ export function AiKey() {
           setMsg(r.ok ? { ok: true, text: "saved. your next round is written on your own allowance." } : { ok: false, text: r.message });
           if (r.ok) setKey("");
           void qc.invalidateQueries({ queryKey: ["ai-key"] });
+          void qc.invalidateQueries({ queryKey: ["journey"] });
         }}>{busy ? "checking…" : "save"}</Btn>
-        {set ? <Btn disabled={busy} onClick={async () => { setMsg(null); const r = await clear(); setMsg(r.ok ? { ok: true, text: "removed." } : { ok: false, text: r.message }); void qc.invalidateQueries({ queryKey: ["ai-key"] }); }}>remove my key</Btn> : null}
+        {set ? <Btn disabled={busy} onClick={async () => { setMsg(null); const r = await clear(); setMsg(r.ok ? { ok: true, text: "removed." } : { ok: false, text: r.message }); void qc.invalidateQueries({ queryKey: ["ai-key"] }); void qc.invalidateQueries({ queryKey: ["journey"] }); }}>remove my key</Btn> : null}
       </div>
       {msg ? <div className={msg.ok ? "text-success" : "text-destructive"}>{msg.text}</div> : null}
 
-      <div className="space-y-3 border-t border-border pt-3">
+      {!primaryOnly ? <div className="space-y-3 border-t border-border pt-3">
         <p className="text-muted-foreground">
           optional: a backup key. on a busy day the first key's free allowance runs out before midnight, and forms that need the model wait until it resets. a second free key from Groq is used only then. free, no card.
         </p>
@@ -82,7 +85,7 @@ export function AiKey() {
           {backupSet ? <Btn disabled={backupBusy} onClick={async () => { setBackupMsg(null); const r = await clearBackup(); setBackupMsg(r.ok ? { ok: true, text: "removed." } : { ok: false, text: r.message }); void qc.invalidateQueries({ queryKey: ["ai-key"] }); }}>remove backup key</Btn> : null}
         </div>
         {backupMsg ? <div className={backupMsg.ok ? "text-success" : "text-destructive"}>{backupMsg.text}</div> : null}
-      </div>
+      </div> : null}
     </div>
   );
 }

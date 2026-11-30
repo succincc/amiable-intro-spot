@@ -74,7 +74,13 @@ function JobsPage() {
     const list = new Set(data?.exclude_companies ?? []);
     if (job.company) list.add(job.company);
     await supabase.from("search_config").update({ exclude_companies: [...list] }).eq("id", 1);
-    await act(job, "skipped");
+    const protectedJob =
+      ["applied", "interview", "offer", "rejected"].includes(job.status) ||
+      Boolean(job.send_hold) ||
+      job.help_reason === "unconfirmed" ||
+      job.help_reason === "interrupted";
+    if (!protectedJob) await act(job, "skipped");
+    else void qc.invalidateQueries({ queryKey: ["jobs"] });
   }
 
   return (
@@ -117,7 +123,7 @@ function JobsPage() {
                   {j.score_reason ? <div><span className="text-muted-foreground">score:</span> {j.score_reason}</div> : null}
                   {j.skip_reason ? <div className="text-warning">skipped: {j.skip_reason}</div> : null}
                   {j.help_reason === "apply_yourself" ? <div className="text-warning">Apply on the job board yourself</div> : null}
-                  {j.last_error ? <div className="text-destructive">{j.last_error}</div> : null}
+                  {j.last_error ? <div className={["applied", "interview", "offer", "rejected"].includes(j.status) ? "text-muted-foreground break-words" : "text-destructive"}>{j.last_error}</div> : null}
                   <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border p-2">{j.full_description ?? j.description}</pre>
                   {j.tailored_resume ? (
                     <details><summary className="cursor-pointer text-primary">tailored resume</summary>
@@ -126,7 +132,9 @@ function JobsPage() {
                   ) : null}
                   <div className="flex flex-wrap gap-2">
                     <ReconsiderControl jobId={j.id} />
-                    <Btn onClick={() => act(j, "skipped")}>skip</Btn>
+                    {!(["applied", "interview", "offer", "rejected"].includes(j.status) || Boolean(j.send_hold) || j.help_reason === "unconfirmed" || j.help_reason === "interrupted") ? (
+                      <Btn onClick={() => act(j, "skipped")}>skip</Btn>
+                    ) : null}
                     <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="flex min-h-9 items-center border border-border px-3 uppercase tracking-widest">open</a>
                     <Btn variant="danger" onClick={() => block(j)}>block</Btn>
                   </div>
