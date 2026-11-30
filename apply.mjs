@@ -56,6 +56,7 @@ import { readRequirements } from "./requirements.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
+import { craftResume } from "./resumecraft.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -11012,13 +11013,16 @@ async function ensureTailored(job, profile) {
     // no model and so never runs out. Held for this run only and not saved,
     // so the written version takes its place when the model is free again.
     // A resume already under headings has no date landmarks for the arranger; the master record (resumerecord.mjs) arranges it.
-    const arranged = arrangedResume(profile, job, ROLE_ROWS) ?? (() => { try { const r = smartTailor(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile, { bankRows: ROLE_ROWS }); return r ? { text: r.text, moved: r.moved, dropped: 0, leftOff: r.leftOff } : null; } catch { return null; } })();
+    // In-house tailoring v2 (resumecraft.mjs) first: a summary, headline, skills and bullet order composed for
+    // this posting from the verified record only; RESUME_CRAFT=off returns to the arrangement below.
+    const crafted = process.env.RESUME_CRAFT === "off" ? null : (() => { try { const r = craftResume(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile); return r ? { text: r.text, moved: r.moved, dropped: r.trimmed, leftOff: r.leftOff, crafted: true } : null; } catch { return null; } })();
+    const arranged = crafted ?? arrangedResume(profile, job, ROLE_ROWS) ?? (() => { try { const r = smartTailor(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile, { bankRows: ROLE_ROWS }); return r ? { text: r.text, moved: r.moved, dropped: 0, leftOff: r.leftOff } : null; } catch { return null; } })();
     if (arranged) {
       job.tailored_resume = arranged.text;
       job.resume_arranged = true;
       TAILORED.arranged++;
       console.log(
-        `    resume: arranged for this posting without the model (${made.why}) — ${arranged.moved} bullet(s) reordered` +
+        `    resume: ${arranged.crafted ? "tailored in-house (resumecraft.mjs)" : "arranged"} for this posting without the model (${made.why}) — ${arranged.moved} bullet(s) reordered` +
           `${arranged.dropped ? `, ${arranged.dropped} less relevant left off` : ""}${arranged.leftOff ? `, ${arranged.leftOff} role(s) left off` : ""}`,
       );
       return true;

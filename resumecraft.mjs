@@ -92,7 +92,7 @@ export const CONCEPTS = [
   { id: "satisfaction", ask: /\b(csat|satisfaction|nps|quality scores?|customer experience)\b/, has: /\b(satisfaction|surveys?)\b/, labels: ["customer satisfaction"] },
   // general
   { id: "training", ask: /\b(train\w*|onboard\w*|mentor\w*|coach\w*)\b/, has: /\b(trained|training|onboard\w*|cross-trained|mentored|coached)\b/, labels: ["training", "staff training", "onboarding"] },
-  { id: "accuracy", ask: /\b(accura\w*|attention to detail|detail[- ]oriented|errors?|precision)\b/, has: /\b(accurately|no variances|reconciled|balanced)\b/, labels: ["accuracy"] },
+  { id: "accuracy", ask: /\b(accura\w*|attention to detail|detail[- ]oriented|errors?|precision)\b/, has: /\b(accurately|no variances|reconciled|balanced)\b/, labels: ["accuracy", "accurate cash handling"] },
   { id: "excel", ask: /\b(excel|microsoft office|ms office|spreadsheets?)\b/, has: /\bexcel\b/, labels: ["Excel"] },
 ];
 
@@ -166,11 +166,11 @@ export function tidyBullet(text, { past = true } = {}) {
     if (m) {
       const w = m[1].toLowerCase();
       // A head word that is only ever a verb is put in the past; one that is
-      // also a noun ("Support for ...", "Process owner ...") only when a
-      // plain lower-case word follows it, as a verb's object does.
+      // also a noun ("Support for ...", "Process improvements ...") is left,
+      // but for run/build/train followed by their object.
       const next = m[3] ?? "";
       if (GERUND[w] && m[2]) t = `${cap1(GERUND[w])}${m[2]}`;
-      else if (PAST[w] && m[2] && (VERB_ONLY.has(w) || (/^[a-z]/.test(next) && !/^(for|of|and|to|is|was|are|at)$/.test(next)))) t = `${cap1(PAST[w])}${m[2]}`;
+      else if (PAST[w] && m[2] && (VERB_ONLY.has(w) || (/^(run|build|train)$/.test(w) && /^[a-z]/.test(next) && !/^(for|of|and|to|is|was|are|at|rate)$/.test(next)))) t = `${cap1(PAST[w])}${m[2]}`;
     }
   }
   t = cap1(t.replace(/[\s.;,]+$/, ""));
@@ -270,7 +270,27 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
 
   // Bullets: most relevant first; caps by recency and relevance; at least one per role.
   const caps = keepRoles.map((r, n) => (n === 0 ? 5 : n === 1 ? 4 : 3));
-  const chosen = keepRoles.map((r, n) => r.scored.slice(0, Math.max(1, caps[n])).filter((o, j) => j === 0 || o.s > 0 || r.scored.length <= 3));
+  // Greedy over the page, most recent role first: each next bullet is the one that meets the most
+  // requirement lines the page does not meet yet (then by its own score), so three bullets on one
+  // requirement do not crowd out another the person also meets; a role may take one bullet over its
+  // cap when that bullet meets a requirement nothing else on the page does.
+  const met = new Set();
+  const chosen = keepRoles.map((r, n) => {
+    const left = [...r.scored];
+    const picked = [];
+    const gainOf = (o) => reqs.reduce((g, q, qi) => g + (!met.has(qi) && lineMeets(o.b, q) ? q.w : 0), 0);
+    while (left.length) {
+      let best = 0, bestGain = -1;
+      left.forEach((o, i) => { const g = gainOf(o) + 0.25 * o.s; if (g > bestGain) { best = i; bestGain = g; } });
+      const fresh = gainOf(left[best]);
+      if (picked.length >= caps[n] && !(fresh > 0 && picked.length < caps[n] + 1)) break;
+      if (picked.length >= (n === 0 ? 3 : 1) && left[best].s <= 0 && r.scored.length > 3) break;
+      const [o] = left.splice(best, 1);
+      picked.push(o);
+      reqs.forEach((q, qi) => { if (lineMeets(o.b, q)) met.add(qi); });
+    }
+    return picked;
+  });
   // Present tense kept only where the current role's own lines are mostly present tense.
   const presentRole = (r) => r.current && r.scored.filter((o) => PAST[lc(o.b.split(/\s/)[0])]).length > r.scored.length / 2;
 
@@ -322,16 +342,20 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
     s2 = top.r === mostRecent ? `Recent highlight: ${lower}.` : `As ${String(top.r.e.title ?? "").trim()}, ${lower}.`;
   }
   const target = roleName(job?.title);
-  const wantsDegree = reqs.some((r) => /\b(bachelor|degree|associate'?s|diploma|b\.?s\.?|b\.?a\.?|ged|education)\b/i.test(r.line) && r.kind !== "duty");
+  const secs = postingSections(job?.description ?? "");
+  const wantsDegree = [...secs.essential, ...secs.preferred].some((l) => /\b(bachelor'?s?|degree|associate'?s|diploma|b\.?s\.?|b\.?a\.?|ged)\b/i.test(l));
   const school = (base.education ?? []).find((e) => e.degree);
   const s4 = wantsDegree && school ? `Holds ${/^(a|an|the)\s/i.test(school.degree) || /^(associate|bachelor|master|high)/i.test(school.degree) ? `a${/^associate/i.test(school.degree) ? "n" : ""} ` : ""}${school.degree}.` : "";
   const sameFamily = similarity(job?.title, held) > 0 || similarity(job?.title, bestTitled?.e?.title) > 0;
   const s3 = more.length && target
     ? `${sameFamily ? "Also brings" : "Brings transferable strengths in"} ${listed(more)} to the ${target} role.`
     : "";
+  // Where the posting meets little of the record by name, the person's own opening sentence leads instead.
+  const own1 = String(record?.basics?.summary ?? "").split(/(?<=[.!?])\s+/)[0]?.trim() ?? "";
+  const lead1 = strengths.length < 2 && own1.length > 40 ? own1 : s1;
   // A sentence that would put a claim on the page the record does not hold is dropped (the read-back's own test).
   const okSentence = (s) => s && unsupportedClaims(s, [source, job?.title, job?.company].join("\n")).length === 0;
-  const summary = [s1, s2, s4, s3].filter(okSentence).join(" ");
+  const summary = [lead1, s2, s4, s3].filter(okSentence).join(" ");
 
   // Skills: what the posting asks for that the record supports, essential first; then the person's own list.
   const order = { essential: 0, preferred: 1, general: 2 };

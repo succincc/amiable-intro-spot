@@ -7651,5 +7651,43 @@ if (process.features?.typescript) {
   check("cohorts by resume: mode as sent (premium from the ledger), read-back and essential coverage, each application in one group; nothing concluded", [recs.a.mode, recs.b.mode, cr.some((l) => /resume mode \(as sent\)/.test(l)), cr.some((l) => /not recorded \(sent before resume records\)/.test(l)), cr.some((l) => /did not pass/.test(l)), cr.some((l) => /conclusion: none drawn/.test(l))], ["premium", "smart-arranged", true, true, true, true]);
   check("conversion record: the exact version, mode and read-back of the resume sent, counts and labels only", [typeof recOne.v, recOne.mode, recOne.read.ok, recOne.family, Object.keys(recOne).includes("text")], ["string", "smart-written", true, recOne.family, false]);
 }
+{
+  // In-house tailoring v2 (resumecraft.mjs): composed for the posting from the verified record only.
+  const C = await import("./resumecraft.mjs");
+  const R = await import("./resumerecord.mjs");
+  const V = await import("./resumeverify.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { POSTINGS } = await import("./resumebench2.mjs");
+  let claims = 0, roleDates = 0, distinct = new Set(), oneOf = 0, beatTop = 0, n = 0, sumV2 = 0, sumOrig = 0;
+  for (const p of BENCH_PEOPLE) {
+    const rec = R.buildRecord(p.profile, p.bank, []);
+    for (const job of POSTINGS[p.key]) {
+      const out = C.craftResume(rec, job, p.profile);
+      const v = V.verifyExtracted({ got: { reader: "text", text: out.text, lines: out.text.split("\n") }, expected: out.text, record: rec, job, profile: p.profile });
+      claims += v.claims.length + v.problems.length;
+      for (const e of out.data.experience) if (!rec.work.some((w) => w.name === e.company && w.position === e.title && w.x_dates === e.dates)) roleDates++;
+      distinct.add(out.data.summary);
+      if (out.data.experience.every((e) => e.bullets.length >= 1)) oneOf++;
+      const orig = tailor.standardResume(p.profile.resume_text, p.profile);
+      const [x, y] = [C.alignment(out.text, rec, job).score, C.alignment(orig, rec, job).score];
+      if (x >= y) beatTop++;
+      sumV2 += x; sumOrig += y;
+      n++;
+    }
+  }
+  check("resume craft: 50 fictional postings, 0 unsupported claims or read-back problems, titles/employers/dates exact, a distinct summary per posting, every role keeps a bullet, alignment at or above the original on 48+ of 50 and higher on average", [claims, roleDates, distinct.size, oneOf, beatTop >= 48, sumV2 > sumOrig], [0, 0, n, n, true, true]);
+  const rec = R.buildRecord(BENCH_PEOPLE[0].profile, BENCH_PEOPLE[0].bank, []);
+  const job = POSTINGS.ops[0];
+  C.resetCraftCaches();
+  const a = C.craftResume(rec, job, BENCH_PEOPLE[0].profile);
+  const b = C.craftResume(rec, job, BENCH_PEOPLE[0].profile);
+  check("resume craft: cached by record version and posting; the summary states the person's own years and an accomplishment as written", [a.cached, b.cached, /nine years/.test(a.data.summary), a.data.summary.includes("40-person distribution floor")], [false, true, true, true]);
+  check("resume craft: tense and filler only (nothing added): 'Responsible for managing' -> 'Managed', a noun head left alone", [C.tidyBullet("Responsible for managing a team of 5"), C.tidyBullet("Support for 2,000 users"), C.tidyBullet("Successfully coordinate vendor visits"), C.tidyBullet("Process improvements across sites")], ["Managed a team of 5.", "Support for 2,000 users.", "Coordinated vendor visits.", "Process improvements across sites."]);
+  // A skill the posting asks for and the record does not name is never listed or summarised.
+  const odd = { id: "x", title: "Operations Manager", company: "Example Co", description: "Requirements\n- SAP and Kubernetes experience\n- Inventory control\n- Hiring and recruiting" };
+  const o = C.craftResume(rec, odd, BENCH_PEOPLE[0].profile);
+  check("resume craft: unsupported posting terms (SAP, Kubernetes, hiring) never appear", [/SAP|Kubernetes|[Hh]iring|[Rr]ecruit/.test(o.text), /[Ii]nventory control/.test(o.data.skills["Relevant to this role"] ?? "")], [false, true]);
+  check("resume craft: no record roles -> null (the applier falls back)", [C.craftResume({ work: [], basics: {}, skills: [] }, job, {})], [null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
