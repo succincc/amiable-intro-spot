@@ -157,6 +157,15 @@ const LEADS_THE_ROUND = !FRESH_ONLY && (!process.env.ATS_ONLY || process.env.ATS
 // second copy of the decision floating around.
 let DRY_RUN = process.env.DRY_RUN === "true";
 /**
+ * Contained on 30 Nov 2026: the engine's own browser has no outbound
+ * control yet, and on synthetic hostile pages it let typed values reach
+ * another site. Until that protection is in place, a production round
+ * (apply.yml sets OWN_SITE_HOLD=1) does not open postings on an employer's
+ * own site or a system nobody here knows; the known hiring systems'
+ * lanes go on. They stay queued, untouched, attempts unspent.
+ */
+const OWN_SITE_HOLD = process.env.OWN_SITE_HOLD === "1";
+/**
  * The final Submit (submitgate.mjs). Set up in main(): whether the switch is
  * followed (watched), whether the database has begin_submit (rpc) and
  * jobs.submitted_at (column). Kept for the round: which postings had their
@@ -15873,6 +15882,8 @@ const main = async () => {
   // again and again until its count ran out: two postings were opened
   // thirteen times between them (30 Nov 2026, run 46337622857). Once each.
   const REHEARSED = new Set();
+  // Postings left queued by the own-site hold, counted once each.
+  const HELD_OWN = new Set();
   let sameJobSkipped = 0;
 
   // Applications already sent to each employer today. Ten, where it was
@@ -16397,6 +16408,11 @@ const main = async () => {
               // every other employer goes on as before.
               if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0)) continue;
               if (REHEARSED.has(row.id)) continue;
+              // Held until outbound protection covers the engine's own pages
+              // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's
+              // own site or a system nobody here knows is left queued, never
+              // opened by the engine's unguarded browser.
+              if (OWN_SITE_HOLD && trialScope(row) === "own") { HELD_OWN.add(row.id); continue; }
               if (BUSY_COMPANIES.has(companyOf(row)) || CLAIMING.has(companyOf(row))) continue;
               // An employer whose form stopped one application in this run
               // will stop the next for the same reason — and a portal that
@@ -16489,6 +16505,7 @@ const main = async () => {
             // A rehearsal's own posting handed out again: put back, and
             // nothing more is asked of the queue by this worker.
             if (REHEARSED.has(got.id)) { parked.push(got); break; }
+            if (OWN_SITE_HOLD && trialScope(got) === "own") { HELD_OWN.add(got.id); parked.push(got); break; }
             if (!want || String(got.ats ?? "").toLowerCase() === want) { job = got; if (DRY_RUN) REHEARSED.add(got.id); break; }
             parked.push(got);
           }
@@ -16896,6 +16913,10 @@ const main = async () => {
           (DRY_RUN ? " (a rehearsal: nothing is ever sent)" : "") +
           (tried === 0 ? " - nothing was waiting in this lane" : tally.applied === tried ? "" : ` - did not go: ${why || "not recorded"}`),
       );
+    }
+    if (HELD_OWN.size) {
+      console.log(`held, not opened: ${HELD_OWN.size} posting(s) on an employer's own site or an unknown system, until outbound protection covers the engine's pages (OWN_SITE_HOLD)`);
+      used("own-site posting held until outbound protection", HELD_OWN.size);
     }
     if (LAST_LOOK.resumes) used("resume writing and claims checked before sending", LAST_LOOK.resumes);
     console.log(`parts of the engine reached this run: ${Object.keys(USED).length ? JSON.stringify(USED) : "none of the counted ones"}`);
