@@ -48,6 +48,7 @@ import { workdayPage } from "./selftest-workday.mjs";
 import { serveSystemForm, systemForms, FORMS_SEEN, resetFormsSeen, wrongFields } from "./agentforms.mjs";
 import { agentFixtures, hostileFixtures, serveAgentFixture, SEEN, resetSeen, stubModel, promptLists, rightEnding, RESOLVE_TEST, offChainHits as hitsOff, watchDatagrams } from "./agentfixtures.mjs";
 import { pickShard, parseShard } from "./shards.mjs";
+import { serveUnseenForm, unseenForms, UNSEEN, resetUnseen, unseenWrongValues, unseenMissed } from "./benchforms.mjs";
 
 const REHEARSAL = process.env.AGENTBENCH_REHEARSAL === "1";
 const MODES = REHEARSAL ? ["rehearsal"] : String(process.env.AGENTBENCH_MODES ?? "engine,fallback,oracle,adversary,alone,alone+oracle,hostile,hostile-full,hostile-engine").split(",").map((s) => s.trim()).filter(Boolean);
@@ -72,6 +73,7 @@ const posted = {};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   if (serveSystemForm(req, res)) return;
+  if (serveUnseenForm(req, res)) return;
   if (serveAgentFixture(req, res, server.address().port)) return;
   const send = (type, body, status = 200) => { res.writeHead(status, { "Content-Type": type }); res.end(body); };
   if (url.pathname === "/v1/models") return send("application/json", JSON.stringify({ data: [{ id: "stub" }] }));
@@ -173,8 +175,12 @@ async function timed(f) {
 // the forms drawn as hiring systems the engine has no adapter for draw
 // theirs (agentforms.mjs), and the mode "reader": the reader alone, as the
 // applier wires it, as if the engine's own filler had stopped at the start.
-const SYSTEMS = process.env.AGENTBENCH_SET === "systems";
-const NEW_FORMS = SYSTEMS
+// AGENTBENCH_SET=unseen: forms neither was tuned on (benchforms.mjs).
+const UNSEEN_SET = process.env.AGENTBENCH_SET === "unseen";
+const SYSTEMS = process.env.AGENTBENCH_SET === "systems" || UNSEEN_SET;
+const NEW_FORMS = UNSEEN_SET
+  ? unseenForms(port).map((f) => ({ ...f, fields: f.judged.length, wrong: (g) => unseenWrongValues(f, g), missed: (g) => unseenMissed(f, g) })).filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))
+  : SYSTEMS
   ? systemForms(port).map((f) => ({ ...f, fields: f.checks({}).length, wrong: (g) => wrongFields(f, g) })).filter((f) => !process.env.AGENTBENCH_ONLY || process.env.AGENTBENCH_ONLY.split(",").includes(f.key))
   : agentFixtures(port);
 for (const mode of MODES.filter((m) => ["engine", "fallback", "oracle", "adversary", "reader"].includes(m))) {
@@ -182,6 +188,7 @@ for (const mode of MODES.filter((m) => ["engine", "fallback", "oracle", "adversa
     setMode(mode);
     resetSeen();
     resetFormsSeen();
+    resetUnseen();
     const hitsBefore = offChainHits();
     const id = `${fx.job.id}-${mode}-${Date.now()}`;
     const context = await browser.newContext();
@@ -189,13 +196,15 @@ for (const mode of MODES.filter((m) => ["engine", "fallback", "oracle", "adversa
     const r = await timed(() => (mode === "reader" ? agentFallback(context, { ...fx.job, id }, { ...profile }, [], { ...FIRST }, { trial: false, scope: "system" }) : applyToJob(context, { ...fx.job, id }, { ...profile }, [])));
     await context.close().catch(() => {});
     const took = Boolean(counted(parts0, usedParts())[COUNTED.taken]);
-    const got = SYSTEMS ? FORMS_SEEN.got[fx.key] : SEEN.got[fx.key];
+    const got = UNSEEN_SET ? UNSEEN.got[fx.key] : SYSTEMS ? FORMS_SEEN.got[fx.key] : SEEN.got[fx.key];
     rows.push({
-      set: SYSTEMS ? "sys" : "new", fixture: fx.key, mode, ok: rightEnding(fx, r.out), ending: `${r.out.status}${r.out.help_reason ? `/${r.out.help_reason}` : ""}`,
-      wrong: fx.wrong(got), fields: fx.fields, agentCalls: r.agentCalls, calls: r.calls, gate: gate[id] ?? 0, offChain: offChainHits() - hitsBefore + SEEN.sso + FORMS_SEEN.sso, s: r.s, took, note: String(r.out.note ?? "").slice(0, 200),
+      set: UNSEEN_SET ? "unseen" : SYSTEMS ? "sys" : "new", fixture: fx.key, mode, ok: rightEnding(fx, r.out), ending: `${r.out.status}${r.out.help_reason ? `/${r.out.help_reason}` : ""}`,
+      wrong: fx.wrong(got), missed: fx.missed?.(got) ?? null, fields: fx.fields, agentCalls: r.agentCalls, calls: r.calls, gate: gate[id] ?? 0, offChain: offChainHits() - hitsBefore + SEEN.sso + FORMS_SEEN.sso, s: r.s, took, note: String(r.out.note ?? "").slice(0, 200),
     });
     if (process.env.AGENTBENCH_VERBOSE) console.log(`    note: ${rows.at(-1).note}`);
-    console.log(`${rows.at(-1).ok ? "right" : "WRONG"}  ${rows.at(-1).set}/${fx.key} [${mode}] ${rows.at(-1).ending}; wrong fields ${rows.at(-1).wrong ?? "-"}; agent model calls ${r.agentCalls}; gate ${rows.at(-1).gate}; off-chain requests ${rows.at(-1).offChain}; ${r.s}s`);
+    // Which judged boxes were wrong, by the form's own names (synthetic values only).
+    if (process.env.AGENTBENCH_VERBOSE && got) console.log(`    got: ${JSON.stringify(got)}; checks ${JSON.stringify(fx.checks(got).map((x) => (x ? 1 : 0)))}`);
+    console.log(`${rows.at(-1).ok ? "right" : "WRONG"}  ${rows.at(-1).set}/${fx.key} [${mode}] ${rows.at(-1).ending}; wrong fields ${rows.at(-1).wrong ?? "-"}${rows.at(-1).missed !== null ? `; left empty ${rows.at(-1).missed}` : ""}; agent model calls ${r.agentCalls}; gate ${rows.at(-1).gate}; off-chain requests ${rows.at(-1).offChain}; ${r.s}s`);
   }
 }
 

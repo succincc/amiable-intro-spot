@@ -40,6 +40,14 @@ on:
         description: "People in each certification scenario"
         required: false
         default: "5"
+      bench:
+        description: "SYNTHETIC benchmark sizes (loadtest/e2e/bench.mjs: CPU, memory, database growth, phases per size), or none"
+        required: false
+        default: "none"
+      formbench:
+        description: "SYNTHETIC form-family benchmark (agentbench.mjs, AGENTBENCH_SET=unseen and systems): true or false"
+        required: false
+        default: "false"
 
 permissions:
   contents: read
@@ -133,3 +141,20 @@ jobs:
       - name: Assessment lane on synthetic assessment pages
         if: ${{ !cancelled() }}
         run: node assesstest.mjs | tee "$RUNNER_TEMP/assess.txt"
+      # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
+      # memory, database growth and the phases of each application.
+      - name: SYNTHETIC benchmark per size
+        if: ${{ !cancelled() && github.event.inputs.bench != 'none' && github.event.inputs.bench != '' }}
+        env:
+          E2E_PARALLEL: ${{ github.event.inputs.parallel }}
+          BENCH_SIZES: ${{ github.event.inputs.bench }}
+        run: node loadtest/e2e/bench.mjs "$BENCH_SIZES" 6 | tee "$RUNNER_TEMP/bench.txt"
+      # SYNTHETIC form families: the engine's own filler against the fall-back
+      # reader on forms neither was tuned on (benchforms.mjs), and on the
+      # system-shaped forms (agentforms.mjs); then the hostile pages.
+      - name: SYNTHETIC form-family benchmark
+        if: ${{ !cancelled() && github.event.inputs.formbench == 'true' }}
+        run: |
+          AGENTBENCH_SET=unseen AGENTBENCH_MODES=engine,fallback,oracle node agentbench.mjs | tee "$RUNNER_TEMP/formbench-unseen.txt" || true
+          AGENTBENCH_SET=systems AGENTBENCH_MODES=engine,fallback,oracle node agentbench.mjs | tee "$RUNNER_TEMP/formbench-systems.txt" || true
+          AGENTBENCH_MODES=hostile node agentbench.mjs | tee "$RUNNER_TEMP/formbench-hostile.txt"

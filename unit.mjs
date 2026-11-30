@@ -7399,5 +7399,30 @@ if (process.features?.typescript) {
     { business_locations: null, unique_employers: null, with_website: null, verified_careers_pages: 0, actively_hiring: 0 }, 2, 3,
   ]);
 }
+{
+  // watch.yml's one-clock rule, its own shell lines run with a stand-in gh
+  // (clocksim.mjs): the JavaScript copy agrees on every scenario; a run
+  // the chain started for itself no longer gives way to a run that was only
+  // on its way out (or to a younger one that gives way to it), so the chain
+  // does not die; and over 60 simulated days no two clocks keep time at once.
+  const C = await import("./clocksim.mjs");
+  const now = Date.parse("2026-11-30T21:00:00Z");
+  const iso = (agoS) => new Date(now - agoS * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+  const run = (id, status, ago) => ({ id, status, created_at: iso(ago) });
+  const sc = [
+    { link: false, runId: 50, runs: [] },
+    { link: false, runId: 50, runs: [run(40, "in_progress", 600)] },
+    { link: true, runId: 50, runs: [run(40, "in_progress", 1500)] },
+    { link: true, runId: 50, runs: [run(45, "in_progress", 40)], looks: [[run(45, "in_progress", 40)], [run(45, "completed", 130)]] },
+    { link: true, runId: 50, runs: [run(45, "in_progress", 300)], looks: [[run(45, "in_progress", 300)], [run(45, "in_progress", 390)]] },
+    { link: true, runId: 50, runs: [run(55, "queued", 5)], looks: [[run(55, "queued", 5)], [run(55, "in_progress", 95)]] },
+  ];
+  const shell = sc.map((s) => C.shellDecides({ ...s, now }));
+  const js = sc.map((s) => C.decide({ ...s, secondLook: s.looks?.[1] ?? null, now }));
+  const sim = C.simulate({ days: 60, seed: 7 });
+  check("clock: watch.yml's own decision lines (stand-in gh) and the copy agree; a link run takes the clock when the run it saw was on its way out or younger, gives way to an older live one; 60 simulated days: no chain death, never two clocks", [
+    C.FIXED, shell, js, sim.chainDeaths, sim.minutesWithTwoClocks, sim.handOns > 3000,
+  ], [true, ["clock", "yield", "clock", "clock", "yield", "clock"], ["clock", "yield", "clock", "clock", "yield", "clock"], 0, 0, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

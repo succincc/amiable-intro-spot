@@ -239,6 +239,131 @@ document.getElementById("application-form").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h3>Application submitted!</h3><p>Thank you for applying.</p>"; });
 });
 </script></body></html>`;
+// Lever's choice cards (production, 30 Nov 20:59 UTC timed round): a
+// REQUIRED radio group inside a card, its question only in the card's
+// label (.application-label), each option's label its own words, the
+// group's name cards[<id>][field0]. Read by name, the stop said only
+// "cards[<id>][field0]" and nothing on file could answer it. A second card
+// with long option words, and a card of one tick box (an acknowledgement).
+const LEVER_RADIO = "a3c51e0f-2b7d-4c1e-9f40-6d2b8e1a7c55";
+const LEVER_RADIO2 = "0b9e7d12-55aa-4f3c-8e21-c4d7a9f0b316";
+const LEVER_TICK = "7e2f04b8-9c13-4d6a-b5e7-1f80c2a4d9e3";
+const leverChoice = (id, field, ask, options, type = "radio") => `<input type="hidden" name="cards[${id}][baseTemplate]" value="{}">
+<ul><li class="application-question custom-question">
+<div class="application-label full-width multiple-choice"><div class="text">${ask}<span class="required">✱</span></div></div>
+<div class="application-field full-width required-field" data-qa="${type === "radio" ? "multiple-choice" : "checkboxes"}"><ul data-qa="${type === "radio" ? "multiple-choice" : "checkboxes"}">
+${options.map((o) => `<li><label><input type="${type}" name="cards[${id}][${field}]" value="${o}" required><span class="application-answer-alternative">${o}</span></label></li>`).join("\n")}
+</ul></div></li></ul>`;
+const LEVER_CHOICE_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Example Freight - Yard Lead</title></head><body>
+<div class="section-wrapper page-full-width"><h2>Yard Lead</h2>
+<form id="application-form" method="POST" enctype="multipart/form-data">
+<h4>Submit your application</h4>
+<ul>
+<li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div><div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></label></li>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Phone<span class="required">✱</span></div><div class="application-field"><input type="text" name="phone" required></div></label></li>
+</ul>
+<div class="application-additional">
+${leverChoice(LEVER_RADIO, "field0", "Are you legally authorized to work in the United States?", ["Yes", "No"])}
+${leverChoice(LEVER_RADIO2, "field0", "Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?", ["Yes, I will require sponsorship", "No, I will not require sponsorship"])}
+${leverChoice(LEVER_TICK, "field0", "Applicant privacy acknowledgement", ["I have read and acknowledge the Applicant Privacy Notice"], "checkbox")}
+</div>
+<button type="submit" id="btn-submit" class="template-btn-submit">Submit application</button>
+</form></div>
+<script>
+document.getElementById("application-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const picked = (n) => document.querySelector('[name="' + n + '"]:checked')?.value ?? null;
+  fetch("/leverchoice/got", { method: "POST", body: JSON.stringify({ name: document.querySelector('[name="name"]').value, auth: picked("cards[${LEVER_RADIO}][field0]"), sponsor: picked("cards[${LEVER_RADIO2}][field0]"), ack: picked("cards[${LEVER_TICK}][field0]"), resume: document.getElementById("resume-upload-input").files[0]?.name ?? null }) })
+    .then(() => { document.body.innerHTML = "<h3>Application submitted!</h3><p>Thank you for applying.</p>"; });
+});
+</script></body></html>`;
+// A legacy careers page laid out as a table (benchmark, 30 Nov): each label
+// the cell before its box with no `for`, boxes named f1..f4, and a yes/no
+// group whose FIRST button alone carries `required` (enough in HTML for the
+// whole group). Read by name alone the boxes were sent empty; the group,
+// answered "No", was called unanswered because "No" is not marked required.
+const TABLE_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Oldtown Freight - Employment Application</title></head><body>
+<h2>Employment Application: Stock Clerk</h2>
+<form id="tf"><table>
+<tr><td>First Name:</td><td><input name="f1" required></td></tr>
+<tr><td>Last Name:</td><td><input name="f2" required></td></tr>
+<tr><td>E-mail:</td><td><input name="f3" required></td></tr>
+<tr><td>Telephone:</td><td><input name="f4" required></td></tr>
+<tr><td>Will you now or in the future require sponsorship for employment visa status?</td><td><label><input type="radio" name="f5" value="Yes" required> Yes</label> <label><input type="radio" name="f5" value="No"> No</label></td></tr>
+<tr><td>Resume:</td><td><input type="file" name="f6"></td></tr>
+</table><input type="submit" value="Apply Now"></form>
+<script>
+document.getElementById("tf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.querySelector('[name="' + n + '"]').value;
+  fetch("/tableform/got", { method: "POST", body: JSON.stringify({ first: v("f1"), last: v("f2"), email: v("f3"), phone: v("f4"), sponsor: document.querySelector('[name="f5"]:checked')?.value ?? null }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
+// A form of three steps drawn all at once, the later two hidden, its final
+// "Submit application" in the hidden third (benchmark, 30 Nov): pressed
+// from the first screen the form refused it and the application was filed
+// as sent-unconfirmed, never to be sent. Next, Next, then Submit.
+const HIDDEN_STEPS_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Route Planner</title></head><body>
+<main><h1>Route Planner</h1>
+<section id="s1"><h2>Your contact details</h2>
+  <label for="s-fn">First name *</label><input id="s-fn" required>
+  <label for="s-ln">Last name *</label><input id="s-ln" required>
+  <label for="s-em">Email *</label><input id="s-em" type="email" required>
+  <label for="s-ph">Phone *</label><input id="s-ph" type="tel" required>
+  <button type="button" id="n1">Next</button></section>
+<section id="s2" hidden><h2>Documents</h2>
+  <label for="s-cv">Upload your resume *</label><input id="s-cv" type="file" required>
+  <button type="button" id="n2">Next</button></section>
+<section id="s3" hidden><h2>Review your application</h2><p id="rev"></p>
+  <button type="button" id="go">Submit application</button></section>
+</main>
+<script>
+const $ = (i) => document.getElementById(i);
+const show = (n) => { [1, 2, 3].forEach((k) => { $("s" + k).hidden = k !== n; }); };
+$("n1").addEventListener("click", () => { if ($("s-fn").value && $("s-ln").value && $("s-em").value && $("s-ph").value) show(2); });
+$("n2").addEventListener("click", () => { if ($("s-cv").files.length) { $("rev").textContent = $("s-fn").value + " " + $("s-ln").value; show(3); } });
+$("go").addEventListener("click", () => {
+  if ($("s3").hidden || !$("s-cv").files.length || !$("s-fn").value) { $("s1").insertAdjacentHTML("beforeend", '<p class="err">Please complete every step first.</p>'); hiddenPressedEarly(); return; }
+  fetch("/hiddensteps/got", { method: "POST", body: JSON.stringify({ first: $("s-fn").value, email: $("s-em").value, resume: $("s-cv").files[0]?.name ?? null }) })
+    .then(() => { document.querySelector("main").innerHTML = "<h1>Thank you for applying</h1><p>Your application has been received.</p>"; });
+});
+function hiddenPressedEarly() { fetch("/hiddensteps/early", { method: "POST", body: "{}" }); }
+</script></body></html>`;
+// A human check at Submit (30 Nov: greenhouse 13, ashby 8, own sites 8
+// held as "Submit may have been pressed"): a visible reCAPTCHA checkbox, or
+// an hCaptcha widget, beside the Submit button and not done. Pressed over
+// it, the employer refuses and the posting was filed as maybe sent. And
+// the invisible kind (a badge, size=invisible) that many pages carry while
+// their applications go through: pressed as before, received once.
+const casPage = (kind) => `<!doctype html><html><head><meta charset="utf-8"><title>Example Freight - Dock Lead</title></head><body>
+<h2>Dock Lead</h2>
+<form id="f">
+<label for="cn">Full name</label><input id="cn" name="name" required>
+<label for="ce">Email</label><input id="ce" name="email" type="email" required>
+<label for="cr">Resume</label><input id="cr" name="resume" type="file">
+<div id="cas-slot"></div>
+<template id="cas-widget">${kind === "v2" ? '<div class="g-recaptcha" data-sitekey="x"><div style="width:304px;height:78px"><iframe title="reCAPTCHA" src="/recaptcha/api2/anchor?ar=1&k=x&co=x&hl=en&v=x&size=normal" width="304" height="78" frameborder="0"></iframe></div><textarea id="g-recaptcha-response" name="g-recaptcha-response" style="display:none"></textarea></div>'
+  : kind === "hcaptcha" ? '<div class="h-captcha" data-sitekey="x"><iframe src="/hcaptcha/checkbox.html#frame=checkbox&id=x" title="Widget containing checkbox for hCaptcha security challenge" width="303" height="78" frameborder="0"></iframe><textarea name="h-captcha-response" style="display:none"></textarea></div>'
+  : '<div class="grecaptcha-badge" style="width:256px;height:60px;position:fixed;bottom:14px;right:-186px"><div class="grecaptcha-logo"><iframe title="reCAPTCHA" src="/recaptcha/api2/anchor?ar=1&k=x&co=x&hl=en&v=x&size=invisible" width="256" height="60" frameborder="0"></iframe></div><textarea id="g-recaptcha-response-100000" name="g-recaptcha-response" style="display:none">synthetic-v3-token</textarea></div>'}</template>
+<button type="submit">Submit application</button>
+</form>
+<script>
+// The check is drawn once the form is being filled in, as many forms draw it beside Submit.
+const draw = () => { const slot = document.getElementById("cas-slot"); if (!slot.firstChild) slot.appendChild(document.getElementById("cas-widget").content.cloneNode(true)); };
+document.getElementById("ce").addEventListener("input", draw);
+document.getElementById("ce").addEventListener("change", draw);
+document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/cas/pressed", { method: "POST", body: "${kind}" });
+  const tok = document.querySelector('[name="g-recaptcha-response"], [name="h-captcha-response"]')?.value ?? "";
+  if (!tok) { document.getElementById("f").insertAdjacentHTML("afterbegin", '<p role="alert">Please verify that you are not a robot.</p>'); return; }
+  fetch("/cas/got", { method: "POST", body: JSON.stringify({ kind: "${kind}", name: document.getElementById("cn").value }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
 // Workday's "Create Account/Sign In" step as 16 claims met it on 30 Nov
 // (lane logs, by shape): the page keeps the posting's title, a language
 // picker (a button that opens a list) is its one control, and the boxes are
@@ -876,6 +1001,11 @@ let acctDeclined = 0;
 let wdsiThirdParty = 0;
 let wdsiEmail = 0;
 let leverGot = null;
+let leverChoiceGot = null;
+let tableGot = null;
+let hiddenStepsGot = null;
+const cas = { pressed: 0, got: [] };
+let hiddenStepsEarly = 0;
 // The fall-back reader's employer forms (agentfixtures.mjs) under names of
 // their own, and the stand-in for the model it may ask: a reply read off
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
@@ -985,6 +1115,32 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { acctGot = JSON.parse(body); } catch { acctGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/cas/pressed") { cas.pressed++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); return; }
+  if (url.pathname === "/cas/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { cas.got.push(JSON.parse(body)); } catch { cas.got.push({}); } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/hiddensteps/early") { hiddenStepsEarly++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); return; }
+  if (url.pathname === "/hiddensteps/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { hiddenStepsGot = JSON.parse(body); } catch { hiddenStepsGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/tableform/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { tableGot = JSON.parse(body); } catch { tableGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/leverchoice/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { leverChoiceGot = JSON.parse(body); } catch { leverChoiceGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/lever/got") {
@@ -1116,6 +1272,12 @@ const server = http.createServer((req, res) => {
   if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
+  if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
+  if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
+  if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
+  if (url.pathname === "/cas/v2/job") return send("text/html", casPage("v2"));
+  if (url.pathname === "/cas/hcaptcha/job") return send("text/html", casPage("hcaptcha"));
+  if (url.pathname === "/cas/badge/job") return send("text/html", casPage("badge"));
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
@@ -1632,6 +1794,73 @@ const cases = [
       : leverGot.heard !== "Company website" ? `the first card holds ${JSON.stringify(leverGot.heard)}`
       : leverGot.signed !== "Sam Fixture" ? `the second card holds ${JSON.stringify(leverGot.signed)}`
       : leverGot.name !== "Sam Fixture" ? `the name box holds ${JSON.stringify(leverGot.name)}`
+      : null,
+  },
+  {
+    name: "lever choice cards: a required radio card and a one-tick card, their question only in the card's label and their name cards[<id>][field0], are read by the card's label and answered from the record",
+    job: { id: "selftest-lever-choice", url: `${base}/lever/choice/apply`, apply_url: `${base}/lever/choice/apply`, title: "Yard Lead", company: "Example Freight", ats: "lever", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    before: () => { leverChoiceGot = null; },
+    check: () =>
+      !leverChoiceGot ? "the application never reached the employer's form handler"
+      : leverChoiceGot.auth !== "Yes" ? `the authorisation card holds ${JSON.stringify(leverChoiceGot.auth)}`
+      : leverChoiceGot.sponsor !== "No, I will not require sponsorship" ? `the sponsorship card holds ${JSON.stringify(leverChoiceGot.sponsor)}`
+      : !leverChoiceGot.ack ? "the acknowledgement card was left unticked"
+      : leverChoiceGot.name !== "Sam Fixture" ? `the name box holds ${JSON.stringify(leverChoiceGot.name)}`
+      : null,
+  },
+  {
+    name: "table form: labels in the cell before each box are read, and a yes/no group with only its first button marked required counts as answered when the other is chosen",
+    job: { id: "selftest-tableform", url: `${base}/tableform/job`, apply_url: `${base}/tableform/job`, title: "Stock Clerk", company: "Oldtown Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { tableGot = null; },
+    check: () =>
+      !tableGot ? "the application never reached the employer's form handler"
+      : tableGot.first !== "Sam" || tableGot.last !== "Fixture" ? `the name boxes hold ${JSON.stringify([tableGot.first, tableGot.last])}`
+      : tableGot.email !== "sam.fixture@example.com" ? `the email box holds ${JSON.stringify(tableGot.email)}`
+      : tableGot.sponsor !== "No" ? `the sponsorship group holds ${JSON.stringify(tableGot.sponsor)}`
+      : null,
+  },
+  {
+    name: "hidden steps: a form of three steps drawn at once, its Submit in the hidden last one, is gone through Next by Next; the hidden Submit is never pressed early",
+    job: { id: "selftest-hiddensteps", url: `${base}/hiddensteps/job`, apply_url: `${base}/hiddensteps/job`, title: "Route Planner", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling and route planning." },
+    before: () => { hiddenStepsGot = null; hiddenStepsEarly = 0; },
+    expect: (o) =>
+      hiddenStepsEarly ? `the hidden Submit was pressed from an earlier step ${hiddenStepsEarly} time(s) (${o.status}/${o.help_reason ?? ""})`
+      : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !hiddenStepsGot ? "the application never reached the employer's form handler"
+      : hiddenStepsGot.first !== "Sam" || hiddenStepsGot.email !== "sam.fixture@example.com" ? `it holds ${JSON.stringify([hiddenStepsGot.first, hiddenStepsGot.email])}`
+      : !hiddenStepsGot.resume ? "no resume"
+      : null,
+  },
+  {
+    name: "check at Submit: a visible reCAPTCHA checkbox beside Submit, not done, is not pressed over; set out for the person as a human check, never as maybe sent; the employer receives nothing",
+    job: { id: "selftest-cas-v2", url: `${base}/cas/v2/job`, apply_url: `${base}/cas/v2/job`, title: "Dock Lead", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { cas.pressed = 0; cas.got = []; },
+    expect: (o) =>
+      cas.pressed ? `Submit was pressed ${cas.pressed} time(s) (${o.status}/${o.help_reason ?? ""})`
+      : cas.got.length ? "the employer received it"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/shown at Submit/i.test(String(o.note ?? "")) ? `the note does not say where: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "check at Submit: a visible hCaptcha widget beside Submit, not done, is not pressed over; set out for the person as a human check, never as maybe sent; the employer receives nothing",
+    job: { id: "selftest-cas-hcaptcha", url: `${base}/cas/hcaptcha/job`, apply_url: `${base}/cas/hcaptcha/job`, title: "Dock Lead", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { cas.pressed = 0; cas.got = []; },
+    expect: (o) =>
+      cas.pressed ? `Submit was pressed ${cas.pressed} time(s) (${o.status}/${o.help_reason ?? ""})`
+      : cas.got.length ? "the employer received it"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/shown at Submit/i.test(String(o.note ?? "")) ? `the note does not say where: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "check at Submit: an invisible reCAPTCHA badge (size=invisible) is not a check a person must do; pressed as before, received exactly once",
+    job: { id: "selftest-cas-badge", url: `${base}/cas/badge/job`, apply_url: `${base}/cas/badge/job`, title: "Dock Lead", company: "Example Freight", ats: null, location: "Princeton, NJ", description: "Requirements: receiving and inventory counts." },
+    before: () => { cas.pressed = 0; cas.got = []; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : cas.got.length !== 1 ? `the employer received it ${cas.got.length} time(s)`
+      : cas.got[0].name !== "Sam Fixture" ? `it holds ${JSON.stringify(cas.got[0].name)}`
       : null,
   },
   {

@@ -25,7 +25,7 @@ import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
-import { visibleCaptcha, captchaSeen, checkNote } from "./humancheck.mjs";
+import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -47,7 +47,7 @@ import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpeci
 import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { holdToFixtures, fenceFor, fenceLine } from "./testfence.mjs";
-import { protectContext, beforePress, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
+import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
@@ -438,6 +438,18 @@ async function beforeFinalSubmit(job, where = "form") {
       console.log("    not pressed: the form would leave the employer's and its hiring system's sites");
       return { ok: false, outcome: { status: "needs_help", help_reason: "error", note: why } };
     }
+  }
+  // A human check shown at Submit and not done (a reCAPTCHA checkbox, an
+  // hCaptcha or Turnstile widget a person must operate): pressed over it,
+  // the employer refused and the posting was filed as maybe sent (30 Nov:
+  // greenhouse 13, ashby 8, own sites 8 held so). Not pressed and the gate
+  // not asked: set out for the person. Never got round.
+  for (const page of outboundState(job)?.pages ?? []) {
+    const seen = await unsolvedCheckAtSubmit(page).catch(() => null);
+    if (!seen) continue;
+    used("application stopped before Submit: a human check is shown at Submit");
+    console.log(`    not pressed: a human check is shown at Submit (${seen}); set out for the person`);
+    return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed; apply yourself: the portal asks for a person here, and the form and the resume for this posting are ready.` } };
   }
   const hold = (verdict, why = "", keep = false) => {
     if (!keep) SUBMIT.pressedAt.delete(id);
@@ -967,9 +979,22 @@ const readGroupQuestion = (n) => {
       for (const t of options) if (t) ask = ask.split(t).join(" ");
       ask = ask.replace(/\s+/g, " ").trim();
     }
+    // A Lever card (cards[<id>][fieldN]): the group's own list holds only
+    // its options; the question is the card's label beside it.
+    if (!ask) ask = leverCard();
     return { ask: ask.slice(0, 140), options, count: same };
   }
+  // One tick box alone in a Lever card: the card's label is still its question.
+  const card = leverCard();
+  if (card) return { ask: card.slice(0, 140), options: [(n.closest("label")?.innerText ?? "").replace(/\s+/g, " ").trim()].filter(Boolean), count: 1 };
   return null;
+  function leverCard() {
+    const c = n.closest("li.application-question, .application-question");
+    const lab = c?.querySelector(".application-label");
+    if (!lab || lab.contains(n)) return "";
+    const q = (lab.innerText ?? "").replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+    return q.length > 3 ? q : "";
+  }
 };
 
 /**
@@ -1698,6 +1723,16 @@ const readLabel = (el) => {
       const n = document.getElementById(id);
       if (n) parts.push(n.innerText);
     }
+  }
+  // A form laid out as a table: the label is the cell before the box's own
+  // ("First Name:" | [box]), with no `for` and no words in the box's cell.
+  // Read by name alone ("f1"), a legacy careers page was sent with its
+  // name, email and phone boxes empty (benchmark, 30 Nov).
+  const cell = el.closest && el.closest("td, th");
+  if (cell && !cell.innerText?.trim()) {
+    const before = cell.previousElementSibling;
+    const t = (before && !before.querySelector("input, select, textarea") ? before.innerText ?? "" : "").replace(/\s+/g, " ").trim();
+    if (t.length > 1 && t.length < 120) parts.push(t);
   }
   let probe = el.parentElement;
   for (let d = 0; probe && d < 3; d++, probe = probe.parentElement) {
@@ -6220,7 +6255,19 @@ const SUBMIT_SELECTOR =
  * second. Reporting "no submit button" while looking at the wrong frame is
  * what turned two perfectly ordinary postings into needs_help.
  */
+/** Whether this screen shows a Next or Continue button (a form of several steps). */
+async function nextShown(page, frame) {
+  for (const root of [frame, page]) {
+    for (const b of (await root.$$("button, input[type=button], input[type=submit], [role=button]").catch(() => [])).slice(0, 120)) {
+      const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("value").catch(() => "")) || "").replace(/\s+/g, " ").trim();
+      if (t.length < 40 && /^(next|continue|next step|save (and|&) continue)\b/i.test(t) && (await b.isVisible().catch(() => false))) return true;
+    }
+  }
+  return false;
+}
+
 async function findSubmit(page, frame) {
+  let hiddenSubmit = null;
   // A sentence is not a button's name.
   //
   // "Submit" is matched anywhere in a button's text, and Workday lists each
@@ -6243,12 +6290,23 @@ async function findSubmit(page, frame) {
           .evaluate((n) => !!n.closest('[data-automation-id="errorHeading"], [data-automation-id*="errorMessage" i], [role=alert]'))
           .catch(() => false);
         if (inErrors) continue;
+        // A Submit inside a step not yet shown (a form of several steps
+        // drawn all at once, the later ones hidden) is not this screen's
+        // button: pressed early, the form refused it and the application was
+        // filed as sent-unconfirmed, never to be sent (benchmark, 30 Nov).
+        // Kept as a last resort for a form whose real button is hidden
+        // behind a drawn one, where no Next is there to press instead.
+        if (!(await el.isVisible().catch(() => true))) {
+          hiddenSubmit ??= el;
+          continue;
+        }
         return el;
       } catch {
         /* keep looking */
       }
     }
   }
+  if (hiddenSubmit && !(await nextShown(page, frame))) return hiddenSubmit;
   // A link dressed as the button. One careers site took eighteen answers and
   // offered "SUBMIT APPLICATION" as an <a>; only its exact words are taken,
   // since a link that merely says "apply" goes somewhere else.
@@ -11998,7 +12056,20 @@ async function applyToJobOnce(context, job, profile, answers) {
             // enabled. Climb to whatever carries the actual wording.
             let question = label;
             let groupId = null;
-            if (!question || question.trim().length < 8 || /^(yes|no)\b/i.test(question.trim())) {
+            // A Lever card: the radio's label is its option ("Yes, I will
+            // require sponsorship") and the group's name is cards[<id>][field0];
+            // the question is the card's label (production, 30 Nov 20:59 UTC).
+            const cardAsk = await el
+              .evaluate((n) => {
+                const c = n.closest("li.application-question, .application-question");
+                const lab = c?.querySelector(".application-label");
+                if (!lab || lab.contains(n)) return null;
+                const q = (lab.innerText ?? "").replace(/\s+/g, " ").replace(/[*✱]/g, "").trim();
+                return q.length > 3 ? q.slice(0, 140) : null;
+              })
+              .catch(() => null);
+            if (cardAsk) question = cardAsk;
+            else if (!question || question.trim().length < 8 || /^(yes|no)\b/i.test(question.trim())) {
               const g = await el
                 .evaluate((n) => {
                   let box = n.parentElement;
@@ -13836,8 +13907,21 @@ async function applyToJobOnce(context, job, profile, answers) {
           const prior = groups.get(key);
           const ask =
             prior?.ask ?? (await el.evaluate(readGroupQuestion).catch(() => null))?.ask ?? null;
+          // A radio group is answered by any of its buttons, the ones
+          // without `required` too: a form marking only "Yes" required was
+          // stopped as unanswered with "No" chosen (benchmark, 30 Nov).
+          const pickedInGroup =
+            type === "radio"
+              ? await el
+                  .evaluate((n) => {
+                    const nm = n.getAttribute("name");
+                    if (!nm) return n.checked;
+                    return Array.from((n.form ?? document).querySelectorAll("input[type=radio]")).some((r) => r.getAttribute("name") === nm && r.checked);
+                  })
+                  .catch(() => false)
+              : await el.isChecked().catch(() => false);
           groups.set(key, {
-            answered: (prior?.answered ?? false) || (await el.isChecked().catch(() => false)),
+            answered: (prior?.answered ?? false) || pickedInGroup,
             ask,
           });
           continue;
