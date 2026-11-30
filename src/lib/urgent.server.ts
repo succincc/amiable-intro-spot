@@ -39,6 +39,7 @@
 
 import {
   cleanNoticePrefs,
+  EMAIL_WITHIN_H,
   noticeEmail,
   reminderDue,
   standing,
@@ -134,7 +135,12 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
   }
 
   const since = new Date(now.getTime() - STALE_DAYS * 24 * HOUR).toISOString();
-  const { data: light, error: mailError } = await supabase.from("emails").select(MAIL_COLS).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", since).order("received_at", { ascending: false }).limit(300);
+  // Only what can still be judged (the last 72 hours) is read whole-list; the
+  // open notices' own messages are read by id below. Every reading of every
+  // mailbox reads this, so it is kept small: the free plan's egress is 5 GB
+  // a month for everyone together.
+  const judgeSince = new Date(now.getTime() - JUDGE_WITHIN_H * HOUR).toISOString();
+  const { data: light, error: mailError } = await supabase.from("emails").select(MAIL_COLS).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", judgeSince).order("received_at", { ascending: false }).limit(300);
   if (mailError) return out;
   const mail: any[] = light ?? [];
   out.looked = mail.length;
@@ -149,6 +155,14 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
 
   const { data: kept } = await supabase.from("urgent_notices").select("*").gte("received_at", new Date(now.getTime() - (STALE_DAYS + 2) * 24 * HOUR).toISOString()).limit(500);
   const noticeOf = new Map<string, any>((kept ?? []).map((n: any) => [String(n.message_id), n]));
+  // The open notices' messages older than that, by id (light; their text only when written about).
+  {
+    const older = [...noticeOf.values()].filter((n: any) => n.state === "open" && !mailOf.has(String(n.message_id))).map((n: any) => String(n.message_id)).slice(0, 200);
+    if (older.length) {
+      const { data: theirs } = await supabase.from("emails").select(MAIL_COLS).in("message_id", older).eq("direction", "in").in("category", ["interview", "offer", "action_needed"]).gte("received_at", since).limit(older.length);
+      for (const e of theirs ?? []) mailOf.set(String(e.message_id), e);
+    }
+  }
 
   // 1. Each urgent message recorded, once: judged while it is new.
   const fresh: any[] = [];
@@ -175,13 +189,24 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
       received_at: e.received_at,
       // A notice moments.server.ts already sent was sent, whatever this pass's own switch says.
       mode: told || out.live ? "live" : "recorded",
-      ...(told ? { noticed_at: e.notified_at, noticed_by: "moment_email", email_state: "sent" } : {}),
+      // Every row carries every column. Rows written together are one
+      // statement, and a column one row names and another does not is written
+      // as NULL for that other: an untold row beside a told one had no
+      // email_state (NOT NULL), the whole write was refused, and nothing was
+      // ever recorded (production, 30 Nov: 0 rows in a day of readings).
+      noticed_at: told ? e.notified_at : null,
+      noticed_by: told ? "moment_email" : null,
+      email_state: told ? "sent" : "none",
     });
   }
   if (fresh.length) {
-    const { error } = await supabase.from("urgent_notices").upsert(fresh, { onConflict: "user_id,message_id", ignoreDuplicates: true });
-    if (!error) {
-      out.recorded = fresh.length;
+    const opts = { onConflict: "user_id,message_id", ignoreDuplicates: true };
+    const { error } = await supabase.from("urgent_notices").upsert(fresh, opts);
+    let stored = error ? 0 : fresh.length;
+    // One the database refuses never keeps the others from being recorded.
+    if (error) for (const f of fresh) if (!(await supabase.from("urgent_notices").upsert([f], opts)).error) stored++;
+    if (stored) {
+      out.recorded = stored;
       const { data: again } = await supabase.from("urgent_notices").select("*").in("message_id", fresh.map((f) => f.message_id)).limit(100);
       for (const n of again ?? []) noticeOf.set(String(n.message_id), n);
     }
@@ -359,6 +384,19 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
         continue;
       }
       if (!e.notified_at && now.getTime() - Date.parse(e.received_at) < MOMENTS_WINDOW_H * HOUR) continue;
+    }
+    // Emailed only while it is news. An older one (the backlog recorded while
+    // notices were not live, above all) is shown in the panel, never emailed
+    // and never reminded: switching notices on cannot flood the person.
+    if (!(now.getTime() - Date.parse(n.received_at) <= EMAIL_WITHIN_H * HOUR)) {
+      const { data: shown } = await supabase.from("urgent_notices").update({ email_state: "off", noticed_at: now.toISOString(), noticed_by: "feed", mode: "live" }).eq("id", n.id).eq("email_state", "none").is("noticed_at", null).select("id");
+      if (shown?.length) {
+        n.noticed_at = now.toISOString();
+        n.noticed_by = "feed";
+        n.email_state = "off";
+        out.noticed++;
+      }
+      continue;
     }
     if (sentNow >= MOST) continue;
     // Claimed before it is sent: of two passes at once, one sends.

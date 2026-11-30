@@ -204,7 +204,7 @@ describe("the live call, against a deterministic stub of the voice service", () 
     expect(new Set(said).size).toBe(said.length);
     // Friday 10 am was refused, Thursday 2 pm agreed.
     expect(said[3]).toMatch(/^That time isn't one Sam has open/);
-    expect(said[4]).toMatch(/^That works\. Sam will confirm it with you directly/);
+    expect(said[4]).toMatch(/^(?:Great, t|T)hat works\. Sam will confirm it with you directly/);
 
     // The agreed time is booked on the owner's calendar of windows, and sent with a calendar file.
     const holds = cleanHolds(db.tables["profile"]![0].interview_holds, NOW);

@@ -204,6 +204,13 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   // Turns said so far: the same thing is not said the same way twice.
   const turn = call.lines.filter((l) => l.who === "assistant").length;
   const pick = (options: string[]) => options[turn % options.length]!;
+  // Spoken like a person: never the same line twice, and not two turns in a
+  // row opened with the same word ("Sam can ...", "Sam can ...").
+  const spokenAlready = new Set(call.lines.filter((l) => l.who === "assistant").map((l) => l.said));
+  const firstWord = (x: string) => (x.split(/[\s,.:;!?]+/)[0] ?? "").toLowerCase();
+  const prevFirst = firstWord(call.lines.filter((l) => l.who === "assistant").at(-1)?.said ?? "");
+  /** The first of these not said yet and not opened like the turn before; else the first not said yet; else the first. */
+  const vary = (options: string[]) => options.find((o) => !spokenAlready.has(o) && firstWord(o) !== prevFirst) ?? options.find((o) => !spokenAlready.has(o)) ?? options[0]!;
   const role = job.title ? `the ${job.title} position` : "the open position";
   const proof = (p.pitch.match(/The short version of why I fit: (.+?)\. I can start soon/) ?? [])[1] ?? null;
   // The case, said once, plainly, without introducing anything again: whose
@@ -213,7 +220,11 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     `${lead}${pick(["Thanks for taking the call. ", "Great, thank you. ", "Thanks for your time. "])}${full || name}'s application for ${role}${job.company ? ` at ${job.company}` : ""} is in. ` +
     (proof ? `${name} looks like a strong fit: ${proof.replace(/^./, (c) => c.toLowerCase())}. ` : "From the posting it looks like a strong fit for what you need. ") +
     pick(["Would you have time for a short interview?", "Could we find a time for an interview?", "Is there a time that works to meet?"]);
-  const offer = () => (call.openTimes ? `${name} is free ${call.openTimes}. Would one of those work?` : `${name} will confirm a time with you directly. What's the best way to reach you?`);
+  const offer = () => {
+    if (!call.openTimes) return vary([`${name} will confirm a time with you directly. What's the best way to reach you?`, `The best is for ${name} to confirm a time with you directly. What's a good way to reach you?`]);
+    const q = setup.slots?.length === 1 ? "Would that work?" : "Would one of those work?";
+    return vary([`${name} is free ${call.openTimes}. ${q}`, `The open times are ${call.openTimes}. ${q}`]);
+  };
   const callback = me.phone ? ` ${name} can be reached at ${me.phone}.` : "";
 
   if (call.stage === "done") return next;
@@ -233,6 +244,14 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   // Asked what it is, at any point: it says so again, plainly.
   if (has(t, /\b(are you (a |an )?(robot|ai|bot|machine|real|recording|human|person|automated)|is this (a |an )?(robot|ai|bot|recording|real person|automated)|who (is|am i) (this|speaking|talking))\b/)) {
     return say(`I'm an automated assistant calling on behalf of ${name}; I'm not ${name}. I can pass anything on, or ${name} can call you directly.`);
+  }
+  // Taken for the applicant: never. Said plainly.
+  if (name !== "the applicant" && has(t, new RegExp(`\\b(?:is this|are you|is that|am i (?:speaking|talking) (?:to|with)|speaking (?:to|with)) ${name.toLowerCase().replace(/[^a-z0-9' -]/g, "")}\\b`))) {
+    return say(`No, I'm not ${name}. I'm the automated assistant calling on ${name}'s behalf.`);
+  }
+  // Who it is for: the name and the job, in one line; not the whole introduction again.
+  if (has(t, /\bwho (?:are you|is this|did you say you'?re|you'?re) calling (?:for|about)|calling (?:for|about|on behalf of) who(?:m)?\b|on behalf of who(?:m)?|who did you say\b/)) {
+    return say(`For ${full || name}, about the application for ${role}.${call.stage === "front" ? " Is the hiring manager available?" : ""}`);
   }
   // Asked to say it again: the last thing, shorter, never the whole opening over.
   if (has(t, /\b(say (that|it) again|repeat (that|it)|come again|didn'?t (catch|hear) (that|you)|what was that|pardon( me)?\??$|sorry\?+$|can you repeat|one more time)\b/)) {
@@ -284,9 +303,10 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     const now = setup.now ? new Date(setup.now) : new Date();
     const when = spokenTime(heard, zone, now);
     const slot = slotFor(when, setup.slots);
-    if (slot) return say(`That works. ${name} will confirm it with you directly. Who should ${name} ask for?`, { stage: "close", outcome: "spoke", agreed: slot.start, holding: false });
-    if (when) return say(`That time isn't one ${name} has open, I'm afraid. ${offer()}`, { stage: "manager", holding: false });
-    return say(`Which day and time would suit? ${offer()}`, { stage: "manager", holding: false });
+    if (slot) return say(vary([`That works. ${name} will confirm it with you directly. Who should ${name} ask for?`, `Great, that works. ${name} will confirm it with you directly. Who should ${name} ask for?`]), { stage: "close", outcome: "spoke", agreed: slot.start, holding: false });
+    if (when) return say(vary([`That time isn't one ${name} has open, I'm afraid. ${offer()}`, `Sorry, that time isn't open for ${name}. ${offer()}`]), { stage: "manager", holding: false });
+    // One question a turn: the open times, or (with none) how to settle one.
+    return say(call.openTimes ? offer() : `${name} will confirm a day and time with you directly. What's the best way to reach you?`, { stage: "manager", holding: false });
   }
 
   // On hold: the next voice is a new person, who did not hear the opening.
@@ -298,7 +318,17 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     return say(pitch(`Hi, ${disclosure(me).replace(/^this is/, "I'm")}. `), { stage: "manager", pitched: true, holding: false });
   }
 
+  // The last thing the assistant asked, for picking the thread back up.
+  const lastAsked = [...call.lines].reverse().find((l) => l.who === "assistant")?.said.split(/(?<=[.?!])\s+/).filter((x) => x.endsWith("?")).at(-1) ?? null;
+  /** The first of these not said yet in this call. */
+  const fresh = (options: string[]) => options.find((o) => !spokenAlready.has(o)) ?? null;
+
   if (call.stage === "front") {
+    // "Hello?" after the opening: they did not catch it. The point again in one line, not the introduction.
+    if (has(t, /^(?:hello|hi|yes|yeah|hello\?? hello)[?.!]*$/)) {
+      const back = fresh([`Hi. It's about ${full || name}'s application for ${role}. Is the hiring manager available?`, `Yes, hi. Could I speak with the hiring manager, about ${full || name}'s application?`]);
+      if (back) return say(back);
+    }
     if (has(t, /\b(speaking|this is (he|she|him|her|the manager)|i'?m the (hiring |store |general )?manager|that'?s me|you'?ve got (him|her)|how can i help)\b/)) return say(pitch(), { stage: "manager", pitched: true });
     if (has(t, /\b(hold on|one (moment|second|sec)|let me (get|grab|transfer|check)|transferring|i'?ll (get|grab|transfer)|just a (moment|minute|sec))\b/)) return say("Thank you, I'll hold.", { holding: true });
     if (has(t, /\b(not (in|here|available)|out (today|right now|of the office)|busy|with a customer|in a meeting|gone for the day|off today|on (break|lunch))\b/)) {
@@ -317,17 +347,30 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
 
   if (call.stage === "manager") {
     // Asked to wait: it waits, and does not start over when they are back.
-    if (has(t, /^(hold on|hang on|one (moment|second|sec|minute)|just a (moment|minute|sec|second)|give me a (moment|minute|second|sec)|bear with me)\b/)) return say("Of course, take your time.");
+    if (has(t, /^(hold on|hang on|one (moment|second|sec|minute)|just a (moment|minute|sec|second)|give me a (moment|minute|second|sec)|bear with me)\b/)) return say(fresh(["Of course, take your time.", "Sure, no rush.", "Of course."]) ?? "Sure.");
+    // A yes to the interview: the open times, once; asked which, after that.
+    const affirm = /^(?:yes|yeah|yep|sure|okay|ok|of course|absolutely|definitely|certainly)\b[ ,.!]*(?:(?:we|i) (?:could|can) do that|that (?:would|could|should) work|sounds good|why not|let'?s do (?:it|that)|happy to)?[.!]*$/;
+    if (has(t, affirm) && lastAsked && /\binterview|\bmeet\b|a time\b|time that works|time this week/i.test(lastAsked)) {
+      const next = fresh([offer(), call.openTimes ? "Which of those suits you best?" : "What's the best way to reach you?"]);
+      if (next) return say(next);
+    }
+    // A sound that keeps the floor with the assistant ("mm-hmm", "go ahead"),
+    // or both talking at once ("sorry, go ahead"): the thread picked up where
+    // it was, in a few words, never started over.
+    if (has(t, /^(?:uh[- ]?huh|mm[- ]?hm+|mhm|right|okay,? go on|go on|go ahead|i'?m listening|sorry,? (?:go ahead|you go|you go ahead|you were saying\??)|you go ahead|no,? (?:please,? )?go ahead)[.!?]*$/) && lastAsked) {
+      const back = fresh([`Sure. ${lastAsked}`, `Thanks. ${lastAsked}`, `So, ${lastAsked.replace(/^./, (c) => c.toLowerCase())}`]);
+      if (back) return say(back);
+    }
     // Still looking at applications: thanked, and left there.
     if (has(t, /\b(still (reviewing|going through|looking at|sorting)|haven'?t (looked|reviewed|gotten to|got to)|in (the )?process of reviewing|early in the process)\b/)) return say(`Understood, thank you.${callback} Have a good day.`, { stage: "done", outcome: "spoke" });
     // Call back another time: passed on, never promised.
     if (has(t, /\b(call (back|again)|try (back|again)|ring back) (later|tomorrow|next week|this afternoon|in the morning|on \w+day|after \d)/)) return say(`Thanks, I'll let ${name} know.${callback} Have a good day.`, { stage: "done", outcome: "callback" });
     // The best way to reach the applicant: the number on the profile, where there is one.
     if (has(t, /\b(best|good) (number|way) to (reach|call|contact)|(his|her|their) (phone )?number|how (can|do) (i|we) (reach|contact|get hold of)\b/)) return say(me.phone ? `${name} can be reached at ${me.phone}.` : "The number is on the application.");
-    if (has(t, /\b(when|how soon) (can|could|would) (he|she|they|you) start|\b(can|could|would) (he|she|they) start\b|start date|available to start\b/)) return say(me.earliest_start ? `Available to start ${/^(two|2) weeks?$/i.test(me.earliest_start.trim()) ? "with two weeks' notice" : me.earliest_start.trim()}.` : `${name} can confirm the start date directly.`);
-    if (has(t, /\b(availab|what (days|hours|shifts)|weekends?|nights?|evenings?|open availability)\b/)) return say(me.availability ? `${me.availability.trim().replace(/^./, (c) => c.toUpperCase())}.` : `${name} can go through the schedule directly.`);
+    if (has(t, /\b(when|how soon) (can|could|would) (he|she|they|you) start|\b(can|could|would) (he|she|they) start\b|start date|available to start\b/)) return say(me.earliest_start ? `Available to start ${/^(two|2) weeks?$/i.test(me.earliest_start.trim()) ? "with two weeks' notice" : me.earliest_start.trim()}.` : vary([`${name} can confirm the start date directly.`, `The start date is best confirmed with ${name} directly.`]));
+    if (has(t, /\b(availab|what (days|hours|shifts)|weekends?|nights?|evenings?|open availability)\b/)) return say(me.availability ? `${me.availability.trim().replace(/^./, (c) => c.toUpperCase())}.` : vary([`${name} can go through the schedule directly.`, `Best to go through the schedule with ${name} directly.`]));
     // Only a fact the person confirmed (dial.server.ts leaves the rest empty).
-    if (has(t, /\b(authori[sz]ed to work|work authori[sz]ation|eligible to work|legally (work|able))\b/)) return say(/^(yes|true)$/i.test(String(me.work_authorized ?? "").trim()) ? "Yes, authorized to work in the US." : `${name} can answer that directly.`);
+    if (has(t, /\b(authori[sz]ed to work|work authori[sz]ation|eligible to work|legally (work|able))\b/)) return say(/^(yes|true)$/i.test(String(me.work_authorized ?? "").trim()) ? "Yes, authorized to work in the US." : vary([`${name} can answer that directly.`, `That's one for ${name} to answer directly.`]));
     if (has(t, /\b(when|what time|what day).{0,30}\b(come in|interview|meet|free|available)\b|when (is|are) (he|she|they) free\b/)) return say(offer());
     if (has(t, /\b(send|email|drop off|bring).{0,20}\b(resume|cv)\b|have (him|her|them) (call|come|email)\b/)) return say(`I'll pass that on to ${name} today. Thanks for your time.`, { stage: "done", outcome: "spoke" });
     if (has(t, /\b(we'?ll (be in touch|call|review|look)|i'?ll (take a look|look (it|for it) up|pull (it|the application))|thanks for calling|okay,? thank)\b/)) return say(`Thank you, that's much appreciated.${callback} Have a good day.`, { stage: "done", outcome: "spoke" });
@@ -335,13 +378,17 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     // Said a different way each time it comes up: the same sentence is not said twice in a call.
     if (has(t, /\?|\b(tell me|why|what|how|describe|experience|salary|pay|wage)\b/)) {
       const ways = [`That one deserves a proper answer in person from ${name}. Is there a time this week for an interview?`, `That deserves a proper answer in person, from ${name}. Could we set up an interview?`, `${name} would want to give that a proper answer in person as well. Would an interview this week work?`, `That is ${name}'s to answer, in person. What day would suit for an interview?`];
-      const spoken = new Set(call.lines.filter((l) => l.who === "assistant").map((l) => l.said));
-      return say(ways.find((w) => !spoken.has(w)) ?? pick(ways));
+      return say(vary(ways));
     }
     return say("Thanks. Is there a good time to come in, or someone to follow up with?", { stage: "close", outcome: "spoke" });
   }
 
   // close
+  // Asked to promise the time is settled: it is the applicant's to confirm, said once, plainly.
+  if (call.agreed && has(t, /\b(will (he|she|they) (be there|make it|come|show)|(he|she|they)'?ll (definitely |for sure )?(be there|make it|come|show)|is (that|it) (confirmed|set|final|definite)|can you (confirm|guarantee|promise)|for sure|definitely (be|come))\b/)) {
+    const once = fresh([`${name} will confirm it with you directly.`, `That's for ${name} to confirm with you directly.`]);
+    if (once) return say(once);
+  }
   return say(`Thanks so much.${callback} Have a good day.`, { stage: "done", outcome: next.outcome ?? "spoke" });
 }
 

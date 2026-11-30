@@ -1,0 +1,233 @@
+// Before the immediate notices are switched on: are the ones production has
+// RECORDED (urgent_notices, mode 'recorded' while public.urgent_notices_live()
+// answers false) right, and each said once? And what would the first live
+// reading send?
+//
+//   node forusers.mjs noticecheck.mjs        (NOTICECHECK_DAYS, default 14)
+//
+// Per person, from their own rows:
+//   rows          by kind, by mode, by state
+//   once          rows for one message (the database allows one: must be 0);
+//                 conversations and applications with more than one notice,
+//                 and with more than one that is or would be told (must be 0
+//                 for the second: a newer word overtakes an older one)
+//   wrong         each notice's message read again by fixed rules, the
+//                 engine's own (urgent.ts, classify.server.ts): not found,
+//                 the person's own or this program's mail, mail out, an
+//                 automated sender with nothing to open or act by, a receipt,
+//                 a rejection, an acknowledgement, a code, an account notice,
+//                 a code in the words, a stated time before the message
+//                 arrived or months after it, and where the rules as they are
+//                 now find nothing to do or another kind (each must be 0, or
+//                 explained)
+//   missed        urgent by the rules, arrived since the pass began, over an
+//                 hour old, with no row (must be 0)
+//   how fast      arriving to stored (emails.created_at), stored to recorded,
+//                 arriving to recorded: when the person WOULD have been told
+//   switch-on     what the first live reading would do with the open rows:
+//                 emailed (only messages up to 72 hours old, six a person a
+//                 reading at most, urgent.server.ts), left to the older
+//                 notices' fuller brief, shown in the panel only (older than
+//                 72 hours), and with no email at all (the person's own
+//                 switches)
+//
+// Reads only. Counts only: never an address, a subject, a link or a word of
+// any message. Runs the panel's TypeScript as it is (Node 22.18 or later;
+// verify.yml sets it up before this step).
+import "./quiet.mjs";
+import { DAY, gapH, since, signedIn, spread } from "./reporting.mjs";
+
+const HOUR = 3_600_000;
+/** The switch-on rules of urgent.server.ts, said again here so the report can be read against them. */
+export const EMAIL_WITHIN_H = 72;
+export const MOST_A_READING = 6;
+const MOMENTS_WINDOW_H = 36;
+const MOMENT_KINDS = new Set(["scheduling_link", "assessment", "offer"]);
+
+const inc = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
+const t = (iso) => { const x = Date.parse(iso ?? ""); return Number.isFinite(x) ? x : null; };
+// A one-time code said in the words (gmail.server.ts extractCode's surest forms; that file is not plain TypeScript Node can read).
+const CODE_RE = /\b(?:verification|security|confirmation|one[-\s]?time|access|pass)\s*code\b[^0-9]{0,80}?\d{4,8}\b|\b\d{4,8}\s+is\s+your\s+(?:verification|security|one[-\s]?time)\s+code\b/i;
+const addr = (s) => String(s ?? "").toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+/)?.[0] ?? "";
+
+/**
+ * Why a recorded notice is wrong by a fixed rule, or null where none says so.
+ * `lib` is the engine's own reading code (urgent.ts, classify.server.ts).
+ */
+export function wrongBy(n, e, lib, { own = "", zone = "America/New_York" } = {}) {
+  if (!e) return "message not found";
+  const sender = String(e.from_addr ?? "").toLowerCase();
+  if (e.direction === "out") return "mail out, not in";
+  if ((own && sender.includes(own)) || /^\s*(?:applypilot|applynow):/i.test(String(e.subject ?? ""))) return "the person's own or this program's mail";
+  const reading = lib.classifyEmail(e.subject, e.body);
+  if (reading.category === "confirmation") return "a receipt";
+  if (reading.category === "rejection") return "a rejection";
+  const mk = lib.emailKind(reading.category === "other" ? e.category : reading.category, e.subject, e.body);
+  if (mk === "acknowledgement") return "an acknowledgement";
+  if (mk === "verification_code") return "a code";
+  if (mk === "account_notice") return "an account notice";
+  if (n.kind !== "assessment" && CODE_RE.test(String(e.body ?? "").split("[Links in this message]")[0])) return "a code in the words";
+  if (!lib.isReplyable(e.from_addr) && n.kind === "interview_request" && !n.link && !n.due_at) return "an automated sender, nothing to open or act by";
+  const got = t(e.received_at);
+  const due = t(n.due_at);
+  if (got !== null && due !== null && due < got) return "a stated time before the message arrived";
+  if (got !== null && due !== null && due - got > 60 * DAY) return "a stated time months after the message";
+  const now = lib.urgentOf(e, zone, new Date(got ?? Date.now()), own);
+  if (!now) return "the rules now find nothing to do";
+  if (now.kind !== n.kind) return "the rules now read another kind";
+  return null;
+}
+
+/** The report's lines. Pure, given the engine's reading code, so it is tested. */
+export function noticeCheck({ notices, emails = [], profile = {}, sched = null, prefs = null, live = null, now = Date.now(), days = 14, lib }) {
+  if (notices === null || notices === undefined) return ["immediate notices: the database has none yet (migration 20261130220000 not applied)"];
+  const own = String(profile?.email ?? "").trim().toLowerCase();
+  const zone = String(sched?.timezone ?? "").trim() || String(profile?.timezone ?? "").trim() || "America/New_York";
+  const mailOf = new Map((emails ?? []).map((e) => [String(e.message_id), e]));
+  const rows = (notices ?? []).filter(Boolean);
+  const lines = [];
+  const byKind = {}, byMode = {}, byState = {}, byKindMode = {};
+  for (const n of rows) {
+    inc(byKind, String(n.kind));
+    inc(byMode, String(n.mode));
+    inc(byState, String(n.state));
+    inc(byKindMode, `${n.kind} ${n.mode}`);
+  }
+  lines.push(`immediate notices, ${days} days: ${rows.length} rows; notices are ${live === true ? "live" : live === false ? "not live (recorded only, nothing sent)" : "in a state that could not be read"}`);
+  lines.push(`  by kind ${JSON.stringify(byKind)}; by mode ${JSON.stringify(byMode)}; by state ${JSON.stringify(byState)}`);
+  lines.push(`  by kind and mode ${JSON.stringify(byKindMode)}`);
+
+  // Once a message; once a conversation.
+  const perMessage = {};
+  for (const n of rows) inc(perMessage, String(n.message_id));
+  const dupMessages = Object.values(perMessage).filter((k) => k > 1).length;
+  const told = (n) => Boolean(n.noticed_at) || n.state === "open";
+  const group = (key) => {
+    const g = new Map();
+    for (const n of rows) {
+      const k = key(n);
+      if (!k) continue;
+      (g.get(k) ?? g.set(k, []).get(k)).push(n);
+    }
+    return [...g.values()];
+  };
+  const threads = group((n) => n.thread_id);
+  const jobsSameKind = group((n) => (n.job_id ? `${n.job_id} ${n.kind}` : null));
+  // Two messages from the same sender in one conversation, both told or open: the newer should have overtaken the older.
+  const sameSender = threads.filter((g) => {
+    const open = g.filter(told);
+    const senders = {};
+    for (const n of open) inc(senders, addr(mailOf.get(String(n.message_id))?.from_addr) || "unknown");
+    return Object.values(senders).some((k) => k > 1);
+  }).length;
+  lines.push(`  once: rows for one message (must be 0) ${dupMessages}; conversations with more than one row ${threads.filter((g) => g.length > 1).length}, with more than one told or open ${threads.filter((g) => g.filter(told).length > 1).length}, of those from one sender (must be 0) ${sameSender}; applications with more than one open row of one kind ${jobsSameKind.filter((g) => g.filter((n) => n.state === "open").length > 1).length}`);
+
+  // Wrong by a fixed rule.
+  const wrong = {};
+  const wrongKind = {};
+  let found = 0;
+  for (const n of rows) {
+    const e = mailOf.get(String(n.message_id));
+    if (e) found++;
+    const why = wrongBy(n, e, lib, { own, zone });
+    if (why) {
+      inc(wrong, why);
+      inc(wrongKind, String(n.kind));
+    }
+  }
+  const sure = Object.entries(wrong).filter(([k]) => k !== "message not found").reduce((s, [, v]) => s + v, 0);
+  lines.push(`  wrong by a fixed rule (each must be 0, or explained): ${sure} of ${found} whose message was read ${JSON.stringify(wrong)}; by kind ${JSON.stringify(wrongKind)}`);
+
+  // Missed: urgent by the rules, arrived since the pass began judging (72 hours before its first row), over an hour old, no row.
+  const firstRow = Math.min(...rows.map((n) => t(n.recorded_at) ?? Infinity));
+  const missedKinds = {};
+  let missed = 0;
+  let urgentNow = 0;
+  if (Number.isFinite(firstRow)) {
+    const from = firstRow - EMAIL_WITHIN_H * HOUR;
+    for (const e of emails ?? []) {
+      const got = t(e.received_at);
+      if (got === null || got < from || now - got < HOUR || e.direction === "out") continue;
+      if (!["interview", "offer", "action_needed"].includes(String(e.category))) continue;
+      const u = lib.urgentOf(e, zone, new Date(got), own);
+      if (!u) continue;
+      urgentNow++;
+      if (!perMessage[String(e.message_id)]) { missed++; inc(missedKinds, u.kind); }
+    }
+  }
+  lines.push(`  missed: urgent by the rules since the pass began, over an hour old, with no row (must be 0) ${missed} of ${urgentNow} ${JSON.stringify(missedKinds)}`);
+
+  // How fast.
+  const stored = [], storedToRec = [], toRec = [];
+  const toRecKind = {};
+  for (const n of rows) {
+    const e = mailOf.get(String(n.message_id));
+    const a = gapH(n.received_at, n.recorded_at);
+    if (Number.isFinite(a) && a >= 0) { toRec.push(a); (toRecKind[n.kind] ??= []).push(a); }
+    if (e?.created_at) {
+      const s = gapH(n.received_at, e.created_at);
+      const r = gapH(e.created_at, n.recorded_at);
+      if (Number.isFinite(s) && s >= 0) stored.push(s);
+      if (Number.isFinite(r) && r >= 0) storedToRec.push(r);
+    }
+  }
+  lines.push(`  how fast: arriving to stored ${spread(stored)}; stored to recorded ${spread(storedToRec)}; arriving to recorded (when the person would have been told) ${spread(toRec)}`);
+  for (const [k, xs] of Object.entries(toRecKind)) lines.push(`    ${k}: arriving to recorded ${spread(xs)}`);
+
+  // The first live reading, from the open rows as they stand.
+  const speak = profile?.notify_moments !== false;
+  const immediate = prefs?.immediate !== false;
+  const waiting = rows.filter((n) => n.state === "open" && !n.noticed_at && n.email_state !== "sending");
+  const fate = {};
+  let emailed = 0;
+  for (const n of waiting.sort((a, b) => String(b.received_at).localeCompare(String(a.received_at)))) {
+    const age = gapH(n.received_at, now);
+    const e = mailOf.get(String(n.message_id));
+    if (!speak || !immediate) { inc(fate, "shown in the panel only: the person's emails are off"); continue; }
+    if (MOMENT_KINDS.has(n.kind) && e?.notified_at) { inc(fate, "already told by the older notice"); continue; }
+    if (MOMENT_KINDS.has(n.kind) && !e?.notified_at && age < MOMENTS_WINDOW_H) { inc(fate, "left to the older notice's fuller brief"); continue; }
+    if (!(age <= EMAIL_WITHIN_H)) { inc(fate, "shown in the panel only: over 72 hours old"); continue; }
+    if (emailed >= MOST_A_READING) { inc(fate, "emailed at a later reading (six a reading)"); continue; }
+    emailed++;
+    inc(fate, "emailed at the first reading");
+  }
+  lines.push(`  switch-on, the first live reading: open and not yet told ${waiting.length} ${JSON.stringify(fate)}; emails at most ${emailed} (must be 6 or fewer)`);
+  lines.push(`  the person's switches: emails ${speak ? "on" : "off"}; the immediate email ${immediate ? "on" : "off"}; reminders ${prefs?.reminders ?? 2}; quiet hours ${prefs && prefs.quiet_from !== null && prefs.quiet_from !== undefined ? "set" : "not set"}`);
+  return lines;
+}
+
+async function main() {
+  process.removeAllListeners("warning");
+  const days = Math.max(1, Math.min(30, Number(process.env.NOTICECHECK_DAYS || 14) || 14));
+  const { all, rows, first } = await signedIn();
+  const from = since(days + 4);
+  const notices = await all(`urgent_notices?select=message_id,thread_id,job_id,kind,mode,state,link,due_at,received_at,recorded_at,noticed_at,noticed_by,email_state,reminders,acted_at,acted_how&received_at=gte.${since(days)}&order=id.asc`);
+  if (notices === null) {
+    for (const l of noticeCheck({ notices: null })) console.log(l);
+    return;
+  }
+  const cols = "message_id,thread_id,job_id,direction,category,confidence,from_addr,subject,body,received_at,notified_at,moment";
+  const emails = (await first(
+    `emails?select=${cols},created_at&received_at=gte.${from}&category=in.(interview,offer,action_needed)&order=id.asc`,
+    `emails?select=${cols}&received_at=gte.${from}&category=in.(interview,offer,action_needed)&order=id.asc`,
+  )) ?? [];
+  // A notice's message filed since as something else is read too, by its id.
+  const have = new Set(emails.map((e) => String(e.message_id)));
+  const rest = [...new Set(notices.map((n) => String(n.message_id)).filter((m) => !have.has(m)))];
+  for (let i = 0; i < rest.length; i += 40) {
+    const ids = rest.slice(i, i + 40).map((m) => `"${m.replace(/"/g, "")}"`).join(",");
+    const got = (await first(`emails?select=${cols},created_at&message_id=in.(${encodeURIComponent(ids)})&order=id.asc`, `emails?select=${cols}&message_id=in.(${encodeURIComponent(ids)})&order=id.asc`)) ?? [];
+    emails.push(...got);
+  }
+  const [profile] = (await rows("profile?select=email,timezone,notify_moments&limit=1")) ?? (await rows("profile?select=email,notify_moments&limit=1")) ?? [];
+  const [sched] = (await rows("scheduling_prefs?select=timezone&limit=1")) ?? [];
+  const [prefs] = (await rows("notice_prefs?select=immediate,reminders,quiet_from,quiet_to&limit=1")) ?? [];
+  const lib = {
+    ...(await import("./src/lib/classify.server.ts")),
+    ...(await import("./src/lib/urgent.ts")),
+  };
+  const liveSaid = await rows("rpc/urgent_notices_live");
+  for (const line of noticeCheck({ notices, emails, profile: profile ?? {}, sched: sched ?? null, prefs: prefs ?? null, live: liveSaid === true ? true : liveSaid === false ? false : null, days, lib })) console.log(line);
+}
+
+if (process.argv[1]?.endsWith("noticecheck.mjs")) main().catch((e) => { console.error(`noticecheck: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

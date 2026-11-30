@@ -69,12 +69,14 @@ export type AgentCounts = {
   filled?: number;
   /** Closed without being done: its page expired, or the application was turned down. */
   closed?: number;
+  /** Invitations stored before links were kept, read again from Gmail once (assessfill.server.ts). */
+  relinked?: number;
 };
 
 const COLS =
   "id, job_id, message_id, provider, provider_key, kind, test_kind, ai_stance, delegation, link, due_text, due_at, status, invited_at, reminded_at, early_reminded_at, executor, executor_reason, permission_evidence, brief, queued_job_id, page_checked_at, page_status, source";
 
-type Deps = { readPage?: (link: string) => Promise<{ ok: true; host: string; text: string } | { ok: false; why: string }>; send?: (subject: string, body: string) => Promise<{ ok: boolean }>; /** Whether notices are live; asked of the database where not given. */ live?: boolean };
+type Deps = { /** Gmail's text of one stored message, read again (given in tests). */ readMail?: (id: string) => Promise<string | null>; readPage?: (link: string) => Promise<{ ok: true; host: string; text: string } | { ok: false; why: string }>; send?: (subject: string, body: string) => Promise<{ ok: boolean }>; /** Whether notices are live; asked of the database where not given. */ live?: boolean };
 
 /** Applications stopped at the employer's own assessment step, each kept as a record. */
 async function recordPortalAssessments(supabase: any, now: Date): Promise<number> {
@@ -167,7 +169,7 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
     : { data: [] };
   const jobOf = new Map<string, any>((jobs ?? []).map((j: any) => [j.id, j]));
 
-  const { data: profile } = await supabase.from("profile").select("notify_moments").eq("id", 1).maybeSingle();
+  const { data: profile } = await supabase.from("profile").select("notify_moments, email").eq("id", 1).maybeSingle();
   const speak = profile?.notify_moments !== false;
   // The zone a deadline's end of day is read in: the person's scheduling preferences', where they set one.
   const { personZone } = await import("@/lib/schedprefs.server");
@@ -209,7 +211,25 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
     providerMail = data ?? [];
   }
 
+  // What each open record lacks and the person's own stored mail says: an
+  // invitation stored before links were kept is read again once; the gaps
+  // (link, due date, provider, kind) are filled from the invitation and
+  // later mail about the same application (assessfill.server.ts).
+  let fillMail: any[] = [];
+  try {
+    const { backfillAssessments } = await import("@/lib/assessfill.server");
+    const fill = await backfillAssessments(supabase, open, inviteOf, [...(threadMail ?? []), ...providerMail], { zone, now, own: String(profile?.email ?? ""), read: deps.readMail });
+    fillMail = fill.mail;
+    if (fill.filled) out.filled = (out.filled ?? 0) + fill.filled;
+    if (fill.relinked) out.relinked = fill.relinked;
+  } catch {
+    /* the pass goes on as before */
+  }
+
   let pagesLeft = PAGES_PER_PASS;
+  // Notes on undated assessments: two a pass at most, so that switching
+  // notices on never sends a heap of them at once.
+  let notesLeft = 2;
   for (const a of open) {
     const invite = inviteOf.get(a.message_id) ?? null;
     const text = invite ? `${invite.subject ?? ""}\n${invite.body ?? ""}` : "";
@@ -299,6 +319,12 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
       const first = [...inThread, ...fromProvider].sort((x, y) => Date.parse(x.received_at) - Date.parse(y.received_at))[0];
       if (first) done = { by: fromProvider.includes(first) ? "provider_email" : "employer_email", at: new Date(Math.min(Date.parse(first.received_at), now.getTime())).toISOString() };
     }
+    // Or later mail about the same application, itself about an assessment, that says it was done.
+    if (!done && fillMail.length) {
+      const { doneInMail } = await import("@/lib/assessfill.server");
+      const said = doneInMail(a, invite, fillMail, { zone, now, own: String(profile?.email ?? "") });
+      if (said) done = said;
+    }
 
     const patch: Record<string, unknown> = {
       provider_key: provider?.key ?? null,
@@ -369,8 +395,9 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
       }
     } else if (newReminders) {
       // No deadline stated: a note that it is still open, twice at most.
-      const which = nudgeWanted({ ...a, executor: decision.executor }, now);
+      const which = notesLeft > 0 ? nudgeWanted({ ...a, executor: decision.executor }, now) : 0;
       if (which) {
+        notesLeft--;
         const days = Math.round((now.getTime() - Date.parse(a.invited_at)) / 86_400_000);
         const sent = await send(
           `ApplyNow: an assessment is still open, invited ${days} days ago${provider ? ` (${provider.name})` : ""}`,

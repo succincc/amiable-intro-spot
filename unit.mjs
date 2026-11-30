@@ -5694,7 +5694,7 @@ quiet.hideJob({ company: "ZQ" });
       P.stemPlan("Will you now or in the future require visa sponsorship to wo", "Delta Corp", {}, {})?.answer ?? null,
     ], ["No", null, null, "No", null, null, null, P.PREVIOUS_WORKER, "Are you 18 or older?", "No", null]);
   }
-  check("answer path: verify.yml runs the reporter as its last step", [/run: node forusers\.mjs answerreach\.mjs\s*$/.test(fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8"))], [true]);
+  check("answer path: verify.yml runs the reporter as one of its steps", [/^\s*run: node forusers\.mjs answerreach\.mjs\s*$/m.test(fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8"))], [true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

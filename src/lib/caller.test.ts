@@ -48,11 +48,11 @@ describe("the calling assistant", () => {
     const c = reply(reply(start(job, me, "Thursday at 2 pm", setup), "This is the manager.", job, me), "Have him come in Thursday at 2 pm for an interview.", job, me);
     expect(c.outcome).toBe("spoke");
     expect(c.agreed).toBe("2026-12-03T19:00:00Z");
-    expect(c.lines.at(-1)?.said).toMatch(/^That works\. Sam will confirm it with you directly/);
+    expect(c.lines.at(-1)?.said).toMatch(/^(?:Great, t|T)hat works\. Sam will confirm it with you directly/);
     // Another time is not agreed: the open ones are offered instead.
     const other = reply(reply(start(job, me, "Thursday at 2 pm", setup), "This is the manager.", job, me), "Can he come in Friday at 9 am for an interview?", job, me);
     expect(other.agreed).toBeNull();
-    expect(other.lines.at(-1)?.said).toBe("That time isn't one Sam has open, I'm afraid. Sam is free Thursday at 2 pm. Would one of those work?");
+    expect(other.lines.at(-1)?.said).toBe("That time isn't one Sam has open, I'm afraid. Sam is free Thursday at 2 pm. Would that work?");
     // With no open times at all, nothing is agreed.
     const none = reply(reply(start(job, me), "This is the manager.", job, me), "Have him come in Thursday at 2 pm for an interview.", job, me);
     expect(none.agreed ?? null).toBeNull();
