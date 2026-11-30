@@ -127,6 +127,19 @@ export function catalogueRows({ companies = [], candidates = [], jobs = [], radi
 }
 
 /**
+ * The hiring system a careers page on the shared list was resolved to by
+ * its note ("runs on X at host"), where X is a system atsid.mjs names; else
+ * its own ats; else null. Only a known system's name is ever returned.
+ */
+export function namedSystem(c, known = []) {
+  const k = new Set(known.map((x) => String(x).toLowerCase()));
+  const m = String(c?.note ?? "").toLowerCase().match(/runs on ([a-z0-9]+(?: \(enterprise\))?)/);
+  if (m && k.has(m[1])) return m[1];
+  if (m && k.has(m[1].split(" ")[0])) return m[1].split(" ")[0];
+  return c?.ats ? String(c.ats).toLowerCase() : null;
+}
+
+/**
  * The underserved: systems whose employers within reach hold eligible
  * postings that were never sent, and systems with employers within reach
  * that no reader covers. Most eligible-unsent first.
@@ -179,7 +192,7 @@ if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("cata
   const bar = cfg?.auto_apply_score ?? null;
   const radius = Number(cfg?.radius_miles) > 0 ? Number(cfg.radius_miles) : 25;
   const companies = await all("companies?select=name,ats,enabled&order=id.asc");
-  const candidates = await all("company_candidates?select=name,ats,status&order=id.asc");
+  const candidates = await all("company_candidates?select=name,ats,status,note&order=id.asc");
   const jobs = await all(`jobs?found_at=gte.${encodeURIComponent(since)}&select=company,ats,distance_miles,score,skip_reason,applied_at,apply_mode,attempts&order=id.asc`);
   const { rows, candidates: cands } = catalogueRows({ companies, candidates, jobs, radius, bar, readSystems: READ_HERE, isSent: (j) => ours(j) });
 
@@ -194,6 +207,22 @@ if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("cata
   for (const r of rows) if (!r.found && r.reader === "board watched") idle[r.system] = (idle[r.system] ?? 0) + r.employers;
   console.log(`  boards watched with no posting found in the window, by system: ${JSON.stringify(idle)}`);
   console.log(`  careers pages on the shared list, not watched as a board, by state and band: ${JSON.stringify(Object.fromEntries(Object.entries(cands).sort((a, b) => b[1] - a[1])))}`);
+  {
+    // The shared list's careers pages by the system they were found to run
+    // on (only a name atsid.mjs knows), by state, where no board of the
+    // employer's is watched: the systems whose employers wait for a reader.
+    const { CATALOGUE } = await import("./atsid.mjs");
+    const known = CATALOGUE.map((c) => c.name);
+    const watchedKeys = new Set(companies.filter((c) => c.enabled !== false).map((c) => employerKey(c.name)));
+    const named = {};
+    for (const c of candidates) {
+      if (watchedKeys.has(employerKey(c.name))) continue;
+      const sys = namedSystem(c, known) ?? "not named";
+      const k = `${sys}/${c.status ?? "-"}`;
+      named[k] = (named[k] ?? 0) + 1;
+    }
+    console.log(`  careers pages on the shared list, not watched as a board, by the system they run on and state: ${JSON.stringify(Object.fromEntries(Object.entries(named).sort((a, b) => b[1] - a[1]).slice(0, 40)))}`);
+  }
   const u = underserved(rows);
   console.log(`underserved within ${2 * radius} mi (eligible not sent; employers with no reader of their own): ${u.map((s) => `${s.system} ${s.waiting} waiting of ${s.eligible} eligible, ${s.sent} sent, ${s.unread} of ${s.employers} employer(s) unread`).join("; ") || "none"}`);
 }

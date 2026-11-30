@@ -6257,6 +6257,7 @@ quiet.hideJob({ company: "ZQ" });
     "oracle|within 25 mi|found elsewhere only:1,2,2,1,0",
   ]);
   check("catalogue: careers pages not watched, by state and band", candidates, { "failed|within 25 mi": 1 });
+  check("catalogue: a careers page's system from its resolver note, known names only", [cat.namedSystem({ note: "browser: runs on icims at careers-x.icims.com, read by its own job" }, ["icims", "taleo"]), cat.namedSystem({ note: "browser: runs on taleo (enterprise) at x" }, ["taleo"]), cat.namedSystem({ note: "runs on Acme Secret Portal" }, ["icims"]), cat.namedSystem({ ats: "workday", note: "" }, []), cat.namedSystem({ note: "" }, [])], ["icims", "taleo", null, "workday", null]);
   check("catalogue: underserved within twice the radius, eligible unsent first", cat.underserved(rows).map((s) => [s.system, s.waiting, s.unread]), [["oracle", 2, 1], ["breezy", 1, 0]]);
 }
 
