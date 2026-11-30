@@ -32,6 +32,7 @@ import { wordingRows } from "./wording.mjs";
 import { topicOf } from "./options.mjs";
 import { knowledgeAnswer } from "./knowledge.mjs";
 import { questionKey } from "./normalize.mjs";
+import { shapeOf, stillWaitingWhy } from "./answergap.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -232,6 +233,49 @@ async function main() {
     const genuine = [...r.asks.entries()].filter(([, v]) => v.cls !== "cut short" && v.cls !== "optional");
     console.log(`${name}: shortest review: ${order.length} item(s) free ${freedAll} posting(s); genuinely the person's (not cut short, not optional) ${genuine.length}`);
     console.log(`${name}: in order: ${order.slice(0, 25).map((o, i) => `${i + 1}. ${askKind(o.ask)} [${r.asks.get(o.ask)?.cls ?? "?"}] on ${o.on}, frees ${o.frees}`).join("; ")}`);
+  }
+
+  // What is left for the person, as shapes of the program's own words
+  // (answergap.mjs shapeOf: every other word a "_"), by class; the cut
+  // ones by hiring system. Never a question, an answer or an employer.
+  {
+    const shapes = {};
+    const cutBySystem = {};
+    for (const j of jobs) {
+      const plan = planPosting(j, nowW);
+      for (const i of plan.items) {
+        if (i.source !== "person") continue;
+        const c = classify(i, j.company ?? "", { ...(nowW.profile ?? {}), posting_company: j.company ?? "" });
+        if (i.cut) bump(cutBySystem, String(j.ats ?? "unknown").replace(/[^a-z0-9_-]/gi, "").slice(0, 20) || "unknown");
+        bump(shapes, `${c.cls}${i.cut ? " (cut)" : ""}${i.options?.length ? ` [${i.options.length} lines]` : ""}: ${shapeOf(i.question ?? "", j.company ?? "")}`);
+      }
+    }
+    console.log(`answer audit: cut-short questions left, by hiring system: ${Object.entries(cutBySystem).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}`);
+    const top = Object.entries(shapes).sort((a, b) => b[1] - a[1]);
+    for (let i = 0; i < top.length && i < 70; i += 10) console.log(`answer audit: left for the person, by shape (${i + 1}-${Math.min(i + 10, top.length)} of ${top.length}): ${top.slice(i, i + 10).map(([k, n]) => `${n}x ${k}`).join(" | ")}`);
+  }
+  // The postings the review counts as answered and still waiting: the
+  // engine's own condition that keeps each one parked (answergap.mjs).
+  try {
+    process.removeAllListeners("warning");
+    const { forQuestionnaire } = await import("./src/lib/review.ts");
+    const { buildQuestionnaire } = await import("./src/lib/questionnaire.ts");
+    const qi = forQuestionnaire(profileRow, marks);
+    const q = buildQuestionnaire({ jobs, answers, profile: qi.profile, statements: qi.statements, held: qi.held, statementTimes: qi.statementTimes });
+    const blocked = new Set(q.blocking.map((b) => b.jobId));
+    const reoffer = cols.includes("reoffered_for");
+    const why = {};
+    let n = 0;
+    for (const j of jobs) {
+      if (blocked.has(j.id) || !stopsOf(j.last_error).length) continue;
+      const plan = planPosting(j, nowW);
+      if (!plan.items.length) continue;
+      n++;
+      bump(why, stillWaitingWhy(j, { ...nowW, reoffer }));
+    }
+    console.log(`answer audit: answered in the review and still waiting ${q.answeredStillWaiting} (engine reads ${n}); why each is still parked: ${Object.entries(why).map(([k, v]) => `${k} = ${v}`).join(" | ") || "none"}`);
+  } catch (err) {
+    console.log(`answer audit: answered-and-waiting check not run (${String(err?.message ?? err).slice(0, 80)})`);
   }
 
   // The review's unverified answers: each by class (the person's own answers only on file).
