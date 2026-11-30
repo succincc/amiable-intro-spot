@@ -50,10 +50,12 @@ export function bandOf(miles, radius = 25) {
   return `beyond ${Math.max(100, 2 * r)} mi`;
 }
 
-/** The order bands are printed in, nearest first. */
-export function bandRank(b) {
+/** The order bands are printed in, nearest first; 1 or less is within reach (up to twice the radius, or remote). */
+export function bandRank(b, radius = 25) {
+  const r = Number(radius) > 0 ? Number(radius) : 25;
   if (/^within /.test(b)) return 0;
-  if (/^\d+-\d+ mi$/.test(b)) return Number(b.split("-")[0]) < 60 ? 1 : 2;
+  const m = String(b).match(/^(\d+)-\d+ mi$/);
+  if (m) return Number(m[1]) === r ? 1 : 2;
   if (b === "remote") return 1;
   if (/^beyond /.test(b)) return 3;
   if (b === "not placed") return 4;
@@ -118,7 +120,7 @@ export function catalogueRows({ companies = [], candidates = [], jobs = [], radi
     // reads (atsid.mjs: oracle.mjs, icims.mjs, boards.mjs, sysread.mjs ...).
     const reader = e.watched ? "board watched" : e.cand === "ok" && reads.has(system) ? "careers page read" : e.jobs.length ? "found elsewhere only" : "nothing reads it";
     const key = `${system}|${band}|${reader}`;
-    if (!rows.has(key)) rows.set(key, { system, band, reader, employers: 0, found: 0, eligible: 0, tried: 0, sent: 0 });
+    if (!rows.has(key)) rows.set(key, { system, band, rank: bandRank(band, radius), reader, employers: 0, found: 0, eligible: 0, tried: 0, sent: 0 });
     const r = rows.get(key);
     r.employers++;
     r.found += e.jobs.length;
@@ -130,7 +132,7 @@ export function catalogueRows({ companies = [], candidates = [], jobs = [], radi
       cands[ck] = (cands[ck] ?? 0) + 1;
     }
   }
-  const list = [...rows.values()].sort((a, b) => a.system.localeCompare(b.system) || bandRank(a.band) - bandRank(b.band) || a.reader.localeCompare(b.reader));
+  const list = [...rows.values()].sort((a, b) => a.system.localeCompare(b.system) || a.rank - b.rank || a.reader.localeCompare(b.reader));
   return { rows: list, candidates: cands };
 }
 
@@ -155,7 +157,7 @@ export function namedSystem(c, known = []) {
 export function underserved(rows, top = 8) {
   const by = {};
   for (const r of rows) {
-    if (bandRank(r.band) > 1) continue;
+    if ((r.rank ?? bandRank(r.band)) > 1) continue;
     const s = (by[r.system] ??= { system: r.system, employers: 0, unread: 0, found: 0, eligible: 0, sent: 0 });
     s.employers += r.employers;
     if (r.reader === "found elsewhere only" || r.reader === "nothing reads it") s.unread += r.employers;

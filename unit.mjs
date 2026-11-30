@@ -6251,6 +6251,7 @@ quiet.hideJob({ company: "ZQ" });
     ],
     radius: 25, bar: 5, readSystems: ["breezy"], isSent: (j) => Boolean(j.applied_at),
   });
+  check("catalogue: within reach is up to twice the person's radius, whatever the radius", [cat.bandRank(cat.bandOf(90, 60), 60), cat.bandRank(cat.bandOf(150, 100), 100), cat.bandRank(cat.bandOf(60, 20), 20), cat.bandRank(cat.bandOf(30, 20), 20), cat.bandRank("remote", 20)], [1, 1, 2, 1, 1]);
   const line = (r) => `${r.system}|${r.band}|${r.reader}:${r.employers},${r.found},${r.eligible},${r.tried},${r.sent}`;
   check("catalogue: one row per system, band and reader, nearest posting decides the band", rows.map(line), [
     "breezy|within 25 mi|found elsewhere only:1,1,0,0,0",
