@@ -6566,5 +6566,66 @@ quiet.hideJob({ company: "ZQ" });
     routes.length,
   ], [true, true, true, false, false, true, 11]);
 }
+{
+  // Outcome cohorts (cohorts.mjs): Wilson intervals, a response window, "too few to tell" under the floor.
+  const C = await import("./cohorts.mjs");
+  const w = C.wilson(3, 248);
+  check("cohorts: Wilson 95% interval for 3 of 248, and none for nothing", [Math.round(w.lo * 1000) / 1000, Math.round(w.hi * 1000) / 1000, C.wilson(0, 0)], [0.004, 0.035, null]);
+  check("cohorts: an interval is placed against the 3-5% band, overlapping is cannot tell", [
+    C.againstTarget(C.wilson(3, 248)), C.againstTarget(C.wilson(0, 400)), C.againstTarget(C.wilson(160, 4000)), C.againstTarget(null),
+  ], ["overlaps the target band (cannot tell)", "below the target band", "within the target band", "nothing to judge yet"]);
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const ago = (d) => new Date(now - d * 86_400_000).toISOString();
+  const jobs = [
+    ...Array.from({ length: 40 }, (_, i) => ({ id: `a${i}`, status: i < 2 ? "interview" : i < 6 ? "rejected" : "applied", company: `Co${i % 7}`, title: "Data Analyst", ats: "greenhouse", applied_at: ago(20 + i), posted_at: ago(22 + i), confirmed_at: i < 30 ? ago(20 + i) : null })),
+    ...Array.from({ length: 10 }, (_, i) => ({ id: `b${i}`, status: "applied", company: "Other", title: "Senior Engineer", ats: "workday", applied_at: ago(3 + i), posted_at: ago(4 + i) })),
+    { id: "h", status: "interview", apply_mode: "by_hand", company: "Mine", title: "Analyst", applied_at: ago(30) },
+  ];
+  const emails = [{ job_id: "a10", direction: "in", category: "action_needed" }, { job_id: "a2", direction: "in", category: "rejection" }];
+  const lines = C.cohortReport({ jobs, emails, now, days: 365 });
+  check("cohorts: what ApplyNow sent only, receipts and responses counted, young ones counted as too young", [
+    /: 50 sent: receipt 30, employer response 7, rejected 4, interview 2, offer 0; too young to judge: 10 under 14 d, 20 under 30 d/.test(lines[0]),
+    /2\/40 = 5% \[95% 1\.4%-16\.5%\]/.test(lines[1]),
+  ], [true, true]);
+  check("cohorts: a cohort under the floor prints no rate, and the conclusion draws none on two interviews", [
+    lines.some((l) => /^    workday: 10 sent.*too few to tell \(0 old enough/.test(l)),
+    lines.some((l) => /^  by seniority:$/.test(l)) && lines.some((l) => /^    senior, lead or manager: 10 sent/.test(l)),
+    lines.some((l) => /^  by hour applied \(ET\):$/.test(l)) && lines.some((l) => /^  by pay against the floor:$/.test(l)),
+    /conclusion: none drawn\. 2 interview\(s\)/.test(lines[lines.length - 1]),
+  ], [true, true, true, true]);
+  const head = C.outcomeHeadline({ jobs, emails, now });
+  check("cohorts: the scorecard's headline lines, every application and 30 days", [head.length, /every application ApplyNow sent: 50 sent;.*interview 2, offer 0; too young to judge 20% under 14 d/.test(head[0]), /target 3%-5%: overlaps/.test(head[0])], [2, true, true]);
+}
+{
+  // Fit ranking (fitrank.mjs): essential against preferred, ordering only.
+  const F = await import("./fitrank.mjs");
+  const desc = "Minimum Qualifications:\n• 3+ years of experience in inventory management\n• Proficiency in SQL\nPreferred Qualifications:\n• Experience with Tableau\n• Spanish is a plus\n";
+  const sec = F.postingSections(desc);
+  check("fitrank: required lines are essential, preferred heading and 'a plus' lines are preferred", [sec.essential, sec.preferred], [["3+ years of experience in inventory management", "Proficiency in SQL"], ["Experience with Tableau", "Spanish is a plus"]]);
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const person = { profile: { resume_text: "Pat Example\nExperience\nInventory Analyst, Acme Retail, Jan 2018 - Present\n- Ran inventory management across 3 stores with SQL and Excel\n- Built weekly Tableau reports" }, roles: [], search: null };
+  const ctx = F.personContext(person, now);
+  const fits = (d, title = "Inventory Analyst") => F.fitOf({ id: "x", title, description: d, score: 8 }, ctx, now);
+  const full = fits(desc);
+  const lackPref = fits("Requirements:\n• Must have SQL\nNice to have:\n• Kubernetes\n");
+  const lackEss = fits("Requirements:\n• Kubernetes experience required\n• Must have SQL\n");
+  check("fitrank: a missing preferred item lowers slightly (Spanish, not on the record), a missing essential one a lot", [
+    full.essential.unsupported, full.preferred.missing, lackPref.parts.preferred, lackEss.parts.essential, lackEss.adjust < lackPref.adjust - 0.5,
+  ], [0, 1, -0.2, -0.75, true]);
+  check("fitrank: seniority far above the record lowers; levels read from the title", [F.postingLevel("Inventory Intern"), F.postingLevel("Junior Analyst"), F.postingLevel("Analyst"), F.postingLevel("Senior Analyst"), F.postingLevel("Director of Supply"), fits(desc, "VP of Operations").parts.seniority], [0, 1, 2, 3, 4, -0.2]);
+  const jobs = [
+    { id: "1", score: 8, title: "Analyst", found_at: "2026-11-01", description: "Requirements:\n• Kubernetes required\n• Must have Terraform\n" },
+    { id: "2", score: 8, title: "Analyst", found_at: "2026-11-02", description: desc },
+    { id: "3", score: 7, title: "Analyst", found_at: "2026-11-03", description: desc },
+    { id: "4", score: null, title: "Analyst", found_at: "2026-11-04", description: desc },
+  ];
+  const res = F.fitOrder(jobs, ctx, now);
+  const ch = F.orderChange(res, [2]);
+  check("fitrank: ordering only — the same postings before and after; the essential gap moves down", [
+    res.before.map((j) => j.id), res.after.map((j) => j.id), ch.sameSet, ch.essentialGap, ch.topN[2],
+  ], [["1", "2", "3", "4"], ["2", "3", "1", "4"], true, { n: 1, down: 1, up: 0, same: 0 }, { changed: 1, gapBefore: 1, gapAfter: 0 }]);
+  const lines = (await import("./cohorts.mjs")).rankingLines({ queued: jobs, person, now });
+  check("fitrank: the measurement says nothing was excluded, in counts", [/same postings before and after yes/.test(lines[0]), lines.some((l) => /essential requirement unmet or not on the record: 1 postings: moved down 1/.test(l))], [true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
