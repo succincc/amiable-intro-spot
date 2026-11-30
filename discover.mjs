@@ -1116,7 +1116,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
 
   // Sites on a system another job reads, handed to that job (discofocus.mjs):
   // only in a round that saves for employer sites; a report round counts.
-  const handed = { would: 0, board: 0, note: 0, there: 0, refused: 0 };
+  const handed = { would: 0, board: 0, note: 0, there: 0, refused: 0, owners: 0 };
   const handing = savesKind(decision, "employer_site") && String(process.env.DISCOVER_HANDON ?? "").toLowerCase() !== "false";
   for (const h of found.handons.filter((x) => x.how === "board" || x.how === "note")) {
     handed.would++;
@@ -1126,10 +1126,17 @@ async function round({ started, db, count, record, dbKbSoFar }) {
         const r = h.row;
         const where = `ats=eq.${encodeURIComponent(r.ats)}&token=eq.${encodeURIComponent(r.token)}&${r.site ? `site=eq.${encodeURIComponent(r.site)}` : "site=is.null"}`;
         const have = (await db(`companies?${where}&select=id&limit=1`)) ?? [];
-        if (have.length) { handed.there++; continue; }
+        // Known from now on as read by its job, until the day's list of boards is read again.
+        const known = () => { if (state.b?.keys && !state.b.keys.includes(`${r.ats}|${r.token}`)) state.b.keys.push(`${r.ats}|${r.token}`); };
+        if (have.length) { handed.there++; known(); continue; }
         const site = sites.find((x) => x.id && x.id === h.id);
         await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ ats: r.ats, token: r.token, pod: r.pod ?? null, site: r.site ?? null, name: site?.name ?? r.token, enabled: true, careers_url: site?.url ?? null, last_error: null }]) });
         handed.board++;
+        known();
+      } else if (h.id && process.env.AP_ACT_AS) {
+        // The shared list is the owner's to write (its row-level security):
+        // the owner's round, first in every run, hands it on for everyone.
+        handed.owners++;
       } else if (h.id) {
         await db(`company_candidates?id=eq.${encodeURIComponent(h.id)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ note: h.note }) });
         handed.note++;
@@ -1173,7 +1180,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   for (const [k, t] of Object.entries(found.by)) console.log(`  result, ${k}: listed ${t.listed}, postings read ${t.postings}, eligible ${t.eligible}, additional ${t.additional}, additional and eligible ${t.additional_eligible}, saved ${t.saved}, median age of the eligible when met ${t.age_h ?? "-"} h`);
   const tiers = hotTiers(state, started);
   console.log(`  sites read again for what they showed: ${hot.length} this run; sites on each cadence ${JSON.stringify(tiers.every)}; resting (postings all out of reach) ${tiers.resting}, left out this run ${turnAll.length - turnSites.length}`);
-  console.log(`  handed to the job that reads their system: ${handing ? `${handed.board} board(s) added, ${handed.note} note(s) written, ${handed.there} already there, ${handed.refused} refused` : `none (${savesKind(decision, "employer_site") ? "switched off: DISCOVER_HANDON=false" : "report only for employer sites"}); would hand on ${handed.would}`}; by what was found ${JSON.stringify(found.handons.reduce((a, h) => ({ ...a, [h.how]: (a[h.how] ?? 0) + 1 }), {}))}`);
+  console.log(`  handed to the job that reads their system: ${handing ? `${handed.board} board(s) added, ${handed.note} note(s) written, ${handed.there} already there, ${handed.owners} left to the owner's round, ${handed.refused} refused` : `none (${savesKind(decision, "employer_site") ? "switched off: DISCOVER_HANDON=false" : "report only for employer sites"}); would hand on ${handed.would}`}; by what was found ${JSON.stringify(found.handons.reduce((a, h) => ({ ...a, [h.how]: (a[h.how] ?? 0) + 1 }), {}))}`);
   console.log(`  budgets: requests ${client.counts.requests} of ${LIMITS.requests}, to one host at most ${LIMITS.perHost} and ${client.counts.maxPerHost} at once (limit 2); from sites ${run.kb} KB of ${LIMITS.kb}; from the database ${run.db_kb} KB; left unasked over a budget ${gate.counts.over_budget}; answered from another person's round ${gate.counts.shared}`);
   console.log(`  systems named on employers' pages: ${JSON.stringify(Object.values(found.systems).length)} kinds, ${Object.values(found.systems).reduce((a, b) => a + b, 0)} sites; hosts of systems not known here: ${Object.keys(found.unfamiliar).length}`);
   console.log(`  a month of such runs, for this person: ${JSON.stringify(cost)}`);
