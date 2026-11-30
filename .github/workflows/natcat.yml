@@ -66,6 +66,12 @@ jobs:
       # The cold tier: every public employer record read, as Parquet by
       # state (zstd), kept as this run's artifact (free for a public
       # repository; nothing private is in it). DuckDB on the runner.
+      # A Python with DuckDB's own wheel (the runner's newest Python has none
+      # and the build from source fails; 30 Nov 2026).
+      - uses: actions/setup-python@v5
+        if: github.event.inputs.cold == 'true'
+        with:
+          python-version: "3.12"
       - name: Cold tier as Parquet by state
         if: github.event.inputs.cold == 'true'
         run: |
