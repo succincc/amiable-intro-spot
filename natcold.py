@@ -135,7 +135,8 @@ def state_of(region, postcode):
 
 
 def rows_from_csv(text):
-    rd = csv.DictReader(io.StringIO(text))
+    # A byte-order mark (read as latin1 it is three characters) would hide the first column's name.
+    rd = csv.DictReader(io.StringIO(text.replace("\ufeff", "").replace("\u00ef\u00bb\u00bf", "")))
     for r in rd:
         yield {str(k or "").strip().strip('"').upper(): (v or "").strip() for k, v in r.items()}
 
@@ -159,6 +160,9 @@ def num(v):
 def rec(source, sid, name, website, category, state, zipc, city, address, lat=None, lon=None, county=None, size=0, brand=None, confidence=None, dataset=None):
     lic, licence, attribution = LIC[source]
     d = domain_of(website)
+    if sid in (None, "", "None"):
+        # No id in the record: one from what it is, so two records never fold into one.
+        sid = "h" + hashlib.md5(f"{name}|{address}|{zipc}|{city}".encode()).hexdigest()[:16]
     zipc = re.sub(r"[^0-9]", "", str(zipc or ""))[:5] or None
     return {
         "location_id": f"{source}:{sid}", "source": source, "source_id": str(sid), "lic": lic, "licence": licence, "attribution": attribution, "dataset": dataset,
