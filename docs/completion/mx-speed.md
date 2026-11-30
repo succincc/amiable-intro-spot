@@ -1,23 +1,20 @@
 # mx-speed — Workstream B: speed and computational power (30 Nov 2026)
 
-Branch `mx/speed` from main f27c370. No migration.
+Branch `mx/speed` from main f27c370. No migration. Synthetic = GitHub runner on fixtures; production = verify.yml read-only reporters on mx/speed.
 
 | # | Task | Acceptance | Status | Evidence |
 |---|------|-----------|--------|----------|
-| 1 | Pre-flight checks wall time (checks.yml) | Same fixtures, same hostile pages, nothing skipped; wall time well under the 37 min of run 46487149159; proof cache still keyed on the applying code | implemented, tested-synthetic (local subset) | before: applier job 18:42:18→19:19:54 UTC (37.6 min): fixtures 22m12s, engine window 12m52s, booking 21s, fall-back hostile 58s, setup ~1 min. After: see hand-back (checks dispatch on mx/speed) |
-| 2 | `shards.mjs`: a long synthetic check in parts at once | every case exactly once (parts are a partition; counts added up or the run fails); same-posting cases together and in order | implemented, unit-tested | unit.mjs `shards:` checks |
-| 3 | Stage latency per hiring system + share of actionable fast-lane postings sent within 1 h | latency.mjs prints medians/p90 per stage per system; actionable = not held from timed rounds and not closed | in progress | production baseline below |
-| 4 | Rounds with an error: by cause (<1% target) | scorecard breaks the 7-day errored rounds down by kind and cause, counts only | in progress | baseline 3% (50 of 1773), other person 6% (40 of 651) |
-| 5 | Why queued postings are not attempted each hour | reporter says, per system, how many queued postings a timed round leaves unopened (holds) vs claimable | in progress | 74 queued, 5 sent in 24 h (coordinator) |
+| 1 | checks.yml wall time | same 47 fixtures + 27 hostile engine pages + every other step, nothing skipped; much under 37 min | tested-synthetic (2 dispatches) | before run 46487149159: 37m36s (fixtures 22m12s, engine window 12m52s). After run 46499071751: 7m11s wall (applier 2m29s, fixtures 7m11s = 403 s for 47 of 47, window 6m38s = 370 s for 27 of 27, panel 41 s); hostile-engine verdicts identical to before (22 of 27 left nothing, same 5 "seen", 27 of 27 held). Runner-minutes ~38 → ~17. |
+| 2 | `shards.mjs` (TEST_SHARD=i/n in selftest.mjs, agentbench.mjs) | partition (each case once, counts added up or the run fails); cases sharing a posting or naming another case's posting kept together and in order | implemented, unit-tested, tested-synthetic | run 46497410934 found the one hidden dependency ("stop" reads "selftest-leaves"); linkedKeys() now groups by reference; run 46499071751 all pass |
+| 3 | Round's gate self-test (apply.yml) | same proof, same key | implemented (needs a production round to observe) | gate Self-test was 1339 s before the 18:00 round (run 46479547483), whose fresh round then waited 33 min in the concurrency group. Now `node shards.mjs 4 selftest.mjs` (403 s on the same runner type) and checks.yml saves the proof under the gate's exact key after every push (cache saved in run 46499071751), so a round after a push normally skips it |
+| 4 | Stage latency per hiring system, actionable fast-lane share, queue reasons | latency.mjs per system (qualified→claimed, claimed→sent, sent→confirmed, qualified→sent, within 1 h); actionable = not held, not set out/closed; queue by reason (Submit pressed, held, attempts, radius, freshness) | production-verified (verify 46497415902; radius reason in 46500319842) | see below |
+| 5 | Rounds with an error by kind and cause | scorecard splits stopped / application threw / source unreadable, by kind and cause, fixed words only | production-verified (46497415902; causes in 46500319842) | owner 50 of 1780: discover 47 (72 source errors), apply 3; other person 40 of 658: discover 39, score 1 |
+| 6 | Per-application phases in the round's log (phases.mjs) | opened / resume ready / form filled / Submit returned / ended, median p90 n, by system; nothing changed in behaviour | implemented, unit-tested, plain-form fixture passes | needs a production round |
 
-## Production baseline (verify run 46487607109, owner, 14 days; read-only)
+## Production (verify 46497415902, 30 Nov 19:4x UTC, 14 days)
 
-- posted→found: fresh median 4 min (p90 24 h, n=1554); backlog 10 d.
-- found→qualified: fresh median 5 min (p90 3.0 h, n=887).
-- qualified→claimed: fresh median 6 min (p90 25 min, n=106): waiting for a round 4 min, inside the round 0 min.
-- claimed→sent (the application itself): fresh median 3 min (p90 4 min, n=12); backlog 2 min.
-- sent→confirmed: fresh median 1 min (p90 1.0 h, n=20).
-- fast lane: 790 postings; sent within 1 h of qualification 21, 1-3 h 1, after 3 h 12, set out for the person 108, still queued 47, closed otherwise 601. Within an hour 3% of the whole lane; 21 of 34 sent (62%).
-- Second person: fast lane 477, sent 9 (5 within 1 h), still queued 408 (179 no longer fresh).
+Owner: fast lane 851; actionable 89, sent within 1 h of qualification 22% (20 of 89); held from timed rounds 14. Per system: workday sent 169, within 1 h 42% (71 of 169), qualified→claimed median 5 min (p90 36 min), claimed→sent 2 min; greenhouse sent 53, within 1 h 9%, qualified→sent median 5.6 h; oracle 13 sent, 38%. Queued now 102: claimable 94, held own site 5, tried 3 times 3; claimable fast-lane 54.
 
-Conclusion so far: once a posting is claimed it is applied to in ~2-3 min and the queue wait is minutes, so the hour is lost to postings that a timed round never opens (holds, answers, human checks) rather than to browser speed.
+Other person: fast lane 502, actionable 335, within 1 h 1% (5 of 335); queued 5529 (claimable 4084, held by system name 1121 [ashby], own site 122, >30 days 167, undated 35). Their rounds log "Autopilot is off" (apply run 46490515210, workday@0of3): the queue is not worked because the person's own switch is off, not for speed.
+
+Conclusion: claimed→sent is 2-3 min and the round wait minutes; the hour is lost to (a) postings no timed round may open (holds, autopilot off), (b) answers/human checks (most rounds "applied 0, need you N"), (c) after a code push, the 22-min gate self-test that also queued the fresh round behind it (fixed by 3).

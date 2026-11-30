@@ -6660,12 +6660,14 @@ quiet.hideJob({ company: "ZQ" });
     r[0].startsWith("  rounds with an error, 7 days: 4 of 5;"), r[0].includes("apply 1 of 2 (ended failed 0; ended done with errors counted 1, 2 error(s) in all)"), r[0].includes("discover 2 of 2 (ended failed 1; ended done with errors counted 1"),
     r[1], r[2], r[3], r[4], /45000|acmetoken|SomeFeed/.test(r.join("\n")),
     S.causeOf("net::ERR_NAME_NOT_RESOLVED at https://x"), S.causeOf("Frame was detached"), S.causeOf(""), S.causeOf("weird"),
+    S.causeOf("HTTP 400 from Some Employer"), S.causeOf("SyntaxError: something about Some Employer"), S.causeOf("This operation was aborted"),
   ], [true, true, true,
     "    of them: rounds that stopped with an error 40% (2 of 5); application rounds where an application threw 20% (1 of 5); rounds that finished but could not read some source 20% (1 of 5)",
     '    rounds that stopped with an error, by what they said: {"the database or sign-in":1,"nothing said":1}',
     '    sources a finished round could not read, by kind: {"greenhouse":1,"lever":1,"a whole-market source":1}; by cause: {"the board or feed is gone (404/410)":1,"a model\'s limit or a source\'s rate limit":1,"the address would not open":1}',
     '    postings set out as an error in the window, by what was said: {"a page or wait timed out":1,"the page, window or browser closed under it":1,"the day\'s time budget or a form\'s own budget":1}',
-    false, "the address would not open", "a frame went away mid-step", "nothing said", "something else"]);
+    false, "the address would not open", "a frame went away mid-step", "nothing said", "something else",
+    "HTTP 400", "a SyntaxError", "a page or wait timed out"]);
 }
 {
   // phases.mjs: where an application's minutes go, in the round's own log; counts and seconds only.

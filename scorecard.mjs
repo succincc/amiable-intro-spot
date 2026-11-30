@@ -109,7 +109,7 @@ export function fastLane(events, jobs, now = Date.now(), days = 7) {
 // carry an address or an employer's words). First match wins.
 const CAUSES = [
   ["the day's time budget or a form's own budget", /gave up after|time budget|budget/i],
-  ["a page or wait timed out", /timeout|timed out|exceeded/i],
+  ["a page or wait timed out", /timeout|timed out|exceeded|aborted|etimedout/i],
   ["the page, window or browser closed under it", /target (page, context or browser )?(has been )?closed|browser has been closed|context closed|page closed|has been disconnected/i],
   ["a frame went away mid-step", /frame (was )?detached|execution context was destroyed|navigat(ed|ion) .*(interrupted|aborted)/i],
   ["the address would not open", /net::err_|err_name_not_resolved|err_connection|dns|enotfound|econnrefused|econnreset|socket hang up|fetch failed/i],
@@ -134,7 +134,13 @@ export function sourceKind(problem) {
 export function causeOf(text) {
   const t = String(text ?? "");
   if (!t.trim()) return "nothing said";
-  return CAUSES.find(([, re]) => re.test(t))?.[0] ?? "something else";
+  const found = CAUSES.find(([, re]) => re.test(t))?.[0];
+  if (found) return found;
+  // Otherwise a status code where one is said (a number names no one), then the error's own type word.
+  const code = t.match(/\b(?:HTTP|status)\s*:?\s*(\d{3})\b/i)?.[1];
+  if (code) return `HTTP ${code}`;
+  const type = t.match(/^\s*([A-Z][a-z]+Error)\b/)?.[1];
+  return type ? `a ${type}` : "something else";
 }
 
 /**
