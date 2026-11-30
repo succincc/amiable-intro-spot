@@ -63,6 +63,10 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          # The holds a timed round runs under (apply.yml), so the reporter
+          # can say which queued postings a round leaves unopened and why.
+          OWN_SITE_HOLD: "1"
+          HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
         run: node forusers.mjs latency.mjs
       - name: What our correspondence achieved, and that nothing went twice or unasked
         env:

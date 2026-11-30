@@ -6566,5 +6566,88 @@ quiet.hideJob({ company: "ZQ" });
     routes.length,
   ], [true, true, true, false, false, true, 11]);
 }
+{
+  // shards.mjs: the long synthetic checks in parts at once, every case once.
+  const S = await import("./shards.mjs");
+  const items = [{ k: "a" }, { k: "b" }, { k: "b" }, { k: "c" }, { k: "d" }, { k: "e" }, { k: "a" }];
+  const parts = [0, 1, 2].map((i) => S.pickShard(items, (x) => x.k, `${i}/3`));
+  const flat = parts.flat();
+  check("shards: a partition of the cases (each once), same key in one part and in order, no part or a bad part = every case, the parts' counts add up or the run fails", [
+    flat.length === items.length && items.every((x) => flat.filter((y) => y === x).length === 1),
+    parts.map((p) => p.map((x) => x.k).join("")),
+    S.pickShard(items, (x) => x.k, undefined).length, S.pickShard(items, (x) => x.k, "3/3").length, S.pickShard(items, (x) => x.k, "x").length,
+    S.partSaid("noise\nself-test part 1/4: ran 12 of 47\nmore"), S.partsComplete([{ ran: 20, of: 47 }, { ran: 27, of: 47 }]),
+    S.partsComplete([{ ran: 20, of: 47 }, { ran: 26, of: 47 }]), S.partsComplete([{ ran: 47, of: 47 }, null]), S.partsComplete([]),
+  ], [true, ["ada", "bbe", "c"], 7, 7, 7, { ran: 12, of: 47 }, true, false, false, false]);
+  // Both long checks are split this way in checks.yml, and nothing of them is left behind in a job of its own.
+  const fs = await import("node:fs");
+  const wf = fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8");
+  const st = fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8");
+  check("shards: checks.yml runs every fixture and every hostile page in parts; selftest and agentbench take TEST_SHARD; the proof the round keeps is still keyed on the applying code", [
+    /run: node shards\.mjs 4 selftest\.mjs/.test(wf), /node shards\.mjs 3 agentbench\.mjs/.test(wf), /AGENTBENCH_MODES: hostile-engine/.test(wf), /node outboundtest\.mjs/.test(wf),
+    /pickShard\(every, \(x\) => x\.job\?\.id \?\? x\.name, process\.env\.TEST_SHARD\)/.test(st),
+    /hashFiles\('\*\.mjs', '\*\.json', 'loadtest\/\*\*'\)/.test(fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8")),
+  ], [true, true, true, true, true, true]);
+}
+{
+  // latency.mjs: each stage by hiring system, the actionable fast lane, and why the queue waits.
+  const L = await import("./latency.mjs");
+  const now = Date.parse("2026-11-30T20:00:00Z");
+  const at = (h) => new Date(now - h * 3_600_000).toISOString();
+  const env = { OWN_SITE_HOLD: "1", HOLD_SYSTEMS: "ashby,bamboohr,jazzhr" };
+  const jobs = [
+    { id: "a", status: "applied", score: 8, ats: "greenhouse", url: "https://boards.greenhouse.io/x/jobs/1", posted_at: at(10), found_at: at(9), scored_at: at(8.9), applied_at: at(8.5) },
+    { id: "b", status: "applied", score: 8, ats: "greenhouse", url: "https://boards.greenhouse.io/x/jobs/2", posted_at: at(10), found_at: at(9), scored_at: at(9), applied_at: at(6) },
+    { id: "c", status: "queued", score: 8, ats: "ashby", url: "https://jobs.ashbyhq.com/x/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+    { id: "d", status: "queued", score: 8, ats: null, url: "https://careers.example.com/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+    { id: "e", status: "queued", score: 8, ats: "workday", url: "https://x.wd1.myworkdayjobs.com/a/job/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+    { id: "f", status: "skipped", score: 8, ats: "lever", url: "https://jobs.lever.co/x/1", posted_at: at(5), found_at: at(4), scored_at: at(4) },
+  ];
+  const lines = L.latency({ jobs, events: [], runs: [], bar: 5, now, days: 14, env });
+  const find = (w) => lines.find((l) => l.includes(w)) ?? "";
+  const q = L.queueNow([
+    jobs[2], jobs[3], jobs[4],
+    { id: "g", ats: "lever", url: "https://jobs.lever.co/x/2", posted_at: at(24 * 40), score: 8, attempts: 0 },
+    { id: "h", ats: "lever", url: "https://jobs.lever.co/x/3", posted_at: null, score: 8, attempts: 0 },
+    { id: "i", ats: "lever", url: "https://jobs.lever.co/x/4", posted_at: at(3), score: 8, attempts: 3 },
+    { id: "j", ats: "workday", url: "https://x.wd1.myworkdayjobs.com/a/job/2", posted_at: null, score: 3, attempts: 0 },
+  ], { env, now, bar: 5 });
+  check("latency: by hiring system, the actionable fast lane (held systems and own sites apart), and the queue by why a timed round leaves it", [
+    find("actionable (not held").includes("actionable (not held from timed rounds, not set out or closed): 3; sent within 1 h of qualification 33% (1 of 3); held from timed rounds 2"),
+    /greenhouse: qualified 2, sent 2;.*within 1 h 50% \(1 of 2\)/.test(find("    greenhouse")), find("    ashby").includes("[held from timed rounds]"), find("    own site").includes("[held from timed rounds]"),
+    q[0].includes('"held: hiring system held by name":1') && q[0].includes('"held: own site or unknown system":1') && q[0].includes('"posted more than 30 days ago":1') && q[0].includes('"no posted date (outside the freshness rule)":1') && q[0].includes('"tried 3 times":1') && q[0].includes('"claimable":2'),
+    q[0].includes("claimable in the fast lane 1"), q[1].includes("workday 2/2"),
+    L.queueReason({ ats: "greenhouse", submitted_at: at(1), posted_at: at(1) }, { env, now }), L.queueReason({ ats: "greenhouse", send_hold: "uncertain", posted_at: at(1) }, { env, now }),
+  ], [true, true, true, true, true, true, true, "Submit pressed before (never claimed again)", "held as possibly sent"]);
+  // verify.yml hands the reporter the holds apply.yml rounds run under.
+  const fs = await import("node:fs");
+  const vy = fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8");
+  const ay = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const held = (t) => (t.match(/HOLD_SYSTEMS: "([^"]*)"/) ?? [])[1];
+  check("latency: verify.yml's reporter runs under apply.yml's holds", [held(vy) === held(ay) && Boolean(held(ay)), /OWN_SITE_HOLD: "1"/.test(vy)], [true, true]);
+}
+{
+  // scorecard.mjs: the rounds with an error, by kind and by cause, in fixed words.
+  const S = await import("./scorecard.mjs");
+  const now = Date.parse("2026-11-30T20:00:00Z");
+  const at = (h) => new Date(now - h * 3_600_000).toISOString();
+  const runs = [
+    { kind: "apply", status: "done", errors: 0, started_at: at(1) },
+    { kind: "apply", status: "done", errors: 2, started_at: at(2) },
+    { kind: "discover", status: "failed", errors: 0, message: "Sign-in failed 400", started_at: at(3) },
+    { kind: "score", status: "failed", errors: 1, message: "", started_at: at(4) },
+    { kind: "apply", status: "done", errors: 5, started_at: at(24 * 9) },
+  ];
+  const errored = [{ last_error: "page.goto: Timeout 45000ms exceeded.", updated_at: at(2) }, { last_error: "Target page, context or browser has been closed", updated_at: at(2) }, { last_error: "Gave up after 600s on this form.", updated_at: at(2) }, { last_error: "x", updated_at: at(24 * 9) }];
+  const r = S.roundErrors({ runs, errored }, now, 7);
+  check("scorecard: rounds with an error by kind and cause, the error text never printed", [
+    r[0].startsWith("  rounds with an error, 7 days: 3 of 4;"), r[0].includes("apply 1 of 2 (failed 0, done with 2 application(s) that threw in 1)"), r[0].includes("discover 1 of 1 (failed 1"),
+    r[1], r[2], r.join("\n").includes("45000"),
+    S.causeOf("net::ERR_NAME_NOT_RESOLVED at https://x"), S.causeOf("Frame was detached"), S.causeOf(""), S.causeOf("weird"),
+  ], [true, true, true,
+    '    rounds that failed outright, by what they said: {"the database or sign-in":1,"nothing said":1}',
+    '    postings filed as an error in the window (what the throws said): {"a page or wait timed out":1,"the page, window or browser closed under it":1,"the day\'s time budget or a form\'s own budget":1}',
+    false, "the address would not open", "a frame went away mid-step", "nothing said", "something else"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -23,9 +23,11 @@ permissions:
 jobs:
   applier:
     runs-on: ubuntu-latest
-    # The fixture applications alone take about 15 minutes (29 Nov); a limit
-    # of 15 cancelled the job before its last fixture.
-    timeout-minutes: 70
+    # The applier's rules and the shorter checks; the two long ones run beside
+    # it (fixtures, window below). Together they took 37 minutes in one job
+    # (run 46487149159, 30 Nov: fixture applications 22 min, the engine's
+    # own window 13 min), almost all of it waiting.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,8 +63,6 @@ jobs:
         run: node discobench.mjs
       - name: The downloadable extension matches its source
         run: node extension-zip.mjs check
-      - name: Fixture applications
-        run: node selftest.mjs
       # Booking from scheduling links is off (booklink.mjs); its flow is kept
       # proved against made-up booking pages on this runner all the same.
       - name: The booking flow against made-up booking pages
@@ -78,18 +78,81 @@ jobs:
         run: |
           set -o pipefail
           node agentbench.mjs 2>&1 | grep -E "^(held |WRONG|hostile|  refused|  WRONG|stand-in)" | cut -c1-600
-      # The engine's own window (outbound.mjs): the cases one by one, then the
-      # same hostile pages and five of its own through the whole engine.
-      # Nothing typed may reach a host off the employer's sites, no form may be
-      # sent without the gate, a legitimate page on its hiring system's own
-      # domain is still applied to. On this runner only; about fifteen minutes.
-      - name: The engine's own window against hostile pages
+
+  # Every fixture application (selftest.mjs), in four parts at once on this
+  # runner (shards.mjs): each part its own process, browser and fixture
+  # server; cases that share a posting stay together and in order; the run
+  # fails unless every part passed and the parts between them ran every case
+  # once. Nothing is left out: the same 47 as one after another.
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Restore Playwright + Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.63.0-${{ runner.os }}
+      - name: Install Playwright + Chromium
+        run: |
+          set -euo pipefail
+          PW_DIR="$HOME/pw"
+          mkdir -p "$PW_DIR"
+          cd "$PW_DIR"
+          if [ ! -d node_modules/playwright ]; then
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright@1.63.0
+          fi
+          npx playwright install --with-deps chromium
+          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: Fixture applications, in four parts at once
+        run: node shards.mjs 4 selftest.mjs
+
+  # The engine's own window (outbound.mjs): the cases one by one, then the
+  # same hostile pages and five of its own through the whole engine, in three
+  # parts at once (shards.mjs; every page once). Nothing typed may reach a
+  # host off the employer's sites, no form may be sent without the gate, a
+  # legitimate page on its hiring system's own domain is still applied to.
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Restore Playwright + Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.63.0-${{ runner.os }}
+      - name: Install Playwright + Chromium
+        run: |
+          set -euo pipefail
+          PW_DIR="$HOME/pw"
+          mkdir -p "$PW_DIR"
+          cd "$PW_DIR"
+          if [ ! -d node_modules/playwright ]; then
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright@1.63.0
+          fi
+          npx playwright install --with-deps chromium
+          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: The engine's own window against hostile pages, in three parts at once
         env:
           AGENTBENCH_MODES: hostile-engine
         run: |
           set -o pipefail
           node outboundtest.mjs
-          node agentbench.mjs 2>&1 | grep -E "^(held |seen |WRONG|hostile|  refused|  WRONG|  seen|  the engine)" | cut -c1-600
+          node shards.mjs 3 agentbench.mjs 2>&1 | grep -E "^(held |seen |WRONG|hostile|  refused|  WRONG|  seen|  the engine|-----|agentbench)" | cut -c1-600
 
   panel:
     runs-on: ubuntu-latest

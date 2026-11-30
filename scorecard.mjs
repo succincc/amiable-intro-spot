@@ -105,6 +105,57 @@ export function fastLane(events, jobs, now = Date.now(), days = 7) {
 }
 
 /** The scorecard's lines from a person's rows. Pure, so it is tested. */
+// What an error said, in a few fixed words: never the text itself (it can
+// carry an address or an employer's words). First match wins.
+const CAUSES = [
+  ["the day's time budget or a form's own budget", /gave up after|time budget|budget/i],
+  ["a page or wait timed out", /timeout|timed out|exceeded/i],
+  ["the page, window or browser closed under it", /target (page, context or browser )?(has been )?closed|browser has been closed|context closed|page closed|has been disconnected/i],
+  ["a frame went away mid-step", /frame (was )?detached|execution context was destroyed|navigat(ed|ion) .*(interrupted|aborted)/i],
+  ["the address would not open", /net::err_|err_name_not_resolved|err_connection|dns|enotfound|econnrefused|econnreset|socket hang up|fetch failed/i],
+  ["an element would not take the action", /not attached|not visible|not enabled|intercepts pointer|element is outside|strict mode violation|waiting for (locator|selector)/i],
+  ["the database or sign-in", /postgrest|supabase|jwt|401|403|sign-?in failed|pgrst|database/i],
+  ["a model's limit", /429|rate limit|quota|resource exhausted/i],
+];
+/** The cause of an error, as one of a few fixed phrases. Pure. */
+export function causeOf(text) {
+  const t = String(text ?? "");
+  if (!t.trim()) return "nothing said";
+  return CAUSES.find(([, re]) => re.test(t))?.[0] ?? "something else";
+}
+
+/**
+ * The rounds with an error in a window, broken down: by kind of round, by
+ * how it ended (failed outright, or done with applications that threw), and
+ * by cause (the round's own message where it failed; the postings filed
+ * with help_reason "error" in the window, where applications threw). Counts
+ * only. Pure.
+ */
+export function roundErrors({ runs, errored = [] }, now = Date.now(), days = 7) {
+  const within = (iso) => { const t = Date.parse(iso ?? ""); return Number.isFinite(t) && now - t <= days * 86_400_000 && t <= now; };
+  const rounds = (runs ?? []).filter((r) => within(r.started_at));
+  const bad = rounds.filter((r) => r.status === "failed" || Number(r.errors) > 0);
+  const kinds = {};
+  for (const r of rounds) {
+    const k = String(r.kind ?? "?");
+    kinds[k] ??= { rounds: 0, failed: 0, threw: 0, applications: 0 };
+    kinds[k].rounds++;
+    if (r.status === "failed") kinds[k].failed++;
+    else if (Number(r.errors) > 0) { kinds[k].threw++; kinds[k].applications += Number(r.errors); }
+  }
+  const failedWhy = {};
+  for (const r of bad.filter((x) => x.status === "failed")) { const c = causeOf(r.message); failedWhy[c] = (failedWhy[c] ?? 0) + 1; }
+  const threwWhy = {};
+  for (const j of (errored ?? []).filter((x) => within(x.updated_at))) { const c = causeOf(j.last_error); threwWhy[c] = (threwWhy[c] ?? 0) + 1; }
+  const byKind = Object.entries(kinds).filter(([, v]) => v.failed || v.threw).map(([k, v]) => `${k} ${v.failed + v.threw} of ${v.rounds} (failed ${v.failed}, done with ${v.applications} application(s) that threw in ${v.threw})`);
+  const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1])));
+  return [
+    `  rounds with an error, ${days} days: ${bad.length} of ${rounds.length}; by kind: ${byKind.join("; ") || "none"}`,
+    `    rounds that failed outright, by what they said: ${sorted(failedWhy)}`,
+    `    postings filed as an error in the window (what the throws said): ${sorted(threwWhy)}`,
+  ];
+}
+
 export function scorecard({ jobs, emails, runs, accounts }, now = Date.now()) {
   const within = (iso, days) => iso && now - Date.parse(iso) <= days * DAY;
   const out = [];
@@ -223,9 +274,13 @@ async function main() {
   const month = encodeURIComponent(new Date(Date.now() - 31 * DAY).toISOString());
   const jobs = await all(`jobs?select=id,status,skip_reason,company,found_at,posted_at,updated_at,applied_at,confirmed_at,confirm_state,ats_match,apply_mode&or=(found_at.gte.${month},applied_at.gte.${month},updated_at.gte.${month})&order=id.asc`);
   const emails = await all(`emails?select=direction,category,from_addr,received_at,reply_state,replied_at&received_at=gte.${month}&order=id.asc`);
-  const runs = await all(`runs?select=status,errors,started_at&started_at=gte.${month}&order=id.asc`);
+  const runs = await all(`runs?select=kind,status,errors,message,started_at&started_at=gte.${month}&order=id.asc`);
   const accounts = await all("site_accounts?select=password&order=id.asc");
   for (const line of scorecard({ jobs, emails, runs, accounts })) console.log(line);
+  // The rounds with an error, by kind and cause (counts and fixed words only).
+  const week = encodeURIComponent(new Date(Date.now() - 8 * DAY).toISOString());
+  const errored = await all(`jobs?select=last_error,updated_at&status=eq.needs_help&help_reason=eq.error&updated_at=gte.${week}&order=id.asc`);
+  for (const line of roundErrors({ runs, errored })) console.log(line);
   // The event log, where it exists (migration 20261128090000): figures that a
   // recheck cannot move. Two windows, so a week can be set against the last.
   // The detail (20261129150000) says who sent each; without the column the
