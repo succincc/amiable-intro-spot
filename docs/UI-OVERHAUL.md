@@ -217,7 +217,8 @@ Three parts in one card, in this order.
 
 **4b. What we will say for you.** The existing `<ReviewCard />`
 (`review-card.tsx`), unchanged in behaviour: `listReview()` and
-`saveReview({ key, answer? , skip? })` from `@/lib/review.functions`.
+`saveReview({ key, answer? , skip? })` from `@/lib/review.functions`. The assumed-facts group may be confirmed in one press with
+`confirmShownFacts({ items })`, each item through the same save.
 
 | Control | Backend | States |
 |---|---|---|
@@ -683,6 +684,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `getActivity` | same | `{ days?: 1..90, limit?: 1..100 }` | section 4 |
 | `recordHandledMyself` | same | `{ jobId, outcome: "applied" \| "not_applying" }` | `{ ok, state: "applied" \| "not_applying" \| "not_waiting", said }`. Works for a posting waiting on a human check, a sign-in, or the apply-yourself list |
 | `listReview`, `saveReview` | `@/lib/review.functions` | none; `{ key, answer?, skip? }` | section 3, step 4b |
+| `confirmShownFacts` | `@/lib/review.functions` | `{ items: { key, answer }[] }` (at most 12; `fact:` and `statement:` keys only) | section 3, step 4b: "These are all correct — confirm all" over the assumed-facts group |
 | `getKnowledge` | `@/lib/knowledge.functions` | none | section 5 |
 | `listQuestionnaire`, `saveQuestionnaireAnswer` | `@/lib/questionnaire.functions` | none; `{ key, answer }` | `{ items, waitingPostings, answeredStillWaiting }`; `{ ok, reconsidered }` or `{ ok: false, message }` |
 | `reconsiderPosting` | `@/lib/reconsider.functions` | `{ jobId, confirm? }` | `{ state: "warning" \| "requeued" \| "refused" \| "gone", warning, confirmLabel, message, … }` |
