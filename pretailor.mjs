@@ -25,6 +25,7 @@ import { isBlocked } from "./blocked.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { usePersonalFacts } from "./answers.mjs";
 import { tailorResume, rolesText, structureResume } from "./tailor.mjs";
+import { premiumIfChosen, PERSON } from "./resumemode.mjs";
 import { guardLogs, hideJob } from "./quiet.mjs";
 import { fastSince, freshFirst, uniqueById } from "./fastlane.mjs";
 
@@ -341,7 +342,10 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
 
     tally.tried++;
     usePersonalFacts(profile); // deident.mjs: the person's identifiers are kept back from the provider
-    const made = await tailorResume({ job, profile, roles, apiKey: process.env.GEMINI_API_KEY }).catch((e) => ({ text: null, why: String(e?.message ?? e).slice(0, 40) }));
+    // Mode D (resumemode.mjs): only where the person chose it, on their own key, within their own limit.
+    PERSON.bar = WANT.bar;
+    const premium = await premiumIfChosen({ job, profile, roles, db, log: console.log });
+    const made = premium ?? await tailorResume({ job, profile, roles, apiKey: process.env.GEMINI_API_KEY }).catch((e) => ({ text: null, why: String(e?.message ?? e).slice(0, 40) }));
     if (made.text) {
       refusedInARow = 0;
       tally.written++;

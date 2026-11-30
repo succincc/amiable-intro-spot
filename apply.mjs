@@ -55,6 +55,9 @@ import { selfIdPrefs, maskSelfId, declines as declinesToSay } from "./selfid.mjs
 import { readRequirements } from "./requirements.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
+import { buildRecord, smartTailor } from "./resumerecord.mjs";
+import { verifiedResume, withContact } from "./resumeverify.mjs";
+import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
 import { guardLogs, hideJob, secret, secretsIn, STATES } from "./quiet.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
@@ -1902,7 +1905,7 @@ function resumeHtml(text, name, opts = {}) {
   p.headline { margin: ${(pt * 0.2).toFixed(1)}pt 0 0; font-size: ${(pt * 1.08).toFixed(1)}pt; color: #3d4a59; font-weight: 600; }
   p.contact { margin: ${(pt * 0.25).toFixed(1)}pt 0 0; font-size: ${(pt * 0.93).toFixed(1)}pt; color: #4a5562; }
   .dot { color: #9aa5b1; }
-  h2 { font-size: ${(pt * 0.95).toFixed(1)}pt; text-transform: uppercase; letter-spacing: 1.3pt; color: #1f3a5f;
+  h2 { font-size: ${(pt * 0.95).toFixed(1)}pt; text-transform: uppercase; letter-spacing: 0; color: #1f3a5f;
        margin: ${(pt * 0.95).toFixed(1)}pt 0 ${(pt * 0.35).toFixed(1)}pt; padding-bottom: 1.5pt; border-bottom: .6pt solid #c5ccd4; font-weight: 700; }
   p { margin: 0 0 ${(pt * 0.3).toFixed(1)}pt; }
   p.skill { margin-bottom: ${(pt * 0.15).toFixed(1)}pt; }
@@ -1982,6 +1985,7 @@ function trimResumeText(text) {
  *
  * Returns the PDF as a buffer (and writes it to `path` when one is given).
  */
+const PRINTED = new Map();
 async function renderResumePdf(page, text, name, path) {
   const margin = 0.5;
   const room = (11 - 2 * margin) * 96 * 0.985; // CSS px of printable height, less a hair
@@ -2008,6 +2012,8 @@ async function renderResumePdf(page, text, name, path) {
   }
   if (!used) await page.setContent(resumeHtml(body, name, { pt: 8.4, margin }), { waitUntil: "load" });
   const pdf = await page.pdf({ format: "Letter", printBackground: true, ...(path ? { path } : {}) });
+  // What was in fact printed (older bullets may have been left off to fit), for the read-back (resumeverify.mjs).
+  if (path) { PRINTED.set(path, body); if (PRINTED.size > 50) PRINTED.delete(PRINTED.keys().next().value); }
   const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
   console.log(`    resume: ${pages || "?"} page(s) at ${used ?? 8.4}pt${trimmed ? `, ${trimmed} bullet(s) left off the older roles to fit` : ""}`);
   return pdf;
@@ -9876,8 +9882,30 @@ async function attachResumeOnly(context, page, form, profile, job) {
     }
   } catch { /* as it was */ }
 
-  const pdf = await (COST.pdfs++, buildResumePdf)(context, finalText, profile, job.id);
+  let pdf = await (COST.pdfs++, buildResumePdf)(context, finalText, profile, job.id);
   if (!pdf) return { wanted: true, note: "resume PDF could not be built" };
+  // The printed file read back on its own (resumeverify.mjs) and held
+  // against the person's master record: a claim the record does not hold,
+  // or text a screener would not get back whole, is repaired or replaced by
+  // the strongest version that passes. Never holds the application back.
+  try {
+    const record = buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS);
+    const own = withContact(standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? ""), profile);
+    const out = await verifiedResume({
+      text: finalText, pdf, record, job, profile, ownText: own,
+      build: (t, n) => (COST.pdfs++, buildResumePdf)(context, t, profile, `${job.id}-v${n}`),
+      printed: (file) => PRINTED.get(file) ?? null,
+    });
+    RESUME_CHECK[out.verification?.checked ? (out.verification.ok ? "passed" : "failed") : "unchecked"]++;
+    if (out.outcome === "repaired") RESUME_CHECK.repaired++;
+    if (/^own/.test(out.outcome)) RESUME_CHECK.own++;
+    if (out.pdf !== pdf) { fs.copyFileSync(out.pdf, pdf); finalText = out.text; }
+    const v = out.verification ?? {};
+    console.log(`    resume read back (${v.extraction?.reader ?? "no reader"}): ${v.checked ? (v.ok ? "passes" : `${v.claims.length} claim(s), ${v.problems.length} problem(s)`) : "not checked"}; sent: ${out.outcome}${out.repairs ? `, ${out.repairs} repair(s)` : ""}`);
+    RESUME_RECORDS.set(job.id, resumeRecordOf({ text: finalText, outcome: out.outcome, verification: v, job, profile, record }));
+  } catch (e) {
+    console.log(`    the resume read-back could not be taken: ${String(e?.message ?? e).slice(0, 60)}`);
+  }
   try {
     const check = documentCheck({ text: finalText, source: ownMaterial, posting: job.description ?? "", company: job.company ?? "", pdfPath: pdf, profile });
     console.log(`    ${check.line}`);
@@ -10960,6 +10988,16 @@ async function ensureTailored(job, profile) {
   // Their own resume, as it is: nothing is written for the posting.
   if (profile.tailor_resumes === false) { TAILORED.general++; return true; }
   if (job.tailored_resume) { TAILORED.already++; return true; }
+  // Mode D (resumemode.mjs): only where the person chose it, on their own key, within their own limit.
+  const premium = await premiumIfChosen({ job, profile, roles: await allRoles(), db, log: console.log });
+  if (premium?.text) {
+    job.tailored_resume = premium.text;
+    Object.assign(job, { resume_mode: "premium", resume_provider: "openai", resume_tokens: premium.usage.inputTokens + premium.usage.outputTokens, resume_cost: premium.cost });
+    TAILORED.premium = (TAILORED.premium ?? 0) + 1;
+    console.log(`    resume: written for this posting on the person's own key (${premium.usage.inputTokens + premium.usage.outputTokens} tokens)`);
+    await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: premium.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
+    return true;
+  }
   const made = await tailorResume({
     job,
     profile,
@@ -10973,7 +11011,8 @@ async function ensureTailored(job, profile) {
     // posting, by choosing and ordering what is already on it — which needs
     // no model and so never runs out. Held for this run only and not saved,
     // so the written version takes its place when the model is free again.
-    const arranged = arrangedResume(profile, job, ROLE_ROWS);
+    // A resume already under headings has no date landmarks for the arranger; the master record (resumerecord.mjs) arranges it.
+    const arranged = arrangedResume(profile, job, ROLE_ROWS) ?? (() => { try { const r = smartTailor(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile, { bankRows: ROLE_ROWS }); return r ? { text: r.text, moved: r.moved, dropped: 0, leftOff: r.leftOff } : null; } catch { return null; } })();
     if (arranged) {
       job.tailored_resume = arranged.text;
       job.resume_arranged = true;
@@ -15970,6 +16009,7 @@ const main = async () => {
   const [cfgRow] = (await db("search_config?id=eq.1&select=daily_cap,radius_miles,auto_apply_score")) ?? [];
   // The person's own bar, for the fast lane (fastlane.mjs): read, never changed.
   const FAST_BAR = cfgRow?.auto_apply_score ?? null;
+  PERSON.bar = FAST_BAR;
   if (FRESH_ONLY) console.log("a fresh-only round: postings put up in the last 48 hours and scored at or above this person's bar.");
   // The commuting radius, enforced here as well as in discovery.
   //
@@ -17311,7 +17351,7 @@ const main = async () => {
       method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
         status: "done", processed: tally.applied, errors: tally.errors,
-        detail: { ...tally, lanes: lanesSoFar }, message, ended_at: new Date().toISOString(),
+        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}) }, message, ended_at: new Date().toISOString(),
       }),
     }).catch(() => {});
     if (recap.length) console.log("recap:\n" + recap.map((r) => "  " + r).join("\n"));
@@ -17435,6 +17475,7 @@ const main = async () => {
       console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
       console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
       console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);
       if (sameJobSkipped) console.log(`standing: ${sameJobSkipped} posting(s) set aside as a job already applied to under another address`);
       console.log(
         `standing: per employer in the last 24h — ${SENT_TO.size} employers, counts ${JSON.stringify(
@@ -17469,7 +17510,7 @@ const main = async () => {
 // and must not start a real run by doing so.
 if (process.env.APPLY_SELFTEST !== "1") main();
 
-export { applyToJob, resumeHtml, renderResumePdf, ensureTailored, readPosting };
+export { applyToJob, resumeHtml, renderResumePdf, ensureTailored, readPosting, PRINTED };
 // The answering rules, for the checks (unit.mjs) and nothing else.
 export { answerQuestion, fieldValue, lastResort, defaultYesNo, forPosting, agentAnswerer, bestOption };
 // The fall-back reader as the applier wires it, for the checks (agentbench.mjs): the real window, upload, gate and counts, without the engine's own pass before it.
