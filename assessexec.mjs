@@ -153,12 +153,12 @@ export function factsFrom(p, marks = [], now = new Date()) {
   const ok = (field) => ["verified", "derived"].includes(factClass(field, p, marks, now));
   const val = (v) => (v === null || v === undefined || String(v).trim() === "" ? undefined : v);
   const f = {
-    first_name: val(p.first_name),
-    last_name: val(p.last_name),
+    first_name: val(p.first_name ?? String(p.full_name ?? "").trim().split(/\s+/)[0]),
+    last_name: val(p.last_name ?? String(p.full_name ?? "").trim().split(/\s+/).slice(1).join(" ")),
     full_name: val(p.full_name ?? [p.first_name, p.last_name].filter(Boolean).join(" ")),
     email: val(p.email),
     phone: val(p.phone),
-    city: val(p.city),
+    city: val(p.city ?? p.home_city),
     earliest_start: val(p.earliest_start ?? p.start_date),
     availability: val(p.availability),
     hours: val(p.hours ?? p.employment_type),
@@ -166,7 +166,7 @@ export function factsFrom(p, marks = [], now = new Date()) {
     transportation: val(p.transportation),
     drivers_license: val(p.drivers_license),
     years_experience: val(p.years_experience),
-    education: val(p.education ?? p.highest_degree),
+    education: val(p.education ?? p.highest_degree ?? p.education_level),
   };
   // Facts the fact gate holds: only where verified or implied.
   for (const k of ["work_authorized", "needs_sponsorship", "over_18", "willing_to_relocate", "can_background_check"]) if (val(p[k]) !== undefined && ok(k)) f[k] = p[k];

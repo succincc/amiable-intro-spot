@@ -252,7 +252,7 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
     openAssessments: async () => (await req("assessments?select=id,job_id,link,source,test_kind,kind,provider_key,ai_stance,delegation,permission_evidence,executor,queued_job_id,submission,due_at,status&status=in.(invited,reminded)&link=not.is.null&order=due_at.asc.nullslast&limit=50")).rows ?? [],
     taskJob: async (a) => {
       if (a.queued_job_id) { const r = await req(`jobs?select=id,status,submitted_at&id=eq.${a.queued_job_id}`); if (r.rows?.[0]) return r.rows[0]; }
-      const made = await req("jobs?on_conflict=url", { method: "POST", headers: { Prefer: "return=representation,resolution=ignore-duplicates" }, body: JSON.stringify({ url: a.link, apply_url: a.link, title: "Follow-up questionnaire", company: "an employer", source: "questionnaire", remote: true, posted_at: new Date().toISOString(), score: 10, status: "queued" }) });
+      const made = await req("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "return=representation,resolution=ignore-duplicates" }, body: JSON.stringify({ url: a.link, apply_url: a.link, title: "Follow-up questionnaire", company: "an employer", source: "questionnaire", remote: true, posted_at: new Date().toISOString(), score: 10, status: "queued" }) });
       const row = made.rows?.[0] ?? (await req(`jobs?select=id,status&url=eq.${encodeURIComponent(a.link)}&limit=1`)).rows?.[0];
       if (row?.id) { await patch(`assessments?id=eq.${a.id}&queued_job_id=is.null`, { queued_job_id: row.id }); a.queued_job_id ??= row.id; }
       return row ?? null;
