@@ -558,6 +558,11 @@ def enrich(con, a, man, work, prev_dir=""):
     con.execute("alter table emp add column website_source varchar")
     con.execute("alter table emp add column website_how varchar")
     con.execute("update emp set website_source = 'source record' where domain is not null")
+    # Every merge is kept reversible: the merged employer's key goes on the employer it joined (merged_from), and the
+    # merge itself (both names, cities, states, the website) into mglog for the audit below. Counts only are printed.
+    con.execute("alter table emp add column merged_from varchar[]")
+    con.execute("""create or replace table mglog (src varchar, dst varchar, source varchar, domain varchar, src_name varchar, src_city varchar, src_state varchar,
+      dst_name varchar, dst_city varchar, dst_state varchar)""")
     spec = [x.strip() for x in str(a.enrich or "").split(";") if x.strip()]
     if not spec or "NJ" not in [r[0] for r in con.execute("select distinct state from emp").fetchall()]:
         return
@@ -582,6 +587,9 @@ def enrich(con, a, man, work, prev_dir=""):
           join emp t on t.employer_key = en.k and t.domain is null group by 1""")
         merged = con.execute("select count(*) from mg").fetchone()[0]
         if merged:
+            con.execute("""insert into mglog select mg.src, mg.dst, ?, d.domain, s.name, (select min(city) from loc where employer_key = mg.src), s.state,
+                d.name, (select min(city) from loc where employer_key = mg.dst), d.state from mg join emp s on s.employer_key = mg.src join emp d on d.employer_key = mg.dst""", [source])
+            con.execute("update emp set merged_from = list_distinct(list_concat(coalesce(emp.merged_from, []), m.srcs)) from (select dst, list(src) as srcs from mg group by 1) m where emp.employer_key = m.dst")
             con.execute("""update emp set locations = emp.locations + s.locations, emp_signal = round(least(1, greatest(emp.emp_signal, s.emp_signal) + 0.1), 3),
                 corroborated_by = list_distinct(list_concat(coalesce(emp.corroborated_by, []), s.sources)), signal_kinds = list_distinct(list_concat(emp.signal_kinds, s.signal_kinds)),
                 size_hint = greatest(emp.size_hint, s.size_hint)
@@ -710,6 +718,15 @@ def enrich(con, a, man, work, prev_dir=""):
                 with open(a.enrich_sample, "w") as f:
                     json.dump(samp + sample990, f, indent=0)
             rep["sample_written"] = len(samp) + len(sample990)
+    audit_merges(con, rep)
+    if a.enrich_sample and (int(opts.get("audit", 0)) or int(opts.get("merges", 0))):
+        extra = audit_sample(con, int(opts.get("audit", 0)), int(opts.get("merges", 0)), opts.get("seed", "audit"))
+        os.makedirs(os.path.dirname(os.path.abspath(a.enrich_sample)), exist_ok=True)
+        old_ = json.load(open(a.enrich_sample)) if os.path.exists(a.enrich_sample) else []
+        with open(a.enrich_sample, "w") as f:
+            json.dump(old_ + extra, f, indent=0)
+        rep["sample_written"] = len(old_) + len(extra)
+        rep["audit_sample"] = {"finds": sum(1 for x in extra if x.get("kind") == "find"), "merges": sum(1 for x in extra if x.get("kind") == "merge")}
     for src, cty, n in con.execute("select website_source, coalesce(county_area, '(county not settled)'), count(*) from emp where state = 'NJ' and website_source not in ('source record', 'tried') group by 1, 2 order by 1, 2").fetchall():
         rep.setdefault("by_source_county", {}).setdefault(src, {})[cty] = n
     rep["seconds"] = round(time.time() - t0, 1)
@@ -719,8 +736,86 @@ def enrich(con, a, man, work, prev_dir=""):
         print(f"enrich irs_990: {json.dumps({k: v for k, v in rep['irs_990'].items() if k != 'errors'})}; errors {len(rep['irs_990'].get('errors', []))}", flush=True)
     if rep.get("fetch"):
         print(f"enrich fetch: {json.dumps(rep['fetch'])}", flush=True)
+    if rep.get("merge_audit"):
+        print(f"enrich merge audit: {json.dumps(rep['merge_audit'])}", flush=True)
+    if rep.get("audit_sample"):
+        print(f"enrich audit sample (sealed): {json.dumps(rep['audit_sample'])}", flush=True)
     for src, by in (rep.get("by_source_county") or {}).items():
         print(f"enrich {src} by county: {json.dumps(by)}", flush=True)
+
+
+# Hosts that serve many unrelated customers' sites: a website on one of them is never a reason to merge two employers.
+SHARED_HOSTS = re.compile(r"(^|\.)(wixsite|squarespace|wordpress|weebly|godaddysites|blogspot|business\.site|square\.site|ueniweb|jimdosite|webflow|carrd|"
+                          r"site123|yolasite|webs|tripod|angelfire|myshopify|sites\.google|google|facebook|edan\.io|wix)\.[a-z.]+$|^(wix|squarespace|wordpress|weebly)\.com$")
+
+
+def _words(name):
+    t = NJS.norm_name(name) if hasattr(NJS, "norm_name") else re.sub(r"[^a-z0-9]+", " ", str(name or "").lower())
+    return set(NJE.distinctive(t))
+
+
+def audit_merges(con, rep):
+    """Counts that would show a false merge: a merge into an employer in another state, into a hub (many merged into one),
+    on a shared host, or between names with no distinctive word in common. Counts only; the merges stay reversible (merged_from)."""
+    rows = con.execute("select src, dst, source, domain, src_name, src_state, dst_name, dst_state from mglog").fetchall()
+    if not rows:
+        rep["merge_audit"] = {"merges": 0}
+        return
+    by_dst = {}
+    for r in rows:
+        by_dst[r[1]] = by_dst.get(r[1], 0) + 1
+    disagree = sum(1 for r in rows if not (_words(r[4]) & _words(r[6])) and not (NJS.norm_name(r[4]) in NJS.norm_name(r[6]) or NJS.norm_name(r[6]) in NJS.norm_name(r[4])))
+    m = {"merges": len(rows), "by_source": {}, "into_other_state": sum(1 for r in rows if r[7] != r[5]), "names_share_no_distinctive_word": disagree,
+         "on_shared_host": sum(1 for r in rows if SHARED_HOSTS.search(str(r[3] or ""))), "employers_merged_into": len(by_dst),
+         "hubs_5_or_more": sum(1 for v in by_dst.values() if v >= 5), "most_into_one": max(by_dst.values())}
+    for r in rows:
+        m["by_source"][r[2]] = m["by_source"].get(r[2], 0) + 1
+    rep["merge_audit"] = m
+
+
+def audit_sample(con, n_finds, n_merges, seed):
+    """An independent hand-check sample, drawn at random (not in priority order) from every website enrichment set for NJ
+    (this run's and the carried ones) and from every merge; each front page fetched again now (robots.txt first, paced),
+    with its title and the text around the business's name and its place. Private: sealed by the workflow, never in --out."""
+    out = []
+    f = NJE.Fetcher(UA)
+
+    def look(domain, name, city, city2=None):
+        try:
+            host, page = f.front(domain)
+        except Exception:
+            host, page = None, "error"
+        if not host:
+            return {"fetched": False, "fetch_why": page}
+        title = (re.search(r"(?is)<title[^>]*>(.*?)</title>", page) or [None, ""])[1]
+        text = NJE.page_text(page[:400000])
+        low = text.lower()
+        w = sorted(_words(name), key=len, reverse=True)
+        i = low.find(w[0]) if w else -1
+        c = low.find(str(city or "").lower()) if city else -1
+        c2 = low.find(str(city2 or "").lower()) if city2 else -1
+        z = re.search(r"\b(NJ|New Jersey)\b", text)
+        return {"fetched": True, "host": host, "title": re.sub(r"\s+", " ", title).strip()[:150], "start": text[:200],
+                "name_snippet": text[max(0, i - 60): i + 140] if i >= 0 else "", "city_snippet": text[max(0, c - 80): c + 80] if c >= 0 else "",
+                "city2_snippet": text[max(0, c2 - 80): c2 + 80] if c2 >= 0 else "",
+                "nj_snippet": text[max(0, z.start() - 80): z.start() + 40] if z else ""}
+
+    finds = con.execute("""select e.employer_key, e.name, (select min(city) from loc where employer_key = e.employer_key) as city, e.domain, e.website_source, e.website_how
+      from emp e where e.state = 'NJ' and e.website_source in ('irs_990', 'name_candidate', 'overture_other_name', 'nces_ccd')
+      order by md5(e.employer_key || ?) limit ?""", [seed, n_finds]).fetchall() if n_finds else []
+    merges = con.execute("select src, dst, source, domain, src_name, src_city, src_state, dst_name, dst_city, dst_state from mglog order by md5(src || ?) limit ?", [seed, n_merges]).fetchall() if n_merges else []
+    jobs = [("find", r) for r in finds] + [("merge", r) for r in merges]
+
+    def one(j):
+        kind, r = j
+        if kind == "find":
+            return {"kind": "find", "name": r[1], "city": r[2], "domain": r[3], "source": r[4], "why": r[5], **look(r[3], r[1], r[2])}
+        return {"kind": "merge", "source": r[2], "domain": r[3], "src_name": r[4], "src_city": r[5], "src_state": r[6], "dst_name": r[7], "dst_city": r[8], "dst_state": r[9],
+                **look(r[3], r[7], r[8], r[5])}
+    import concurrent.futures as _cf
+    with _cf.ThreadPoolExecutor(24) as ex:
+        out = list(ex.map(one, jobs))
+    return out
 
 
 def synthetic(ov_path, con):
