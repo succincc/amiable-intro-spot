@@ -31,6 +31,7 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn } from "./signinagain.mjs";
 import { isSighting, ruleOf } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
@@ -335,13 +336,13 @@ let ACCESS = "";
 let REFRESH = "";
 let EXPIRES = 0;
 async function auth(body, grant) {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
-    method: "POST",
+  // Bounded retries only when the database could not be reached (signinretry.mjs).
+  const j = await signInWithRetry({
+    url: `${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`,
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    log: (l) => console.log(l),
   });
-  if (!res.ok) throw new Error(`Sign-in failed ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const j = await res.json();
   ACCESS = j.access_token; REFRESH = j.refresh_token;
   EXPIRES = Date.now() + (j.expires_in - 120) * 1000;
 }

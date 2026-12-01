@@ -8033,5 +8033,34 @@ if (process.features?.typescript) {
       ct.claimVerdict({ ats: "greenhouse", company: "B", distance_miles: 3 }, ctx), ct.claimVerdict({ ats: "ashby", company: "B", distance_miles: 3, posted_at: fresh }, ctx)],
     ["employer resting: three human checks in three days", "tried 3 times (attempts)", "no distance measured (and not remote)", "claimable", "outside the freshness rule", "held: hiring system held by name"]);
 }
+// The engine's sign-in to the database retries only an unreachable database
+// (no answer, or a 5xx from its edge), a bounded number of times (signinretry.mjs).
+{
+  const { signInWithRetry } = await import("./signinretry.mjs");
+  const reply = (status, body = "{}") => ({ ok: status === 200, status, json: async () => JSON.parse(body), text: async () => body, body: null });
+  const run = async (answers) => {
+    const asked = [];
+    const slept = [];
+    let err = null; let got = null;
+    try {
+      got = await signInWithRetry({
+        fetchImpl: async () => { asked.push(1); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
+        url: "https://db.example.test/auth/v1/token", headers: {}, body: "{}",
+        sleep: async (ms) => { slept.push(ms); }, log: () => {},
+      });
+    } catch (e) { err = e.message; }
+    return { tries: asked.length, slept, got, err };
+  };
+  const once522 = await run([reply(522), reply(200, '{"access_token":"t"}')]);
+  const noAnswer = await run([Object.assign(new Error("x"), { cause: { code: "ECONNRESET" } }), reply(200, '{"access_token":"t"}')]);
+  const wrong = await run([reply(400, '{"error":"invalid_grant"}')]);
+  const down = await run([reply(522), reply(520), reply(522)]);
+  check("sign-in retry: an unreachable database is asked again (twice at most, 10 s then 30 s); a refusal is not; the third failure says so plainly", [
+    [once522.tries, once522.slept, once522.got?.access_token],
+    [noAnswer.tries, noAnswer.got?.access_token],
+    [wrong.tries, wrong.slept.length, /^Sign-in failed 400/.test(wrong.err ?? "")],
+    [down.tries, down.slept, /after 3 tries: the database could not be reached/.test(down.err ?? "")],
+  ], [[2, [10000], "t"], [2, "t"], [1, 0, true], [3, [10000, 30000], true]]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
