@@ -23,7 +23,7 @@ export const afterResume = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const sb = await mine(context);
-    const out = { titles: 0, roles: 0 };
+    const out = { titles: 0, roles: 0, offered: 0 };
     const { data: profile } = await sb.from("profile").select("resume_text,target_role").eq("id", 1).maybeSingle();
     const resume = String(profile?.resume_text ?? "");
     if (resume.trim().length < 200) return out;
@@ -34,7 +34,9 @@ export const afterResume = createServerFn({ method: "POST" })
       // offered one press at a time (titleSuggestions, addTitle), and those
       // of another line of work never (titlerank.ts).
       const { rankedTitles } = await import("@/lib/titles.server");
-      const titles = (await rankedTitles({ resume, profile, exclude: [...(cfg.exclude_titles ?? []), ...(cfg.no_go_patterns ?? [])], limit: 75 })).kept;
+      const ranked = await rankedTitles({ resume, profile, exclude: [...(cfg.exclude_titles ?? []), ...(cfg.no_go_patterns ?? [])], limit: 75 });
+      const titles = ranked.kept;
+      out.offered = ranked.offered.length;
       if (titles.length) {
         const { error } = await sb.from("search_config").update({ titles, updated_at: new Date().toISOString() }).eq("id", 1);
         if (!error) out.titles = titles.length;

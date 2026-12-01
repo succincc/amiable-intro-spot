@@ -53,19 +53,55 @@ export type Family =
 
 /** The families of work a title belongs to, by its words. A title may be in more than one. */
 const FAMILY_RULES: Array<[Family, RegExp]> = [
-  ["healthcare", /\b(patient|medical|health|clinic\w*|pharmac\w*|dental|hospital|nurs\w*|care coordinator)\b/i],
-  ["banking", /\b(bank\w*|teller|loan\w*|mortgage|credit|branch manager|member services|financial services representative|underwrit\w*)\b/i],
-  ["accounting", /\b(accounting|accountant|bookkeep\w*|payable|receivable|payroll|billing|audit\w*|tax)\b/i],
+  [
+    "healthcare",
+    /\b(patient|medical|health|clinic\w*|pharmac\w*|dental|hospital|nurs\w*|care coordinator)\b/i,
+  ],
+  [
+    "banking",
+    /\b(bank\w*|teller|loan\w*|mortgage|credit|branch manager|member services|financial services representative|underwrit\w*)\b/i,
+  ],
+  [
+    "accounting",
+    /\b(accounting|accountant|bookkeep\w*|payable|receivable|payroll|billing|audit\w*|tax)\b/i,
+  ],
   ["finance", /\b(financial analyst|finance|budget|treasury|revenue|cost analyst|fp&a)\b/i],
-  ["technology", /\b(software|developer|engineer|devops|database|programmer|it support|help ?desk|service desk|technical support|application support|systems analyst|qa|solutions|implementation consultant|technical account|full stack|frontend|backend|web)\b/i],
-  ["data", /\b(data|analytics|insights|reporting analyst|business intelligence|research analyst|performance analyst)\b/i],
-  ["logistics", /\b(warehouse|inventory|logistic\w*|supply chain|fulfillment|distribution|procurement|transportation|demand planner|shipping|receiving|dispatch\w*)\b/i],
-  ["operations", /\b(operations|general manager|store manager|assistant manager|shift supervisor|site supervisor|department manager|team lead|program manager|project manager|branch manager)\b/i],
-  ["office", /\b(office|administrat\w*|executive assistant|receptionist|front desk|data entry|records|clerk|scheduling|program coordinator|project coordinator|operations coordinator)\b/i],
-  ["service", /\b(customer|client|member services|call center|contact center|success|experience manager|onboarding|patient access)\b/i],
-  ["sales", /\b(sales|account executive|account manager|account coordinator|business development|territory|key account|retail|cashier|store associate)\b/i],
-  ["people", /\b(recruit\w*|talent|hr|human resources|people operations|staffing|workforce|training|trainer|learning|instructional|enablement)\b/i],
-  ["marketing", /\b(marketing|social media|content|brand|seo|copywriter|campaign|communications|community manager)\b/i],
+  [
+    "technology",
+    /\b(software|developer|engineer|devops|database|programmer|it support|help ?desk|service desk|technical support|application support|systems analyst|qa|solutions|implementation consultant|technical account|full stack|frontend|backend|web)\b/i,
+  ],
+  [
+    "data",
+    /\b(data|analytics|insights|reporting analyst|business intelligence|research analyst|performance analyst)\b/i,
+  ],
+  [
+    "logistics",
+    /\b(warehouse|inventory|logistic\w*|supply chain|fulfillment|distribution|procurement|transportation|demand planner|shipping|receiving|dispatch\w*)\b/i,
+  ],
+  [
+    "operations",
+    /\b(operations|general manager|store manager|assistant manager|shift supervisor|site supervisor|department manager|team lead|program manager|project manager|branch manager)\b/i,
+  ],
+  [
+    "office",
+    /\b(office|administrat\w*|executive assistant|receptionist|front desk|data entry|records|clerk|scheduling|program coordinator|project coordinator|operations coordinator)\b/i,
+  ],
+  [
+    "service",
+    /\b(customer|client|member services|call center|contact center|success|experience manager|onboarding|patient access)\b/i,
+  ],
+  [
+    "sales",
+    /\b(sales|account executive|account manager|account coordinator|business development|territory|key account|retail|cashier|store associate)\b/i,
+  ],
+  [
+    "people",
+    /\b(recruit\w*|talent|hr|human resources|people operations|staffing|workforce|training|trainer|learning|instructional|enablement)\b/i,
+  ],
+  [
+    "marketing",
+    /\b(marketing|social media|content|brand|seo|copywriter|campaign|communications|community manager)\b/i,
+  ],
 ];
 
 /** Families next to each other: what one has done carries over to the other. */
@@ -87,12 +123,54 @@ const NEXT_TO: Record<Family, Family[]> = {
 
 /** Words of a title that say nothing of the kind of work. */
 const GENERIC = new Set([
-  "manager", "management", "assistant", "associate", "specialist", "coordinator", "representative", "rep",
-  "senior", "junior", "lead", "analyst", "officer", "clerk", "technician", "executive", "administrator",
-  "supervisor", "director", "head", "staff", "team", "general", "principal", "intern", "trainee", "and",
-  "the", "of", "for", "sr", "jr", "ii", "iii", "iv", "level", "entry", "remote", "hybrid", "part", "time", "full",
+  "manager",
+  "management",
+  "assistant",
+  "associate",
+  "specialist",
+  "coordinator",
+  "representative",
+  "rep",
+  "senior",
+  "junior",
+  "lead",
+  "analyst",
+  "officer",
+  "clerk",
+  "technician",
+  "executive",
+  "administrator",
+  "supervisor",
+  "director",
+  "head",
+  "staff",
+  "team",
+  "general",
+  "principal",
+  "intern",
+  "trainee",
+  "and",
+  "the",
+  "of",
+  "for",
+  "sr",
+  "jr",
+  "ii",
+  "iii",
+  "iv",
+  "level",
+  "entry",
+  "remote",
+  "hybrid",
+  "part",
+  "time",
+  "full",
   // A resume's own headings and words about the search, not the work.
-  "experience", "summary", "skills", "education", "years",
+  "experience",
+  "summary",
+  "skills",
+  "education",
+  "years",
 ]);
 
 /** The resume as evidence of work done: without an availability or objective section, which says what they want. */
@@ -102,18 +180,27 @@ function workText(resume: string): string {
   let skip = false;
   for (const l of lines) {
     const h = l.trim();
-    if (/^(availability|objective|career objective|desired|preferences)\b[\s:]*$/i.test(h)) { skip = true; continue; }
+    if (/^(availability|objective|career objective|desired|preferences)\b[\s:]*$/i.test(h)) {
+      skip = true;
+      continue;
+    }
     if (skip && /^[A-Z][A-Z &/]{2,40}:?$/.test(h)) skip = false;
     if (!skip) out.push(l);
   }
   return out.join("\n");
 }
 
-const norm = (t: string) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (t: string) =>
+  String(t ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 
 /** The words of a title that name the work. */
 export function significantWords(title: string): string[] {
-  return norm(title).split(" ").filter((w) => w.length >= 3 && !GENERIC.has(w));
+  return norm(title)
+    .split(" ")
+    .filter((w) => w.length >= 3 && !GENERIC.has(w));
 }
 
 const ENDINGS = new Set(["s", "es", "er", "ers", "ing", "ed", "ion", "ions", "al"]);
@@ -147,7 +234,10 @@ export function familiesOf(title: string): Family[] {
 export function heldTitles(roleTitles: Array<string | null | undefined>): string[] {
   const out: string[] = [];
   for (const r of roleTitles ?? []) {
-    const t = String(r ?? "").split(/,| at | @ | - | – | \| /)[0]!.replace(/\s+/g, " ").trim();
+    const t = String(r ?? "")
+      .split(/,| at | @ | - | – | \| /)[0]!
+      .replace(/\s+/g, " ")
+      .trim();
     if (t && t.length <= 80 && !out.some((x) => norm(x) === norm(t))) out.push(t);
   }
   return out;
@@ -161,15 +251,23 @@ export function heldTitles(roleTitles: Array<string | null | undefined>): string
 export function plainRoles(resume: string): string[] {
   const out: string[] = [];
   for (const line of String(resume ?? "").split(/\r?\n/)) {
-    const m = /^\s*([A-Za-z][A-Za-z/&.' -]{2,60}?)\s*(,| at | - | – )\s*.*\b(19|20)\d{2}\b/.exec(line);
-    const degree = /^(b\.?\s?[as]\.?|m\.?\s?[sab]\.?|a\.?\s?a\.?\s?s?\.?|ph\.?\s?d|high school|bachelor|master|associate of|diploma|certificate|ged)\b/i;
+    const m = /^\s*([A-Za-z][A-Za-z/&.' -]{2,60}?)\s*(,| at | - | – )\s*.*\b(19|20)\d{2}\b/.exec(
+      line,
+    );
+    const degree =
+      /^(b\.?\s?[as]\.?|m\.?\s?[sab]\.?|a\.?\s?a\.?\s?s?\.?|ph\.?\s?d|high school|bachelor|master|associate of|diploma|certificate|ged)\b/i;
     if (m && significantWords(m[1]!).length && !degree.test(m[1]!.trim())) out.push(m[1]!.trim());
   }
   return heldTitles(out);
 }
 
 export type RankedTitle = { title: string; score: number; why: string[]; families: Family[] };
-export type TitleRanking = { kept: string[]; offered: string[]; off: string[]; detail: RankedTitle[] };
+export type TitleRanking = {
+  kept: string[];
+  offered: string[];
+  off: string[];
+  detail: RankedTitle[];
+};
 
 /**
  * Rank generated titles against the person's own. `candidates` are the
@@ -190,17 +288,35 @@ export function rankTitles({
   typed?: string[];
   targetRole?: string | null;
 }): TitleRanking {
-  const own = [...typed, ...held, ...(targetRole ? [targetRole] : [])].map((t) => String(t ?? "").trim()).filter(Boolean);
+  const own = [...typed, ...held, ...(targetRole ? [targetRole] : [])]
+    .map((t) => String(t ?? "").trim())
+    .filter(Boolean);
   const ownWords = [...new Set(own.flatMap(significantWords))];
   const ownFamilies = new Set(own.flatMap(familiesOf));
-  const nextFamilies = new Set([...ownFamilies].flatMap((f) => NEXT_TO[f] ?? []).filter((f) => !ownFamilies.has(f)));
-  const resumeWords = new Set(norm(workText(resume)).split(" ").filter((w) => w.length >= 3 && !GENERIC.has(w)));
+  const nextFamilies = new Set(
+    [...ownFamilies].flatMap((f) => NEXT_TO[f] ?? []).filter((f) => !ownFamilies.has(f)),
+  );
+  const resumeWords = new Set(
+    norm(workText(resume))
+      .split(" ")
+      .filter((w) => w.length >= 3 && !GENERIC.has(w)),
+  );
 
   // Nothing of their own to rank against (no title held, typed or named):
   // every generated title is kept, as before, rather than none.
   if (!own.length) {
     const all = [...new Set((candidates ?? []).map((t) => String(t ?? "").trim()).filter(Boolean))];
-    return { kept: all, offered: [], off: [], detail: all.map((title) => ({ title, score: 0, why: ["nothing of their own to rank against"], families: familiesOf(title) })) };
+    return {
+      kept: all,
+      offered: [],
+      off: [],
+      detail: all.map((title) => ({
+        title,
+        score: 0,
+        why: ["nothing of their own to rank against"],
+        families: familiesOf(title),
+      })),
+    };
   }
   const seen = new Set<string>();
   const detail: RankedTitle[] = [];
@@ -221,22 +337,34 @@ export function rankTitles({
     const fams = familiesOf(t);
     const why: string[] = [];
     let score = 0;
-    if (words.some((w) => ownWords.some((o) => sameWord(w, o)))) { score += 3; why.push("shares a word with their own titles"); }
+    if (words.some((w) => ownWords.some((o) => sameWord(w, o)))) {
+      score += 3;
+      why.push("shares a word with their own titles");
+    }
     const same = fams.some((f) => ownFamilies.has(f));
     const next = !same && fams.some((f) => nextFamilies.has(f));
-    if (same) { score += 2; why.push("same family of work"); }
-    else if (next) { score += 1; why.push("a family next to theirs"); }
+    if (same) {
+      score += 2;
+      why.push("same family of work");
+    } else if (next) {
+      score += 1;
+      why.push("a family next to theirs");
+    }
     const inResume = (w: string) => [...resumeWords].some((r) => sameWord(w, r));
     const evidence = words.some(inResume);
     // A family next to theirs is kept only where the resume names every word of the title.
     const shown = words.length > 0 && words.every(inResume);
-    if (evidence) { score += 1; why.push("named in the resume"); }
+    if (evidence) {
+      score += 1;
+      why.push("named in the resume");
+    }
     detail.push({ title: t, score, why, families: fams });
     // Kept only within their own family or the next one: a shared word alone
     // ("service" in Service Desk Analyst beside Customer Service
     // Representative) is offered, never saved.
     if (same || (next && shown)) kept.push(t);
-    else if (score >= 1 && (same || next || why[0] === "shares a word with their own titles")) offered.push(t);
+    else if (score >= 1 && (same || next || why[0] === "shares a word with their own titles"))
+      offered.push(t);
     else off.push(t);
   }
   return { kept, offered, off, detail };
