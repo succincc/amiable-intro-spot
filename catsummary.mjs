@@ -184,8 +184,8 @@ if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
   console.log(`panel summary: ${JSON.stringify(mine)}`);
   if (catalogue) {
     const c = catalogue.candidates;
-    console.log(`  catalogue: candidates ${c.total} (resolved ${c.resolved}, failed ${c.failed}, pending ${c.pending}); careers pages verified ${c.verified_careers_pages}; cold tier ${catalogue.cold ? `${catalogue.cold.all?.employers} employers, NJ ${catalogue.cold.nj?.employers}` : "not read"}`);
-    console.log(`  failed by class: ${JSON.stringify({ stored: catalogue.failed_by_class.stored, estimated: catalogue.failed_by_class.estimated, unclassified: catalogue.failed_by_class.unclassified })}`);
+    console.log(`  catalogue: candidates ${c?.total} (resolved ${c?.resolved}, failed ${c?.failed}, pending ${c?.pending}); careers pages verified ${c?.verified_careers_pages}; cold tier ${catalogue.cold ? `${catalogue.cold.all?.employers} employers, NJ ${catalogue.cold.nj?.employers}` : "not read"}`);
+    console.log(`  failed by class: ${JSON.stringify({ stored: catalogue.failed_by_class?.stored, estimated: catalogue.failed_by_class?.estimated, unclassified: catalogue.failed_by_class?.unclassified })}`);
   }
   console.log(`  ${saved}`);
 }

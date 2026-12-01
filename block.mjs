@@ -30,7 +30,9 @@ const db = async (path, init = {}) => {
 // postings found lately are read: a new posting is what can newly belong to a blocked employer; the full record
 // is read again once a day. Unset: the full record, as before.
 const sinceHours = Number(process.env.BLOCK_SINCE_HOURS || 0);
-const since = sinceHours > 0 ? `&found_at=gte.${encodeURIComponent(new Date(Date.now() - sinceHours * 3_600_000).toISOString())}` : "";
+const sinceAt = sinceHours > 0 ? encodeURIComponent(new Date(Date.now() - sinceHours * 3_600_000).toISOString()) : "";
+// Found lately, or changed lately (an address re-resolved to another employer's): either can newly belong to a blocked employer.
+const since = sinceAt ? `&or=(found_at.gte.${sinceAt},updated_at.gte.${sinceAt})` : "";
 const all = [];
 for (let from = 0; from < 60000; from += 1000) {
   const rows = await db(`jobs?select=id,company,url,apply_url,status${since}&order=id.asc&offset=${from}&limit=1000`);

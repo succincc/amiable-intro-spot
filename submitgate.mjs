@@ -47,9 +47,10 @@ export function rpcMissing(message) {
 export function fallbackVerdict({ watched, autopilot, cap, pressedToday, marked }) {
   if (watched && autopilot === undefined) return "unknown";
   if (watched && autopilot !== true) return "stopped";
-  const c = Number(cap);
+  // apx/perf: Infinity is "no personal limit" (daily_cap NULL, migration 20261206140000); null or NaN is still unknown.
+  const c = cap === null || cap === undefined ? NaN : Number(cap);
   const n = Number(pressedToday);
-  if (!Number.isFinite(c) || !Number.isFinite(n)) return "unknown";
+  if (Number.isNaN(c) || !Number.isFinite(n)) return "unknown";
   if (n >= c) return "cap";
   if (marked === undefined || marked === null) return "unknown";
   return marked ? "go" : "gone";

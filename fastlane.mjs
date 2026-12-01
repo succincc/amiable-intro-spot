@@ -181,7 +181,7 @@ async function count() {
     // Under the cap only: a round for somebody whose day is done sends nothing.
     const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/applications_today`, { method: "POST", headers, body: "{}" });
     const sent = res.ok ? Number(await res.json()) : NaN;
-    if (Number.isFinite(sent) && sent >= Number(cfg?.daily_cap ?? 50)) { console.log("fast lane for this person: none counted (the daily cap is reached)"); say("fresh 0"); return; }
+    if (Number.isFinite(sent) && sent >= (cfg?.daily_cap == null ? Infinity : Number(cfg.daily_cap))) { console.log("fast lane for this person: none counted (the daily cap is reached)"); say("fresh 0"); return; }
     const radius = Number(cfg?.radius_miles ?? 0);
     const rows = await get(
       `jobs?status=eq.queued&attempts=lt.3&posted_at=gte.${encodeURIComponent(fastSince())}&score=gte.${bar}` +

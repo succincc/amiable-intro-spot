@@ -109,16 +109,24 @@ export function verdict(rows, opts, limit = 200) {
   return rows.length >= limit ? "unsure" : "none";
 }
 
-/** The lane's decision from the lines every person wrote: run it unless every person said "none". */
+/**
+ * The lane's decision from the lines every person wrote: run it unless every
+ * person said "none", and every person expected (the "expect N" each writes,
+ * forusers.mjs AP_PEOPLE) said something: a person whose turn was not started
+ * (backpressure, a partition) or whose read crashed leaves the lane running.
+ */
 export function decide(lines) {
-  const said = (lines ?? []).map((l) => String(l).trim()).filter(Boolean);
-  if (!said.length) return true;
+  const all = (lines ?? []).map((l) => String(l).trim()).filter(Boolean);
+  const expected = Math.max(0, ...all.map((l) => /^expect (\d+)$/.exec(l)).filter(Boolean).map((m) => Number(m[1])));
+  const said = all.filter((l) => !/^expect /.test(l));
+  if (!said.length || said.length < expected) return true;
   return !said.every((l) => l === "none");
 }
 
 async function main() {
   const out = process.env.PEEK_FILE;
-  const write = (word) => { if (out) fs.appendFileSync(out, `${word}\n`); };
+  const people = Math.max(0, Math.floor(Number(process.env.AP_PEOPLE) || 0));
+  const write = (word) => { if (out) fs.appendFileSync(out, `${people ? `expect ${people}\n` : ""}${word}\n`); };
   const name = process.env.ATS_ONLY || "";
   const FRESH_ONLY = process.env.FRESH_ONLY === "true";
   const { lane, i, n } = laneOfName(name);
@@ -146,15 +154,16 @@ async function main() {
     const set = Number(process.env.RADIUS_MILES || 0) || Number(cfg?.radius_miles ?? 0);
     const radius = set > 0 ? set + 3 : 0;
     const LIMIT = 200;
+    // A fresh-only round with no bar can claim nothing: said without a read.
+    if (FRESH_ONLY && peekQuery({ lane, bar: cfg?.auto_apply_score ?? null, freshOnly: true }) === null) { console.log("peek: nothing claimable for this person (a fresh-only round, and no bar)"); write("none"); return; }
     let rows;
     try {
-      rows = await get(peekQuery({ lane, radius, bar: cfg?.auto_apply_score ?? null, freshOnly: FRESH_ONLY, submitColumn: true, limit: LIMIT }) ?? "");
+      rows = await get(peekQuery({ lane, radius, bar: cfg?.auto_apply_score ?? null, freshOnly: FRESH_ONLY, submitColumn: true, limit: LIMIT }));
     } catch (e) {
       // A record without the press column (before migration 20261129090000): the claim asks without it too.
       if (e?.status !== 400) throw e;
-      rows = await get(peekQuery({ lane, radius, bar: cfg?.auto_apply_score ?? null, freshOnly: FRESH_ONLY, submitColumn: false, limit: LIMIT }) ?? "");
+      rows = await get(peekQuery({ lane, radius, bar: cfg?.auto_apply_score ?? null, freshOnly: FRESH_ONLY, submitColumn: false, limit: LIMIT }));
     }
-    if (FRESH_ONLY && peekQuery({ lane, bar: cfg?.auto_apply_score ?? null, freshOnly: true }) === null) rows = [];
     const holdSystems = new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
     const v = verdict(rows, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } }, LIMIT);
     const open = Array.isArray(rows) ? rows.filter((r) => !passedOver(r, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } })).length : 0;

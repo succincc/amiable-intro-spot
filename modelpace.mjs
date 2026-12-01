@@ -42,9 +42,15 @@ export function waitFor(name, now = Date.now(), opts = {}) {
 
 /** Wait this person's turn, then mark the request as sent. */
 export async function pace(name, opts = {}) {
-  const ms = waitFor(name, Date.now(), opts);
+  const gap = spacingMs(name, opts);
+  if (!gap) return 0;
+  // The slot is taken before waiting: the process's own workers (several at once) queue behind each other.
+  const now = Date.now();
+  const last = LAST.get(name);
+  const at = last === undefined ? now : Math.max(now, last + gap);
+  LAST.set(name, at);
+  const ms = at - now;
   if (ms > 0) await new Promise((r) => setTimeout(r, ms));
-  if (spacingMs(name, opts)) LAST.set(name, Date.now());
   return ms;
 }
 
