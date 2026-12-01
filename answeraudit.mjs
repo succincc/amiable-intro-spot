@@ -34,6 +34,7 @@ import { knowledgeAnswer } from "./knowledge.mjs";
 import { questionKey } from "./normalize.mjs";
 import { shapeOf, stillWaitingWhy } from "./answergap.mjs";
 import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
+import { splitStops, splitLines } from "./stopsplit.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -220,6 +221,9 @@ async function main() {
   }
   console.log(`answer audit: parked postings ${jobs.length}; stops kept cut short ${cutStops}; completed from: ${Object.entries(bySource).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}; wording sources: answers rows ${answers.length}, past application questions ${wordings.filter((w) => w.from === "past applications").length}, earlier notes ${notes.length + jobs.length}, posting texts ${descriptions.length}`);
 
+  // apx/ans: "a required answer missing or not taken", split into the person's (a), an answer on record the
+  // form did not take (b) and wording cut short (c) (stopsplit.mjs). Counts and kinds only.
+  try { for (const line of splitLines(splitStops(jobs, nowW))) console.log(line); } catch (e) { console.log(`stop split: not finished (${String(e?.name ?? "error").slice(0, 30)})`); }
   // The cut questions on Greenhouse, read whole from the system's own public data (ghwording.mjs): what the answer path records each round.
   const gh = await greenhouseWholeWordings(jobs, { known: [...waiting, ...wordings], fetchJson: readJson, limit: 80 }).catch(() => ({ eligible: 0, fetched: 0, failed: 0, completes: [] }));
   console.log(`answer audit: parked on Greenhouse with a question cut short ${gh.eligible}; read from the system's public data ${gh.fetched} (unread ${gh.failed}); cut questions read whole ${gh.completes.length}`);

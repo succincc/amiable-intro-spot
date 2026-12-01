@@ -38,6 +38,7 @@
  * Counts only; no question, answer, employer or name is printed.
  */
 import "./quiet.mjs";
+import { itemCut } from "./stopwords.mjs";
 import { cleanLabel, notApplicationField } from "./formintel.mjs";
 import { questionKey } from "./normalize.mjs";
 import { allRows } from "./pages.mjs";
@@ -54,7 +55,7 @@ export function rawStops(note) {
   return parts.map((raw, i) => {
     const bare = raw.replace(/ \[[^\][]*\]?$/, "");
     const item = bare.replace(/^error-\s*/i, "").replace(/\s+the field .+ is required\b.*$/i, "").trim();
-    const cut = [59, 60, 69, 70].includes(bare.length) || (i === parts.length - 1 && whole.length >= 299);
+    const cut = itemCut(bare, i === parts.length - 1, whole);
     return { item, cut };
   }).filter((s) => s.item);
 }

@@ -7979,8 +7979,11 @@ if (process.features?.typescript) {
 {
   // fc-thru: a refused item's own semicolons (the employer's companies listed) are not item breaks in the note (apply.mjs refusedScreen).
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  // apx/ans: the note is written by stopwords.mjs refusedNote (each item whole, its own ; and | made commas), checked by behaviour.
+  const sw = await import("./stopwords.mjs");
+  const semi = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply | Inc.?";
   check("refusedScreen: each refused item's semicolons and bars written as commas before the items are joined",
-    /\(names\.length \? names : blockedBy\)\.map\(\(n\) => String\(n\)\.replace\(\/\[;\|\]\/g, ","\)\)\.join\("; "\)/.test(src), true);
+    [/note: refusedNote\(filled, names, blockedBy, null, unknown\)/.test(src), sw.refusedNote(3, [semi, "Do you hold a licence?"], []).includes("Acme Stores, Acme of Canada, Ltd., Beta Supply , Inc.?; Do you hold a licence?")], [true, true]);
   const ap = await import("./answerpath.mjs");
   const item = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply, Inc.?";
   check("answerpath: such a note reads as one question, not four", ap.stopsOf(`Filled 3 fields, then the portal refused to move past this screen over: ${item.replace(/[;|]/g, ",")}`).length, 1);
@@ -10459,6 +10462,95 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
+}
+{
+  // apx/ans: stop notes name each item whole (stopwords.mjs); one cut rule for every reader; the split report (stopsplit.mjs);
+  // held-out before/after (stopbench.mjs, on loadtest/answer-path.json deduce and the long option-corpus questions, none used to build the fix).
+  const sw = await import("./stopwords.mjs");
+  const ap = await import("./answerpath.mjs");
+  const qc = await import("./questionclean.mjs");
+  const long = "Have you ever been employed by this company or any of its subsidiaries, affiliates or predecessor companies as an employee, intern or contractor?";
+  const n1 = sw.missingNote(9, [long, "Desired hours per week for this role", "Please check one of the boxes below:* [yes, i have a disability, or]"], []);
+  check("stopwords: a note names each item whole, and every reader reads none of them as cut",
+    [ap.stopsOf(n1).map((s) => [s.item, s.cut]), qc.rawStops(n1).map((s) => s.cut)],
+    [[[long, false], ["Desired hours per week for this role", false], ["Please check one of the boxes below:*", false]], [false, false, false]]);
+  // Legacy notes (written before this change) read exactly as before: a label kept to 60, a group's question to 70, the 300 cap.
+  const l60 = "Are you legally authorized to work in the United States for a";
+  const legacy = `Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: ${l60.slice(0, 60)}; Desired hours`;
+  const capped = `Filled 9 fields, then the portal refused to move past this screen over: ${"x".repeat(150)}; ${"Will you now or in the future require sponsorship for employment visa status such as H-1B and others".repeat(2)}`.slice(0, 300);
+  check("stopwords: legacy notes keep their cut reading (60, 70, the 300 cap); an item ending in its own question mark is whole",
+    [ap.stopsOf(legacy).map((s) => s.cut), ap.stopsOf(capped).slice(-1)[0].cut, sw.itemCut("Do you have a valid driver's license?", true, "y".repeat(300)), sw.itemCut("Ab".repeat(30), false, ""), sw.itemCut("Ab".repeat(35), false, "")],
+    [[true, false], true, false, true, true]);
+  // A note written whole and later cut at a fixed cap by another step (300 on a repeated stop, 600 after facts) reads its last item as cut.
+  const wholeThenCut = `${sw.missingNote(9, [long, long.replace("this company", "the employer"), "Do you have reliable transportation to and from work each day"])}`.slice(0, 300);
+  check("stopwords: a whole note cut later at 300 or 600 has its last item read as cut; a visible … always is",
+    [ap.stopsOf(wholeThenCut).slice(-1)[0].cut, sw.itemCut("Please describe your experience with…", false, sw.WHOLE_MARK), sw.wholeItem("a".repeat(10) + " b".repeat(200)).endsWith("…"), sw.wholeItem("x; y | z")],
+    [true, true, true, "x, y , z"]);
+  check("stopwords: fitNote keeps whole items and cuts visibly only inside one item",
+    [sw.fitNote("Stopped on: aaa; bbb; ccc", 21), sw.fitNote("Stopped on: " + "a".repeat(40), 20).endsWith("…"), sw.fitNote("short", 100)],
+    ["Stopped on: aaa; bbb", true, "short"]);
+  // The portal's own list cut a question: the whole wording read from the page completes it, never a different question.
+  const wd = "Error- The field Will you now or in the future require sponsorship for employ... is required and must have a value.";
+  const wholeQ = "Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?";
+  check("stopwords: a refused question cut by the portal is named by its whole wording from the page",
+    ap.stopsOf(sw.refusedNote(4, [wd], [], [wd], [{ question: wholeQ }])).map((s) => [s.item, s.cut]), [[wholeQ, false]]);
+  check("stopwords: wholeFrom never swaps a whole item for a longer, different question with the same start",
+    [sw.wholeFrom("Are you authorized to work in the United States?", ["Are you authorized to work in the United States for any employer?"]),
+      sw.wholeFrom("Have you ever worked for this employer as an employee", ["Have you ever worked for this employer as an employee", "Have you ever worked for this employer as an employee or contractor in the last 5 years?"]),
+      sw.wholeFrom("Have you ever worked for this employer as an employee or con…", ["Have you ever worked for this employer as an employee or contractor?"])],
+    [null, null, "Have you ever worked for this employer as an employee or contractor?"]);
+  const w = await import("./wording.mjs");
+  check("wording: a label and the boxes around it are one question; two different questions with one start are none; a name the page shows whole is not completed",
+    [w.wholeOf("Have you ever worked for this employer as an employee or contra", ["Have you ever worked for this employer as an employee or contractor?", "Have you ever worked for this employer as an employee or contractor?* Yes No", "Have you ever worked for this employer as an employee or contractor? Please explain"]),
+      w.wholeOf("Have you ever worked for this employer as an employee or contra", ["Have you ever worked for this employer as an employee or contractor?", "Have you ever worked for this employer as an employee or contractor in the last 5 years?"]),
+      w.wholeOf("Have you ever worked for this employer as an employee", ["Have you ever worked for this employer as an employee?", "Have you ever worked for this employer as an employee or contractor in the last five years?"])],
+    ["Have you ever worked for this employer as an employee or contractor?", null, null]);
+  // The split: (a) the person's, (b) an answer on record not taken, (c) cut short.
+  const sp = await import("./stopsplit.mjs");
+  const jobs = [
+    { id: 1, company: "Acme", help_reason: "incomplete", last_error: "Filled 9 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: Email; a list would not take the answer on file for \"Are you 18 or older?\"; Why do you want to work at Acme?" },
+    { id: 2, company: "Beta", help_reason: "incomplete", last_error: `Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${"Do you have any relatives currently employed by Beta or any of it".slice(0, 60)}` },
+    { id: 3, company: "Gamma", help_reason: "incomplete", last_error: "Filled 9 fields, then the portal refused to move past this screen over 1 question(s) with no answer on file (they are on the Answers page). Stopped on: Why Gamma?" },
+    { id: 4, company: "Delta", help_reason: "incomplete", last_error: "Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you at least 18 years of age?" },
+  ];
+  const split = sp.splitStops(jobs, { profile: { over_18: "Yes" }, waiting: [], wordings: [], model: false });
+  const sum = (o) => Object.values(o).reduce((t, n) => t + n, 0);
+  check("stopsplit: a stop's items as the person's (a), an answer on record not taken (b) and cut short (c); a stop of questions nothing on file answers is not this class",
+    [split.stops, sum(split.a), split.b["a profile field the record holds, left empty"], split.b["a list would not take the answer on file"], split.c["a label kept to 60"], split.postings, sp.splitLines(split).length],
+    [3, 1, 1, 1, 1, { person: 0, program: 2, both: 1, none: 0 }, 5]);
+  // The answer path as the applier reads the same questions (held-out option corpus).
+  const p0 = { work_authorized: "Yes", needs_sponsorship: "Yes", citizenship: "Another country", over_18: "Yes", education_level: "High school diploma" };
+  const one = (q, job = {}, p = p0) => ap.planPosting({ id: 9, company: "Acme", last_error: sw.missingNote(1, [q]), ...job }, { profile: p, waiting: [], wordings: [], model: false }).items[0]?.source;
+  check("answer path: a posting outside the United States is never answered from U.S. facts; \"currently require sponsorship\" with a Yes that may mean later is the person's; \"minimum qualifications\" is the person's",
+    [one("Are you legally authorized to work in the country where this job is located?", { location: "Toronto, ON, Canada" }), one("Are you legally authorized to work in the country where this job is located?", { location: "Newark, NJ" }), one("Do you currently require sponsorship to work in the United States?"), one("Do you meet the minimum qualifications (18 or older, high school diploma)?")],
+    ["person", "verified", "person", "person"]);
+  const fg = await import("./factgate.mjs");
+  check("factgate: \"resume lists every employer\" answers No only where the resume names no company of the employer's group",
+    [fg.statementAnswer("Have you ever worked for Ahold Delhaize?", { posting_company: "Ahold Delhaize", resume_text: "Cashier, Giant Food 2018 - 2020", statements: { resume_complete: "Yes" } }), fg.statementAnswer("Have you ever worked for Ahold Delhaize?", { posting_company: "Ahold Delhaize", resume_text: "Cashier, Example Mart 2018 - 2020", statements: { resume_complete: "Yes" } })],
+    [null, "No"]);
+  const ra = await import("./resolveall.mjs");
+  {
+    // Three postings: A waits on x; B on x and y; C on y and z. Greedy: x frees A, then y frees B, then z frees C.
+    const mk = (id, asks) => ({ job: { id }, plan: { asks, items: asks.map((a) => ({ source: "person", ask: a, question: a })) } });
+    const { items, order } = ra.consolidate([mk("A", ["fact:x"]), mk("B", ["fact:x", "statement:y"]), mk("C", ["statement:y", "k:z"])]);
+    const o = ra.orderedRemaining(items, order);
+    check("resolveall: the one-time list in the order that frees most soonest, each fact once across employers, with what it frees in order and freed so far",
+      [o.map((e) => [e.ask, e.freesInOrder, e.freedSoFar]), items.length], [[["fact:x", 1, 1], ["statement:y", 1, 2], ["k:z", 1, 3]], 3]);
+  }
+  const bench = await import("./stopbench.mjs");
+  const cases = bench.heldOut();
+  const before = bench.measure(cases, bench.legacyNote);
+  const after = bench.measure(cases, sw.missingNote);
+  check("stopbench (held out): naming items whole answers more from the record with no wrong answer, none read as cut, no model call",
+    [cases.length >= 150, after.answered > before.answered, after.wrong, after.wrongPerson, after.cut, after.modelCalls, after.correct === after.answered], [true, true, 0, 0, 0, 0, true]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: an empty item's label and a group's question are written whole (no 60 or 70 cut), the note by missingNote",
+    [/missing\.push\(wholeItem\(label\)\)/.test(src), /\$\{wholeItem\(g\.ask\)\} \[/.test(src), /note: missingNote\(filled, missing, /.test(src), /missing\.push\(String\(label\)\.slice\(0, 60\)\)/.test(src)], [true, true, true, false]);
+  if (process.features?.typescript) {
+    const qt = await import("./src/lib/questionnaire.ts");
+    const probe = [["Do you have a valid licence?", true, "z".repeat(320)], ["a".repeat(60), false, ""], ["a".repeat(69), true, ""], ["Desired pay", true, "q".repeat(310)], ["Desired pay", true, `${sw.WHOLE_MARK} ${"q".repeat(310)}`], ["Desired pay", true, `${sw.WHOLE_MARK}${"q".repeat(300 - sw.WHOLE_MARK.length)}`], ["Please explain...", false, ""]];
+    check("questionnaire.ts itemCut agrees with stopwords.mjs itemCut", probe.map((x) => qt.itemCut(...x)), probe.map((x) => sw.itemCut(...x)));
+  }
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

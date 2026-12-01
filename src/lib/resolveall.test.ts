@@ -125,6 +125,32 @@ describe("resolve all", () => {
       options: [],
       postings: 3,
       freesAlone: 2,
+      // apx/ans: a pass written before the ordered list has no order, and nothing is read as cut.
+      freesInOrder: 0,
+      freedSoFar: null,
+      cut: false,
     });
+  });
+
+  it("apx/ans: reads the ordered one-time list (what each frees in order, freed so far, cut short shown)", async () => {
+    const { db } = fakeDb({
+      jobs: [],
+      resolve_passes: [
+        {
+          source: "round",
+          at: "2026-12-01T17:00:00Z",
+          resolved: 0,
+          released: 0,
+          remaining_count: 2,
+          remaining: [
+            { ask: "statement:resume_complete", kind: "statement:resume_complete", label: "Resume lists every employer", options: [], postings: 20, frees_alone: 12, frees_in_order: 12, freed_so_far: 12 },
+            { ask: "q:are you 18", kind: "a question in its own words", label: "Are you at least 18 years of age and able to", options: [], postings: 2, frees_alone: 0, frees_in_order: 2, freed_so_far: 14, cut: true },
+          ],
+          requested_at: null,
+        },
+      ],
+    });
+    const r = await readResolve(db);
+    expect(r.last?.remaining.map((e) => [e.freesInOrder, e.freedSoFar, e.cut])).toEqual([[12, 12, false], [2, 14, true]]);
   });
 });

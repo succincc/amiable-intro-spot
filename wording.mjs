@@ -32,12 +32,24 @@ export function wholeOf(name, texts = []) {
   const hits = new Map();
   for (const t of texts ?? []) {
     const raw = String(t ?? "").replace(/\s+/g, " ").replace(/\s*\*\s*$/, "").trim();
-    if (raw.length > 400 || raw.length < 10) continue;
+    if (raw.length > 1200 || raw.length < 10) continue;
     const k = questionKey(raw);
-    if (k === own || !k.startsWith(`${stem} `)) continue;
+    // apx/ans: a label on the page that is the name itself says the name was whole: nothing to complete, and
+    // never a longer, different question that happens to start the same way.
+    if (k === own) return null;
+    if (!k.startsWith(`${stem} `)) continue;
     if (!hits.has(k)) hits.set(k, raw);
   }
-  return hits.size === 1 ? [...hits.values()][0] : null;
+  if (hits.size === 1) return [...hits.values()][0];
+  // apx/ans: a label and the boxes around it (its group, its fieldset) read as several texts that all start
+  // with the label: the label is the one the others hold whole, its own last mark included ("?", ".", ":"),
+  // so two different questions with the same start ("... an employee?" and "... an employee or contractor?")
+  // are never taken for one.
+  const flat = (t) => String(t).replace(/\*/g, " ").replace(/\s+/g, " ").trim();
+  const byLength = [...hits.values()].sort((a, b) => flat(a).length - flat(b).length);
+  const label = flat(byLength[0]);
+  if (/[?.:]$/.test(label) && byLength.slice(1).every((t) => flat(t).startsWith(`${label} `) || flat(t) === label)) return byLength[0];
+  return null;
 }
 
 /** A refused name as the field's label: Workday's "Error-" and its "The field ... is required" aside. */
@@ -70,7 +82,15 @@ export async function wholeRefused(frame, names = [], unknown = []) {
       const sel = 'label, legend, [data-automation-id*="formLabel"], [data-automation-id*="richText"], [id$="-label"], [id*="label" i], [role="group"] > :first-child, fieldset > :first-child, p, h3, h4';
       for (const el of Array.from(document.querySelectorAll(sel)).slice(0, 1500)) {
         const t = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
-        if (t.length >= 10 && t.length <= 400) out.push(t);
+        if (t.length >= 10 && t.length <= 1200) out.push(t);
+      }
+      // apx/ans: a question a box names only by reference (aria-labelledby / aria-describedby), read whole.
+      for (const el of Array.from(document.querySelectorAll("[aria-labelledby], [aria-describedby]")).slice(0, 400)) {
+        for (const id of `${el.getAttribute("aria-labelledby") ?? ""} ${el.getAttribute("aria-describedby") ?? ""}`.split(/\s+/).filter(Boolean)) {
+          const ref = document.getElementById(id);
+          const t = (ref?.innerText || ref?.textContent || "").replace(/\s+/g, " ").trim();
+          if (t.length >= 10 && t.length <= 1200 && !out.includes(t)) out.push(t);
+        }
       }
       return out;
     });
