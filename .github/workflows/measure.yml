@@ -239,6 +239,8 @@ jobs:
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           GH_TOKEN: ${{ github.token }}
           AP_DB_MAX_REQUESTS: "200"
+          # apx/perf: the owner's round (first) hands the shared catalogue, counts only, to every member's row.
+          CATALOGUE_FILE: ${{ runner.temp }}/catalogue.json
         run: node forusers.mjs catsummary.mjs || echo "the panel's numbers not kept this time; it counts them itself"
       # The queue watchdog (watchdog.mjs, fc/ops): why each eligible posting is
       # not progressing, per person, in counts, and the per-person summary kept

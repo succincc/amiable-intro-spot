@@ -10500,5 +10500,20 @@ if (process.features?.typescript) {
     [lane.indexOf("id: peek") > 0 && lane.indexOf("id: peek") < lane.indexOf("- name: Restore Playwright + Chromium"), /if: \$\{\{ matrix\.lane != '' && vars\.PEEK_LANES != '0' \}\}/.test(lane), gated, /- name: In short\n\s+if: always\(\)/.test(lane)],
     [true, true, [true, true, true, true], true]);
 }
+// apx/perf: every active member's summary carries the same shared catalogue, handed on from the owner's round.
+{
+  const cs = await import("./catsummary.mjs");
+  const fsC = await import("node:fs");
+  const osC = await import("node:os");
+  const dir = fsC.mkdtempSync(`${osC.tmpdir()}/catshare-`);
+  const good = `${dir}/c.json`, junk = `${dir}/j.json`, list = `${dir}/l.json`;
+  fsC.writeFileSync(good, JSON.stringify({ cold: { all: { employers: 9 } }, candidates: { total: 12 }, failed_by_class: { stored: 3 }, mine: { applications_submitted: 7 } }));
+  fsC.writeFileSync(junk, "{not json");
+  fsC.writeFileSync(list, "[1,2]");
+  check("catsummary: a member's row gets the shared catalogue from the owner's round, its three parts only (never anybody's own counts); nothing when there is none",
+    [cs.sharedCatalogue(good), cs.sharedCatalogue(junk), cs.sharedCatalogue(list), cs.sharedCatalogue(`${dir}/none.json`), cs.sharedCatalogue(""), cs.summaryBody({ asOf: "t", mine: {}, catalogue: cs.sharedCatalogue(good) }).catalogue.candidates.total],
+    [{ cold: { all: { employers: 9 } }, candidates: { total: 12 }, failed_by_class: { stored: 3 } }, null, null, null, null, 12]);
+  fsC.rmSync(dir, { recursive: true, force: true });
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

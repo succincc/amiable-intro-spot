@@ -91,11 +91,11 @@ export type CompanySummary = {
   asOf: string | null;
   owner: boolean;
   mine: MineSummary | null;
-  /** The shared catalogue: the owner only; null for anyone else. */
+  /** The shared catalogue: the owner and every active member (apx/perf); null for anyone else. */
   catalogue: { [k: string]: Json } | null;
 };
 
-/** What a person is shown of a kept summary: their own counts; the catalogue only to the owner. */
+/** What a person is shown of a kept summary: their own counts; the catalogue to whoever may read it (the owner and every active member). */
 export function shapeSummary(body: unknown, asOf: string | null, owner: boolean, from: "summary" | "live" = "summary"): CompanySummary {
   const b = (body ?? {}) as { mine?: MineSummary; catalogue?: { [k: string]: Json } | null };
   return {
