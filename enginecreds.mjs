@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import { secret } from "./quiet.mjs";
 
 /** Jobs that need the owner's own database rights (owner-only functions), by script file. */
-export const OWNER_RIGHTS = new Set(["archive.mjs", "storage.mjs", "usage.mjs", "compactcheck.mjs", "rebuild.mjs", "tenancy.mjs"]);
+export const OWNER_RIGHTS = new Set(["archive.mjs", "storage.mjs", "usage.mjs", "rebuild.mjs", "tenancy.mjs"]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HERE = path.dirname(fileURLToPath(import.meta.url));

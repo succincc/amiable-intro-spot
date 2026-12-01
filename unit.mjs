@@ -11258,7 +11258,7 @@ if (process.features?.typescript) {
   // The allowlist of owner-only jobs: the owner's own login, and only in the owner's round.
   check("engine login: OWNER_RIGHTS jobs keep the owner's login in the owner's round only; every other job and every member's round is the engine's",
     [[...EC.OWNER_RIGHTS].sort().join(","), EC.loginKind(ok, "archive.mjs"), EC.loginKind(ok, "storage.mjs"), EC.loginKind(asMember, "storage.mjs"), EC.loginKind(ok, "forusers.mjs"), EC.loginKind(asMember, "apply.mjs")],
-    ["archive.mjs,compactcheck.mjs,rebuild.mjs,storage.mjs,tenancy.mjs,usage.mjs", "owner", "owner", "engine", "engine", "engine"]);
+    ["archive.mjs,rebuild.mjs,storage.mjs,tenancy.mjs,usage.mjs", "owner", "owner", "engine", "engine", "engine"]);
   // Refused (wrong password, no row, a database without the migration, no answer): the owner's login, one line.
   const outs = [JSON.stringify({ ok: false, why: "engine sign-in refused (400)" }), JSON.stringify({ ok: true, owner: "not-an-id" }), "", "garbage"];
   const refused = outs.map((o) => { const e = { ...eng }; const l = []; EC.settle(e, { run: run(o), log: (x) => l.push(x) }); return [e.AP_ENGINE, e.AP_ACT_AS, e.AP_OWNER_ID, EC.login(e, "apply.mjs").kind, l.length, /not used/.test(l[0] ?? "")]; });
