@@ -76,6 +76,7 @@ import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
+import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
 import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
@@ -631,7 +632,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -9581,10 +9582,11 @@ async function coverLetterFor(job, profile) {
     profile,
     resume: (profile.tailor_resumes === false ? null : job.tailored_resume) || profile.resume_text,
     apiKey: process.env.GEMINI_API_KEY,
+    knowledge: { profile, roles: ROLE_ROWS, search: KNOW.search, confirmed: CONFIRMED_QUALS },
   }).catch(() => null);
   // The same last look a resume gets: stock phrasing taken out, nothing put in.
   const text = made?.text ? tidyWriting(made.text).text : null;
-  if (text) console.log(`    wrote a cover letter of ${text.split(/\s+/).length} words${made.by === "model" ? "" : " without the model"}`);
+  if (text) console.log(`    wrote a cover letter of ${text.split(/\s+/).length} words${made.by === "model" ? "" : made.by === "in-house" ? " in-house, from the record and the posting" : " without the model"}`);
   LETTERS.set(job.id, text);
   return text;
 }
@@ -13409,8 +13411,15 @@ async function applyToJobOnce(context, job, profile, answers) {
               used("follow-up box left empty, not written by the model");
               continue;
             }
-            if (process.env.GEMINI_API_KEY && !oneFact) askedNoting(label);
-            const written = process.env.GEMINI_API_KEY && !oneFact
+            // In-house first (prose.mjs): composed from the person's verified
+            // record and this posting, every sentence checked against both,
+            // sized to the box; a free model only polishes it where one has
+            // allowance, and its polish is held to the same checks.
+            const proseKnow = { profile, roles: ROLE_ROWS, search: KNOW.search, confirmed: CONFIRMED_QUALS };
+            const inHouse = oneFact ? null : await Promise.resolve(writeProse({ question: label, posting: job, knowledge: proseKnow, limits: { maxChars: maxLen, model: Boolean(process.env.GEMINI_API_KEY) && !modelSpent() } })).catch(() => null);
+            if (inHouse) used(inHouse.method === "model" ? "open-ended answer written in-house, polished by a free model" : "open-ended answer written in-house");
+            if (process.env.GEMINI_API_KEY && !oneFact && !inHouse) askedNoting(label);
+            const written = process.env.GEMINI_API_KEY && !oneFact && !inHouse
               ? await (used("model asked for an answer"), generateAnswer)({
                   question: label,
                   job,
@@ -13425,7 +13434,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             // out, after which every open-ended question stops an otherwise
             // finished application. So when it cannot answer, write one from
             // the resume and the posting instead of leaving the box empty.
-            const fallback = written?.answer
+            const fallback = inHouse || written?.answer
               ? null
               : composeAnswer({
                   question: label,
@@ -13442,12 +13451,19 @@ async function applyToJobOnce(context, job, profile, answers) {
             // length, no figure the resume and the posting do not hold, no
             // commitment, nothing only the person discloses. The model's
             // refused, the one composed from the resume in its place.
-            let answer = written?.answer ?? fallback;
-            const checkOf = { resume: job.tailored_resume || profile.resume_text, job, maxLength: maxLen };
+            let answer = inHouse?.text ?? written?.answer ?? fallback;
+            // The person's whole record is what an answer may draw on (the in-house one quotes it, not only the tailored page).
+            const checkOf = { resume: [job.tailored_resume, profile.resume_text, typeof ROLES === "string" ? ROLES : ""].filter(Boolean).join("\n"), job, maxLength: maxLen };
+            // An answer not composed in-house (the model's, the older template's) is held to the same sentence checks:
+            // no feeling, trait, title, employer or skill the record does not hold (prose.mjs standsUp).
+            if (answer && !inHouse && !standsUp(answer, { posting: job, knowledge: proseKnow })) {
+              used("written answer refused by the sentence checks (prose.mjs)");
+              answer = null;
+            }
             if (answer && !writtenSound(answer, checkOf)) {
               used("written answer refused by the check before typing");
               const alt = written?.answer ? composeAnswer({ question: label, job, resume: job.tailored_resume || profile.resume_text, profile, maxLength: maxLen }) : null;
-              answer = alt && writtenSound(alt, checkOf) ? alt : null;
+              answer = alt && writtenSound(alt, checkOf) && standsUp(alt, { posting: job, knowledge: proseKnow }) ? alt : null;
             }
             if (answer) {
               if (await fillField(el, answer, label)) filled++;
