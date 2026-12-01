@@ -9133,5 +9133,40 @@ if (process.features?.typescript) {
   }
   check("resume judge on the in-house page itself (68 fictional postings, before the applier's last look): 0 unsupported units", [n, unsupportedCraft], [68, 0]);
 }
+{
+  // fc-resume3: the .docx export (read back) and the record of which exact resume went with an application.
+  const D = await import("./resumedocx.mjs");
+  const S = await import("./resumesubmit.mjs");
+  const J = await import("./resumejudge.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { standardResume } = await import("./tailor.mjs");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const p = BENCH_PEOPLE.find((x) => x.key === "tech");
+  const text = standardResume(p.profile.resume_text, p.profile);
+  const buf = await D.buildDocx(text, p.profile);
+  const again = await D.buildDocx(text, p.profile);
+  const back = await D.readDocxText(buf);
+  const rb = J.atsReadBack(text, back, p.profile);
+  const xml = D.documentXml(text);
+  check("resume docx: one column, real bullets, no table/textbox/header/image; the same text gives the same bytes; read back by unzipping: every heading, role, contact and word", [/<w:tbl|<w:txbx|<w:hdr|<w:drawing|<w:pict/.test(xml), /<w:numPr>/.test(xml), S.sha256(buf) === S.sha256(again), rb.ok, rb.wordShare, rb.rolesBack[0] === rb.rolesBack[1]], [false, true, true, true, 100, true]);
+  check("resume docx: offered only where the box takes Word and refuses PDF", [D.wantsDocx(".doc,.docx"), D.wantsDocx(".pdf,.docx"), D.wantsDocx(""), D.wantsDocx("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), D.wantsDocx("*/*")], [true, false, false, true, false]);
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/rsm-unit-`);
+  const pdf = `${dir}/x.pdf`;
+  fs.writeFileSync(pdf, "%PDF-1.4 fictional");
+  const docx = await S.docxBeside({ text, profile: p.profile, pdfPath: pdf });
+  const row = S.submissionRow({ jobId: "00000000-0000-0000-0000-000000000001", text, file: docx.path, kind: "docx", kept: { mode: "smart-inhouse", ess: [4, 4], read: { ok: true, words: 100, claims: 0, reader: "pdfjs" }, family: "tech" }, modelRequests: 0 });
+  check("resume versions: the row names the exact text and file by SHA-256, its kind, size and mode; counts only in checks; an own upload keeps no text", [row.text_sha256 === S.sha256(text), row.file_sha256 === S.sha256(fs.readFileSync(docx.path)), row.file_kind, row.file_bytes > 1000, row.mode, row.generator, JSON.stringify(row.checks), S.submissionRow({ jobId: "j", text: "own words", file: pdf, kind: "own" }).body], [true, true, "docx", true, "smart-inhouse", S.GENERATOR, '{"ess":[4,4],"read":{"ok":true,"words":100,"claims":0,"reader":"pdfjs"},"family":"tech"}', null]);
+  S.resetSubmissions();
+  const calls = [];
+  const okDb = async (path, init) => { calls.push([path, init.method, JSON.parse(init.body).job_id]); return null; };
+  const goneDb = async () => { throw new Error("DB 404: PGRST205 Could not find the table"); };
+  const a = await S.recordSubmission(okDb, row);
+  S.resetSubmissions();
+  const b1 = await S.recordSubmission(goneDb, row);
+  const b2 = await S.recordSubmission(okDb, row);
+  check("resume versions: written once per file (ignore-duplicates on user, job, file); on a database without the table nothing more is asked that run", [a, calls[0][0], calls[0][1], b1, b2, calls.length], ["recorded", "resume_submissions?on_conflict=user_id,job_id,file_sha256", "POST", "no-table", "no-table", 1]);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

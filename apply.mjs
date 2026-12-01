@@ -64,6 +64,8 @@ import { tailorResume, rolesText, standardResume, arrangedResume, structureResum
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
 import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
+import { submissionRow, recordSubmission, docxBeside, SUBMITTED } from "./resumesubmit.mjs";
+import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -10037,6 +10039,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (own) {
       const put = await fileInputs[0].setInputFiles(own).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
       if (put === true) {
+        await recordSubmission(db, submissionRow({ jobId: job.id, text: profile.resume_text, file: own, kind: "own", kept: { mode: "original" } }));
         await page.waitForTimeout(3000);
         return { wanted: true, note: "resume attached" };
       }
@@ -10189,11 +10192,23 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (check.pdf.checked && !check.pdf.ok) console.log(`    the PDF does not read back cleanly: ${check.pdf.problems.join("; ")}`);
   } catch { /* a report, not a gate */ }
 
+  // A box that takes Word and refuses PDF (its accept list): the same text as a .docx, read back first (resumedocx.mjs).
+  let file = pdf;
+  let kind = "pdf";
+  try {
+    if (wantsDocx(await fileInputs[0].getAttribute("accept").catch(() => null))) {
+      const docx = await docxBeside({ text: finalText, profile, pdfPath: pdf });
+      if (docx) { file = docx.path; kind = "docx"; }
+      console.log(`    the file box takes Word, not PDF: ${docx ? "the resume as a .docx (read back: passes)" : "the .docx did not read back whole; the PDF is offered"}`);
+    }
+  } catch { /* the PDF, as before */ }
   const outcome = await fileInputs[0]
-    .setInputFiles(pdf)
+    .setInputFiles(file)
     .then(() => true)
     .catch((e) => String(e?.message ?? e).slice(0, 80));
   if (outcome !== true) return { wanted: true, note: `attaching the resume failed: ${outcome}` };
+  // Which exact version went with this application (resumesubmit.mjs; feature-detected table).
+  await recordSubmission(db, submissionRow({ jobId: job.id, text: finalText, file, kind, kept: RESUME_RECORDS.get(job.id), modelRequests: job.resume_model_requests ?? 0 }));
 
   await page.waitForTimeout(3000); // ATS parse the upload
   // Whether the form is in fact holding a file. Where the box itself can
@@ -10202,12 +10217,12 @@ async function attachResumeOnly(context, page, form, profile, job) {
   const holding = async () => fileInputs[0].evaluate((n) => (n.isConnected ? n.files?.length ?? null : null)).catch(() => null);
   let held = await holding();
   if (held === 0) {
-    const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(pdf)).catch(() => false);
+    const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
     if (!named) {
-      await fileInputs[0].setInputFiles(pdf).catch(() => {});
+      await fileInputs[0].setInputFiles(file).catch(() => {});
       await page.waitForTimeout(2500);
       held = await holding();
-      const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(pdf)).catch(() => false);
+      const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
       if (held === 0 && !namedNow) console.log("    the form shows no resume held after two tries; it may have taken it without saying");
     }
   }
@@ -11272,6 +11287,7 @@ async function ensureTailored(job, profile) {
     if (first?.text) {
       job.tailored_resume = first.text;
       job.resume_mode = first.mode === "model" ? "smart-written" : "smart-inhouse";
+      job.resume_model_requests = first.modelRequests;
       if (first.mode === "model") TAILORED.written++;
       else TAILORED.inhouse = (TAILORED.inhouse ?? 0) + 1;
       console.log(`    resume: ${first.mode === "model" ? "written by the model, better than the in-house page by the rule" : "tailored in-house first"} (${first.why}; ${first.modelRequests} model request(s))`);
@@ -17873,6 +17889,7 @@ const main = async () => {
       console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
       console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
       console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);
       if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);
       if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);
       if (sameJobSkipped) console.log(`standing: ${sameJobSkipped} posting(s) set aside as a job already applied to under another address`);
