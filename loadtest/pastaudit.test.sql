@@ -10,9 +10,10 @@ insert into auth.users (id, email) values
 insert into public.app_owner (user_id) values ('00000000-0000-4000-8000-000000000001');
 insert into public.members (user_id, email, full_name, status) values
   ('00000000-0000-4000-8000-000000000002', 'member@example.test', 'Member Example', 'approved');
-insert into public.profile (id, user_id, full_name, email) values
-  (1, '00000000-0000-4000-8000-000000000001', 'Owner Example', 'owner@example.test'),
-  (1, '00000000-0000-4000-8000-000000000002', 'Member Example', 'member@example.test');
+-- The claiming facts as rows held them before 20261203120500 (the columns' former defaults, never confirmed).
+insert into public.profile (id, user_id, full_name, email, work_authorized, needs_sponsorship, veteran_status) values
+  (1, '00000000-0000-4000-8000-000000000001', 'Owner Example', 'owner@example.test', 'Yes', 'No', 'I am not a protected veteran'),
+  (1, '00000000-0000-4000-8000-000000000002', 'Member Example', 'member@example.test', 'Yes', 'No', 'I am not a protected veteran');
 -- The member said everything themselves.
 update public.profile set citizenship = 'United States only', date_of_birth = '01/02/1990', state = 'NJ', can_background_check = 'No',
        veteran_status = 'I do not wish to answer', willing_to_relocate = 'Yes', earliest_start = 'Two weeks'

@@ -1680,6 +1680,7 @@ quiet.hideJob({ company: "ZQ" });
     sc.postingCountry("Toronto, ON, Canada"), sc.postingCountry("London, England, United Kingdom"), sc.postingCountry("Princeton, NJ"),
     sc.postingCountry("Remote - US"), sc.postingCountry(""), sc.postingCountry(null), sc.postingCountry("Vancouver, BC"),
   ].map(Boolean), [true, true, false, false, false, false, true]);
+  // 4b (1 Dec 2026): never inferred from a citizenship; the fourth, a citizen who never answered, is unknown.
   check("screening: sponsorship from the record, for the United States only, turned round where it asks \"without\"", [
     sc.sponsorshipAnswer("Will you now or in the future require sponsorship?", us),
     sc.sponsorshipAnswer("Will you require sponsorship for a UK visa?", us),
@@ -1689,7 +1690,7 @@ quiet.hideJob({ company: "ZQ" });
     sc.sponsorshipAnswer("Are you able to work in the U.S. without sponsorship?", us),
     sc.sponsorshipAnswer("Are you able to work in the U.S. without sponsorship?", { needs_sponsorship: "Yes" }),
     sc.sponsorshipAnswer("Will you require sponsorship?", {}),
-  ], ["No", null, null, "No", null, "Yes", "No", null]);
+  ], ["No", null, null, null, null, "Yes", "No", null]);
   const two = (q, p = us) => sc.compoundAnswer(q, p);
   check("screening: two questions in one, each condition on its own: Yes only where every one is a Yes on file", [
     two("Are you 18 or older and able to lift 50 lbs?"),
@@ -3392,7 +3393,7 @@ quiet.hideJob({ company: "ZQ" });
     fg.heldFacts({ ...defaults, date_of_birth: "01/02/1990", citizenship: "United States only", state: "NJ" }, []),
     fg.heldFacts({ ...defaults, date_of_birth: "01/02/2015" }, [], new Date("2026-11-29T12:00:00Z")).includes("over_18"),
     fg.heldFacts({ ...defaults, state: "Ontario" }, []).includes("country"),
-  ], [Object.keys(fg.FACT_DEFAULTS), false, false, true, true, ["can_background_check", "veteran_status", "willing_to_relocate", "earliest_start"], true, true]);
+  ], [Object.keys(fg.FACT_DEFAULTS), false, false, true, true, ["work_authorized", "needs_sponsorship", "can_background_check", "veteran_status", "willing_to_relocate", "earliest_start"], true, true]);
   const masked = fg.asVerified(defaults, fg.heldFacts(defaults, []));
   check("factgate: a held fact is not on file as the applier answers from it; a held veteran status is declined, which claims nothing", [
     masked.work_authorized, masked.over_18, masked.country, masked.veteran_status, masked.full_name, defaults.work_authorized,
@@ -8061,6 +8062,114 @@ if (process.features?.typescript) {
     [wrong.tries, wrong.slept.length, /^Sign-in failed 400/.test(wrong.err ?? "")],
     [down.tries, down.slept, /after 3 tries: the database could not be reached/.test(down.err ?? "")],
   ], [[2, [10000], "t"], [2, "t"], [1, 0, true], [3, [10000, 30000], true]]);
+}
+{
+  // setupcount.mjs: the owner's decisions of 1 Dec, per person, in counts (docs/completion/fc-setup2.md).
+  process.env.SETUPCOUNT_IMPORT_ONLY = "1";
+  const SC = await import("./setupcount.mjs");
+  const fsu = await import("node:fs");
+  const conf = (item, value) => ({ item, state: "confirmed", value });
+  check("setupcount: a home the geo code can place is a city (or a geocoded point) with its state", [
+    SC.placeableHome({ home_city: "Edison, NJ" }), SC.placeableHome({ home_city: "Edison" }), SC.placeableHome({ city: "Edison", state: "NJ" }),
+    SC.placeableHome({ home_city: "Edison", home_state: "NJ" }), SC.placeableHome({ home_lat: 40.5, home_lon: -74.4, home_state: "NJ" }), SC.placeableHome({ state: "NJ" }), SC.placeableHome({}),
+  ], [true, false, true, true, true, false, false]);
+  check("setupcount: only a sensitive column at its former default that nobody confirmed or chose would be cleared", [
+    SC.selfIdPlan({ work_authorized: "Yes", needs_sponsorship: "No" }, [conf("fact:work_authorized", "Yes")], [{ q_key: "will you now or in the future require sponsorship", answer: "No", provenance: "person" }]),
+    SC.selfIdPlan({ work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only" }, [], [{ q_key: "are you legally authorized to work in canada", answer: "Yes", provenance: "person" }]),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer", gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify" }, []),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "Yes, I have a disability, or have had one in the past", gender: "Decline to self-identify", race_ethnicity: null },
+      [conf("fact:veteran_status", "I am not a protected veteran"), conf("selfid:gender", "ask")]),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran" }, [conf("fact:veteran_status", "I am a protected veteran")]).veteran_status,
+  ], [
+    { work_authorized: "theirs", needs_sponsorship: "theirs", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown" },
+    { work_authorized: "former default, never confirmed", needs_sponsorship: "former default, never confirmed", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown" },
+    { work_authorized: "unknown", needs_sponsorship: "unknown", veteran_status: "former default, never confirmed", disability_status: "former default, never confirmed", gender: "former default, never confirmed", race_ethnicity: "former default, never confirmed" },
+    { work_authorized: "unknown", needs_sponsorship: "unknown", veteran_status: "theirs", disability_status: "theirs", gender: "theirs", race_ethnicity: "unknown" },
+    "former default, never confirmed",
+  ]);
+  const started = SC.setupCounts({ profile: { autopilot: true }, search: { remote_ok: true, remote_only: false } });
+  const remote = SC.setupCounts({ profile: { autopilot: false }, search: { remote_ok: true, remote_only: true } });
+  const older = SC.setupCounts({ profile: { autopilot: false, home_city: "Tampa, FL" }, search: { remote_ok: true } });
+  const lines = SC.setupLines(started).join("\n");
+  check("setupcount: started without a home is shown it (START stays on); remote only needs none; counts only; verify.yml runs it", [
+    started.attention, started.refusedNow, remote.attention, remote.refusedNow, older.remoteOnly, older.refusedNow,
+    /add your home city/.test(lines) && !/Edison|Tampa|@/.test(lines),
+    /^\s*run: node forusers\.mjs setupcount\.mjs\s*$/m.test(fsu.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8")),
+  ], [true, false, false, false, null, false, true, true]);
+}
+{
+  // Self-identification unknown until the person says it (migration 20261203120500): a profile whose four
+  // columns are null is no choice anywhere, nothing is held for it, and nothing is declined for the person.
+  const SI = await import("./selfid.mjs");
+  const FG = await import("./factgate.mjs");
+  const KN = await import("./knowledge.mjs");
+  const blank = { veteran_status: null, disability_status: null, gender: null, race_ethnicity: null };
+  const prefs = SI.selfIdPrefs(blank, []);
+  const VET = ["I am not a protected veteran", "I identify as a protected veteran", "I do not wish to answer"];
+  const GEN = ["Male", "Female", "Decline to self-identify"];
+  const vet = KN.knowledgeAnswer("Veteran Status", VET, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: prefs });
+  const gen = KN.knowledgeAnswer("Gender", GEN, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: prefs });
+  const declined = KN.knowledgeAnswer("Gender", GEN, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: { ...prefs, gender: { choice: "decline", value: "Decline to self-identify" } } });
+  check("selfid unknown: null columns are no standing choice; not held as a default fact; the person is asked, and a decline is picked only where they chose it", [
+    SI.SELFID_CATEGORIES.map((c) => prefs[c]?.choice ?? null),
+    FG.heldFacts({ ...blank, work_authorized: "Yes" }, []).includes("veteran_status"),
+    [vet.pick ?? null, gen.pick ?? null, Boolean(vet.hold || vet.ask || gen.hold || gen.ask || vet.item || gen.item)],
+    declined.pick,
+  ], [[null, null, null, null, null], false, [null, null, true], "Decline to self-identify"]);
+}
+{
+  // Decision 4b (1 Dec 2026): work authorization and sponsorship are the person's word, never inferred; a U.S.
+  // answer answers no other country's question; who said each sensitive fact, from evidence (provenance.mjs,
+  // its panel copy src/lib/provenance.ts held to it).
+  const PV = await import("./provenance.mjs");
+  const PT = await import("./src/lib/provenance.ts").catch(() => null);
+  const SCR = await import("./screening.mjs");
+  const OP = await import("./options.mjs");
+  const FGT = await import("./factgate.mjs");
+  const conf = (item, value) => ({ item, state: "confirmed", value });
+  const fixtures = [
+    [{ work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only" }, []],
+    [{ work_authorized: "Yes", needs_sponsorship: "No" }, [conf("fact:work_authorized", "Yes")]],
+    [{ work_authorized: "No", needs_sponsorship: "Yes", veteran_status: "I am not a protected veteran", gender: "Decline to self-identify" }, [conf("selfid:gender", "decline")]],
+    [{ work_authorized: null, needs_sponsorship: "", race_ethnicity: "Asian", hispanic_latino: "No" }, [conf("fact:work_authorized", "Yes")]],
+  ];
+  const fieldOf = (q) => FGT.factOfQuestion(q);
+  const answers = [{ question: "Are you legally authorized to work in Canada?", answer: "Yes", provenance: "person" }, { question: "Will you now or in the future require sponsorship?", answer: "No", provenance: "person" }];
+  check("provenance: from evidence only; the former default with no word of the person's is unknown; a Canada answer says nothing of the United States", [
+    fixtures.map(([p, m]) => PV.provenanceOf(p, m)),
+    PV.factProvenance("needs_sponsorship", { needs_sponsorship: "No" }, [], answers, fieldOf),
+    PV.factProvenance("work_authorized", { work_authorized: "Yes" }, [], answers, fieldOf),
+    PV.confirmedFact("work_authorized", { work_authorized: "Yes", citizenship: "United States only" }, []),
+    PV.confirmedFact("citizenship", { citizenship: "United States only", work_authorized: "Yes" }, [conf("fact:work_authorized", "Yes")]),
+    PT ? fixtures.map(([p, m]) => JSON.stringify(PT.provenanceOf(p, m)) === JSON.stringify(PV.provenanceOf(p, m))) : "the panel copy could not be read here",
+  ], [
+    [
+      { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "user_entered", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown", hispanic_latino: "unknown" },
+      { work_authorized: "user_confirmed", needs_sponsorship: "unknown", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown", hispanic_latino: "unknown" },
+      { work_authorized: "user_entered", needs_sponsorship: "user_entered", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "user_confirmed", race_ethnicity: "unknown", hispanic_latino: "unknown" },
+      { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "user_entered", hispanic_latino: "user_entered" },
+    ],
+    // The panel copy (provenance.ts) loads only where Node reads TypeScript (22+); Node 20 (checks.yml) says so instead.
+    "user_entered", "unknown", null, "United States only", PT ? [true, true, true, true] : "the panel copy could not be read here",
+  ]);
+  const citizen = { citizenship: "United States only", work_authorized: null, needs_sponsorship: null };
+  const said = { citizenship: "Another country", work_authorized: "Yes", needs_sponsorship: "Yes" };
+  const yn = ["Yes", "No"];
+  check("4b: nothing inferred from a citizenship; the U.S. facts answer no other country's question; each fact only where the person said it", [
+    SCR.sponsorshipAnswer("Will you now or in the future require sponsorship?", citizen),
+    SCR.sponsorshipAnswer("Will you now or in the future require sponsorship?", said),
+    SCR.sponsorshipAnswer("Will you require sponsorship to work in Canada?", said),
+    SCR.aboutUS("Are you legally authorized to work in Canada?", said),
+    SCR.aboutUS("Are you currently authorized to work in the United States?", said),
+    SCR.conditionAnswer("authorized to work in the us", citizen, "Are you 18 or older and authorized to work in the US?").answer,
+    OP.sponsorshipNowOrLater("Do you currently require sponsorship?", citizen),
+    OP.chooseByMeaning({ question: "Are you legally authorized to work in Canada?", options: yn, profile: said }).pick ?? null,
+    OP.chooseByMeaning({ question: "Are you legally authorized to work in the United States?", options: yn, profile: citizen }).pick ?? null,
+    OP.chooseByMeaning({ question: "Are you legally authorized to work in the United States?", options: yn, profile: said }).pick ?? null,
+    FGT.factOfQuestion("Are you legally authorized to work in Canada?"),
+    FGT.factOfQuestion("Do you have the right to work in the UK?"),
+    FGT.heldFacts({ work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only" }, []).filter((f) => f === "work_authorized" || f === "needs_sponsorship"),
+  ], [null, "Yes", null, false, true, null, null, null, null, "Yes", null, null, ["work_authorized", "needs_sponsorship"]]);
 }
 {
   // fc-thru2: postings whose three attempts went on a sign-in wall get one more, once, never one with a press.

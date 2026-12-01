@@ -102,7 +102,7 @@ export function factClass(field, p, marks = [], now = new Date()) {
     // least that long (docs/DEFAULTS.md). Nothing else is read as an age.
     if (yearsSaid(p.years_experience) >= 18) return "derived";
   }
-  if ((field === "work_authorized" || field === "needs_sponsorship") && /^(united states|usa?$|u\.s\.?)/i.test(String(p.citizenship ?? "").trim())) return "derived";
+  // Work authorization and sponsorship are never derived from a citizenship (the owner's decision 4b, 1 Dec 2026).
   if (field === "country" && usState(p.state)) return "derived";
   return "unverified";
 }

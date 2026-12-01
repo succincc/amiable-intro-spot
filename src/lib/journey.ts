@@ -45,7 +45,14 @@ export type JourneyFacts = {
     /** Characters of resume text on file (start.ts asks for more than 200). */
     resumeChars: number;
     hasResumeFile: boolean;
+    /** A home the geo code can place: a city (or a geocoded point) with its state (placeOnFile). */
     hasPlace: boolean;
+    /**
+     * The two U.S. questions START asks once (the owner's decision 4b):
+     * the person's own answer, or null where they have not said it
+     * (provenance.ts unknown). Absent counts as not said.
+     */
+    workAuth?: { authorized: string | null; sponsorship: string | null };
     autopilot: boolean;
     autoReply: boolean;
   };
@@ -59,7 +66,10 @@ export type JourneyFacts = {
   prefs: {
     exists: boolean;
     titles: number;
+    /** "Remote ok" (default true): remote postings welcome. Never read as remote only. */
     remoteOk: boolean;
+    /** The person's explicit choice of remote work only (search_config.remote_only, 20261203120000); false where absent. */
+    remoteOnly?: boolean;
     /** Employment types chosen; null where every type is wanted (never filtered). */
     employmentTypes: string[] | null;
     radiusMiles: number | null;
@@ -89,6 +99,47 @@ export type JourneyFacts = {
 
 export const RESUME_MIN_CHARS = 200;
 
+const STATE_IN_CITY = /[,\s]([A-Za-z]{2})\s*$/;
+const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
+const coordinate = (v: unknown) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+
+/**
+ * Whether the profile holds a home the geo code can place (the owner's
+ * decision of 1 Dec 2026): a city, or a geocoded point, with its state —
+ * "Edison, NJ" as the home city, or a home city beside a home state, or the
+ * profile's own city and state. A city alone, or a state alone, is not one:
+ * the readers keep on-site postings by the home state and measure by the
+ * point (quick.mjs placeOf, discover.server.ts). Pure.
+ */
+export function placeOnFile(p: Record<string, unknown> | null | undefined): boolean {
+  const q = p ?? {};
+  const city = filled(q["home_city"]) || filled(q["city"]) || (coordinate(q["home_lat"]) && coordinate(q["home_lon"]));
+  const state = STATE_IN_CITY.test(String(q["home_city"] ?? "").trim()) || filled(q["home_state"]) || filled(q["state"]);
+  return city && state;
+}
+
+/** What a person without a placeable home is asked for. */
+export const HOME_MISSING = "your home city and state (or choose remote only)";
+
+/**
+ * The two one-time U.S. questions (the owner's decision 4b of 1 Dec 2026),
+ * asked apart and never combined into one inferred answer. A U.S. answer
+ * answers no other country's question (screening.mjs aboutUS).
+ */
+export const WORK_AUTH_QUESTIONS = {
+  work_authorized: "Are you currently authorized to work in the United States?",
+  needs_sponsorship: "Will you now or in the future require employer sponsorship for employment authorization?",
+} as const;
+
+/** The two U.S. questions the person has not answered yet, in order. Pure. */
+export function workAuthMissing(f: JourneyFacts): string[] {
+  const w = f.profile.workAuth;
+  return [
+    ...(w?.authorized ? [] : [WORK_AUTH_QUESTIONS.work_authorized]),
+    ...(w?.sponsorship ? [] : [WORK_AUTH_QUESTIONS.needs_sponsorship]),
+  ];
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The six steps, in order, each with what it still needs. */
@@ -98,7 +149,9 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
   const mailIn = f.mail.connected && !f.mail.mismatch;
   const prefsMissing = [
     ...(f.prefs.titles > 0 ? [] : ["at least one job title to look for"]),
-    ...(f.profile.hasPlace || f.prefs.remoteOk ? [] : ["where you live (or remote only)"]),
+    // "Remote ok" is everybody's default and never stands in for a home:
+    // only the person's own choice of remote work only does (20261203120000).
+    ...(f.profile.hasPlace || f.prefs.remoteOnly === true ? [] : [HOME_MISSING]),
   ];
   const contactMissing = [
     ...(f.profile.hasName ? [] : ["your full name"]),
@@ -107,6 +160,7 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
   ];
   const confirmMissing = [
     ...contactMissing,
+    ...workAuthMissing(f),
     ...(f.review.factsToConfirm > 0
       ? [
           `${plural(f.review.factsToConfirm, "fact")} we would otherwise assume for you${f.review.conflicting ? ` (${f.review.conflicting} contradicting another answer)` : ""}`,
@@ -171,7 +225,7 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
       done: prefsMissing.length === 0,
       detail: prefsMissing.length
         ? "what to look for, and from where"
-        : `${plural(f.prefs.titles, "job title")}${f.prefs.employmentTypes?.length ? `, ${plural(f.prefs.employmentTypes.length, "employment type")}` : ", every employment type"}${f.prefs.radiusMiles ? `, within ${f.prefs.radiusMiles} miles` : ""}${f.prefs.remoteOk ? ", remote welcome" : ""}`,
+        : `${plural(f.prefs.titles, "job title")}${f.prefs.employmentTypes?.length ? `, ${plural(f.prefs.employmentTypes.length, "employment type")}` : ", every employment type"}${f.prefs.remoteOnly ? ", remote only" : `${f.prefs.radiusMiles ? `, within ${f.prefs.radiusMiles} miles` : ""}${f.prefs.remoteOk ? ", remote welcome" : ""}`}`,
       missing: prefsMissing,
       to: "/settings",
     },
@@ -224,6 +278,23 @@ export function startPreconditions(f: JourneyFacts): Precondition[] {
 }
 
 export const canStart = (pre: Precondition[]) => pre.every((p) => p.met);
+
+/**
+ * What a person already running is asked to add, without being stopped:
+ * START is held to the preconditions only when it is pressed, so somebody
+ * who started before a precondition existed keeps running and is shown it
+ * here instead (the owner's decision of 1 Dec 2026: a home city). Empty for
+ * somebody not running (START itself says what is missing). Pure.
+ */
+export function stillToAdd(f: JourneyFacts): string[] {
+  if (!f.profile.autopilot) return [];
+  const out: string[] = [];
+  if (!f.profile.hasPlace && f.prefs.remoteOnly !== true)
+    out.push("Add your home city and state in Settings (or choose remote only): on-site jobs near you are found only once it is on file.");
+  if (workAuthMissing(f).length)
+    out.push("Answer two questions once: whether you are authorized to work in the United States, and whether you will need employer sponsorship. Applications that ask wait for your answer and go on by themselves once you give it; the rest are not held.");
+  return out;
+}
 
 /** What START switches on and what STOP switches off, said plainly. */
 export const START_SAYS =

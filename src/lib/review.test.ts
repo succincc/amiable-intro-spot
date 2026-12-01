@@ -86,7 +86,7 @@ describe("how far a fact on file can be trusted", () => {
     );
     expect(R.factClass("citizenship", p, [], NOW).cls).toBe("missing");
   });
-  it("derives over 18 from a date of birth, and work rights from a United States citizenship", () => {
+  it("derives over 18 from a date of birth; never derives work rights from a citizenship (decision 4b)", () => {
     const p = defaults();
     expect(R.factClass("over_18", { ...p, date_of_birth: "01/02/1990" }, [], NOW)).toEqual({
       cls: "derived",
@@ -98,10 +98,10 @@ describe("how far a fact on file can be trusted", () => {
     });
     expect(
       R.factClass("work_authorized", { ...p, citizenship: "United States only" }, [], NOW).cls,
-    ).toBe("derived");
+    ).toBe("unverified");
     expect(
       R.factClass("needs_sponsorship", { ...p, citizenship: "United States only" }, [], NOW).cls,
-    ).toBe("derived");
+    ).toBe("unverified");
     expect(
       R.factClass("work_authorized", { ...p, citizenship: "Another country" }, [], NOW).cls,
     ).toBe("unverified");
@@ -277,7 +277,7 @@ describe("the review", () => {
     };
     const marks: R.Mark[] = [
       ...Object.keys(R.FACTS)
-        .filter((f) => !["work_authorized", "needs_sponsorship", "over_18"].includes(f))
+        .filter((f) => f !== "over_18")
         .map((f) => ({ item: `fact:${f}`, state: "confirmed", value: String(p[f]) })),
       { item: "q:are you a protected veteran", state: "skipped", value: null },
     ];
@@ -296,9 +296,10 @@ describe("the review", () => {
     });
     expect(again.entries.filter((e) => e.source === "fact")).toEqual([]);
     expect(again.entries.filter((e) => e.source === "statement")).toEqual([]);
+    // Work rights are the person's word, confirmed, never derived from the citizenship (decision 4b).
     expect(again.facts).toMatchObject({
-      work_authorized: "derived",
-      needs_sponsorship: "derived",
+      work_authorized: "verified",
+      needs_sponsorship: "verified",
       over_18: "derived",
       country: "verified",
     });
