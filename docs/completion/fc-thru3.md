@@ -14,17 +14,24 @@ No migration. No production workflow dispatched.
 | 4 | programming defect 7, possibly misclassified 17 | misclassified 15 = iCIMS invisible check ("Please Enable Cookies to Continue" text): the human-check detector is INT's (fc/int2) | none here (INT's area) | research |
 | 5 | unsupported workflow: signed-in account only 19 | UKG 11-14 (ukgAccount exists behind UKG_ACCOUNTS=1, awaiting the owner-authorised single controlled test in a coordinator slot), ADP 5 (an account exists under the email; ADP sign-in recorded by shape) | none: never SSO; UKG waits for the authorised test | awaiting-owner/coordinator |
 
+| 6 | Workday work-history "To" refused twice (apply 46579476108 workday lane: "Error-To … Invalid Date: 12/", then "Must end after start date") | apply.mjs workAnswer answered every Work Experience block's date boxes from the LATEST role: a past role's To (month parsed by Workday, year empty) got the latest role's end, which is none for a current role; "I currently work here" was ticked in every block when the latest role is current. | workblock.mjs + apply.mjs (2b6bdb0): a block's date boxes only from the one role on the record whose employer (or title) is that block's; a current role's end never typed, only its own block's "I currently work here" ticked; no such role, the box is left for the person (never another role's date, never made up). Availability and signing dates excluded. | tested-isolated: selftest "workday: work experience" (fails on the old code with the same empty To year) |
+| 7 | Paylocity address/state pick-ones emptied ("offered no options after typing", 5 postings) | The work-history address block went through the generic combo path on main (D's paylocity history block, merged here from fc/int2 e23bbe6, never types a guessed or home address). D's fillBox pressed the box once and read the lines; a list that opens another way, or only as letters are typed, showed none. | paylocity.mjs fillBox (1dbbcd6): press, ArrowDown, the frame's own open button, then the state's own name typed; only an exact line pressed; typed words taken back when none. | tested-isolated: selftest "paylocity: a State list drawn only as letters are typed" (fails on the old fillBox); all 10 paylocity fixtures pass |
+
+Merge: origin/fc/int2 (release D, e23bbe6) merged into fc/thru3 at 2ea2503 (clean), as release D is a fast-forward of main; merge main again when D lands.
+
 ## Tests (local)
 - unit.mjs: all 908 passed (new block "thru3: …", 10 checks).
 - selftest SELFTEST_ONLY="own site: an Apply that opens a job board": 1 of 1; SELFTEST_ONLY="workday sign-in step": 3 of 3.
 - tsc clean; eslint (engine) clean.
+- After the D merge (1dbbcd6): unit.mjs all 1114 passed; SELFTEST_ONLY="workday" 9 of 9; SELFTEST_ONLY="paylocity:" 10 of 10.
 - Later commits: a far place named with others unnamed is held as unplaced (never "too far"), also in the set-aside pass; page structured data gives only places read with their state (a bare town is never geocoded).
 
 ## CI (isolated)
 - checks 46593272437 on 5153f0c: success (panel, window, applier, fixtures).
 - e2e 46593283785 on 5153f0c, with_migrations=true: success.
 - loadtest 46594769184 on 71fcde1: success.
-- checks 46595977158 on 71fcde1 (final): success.
+- checks 46595977158 on 71fcde1: success.
+- After the D merge and fixes 6–7, on 1dbbcd6: checks 46600976672 success; e2e 46600980830 (with_migrations=true) success; loadtest 46602938579 success.
 
 ## Review
 - security-review/code-review skill not run against this worktree (the session's directory is another checkout); the diff was reviewed by hand: no new log of names or values (counts only), no new write outside status in (new, queued, review) with distance unset, no change to begin_submit, send_hold, STOP, the cap, duplicates or the radius rule; the rests and the set-asides only narrow or hold.
