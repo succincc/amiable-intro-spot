@@ -116,7 +116,7 @@ table detected once and not asked again that run. Engine works without it (featu
   - e2e.yml with_migrations=true 46586276958 on 38a7e07 (final): success (also 46580642425 on 3cfaa77, second attempt after a
     PostgREST download error 618 on the first: success).
   - loadtest.yml 46583986843 on 38a7e07: success.
-  - checks.yml on 38a7e07 (cohorts + unit only since c0bb06c): see the hand-back.
+  - checks.yml 46591761994 on c86c9ab (final code; docs-only after it): applier, fixtures, window, panel: all success.
 - Security review: the `security-review` skill could not run here (it looks for origin/HEAD in another directory);
   reviewed by hand: RLS (own rows; insert only against the person's own job; no update/delete; anon none), no resume
   text or hashes printed in any log, workflow inputs used only in `if:` (no script injection), the live comparison job
