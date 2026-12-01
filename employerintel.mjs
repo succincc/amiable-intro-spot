@@ -548,3 +548,34 @@ export async function discoverEmployer(employer, opts = {}) {
   if (ev.refused) return out("refused");
   return out("none");
 }
+
+// ---------------------------------------------------------------------------
+// For the resolver's call point (resolve.mjs, after the cheap pass, before
+// the browser): a result in the shape the resolver's worker reads ("seen").
+// A board on a system the resolver reads as a feed is handed over as a feed
+// (its bestFeed checks it again before saving); a board on a system read by
+// a job of its own (boards.mjs, icims.mjs) or with no reader yet is handed
+// over as that system at its host, so the resolver's own note says "runs on
+// X at host" and READ_SYSTEMS decides, as for any page. Recognition is never
+// passed off as a working reader.
+// ---------------------------------------------------------------------------
+const RESOLVER_FEEDS = new Set(["workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable"]);
+const BOARD_HOST = { bamboohr: "bamboohr.com", jazzhr: "applytojob.com", recruitee: "recruitee.com", pinpoint: "pinpointhq.com", teamtailor: "teamtailor.com", breezy: "breezy.hr", personio: "jobs.personio.de" };
+
+/** discoverEmployer's result as the resolver's `seen`, or null (the browser goes on as before). */
+export function resolverSeen(d, careersUrl) {
+  if (!d) return null;
+  const base = { feeds: [], others: new Map(), hosts: new Map(), ways: new Map(), pages: d.requests ?? 0, final: d.careersUrl ?? careersUrl, blocked: null, via: "intel" };
+  if (d.status === "verified" && d.feed) {
+    if (RESOLVER_FEEDS.has(d.feed.ats)) return { ...base, feeds: [d.feed] };
+    const f = d.feed;
+    const host = f.host ?? (BOARD_HOST[f.ats] ? `${f.token}.${BOARD_HOST[f.ats]}` : f.ats === "jobvite" ? `jobs.jobvite.com/${f.token}` : f.ats === "rippling" ? `ats.rippling.com/${f.token}` : "");
+    return { ...base, others: new Map([[f.ats, 1]]), hosts: new Map([[f.ats, host]]) };
+  }
+  if (d.status === "recognised" && d.system) {
+    const at = d.evidence?.others?.[d.system];
+    return { ...base, others: new Map([[d.system, 1]]), hosts: new Map([[d.system, typeof at === "string" ? at : ""]]) };
+  }
+  if (d.status === "refused" && d.evidence?.refused?.status) return { ...base, blocked: `HTTP ${d.evidence.refused.status}` };
+  return null;
+}

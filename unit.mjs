@@ -7895,6 +7895,10 @@ if (process.features?.typescript) {
   const bud = await ei.discoverEmployer({ name: "Zebulon Quartzworks", careers_url: "https://zebulonq.test/careers" }, { fetch: wc4, atsFrom: atsFromT, byName: false, budget: { requests: 1 } });
   check("employerintel: the budget stops the walk (the browser takes over)", [bud.requests <= 2, bud.status, bud.handBack], [true, "none", "browser"]);
 
+  const rs = (d) => { const x = ei.resolverSeen(d, "https://zq.test/careers"); return x && [x.feeds.map((f) => f.ats), [...x.others.keys()], [...x.hosts.values()], x.blocked, x.via]; };
+  check("employerintel: handed to the resolver in its own shape (a feed it reads; a system read by its own job, or with no reader, as that system at its host; a refusal as blocked; nothing else)", [
+    rs({ status: "verified", feed: { ats: "greenhouse", token: "zq" } }), rs({ status: "verified", feed: { ats: "bamboohr", token: "zq" } }), rs({ status: "verified", feed: { ats: "breezy", token: "zq" } }), rs({ status: "recognised", system: "adp", evidence: { others: { adp: "workforcenow.adp.com" } } }), rs({ status: "refused", evidence: { refused: { status: 403 } } }), rs({ status: "none", evidence: {} }),
+  ], [[["greenhouse"], [], [], null, "intel"], [[], ["bamboohr"], ["zq.bamboohr.com"], null, "intel"], [[], ["breezy"], ["zq.breezy.hr"], null, "intel"], [[], ["adp"], ["workforcenow.adp.com"], null, "intel"], [[], [], [], "HTTP 403", "intel"], null]);
   // rootcause: the rules, and nothing of an employer in what is printed.
   check("rootcause: what a page says (parked, sign-in wall, no openings, names the employer)", [
     rc.parkedPage("<h1>This domain is for sale!</h1>"), rc.parkedPage("<h1>Welcome to our shop</h1>"), rc.loginWall('<input type="password">'), rc.noVacancies("<p>There are currently no open positions.</p>"),
