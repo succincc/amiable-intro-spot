@@ -712,6 +712,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `removeMember` | `@/lib/members.functions` | `{ user_id }` (owner only) | `{ ok, message? }` |
 | `provisionReport` | `@/lib/provision.functions` | none (owner only) | `{ ok: true, report: { providers: [{ name, state, perDay, docs }], poolPerDay, activePeople, sharePerPerson, peopleWithOwnKey, capacity, estimatedCostUsd: 0 } }` or `{ ok: false, message }`; never a key |
 | `resumeModeStatus`, `saveResumeMode`, `saveOpenAiKey`, `clearOpenAiKey` | `@/lib/resumemode.functions` | none; `{ mode, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ key }`; none | `{ ok: true, mode, scope, capUsd, model, priceIn, priceOut, keySaved, connectedAvailable, ledger, spentThisMonthUsd, callsThisMonth, tokensThisMonth }`; `{ ok, message? }`; never a key. Settings "Resumes" card (docs/completion/st-resume.md) |
+| `resumeSent` | `@/lib/resumesent.functions` | `{ jobId }` | `{ ok: true, recorded, versions: [{ at, fileKind, bytes, mode, generator, modelRequests, textSha256, fileSha256, readBackOk, claimsFound, essentialShown }], text }` (the exact resume sent with one application, the last version; `recorded: false` before migration 20261204130000) or `{ ok: false, message }`; the application's detail (docs/completion/fc-resume3.md) |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
 
