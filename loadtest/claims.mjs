@@ -43,8 +43,10 @@ begin
     if j is null then lost := lost + 1; continue; end if;
     won := won + 1;
     raise notice 'WON %', j;
-    -- The last worker stops for good holding its third posting.
-    if ${n} = ${WORKERS - 1} and won = 3 then raise notice 'STOPPED'; exit; end if;
+    -- The last worker stops for good holding the first posting it wins (at 30
+    -- workers it can start late and win only one, so "its third" left nothing
+    -- in hand to check: run 46539999354).
+    if ${n} = ${WORKERS - 1} and won = 1 then raise notice 'STOPPED'; exit; end if;
     perform pg_sleep(0.002); -- the application itself
     update public.jobs set status = 'applied', applied_at = now() where id = j;
     commit;

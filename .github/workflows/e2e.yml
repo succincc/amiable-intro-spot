@@ -113,10 +113,15 @@ jobs:
         env:
           E2E_PARALLEL: ${{ github.event.inputs.parallel }}
           E2E_ONLY_SIZES: ${{ github.event.inputs.only_sizes == 'true' && '1' || '' }}
-        run: node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
+        # pipefail: a fault the run reports fails the step (tee alone hid it).
+        run: |
+          set -o pipefail
+          node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
       - name: Job board postings, routed and applied with no board page opened (docs/BOARDS.md)
         if: ${{ !cancelled() }}
-        run: node loadtest/e2e/boards.mjs | tee "$RUNNER_TEMP/boards.txt"
+        run: |
+          set -o pipefail
+          node loadtest/e2e/boards.mjs | tee "$RUNNER_TEMP/boards.txt"
       - name: Certification scenarios
         if: ${{ !cancelled() && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
         env:
@@ -137,7 +142,9 @@ jobs:
       # check and the mail pipeline; no heartbeat but the cloud applier's.
       - name: A whole round with no extension heartbeat (onboarding, START, apply, feed, hand-off, health, mail)
         if: ${{ !cancelled() }}
-        run: node loadtest/e2e/noextension.mjs 3 4 | tee "$RUNNER_TEMP/noextension.txt"
+        run: |
+          set -o pipefail
+          node loadtest/e2e/noextension.mjs 3 4 | tee "$RUNNER_TEMP/noextension.txt"
       # The assessment lane (assessrun.mjs, off in production unless started)
       # on local pages shaped like real ones: a questionnaire answered from
       # verified facts and sent once; a sensitive question, a timed test
@@ -146,7 +153,9 @@ jobs:
       # both permissions in writing completed and recorded so; STOP; never twice.
       - name: Assessment lane on synthetic assessment pages
         if: ${{ !cancelled() }}
-        run: node assesstest.mjs | tee "$RUNNER_TEMP/assess.txt"
+        run: |
+          set -o pipefail
+          node assesstest.mjs | tee "$RUNNER_TEMP/assess.txt"
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size
@@ -154,7 +163,9 @@ jobs:
         env:
           E2E_PARALLEL: ${{ github.event.inputs.parallel }}
           BENCH_SIZES: ${{ github.event.inputs.bench }}
-        run: node loadtest/e2e/bench.mjs "$BENCH_SIZES" 6 | tee "$RUNNER_TEMP/bench.txt"
+        run: |
+          set -o pipefail
+          node loadtest/e2e/bench.mjs "$BENCH_SIZES" 6 | tee "$RUNNER_TEMP/bench.txt"
       # SYNTHETIC form families: the engine's own filler against the fall-back
       # reader on forms neither was tuned on (benchforms.mjs), and on the
       # system-shaped forms (agentforms.mjs); then the hostile pages.

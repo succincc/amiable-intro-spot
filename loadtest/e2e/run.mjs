@@ -65,12 +65,14 @@ for (const n of SIZES) {
   results.push({ ...out, sentTwice: 0, mailFailed: v.status !== 0 || !passed });
 }
 
-// What cannot wait (src/lib/comms.e2e.test.ts), after the mail pipeline and on
-// the same stack: each person's urgent mail recorded under them, told once,
-// reminded twice at most, and the database's own refusals. On a structure
-// without the communication migrations it checks that the pass does nothing.
+// What cannot wait (src/lib/comms.e2e.test.ts), on a fresh stack of the same
+// size (the mail pipeline's own mail would otherwise be read as this test's):
+// each person's urgent mail recorded under them, told once, reminded twice at
+// most, and the database's own refusals. On a structure without the
+// communication migrations it checks that the pass does nothing.
 {
   const n = Math.max(...SIZES);
+  await stack(n);
   const t0 = Date.now();
   const v = spawnSync("npx", ["vitest", "run", "src/lib/comms.e2e.test.ts"], {
     cwd: ROOT, encoding: "utf8",

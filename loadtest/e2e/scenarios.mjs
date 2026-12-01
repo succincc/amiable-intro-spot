@@ -599,17 +599,23 @@ SCENARIOS["fair-share"] = async (n) => {
   const ordinary = jobsByPerson().filter((j) => j.kind === "ordinary");
   const per = people(n).map((i) => ordinary.filter((j) => j.person === i + 1 && j.status === "applied").length);
   const queuedPer = people(n).map((i) => ordinary.filter((j) => j.person === i + 1 && j.status === "queued").length);
+  // Every posting the round took for each person, of any kind: with the fit
+  // order (E2E_FIT_RANK) a human-check or broken posting can rank among a
+  // person's first three, and taking it is that person's share all the same.
+  const all = jobsByPerson();
+  const took = people(n).map((i) => all.filter((j) => j.person === i + 1 && j.status !== "queued").length);
   const want = (i) => (i === capped ? CAP : MAX);
   const uncapped = per.filter((_, i) => i !== capped);
   return {
     counts: {
       exit: r.code, roundSeconds: Math.round(r.ms / 1000), queuedEach: ordinary.length / n, roundAllowsEach: MAX, dailyCapOfOne: CAP,
-      appliedPerPerson: { min: Math.min(...uncapped), max: Math.max(...uncapped), capped: per[capped] }, stillQueuedPerPerson: { min: Math.min(...queuedPer), max: Math.max(...queuedPer) },
+      appliedPerPerson: { min: Math.min(...uncapped), max: Math.max(...uncapped), capped: per[capped] }, tookPerPerson: took, stillQueuedPerPerson: { min: Math.min(...queuedPer), max: Math.max(...queuedPer) },
       starved: per.filter((x) => x === 0).length, overTheirCap: per.filter((x, i) => x > want(i)).length, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
     },
     checks: {
       noOneStarved: per.every((x) => x > 0),
-      eachAFairShare: per.every((x, i) => x === want(i)),
+      // Each uncapped person: the round's whole share taken; the capped one: exactly their cap sent.
+      eachAFairShare: took.every((x, i) => (i === capped ? per[i] === CAP && x <= MAX : x === MAX)),
       capsRespected: per.every((x, i) => x <= want(i)),
       workLeftForNextRound: queuedPer.every((x) => x > 0),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
