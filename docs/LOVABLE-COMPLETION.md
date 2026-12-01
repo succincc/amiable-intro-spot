@@ -4,32 +4,33 @@ One prompt. It replaces `docs/LOVABLE-STRESS.md`, which was never applied,
 and it carries your interface commit d3324c4, which is on main but not live.
 Do the four parts in order.
 
-## 1. Three migrations: apply, mirror, regenerate the types
+## 1. Two migrations: apply, mirror, regenerate the types
 
-Apply exactly these files, as written, in this order. Each one can safely
-be applied twice.
+Apply exactly these two files, as written, in this order. Each one can
+safely be applied twice.
 
-1. `supabase/migrations/20261201150000_urgent_notices_live.sql`
-   - Switches on the urgent notices: an email to the person when an
-     employer needs them, such as an interview time or an assessment
-     deadline. Nothing is ever sent to an employer.
-2. `supabase/migrations/20261202130000_fit_rank_order.sql`
+1. `supabase/migrations/20261202130000_fit_rank_order.sql`
    - Opportunity ranking, approved by the owner. It adds the nullable
      `jobs.fit_rank` and changes one line of `claim_next_job`'s ORDER BY.
    - Every claim safeguard is unchanged: the daily cap, never sending twice,
      postings held back or sent, the 3-try limit, and one person's postings
      never claimed for another.
    - `begin_submit` is not touched.
-3. `supabase/migrations/20261202140000_resume_modes.sql`
+2. `supabase/migrations/20261202140000_resume_modes.sql`
    - The resume settings on `profile` (mode, premium scope, monthly limit,
      model, prices), `user_keys.openai_key` (sealed), and the
      `resume_usage` ledger.
    - The ledger is readable only by its own person, and is removed with
      the login.
 
+Do NOT apply `supabase/migrations/20261201150000_urgent_notices_live.sql`
+in this publish. It switches the urgent notices on, and the owner will ask
+for it in a separate message once the accuracy check passes on the build
+this publish makes live. Until then it stays unapplied and unmirrored.
+
 Then:
 
-- Mirror the three files into `drizzle/migrations` the way earlier
+- Mirror the two files into `drizzle/migrations` the way earlier
   migrations were mirrored.
 - Regenerate `src/integrations/supabase/types.ts` from the database.
   `node schemacheck.mjs` must then say "0 behind". Today it says 2 behind:
@@ -159,7 +160,8 @@ Change nothing else.
   the exact finding into your summary.
 - Publish from GitHub main at the commit that contains this file, or later.
 - Report separately:
-  - each migration applied, and its mirror;
+  - the two migrations applied, and their mirrors (and that
+    20261201150000 was left unapplied);
   - the types regenerated;
   - what was built;
   - the test and scan results;
