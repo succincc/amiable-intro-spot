@@ -19,6 +19,11 @@ import { answerableNow, statementsWithTimes, wordingOffer, stopsOf, BACK_KEY, WO
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
+// fc/answers: the same pass as the "Resolve All" button (resolveall.mjs):
+// standing answers the person authorized, an unchosen self-identification
+// declined where the form offers it, in-house prose, every answer checked again.
+import { releasableNow, loadProse } from "./resolveall.mjs";
+import { selfIdPrefs } from "./selfid.mjs";
 
 /**
  * { db, profile, roles, answers, search, marks, submitColumn, reofferColumn, model,
@@ -54,9 +59,11 @@ export async function answerableBack(o) {
     if (recorded) o.used?.("cut-short questions read whole from the hiring system's public data", recorded);
   }
   const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
+  await loadProse().catch(() => null);
+  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null };
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
-    .filter((r) => { try { return answerableNow(r, ctx); } catch { return false; } });
+    .filter((r) => { try { return answerableNow(r, ctx) || releasableNow(r, rctx); } catch { return false; } });
   let moved = 0;
   for (let i = 0; i < back.length; i += 50) {
     const ids = back.slice(i, i + 50).map((r) => r.id);

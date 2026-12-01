@@ -1,0 +1,612 @@
+/**
+ * Resolve everything the record can settle, then send back what is fully
+ * answered: the one pass behind the "Resolve All & Resume Applying" button
+ * and the same pass every round, before the claims (answerback.mjs).
+ *
+ * For each question a parked posting stopped on, in this order, and the
+ * first that settles it:
+ *  1. the answer path (answerpath.mjs planAnswer): the person's own answer,
+ *     the record (knowledge.mjs: years over dated, merged employment
+ *     periods; a degree; a licence; pay from their own floor), their
+ *     confirmed availability (availprofile.mjs), a confirmed profile fact,
+ *     a statement they answered, a deduction (prior employment from a
+ *     history they confirmed complete), the option rules, a written answer
+ *     from the resume and the posting;
+ *  2. a standing answer the person authorized once (standing.mjs), only
+ *     where the question genuinely asks the same thing;
+ *  3. voluntary self-identification nobody chose: the form's own way of
+ *     declining where the list has one (the owner's rule of 1 Dec), else
+ *     the posting waits;
+ *  4. open-ended prose written in-house (prose.mjs writeAnswer, agent A2;
+ *     no model in this pass), checked with writtenSound;
+ *  5. each answer then checked again, independently, against the record
+ *     (verifyAnswer): a list's own line, never a protected topic from a
+ *     preference or prose, a standing answer read again, years read again;
+ *     an answer that fails is no answer, and the person is asked.
+ * What is left becomes one item per meaning for the person (askOf), each
+ * with the postings it holds and the postings answering it alone frees.
+ *
+ * Every fact carries a class: confirmed (the person said it), derived (a
+ * logical or arithmetic step from what they said), preference (a standing
+ * answer they authorized), generated (prose), unknown.
+ *
+ * Released: a posting parked "incomplete" whose every question is settled,
+ * with the same guards as every other offer (never pressed, sent,
+ * receipted, held as uncertain, or marked as stopping twice; read again by
+ * the update itself), and never one a human-check rule would hold the
+ * moment it is queued (agent T's ruleheld.mjs, where present). Back in the
+ * queue it meets the claim's own rules: the day's cap, STOP, the radius.
+ *
+ *   node forusers.mjs resolveall.mjs audit      the backlog, in counts (reads only)
+ *   node forusers.mjs resolveall.mjs capacity   shared model requests by consumer (reads only)
+ *   node forusers.mjs resolveall.mjs pass       the pass itself (writes; the button's job)
+ *
+ * Counts only in the log: never a question, an answer or an employer.
+ */
+import "./quiet.mjs";
+import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
+import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
+import { selfIdCategory, selfIdPrefs, SELFID } from "./selfid.mjs";
+import { asksAvailability, workAvailability } from "./availprofile.mjs";
+import { topicOf } from "./options.mjs";
+import { questionKey } from "./normalize.mjs";
+import { knowledgeAnswer, resumeSkills, resumeEducation } from "./knowledge.mjs";
+import { heldFacts, asVerified, statementsFrom } from "./factgate.mjs";
+import { wordingRows } from "./wording.mjs";
+import { allRows } from "./pages.mjs";
+
+// ---------------------------------------------------------------------------
+// Open-ended prose (agent A2, prose.mjs): in-house first, loaded once.
+// ---------------------------------------------------------------------------
+export const PROSE = { write: null, loaded: false };
+/** Load A2's writer where it is on this branch; without it, prose stays the answer path's own. */
+export async function loadProse() {
+  if (PROSE.loaded) return PROSE.write;
+  PROSE.loaded = true;
+  try {
+    const m = await import("./prose.mjs");
+    if (typeof m.writeAnswer === "function") PROSE.write = m.writeAnswer;
+  } catch { PROSE.write = null; }
+  return PROSE.write;
+}
+
+/**
+ * Voluntary self-identification nobody chose: the form's own decline, where
+ * it has one (the owner's rule of 1 Dec). It reverses the standing rule of
+ * 30 Nov ("never a decline nobody chose", selfid.mjs, docs/DEFAULTS.md), so
+ * it is the owner's switch: on only while the repository variable
+ * SELFID_DECLINE_UNCHOSEN is 1, in this pass and in the applier alike; off,
+ * the backlog audit counts what it would free.
+ */
+export const declineUnchosen = (env = process.env) => String(env?.SELFID_DECLINE_UNCHOSEN ?? "").trim() === "1";
+
+const PROTECTED = new Set(["selfid", "citizenship", "clearance", "criminal", "prior", "termination", "conflict", "restrictive", "workauth", "sponsorship", "age"]);
+const YES_NO_START = /^(have|has|had|were|was|are|is|do|does|did|will|would|can|could|may) (you|there|we)\b/;
+const DATED = /\byears?\b|\bdated\b|\bwork history\b|\bemployment\b|\bmonths?\b/i;
+const DECLINE_LINE = /\b(decline|do not wish|don ?t wish|prefer not|choose not|not to (answer|disclose|say|self identify)|i do not want to answer|rather not)\b/i;
+
+/** The class and the backlog category of what the answer path returned. Pure. */
+export function classOfPlan(r) {
+  const why = String(r?.why ?? "");
+  if (!r || r.source === "person") return { cls: "unknown", category: "needs the person" };
+  if (r.source === "verified") {
+    if (/own answer|your own answer/i.test(why)) return { cls: "confirmed", category: "already answered" };
+    if (/profile fact|confirmed availability|confirmed profile/i.test(why)) return { cls: "confirmed", category: "confirmed profile" };
+    return { cls: "confirmed", category: "resume" };
+  }
+  if (r.source === "derived") {
+    if (DATED.test(why)) return { cls: "derived", category: "calculation" };
+    if (/radius|option rules/i.test(why)) return { cls: "derived", category: "confirmed profile" };
+    return { cls: "derived", category: "resume" };
+  }
+  if (r.source === "deduced") {
+    if (/work history|resume lists every|lists every employer/i.test(why)) return { cls: "derived", category: "complete history" };
+    return { cls: "derived", category: "confirmed profile" };
+  }
+  if (r.source === "generated") return r.answer ? { cls: "generated", category: "prose" } : { cls: "unknown", category: "needs the person" };
+  if (r.source === "preference") return { cls: "preference", category: "preference" };
+  if (r.source === "declined") return { cls: "derived", category: "optional declined" };
+  return { cls: "unknown", category: "needs the person" };
+}
+
+/** The knowledge handed to the prose writer: the person's record as this pass holds it. */
+function proseKnowledge(ctx) {
+  const p = ctx.profile ?? {};
+  const resume = String(p.resume_text ?? "");
+  let skills = [];
+  let education = [];
+  try { skills = resumeSkills(resume); } catch { skills = []; }
+  try { education = resumeEducation(resume); } catch { education = []; }
+  return { profile: p, roles: ctx.roles ?? [], resume_text: resume, skills, education, search: ctx.search ?? null };
+}
+
+/**
+ * The one item the person is asked for a question the record leaves open:
+ * askOf's, with a standing answer, the availability profile and an
+ * unchosen self-identification named as what they are.
+ */
+export function askFor(question, company = "", p = {}, base = null) {
+  const keys = standingAsked(question, company);
+  if (keys.length === 1) return `standing:${keys[0]}`;
+  if (asksAvailability(question) && !workAvailability(p)) return "availability:profile";
+  return base ?? askOf(question, company, p);
+}
+
+/**
+ * Checked again, independently of what produced it, against the record and
+ * the form: { ok, why }. Pure.
+ */
+export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
+  const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const a = String(r?.answer ?? "").trim();
+  if (!a) return { ok: false, why: "no answer" };
+  if (lines.length && !a.split(", ").every((x) => lines.includes(x))) return { ok: false, why: "not a line of the form's own list" };
+  const company = String(ctx.profile?.posting_company ?? ctx.posting?.company ?? "");
+  let t = "other";
+  try { t = topicOf(question, company); } catch { t = "other"; }
+  if (PROTECTED.has(t) && (r.source === "preference" || r.source === "generated")) return { ok: false, why: `a protected topic (${t}) from a preference or prose` };
+  if (r.source === "generated") {
+    if (lines.length) return { ok: false, why: "prose for a list" };
+    if (YES_NO_START.test(questionKey(question, company)) && !writtenQuestion(question)) return { ok: false, why: "prose for a yes or no" };
+    if (!writtenSound(a, { resume: ctx.profile?.resume_text ?? "", job: ctx.posting ?? { company } })) return { ok: false, why: "the prose says what the record does not" };
+  }
+  if (r.source === "preference") {
+    const again = standingAnswer(question, lines, ctx.profile ?? {}, company);
+    if (!again || (again.pick ?? again.answer) !== a) return { ok: false, why: "the standing answer does not read the same again" };
+  }
+  if (r.source === "declined") {
+    if (!selfIdCategory(question) || !lines.length || !DECLINE_LINE.test(a)) return { ok: false, why: "a decline that is not a self-identification list's own" };
+  }
+  if ((r.source === "derived" || r.source === "verified") && /\byears?\b/i.test(String(r.why ?? "")) && /\byears?\b/i.test(question)) {
+    try {
+      const k = knowledgeAnswer(question, lines, { profile: ctx.profile ?? {}, roles: ctx.roles ?? [], answers: ctx.answers ?? [], search: ctx.search ?? null, company });
+      const v = lines.length ? k?.pick : k?.answer;
+      if (v && String(v) !== a) return { ok: false, why: "the years read again say otherwise" };
+    } catch { /* the answer path's own reading stands */ }
+  }
+  return { ok: true, why: null };
+}
+
+/**
+ * One question through every layer: { source, cls, category, answer, ask,
+ * why, modelCalls, verified }. `ctx` as planAnswer's, with `selfid` (the
+ * person's standing self-identification choices, selfid.mjs selfIdPrefs).
+ * No model: a free model only ever enhances, in the applier.
+ */
+export function resolveQuestion(question, options = [], ctx = {}) {
+  const p = ctx.profile ?? {};
+  const company = String(p.posting_company ?? ctx.posting?.company ?? "");
+  const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const t0 = Date.now();
+  let r = planAnswer(question, lines, { ...ctx, model: false });
+  let base = r.ask ?? null;
+  const done = (x) => {
+    const c = classOfPlan(x);
+    return { ...x, cls: c.cls, category: c.category, ms: Date.now() - t0 };
+  };
+  const open = (x) => x.source === "person" || (x.source === "generated" && !x.answer);
+  if (open(r)) {
+    // 2: a standing answer the person authorized.
+    const s = standingAnswer(question, lines, p, company);
+    if (s) r = { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule };
+  }
+  if (open(r) && (ctx.declineUnchosen ?? declineUnchosen()) && lines.length) {
+    // 3: self-identification nobody chose, where the form offers a decline.
+    const cat = selfIdCategory(question);
+    const pref = cat ? ctx.selfid?.[cat] ?? { choice: null } : null;
+    if (cat && !pref.choice) {
+      const d = lines.filter((o) => DECLINE_LINE.test(o));
+      if (d.length >= 1) r = { source: "declined", answer: d[0], ask: null, modelCalls: 0, why: `voluntary ${SELFID[cat]?.label ?? cat}: not chosen by the person, the form's own decline` };
+    }
+  }
+  if (open(r) && !lines.length && writtenQuestion(question) && PROSE.write) {
+    // 4: open-ended prose, in-house (A2).
+    try {
+      const w = PROSE.write({ question, options: [], posting: ctx.posting ?? { company }, knowledge: proseKnowledge(ctx), limits: { maxLength: ctx.maxLength ?? null, model: false } });
+      if (w && typeof w === "object" && !(w instanceof Promise) && String(w.text ?? "").trim()) r = { source: "generated", answer: String(w.text).trim(), ask: null, modelCalls: Number(w.modelCalls) || 0, why: "written in-house from the record and the posting (prose.mjs)", sources: w.sources ?? [] };
+    } catch { /* the person, below */ }
+  }
+  if (open(r)) return done({ source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
+  // 5: checked again.
+  const v = verifyAnswer(question, lines, r, { ...ctx, profile: p });
+  if (!v.ok) return done({ source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: `verification refused: ${v.why}`, verified: false, refused: true });
+  return done({ ...r, verified: true });
+}
+
+/**
+ * One parked posting through every layer: { answerable, items, asks,
+ * modelCalls }. The stops and their whole wordings as the answer path reads
+ * them (planPosting); every question not cut short through resolveQuestion.
+ */
+export function resolvePosting(job, ctx = {}) {
+  const plan = planPosting(job, { ...ctx, model: false });
+  const p = { ...(ctx.profile ?? {}), posting_company: job?.company ?? "" };
+  const items = plan.items.map((i) => {
+    if (i.cut) {
+      const c = i.source === "person" ? { cls: "unknown", category: "cut short" } : { cls: "derived", category: "complete history" };
+      return { ...i, cls: c.cls, category: c.category, answer: null };
+    }
+    const r = resolveQuestion(i.question, i.options ?? [], { ...ctx, profile: p, posting: job });
+    return { ...i, source: r.source, ask: r.ask, cls: r.cls, category: r.category, answer: r.answer, why: r.why, refused: Boolean(r.refused), modelCalls: r.modelCalls ?? 0, ms: r.ms, kind: r.source === "person" ? leftKind(i.question, job?.company ?? "", false) : null };
+  });
+  const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
+  return { answerable: items.length > 0 && asks.length === 0, items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
+}
+
+/**
+ * Whether a posting may be released at all (before its questions are
+ * read): parked "incomplete", never pressed, sent, receipted or held, not
+ * waiting on the model allowance, not marked as stopping the same way twice
+ * (unless the re-offer can be written on it once), and no human-check rule
+ * holding it (ctx.ruleHeld). As answerpath.mjs answerableNow's guards.
+ */
+export function mayRelease(job, ctx = {}) {
+  if (!job || job.status !== "needs_help" || job.help_reason !== "incomplete") return false;
+  if (job.applied_at || job.confirm_state || job.confirmed_at || job.submitted_at || job.send_hold) return false;
+  const note = String(job.last_error ?? "");
+  if (/Submit was pressed|was pressed|\[waiting on the free model allowance\]/i.test(note)) return false;
+  if (note.includes("the same again after a retry") && !(ctx.reoffer && job.reoffered_for !== BACK_KEY)) return false;
+  if (ctx.ruleHeld && ctx.ruleHeld(job)) return false;
+  return true;
+}
+
+/** Whether a parked posting goes back to the queue now: its guards, and every question settled. */
+export function releasableNow(job, ctx = {}) {
+  if (!mayRelease(job, ctx)) return false;
+  return resolvePosting(job, ctx).answerable;
+}
+
+/** The label the person reads for an item: the one-time question where there is one; never printed. */
+export function itemLabel(ask, sample = "") {
+  const a = String(ask ?? "");
+  if (a.startsWith("standing:")) return STANDING[a.slice(9)]?.label ?? sample;
+  if (a === "availability:profile") return "When can you work? (days, times of day, hours a week, weekends, overtime, travel): confirmed once, used for every application";
+  return sample;
+}
+
+/** The kind of an ask for the logs, never its words. */
+export function askKind(ask) {
+  const a = String(ask ?? "");
+  if (/^(statement|fact|selfid|profile|standing):[a-z_0-9]+$/.test(a) || a === "availability:profile") return a;
+  if (a.startsWith("k:")) return `knowledge ${a.slice(2).split(":")[0]}`;
+  if (/ @/.test(a)) return "a question about one employer";
+  return "a question in its own words";
+}
+
+/**
+ * The consolidated questions left: one per meaning, each with the postings
+ * it is on and those answering it alone frees, most freeing first; and the
+ * greedy order (each next answer frees most). Pure.
+ */
+export function consolidate(plans) {
+  const on = new Map();
+  const needs = new Map();
+  for (const { job, plan } of plans) {
+    if (!plan.asks.length) continue;
+    needs.set(job.id, new Set(plan.asks));
+    for (const i of plan.items) {
+      if (i.source !== "person") continue;
+      const e = on.get(i.ask) ?? { ask: i.ask, kind: askKind(i.ask), postings: new Set(), sample: i.question ?? "", options: i.options ?? [], cut: Boolean(i.cut) };
+      e.postings.add(job.id);
+      on.set(i.ask, e);
+    }
+  }
+  const alone = (ask) => [...needs.values()].filter((s) => s.size === 1 && s.has(ask)).length;
+  const items = [...on.values()].map((e) => ({ ask: e.ask, kind: e.kind, label: itemLabel(e.ask, e.sample), options: e.options, cut: e.cut, postings: e.postings.size, jobIds: [...e.postings], freesAlone: alone(e.ask) }))
+    .sort((a, b) => b.freesAlone - a.freesAlone || b.postings - a.postings);
+  // Greedy: the ask that completes most postings next.
+  const left = new Map([...needs].map(([k, v]) => [k, new Set(v)]));
+  const order = [];
+  let freed = 0;
+  const done = new Set();
+  while (left.size) {
+    let best = null;
+    let score = -1;
+    for (const e of items) {
+      if (done.has(e.ask)) continue;
+      let s = 0;
+      for (const set of left.values()) if (set.has(e.ask)) s += 1 / set.size;
+      if (s > score) { best = e.ask; score = s; }
+    }
+    if (!best || score <= 0) break;
+    done.add(best);
+    let now = 0;
+    for (const [id, set] of left) { set.delete(best); if (!set.size) { left.delete(id); now++; } }
+    freed += now;
+    order.push({ ask: best, frees: now, freedSoFar: freed });
+  }
+  return { items, order };
+}
+
+// ---------------------------------------------------------------------------
+// The pass, with a database (the person's own session)
+// ---------------------------------------------------------------------------
+
+/**
+ * Read what the pass needs from the person's own rows: { profile, marks,
+ * jobs, answers, waiting, wordings, roles, search, at, selfid }.
+ */
+export async function readRecord(db, { submitColumn = true, reofferColumn = true } = {}) {
+  const [profileRow] = (await db("profile?id=eq.1&select=*").catch(() => [])) ?? [];
+  if (!profileRow) return null;
+  const marks = (await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => [])) ?? [];
+  const cols = ["id", "company", "title", "location", "distance_miles", "remote", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at", "send_hold", "url", "apply_url", "ats", "updated_at"];
+  if (submitColumn) cols.push("submitted_at");
+  if (reofferColumn) cols.push("reoffered_for");
+  const jobs = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000).catch(() => [])) ?? [];
+  const every = (await allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch(() => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000).catch(() => []))) ?? [];
+  const roles = (await db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => []))) ?? [];
+  const [search] = (await db("search_config?select=*&limit=1").catch(() => [])) ?? [];
+  const held = heldFacts(profileRow, marks);
+  const { said: said0, at } = statementsWithTimes(marks);
+  const said = { ...said0, ...statementsFrom(marks) };
+  const waiting = every.filter((a) => !String(a.answer ?? "").trim());
+  const confirmed = every.filter((a) => a.confirmed === true && String(a.answer ?? "").trim());
+  const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
+  return {
+    profileRow, marks, jobs, every, held, at, said,
+    ctx: { profile: { ...asVerified(profileRow, held), statements: said }, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), reoffer: reofferColumn },
+  };
+}
+
+/**
+ * The pass: { resolved, released, remaining, postings, items, byCategory,
+ * byClass }. `o`: { db, record (readRecord's, or it is read), ruleHeld,
+ * sentPerhaps, mayOfferAgain, dryRun, submitColumn, reofferColumn, keep }.
+ * Writes only the release (and, with `keep`, the pass's own record).
+ */
+export async function resolvePass(o) {
+  await loadProse();
+  const rec = o.record ?? (await readRecord(o.db, o));
+  if (!rec) return { resolved: 0, released: 0, remaining: [], postings: 0, items: 0, byCategory: {}, byClass: {} };
+  const ctx = { ...rec.ctx, ruleHeld: o.ruleHeld ?? null };
+  const plans = [];
+  const byCategory = {};
+  const byClass = {};
+  let items = 0;
+  let resolvedItems = 0;
+  for (const job of rec.jobs) {
+    if (o.sentPerhaps?.(job)) continue;
+    let plan;
+    try { plan = resolvePosting(job, ctx); } catch { continue; }
+    plans.push({ job, plan });
+    for (const i of plan.items) {
+      items++;
+      byCategory[i.category] = (byCategory[i.category] ?? 0) + 1;
+      byClass[i.cls] = (byClass[i.cls] ?? 0) + 1;
+      if (i.source !== "person") resolvedItems++;
+    }
+  }
+  const ready = plans.filter(({ job, plan }) => plan.answerable && mayRelease(job, ctx) && (o.mayOfferAgain?.(job) ?? true));
+  let released = 0;
+  if (!o.dryRun && o.db) {
+    for (let i = 0; i < ready.length; i += 50) {
+      const ids = ready.slice(i, i + 50).map(({ job }) => job.id);
+      const ok = await o.db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn !== false ? "&submitted_at=is.null" : ""}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), ...(o.reofferColumn !== false ? { reoffered_for: BACK_KEY, reoffered_at: new Date().toISOString() } : {}) }),
+      }).then(() => true).catch(() => false);
+      if (!ok) break;
+      released += ids.length;
+    }
+  }
+  const { items: remaining, order } = consolidate(plans.filter(({ job }) => !ready.some((r) => r.job.id === job.id)));
+  const out = { resolved: resolvedItems, released, releasable: ready.length, remaining, order, postings: plans.length, items, byCategory, byClass, releasedIds: ready.map(({ job }) => job.id) };
+  if (o.keep && o.db) await keepPass(o.db, out, o.source ?? "round").catch(() => false);
+  return out;
+}
+
+/** The pass's own record for the panel (migration 20261203130000): counts and the consolidated items; feature-detected. */
+export async function keepPass(db, r, source = "round") {
+  const remaining = r.remaining.slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, job_ids: e.jobIds.slice(0, 200) }));
+  return db("resolve_passes", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify([{ source, resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { postings: r.postings, items: r.items, byCategory: r.byCategory, byClass: r.byClass } }]),
+  }).then(() => true, () => false);
+}
+
+// ---------------------------------------------------------------------------
+// The backlog audit and the model requests, in counts (reads only)
+// ---------------------------------------------------------------------------
+const bump = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
+const list = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join("; ") || "none";
+
+/** What one-time items, once authorized, would release: { ask -> postings it alone frees, postings it is on }. Pure. */
+export function unlockTable(plans) {
+  const { items, order } = consolidate(plans);
+  return { items, order };
+}
+
+async function signedIn() {
+  const URL0 = process.env.SUPABASE_URL;
+  const KEY = process.env.SUPABASE_ANON_KEY;
+  const sign = await fetch(`${URL0}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const headers = { apikey: KEY, ...(process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {}), Authorization: `Bearer ${(await sign.json()).access_token}` };
+  return async (path, init = {}) => {
+    const res = await fetch(`${URL0}/rest/v1/${path}`, { ...init, headers: { ...headers, "Content-Type": "application/json", ...(init.headers ?? {}) } });
+    if (!res.ok) throw new Error(`DB ${res.status}`);
+    const t = await res.text();
+    return t ? JSON.parse(t) : null;
+  };
+}
+
+/** T's human-check rules (ruleheld.mjs, fc/thru2), where present: (job) -> rule or null, for today's and the fixed behaviour. */
+async function ruleHeldOf(db) {
+  let m = null;
+  try {
+    const p = process.env.RULEHELD_PATH;
+    m = p ? await import(new URL(`file://${p}`).href) : await import("./ruleheld.mjs");
+  } catch { m = null; }
+  if (!m?.ruleHeld) return null;
+  const since = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const caps = (await allRows(db, `jobs?help_reason=eq.captcha&updated_at=gte.${since(14)}&select=company,ats,help_reason,last_error,updated_at`, 20000).catch(() => [])) ?? [];
+  const caps3 = caps.filter((r) => Date.parse(r.updated_at) >= Date.now() - 3 * 86_400_000);
+  const sent = (await allRows(db, `jobs?applied_at=gte.${since(1)}&select=company`, 5000).catch(() => [])) ?? [];
+  const sentToday = new Map();
+  for (const r of sent) { const k = String(r.company ?? "").toLowerCase().trim(); sentToday.set(k, (sentToday.get(k) ?? 0) + 1); }
+  const srSeen = caps.some((r) => String(r.ats ?? "").toLowerCase() === "smartrecruiters" && m.isSighting?.(r) && Date.parse(r.updated_at) >= Date.now() - 7 * 86_400_000);
+  const base = { checks14: m.employerChecks(caps), checks3: m.employerChecks(caps3), sentToday, systemRule: { smartrecruiters: srSeen ? "set out" : "probe" }, handoff: new Set(["ashby", "bamboohr", "jazzhr"]), held: new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean)) };
+  return { today: (job) => m.ruleHeld(job, { ...base, sightingsOnly: false }), fixed: (job) => m.ruleHeld(job, { ...base, sightingsOnly: true }) };
+}
+
+/** The production backlog audit (part 7): counts only. */
+async function audit() {
+  const db = await signedIn();
+  const rec = await readRecord(db, {});
+  if (!rec) { console.log("resolve audit: no profile yet"); return; }
+  await loadProse();
+  const rules = await ruleHeldOf(db);
+  const jobs = rec.jobs;
+  console.log(`resolve audit: answer-blocked postings (parked, a question for the person) ${jobs.length}; human-check rules read ${rules ? "yes" : "no (ruleheld.mjs not on this branch)"}; in-house prose ${PROSE.write ? "yes" : "no (prose.mjs not on this branch)"}`);
+  // Mis-parked: nothing in the note the person could answer.
+  const noStops = jobs.filter((j) => !stopsOf(j.last_error).length);
+  const t0 = Date.now();
+  const plans = [];
+  for (const job of jobs) {
+    if (!stopsOf(job.last_error).length) continue;
+    try { plans.push({ job, plan: resolvePosting(job, rec.ctx) }); } catch { /* counted below */ }
+  }
+  const ms = Date.now() - t0;
+  const byCategory = {};
+  const byClass = {};
+  const refused = {};
+  let items = 0;
+  for (const { plan } of plans) for (const i of plan.items) {
+    items++;
+    bump(byCategory, i.category);
+    bump(byClass, i.cls);
+    if (i.refused) bump(refused, String(i.why ?? "").replace(/^verification refused: /, "").replace(/\(.*\)/, "").trim());
+  }
+  console.log(`resolve audit: postings with questions read ${plans.length}; parked with no question for the person in the note (incorrectly classified) ${noStops.length}; questions ${items}; ${ms} ms in all, ${items ? (ms / items).toFixed(1) : 0} ms a question; model calls 0`);
+  console.log(`resolve audit: questions by how they settle: ${list(byCategory)}`);
+  console.log(`resolve audit: questions by class: ${list(byClass)}`);
+  console.log(`resolve audit: answers refused by the independent check: ${list(refused)}`);
+  {
+    // Open-ended prose (A2's writer, in-house): written now, and still left for the person.
+    let written = 0, open = 0, openPostings = new Set();
+    for (const { job, plan } of plans) for (const i of plan.items) {
+      if (i.cut || (i.options ?? []).length || !writtenQuestion(i.question ?? "")) continue;
+      if (i.source === "generated") written++;
+      else if (i.source === "person") { open++; openPostings.add(job.id); }
+    }
+    console.log(`resolve audit: open-ended questions (professional response): written in-house now ${written}; left for the person ${open} on ${openPostings.size} posting(s)`);
+  }
+  // Postings: every question settled now; and by rule-held.
+  const ready = plans.filter(({ job, plan }) => plan.answerable && mayRelease(job, rec.ctx));
+  const guardOut = plans.filter(({ job, plan }) => plan.answerable && !mayRelease(job, rec.ctx)).length;
+  const heldToday = rules ? ready.filter(({ job }) => rules.today(job)).length : 0;
+  const heldFixed = rules ? ready.filter(({ job }) => rules.fixed(job)).length : 0;
+  console.log(`resolve audit: every question settled now ${plans.filter((x) => x.plan.answerable).length}; of them kept by the release guards (pressed, held, stopped twice) ${guardOut}; releasable ${ready.length}; of those a human-check rule would hold once queued (counted by T) today ${heldToday}, after T's fix ${heldFixed}; would be released today ${ready.length - heldToday}, after T's fix ${ready.length - heldFixed}`);
+  // By the posting's last open category: what each posting waits on.
+  const postingBy = {};
+  for (const { plan } of plans) {
+    if (plan.answerable) { bump(postingBy, "every question settled"); continue; }
+    const kinds = new Set(plan.items.filter((i) => i.source === "person").map((i) => (i.cut ? "cut short" : String(i.ask).startsWith("standing:") || i.ask === "availability:profile" ? "a standing preference" : /^(statement|fact|selfid|profile):/.test(String(i.ask)) ? "a one-time statement or fact" : String(i.ask).startsWith("k:") ? "a knowledge item" : "a question in its own words")));
+    bump(postingBy, kinds.size === 1 ? `only ${[...kinds][0]}` : `several kinds (${[...kinds].sort().join(" + ")})`);
+  }
+  console.log(`resolve audit: postings by what they still wait on: ${list(postingBy)}`);
+  // What each one-time item would release, once the person answers or authorizes it.
+  const open = plans.filter(({ plan }) => !plan.answerable);
+  const { items: remaining, order } = consolidate(open);
+  const byKind = {};
+  for (const e of remaining) bump(byKind, e.kind.startsWith("a question") ? e.kind : e.kind.split(":")[0]);
+  console.log(`resolve audit: distinct items left for the person ${remaining.length} (${list(byKind)}); cut short with no whole wording ${remaining.filter((e) => e.cut).length}`);
+  for (let i = 0; i < remaining.length && i < 40; i += 10) console.log(`resolve audit: items by postings freed alone (${i + 1}-${Math.min(i + 10, remaining.length)} of ${remaining.length}): ${remaining.slice(i, i + 10).map((e) => `${e.kind} on ${e.postings}, frees ${e.freesAlone}`).join("; ")}`);
+  console.log(`resolve audit: greedy order: ${order.slice(0, 20).map((o, i) => `${i + 1}. ${askKind(o.ask)} frees ${o.frees} (${o.freedSoFar})`).join("; ")}`);
+  const prefs = remaining.filter((e) => /^(standing:|availability:|fact:|statement:|selfid:)/.test(e.ask));
+  console.log(`resolve audit: one-time preferences, statements and facts: ${prefs.length} item(s) on ${new Set(prefs.flatMap((e) => e.jobIds)).size} posting(s); answering all of them frees ${(() => { const s = new Set(prefs.map((e) => e.ask)); return open.filter(({ plan }) => plan.asks.every((a) => s.has(a))).length; })()}`);
+  // Counterfactual: every standing preference authorized "Yes" (the person may say otherwise): the questions they reach.
+  const demand = {};
+  for (const { job, plan } of open) for (const i of plan.items) if (i.source === "person") for (const k of standingAsked(i.question ?? "", job.company ?? "")) bump(demand, k);
+  console.log(`resolve audit: questions each standing preference would reach once authorized: ${list(demand)}`);
+  {
+    // The owner's switch (declineUnchosen): self-identification nobody chose, on a list with a decline line.
+    let q = 0;
+    const would = new Set();
+    for (const { job, plan } of open) {
+      const left = plan.items.filter((i) => i.source === "person");
+      const declinable = left.filter((i) => selfIdCategory(i.question ?? "") && (i.options ?? []).some((o) => DECLINE_LINE.test(o)));
+      q += declinable.length;
+      if (declinable.length && declinable.length === left.length) would.add(job.id);
+    }
+    console.log(`resolve audit: unchosen self-identification on a list with a decline line ${q}; postings the owner's switch alone would free ${would.size}`);
+  }
+  // Statements already answered (the review's four and three more).
+  const st = Object.keys(rec.said);
+  console.log(`resolve audit: statements answered ${st.length} (${st.sort().join(", ") || "none"}); resume_complete ${rec.said.resume_complete ? `answered${rec.at.resume_complete && Date.parse(rec.at.resume_complete) >= Date.parse(GROUP_WORDING_AT) ? " in the group wording" : " before the group wording"}` : "not answered"}; availability profile ${workAvailability(rec.profileRow) ? "confirmed" : "not confirmed"}; standing answers authorized ${Object.keys(standingOf(rec.profileRow)).length}; held facts ${rec.held.length} (${rec.held.join(", ") || "none"})`);
+}
+
+/** Shared model requests per application, by consumer, from the rounds' own records (counts only). */
+async function capacity() {
+  const db = await signedIn();
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const runs = (await allRows(db, `runs?select=kind,detail,started_at&started_at=gte.${since}&order=started_at.desc`, 5000).catch(() => [])) ?? [];
+  const kinds = {};
+  for (const r of runs) bump(kinds, String(r.kind ?? "none"));
+  const n = (o, k) => Number(o?.[k]) || 0;
+  const t = { tried: 0, sent: 0, requests: 0, written: 0, picked: 0, pickCalls: 0, record: 0, saved: 0, model: 0, person: 0, cover: 0, tailor: 0, lanes: 0 };
+  const parts = {};
+  for (const r of runs.filter((x) => x.kind === "apply")) {
+    for (const l of r.detail?.lanes ?? []) {
+      if (!l || l.rehearsal) continue;
+      t.lanes++;
+      t.tried += n(l, "tried");
+      t.sent += n(l, "sent");
+      for (const [k, v] of Object.entries(l.parts ?? {})) parts[k] = (parts[k] ?? 0) + (Number(v) || 0);
+    }
+  }
+  const p = (k) => parts[k] ?? 0;
+  const modelParts = Object.entries(parts).filter(([k]) => /\bmodel\b|cover letter|tailor|written|free model|gemini|groq/i.test(k)).sort((a, b) => b[1] - a[1]);
+  console.log(`resolve capacity: rounds in 7 days by kind: ${list(kinds)}; apply lanes ${t.lanes}; applications tried ${t.tried}, sent ${t.sent}`);
+  console.log(`resolve capacity: model requests ${p("model request")}; answered ${p("model request answered")}; refused at the free limit ${p("model request refused: free limit reached (429)")}; to another provider ${p("model request to another free provider")}`);
+  console.log(`resolve capacity: questions: model asked for a written answer ${p("model asked for an answer")}; model asked to pick from a list ${p("model asked to pick from a list")} (${p("model call for list picks")} calls); settled by the record ${p("question settled by the record, no model")}; by a saved answer ${p("question settled by a saved answer")}; by the model ${p("question settled by the model")}; left for the person ${p("question left for the person")}`);
+  console.log(`resolve capacity: every part naming a model, a cover letter or tailoring (top 25): ${modelParts.slice(0, 25).map(([k, v]) => `${k} = ${v}`).join(" | ") || "none"}`);
+  // Scoring rounds (src/lib/score.server.ts writes its stats as the detail).
+  const score = runs.filter((x) => x.kind === "score");
+  const sk = {};
+  for (const r of score) for (const [k, v] of Object.entries(r.detail ?? {})) if (typeof v === "number") sk[k] = (sk[k] ?? 0) + v;
+  console.log(`resolve capacity: scoring rounds ${score.length}; their numbers summed: ${Object.entries(sk).map(([k, v]) => `${k} ${v}`).join("; ") || "none"}`);
+  const other = runs.filter((x) => !["apply", "score"].includes(String(x.kind)));
+  const ok = {};
+  for (const r of other) for (const [k, v] of Object.entries(r.detail ?? {})) if (typeof v === "number" && /model|gemini|groq|ai|llm|tailor|cover|request/i.test(k)) ok[`${r.kind}.${k}`] = (ok[`${r.kind}.${k}`] ?? 0) + v;
+  console.log(`resolve capacity: other rounds' model-related numbers: ${Object.entries(ok).map(([k, v]) => `${k} ${v}`).join("; ") || "none"}`);
+  if (t.tried) console.log(`resolve capacity: per application tried: model requests ${(p("model request") / t.tried).toFixed(2)}; written-answer requests ${(p("model asked for an answer") / t.tried).toFixed(2)}; list-pick calls ${(p("model call for list picks") / t.tried).toFixed(2)}`);
+}
+
+/** The pass itself, for each person (forusers.mjs): the button's job. Writes the release and the pass's record. */
+async function pass() {
+  const db = await signedIn();
+  const rules = await ruleHeldOf(db);
+  const r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
+  console.log(`resolve all: postings read ${r.postings}; questions ${r.items}, settled ${r.resolved}; released ${r.released} of ${r.releasable} releasable; items left for the person ${r.remaining.length}`);
+}
+
+const mode = process.argv[2];
+if (process.env.RESOLVEALL_IMPORT_ONLY !== "1" && /resolveall\.mjs$/.test(process.argv[1] ?? "") && mode) {
+  const run = { audit, capacity, pass }[mode];
+  if (!run) { console.error("resolveall: audit | capacity | pass"); process.exit(2); }
+  run().catch((err) => { console.error(`resolveall: ${String(err?.message ?? err).slice(0, 120)}`); process.exit(1); });
+}
+
+/**
+ * The applier's one hook (apply.mjs answerQuestion), on a live form where
+ * the record left a question open: a standing answer the person authorized,
+ * or, for voluntary self-identification nobody chose, the category's own
+ * words of declining (a list then takes its own decline line; one with
+ * none is left, and the posting waits). Null otherwise. Pure.
+ */
+export function applierAnswer(label, p = {}, prefs = null) {
+  try {
+    const s = standingAnswer(label, [], p ?? {}, String(p?.posting_company ?? ""));
+    if (s?.answer) return s.answer;
+  } catch { /* nothing */ }
+  if (!declineUnchosen()) return null;
+  const cat = selfIdCategory(label);
+  if (!cat) return null;
+  const pref = (prefs ?? p?.selfid ?? {})[cat];
+  if (pref?.choice) return null;
+  return SELFID[cat]?.declined ?? null;
+}

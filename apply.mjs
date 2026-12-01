@@ -89,6 +89,7 @@ import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecor
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
+import { applierAnswer } from "./resolveall.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -1153,6 +1154,10 @@ function answerQuestion(label, p) {
     // The posting's minimum qualifications, pay, voluntary self-identification
     // (intel.mjs): where the record leaves one open, no rule below answers it.
     if (intelWaits(label, p)) return null;
+    // fc/answers: a standing answer the person authorized once
+    // (resolveall.mjs applierAnswer), as the Resolve All pass that
+    // released the posting read it.
+    { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs); if (s) return s; }
   }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the

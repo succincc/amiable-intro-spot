@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all; supply (the supply report only); review (the independent review's questions only)"
+        description: "all; supply (the supply report only); review (the independent review's questions only); answers (the answer backlog and model requests by consumer only)"
         type: choice
         required: false
         default: "all"
-        options: ["all", "supply", "review"]
+        options: ["all", "supply", "review", "answers"]
   schedule:
     - cron: "17 11 * * *"
 
@@ -25,14 +25,14 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.event.inputs.only == 'answers' && 20 || 5 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - name: Hold the record against the evidence
-        if: github.event.inputs.only != 'supply' && github.event.inputs.only != 'review'
+        if: github.event.inputs.only != 'supply' && github.event.inputs.only != 'review' && github.event.inputs.only != 'answers'
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -42,7 +42,7 @@ jobs:
           set -o pipefail
           node forusers.mjs audit.mjs | tee "$RUNNER_TEMP/audit.txt"
       - name: The resume as it is against the resume as written, same postings
-        if: always() && github.event.inputs.only != 'supply' && github.event.inputs.only != 'review'
+        if: always() && github.event.inputs.only != 'supply' && github.event.inputs.only != 'review' && github.event.inputs.only != 'answers'
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -50,7 +50,7 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs benchmark.mjs
       - name: What postings ask for that the profile does not show, put to the person
-        if: always() && github.event.inputs.only != 'supply' && github.event.inputs.only != 'review'
+        if: always() && github.event.inputs.only != 'supply' && github.event.inputs.only != 'review' && github.event.inputs.only != 'answers'
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -59,7 +59,7 @@ jobs:
         run: node forusers.mjs gaps.mjs
       # Which sources and which employers the qualified postings came from.
       - name: Where the qualified postings come from
-        if: always() && github.event.inputs.only != 'review'
+        if: always() && github.event.inputs.only != 'review' && github.event.inputs.only != 'answers'
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -91,3 +91,22 @@ jobs:
           done
           echo "---- everyone else, the digests ----"
           cat "$RUNNER_TEMP/audit.txt" "$RUNNER_TEMP/supply.txt" 2>/dev/null | sed -n '/^==== person 2 /,$p' | grep -E "^(==== person|DIGEST|SUPPLY|WRONG)" | cut -c1-500 || true
+      # The answer backlog (resolveall.mjs audit): every question a parked
+      # posting waits on, by how it settles (already answered, the resume, a
+      # calculation, the confirmed profile, a standing preference, prose, the
+      # person), what would be released, and what each one-time item frees;
+      # then shared model requests by consumer (resolveall.mjs capacity).
+      # Agent T's human-check rules are read from fc/thru2 where it is there,
+      # so a posting both hold is counted once (by T). Reads only; counts only.
+      - name: The answer backlog and model requests by consumer (counts only)
+        if: github.event.inputs.only == 'answers'
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
+        run: |
+          if git fetch -q --depth=1 origin fc/thru2 2>/dev/null && git show FETCH_HEAD:ruleheld.mjs > "$RUNNER_TEMP/ruleheld.mjs" 2>/dev/null; then export RULEHELD_PATH="$RUNNER_TEMP/ruleheld.mjs"; fi
+          node forusers.mjs resolveall.mjs audit
+          node forusers.mjs resolveall.mjs capacity
