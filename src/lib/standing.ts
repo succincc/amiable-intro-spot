@@ -86,7 +86,9 @@ export function standingValue(key: StandingKey, v: unknown): string | null {
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 && n <= 500 ? String(Math.round(n)) : null;
   }
-  const t = String(v ?? "").trim().slice(0, 80);
+  const t = String(v ?? "")
+    .trim()
+    .slice(0, 80);
   return t || null;
 }
 

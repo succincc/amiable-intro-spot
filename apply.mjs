@@ -1157,7 +1157,7 @@ function answerQuestion(label, p) {
     // fc/answers: a standing answer the person authorized once
     // (resolveall.mjs applierAnswer), as the Resolve All pass that
     // released the posting read it.
-    { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs); if (s) return s; }
+    { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs, ROLE_ROWS); if (s) return s; }
   }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the

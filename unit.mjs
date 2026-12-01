@@ -7991,5 +7991,67 @@ if (process.features?.typescript) {
     [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src), /availabilityAnswer\(label, workAvailability\(p\)\)/.test(src)],
     [false, false, true, true]);
 }
+{
+  // fc/answers (agent A1): standing answers (standing.mjs), the Resolve All
+  // pass (resolveall.mjs), the answer benchmark (answerbench.mjs).
+  const fs = await import("node:fs");
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const st = await import("./standing.mjs");
+  const ra = await import("./resolveall.mjs");
+  const AT = "2026-12-01T00:00:00Z";
+  const own = { standing_answers: { drug_screen: { value: "Yes", at: AT }, background_check: { value: "Yes", at: AT }, lift_pounds: { value: "50", at: AT }, reliable_transportation: { value: "Yes", at: AT }, accuracy_attestation: { value: "Yes", at: AT }, how_heard: { value: "Company website", at: AT }, bogus: { value: "Yes", at: AT }, english: { value: "maybe", at: AT } } };
+  const say = (q, o = ["Yes", "No"], p = own) => st.standingAnswer(q, o, p)?.pick ?? null;
+  check("standing: consent read as consent, the other way round turned round, a lift by its weight; history, passing, follow-ups and other meanings never",
+    [say("If offered the position, are you willing to submit to a pre-employment drug screen?"), say("Would you object to a background check?"), say("Are you able to lift and carry up to 50 lbs?"), say("Are you able to lift 75 pounds?"),
+      say("Do you have reliable transportation to and from work?"), say("Have you ever failed a drug test?"), say("Can you pass a drug screen?"), say("Do you own a personal vehicle?"),
+      say("If yes, please explain"), say("Do you consent to a background check, including a credit check?"), say("Are you willing to undergo a drug screen and a background check?"),
+      say("Do you consent to a background check?", ["Yes, I consent", "No, I do not consent"]), say("How did you hear about us?", ["LinkedIn", "Indeed", "Company Website"]),
+      say("I certify that the information provided is true and complete.", ["I agree", "I do not agree"]), say("I agree to the arbitration terms and certify the information is true", ["I agree"])],
+    ["Yes", "No", "Yes", "No", "Yes", null, null, null, null, null, "Yes", "Yes, I consent", "Company Website", "I agree", null]);
+  check("standing: only keys it knows, with a value of their kind and a time; nothing without the person's own entry",
+    [Object.keys(st.standingOf(own)).sort(), say("Are you willing to take a drug test?", ["Yes", "No"], {}), st.withStanding({}, { smoker: "No" }), st.withStanding({}, { lift_pounds: "60" }, new Date(AT)).lift_pounds],
+    [["accuracy_attestation", "background_check", "drug_screen", "how_heard", "lift_pounds", "reliable_transportation"], null, null, { value: "60", at: "2026-12-01T00:00:00.000Z" }]);
+  const ctx = { profile: { ...own, resume_text: "", needs_sponsorship: "No", work_authorized: "Yes", over_18: "Yes", statements: { resume_complete: "Yes" } }, roles: [{ title: "Warehouse Associate", company: "A", start_date: "2023-01", end_date: "" }, { title: "Forklift Operator", company: "B", start_date: "2022-06", end_date: "2023-06" }, { title: "Stocker", company: "C", start_date: "2021-01", end_date: "2022-05" }], answers: [], selfid: {} };
+  const ans = (q, o = ["Yes", "No"]) => ra.resolveQuestion(q, o, ctx).answer ?? null;
+  check("resolveall: negation and less-than turned round; under 18; authorized without sponsorship; protected topics and prose for a yes or no never answered",
+    [ans("Do you NOT require visa sponsorship to work in the United States?"), ans("Are you under 18 years of age?"), ans("Are you authorized to work in the U.S. without employer sponsorship?"),
+      ans("Do you have less than 2 years of experience?"), ans("Have you ever been convicted of a felony?"), ans("Do you use tobacco products?"), ans("Gender", ["Male", "Female", "Decline to self-identify"])],
+    ["Yes", "No", "Yes", "No", null, null, null]);
+  check("resolveall: years over overlapping jobs merged (six, not six and a half), years as a title over a complete history, management never a No from titles",
+    [ans("Do you have more than 6 years of experience?"), ans("How many years of experience do you have as a Registered Nurse?", []), ra.roleYears({ kind: "management" }, ctx.roles, ctx.profile), ra.roleYears({ kind: "management" }, [{ title: "Shift Supervisor", company: "D", start_date: "2020-01", end_date: "2022-12" }, ...ctx.roles], ctx.profile)?.hi],
+    ["No", "0", null, Infinity]);
+  const job = (id, stops, extra = {}) => ({ id, company: "Widget Example", status: "needs_help", help_reason: "incomplete", applied_at: null, last_error: `Filled 4 fields. Stopped before clicking: ${stops}`, ...extra });
+  const jobs = [job("a", "Are you willing to take a drug test?"), job("b", "Are you willing to take a drug test?", { submitted_at: AT }), job("c", "Are you willing to take a drug test?", { send_hold: "uncertain" }), job("d", "Have you ever been convicted of a felony?"), job("e", "Are you willing to take a drug test?; Have you ever been convicted of a felony?")];
+  const patched = [];
+  const db = async (path, init) => {
+    if (init?.method === "PATCH") { patched.push(path); return null; }
+    if (path.startsWith("profile")) return [{ id: 1, ...ctx.profile }];
+    if (path.startsWith("jobs")) return jobs;
+    if (path.startsWith("experience")) return ctx.roles;
+    return [];
+  };
+  const r = await ra.resolvePass({ db });
+  check("resolveall: the pass releases only what every question settles, never one pressed or held, and consolidates what is left (one item, the postings it frees)",
+    [r.releasedIds, patched.length, /submitted_at=is\.null/.test(patched[0] ?? "") && /send_hold=is\.null/.test(patched[0] ?? ""), r.remaining.map((e) => [e.postings, e.freesAlone])],
+    [["a"], 1, true, [[2, 2]]]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("resolveall: the applier's one hook, after the record and its intel wait; the round's pass through answerback; no model in the pass",
+    [/if \(intelWaits\(label, p\)\) return null;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}/.test(src),
+      /resolvePosting\(r, rctx\)/.test(fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8")),
+      /model: false/.test(fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8"))],
+    [true, true, true]);
+  // The panel's copy of the keys, labels and kinds is the engine's.
+  const ts = fs.readFileSync(new URL("./src/lib/standing.ts", import.meta.url), "utf8");
+  const body = ts.slice(ts.indexOf("export const STANDING"), ts.indexOf("export const STANDING_KEYS"));
+  const tsKeys = [...body.matchAll(/^  ([a-z_]+): \{/gm)].map((m) => m[1]);
+  check("standing: the panel's keys are the engine's, in order, with the same questions", [tsKeys, st.STANDING_KEYS.filter((k) => !body.includes(st.STANDING[k].label))], [st.STANDING_KEYS, []]);
+  const bench = await import("./answerbench.mjs");
+  const dev = bench.run("complete");
+  const h1 = bench.run("complete", bench.PEOPLE, bench.HELDOUT);
+  const h2 = bench.run("complete", bench.PEOPLE, bench.HELDOUT2);
+  check("answerbench: no wrong answer on the development and both held-out sets, every model unavailable, no network",
+    [dev.t.wrong, h1.t.wrong, h2.t.wrong, dev.t.modelCalls + h1.t.modelCalls + h2.t.modelCalls, dev.t.correctAnswered >= 230, h1.t.correctAnswered >= 150, h2.t.correctAnswered >= 100],
+    [0, 0, 0, 0, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

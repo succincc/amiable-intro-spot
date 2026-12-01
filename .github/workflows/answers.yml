@@ -8,7 +8,8 @@ name: answers
 
 on:
   repository_dispatch:
-    types: [answers]
+    # resolve: the panel's "Resolve All & Resume Applying" (resolveall.functions.ts).
+    types: [answers, resolve]
   workflow_dispatch:
 
 concurrency:
@@ -56,3 +57,17 @@ jobs:
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}
           DRY_RUN: "true"
         run: node forusers.mjs apply.mjs
+      # The Resolve All pass (resolveall.mjs pass): every question the record,
+      # a calculation or a standing answer settles, checked again; each
+      # parked posting whose questions are all settled back in the queue
+      # (never one pressed or held; the claim's cap, STOP and radius still
+      # apply); what is left kept for the panel. Each person's own rows.
+      - name: Resolve All, for the panel's button
+        if: github.event.action == 'resolve'
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          RESOLVE_SOURCE: button
+        run: node forusers.mjs resolveall.mjs pass

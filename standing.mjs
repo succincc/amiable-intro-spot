@@ -40,6 +40,8 @@ const FOLLOW_UP = /^(if (yes|so|no|applicable|not|you answered|other)\b|please (
 const HISTORY = /\b(have|has|had) you (ever|previously|at any time|in the past)\b|\bever (been|failed|refused|tested|had)\b|\bin the (past|last) \d+|\bconvict\w*|\bcriminal (record|history|conviction)\b|\bpending (charges?|case)\b|\bfelon\w*|\bmisdemeanou?r\b/;
 /** The offer or hire a consent is conditional on: read as the question itself. */
 const UPON = /^(if (you are |you re |we )?(offered|hired|selected|extended an offer|made an offer|given an offer|chosen|successful)( (the|this|a|an) (position|job|role|opportunity|offer)( of employment)?| employment| for (the|this) (position|job|role))?|upon (an |receiving an )?(offer|hire|hiring|acceptance)( of employment)?|as a condition of (employment|hire|your employment)|prior to (employment|hire|starting))\s+/;
+/** An "and" that joins one phrase, not two questions. */
+const ONE_PHRASE = /\b(to and from|lift and carry|lift and\/or carry|lifting and carrying|read,? write,? and speak|speak,? read,? and write|read and write|drug and alcohol|background and reference|true,? complete,? and (accurate|correct)|true and (complete|correct|accurate))\b/gi;
 const WILLING = /\b(willing|consent|agree|submit|undergo|take|complete|participate|authori[sz]e|comply|able to (take|complete|submit|undergo)|ok with|okay with|open to)\b/;
 const AGAINST = /\b(unwilling|not willing|object to|objection to|refuse|decline|opposed to|not (consent|agree|submit|undergo|take))\b/;
 
@@ -147,8 +149,9 @@ export function standingAsked(question, company = "") {
   });
   if (!keys.length) return [];
   // Two conditions in one ("18 or older and able to lift 50 pounds"): only
-  // where every condition is one of these keys; screening.mjs reads it.
-  if (isCompound(question) && keys.length < 2) return [];
+  // where every condition is one of these keys; screening.mjs reads it. An
+  // "and" inside one phrase ("to and from work", "lift and carry") is not two.
+  if (isCompound(String(question ?? "").replace(ONE_PHRASE, " ")) && keys.length < 2) return [];
   return keys;
 }
 
@@ -198,6 +201,11 @@ export function standingAnswer(question, options = [], profile = {}, company = "
   if (STANDING[keys[0]].kind === "ack") pick = lines.find((o) => /^(yes|i (agree|certify|acknowledge|confirm|attest)|agree|i do|true|accept)\b/i.test(o) && !/\bnot\b|\bdisagree\b/i.test(o)) ?? null;
   else if (STANDING[keys[0]].kind === "text") pick = fitAnswer(answer, lines, question) ?? howHeardLine(answer, lines);
   else pick = fitAnswer(answer, lines, question);
+  // "Yes, I consent" / "No, I do not consent": the one line that starts with the answer.
+  if (!pick && (answer === "Yes" || answer === "No")) {
+    const starts = lines.filter((o) => (answer === "Yes" ? /^yes\b/i.test(o) && !/\bnot\b|\bdon ?t\b/i.test(o) : /^no\b/i.test(o)));
+    if (starts.length === 1) pick = starts[0];
+  }
   if (!pick || !lines.includes(pick)) return null;
   return { answer, pick, keys, class: "preference", at, rule, negated: neg };
 }

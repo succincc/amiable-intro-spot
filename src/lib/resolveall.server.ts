@@ -53,12 +53,36 @@ export type ResolveState = {
 
 export type StandingState = {
   ready: boolean;
-  questions: { key: string; label: string; kind: string; value: string | null; at: string | null }[];
+  questions: {
+    key: string;
+    label: string;
+    kind: string;
+    value: string | null;
+    at: string | null;
+  }[];
 };
 
-function view(row: Record<string, unknown> | null | undefined): ResolvePassView | null {
+type PassRow = {
+  source?: string;
+  at?: string | null;
+  resolved?: number;
+  released?: number;
+  remaining_count?: number;
+  remaining?: unknown;
+  requested_at?: string | null;
+};
+type RemainingRow = {
+  ask?: string;
+  kind?: string;
+  label?: string;
+  options?: unknown;
+  postings?: number;
+  frees_alone?: number;
+};
+
+function view(row: PassRow | null | undefined): ResolvePassView | null {
   if (!row) return null;
-  const remaining = Array.isArray(row.remaining) ? (row.remaining as Record<string, unknown>[]) : [];
+  const remaining = Array.isArray(row.remaining) ? (row.remaining as RemainingRow[]) : [];
   return {
     source: row.source === "button" ? "button" : "round",
     at: String(row.at ?? ""),
@@ -88,8 +112,9 @@ export async function readResolve(db: Db): Promise<ResolveState> {
     .eq("help_reason", "incomplete")
     .is("applied_at", null);
   const waitingPostings = parked.error ? 0 : (parked.count ?? 0);
-  if (error) return { ready: false, last: null, requestedAt: null, pending: false, waitingPostings };
-  const rows = (data ?? []) as Record<string, unknown>[];
+  if (error)
+    return { ready: false, last: null, requestedAt: null, pending: false, waitingPostings };
+  const rows = (data ?? []) as PassRow[];
   const newest = rows
     .filter((r) => r.at && Date.parse(String(r.at)) > 0)
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
@@ -106,7 +131,10 @@ export async function markRequested(db: Db): Promise<boolean> {
   const now = new Date().toISOString();
   const { data } = await db.from("resolve_passes").select("source").eq("source", "button").limit(1);
   if ((data ?? []).length) {
-    const { error } = await db.from("resolve_passes").update({ requested_at: now }).eq("source", "button");
+    const { error } = await db
+      .from("resolve_passes")
+      .update({ requested_at: now })
+      .eq("source", "button");
     return !error;
   }
   const { error } = await db
@@ -116,7 +144,11 @@ export async function markRequested(db: Db): Promise<boolean> {
 }
 
 export async function readStanding(db: Db): Promise<StandingState> {
-  const { data, error } = await db.from("profile").select("standing_answers").limit(1).maybeSingle();
+  const { data, error } = await db
+    .from("profile")
+    .select("standing_answers")
+    .limit(1)
+    .maybeSingle();
   const own: StandingAnswers =
     !error && data?.standing_answers && typeof data.standing_answers === "object"
       ? (data.standing_answers as StandingAnswers)
@@ -143,11 +175,18 @@ export async function saveStanding(
       ? ((input as { answers?: unknown }).answers ?? input)
       : null;
   if (!given || typeof given !== "object") return { ok: false, error: "Nothing to save." };
-  const { data, error } = await db.from("profile").select("standing_answers").limit(1).maybeSingle();
+  const { data, error } = await db
+    .from("profile")
+    .select("standing_answers")
+    .limit(1)
+    .maybeSingle();
   if (error) return { ok: false, error: "Saving standing answers is not switched on yet." };
   const next = withStanding(data?.standing_answers ?? {}, given as Record<string, unknown>);
   if (!next.ok) return { ok: false, error: next.error };
-  const { error: e2 } = await db.from("profile").update({ standing_answers: next.answers }).eq("id", 1);
+  const { error: e2 } = await db
+    .from("profile")
+    .update({ standing_answers: next.answers })
+    .eq("id", 1);
   if (e2) return { ok: false, error: "Your standing answers could not be saved." };
   return { ok: true };
 }

@@ -48,7 +48,10 @@ import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
 import { selfIdCategory, selfIdPrefs, SELFID } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
-import { topicOf } from "./options.mjs";
+import { topicOf, fitAnswer, rangeOf } from "./options.mjs";
+import { isCompound, conditionsOf } from "./screening.mjs";
+import { stretch } from "./knowledge.mjs";
+import { intelOn } from "./intel.mjs";
 import { questionKey } from "./normalize.mjs";
 import { knowledgeAnswer, resumeSkills, resumeEducation } from "./knowledge.mjs";
 import { heldFacts, asVerified, statementsFrom } from "./factgate.mjs";
@@ -132,6 +135,107 @@ export function askFor(question, company = "", p = {}, base = null) {
   return base ?? askOf(question, company, p);
 }
 
+/** "Do you NOT require ...", "Are you not ...": the question asked the other way round. */
+const NOT_FORM = /^(do|does|are|is|will|would|can|could|have|has|did) you not\b/;
+export function negatedForm(question) {
+  return NOT_FORM.test(questionKey(question));
+}
+
+/**
+ * Prose about one kind of experience the record must show before it is
+ * written for the person ("describe your experience leading a team"), and
+ * prose only the person can give (a time they failed, a conflict, a gap):
+ * { supported, why }. The in-house writer (A2) decides for itself where it
+ * is present; this holds the answer path's own template to the same line.
+ */
+const ONLY_THEIRS_PROSE = /\b(a time (when )?you|tell us about a time|weakness\w*|failure|failed|mistake|conflict|gaps? in (your )?(employment|work)|employment gaps?|why did you leave|reason for leaving|terminated|fired)\b/;
+const PROSE_NEEDS = [
+  [/\b(lead|leading|led|leadership|supervis\w*|managing (a |the )?(team|staff|people|employees)|manage (a |the )?(team|staff|people))\b/, /\b(led|lead (a|the)|leader\w*|supervis\w*|managed (a |the )?(team|staff|crew|\d+)|manager|team of|mentor\w*|trained \d+|direct reports?)\b/i],
+  [/\b(budget\w*|p and l|profit and loss)\b/, /\b(budget\w*|p&l|profit)\b/i],
+  [/\b(sales|quota|revenue)\b/, /\b(sales|sold|quota|revenue|seller|upsell\w*)\b/i],
+];
+export function proseSupported(question, resume = "") {
+  const k = questionKey(question);
+  if (ONLY_THEIRS_PROSE.test(k)) return { supported: false, why: "prose only the person can give" };
+  for (const [asks, shows] of PROSE_NEEDS) if (asks.test(k) && !shows.test(String(resume ?? ""))) return { supported: false, why: "the record shows none of what it asks about" };
+  return { supported: true, why: null };
+}
+
+// ---------------------------------------------------------------------------
+// Years in a kind of role, over the dated jobs on record (merged, never
+// counted twice): management, and "as a <title>"
+// ---------------------------------------------------------------------------
+const MGMT_ASKS = /\b(management|managerial|supervisory|people management|managing (people|staff|a team|teams|employees|others)|supervising (people|staff|a team|teams|employees|others)|as an? (manager|supervisor))\b/;
+const MGMT_TITLE = /\b(manager|supervisor|director|head of|superintendent|foreman|forewoman|chief|vice president|vp|president|general manager)\b/i;
+const MGMT_MAYBE = /\b(assistant|associate|deputy|lead|team lead|coordinator|shift lead|crew lead)\b/i;
+const NOT_A_TITLE = /\b(experience|role|position|capacity|field|industry|setting|environment|similar|related|relevant|equivalent)\b/;
+/** What kind of role a question asks years of: { kind: "management" } | { kind: "title", words } | null. On a questionKey. */
+export function roleYearsAsked(k) {
+  if (!/\byears?\b/.test(k)) return null;
+  if (MGMT_ASKS.test(k) && !/\b(project|product|property|case|account|program|risk|data|records?|inventory|time|vendor|change|quality)\s+management\b/.test(k)) return { kind: "management" };
+  const m = k.match(/\b(?:as an?|working as an?|employed as an?)\s+([a-z][a-z ]{2,40}?)(?:\s+(?:in|at|for|with|role|position)\b.*)?$/);
+  if (m && !NOT_A_TITLE.test(m[1])) return { kind: "title", words: m[1].trim().split(" ").filter((w) => w.length > 1 && !["a", "an", "the"].includes(w)) };
+  return null;
+}
+const months = (spans) => { const set = new Set(); for (const [a, b] of spans) for (let x = a; x < b && set.size < 1200; x++) set.add(x); return set.size; };
+/**
+ * Years in the kind of role asked, from the person's dated jobs: { lo, hi,
+ * evidence } (hi Infinity unless the person said their resume lists every
+ * employer and every job is dated). Overlapping jobs count once. Pure.
+ */
+export function roleYears(asked, roles = [], p = {}, now = new Date()) {
+  const rows = (roles ?? []).filter((r) => r && r.title).map((r) => ({ r, st: stretch(r.start_date, r.end_date, now) }));
+  if (!rows.length || rows.some((x) => !x.st)) return null;
+  const title = (r) => questionKey(r.title ?? "");
+  const sure = (r) => asked.kind === "management" ? MGMT_TITLE.test(r.title) && !MGMT_MAYBE.test(r.title) : asked.words.every((w) => title(r).split(" ").includes(w));
+  const maybe = (r) => asked.kind === "management" ? MGMT_TITLE.test(r.title) || MGMT_MAYBE.test(r.title) : sure(r);
+  const yes = rows.filter((x) => sure(x.r));
+  const lo = months(yes.map((x) => x.st.lo)) / 12;
+  const complete = p?.statements?.resume_complete === "Yes";
+  // An upper bound only for a job title ("as a nurse") over a history the
+  // person confirmed complete; management can be part of any job's duties,
+  // so its titles never prove a No.
+  const hi = complete && asked.kind === "title" ? months(rows.filter((x) => maybe(x.r)).map((x) => x.st.hi)) / 12 : Infinity;
+  if (!yes.length && hi === Infinity) return null;
+  return { lo, hi, evidence: yes.map((x) => `${x.r.title}, ${x.r.company ?? ""} (${x.r.start_date} - ${x.r.end_date || "Present"})`) };
+}
+/** The answer the years settle, in the list's words where there is a list: string or null. Pure. */
+export function yearsAnswer(question, lines, iv) {
+  const k = questionKey(question);
+  const lo = Math.floor(iv.lo + 1e-9);
+  const hi = iv.hi === Infinity ? Infinity : Math.floor(iv.hi + 1e-9);
+  const th = k.match(/\b(?:at least|minimum of|a minimum of|more than|over|in excess of)\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:\+|or more)\s*years?\b/);
+  if (th && /^(do|have|are|did|would|is)\b/.test(k)) {
+    const n = Number(th[1] ?? th[2]);
+    const strict = /\b(more than|over|in excess of)\b/.test(k);
+    const v = (strict ? iv.lo > n : iv.lo >= n) ? "Yes" : (strict ? iv.hi <= n : iv.hi < n) ? "No" : null;
+    return v && lines.length ? fitAnswer(v, lines, question) : v;
+  }
+  if (lines.length >= 2) {
+    const holds = lines.filter((o) => { const r = rangeOf(o); if (!r) return false; const top = r.hi === null ? Infinity : r.hi; return (r.loOpen ? iv.lo > r.lo : lo >= r.lo) && (r.hiOpen ? iv.hi < top : hi <= top); });
+    return holds.length === 1 ? holds[0] : null;
+  }
+  if (!lines.length && /\bhow many\b|^(years|number of years)\b/.test(k) && lo === hi) return String(lo);
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// A language the person's own resume says they speak (never a No from absence)
+// ---------------------------------------------------------------------------
+const LANGS = ["spanish", "french", "mandarin", "cantonese", "chinese", "vietnamese", "korean", "german", "portuguese", "tagalog", "arabic", "russian", "japanese", "hindi", "italian", "polish", "haitian creole", "creole", "urdu", "bengali", "gujarati", "punjabi"];
+export function languageAnswer(question, resume = "") {
+  const k = questionKey(question);
+  if (!/^(are|do|can|is) you\b/.test(k) || !/\b(bilingual|fluent\w*|speak|proficien\w*|conversational)\b/.test(k)) return null;
+  const asked = LANGS.filter((l) => new RegExp(`\\b${l}\\b`).test(k));
+  if (asked.length !== 1) return null;
+  const l = asked[0];
+  const text = String(resume ?? "").toLowerCase();
+  const says = new RegExp(`\\b(bilingual[^.\\n]{0,30}\\b${l}\\b|\\b${l}\\b[^.\\n]{0,20}\\b(bilingual|fluent|native)|fluent (in )?[a-z ,/]{0,30}\\b${l}\\b|\\b${l}\\b \\((fluent|native|bilingual)\\))`).test(text);
+  if (!says) return null;
+  if (/\bconversational|basic|some\b/.test(k) && !/\bfluent|bilingual|native\b/.test(k)) return "Yes";
+  return "Yes";
+}
+
 /**
  * Checked again, independently of what produced it, against the record and
  * the form: { ok, why }. Pure.
@@ -140,17 +244,21 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
   const a = String(r?.answer ?? "").trim();
   if (!a) return { ok: false, why: "no answer" };
-  if (lines.length && !a.split(", ").every((x) => lines.includes(x))) return { ok: false, why: "not a line of the form's own list" };
+  if (lines.length && !lines.includes(a) && !a.split(", ").every((x) => lines.includes(x))) return { ok: false, why: "not a line of the form's own list" };
   const company = String(ctx.profile?.posting_company ?? ctx.posting?.company ?? "");
   let t = "other";
   try { t = topicOf(question, company); } catch { t = "other"; }
   if (PROTECTED.has(t) && (r.source === "preference" || r.source === "generated")) return { ok: false, why: `a protected topic (${t}) from a preference or prose` };
+  // A General Educational Development line only where the record says GED.
+  if (/\bged\b/i.test(a) && !/\b(high school|diploma)\b/i.test(a) && !/\b(ged|general (educational|education) (development|diploma)|equivalency)\b/i.test(`${ctx.profile?.education_level ?? ""} ${ctx.profile?.resume_text ?? ""}`)) return { ok: false, why: "a GED line for a record that says no GED" };
   if (r.source === "generated") {
     if (lines.length) return { ok: false, why: "prose for a list" };
+    const sup = proseSupported(question, ctx.profile?.resume_text ?? "");
+    if (!sup.supported && !r.sources) return { ok: false, why: sup.why };
     if (YES_NO_START.test(questionKey(question, company)) && !writtenQuestion(question)) return { ok: false, why: "prose for a yes or no" };
     if (!writtenSound(a, { resume: ctx.profile?.resume_text ?? "", job: ctx.posting ?? { company } })) return { ok: false, why: "the prose says what the record does not" };
   }
-  if (r.source === "preference") {
+  if (r.source === "preference" && !r.compound) {
     const again = standingAnswer(question, lines, ctx.profile ?? {}, company);
     if (!again || (again.pick ?? again.answer) !== a) return { ok: false, why: "the standing answer does not read the same again" };
   }
@@ -173,13 +281,42 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
  * person's standing self-identification choices, selfid.mjs selfIdPrefs).
  * No model: a free model only ever enhances, in the applier.
  */
-export function resolveQuestion(question, options = [], ctx = {}) {
-  const p = ctx.profile ?? {};
+export function resolveQuestion(question, options = [], ctx0 = {}) {
+  const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
+  const p = ctx.profile;
   const company = String(p.posting_company ?? ctx.posting?.company ?? "");
   const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
   const t0 = Date.now();
+  // Asked the other way round ("Do you NOT require sponsorship?"): the
+  // question as it is meant, answered, then turned round; a yes or a no only.
+  // "less than 3 years" is "at least 3 years" turned round.
+  const less = /^(do|have|are|is|did) you\b/.test(questionKey(question)) && /\b(less than|fewer than|under) \d{1,2} years?\b/.test(questionKey(question)) && !/\bage|old\b/.test(questionKey(question));
+  if ((negatedForm(question) || less) && !ctx.positive) {
+    const positive = less ? String(question).replace(/\b(less than|fewer than|under)\s+(\d{1,2})\s+years?/i, "at least $2 years") : String(question).replace(/\b(you)\s+not\b/i, "$1");
+    const r0 = resolveQuestion(positive, ["Yes", "No"], { ...ctx0, positive: true });
+    const v = r0.answer === "Yes" ? "No" : r0.answer === "No" ? "Yes" : null;
+    const pick = v && lines.length ? fitAnswer(v, lines, positive) : v;
+    if (r0.source !== "person" && pick) {
+      const c = classOfPlan(r0);
+      return { ...r0, answer: pick, why: `asked the other way round: ${r0.why ?? ""}`.trim(), cls: c.cls, category: c.category, ms: Date.now() - t0, verified: true };
+    }
+    return { source: "person", answer: null, ask: askFor(question, company, p, null), modelCalls: 0, why: "asked the other way round, and the question as meant is not settled", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
+  }
   let r = planAnswer(question, lines, { ...ctx, model: false });
   let base = r.ask ?? null;
+  // The person's own standing answer outranks a configured default of the
+  // applier's option rules; where it does not fit this list, the person.
+  if (r.source === "derived" && /option rules/.test(String(r.why ?? ""))) {
+    const keys = standingAsked(question, company);
+    const own = standingOf(p);
+    if (keys.length && keys.every((k) => own[k])) {
+      const s = standingAnswer(question, lines, p, company);
+      r = s ? { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule } : { source: "person", answer: null, ask: `standing:${keys[0]}`, modelCalls: 0, why: "the person's standing answer is not a line of this list" };
+    }
+  }
+  // Open-ended prose is the in-house writer's (A2, prose.mjs) where it is
+  // here: it answers, or it says the record cannot, and the person is asked.
+  if (r.source === "generated" && PROSE.write && !lines.length) r = { source: "person", answer: null, ask: base, modelCalls: 0, why: null };
   const done = (x) => {
     const c = classOfPlan(x);
     return { ...x, cls: c.cls, category: c.category, ms: Date.now() - t0 };
@@ -189,6 +326,30 @@ export function resolveQuestion(question, options = [], ctx = {}) {
     // 2: a standing answer the person authorized.
     const s = standingAnswer(question, lines, p, company);
     if (s) r = { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule };
+  }
+  if (open(r)) {
+    // Years in a kind of role (management, "as a nurse") over the dated jobs, merged.
+    const asked = roleYearsAsked(questionKey(question, company));
+    const iv = asked ? roleYears(asked, ctx.roles ?? [], p) : null;
+    const v = iv ? yearsAnswer(question, lines, iv) : null;
+    if (v && (!lines.length || lines.includes(v))) r = { source: "derived", answer: v, ask: null, modelCalls: 0, why: `years in the role asked, over the dated jobs on record, overlaps counted once: ${iv.evidence.slice(0, 3).join("; ")}` };
+  }
+  if (open(r)) {
+    // A language the person's own resume says they speak.
+    const v = languageAnswer(question, p.resume_text ?? "");
+    const pick = v && lines.length ? fitAnswer(v, lines, question) : v;
+    if (pick) r = { source: "verified", answer: pick, ask: null, modelCalls: 0, why: "the language on the person's own resume" };
+  }
+  if (open(r) && isCompound(question) && !ctx.part) {
+    // Two conditions in one: each settled on its own; Yes only where every
+    // part is Yes, No where one is a settled No and every other is settled.
+    const parts = conditionsOf(questionKey(question, company)) ?? [];
+    const each = parts.map((part) => resolveQuestion(/^(are|do|does|can|could|will|would|have|has|is|did) you\b/.test(part) ? part : `are you ${part}`, ["Yes", "No"], { ...ctx0, part: true }));
+    if (parts.length >= 2 && each.every((e) => e.source !== "person" && (e.answer === "Yes" || e.answer === "No"))) {
+      const v = each.every((e) => e.answer === "Yes") ? "Yes" : "No";
+      const pick = lines.length ? fitAnswer(v, lines, question) : v;
+      if (pick) r = { source: each.some((e) => e.cls === "preference") ? "preference" : "derived", answer: pick, ask: null, modelCalls: 0, why: `each condition on its own: ${each.map((e) => e.why ?? "").join(" | ").slice(0, 200)}`, compound: true };
+    }
   }
   if (open(r) && (ctx.declineUnchosen ?? declineUnchosen()) && lines.length) {
     // 3: self-identification nobody chose, where the form offers a decline.
@@ -345,7 +506,7 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
   return {
     profileRow, marks, jobs, every, held, at, said,
-    ctx: { profile: { ...asVerified(profileRow, held), statements: said }, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), reoffer: reofferColumn },
+    ctx: { profile: { ...asVerified(profileRow, held), statements: said }, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: reofferColumn },
   };
 }
 
@@ -424,10 +585,10 @@ async function signedIn() {
   const KEY = process.env.SUPABASE_ANON_KEY;
   let sign = null;
   // The sign-in is asked again on a gateway's timeout (5xx), waiting longer each time.
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 2; i++) {
     sign = await fetch(`${URL0}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }), signal: AbortSignal.timeout(60_000) }).catch(() => null);
     if (sign?.ok || (sign && sign.status < 500)) break;
-    await new Promise((r) => setTimeout(r, 5000 * 2 ** i));
+    if (i < 1) await new Promise((r) => setTimeout(r, 15_000));
   }
   if (!sign?.ok) throw new Error(`Sign-in failed ${sign?.status ?? "no answer"}`);
   const headers = { apikey: KEY, ...(process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {}), Authorization: `Bearer ${(await sign.json()).access_token}` };
@@ -604,10 +765,22 @@ if (process.env.RESOLVEALL_IMPORT_ONLY !== "1" && /resolveall\.mjs$/.test(proces
  * words of declining (a list then takes its own decline line; one with
  * none is left, and the posting waits). Null otherwise. Pure.
  */
-export function applierAnswer(label, p = {}, prefs = null) {
+export function applierAnswer(label, p = {}, prefs = null, roles = []) {
   try {
     const s = standingAnswer(label, [], p ?? {}, String(p?.posting_company ?? ""));
     if (s?.answer) return s.answer;
+  } catch { /* nothing */ }
+  // The readings this pass adds, so a posting it released is filled as it
+  // read it: a question asked the other way round ("Do you NOT require
+  // sponsorship?", "less than 2 years"), years in a kind of role over the
+  // dated jobs, a language on the person's own resume.
+  try {
+    const k = questionKey(label, String(p?.posting_company ?? ""));
+    const less = /\b(less than|fewer than|under) \d{1,2} years?\b/.test(k) && !/\bage|old\b/.test(k);
+    if (negatedForm(label) || less || roleYearsAsked(k) || languageAnswer(label, p?.resume_text ?? "")) {
+      const r = resolveQuestion(label, [], { profile: p ?? {}, roles: roles ?? [], answers: [], selfid: prefs ?? {}, at: {} });
+      if (r.source !== "person" && r.answer && r.source !== "generated") return r.answer;
+    }
   } catch { /* nothing */ }
   if (!declineUnchosen()) return null;
   const cat = selfIdCategory(label);
