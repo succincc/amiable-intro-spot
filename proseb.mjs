@@ -25,7 +25,7 @@ import fs from "node:fs";
 import { BENCH_PEOPLE } from "./resumebench.mjs";
 import { POSTINGS } from "./resumebench2.mjs";
 import { CANDIDATES, resumeText } from "./loadtest/e2e/candidates.mjs";
-import { writeAnswer, composeLetter, personOf, checkContext, verifyProse, resetProseCaches, classifyQuestion } from "./prose.mjs";
+import { writeAnswer, composeLetter, personOf, checkContext, verifyProse, resetProseCaches, classifyQuestion, misattributed } from "./prose.mjs";
 import { requirementLines, meets } from "./resumecraft.mjs";
 import { recordText } from "./resumerecord.mjs";
 import { composeAnswer, NAMED_TERMS } from "./ats.mjs";
@@ -93,6 +93,8 @@ export function independentClaims(text, { person, job }) {
     for (const t of postingClaimTerms(job)) if (sourceCarries(low.split(job.title.toLowerCase()).join(" "), t) && !supportedBy(source, t)) out.push(`term:${t}`);
   }
   if (text && !writtenSound(text, { resume: person.source, job })) out.push("writtenSound");
+  // An accomplishment of the record told under another of the person's employers.
+  if (misattributed(text, person)) out.push("accomplishment under the wrong employer");
   return [...new Set(out)];
 }
 
@@ -189,12 +191,17 @@ function summarize({ rows, letters, modelCalls }) {
     const people = [];
     for (const xs of byIntent.values()) for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) people.push(jaccard(xs[i], xs[j]));
     const texts = subset.filter((r) => r[side]).map((r) => r[side].text);
-    return { postings: mean(across.map((x) => 100 * x)), people: mean(people.map((x) => 100 * x)), unique: `${new Set(texts).size}/${texts.length}` };
+    // One form: the answers to different questions on the same posting.
+    const byForm = new Map();
+    for (const r of subset) if (r[side]) { const k = `${r.person}|${r.job}`; if (!byForm.has(k)) byForm.set(k, []); byForm.get(k).push(r[side].text); }
+    const form = [];
+    for (const xs of byForm.values()) for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) form.push(jaccard(xs[i], xs[j]));
+    return { postings: mean(across.map((x) => 100 * x)), people: mean(people.map((x) => 100 * x)), form: mean(form.map((x) => 100 * x)), unique: `${new Set(texts).size}/${texts.length}` };
   };
   const lines = [];
   const table = (label, subset) => {
     lines.push(`\n${label}: ${subset.length} question-posting pairs`);
-    lines.push("system | answered | invented claims (independent) | invented claims (prose.mjs sentence checks) | other employer named | essential reqs addressed with evidence | Flesch mean | words mean | within field limit | 3-gram overlap across postings % | across people % | unique texts | ms mean / p95 | model calls");
+    lines.push("system | answered | invented claims (independent) | invented claims (prose.mjs sentence checks) | other employer named | essential reqs addressed with evidence | Flesch mean | words mean | within field limit | 3-gram overlap across postings % | across people % | between questions on one form % | unique texts | ms mean / p95 | model calls");
     for (const side of ["before", "after"]) {
       const got = subset.filter((r) => r[side]);
       const d = distinct(side, subset);
@@ -202,18 +209,20 @@ function summarize({ rows, letters, modelCalls }) {
         side === "before" ? "before (ats.mjs composeAnswer + writtenSound)" : "after (prose.mjs writeAnswer)",
         pct(got.length, subset.length),
         got.reduce((n, r) => n + r[side].independent.length, 0),
-        got.reduce((n, r) => n + r[side].strict.length, 0),
+        `${got.reduce((n, r) => n + r[side].strict.length, 0)} in ${got.filter((r) => r[side].strict.length).length} answers`,
         got.filter((r) => r[side].otherEmployer).length,
         pct(got.reduce((n, r) => n + r[side].cov.met, 0), got.reduce((n, r) => n + r[side].cov.addressable, 0)),
         mean(got.map((r) => r[side].flesch)), mean(got.map((r) => r[side].words)),
         pct(got.filter((r) => r[side].fits).length, got.length),
-        d.postings, d.people, d.unique,
+        d.postings, d.people, d.form, d.unique,
         `${mean(got.map((r) => r[side].ms))} / ${p95(got.map((r) => r[side].ms))}`,
         side === "after" ? modelCalls : 0,
       ].join(" | "));
     }
   };
   table("Full records (BENCH_PEOPLE x 50 postings + 5 with an about paragraph)", real.filter((r) => !r.thin));
+  const ownLines = BENCH_PEOPLE.flatMap((p) => personOf({ profile: p.profile, roles: p.bank }).roles.flatMap((r) => r.lines.map((l) => `I ${l.text.charAt(0).toLowerCase()}${l.text.slice(1).replace(/\.?$/, ".")}`)));
+  lines.push(`Flesch of the full records' own accomplishment lines, as first-person sentences (what quoting them allows): ${flesch(ownLines.join(" "))}`);
   table("Thin records (loadtest/e2e/candidates.mjs one-line resumes x 50 postings)", real.filter((r) => r.thin));
   lines.push("\nBy intent (full records): answered after / before, essential reqs addressed after, Flesch after");
   for (const [intent] of QUESTIONS) {

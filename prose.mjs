@@ -77,8 +77,8 @@ const INTENT_RULES = [
   ["cover_letter", /cover[\s_-]*letter|letter of (interest|introduction|motivation|intent)|motivation(al)? letter|statement of interest/],
   ["objectives", /career (goals?|objectives?|aspirations?|plans?|path)|where do you see yourself|long[- ]term (goals?|plans?)|professional (goals?|objectives?|aspirations?)|(five|5|ten|10) years from now|goals? for (the|your) (future|career)|your objectives?/],
   ["leadership", /\bleader(ship)?\b|\blead(ing)? (a |the )?(team|people|others|staff|group|project)|\bmanag(e|ed|ing) (a team|people|others|staff|direct reports)|\bsupervis(e|ed|ing|ory)\b|direct reports/],
-  ["why_company", /why (do|would) you (want|like|wish) to (work|join|be part of|be a part of)\b(?! (in )?(this|the) (role|position|job))|why (are you interested in|did you choose|do you want to join) (working|joining)\b|why (do you want to )?work (for|at|with)\b|why (do you|would you|are you interested in|are you applying to|did you apply to)?\s*(want|like|wish|choose|chose)?\s*(to )?(work|join|be part of)?\s*(for|at|with)?\s*(us|our (company|organi[sz]ation|firm|team|bank|hospital|practice|mission|store)|this (company|organi[sz]ation|firm|employer|bank|hospital|practice)|here)\b|what (interests|attracts|draws|excites|appeals to|motivates) you (about|to) (us|our|this (company|organi[sz]ation|firm|employer))|why (do you want to )?join|what do you know about (us|our)|why (us|our company)\b|our mission|our values|mean to you/],
-  ["why_role", /why (are you|do you want|are you interested in|would you like)\b.*\b(position|role|job|opportunity)|what (interests|excites|attracts|draws|appeals to|motivates) you (about|to|in) (this|the) (role|position|job|opportunity)|why (this|the) (role|position|job)|why did you apply|why are you applying|interest(ed)? in (this|the) (role|position|job|opportunity)|why (are you )?interested/],
+  ["why_company", /why (you('re| are)|are you) applying to (work )?(here|with us|for us|at our)|why you want to (work|join) (here|us|for us|with us)|why (do|would) you (want|like|wish) to (work|join|be part of|be a part of)\b(?! (in )?(this|the) (role|position|job))|why (are you interested in|did you choose|do you want to join) (working|joining)\b|why (do you want to )?work (for|at|with)\b|why (do you|would you|are you interested in|are you applying to|did you apply to)?\s*(want|like|wish|choose|chose)?\s*(to )?(work|join|be part of)?\s*(for|at|with)?\s*(us|our (company|organi[sz]ation|firm|team|bank|hospital|practice|mission|store)|this (company|organi[sz]ation|firm|employer|bank|hospital|practice)|here)\b|what (interests|attracts|draws|excites|appeals to|motivates) you (about|to) (us|our|this (company|organi[sz]ation|firm|employer))|why (do you want to )?join|what do you know about (us|our)|why (us|our company)\b|our mission|our values|mean to you/],
+  ["why_role", /why (are you|do you want|are you interested in|would you like)\b.*\b(position|role|job|opportunity)|what (interests|interested|excites|excited|attracts|attracted|draws|drew|appeals to|appealed to|motivates|motivated) you (about|to|in) (this|the) (role|position|job|opportunity)|why (this|the) (role|position|job)|why did you apply|why are you applying|interest(ed)? in (this|the) (role|position|job|opportunity)|why (are you )?interested/],
   ["strong_candidate", /(strong|good|great|ideal|best|right|qualified|successful) (candidate|fit|match|choice|hire)|why should we (hire|choose|select)|what makes you|why (are you|would you be|you are) (a |the )?(good|great|strong|right|qualified|best|ideal)|qualif(y|ies) you|stand out|set(s)? you apart|why you\b/],
   ["strengths", /\bstrengths?\b|what are you (good|best) at|key skills|top skills|greatest (asset|skill)|skills (do you|would you) bring/],
   ["contribution", /contribut\w*|add value|bring to (the|our|this)|what (would|will|can|do) you (bring|offer)|impact (would|will|can) you|offer (us|our|the)/],
@@ -328,7 +328,7 @@ const HISTORY = /\b(always (wanted|been|admired|loved)|since (i was|childhood|i 
 const SELF_CLAIMS = /\b(spent the most time on|most of my (time|career)|hands-on|practical rather than theoretical|built doing the work directly|learn (a )?(new \w+ |things )?quickly|quick learner|seen (it )?up close|i have always|second nature)\b/i;
 const TRAITS = /\b(i am|i'm|i consider myself|i would describe myself as)\s+(an?\s+)?(very\s+|highly\s+|extremely\s+|naturally\s+)?(quick|fast|hard[- ]working|hardworking|detail[- ]oriented|organi[sz]ed|motivated|self[- ]motivated|reliable|dependable|dedicated|driven|proactive|natural|born|people person|team player|results[- ]driven|creative|innovative|flexible|adaptable|resilient)\b|\bi learn (new \w+ |things )?quickly\b|\bquick learner\b|\bteam player\b/i;
 const PLACEHOLDER = /\[[^\]]{0,40}\]|\{[^}]{0,40}\}|<[^>]{0,40}>|_{3,}|\b(your name|company name|insert|lorem ipsum|xyz (company|corp)|tbd|n\/a)\b|\bthe (person|candidate|applicant)('s)?\b|\b(as an ai|language model)\b/i;
-const COMMON_CAPS = new Set(["i", "i'm", "i've", "i'd", "english", "spanish", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "dear", "sincerely", "hiring", "manager", "thank", "us", "u.s", "america", "american"]);
+const COMMON_CAPS = new Set(["i", "i'm", "i've", "i'd", "english", "spanish", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "dear", "sincerely", "hiring", "manager", "thank", "us", "u.s", "america", "american", "microsoft"]);
 const NUMWORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, twenty: 20 };
 const yearsSaid = (text) => new Set([...String(text ?? "").toLowerCase().matchAll(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty)\+?\s+(?:full\s+)?years?\b/g)].map((m) => String(NUMWORD[m[1]] ?? Number(m[1]))));
 
@@ -402,8 +402,9 @@ export function checkSentence(sentence, ctx) {
   // Named skills and the posting's screening terms, said of the person.
   const low = lc(s);
   if (mine) {
-    for (const { t, re } of ctx.named) if (re.test(low) && !supportedBy(ctx.personText, t) && !lc(ctx.title).includes(lc(t))) return `skill: ${t}`;
+    // The posting's own title and employer name are not skills claimed ("Example SaaS", "Python Developer").
     const scrub = [ctx.title, ctx.company].filter(Boolean).reduce((x, t) => x.split(lc(t)).join(" "), low);
+    for (const { t, re } of ctx.named) if (re.test(scrub) && !supportedBy(ctx.personText, t)) return `skill: ${t}`;
     for (const t of ctx.claimTerms) if (sourceCarries(scrub, t)) return `term: ${t}`;
   }
   // Titles said of the person: one they held, or the posting's own for the role they would do.
@@ -435,6 +436,32 @@ export function checkSentence(sentence, ctx) {
     return "name";
   }
   return null;
+}
+
+/**
+ * Accomplishments told under the wrong employer: read in order, each
+ * sentence that names one of the person's employers sets where the
+ * following sentences are; a sentence that carries a line of the record
+ * ("There, I also ...") must sit under that line's own employer. Returns
+ * the count of lines told elsewhere (0 is right).
+ */
+export function misattributed(text, person) {
+  const content = (t) => (lc(t).match(/[a-z0-9]{4,}/g) ?? []);
+  const employers = person.roles.map((r) => r.employer).filter(Boolean).sort((a, b) => b.length - a.length);
+  let here = null;
+  let bad = 0;
+  for (const sentence of String(text ?? "").split(/(?<=[.!?])\s+/)) {
+    const named = employers.find((e) => sentence.includes(e.replace(/\.$/, "")));
+    if (named) here = named;
+    const have = new Set(content(sentence));
+    for (const r of person.roles) {
+      for (const l of r.lines) {
+        const w = content(l.text);
+        if (w.length >= 4 && w.filter((x) => have.has(x)).length / w.length >= 0.8 && here && squash(here) !== squash(r.employer) && !person.roles.some((o) => o !== r && squash(o.employer) === squash(here) && o.lines.some((x) => squash(x.text) === squash(l.text)))) bad++;
+      }
+    }
+  }
+  return bad;
 }
 
 /** Whether a text written elsewhere (a model's, the older template's) passes every sentence check for this person and posting. */
@@ -499,7 +526,12 @@ function matchUp(person, posting) {
   };
   reqs.forEach((q, qi) => {
     for (const t of q.terms) if ((isNamedTerm(t) || t.includes(" ")) && !GENERIC.has(lc(t)) && byName(t)) add(caseOf(t, person.source, posting?.description), { ...q, w: q.w + 0.5 }, qi);
-    for (const c of q.concepts) if (evidenced.has(c)) add(caseOf(labelFor(c, person.source), person.source, posting?.description), q, qi);
+    // A concept is named in words the record carries AND the posting itself uses: "the role asks for X" stays true of the posting.
+    for (const c of q.concepts) {
+      if (!evidenced.has(c)) continue;
+      const label = CONCEPTS.find((x) => x.id === c)?.labels.filter((l) => supportedBy(person.source, l)).sort((a, b) => sourceCarries(q.line, b) - sourceCarries(q.line, a)).find((l) => sourceCarries(`${posting?.title ?? ""}\n${posting?.description ?? ""}`, l));
+      if (label) add(caseOf(label, person.source, posting?.description), q, qi);
+    }
   });
   labels.sort((a, b) => b.w - a.w);
   // One label per requirement line first.
@@ -515,7 +547,9 @@ function matchUp(person, posting) {
 
 /** Up to n lines, each meeting requirement lines the others do not, essential first; `want` narrows to lines of one kind. */
 function evidence(m, n, want = null, skip = new Set(), bias = null) {
-  const pool = m.scored.filter((l) => !skip.has(l.id) && (!want || want(l)) && clauseOf(l.text) !== null).map((l) => (bias ? { ...l, score: l.score + bias(l) } : l));
+  // A small seeded nudge per intent, so two questions on one form do not quote the same two lines when others meet the posting as well.
+  const jitter = (l) => (m.seed ? (parseInt(hash(`${m.seed}|${l.id}`).slice(0, 4), 16) / 0xffff) * 1.2 : 0);
+  const pool = m.scored.filter((l) => !skip.has(l.id) && (!want || want(l)) && clauseOf(l.text) !== null).map((l) => ({ ...l, score: l.score + (bias ? bias(l) : 0) + jitter(l) }));
   const met = new Set();
   const out = [];
   while (out.length < n && pool.length) {
@@ -537,11 +571,12 @@ const LEADS = (l) => !/^cross-trained\b/i.test(l.text.trim()) && (shows(l.text).
 const SERVES = (l) => /\b(customers?|clients?|patients?|members?|guests?|callers?|walk-in|front[- ]desk|check-in|satisfaction|by phone|phone and chat)\b/i.test(l.text);
 const TEAMS = (l) => /\b(team|staff|crew|with the|together|coordinat\w*|partner\w*|cross-trained|trained|director|providers)\b/i.test(l.text);
 const SOLVES = (l) => shows(l.text).some((c) => c === "improve" || c === "resolve") || /\b(cut|reduced|rebuil\w*|fixed|automated|improved|saved|resolved|streamlined)\b/i.test(l.text);
-const RESULTS = (l) => /\d|\b(top|cut|reduced|increased|grew|saved|met|exceeded|won|improved|no variances|no lost-time)\b/i.test(l.text);
+const RESULT_WORDS = /\b(top|cut|reduced|increased|grew|saved|met|exceeded|won|improved|no variances|no lost-time|satisfaction score|% )/i;
+const RESULTS = (l) => /\d/.test(l.text) || RESULT_WORDS.test(l.text);
 
 /** The sentences an intent is made of: [{ kind, text, prio, sources }] in reading order. */
-function compose(intent, also, person, posting, pick) {
-  const m = matchUp(person, posting);
+function compose(intent, also, person, posting, pick, seed = "") {
+  const m = { ...matchUp(person, posting), seed };
   const C = plainCompany(posting?.company);
   const T = roleName(posting?.title) || "this";
   const theRole = T === "this" ? "this role" : `this ${T} role`;
@@ -578,7 +613,9 @@ function compose(intent, also, person, posting, pick) {
   // Evidence sentences, role-aware.
   const evSentence = (l, n, slot) => {
     const r = l.role;
-    const prevSame = out.some((x) => x.kind === "evidence" && x.role === r);
+    // "There" and "in the same role" only right after a sentence about this same role: never across another employer.
+    const last = [...out].reverse().find((x) => x.text || x.role);
+    const prevSame = Boolean(last && last.role === r);
     const clause = clauseOf(l.text, { also: prevSame && n > 0 });
     const plain = clauseOf(l.text);
     if (!clause) return null;
@@ -588,7 +625,8 @@ function compose(intent, also, person, posting, pick) {
     else text = fresh(`ev-past-${slot}`, [`As ${aOf(r.title)} at ${r.employer}, ${clause}.`, `In my earlier role at ${r.employer}, ${clause}.`, `At ${r.employer}, ${clause}.`, ...(n > 0 ? [`Before that, at ${r.employer}, ${clause}.`] : [])]);
     return { kind: "evidence", text: tidyEnd(text), prio: n === 0 ? 1 : 3 + n, sources: [l.id, roleSrc(r)], role: r };
   };
-  const addEvidence = (lines, slot) => lines.forEach((l, n) => { const e = evSentence(l, n, `${slot}${n}`); if (e) out.push(e); });
+  // Lines of one role together, in the order the roles come (most recent first), so each sentence reads after its own employer.
+  const addEvidence = (lines, slot) => [...lines].sort((a, b) => a.ri - b.ri).forEach((l, n) => { const e = evSentence(l, n, `${slot}${n}`); if (e) out.push(e); });
 
   // The closing: a duty of the posting the record meets, as "to leading ...", else the role itself.
   const duty = (() => {
@@ -682,7 +720,7 @@ function compose(intent, also, person, posting, pick) {
       `My goal is to ${already ? "keep building" : "build"} my career in ${listed(tg)} work${on ? `, and ${theRole}${C ? ` at ${C}` : ""} is a direct step on that path` : ""}.`,
       `I am focused on roles such as ${listed(tg)}${on ? `, which is why ${theRole}${C ? ` at ${C}` : ""} fits what I am looking for` : ""}.`,
     ]), 0, person.targets.map((t) => `target:${t}`), `I am focused on roles such as ${listed(tg)}.`);
-    const ev = evidence(m, 1);
+    const ev = evidence(m, 1, null, new Set(), (l) => (l.ri === 0 ? 1.5 : 0));
     if (ev[0]) {
       const cl = clauseOf(ev[0].text);
       push("evidence", pick("obj-ev", [`The base I would build on is my work as ${aOf(ev[0].role.title)} at ${ev[0].role.employer}, where ${cl}.`, `I would build on my experience as ${ev[0].role.title} at ${ev[0].role.employer}, where ${cl}.`]), 1, [ev[0].id, roleSrc(ev[0].role)]);
@@ -696,7 +734,7 @@ function compose(intent, also, person, posting, pick) {
     addEvidence(evidence(m, 3, null, new Set(), (l) => (l.ri === 0 ? 0.8 : 0.4)), "exp");
     if (L.length) push("close", pick("exp-close", [`Together, that covers ${Ls}, which ${theRole} asks for.`, `That experience covers the ${Ls} this role calls for.`]), 2, labelSrc);
   } else if (intent === "achievement") {
-    const best = evidence(m, 2, RESULTS);
+    const best = evidence(m, 2, RESULTS, new Set(), (l) => (RESULT_WORDS.test(l.text) ? 2.5 : 0));
     if (!best.length) return null;
     const c0 = clauseOf(best[0].text);
     push("open", pick("ach-open", [`One result I would point to is from my time as ${aOf(best[0].role.title)} at ${best[0].role.employer}: ${c0}.`, `As ${aOf(best[0].role.title)} at ${best[0].role.employer}, ${c0}.`]), 0, [best[0].id, roleSrc(best[0].role)], `At ${best[0].role.employer}, ${c0}.`);
@@ -719,7 +757,7 @@ function compose(intent, also, person, posting, pick) {
       : `I most recently worked as ${A} at ${E}${tenure ? `, and I have ${tenure}` : ""}.`, 0, [roleSrc(held)], held.current ? `I am ${A} at ${E}.` : `I most recently worked as ${A} at ${E}.`);
     if (L.length) push("labels", pick("about-l", [`My work has centered on ${Ls}.`, `Most of my work has been in ${Ls}.`]), 1.2, labelSrc);
     addEvidence(evidence(m, 1), "about");
-    push("close", pick("about-close", [`I am applying for ${theRole} because it draws on that same experience.`, `${cap1(theRole)} draws on exactly that experience, which is why I am applying.`]), 2, []);
+    push("close", pick("about-close", [`I am applying for ${theRole} because it draws on that same experience.`, `${cap1(theRole)} draws on that experience, which is why I am applying.`]), 2, []);
   } else if (intent === "contribution") {
     push("open", L.length ? pick("con-open", [`I would contribute ${Ls}, drawing on my experience as ${A} at ${E}.`, `What I would bring to ${C || theRole} is ${Ls}, from my work as ${A} at ${E}.`]) : track("con"), 0, [roleSrc(held), ...labelSrc], L.length ? `I would contribute ${L2s} from my work as ${A}.` : `I would contribute my experience as ${A} at ${E}.`);
     addEvidence(evidence(m, 2, null, new Set(), (l) => (RESULTS(l) ? 1 : 0) + (l.ri > 0 ? 0.6 : 0)), "con");
@@ -796,7 +834,7 @@ function writeInHouse({ question, options = [], posting = {}, knowledge = {}, li
   if (CACHE.has(key)) return CACHE.get(key);
   const seed = `${person.version}|${analyzePosting(job).key}|${cls.intent}`;
   const pick = pickerOf(seed);
-  const sents = compose(cls.intent, cls.also, person, job, pick);
+  const sents = compose(cls.intent, cls.also, person, job, pick, seed);
   let result = null;
   if (sents?.length) {
     const ctx = checkContext(person, job);
@@ -806,7 +844,7 @@ function writeInHouse({ question, options = [], posting = {}, knowledge = {}, li
       // A short field takes the opening alone; any other answer has its evidence or closing too.
       if (kept && kept.length >= (lim.sentences === 1 || (lim.maxChars && lim.maxChars < 320) || (lim.words && lim.words < 60) ? 1 : 2)) {
         const text = kept.map((x) => x.text).join(" ");
-        if (!PLACEHOLDER.test(text) && writtenSound(text, { resume: person.source, job, maxLength: lim.maxChars })) {
+        if (!PLACEHOLDER.test(text) && misattributed(text, person) === 0 && writtenSound(text, { resume: person.source, job, maxLength: lim.maxChars })) {
           result = { text, sources: [...new Set(kept.flatMap((x) => x.sources))], method: "in-house", modelCalls: 0, intent: cls.intent };
         }
       }
@@ -891,7 +929,7 @@ export async function polishAnswer(draft, { question, posting, knowledge, limits
   const v = verifyProse(text, { ctx });
   // The draft's evidence must survive: each of its quoted employers is still named.
   const keepsEvidence = person.roles.filter((r) => draft.text.includes(r.employer)).every((r) => text.includes(r.employer));
-  const ok = text.length >= 40 && text.length <= max && v.ok && keepsEvidence && !/\[\[|\]\]/.test(text) && soundAnswer(text, person.source) && writtenSound(text, { resume: person.source, job, maxLength: max });
+  const ok = text.length >= 40 && text.length <= max && v.ok && keepsEvidence && misattributed(text, person) === 0 && !/\[\[|\]\]/.test(text) && soundAnswer(text, person.source) && writtenSound(text, { resume: person.source, job, maxLength: max });
   const out = ok ? { ...draft, text, method: "model", modelCalls: calls } : { ...draft, modelCalls: calls };
   if (POLISHED.size > 1000) POLISHED.delete(POLISHED.keys().next().value);
   POLISHED.set(key, out);
@@ -921,8 +959,9 @@ export function composeLetter({ job, profile = {}, knowledge = null }) {
   const pick = pickerOf(`${person.version}|${analyzePosting(posting).key}|letter`);
   const ctx = checkContext(person, posting);
   const ok = (x) => x && !checkSentence(x.text, ctx);
-  const why = (compose("why_company", [], person, posting, pick) ?? []).filter(ok);
-  const strong = (compose("strong_candidate", [], person, posting, pick) ?? []).filter(ok);
+  const seed = `${person.version}|${analyzePosting(posting).key}|letter`;
+  const why = (compose("why_company", [], person, posting, pick, seed) ?? []).filter(ok);
+  const strong = (compose("strong_candidate", [], person, posting, pick, seed) ?? []).filter(ok);
   if (!why.some((x) => x.kind === "open")) return null;
   const p1 = why.filter((x) => x.kind === "open" || x.kind === "about");
   const used = new Set(why.flatMap((x) => x.sources));
@@ -954,5 +993,6 @@ export function composeLetter({ job, profile = {}, knowledge = null }) {
 export function __compose(question, person, posting) {
   const cls = classifyQuestion(question);
   if (!cls) return null;
-  return compose(cls.intent, cls.also, person, posting, pickerOf(`${person.version}|${analyzePosting(posting).key}|${cls.intent}`));
+  const seed = `${person.version}|${analyzePosting(posting).key}|${cls.intent}`;
+  return compose(cls.intent, cls.also, person, posting, pickerOf(seed), seed);
 }

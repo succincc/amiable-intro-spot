@@ -8022,6 +8022,10 @@ if (process.features?.typescript) {
   const letter = await cover.writeCoverLetter({ job: { id: "x", title: "Vendor Coordinator", company: "Plain Co", description: "Requirements: vendor management and scheduling." }, profile: samProfile, resume: samProfile.resume_text });
   check("prose: with no model the cover letter is composed in-house from the record (the selftest's plain form reads it)",
     [letter.by, /^Dear Hiring Manager,/.test(letter.text), /Sam Fixture\s*$/.test(letter.text), /vendor relationships, scheduling and inventory/.test(letter.text)], ["in-house", true, true, true]);
+  const tech = pr.personOf(kOf(BENCH_PEOPLE.find((x) => x.key === "tech")));
+  check("prose: an accomplishment told under another of the person's employers is caught (\"There, I also\" after a different employer)",
+    [pr.misattributed("At Example Apps Inc., I deployed services to Linux servers with a Git-based release process. There, I also resolved help-desk tickets for 2,000 users across email, accounts and laptops.", tech),
+      pr.misattributed("At Sample University, I resolved help-desk tickets for 2,000 users across email, accounts and laptops. At Example Apps Inc., I deployed services to Linux servers with a Git-based release process.", tech)], [1, 0]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("prose: the applier writes open-ended answers in-house first and holds any other answer to the same sentence checks",
     [/writeProse\(\{ question: label, posting: job, knowledge: proseKnow/.test(src), /!inHouse && !standsUp\(answer/.test(src), /knowledge: \{ profile, roles: ROLE_ROWS, search: KNOW\.search/.test(src)], [true, true, true]);
