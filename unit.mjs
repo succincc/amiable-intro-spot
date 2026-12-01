@@ -8446,8 +8446,9 @@ if (process.features?.typescript) {
   const refusedApi = (html) => async (u, accept) => { asked.push(accept); return /wday\/cxs/.test(u) ? null : html; };
   const near = await pl.providerPlaces({ url, location: "3 Locations" }, refusedApi(ld("Princeton", "NJ")));
   const none = await pl.providerPlaces({ url, location: "3 Locations" }, async () => null);
-  check("thru3: the system's data refused -> the posting's own page's structured data (one more read); nothing found -> nothing",
-    [near?.from, near?.places, asked, none], ["structured data", ["Princeton, NJ"], ["application/json", "text/html"], null]);
+  const bare = await pl.providerPlaces({ url, location: "3 Locations" }, async (u) => (/wday\/cxs/.test(u) ? null : `<script type="application/ld+json">{"@type":"JobPosting","jobLocation":{"address":{"addressLocality":"Springfield","addressCountry":"United States of America"}}}</script>`));
+  check("thru3: the system's data refused -> the posting's own page's structured data (one more read); nothing found, or a town with no state (never guessed) -> nothing",
+    [near?.from, near?.places, asked, none, bare], ["structured data", ["Princeton, NJ"], ["application/json", "text/html"], null, null]);
   // Fewer places named than the count: the rest kept as unread, so a far one named is never the whole answer.
   const home = { lat: 40.3573, lon: -74.6672 };
   const g = await import("./geo.mjs");

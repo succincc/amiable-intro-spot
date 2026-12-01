@@ -172,7 +172,10 @@ export async function providerPlaces(job, fetchText) {
   if (/^https?:\/\//i.test(job?.url ?? "")) {
     const html = await fetchText(job.url, "text/html").catch(() => null);
     const got = jsonLdPlaces(html);
-    return got.places.length ? { ...got, from: "structured data", partial: true } : null;
+    // Only a place this machine reads as a town with its state (or abroad): a
+    // town written alone is never handed on to a geocoder to guess its state.
+    const places = got.places.filter((p) => { const r = readLocation(p); return r.places.length > 0 || r.towns.length > 0 || r.onlyAbroad; });
+    return places.length ? { ...got, places, from: "structured data", partial: true } : null;
   }
   return null;
 }
