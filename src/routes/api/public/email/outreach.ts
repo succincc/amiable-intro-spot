@@ -88,7 +88,7 @@ export const Route = createFileRoute("/api/public/email/outreach")({
 
           // The panel's own decision (outreachgate.ts): the application, the employer, the
           // address, the text and the file, each checked here against this person's records.
-          const { authorizeOutreach } = await import("@/lib/outreachgate");
+          const { authorizeOutreach, refusedNote } = await import("@/lib/outreachgate");
           const jobId = typeof b?.job_id === "string" && /^[0-9a-f-]{36}$/i.test(b.job_id) ? b.job_id : null;
           const { data: job } = jobId
             ? await supabaseAdmin.from("jobs").select("id, company, title, status, url, apply_url").eq("id", jobId).maybeSingle()
@@ -129,7 +129,7 @@ export const Route = createFileRoute("/api/public/email/outreach")({
           });
           if (!verdict.ok) {
             await record("skipped", `refused by the panel: ${verdict.why}`.slice(0, 200));
-            return Response.json({ ok: false, state: "skipped", error: verdict.why }, { status: 403 });
+            return refusedNote("skipped", verdict.why);
           }
           company = verdict.company;
           subject = verdict.subjectFor(String(p["full_name"] ?? ""));
@@ -169,7 +169,7 @@ export const Route = createFileRoute("/api/public/email/outreach")({
           const { unsealAllowed: keyMatches } = await import("@/lib/sealscope.server");
           if (!keyMatches(request.headers.get("x-outreach-key"), process.env["OUTREACH_SEND_KEY"])) {
             await record("skipped", "refused by the panel: sending is not switched on for this caller");
-            return Response.json({ ok: false, state: "off", error: "sending follow-up notes is not switched on" }, { status: 403 });
+            return refusedNote("off", "sending follow-up notes is not switched on");
           }
           const { data: profile } = await supabaseAdmin
             .from("profile").select("follow_up, autopilot").eq("id", 1).maybeSingle();

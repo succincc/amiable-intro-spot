@@ -133,3 +133,8 @@ export function authorizeOutreach(a: OutreachAsk): OutreachVerdict {
     subjectFor: (fullName: string) => `Application for ${title || "the position"} - ${String(fullName ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 60)}`.slice(0, 200),
   };
 }
+
+/** The answer for a note the panel refuses: an authorization refusal, said in words. */
+export function refusedNote(state: "skipped" | "off", why: string): Response {
+  return Response.json({ ok: false, state, error: why }, { status: 403 });
+}
