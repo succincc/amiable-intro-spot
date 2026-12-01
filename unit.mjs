@@ -8679,5 +8679,61 @@ if (process.features?.typescript) {
   check("rootcause: the private record keeps evidence, never page text", [rec.cls, rec.evidence.statuses, Object.keys(rec).includes("text"), JSON.stringify(rec).length < 8192], ["bot_wall_akamai", [403], false, true]);
   check("migration: the private record's column is additive and idempotent, no function, no dynamic SQL", (() => { const m = fs.readFileSync(new URL("./supabase/migrations/20261202151500_employer_rootcause.sql", import.meta.url), "utf8"); return [/add column if not exists rootcause jsonb/.test(m), /execute\b/i.test(m), /create (or replace )?function/i.test(m), /drop (table|column)/i.test(m)]; })(), [true, false, false, false]);
 }
+{
+  // fc-mail: the mail reader on the labelled fictional corpus; rejections read on the sentences that decide something; firm placement, the status precedence and the reconciler's plan; the migration's rules; the audit workflow never writes.
+  const cl = await import("./src/lib/classify.server.ts");
+  const st = await import("./src/lib/mailstatus.ts");
+  const ma = await import("./mailaudit.mjs");
+  const ra = await import("./rejectaudit.mjs");
+  const corpus = await import("./loadtest/mail-corpus.mjs");
+  const both = [...corpus.mailCorpus(), ...corpus.heldOutCorpus()];
+  const score = ma.corpusScore(cl, both);
+  check("mail corpus: 200+ messages, every class read right at least 95 in 100",
+    [corpus.mailCorpus().length >= 200, corpus.LABELS.every((l) => score.per[l] && score.per[l].right / score.per[l].n >= 0.95)], [true, true]);
+  check("mail corpus: nothing that is not a rejection read as one; no rejection missed",
+    [both.filter((e) => !["rejection", "position_closed"].includes(e.label) && ["rejection", "position_closed"].includes(ma.readClass(cl, e.subject, e.body).cls)).length,
+     both.filter((e) => e.label === "rejection" && ma.readClass(cl, e.subject, e.body).cls !== "rejection").length], [0, 0]);
+  check("rejectionOf: a conditional receipt is no decision; the decision beside it is; a withdrawn job is its own kind",
+    [cl.rejectionOf("Received", "If we decide not to move forward with your application, we will let you know."),
+     cl.rejectionOf("Update", "We have decided to pursue other candidates. If your qualifications match a future opening, we will contact you.")?.kind,
+     cl.rejectionOf("Update", "Thank you for applying. The requisition has been cancelled and will not be filled.")?.kind], [null, "rejection", "position_closed"]);
+  const apps = [
+    { id: "a1", company: "Acme Robotics", title: "Senior Data Analyst", status: "interview", applied_at: "2026-11-01T10:00:00Z" },
+    { id: "a2", company: "Acme Robotics", title: "Backend Engineer", status: "applied", applied_at: "2026-11-05T10:00:00Z" },
+    { id: "c1", company: "Cobalt Health", title: "Nurse", status: "offer", applied_at: "2026-11-03T10:00:00Z" },
+  ];
+  const m = (body, x = {}) => ({ message_id: "m", from_addr: "careers@acmerobotics.com", subject: "Your application", body, received_at: "2026-11-20T10:00:00Z", ...x });
+  check("placeDecisive: the conversation, the title; several at the employer and none named, none",
+    [st.placeDecisive(m("We have decided to pursue other candidates."), apps, ["a1"]).id,
+     st.placeDecisive(m("Thank you for applying for Backend Engineer at Acme Robotics. We will not be moving forward."), apps).id,
+     st.placeDecisive(m("Thank you for applying to Acme Robotics. We will not be moving forward."), apps).id], ["a1", "a2", null]);
+  check("ruling: never an offer; an interview only by a newer, strongly worded rejection of its own; a sent application closed",
+    [st.ruling({ status: "offer" }, "2026-11-20T10:00:00Z").to,
+     st.ruling({ status: "interview" }, "2026-11-20T10:00:00Z", [{ category: "interview", received_at: "2026-11-10T10:00:00Z" }]).to,
+     st.ruling({ status: "interview" }, "2026-11-05T10:00:00Z", [{ category: "interview", received_at: "2026-11-10T10:00:00Z" }]).to,
+     st.ruling({ status: "applied" }, "2026-11-20T10:00:00Z").to,
+     st.ruling({ status: "interview" }, "2026-11-20T10:00:00Z", [{ category: "interview", received_at: "2026-11-10T10:00:00Z" }], null, null, false).to,
+     cl.rejectionOf("x", "Thank you for meeting us. Unfortunately it is not the right fit for this role.")?.strong,
+     cl.rejectionOf("x", "Thank you for interviewing. We have decided to move forward with another candidate.")?.strong], [null, "rejected", null, "rejected", null, false, true]);
+  const rows = [
+    { message_id: "i1", thread_id: "t1", job_id: "a1", category: "interview", from_addr: "careers@acmerobotics.com", subject: "Interview", body: "We would like to schedule an interview. Are you available Tuesday?", received_at: "2026-11-10T10:00:00Z" },
+    { message_id: "r1", thread_id: "t1", job_id: null, category: "other", from_addr: "careers@acmerobotics.com", subject: "Re: Interview", body: "Thank you for interviewing. Unfortunately we have decided to go with another candidate.", received_at: "2026-11-20T10:00:00Z" },
+    { message_id: "r2", thread_id: "t3", job_id: "c1", category: "other", from_addr: "hr@cobalthealth.com", subject: "Update", body: "Thank you for applying to Cobalt Health. You were not selected.", received_at: "2026-11-22T10:00:00Z" },
+  ];
+  const plan = ra.planRejections({ jobs: apps, mail: rows, events: [], own: "", lib: { ...cl, ...st }, classOf: ma.classOf });
+  const after = rows.map((x) => { const d = plan.decisions.find((y) => y.message_id === x.message_id); return d?.write ? { ...x, category: "rejection", kind: d.kind, job_id: d.target } : x; });
+  const again = ra.planRejections({ jobs: apps.map((j) => (plan.transitions.some((d) => d.target === j.id) ? { ...j, status: "rejected" } : j)), mail: after, events: [], own: "", lib: { ...cl, ...st }, classOf: ma.classOf });
+  check("rejectaudit: a rejection after interview closes its own application, an offer is held, a second run plans nothing",
+    [plan.transitions.map((d) => `${d.target} ${d.ruling.from}`), plan.decisions.find((d) => d.message_id === "r2")?.ruling?.held, again.transitions.length, again.decisions.filter((d) => d.write).length],
+    [["a1 interview"], "an offer stands", 0, 0]);
+  const fs = await import("node:fs");
+  const sql = fs.readFileSync(new URL("./supabase/migrations/20261202150000_mail_outcomes.sql", import.meta.url), "utf8");
+  check("mail outcomes migration: definer function with an empty search_path, the caller's own rows, members only, closed to anonymous, no dynamic SQL or temp tables",
+    [/security definer\s+set search_path = ''/.test(sql), /public\.app_uid\(\)/.test(sql), /public\.is_active_member\(\)/.test(sql),
+     /revoke all on function public\.mail_reconcile\(text, text, uuid, text\) from public, anon;/.test(sql), /\bexecute\s+(?!on\b)/i.test(sql.replace(/grant execute|for each row execute/gi, "")), /\btemp(?:orary)? table\b/i.test(sql)],
+    [true, true, true, true, false, false]);
+  const yml = fs.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
+  check("mail.yml: the audit is by hand, reads only, never --apply", [/inputs\.audit/.test(yml), /--apply/.test(yml)], [true, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

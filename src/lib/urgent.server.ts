@@ -61,6 +61,10 @@ const GMAIL_ASKS = 4;
 const JUDGE_WITHIN_H = 72;
 /** Messages judged in one pass, at most. */
 const JUDGE_MOST = 60;
+/** The hour (UTC) of the daily catch-up (1b): messages an older reader passed by. */
+export const CATCH_UP_HOUR = 7;
+/** Messages judged by the catch-up in one day, at most. */
+const CATCH_UP_MOST = 25;
 /** moments.server.ts tells what it tells within this long of a message arriving. */
 const MOMENTS_WINDOW_H = 36;
 
@@ -209,6 +213,23 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
       out.recorded = stored;
       const { data: again } = await supabase.from("urgent_notices").select("*").in("message_id", fresh.map((f) => f.message_id)).limit(100);
       for (const n of again ?? []) noticeOf.set(String(n.message_id), n);
+    }
+  }
+
+  // 1b. Caught up, once a day: a message of the last fourteen days the reader
+  // as it is now calls urgent, that has no row because an older reader passed
+  // it by (production, 1 Dec: an assessment filed as an interview by the
+  // build then live, past its 72 hours before the fix was published, so no
+  // reading would ever record it and the accuracy gate held on it). Judged as
+  // it would have been when it arrived, recorded only: older than 72 hours,
+  // it is never emailed or reminded (below), only shown once notices are on.
+  if (now.getUTCHours() === CATCH_UP_HOUR) {
+    try {
+      const caught = await catchUp(supabase, { now, zone, own, noticeOf, speak, live: out.live });
+      out.recorded += caught.length;
+      for (const n of caught) noticeOf.set(String(n.message_id), n);
+    } catch {
+      /* tomorrow */
     }
   }
 
@@ -453,6 +474,75 @@ export async function runUrgent(supabase: any, now = new Date(), deps: Deps = {}
 }
 
 /** What the person did about a notice themselves, from the panel: done, or set aside. Their own row only. */
+/**
+ * The catch-up (1b above): messages of the last STALE_DAYS, past the 72
+ * hours a reading judges, with no row, judged by the reader as it is now as
+ * they would have been when they arrived; each urgent one recorded once
+ * (mode recorded unless notices are live; never emailed: older than
+ * EMAIL_WITHIN_H). Light columns first; whole messages only for those with
+ * no row, CATCH_UP_MOST a day.
+ */
+export async function catchUp(
+  supabase: any,
+  ctx: { now: Date; zone: string; own: string; noticeOf: Map<string, any>; speak?: boolean; live?: boolean },
+): Promise<any[]> {
+  const { now, zone, own, noticeOf } = ctx;
+  const from = new Date(now.getTime() - STALE_DAYS * 24 * HOUR).toISOString();
+  const to = new Date(now.getTime() - JUDGE_WITHIN_H * HOUR).toISOString();
+  const { data: light, error } = await supabase
+    .from("emails")
+    .select("message_id, received_at")
+    .eq("direction", "in")
+    .in("category", ["interview", "offer", "action_needed"])
+    .gte("received_at", from)
+    .lt("received_at", to)
+    .order("received_at", { ascending: false })
+    .limit(300);
+  if (error) return [];
+  const want = (light ?? []).map((e: any) => String(e.message_id)).filter((id: string) => !noticeOf.has(id));
+  if (!want.length) return [];
+  // Rows of messages older than the window the pass keeps in memory.
+  const { data: have } = await supabase.from("urgent_notices").select("message_id").in("message_id", want.slice(0, 300)).limit(300);
+  const known = new Set((have ?? []).map((n: any) => String(n.message_id)));
+  const ids = want.filter((id: string) => !known.has(id)).slice(0, CATCH_UP_MOST);
+  if (!ids.length) return [];
+  const { data: whole } = await supabase.from("emails").select(FULL_COLS).in("message_id", ids).limit(ids.length);
+  const rows: any[] = [];
+  for (const e of whole ?? []) {
+    const arrived = new Date(String(e.received_at ?? ""));
+    if (Number.isNaN(arrived.getTime())) continue;
+    const u = urgentOf({ ...e, body: e.body ?? "" }, zone, arrived, own);
+    if (!u) continue;
+    const told = e.notified_at && TOLD_BY_MOMENTS[String(e.moment ?? "")] === u.kind && ctx.speak;
+    rows.push({
+      message_id: e.message_id,
+      thread_id: e.thread_id ?? null,
+      job_id: e.job_id ?? null,
+      kind: u.kind,
+      asked: u.asked.slice(0, 300),
+      action: u.action.slice(0, 300),
+      link: u.link,
+      link_provider: u.provider,
+      due_text: u.dueText ? u.dueText.slice(0, 120) : null,
+      due_at: u.dueAt ? u.dueAt.toISOString() : null,
+      received_at: e.received_at,
+      mode: told || ctx.live ? "live" : "recorded",
+      noticed_at: told ? e.notified_at : null,
+      noticed_by: told ? "moment_email" : null,
+      email_state: told ? "sent" : "none",
+    });
+  }
+  if (!rows.length) return [];
+  const opts = { onConflict: "user_id,message_id", ignoreDuplicates: true };
+  const { error: refused } = await supabase.from("urgent_notices").upsert(rows, opts);
+  const kept: any[] = [];
+  if (!refused) kept.push(...rows);
+  else for (const r of rows) if (!(await supabase.from("urgent_notices").upsert([r], opts)).error) kept.push(r);
+  if (!kept.length) return [];
+  const { data: again } = await supabase.from("urgent_notices").select("*").in("message_id", kept.map((r) => r.message_id)).limit(100);
+  return again ?? [];
+}
+
 export async function markNotice(supabase: any, id: string, how: "done" | "dismiss"): Promise<{ ok: boolean; said: string }> {
   const now = new Date().toISOString();
   const { data, error } = await supabase

@@ -93,8 +93,245 @@ function literalText(text: string): string {
  * keeps a 48-hour assessment flagged while a Black Friday countdown is not.
  */
 const RECRUITING = re(
-  "\\b(?:applicat(?:ion|ions)|applied|applicant|candidate|candidacy|recruit(?:er|ers|ing|ment)?|hiring|interview|r.sum.|resume|job|position|req(?:uisition)?|talent acquisition|onboarding|offer letter)\\b",
+  "\\b(?:applicat(?:ion|ions)|applied|applying|applicants?|candidates?|candidacy|recruit(?:er|ers|ing|ment)?|hiring|interview|r.sum.|resume|job|position|req(?:uisition)?|talent acquisition|onboarding|offer letter|careers? (?:site|portal|page|account)|job seeker)\\b",
 );
+
+// ---------------------------------------------------------------------------
+// Rejections and cancellations, read on the sentences that decide something
+// ---------------------------------------------------------------------------
+//
+// A corpus of 231 fictional messages (loadtest/mail-corpus.mjs) found the
+// older single rule missing more than half of the ways employers say no ("we
+// have chosen to move ahead with another candidate", "the role has been
+// offered to another candidate", "your application was not shortlisted",
+// "we are going to pass") and, worse, filing receipts as rejections: "If we
+// decide not to move forward with your application, we will let you know"
+// and "If you are not selected, we will keep your resume on file" are
+// receipts. So a rejection is read only on the sentences that decide
+// something: a sentence that makes the outcome conditional ("if", "should",
+// "unless", "only candidates selected ... will be contacted") or speaks of
+// other people ("unsuccessful candidates will not be contacted") is set aside
+// first, and so is anything in quotation marks (a newsletter quoting a
+// rejection is not one).
+//
+// A job withdrawn by the employer ("the position has been cancelled", "we are
+// no longer hiring for this role") is told apart from a no to the person: the
+// same category, so the application is closed either way, but its own kind,
+// position_closed, so it is counted apart.
+
+/** A sentence that leaves the outcome open, or speaks of other applicants. */
+const NOT_A_DECISION = re(
+  "\\b(?:if|should|unless|in the event|in case|whether)\\b[^.!?]{0,90}\\b(?:not|no longer|unsuccessful|decide|decline|pass|other candidates|other applicants)\\b",
+  "\\b(?:unsuccessful|non-?selected|not selected|rejected) (?:candidates|applicants)\\b",
+  "\\b(?:candidates|applicants) (?:who are |that are |who were )?not (?:selected|shortlisted|chosen|successful)\\b",
+  "\\bonly (?:those |the )?(?:candidates|applicants)?\\s*(?:who are |that are |whose )?[^.!?]{0,40}\\b(?:selected|shortlisted|chosen|contacted|match)\\b",
+  "\\b(?:will|may|might) not be (?:contacted|notified)\\b",
+  "\\bassume (?:that )?(?:we|you|your)\\b",
+  "\\bwhether or not\\b",
+);
+
+/** Words that say the person is being written to about their own application. */
+const ABOUT_YOU = re(
+  "\\byour (?:application|candidacy|interest|resume|r.sum.|cv|profile|background|qualifications|patience|time|submission)\\b",
+  "\\byou (?:applied|were|have|are)\\b",
+  "\\b(?:applying|interviewing|applied)\\b",
+  "\\bthank(?:s| you)\\b",
+);
+
+const REJECT = re(
+  // "we have decided not to", "the team made the difficult decision to not", "elected not to"
+  "\\b(?:decided|decision|elected|chose|chosen|opted)\\b(?: (?:is|was))? (?:not to|to not|not)\\b",
+  // "decided to move forward / proceed / go ahead with other candidates", "move in a different direction"
+  "\\b(?:decided|chosen|chose|elected|opted|going|plan|made the decision) to (?:move|go|proceed|continue|pursue|progress)(?: forward| ahead)? (?:with|in) (?:other|another|a different|different|the other|candidates|applicants|someone|those)\\b",
+  "\\b(?:decided|chosen|chose|elected|opted) to (?:consider|explore|interview|select|go with|hire) (?:other|another|a different|someone)\\b",
+  "\\b(?:decided|chosen|chose|elected|opted) to (?:focus on|go with|continue with|prioritize) (?:other |different )?(?:candidates|applicants)\\b|\\bdecided against\\b",
+  "\\b(?:opted|gone|went|going|decided to go) (?:for|with) (?:a|another|a different) (?:candidate|applicant|finalist)\\b|\\brecommended (?:another|a different) (?:candidate|applicant)\\b",
+  "\\b(?:do not|don['’]t|did not|didn['’]t) (?:think|believe|feel) (?:it['’]?s|it is|this is|you['’]re|you are|that)\\b[^.!?]{0,20}\\b(?:right|best|good|strong) (?:fit|match)\\b",
+  "\\b(?:move|moving|moved|go|going|proceed|proceeding|continue|continuing|progress|progressing)(?: forward| ahead)? with (?:other|another|a different|more qualified|the other) (?:candidates?|applicants?|profiles?|individuals?|people|finalists?)\\b",
+  "\\b(?:move|moving|go|going|proceed|proceeding|continue|continuing) (?:forward |ahead )?with (?:candidates|applicants|those) (?:whose|who)\\b",
+  "\\b(?:will be|are) continuing with (?:them|those candidates|other candidates|other applicants)\\b",
+  // Not "interviewing other candidates" or "considering other candidates": that is a process still running.
+  "\\b(?:pursu(?:e|ing)|explor(?:e|ing)|select(?:ed|ing)?|identified) other (?:candidates|applicants)\\b",
+  "\\b(?:selected|chosen|hired|identified|found|picked) (?:another|a different|an?other|a more (?:qualified|suitable|experienced)|the other) (?:candidate|applicant|person|individual|finalist)s?\\b|\\b(?:selected|chosen|hired|found|picked) someone else\\b|\\boffered the (?:role|position|job) to\\b",
+  "\\bselected (?:those|candidates|applicants) whose\\b",
+  "\\b(?:hire|hiring|hired) (?:someone else|another (?:candidate|applicant|person))\\b",
+  "\\b(?:offer(?:ed|ing)?|extend(?:ed|ing)? an offer|extend(?:ed|ing)? the offer) (?:the (?:role|position|job) )?to (?:another|a different|someone else|the other|an internal)\\b",
+  "\\b(?:role|position|job) has been offered to (?:another|a different|someone)\\b",
+  // "you were not selected", "your application was not shortlisted", "Status: Not Selected"
+  "\\b(?:you|your (?:application|candidacy|profile|resume|r.sum.|submission))\\b[^.!?]{0,50}\\bnot (?:been )?(?:selected|shortlisted|chosen|successful|considered further|progressed|advanced|among)\\b",
+  "\\b(?:status|decision|outcome)\\b[^.!?\\n]{0,50}(?::|to|is)\\s*(?:not selected|not moving forward|rejected|declined|unsuccessful|no longer under consideration|not hired)\\b",
+  "\\b(?:you|application|candidacy|submission|applicant)\\b[^.!?]{0,40}\\b(?:were|was|been|is|has been) (?:unsuccessful|not successful)\\b|\\bnot been successful\\b",
+  "\\bunsuccessful (?:in|on) (?:being|this|your)\\b",
+  "\\bnot among (?:them|those|the (?:candidates|applicants|finalists))\\b",
+  // "we will not be moving forward", "we won't be progressing your application", "we are not able to move you forward"
+  "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:moving|proceeding|progressing|advancing|continuing) (?:forward|ahead|further|with (?:you|your)|you|your|(?:on )?(?:to|into) the (?:next|final|interview))\\b",
+  "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:taking|considering|inviting|offering|pursuing|extending|progressing|advancing) (?:you|your|it further)\\b|\\bbe (?:offering|extending) (?:you )?an? (?:offer|interview|position)\\b",
+  "\\b(?:will not|won['’]?t|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be able to (?:offer you|move (?:you|your|forward)|proceed with your|progress your|advance your|invite you|consider your)\\b",
+  "\\b(?:are|were|am|['’]re|is) (?:not|unable) (?:able )?to (?:move (?:you|your|forward|ahead)|progress (?:you|your)|proceed with (?:you|your)(?! (?:interview|call|meeting|appointment|phone screen))|continue with (?:you|your)(?! (?:interview|call|meeting|appointment|phone screen))|advance (?:you|your)|offer you|invite you)\\b|\\bnot able to (?:move|progress|proceed|advance) (?:you|your|forward|with your)\\b",
+  "\\bunable to (?:offer you|move (?:you|your|forward|ahead)|proceed with (?:you|your)(?! (?:interview|call|meeting|appointment|phone screen))|progress (?:you|your)|advance (?:you|your)|invite you|extend (?:you )?an offer)\\b",
+  "\\bnot (?:to )?(?:move|moving|proceed|proceeding|progress|progressing|advance|advancing|continue|continuing)(?:ing)? (?:you|your|forward|ahead|further|with your)\\b",
+  "\\bnot (?:be )?(?:taking|take) (?:it|your application|this) (?:any )?further\\b",
+  "\\bnot (?:be )?consider(?:ed|ing)? (?:your application |you )?(?:any )?further\\b",
+  "\\bno longer (?:under|being|in) consider(?:ed|ation)\\b",
+  "\\byour application (?:was|has been|is) (?:unsuccessful|declined|rejected|not successful|not selected)\\b",
+  "\\bapplication (?:was|has been) declined\\b",
+  "\\bfound other candidates\\b",
+  // A decision about the person, said outright.
+  "\\b(?:decided|chosen|going|opted|elected|need) to (?:go|move|head) (?:in )?(?:a different|another) (?:direction|way)\\b",
+  "\\b(?:decided|chosen|chose|going|plans?|planning|opted) to (?:keep|continue) (?:looking|searching|interviewing|our search|the search)\\b",
+  "\\b(?:decided|determined|concluded) that (?:you|your (?:\\w+ )?(?:profile|application|background|experience|qualifications|skills))\\b[^.!?]{0,40}\\bnot\\b|\\b(?:decided|determined|concluded) that other (?:candidates|applicants)\\b",
+  "\\b(?:will not be|won['’]?t be|not) (?:inviting|invite) you\\b",
+);
+
+/**
+ * Softer ways of saying no: regret, "unfortunately", "not the right fit",
+ * "keep looking", "does not meet the requirements". They are rejections, but
+ * the review sets showed them to be the ones that misfire (an interview that
+ * cannot go ahead on its day, an applicant who will not get a personal
+ * answer). An application at interview is closed only by the stronger
+ * phrasings above (rejectionOf's `strong`; mailstatus.ts).
+ */
+const REJECT_SOFT = re(
+  // Said of the person or their application ("it is not the right fit"), not a job board's "Not the right fit?".
+  "\\b(?:you|it|this|that|your (?:\\w+ )?(?:profile|background|experience|skills|qualifications|application))(?:['’]re|['’]s| are| is| was| were| would)? not (?:be )?(?:a |the )?(?:right|best|good|strong|close|suitable) (?:fit|match)\\b",
+  "\\byou (?:are|were|['’]re) not (?:the |a )?(?:right|best) (?:candidate|person)\\b",
+  // Regret or sorrow about an outcome, not about a reschedule or an unanswered applicant.
+  "\\b(?:we|i) (?:regret|are sorry|['’]re sorry|['’]m sorry|am sorry|am afraid|['’]m afraid) (?:to (?:inform|share|let you know|tell you|advise|say)|that)\\b(?![^.!?]*\\b(?:respond|reply|answer|feedback|individually|personally|every applicant|each applicant|reschedul\\w*|postpone\\w*|(?:another|a new|a different) time|your (?:interview|call|meeting) (?:on|at|this|tomorrow|today))\\b)[^.!?]*\\b(?:not|unable|unsuccessful|another|other (?:candidates|applicants)|no longer|filled|declined|pass|withdrawn|cancell?ed|n['’]t)\\b",
+  "\\bi wish i had better news\\b",
+  "\\bunfortunately\\b[^.!?]{0,100}\\b(?:not (?:be )?(?:moving|proceeding|progressing|selected|successful|shortlisted|advancing|offer(?:ing)? you)|won['’]?t be (?:moving|progressing|proceeding|offering|inviting)|another candidate|other (?:candidates|applicants)|someone else|been filled|(?:going|decided) to pass|declined|unsuccessful|decided)",
+  "\\b(?:going|decided|have|need|will) to pass\\b|\\bpass (?:on your|at this time)\\b",
+  "\\b(?:go|going|move|moving|went) (?:in )?(?:a different|another) (?:direction|way)\\b|\\bgo another way\\b",
+  "\\b(?:does|do|did) not (?:meet|match) (?:the |our )?(?:minimum |basic )?(?:qualifications|requirements|criteria)\\b",
+  "\\bnot (?:closely )?(?:enough|sufficiently)\\b[^.!?]{0,40}\\b(?:match|aligned?|suited)\\b|\\bdoes not match the requirements\\b|\\bclosely enough to proceed\\b",
+  // "candidates whose experience more closely matches", only where someone chose them: "we will contact candidates who better match" is a receipt.
+  "\\b(?:decided|chosen|chose|selected|identified|found|moving forward|move forward|proceed(?:ing)?|pursu(?:e|ing)|continu(?:e|ing)|go(?:ing)? with|went with|filled)\\b[^.!?]{0,60}\\b(?:candidates?|applicants?|others|profiles?)\\b[^.!?]{0,40}\\b(?:more closely|better|closer|more directly) (?:match|align|suit|fit|meet|suited|aligned|qualified)",
+  "\\b(?:better|more) (?:suited|qualified) for the (?:role|position)\\b",
+);
+
+/** The job filled: a no to the person only when it is written to them about their application. */
+const FILLED = re(
+  "\\b(?:filled|fill) the\\b[^.!?]{0,60}\\b(?:role|position|opening|vacancy)\\b(?! you)",
+  "\\b(?:position|role|job|opening|vacancy|req(?:uisition)?)\\b[^.!?]{0,40}\\b(?:has been|was|have been|is now|is) filled\\b",
+  "\\bfilled (?:by|with) (?:an internal|another|a different|a) (?:candidate|applicant)\\b|\\bfilled internally\\b",
+);
+
+/** The employer has withdrawn the job itself. */
+const CLOSED = re(
+  "\\b(?:position|role|job|opening|vacancy|requisition|req|posting|search)\\b[^.!?]{0,60}\\b(?:has|have|was|were|is|been|being)\\b[^.!?]{0,20}\\b(?:cancell?ed|withdrawn|eliminated)\\b",
+  "\\b(?:position|role|job|opening|vacancy|requisition|posting)\\b[^.!?]{0,50}\\bno longer (?:available|open|needed|be(?:ing)? filled)\\b",
+  "\\bno longer (?:hiring|recruiting) for\\b",
+  "\\b(?:decided|decision) (?:not to|to not) fill\\b|\\bwill not be (?:filled|filling)\\b|\\bnot be filling\\b|\\bwill no longer be filled\\b",
+  "\\bwithout (?:making a hire|filling it|a hire)\\b|\\bno hire will be made\\b",
+  "\\b(?:hiring freeze|paused hiring|put on hold indefinitely)\\b",
+  "\\b(?:requisition|req|position|role|opening|job)\\b[^.!?]{0,40}\\b(?:has been|was|have been) closed\\b[^.!?]{0,40}\\b(?:by the hiring|and (?:no|is no longer|will not)|without)",
+  "\\bhas been closed and is no longer\\b",
+);
+
+/** No decision yet: still reviewing, on hold for now, a timeline, a step in the review. */
+const STATUS_UPDATE = re(
+  "\\b(?:still|currently) (?:reviewing|evaluating|considering|interviewing|assessing|in the process of)\\b",
+  "\\bstill in the (?:interview|hiring|review|selection|recruiting) process\\b|\\b(?:currently|still|is) being (?:reviewed|considered|evaluated)\\b|\\bonce the review is complete\\b",
+  "\\b(?:search|process|review) (?:has been|is) (?:delayed|paused)\\b|\\bresume reviewing\\b",
+  "\\b(?:remains?|is still|still) (?:under|in) (?:review|consideration)\\b|\\bstill (?:active|being (?:reviewed|considered|evaluated))\\b",
+  "\\btaking longer than (?:expected|anticipated)\\b",
+  "\\b(?:temporarily|currently) on hold\\b|\\bon hold while\\b",
+  "\\b(?:has|have) (?:moved|been moved|progressed|been forwarded|been sent) to (?:the )?(?:review|screening|hiring manager|next reviewer)|\\bforwarded to the hiring manager\\b",
+  "\\bstatus\\b[^.!?\\n]{0,50}(?:changed|updated) to:?\\s*(?:in review|under review|reviewed|in progress|screening|in consideration)\\b",
+  "\\bwe (?:expect|hope|plan) to (?:make (?:a |our )?decisions?|have an update|be in touch|update you)\\b",
+  "\\b(?:will|we['’]ll) (?:update you|let you know the outcome|be in touch regarding next steps|reach out about next steps|update you on next steps)\\b",
+  "\\b(?:withdrawn|withdrew) your application\\b|\\byou have withdrawn\\b",
+  "\\binterview (?:has been |was )?(?:rescheduled|postponed)\\b|\\b(?:move|reschedule|postpone) your interview\\b",
+  "\\b(?:interview|call|meeting|appointment)\\b[^.!?]{0,60}\\b(?:has been|was) (?:cancell?ed|postponed)\\b",
+  "\\bwill not be scheduling interviews until\\b|\\bnot (?:be )?(?:scheduling|holding) interviews (?:until|before)\\b",
+  "\\b(?:working through|reviewing) (?:them|applications|all applications)\\b",
+);
+
+/** A recruiter writing first about a role, not about an application. */
+const INQUIRY = re(
+  "\\bcame across your (?:profile|resume|r.sum.|background|experience)\\b",
+  "\\byour (?:profile|resume|r.sum.|background|experience) (?:caught my eye|stood out)\\b",
+  "\\b(?:are|would) you (?:be )?(?:open|interested) (?:to|in)\\b",
+  "\\bwould you be interested\\b|\\bwondered if you['’]?d be interested\\b",
+  "\\bopen to (?:connecting|a (?:quick )?(?:chat|call|conversation))\\b",
+  "\\b(?:i['’]m|i am) (?:a |the )?(?:recruiter|talent partner|sourcer)\\b|\\breaching out on behalf of\\b|\\bi have a client\\b",
+  "\\bare you currently (?:looking|open)\\b",
+);
+
+/** The first word from a recruiter, whatever it asks for. */
+const COLD = re(
+  "\\bcame across your\\b|\\b(?:caught my eye|stood out)\\b|\\bi have a client\\b|\\breaching out on behalf of\\b",
+  "\\b(?:are|would) you (?:be )?(?:open|interested) (?:to|in) (?:new|a new|hearing|learning|exploring|a (?:quick )?(?:chat|call|conversation))\\b|\\bare you currently (?:looking|open)\\b|\\bopen to connecting\\b",
+);
+
+/** A recruiter's first word about a role, not about an application the person made. */
+export function isColdInquiry(subject?: string | null, body?: string | null): boolean {
+  const t = `${String(subject ?? "").slice(0, 500)}\n${withoutLinks(body).slice(0, 6000)}`;
+  return COLD.test(t) && !/\byour (?:application|candidacy)\b|\byou applied\b|\bfor applying\b/i.test(t);
+}
+
+/** A job board's alert, a newsletter, an event: mail about jobs, not about an application. */
+const JOB_ALERT = re(
+  "\\bjob alert\\b|\\b(?:\\d+ )?new jobs\\b|\\bnew jobs? (?:for you|near you|alert)\\b|\\bjobs? (?:you (?:may|might) (?:like|be interested in))\\b",
+  "\\brecommended (?:jobs?|roles?|for you)\\b|\\bsimilar (?:jobs|roles)\\b|\\bjob digest\\b|\\b(?:picked|recommended) for you\\b",
+  "\\b(?:joining|joined|welcome to) (?:our|the)\\b[^.!?]{0,30}\\btalent (?:community|network)\\b",
+  "\\b(?:our|this month['’]s|the|monthly|weekly) newsletter\\b|\\bwebinar\\b|\\bcareer fair\\b|\\b(?:virtual )?hiring event\\b|\\bdownload (?:the|our) (?:report|guide)\\b",
+  "\\bexplore \\d+ open (?:positions|roles|jobs)\\b",
+);
+
+/** Applications that are not for work. */
+const NOT_A_JOB = re(
+  "\\bappl(?:y|ying|ied|ication) for (?:a |an |the |our |your )?(?:[A-Z][A-Za-z]+ )?(?:credit )?(?:card|loan|mortgage|account|membership|rental|apartment|lease|scholarship|grant|visa|permit|insurance|refund)\\b",
+  "\\b(?:credit card|loan|mortgage|rental|lease|membership|scholarship|visa|permit) application\\b",
+);
+
+/** Spans in quotation marks: words reported, not said to the reader. */
+function unquoted(text: string): string {
+  return text.replace(/(^|[\s:(])["“'‘][^"”'’\n]{12,240}["”'’](?=[\s.,;:!?)]|$)/g, "$1 ");
+}
+
+/** A sentence about an interview or a call being cancelled or moved: news of the interview, not of the job. */
+const INTERVIEW_MOVED = /^(?:\W*(?:hi|hello|dear)\b[^,]{0,40},\s*)?(?:unfortunately,?\s*)?(?:your|the|our|this)\s+(?:scheduled\s+|upcoming\s+)?(?:interview|call|meeting|appointment|phone screen|video call|conversation)\b[^.!?]{0,80}\b(?:cancell?ed|postponed|rescheduled|moved)\b/i;
+
+/** The sentences of a message that decide something: hypothetical and other people's set aside. */
+function decidingText(text: string): string {
+  const unwrapped = unquoted(String(text ?? ""))
+    .replace(/\r\n?/g, "\n")
+    .replace(/([^\n.!?])[ \t]*\n[ \t]*(?=[^\n])/g, "$1 ");
+  return unwrapped
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((s) => !NOT_A_DECISION.test(s) && !INTERVIEW_MOVED.test(s.trim()))
+    .join(" \n ");
+}
+
+export type Rejection = {
+  kind: "rejection" | "position_closed";
+  why: string;
+  /** Its words speak of an interview or meeting already held (for counting; the status rules go by time). */
+  afterInterview: boolean;
+  /** Said in one of the stronger phrasings: only such a rejection closes an application at interview. */
+  strong: boolean;
+};
+
+/**
+ * Whether a message is a definitive no, or the job withdrawn, read on the
+ * sentences that decide something (see above). Null for anything else,
+ * conditional receipt language included.
+ */
+export function rejectionOf(subject?: string | null, body?: string | null): Rejection | null {
+  const subj = String(subject ?? "").slice(0, 500);
+  const words = `${subj}\n${withoutLinks(body).slice(0, 6000)}`;
+  // The subject is its own sentence: a soft wrap must not join it to the first line.
+  const deciding = decidingText(`${subj}\n\n${withoutLinks(body).slice(0, 6000)}`);
+  const afterInterview =
+    /\b(?:thank(?:s| you) for (?:taking the time to )?(?:interviewing|meeting|speaking|coming in|the conversation|your time with)|(?:after|following) (?:our|your) (?:interview|conversation|meeting)s?|interview(?:ing|ed)? with (?:us|our team|the team)|(?:final|second|third|last) round)\b/i.test(words);
+  const hiring = RECRUITING.test(words) || /\b(?:opening|vacancy|role|hire)\b/i.test(words);
+  if (CLOSED.test(deciding) && hiring) return { kind: "position_closed", why: "the position was withdrawn", afterInterview, strong: true };
+  if (REJECT.test(deciding) && (hiring || ABOUT_YOU.test(words))) return { kind: "rejection", why: "rejection phrasing", afterInterview, strong: true };
+  // "The position has been filled" is news about the job; a no only when it is written to the applicant.
+  if (FILLED.test(deciding) && ABOUT_YOU.test(words)) return { kind: "rejection", why: "the position was filled", afterInterview, strong: true };
+  if (REJECT_SOFT.test(deciding) && (hiring || ABOUT_YOU.test(words))) return { kind: "rejection", why: "rejection phrasing (soft)", afterInterview, strong: false };
+  return null;
+}
 
 // Checked in this order. Order is the whole design.
 //
@@ -118,30 +355,8 @@ const RULES: Array<{
   test: RegExp;
 }> = [
   // --- 1. REJECTION, before anything else ---------------------------------
-  // These phrases are near-universal in ATS rejection templates and do not
-  // appear in good news. "move forward with other candidates" is the single
-  // most common sentence in American hiring.
-  {
-    cat: "rejection",
-    decisive: true,
-    why: "rejection phrasing",
-    test: re(
-      "\\bwe (?:have |will )?(?:decided|elected|chosen) (?:not|to not)\\b",
-      "\\bnot (?:to )?(?:move|moving|proceed|progress)(?:ing)? (?:you|your|forward)\\b",
-      "\\b(?:move|moving|proceed|proceeding) forward with other\\b",
-      "\\bpursu(?:e|ing) other (?:candidates|applicants)\\b",
-      "\\bselected another candidate\\b",
-      "\\bwill not be (?:moving|proceeding|progressing|advancing)\\b",
-      "\\bunable to (?:offer|move|proceed|progress)\\b",
-      "\\bno longer under consideration\\b",
-      "\\byour application (?:was|has been) (?:unsuccessful|declined|rejected)\\b",
-      "\\bnot (?:be )?(?:a |the )?(?:right|best) (?:fit|match) (?:at this time|for this)\\b",
-      "\\b(?:position|role|req|requisition) (?:has been |was )?(?:closed|filled|cancell?ed)\\b",
-      "\\bdecided to (?:go|proceed) (?:in a different direction|with another)\\b",
-      "\\bwe (?:regret|are sorry) to (?:inform|share|let you know)\\b",
-      "\\bkeep your (?:resume|r.sum.|application|details) on file\\b",
-    ),
-  },
+  // Read by rejectionOf() above, on the sentences that decide something,
+  // before any rule here is tried: see classifyEmail.
 
   // --- 2. OFFER -----------------------------------------------------------
   {
@@ -157,6 +372,8 @@ const RULES: Array<{
       "\\bextend(?:ing)? (?:you )?an offer\\b",
       "\\bwelcome (?:you )?(?:to|aboard)\\b.{0,40}\\bteam\\b",
       "\\bcontingent offer\\b",
+      "\\b(?:like|delighted|excited|thrilled|happy) to (?:formally )?(?:offer you|extend (?:you )?(?:an|the) offer)\\b",
+      "\\bpleased to extend\\b|\\bjob offer\\b|\\bverbal offer\\b",
     ),
   },
 
@@ -170,18 +387,47 @@ const RULES: Array<{
     literalOnly: true,
     why: "interview or scheduling request",
     test: re(
-      "\\b(?:schedule|scheduling|set up|arrange|book) (?:a |an |some )?(?:time|call|chat|meeting|interview|conversation|screen)\\b",
-      "\\b(?:invite|inviting|invitation) (?:you )?to\\b.{0,30}\\b(?:interview|call|chat|conversation|screen)\\b",
-      "\\b(?:would|'d) (?:like|love) to (?:speak|talk|chat|meet|connect)\\b",
+      "\\b(?:schedule|scheduling|set up|arrange|book) (?:a |an |some )?(?:(?:brief|quick|short|\\d+[- ]minute|phone|video|virtual|introductory|initial|first) ){0,2}(?:time|call|chat|meeting|interview|conversation|screen)\\b",
+      "\\b(?:schedule|book) your interview\\b|\\b(?:select|choose|pick|book) (?:a |your )?time (?:for|to|on)\\b|\\b(?:select|choose|pick|book) (?:another|a new|a different) time\\b",
+      "\\binterview\\b[^.!?]{0,60}\\b(?:is|has been|was) (?:re)?(?:scheduled|confirmed|booked)\\b(?! shortly| soon)",
+      // A new time for an interview is an interview time (moments.ts sends its brief), not an update.
+      "\\b(?:re)?scheduled (?:it |your interview )?(?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\\d)",
+      "\\b(?:invite|inviting|invitation) (?:you )?to\\b.{0,30}\\b(?:interviews?|call|chat|conversation|screen)\\b",
       "\\bavailability (?:for|to)\\b.{0,30}\\b(?:call|interview|chat|meeting|screen)\\b",
-      "\\b(?:are you|would you be) available\\b",
+      "\\bbring you in (?:for|to)\\b|\\b(?:in-person|onsite|on-site|panel|final) interview\\b",
       "\\b(?:move|moving|advance|advancing|progress|progressing) (?:you |your |to )?(?:forward |on )?to the (?:next|interview|first)\\b",
       // "Next step: online assessment" (or an assessment named in the same sentence) is an assessment, not an interview.
-      "\\bnext (?:step|steps|stage|round)\\b(?![^.\\n]{0,120}\\b(?:assessment|skills? test|questionnaire|online test|coding (?:challenge|test))\\b)",
+      // A next step that IS a conversation. "We will reach out about next
+      // steps" promises nothing (a status update), and "your next step is a
+      // short questionnaire" is an assessment.
+      "\\bnext (?:step|stage|round)\\b(?: (?:is|will be|would be|in (?:the|our) process is))?[^.!?\\n]{0,60}\\b(?:interview|phone screen|video call|call with|conversation with|meeting with|chat with|onsite)\\b(?![^.\\n]{0,120}\\b(?:assessment|skills? test|questionnaire|online test|coding (?:challenge|test))\\b)",
+      "\\b(?:move|moving|moved|advance|advancing|advanced|progress|progressing) you (?:forward )?(?:to|into) the (?:next|final|second|third|onsite)\\b",
+      "\\bselected (?:you )?for an interview\\b|\\byou have been selected for (?:an|a) (?:interview|phone|video)\\b",
+      "\\b(?:book|schedule|pick|choose|select) (?:a |your )?(?:slot|time slot|interview slot|interview time)\\b",
+      "\\binterview (?:is |has been )?(?:scheduled|confirmed)\\b",
       "\\bphone screen\\b",
       "\\bhiring manager would like\\b",
       "\\bpick a time\\b",
       "\\b(?:calendly|book(?:ings)?\\.|greenhouse\\.io/guides|savvycal|cal\\.com)\\b",
+    ),
+  },
+
+  // --- 3b. INTERVIEW, but only in a hiring message ------------------------
+  // "Are you available Saturday?" and "I'd love to meet" are a friend's words
+  // as often as a recruiter's: without hiring words the mail is personal, and
+  // personal mail is not stored.
+  {
+    cat: "interview",
+    decisive: true,
+    literalOnly: true,
+    why: "interview or scheduling request",
+    requires: RECRUITING,
+    test: re(
+      "\\b(?:would|'d) (?:like|love) to (?:speak|talk|chat|meet|connect)\\b",
+      "\\b(?:are you|would you be) available\\b",
+      "\\bwhat does your availability look like\\b",
+      // A time put to the person to confirm.
+      "\\b(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you\\b|\\bconfirm (?:it|this|that|the time) (?:suits|works for) you\\b",
     ),
   },
 
@@ -203,6 +449,10 @@ const RULES: Array<{
       // sends before a new account works, and the Workday registration flow
       // depends on it being seen.
       "\\b(?:verify|confirm) your (?:email|identity|account)\\b",
+      // "complete a short online questionnaire", "take our work style assessment"
+      "\\b(?:complete|finish|take|begin|start) (?:a |an |the |our |your |this )?(?:(?:short|brief|online|skills?|pre-employment|cognitive|technical|personality|work style|aptitude|coding|take-?home|\\d+-minute|[A-Z][a-z]+) ){1,3}(?:assessment|test|questionnaire|exercise|challenge|interview)\\b",
+      "\\bnext (?:step|stage)\\b[^.!?]{0,60}\\b(?:assessment|skills? test|questionnaire|online test|coding (?:challenge|test)|exercise)\\b",
+      "\\b(?:invited|invitation) to (?:take|complete)\\b|\\bassessment invitation\\b|\\bcoding (?:challenge|test)\\b|\\btake-?home (?:exercise|assignment|test)\\b",
     ),
   },
 
@@ -230,6 +480,19 @@ const RULES: Array<{
     ),
   },
 
+  // --- 4c. A code or an activation, for a candidate account only ----------
+  // A bank's or a shop's code is nobody's job search and is not stored.
+  {
+    cat: "action_needed",
+    decisive: true,
+    why: "a code or an activation for a candidate account",
+    requires: re("\\bcareers?\\b", "\\bcandidate", "\\bjob ?seeker", "\\bappl(?:y|ying|ied|ication|icant)", "\\btalent\\b", "\\bhiring\\b", "\\brecruit"),
+    test: re(
+      "\\b(?:verification|security|one-time|sign-?in|log-?in|access) (?:code|passcode)\\b|\\bpasscode\\b|\\b(?:your|the) code is\\b|\\bcode you requested\\b",
+      "\\b(?:activate|verify|confirm|validate) (?:your )?(?:candidate |new |job seeker )?(?:account|e-?mail(?: address)?)\\b|\\bemail verification\\b",
+    ),
+  },
+
   // --- 5. CONFIRMATION ----------------------------------------------------
   // Receipts. Individually worthless, collectively the audit trail: if the
   // applier claims 40 sent and 12 confirmations arrive, that gap is the most
@@ -246,6 +509,7 @@ const RULES: Array<{
       "\\bwe('ve| have) got your application\\b",
       "\\bsuccessfully (?:applied|submitted)\\b",
       "\\bif (?:your|you)\\b.{0,40}\\b(?:match|selected|shortlisted)\\b.{0,40}\\bwe will\\b",
+      "\\b(?:has|have) received your (?:application|resume|r.sum.|submission|cv)\\b|\\bconfirms? (?:receipt|that we (?:have )?received)\\b|\\bconfirm receipt of your\\b",
     ),
   },
 ];
@@ -286,9 +550,19 @@ export function classifyEmail(subject?: string | null, body?: string | null): Cl
     // application, by its subject.
     /\b(?:application (?:update|status|received|confirmation)|status of your application|update on your application)\b/i.test(subj);
   const asksForATime =
-    /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange|speak|talk|meet|chat)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing) you (?:to|for) (?:a |an )?(?:interview|phone|video|call))\b/i.test(text);
+    /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange|speak|talk|meet|chat)|(?:are|would) you (?:be )?(?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing) you (?:to|for) (?:a |an )?(?:interview|phone|video|call))\b/i.test(text);
   const notAnInterview = isReceipt && !asksForATime;
   const allowed = (rule: { cat: Category }) => !(rule.cat === "interview" && notAnInterview);
+
+  // An application for a card, a loan or a flat is not a job application.
+  if (NOT_A_JOB.test(text) && !/\b(?:position|role|job|interview|candidate|hiring|recruit)/i.test(text)) return { category: "other", confidence: "high", why: "an application that is not for a job" };
+  // 0. A definitive no, or the job withdrawn, before anything else: read on
+  //    the sentences that decide something (rejectionOf).
+  const no = rejectionOf(subj, body);
+  if (no) return { category: "rejection", confidence: "high", why: no.why };
+  // A job board's alert, a newsletter, an event: about jobs, not about an
+  // application, unless it acknowledges one or asks for a time.
+  if (JOB_ALERT.test(text) && !isReceipt && !asksForATime) return { category: "other", confidence: "high", why: "a job alert or newsletter" };
 
   // 1. A decisive rule in the subject line settles it.
   for (const rule of RULES) {
@@ -311,6 +585,11 @@ export function classifyEmail(subject?: string | null, body?: string | null): Cl
     }
   }
   if (notAnInterview) return { category: "confirmation", confidence: "high", why: "acknowledges an application and asks for nothing" };
+  // No decision yet about an application: the employer has it, so it is
+  // filed with the receipts (its kind, status_update, tells it apart).
+  if (STATUS_UPDATE.test(literal) && RECRUITING.test(text)) return { category: "confirmation", confidence: "high", why: "an update with no decision" };
+  // A recruiter writing first: the person's to answer, never an application's step.
+  if (INQUIRY.test(text) && (RECRUITING.test(text) || /\b(?:role|opening|opportunit(?:y|ies)|team)\b/i.test(text))) return { category: "interview", confidence: "low", why: "a recruiter asking about a role" };
   return { category: "other", confidence: "low", why: "no rule matched" };
 }
 
@@ -325,29 +604,37 @@ export function classifyEmail(subject?: string | null, body?: string | null): Cl
 // them. It never moves a job; it is for counting and for what is shown.
 export type Kind =
   | "interview_invitation" | "recruiter_inquiry" | "assessment" | "offer" | "rejection"
-  | "acknowledgement" | "verification_code" | "account_notice" | "action_needed" | "other";
+  | "acknowledgement" | "verification_code" | "account_notice" | "action_needed" | "other"
+  // The employer withdrew the job (category rejection); no decision yet (category confirmation or other).
+  | "position_closed" | "status_update";
 
 const K_VERIFY =
-  /(?:verification code|verify code|one[- ]time (?:pass)?(?:code|word)|\botp\b|security code|passcode|access code|(?:verify|confirm|validate|activate) your (?:candidate |new |e-?mail )?(?:e-?mail|identity|account|address|profile)|(?:e-?mail|account) (?:verification|activation|confirmation)\b|your code is)/i;
+  /(?:verification code|verify code|one[- ]time (?:pass)?(?:code|word)|\botp\b|security code|passcode|access code|(?:verify|confirm|validate|activate) your (?:candidate |new |e-?mail )?(?:e-?mail|identity|account|address|profile)|(?:e-?mail|account) (?:verification|activation|confirmation)\b|your code is|code you requested|(?:sign|log)-?in code|\bcode\b[^.\n]{0,60}:\s*\d{4,8}\b)/i;
 const K_RESET = /(?:reset your password|password reset|change your password|forgot(?:ten)? (?:your )?password|new device|sign-?in attempt)/i;
 const K_ASSESS =
-  /(?:\b(?:assessment|skills? test|questionnaire|coding (?:challenge|test)|online test|one-way interview|video interview|take-?home|work sample)\b|hackerrank|codility|codesignal|hirevue|karat|coderbyte|predictive index|wonderlic)/i;
+  /(?:\b(?:assessment|skills? test|questionnaire|coding (?:challenge|test)|online test|one-way interview|video interview|take-?home|work sample|(?:aptitude|cognitive|psychometric|personality|technical) test)\b|hackerrank|codility|codesignal|hirevue|karat|coderbyte|predictive index|wonderlic)/i;
 const K_RECEIPT =
-  /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted))\b/i;
+  /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|(?:has|have) received your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|confirms? (?:receipt|that we (?:have )?received))\b/i;
 const K_TIME =
-  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:scheduled|confirmed)|phone screen)\b/i;
+  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\d)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you|confirm (?:it|this|that|the time) (?:suits|works for) you|(?:choose|select|pick|book) (?:a|another|a new|a different) (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
 
 export function emailKind(category: string | null | undefined, subject?: string | null, body?: string | null): Kind {
   const s = String(subject ?? "").slice(0, 500);
   const t = `${s}\n${withoutLinks(body).slice(0, 6000)}`;
   switch (category) {
     case "offer": return "offer";
-    case "rejection": return "rejection";
-    case "confirmation": return "acknowledgement";
-    case "interview": return K_TIME.test(t) ? "interview_invitation" : "recruiter_inquiry";
+    case "rejection": return rejectionOf(subject, body)?.kind === "position_closed" ? "position_closed" : "rejection";
+    case "confirmation": return !K_RECEIPT.test(t) && STATUS_UPDATE.test(t) ? "status_update" : "acknowledgement";
+    case "interview":
+      // A recruiter's first word about a role is an inquiry whatever it asks;
+      // mail about the person's application never is.
+      if (COLD.test(t) && !/\byour (?:application|candidacy)\b|\byou applied\b|\bfor applying\b/i.test(t)) return "recruiter_inquiry";
+      return K_TIME.test(t) ? "interview_invitation" : "recruiter_inquiry";
     case "action_needed":
       // The subject is what the mail is; the body is only asked when the
       // subject does not say.
+      // "Application received - verify your email": the receipt is what it is.
+      if (K_RECEIPT.test(s) && !K_ASSESS.test(s)) return "acknowledgement";
       if (K_VERIFY.test(s)) return "verification_code";
       if (K_RESET.test(s)) return "account_notice";
       if (K_ASSESS.test(s)) return "assessment";
@@ -357,7 +644,7 @@ export function emailKind(category: string | null | undefined, subject?: string 
       if (K_RESET.test(t)) return "account_notice";
       if (K_RECEIPT.test(t)) return "acknowledgement";
       return "action_needed";
-    default: return "other";
+    default: return STATUS_UPDATE.test(t) && RECRUITING.test(t) ? "status_update" : "other";
   }
 }
 

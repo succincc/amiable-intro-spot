@@ -306,3 +306,63 @@ describe("ingestMessages on a re-sync", () => {
     expect(String(approved?.["reply_draft"])).toContain("I remain interested");
   });
 });
+
+describe("a rejection is filed under an application only on firm evidence (mailstatus.ts)", () => {
+  beforeEach(() => {
+    draftReply.mockClear();
+    process.env["GEMINI_API_KEY"] = "";
+  });
+  const twoAtAcme = [
+    { id: "acme-analyst", company: "Acme Robotics", title: "Senior Data Analyst", status: "interview", applied_at: "2026-11-01T10:00:00Z" },
+    { id: "acme-engineer", company: "Acme Robotics", title: "Backend Engineer", status: "applied", applied_at: "2026-11-05T10:00:00Z" },
+  ];
+  const no = (body: string, extra: Record<string, unknown> = {}) => ({
+    message_id: "rej-1",
+    thread_id: "rej-thread",
+    from_addr: "careers@acmerobotics.com",
+    to_addr: "owner@example.com",
+    subject: "Your application to Acme Robotics",
+    body,
+    received_at: "2026-11-20T10:00:00Z",
+    ...extra,
+  });
+
+  it("several applications at the employer and none named: filed with none, never the newest by default", async () => {
+    const { supabase, upserts } = fakeSupabase({ jobs: twoAtAcme });
+    await ingestMessages(supabase, [no("Thank you for applying to Acme Robotics. We have decided to move forward with other candidates.")]);
+    expect(upserts[0]?.["category"]).toBe("rejection");
+    expect(upserts[0]?.["job_id"]).toBeNull();
+  });
+
+  it("names its title: that application", async () => {
+    const { supabase, upserts } = fakeSupabase({ jobs: twoAtAcme });
+    await ingestMessages(supabase, [no("Thank you for applying for the Backend Engineer position at Acme Robotics. We will not be moving forward with your application.")]);
+    expect(upserts[0]?.["job_id"]).toBe("acme-engineer");
+  });
+
+  it("in a conversation that holds one application: that one", async () => {
+    const { supabase, upserts } = fakeSupabase({
+      jobs: twoAtAcme,
+      existing: [{ message_id: "int-1", thread_id: "rej-thread", job_id: "acme-analyst", reply_state: "none" }],
+    });
+    await ingestMessages(supabase, [no("Thanks for interviewing with us. Unfortunately we have decided to go with another candidate.")]);
+    expect(upserts[0]?.["job_id"]).toBe("acme-analyst");
+  });
+
+  it("a softly worded rejection in an interview's conversation is left for the person, the interview untouched", async () => {
+    const { supabase, upserts } = fakeSupabase({
+      jobs: twoAtAcme,
+      existing: [{ message_id: "int-1", thread_id: "rej-thread", job_id: "acme-analyst", reply_state: "none" }],
+    });
+    await ingestMessages(supabase, [no("Thanks for meeting the team. Unfortunately it is not the right fit for this particular role.")]);
+    expect(upserts[0]?.["category"]).toBe("rejection");
+    expect(upserts[0]?.["job_id"]).toBeNull();
+  });
+
+    it("a recruiter's first word about a role is filed under no application", async () => {
+    const { supabase, upserts } = fakeSupabase({ jobs: twoAtAcme });
+    await ingestMessages(supabase, [no("Hi Sam, I came across your profile and think you'd be a great fit for a role on our team at Acme Robotics. Would you be open to a quick conversation?", { subject: "Opportunity at Acme Robotics", message_id: "cold-1", thread_id: "cold-thread" })]);
+    expect(upserts[0]?.["category"]).toBe("interview");
+    expect(upserts[0]?.["job_id"]).toBeNull();
+  });
+});
