@@ -678,3 +678,117 @@ Production counts are quoted where a run gives them.
 Reading: on 1 Dec the engine's own defects accounted for 4 of the 24 stops in the timed round; 13 were
 human checks (external), 7 need the owner's authorisation (UKG). Missing candidate knowledge is the
 largest standing class (265) and only the person can clear it.
+
+## 9. Operation Breakthrough: consolidated handover (1 Dec 2026, 4:50 PM ET)
+
+Six states are kept apart: code exists, connected, configured, tested
+(isolated), deployed (on main, or published by Lovable), production proven
+(with a run id).
+
+### 9.1 Completed and on main (release A, `69d5e95`)
+
+Certified on that exact commit: checks 46746109593 (Node 20 and 22),
+loadtest 46746115045, and e2e 46746120492 with the stop-at-submit,
+cap-at-submit, start-stop and killed-mid-submit scenarios (4 of 4).
+
+| Item | State | Evidence |
+|---|---|---|
+| Critical `lov_finding_78e9fe5431274fd8`: outreach sends suspended | on main, effective at once | 7ca6c63, 20:35 UTC, before the 20:41 scheduled run |
+| The fix: `src/lib/outreachgate.ts` + route + a separate `OUTREACH_SEND_KEY` | on main, tested; **not published**; rescan pending | brk/out: checks 46740107022, e2e 46740157408 |
+| 64 database advisor findings classified; 12 search paths pinned (migration #21) | on main; the migration is not applied | docs/SECURITY-ADVISORIES.md; loadtest/advisories.test.sql |
+| Identifiers inside free-text evidence redacted (also when shown) | on main, tested | formstate.mjs `redactInside`; appevidence.ts |
+| Mailbox reconciliation: two rejections for one application now settle in one run | on main, tested in isolation; **not re-run in production** | mailreconcile.mjs `planSettled`; e2e 46740403682 |
+| 10 of the 17 never-run panel tests wired into e2e.yml | on main | loadtest/e2e/paneltests.mjs |
+| This audit (sections 1–8) | on main | — |
+
+### 9.2 Certified in part, not on main (release B, branch `brk/int2`, `cda897d`)
+
+Release A plus the throughput fixes. checks 46747262579 passed. e2e
+46747268787 was still running at the deadline. **Ship to main only if that
+e2e passes** (fast-forward `cda897d`); otherwise it stays on the branch.
+
+- **Pinpoint:** pick-one lists drawn over hidden selects are now read and
+  operated (`drawnpick.mjs`).
+- **Decline answers:** a decline on file is never read as a "No". Before,
+  it could select "I am not a veteran".
+- **Paylocity:** "how did you hear" is answered with the posting's actual
+  source, or left for the person (`paylocity.mjs`).
+- **Still open:** Pinpoint's `application[process_information]` item
+  (likely a consent box) is not handled, so a Pinpoint application may
+  still stop one item short.
+
+### 9.3 Production proven today
+
+- **The lane fix works.** apply 46729012098 (timed): the "other" lane tried
+  24 postings; before the fix it tried 0. Owner's "queued: claimable" fell
+  from 204 (verify 46692452587) to 19 (verify 46743168142).
+- **Submission evidence:** 2 rows kept on real presses (apply 46725771216,
+  46729012098).
+- **Lovable's publish:** live marker `2026-12-01-02799868df06` (verify
+  46743168142), with the 16 interface changes and migrations #19 and #20.
+  Main is newer (release A), so the live build is "behind" until the next
+  publish.
+- **Applications sent on 1 Dec: 0.** The owner's 173 queued and parked
+  postings stand as follows (verify 46743168142):
+
+  | Held by | Count | Whose |
+  |---|---|---|
+  | Missing candidate information (the one-time answers) | 377 | the owner's |
+  | SmartRecruiters employers resting after real human checks | 94 | external |
+  | Set out by a rule | 68 | owner settings (Ashby / JazzHR hold) |
+  | Programming defect | 55 | **internal: the largest remaining class**; the first item for the next session is to break this class down by note |
+  | Genuine human check | 42 | external |
+  | Submit pressed, unconfirmed | 33 | never resent |
+  | Claimable | 19 | — |
+  | Authentication | 17 | — |
+  | UKG signed-in only | 12 | owner decision |
+
+### 9.4 Outstanding, in priority order (for Opus or Codex)
+
+1. **Publish and rescan.**
+   - Lovable: publish main; apply migration #21 with the prompt in
+     brk-sec.md; run the deep scan again.
+   - Sends stay off until the owner sets `OUTREACH_SEND_KEY` in both the
+     panel and GitHub.
+   - Review the 20 stored outreach recipients of the last 30 days row by
+     row. Rotate `ENGINE_API_KEY` if anything is unexplained.
+2. **Throughput.**
+   - Ship release B if its e2e passes.
+   - Break down the 55 "programming defect" holds.
+   - Pinpoint's consent item.
+   - UKG account creation: the one authorized test, then the switch.
+   - The owner's one-time answers (377 postings wait on candidate
+     information).
+3. **Scoped engine credentials.** Design in docs/ENGINE-CREDENTIALS.md;
+   locally tested draft in docs/drafts/ (40 of 40 identity answers
+   unchanged when nothing is provisioned). Not shipped: about 60 scripts
+   read the owner sign-in, and the change rewrites the two functions every
+   row rule calls. Until then the owner's login can act as any member
+   (P1).
+4. **Equality residue.** The review band is sent for the owner only (E2).
+   The owner runs first unless `FORUSERS_FAIR` is set (E3). `MODEL_PACE`
+   is off.
+5. **Mailbox.** Re-run `mail.yml audit=mailreconcile-apply
+   confirm=apply-mail-reconcile` once on main; expect about 2 "rejection
+   filed" and a read-back of DONE.
+6. **Real-user acceptance on the live site**, as owner and as a member, on
+   mobile and desktop. Not done: the site is unreachable from the build
+   machine.
+   - Journey scripts are in apx-ux.md; the 9 signed-in security checks are
+     in apx-sec.md §5.
+   - "Unlimited" persisting, and chosen limits being preserved, are tested
+     in isolation only (`loadtest/dailycap.sh`).
+7. **Tests.** The 7 mock-mail tests need the `cmp_tpl2` template in CI;
+   steps are in brk-req.md.
+8. **Sections 3, 4 and 7** list every other gap: disconnected code,
+   unreachable switches, the `CATALOGUE_GROWTH` default, verify.yml
+   unscheduled, swallowed writes.
+
+### 9.5 Acceptance statement
+
+- **Not ready to expand access.**
+- A Critical finding is fixed in code but not yet published or rescanned.
+- Throughput is restored up to the form (postings are claimed), but no
+  application was confirmed sent today.
+- The requirement counts in section 2 stand: 20 of 167 are fully proven in
+  production.
