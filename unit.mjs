@@ -9082,5 +9082,79 @@ if (process.features?.typescript) {
     [pick("Bergen").verified_careers_pages, pick("Bergen").actively_hiring, pick("Bergen").actionable_vacancies, pick("Bergen").group], nc.njCountyOf("Township of Red Bank, New Jersey", { "red bank": "Monmouth" }), nc.njCountyOf("Austin, TX", {}),
   ], [["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"], [20000, 13000, 0.65, 6000, 1, 1, 0], [1, 1, 1, "rest"], "Monmouth", null]);
 }
+{
+  // convert.mjs (fc/cov): catalogue record -> eligible opportunity, losses in four classes, effort shared and split by demand.
+  const cv = await import("./convert.mjs");
+  const st = (e) => { const r = cv.stageOf(e); return `${r.stage}/${r.loss}`; };
+  check("convert: each stage reached in order, and why it stopped there (missing website, unsupported platform, parsing defect, genuine restriction; or not a loss)", [
+    st({ signal: 0.3 }), st({ signal: 0.8 }), st({ signal: 0.8, domain: "a.test", verdict: "N" }), st({ signal: 0.8, domain: "a.test", verdict: "R" }), st({ signal: 0.8, domain: "a.test", verdict: "X" }),
+    st({ signal: 0.8, domain: "a.test", verdict: "C" }), st({ signal: 0.8, domain: "a.test", verdict: "O", system: "neogov" }), st({ signal: 0.8, domain: "a.test", verdict: "b", system: "greenhouse", openings: 0 }),
+    st({ signal: 0.8, domain: "a.test", verdict: "B", system: "greenhouse", openings: 4, postings: 0 }), st({ signal: 0.8, domain: "a.test", verdict: "B", system: "greenhouse", openings: 4, postings: 4, monitored: true }),
+    st({ signal: 0.8, domain: "a.test", verdict: "B", system: "greenhouse", openings: 4, postings: 4, monitored: true, eligible: 2 }), st({ signal: 0.8, domain: "a.test", verdict: "D" }),
+    st({ signal: 0.8, domain: "a.test", rootcause: "js_rendered_careers", verdict: "C" }), st({ signal: 0.8, domain: "a.test", rootcause: "bot_wall_cloudflare" }), st({ signal: 0.8, domain: "a.test", fail: "domain-gone" }),
+  ], ["catalogue/no_evidence", "identity/missing_website", "website/missing_website", "website/genuine_restriction", "website/genuine_restriction",
+    "careers/unsupported_platform", "system/unsupported_platform", "system/no_openings_now",
+    "vacancies/parsing_defect", "monitored/no_openings_now",
+    "eligible/null", "website/transient",
+    "careers/parsing_defect", "website/genuine_restriction", "website/missing_website"]);
+  const f = cv.funnel([{ state: "NJ", signal: 0.8, domain: "a.test", verdict: "B", system: "lever", openings: 2, postings: 2, monitored: true, eligible: 1 }, { state: "NJ", signal: 0.9 }, { state: "PA", signal: 0.7, domain: "b.test", verdict: "R" }]);
+  check("convert: the funnel counts each employer at every stage it passed, losses apart, by region; the lines carry counts only", [f.nj.reached, f.nj.losses, f.ny_pa.reached.website, f.ny_pa.losses, cv.funnelLines(f).some((l) => /a\.test|b\.test/.test(l))],
+    [{ catalogue: 2, identity: 2, website: 1, careers: 1, system: 1, vacancies: 1, monitored: 1, eligible: 1 }, { missing_website: 1 }, 1, { genuine_restriction: 1 }, false]);
+  check("convert: no active demand keeps the owner's 60/20/15/5; demand moves the split halfway toward the people, NJ never under 60% while anyone active is in NJ", [
+    cv.sharesFor({}), cv.sharesFor(cv.demandOf([{ state: "NJ" }, { state: "NJ", remote: "also" }])), cv.sharesFor(cv.demandOf([{ state: "PA" }, { state: "PA" }])).ny_pa > 0.2, cv.sharesFor(cv.demandOf([{ state: "NJ" }, { state: "NY" }, { state: "NY" }, { state: "NY" }])).nj,
+    cv.demandOf([{ state: "NJ", remote: "only" }, { state: "NJ", active: false }])],
+    [{ nj: 0.6, ny_pa: 0.2, east: 0.15, remote: 0.05 }, { nj: 0.7, ny_pa: 0.1, east: 0.075, remote: 0.125 }, true, 0.6, { nj: 0, ny_pa: 0, east: 0, remote: 1 }]);
+  const al = cv.allocate(100, { nj: 1000, ny_pa: 1000, east: 1000, remote: 0 }, []);
+  check("convert: a region with nothing due passes its share on (no look wasted)", [al.looks.remote, al.looks.nj + al.looks.ny_pa + al.looks.east], [0, 100]);
+  const emps = [{ domain: "a.test", state: "NJ" }, { domain: "A.test", state: "NJ" }, { domain: "b.test", state: "NY" }];
+  const one = cv.sharedPlan(emps, [{ state: "NJ" }]), thirty = cv.sharedPlan(emps, Array.from({ length: 30 }, () => ({ state: "NJ" })));
+  check("convert: shared monitoring — one look per employer domain whoever it serves: 1 person or 30, the same looks; only matching fans out", [one.looks, thirty.looks, thirty.perPerson], [2, 2, 30]);
+  {
+    const { knowledgeFromNote } = await import("./discoknow.mjs");
+    const key = (n) => String(n ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const rows = cv.rowsFromRecords({
+      candidates: [{ name: "Hire Co", status: "ok", ats: "lever", note: "list: cold-overture NJ", careers_url: "https://x.test/careers" }, { name: "Walled Inc", status: "failed", note: "list: cold-overture NJ; refused the visit (HTTP 403)", careers_url: "https://y.test" },
+        { name: "Adp Shop", status: "failed", note: "list: cold-overture PA; runs on adp at z.test, queued for its adapter", careers_url: "https://z.test" }],
+      companies: [{ name: "Hire Co", ats: "lever", token: "hireco", enabled: true }], jobs: [{ company: "Hire Co", location: "Red Bank, NJ", score: 9 }, { company: "Hire Co", location: "Red Bank, NJ", score: 2 }], bar: 7,
+    }, { employerKey: key, originState: (n) => String(n ?? "").match(/ ([A-Z]{2})(;|$)/)?.[1] ?? null, eligible: (j, bar) => bar != null && j.score >= bar, knowledgeFromNote });
+    const ff = cv.funnel(rows);
+    check("convert: the funnel from the shared list's own records (natcat's reads): a verified board with an eligible posting reaches eligible; a refusal is a genuine restriction; an ADP site waits on its adapter (unsupported platform)", [ff.nj.reached.eligible, ff.nj.losses, ff.ny_pa.losses], [1, { genuine_restriction: 1 }, { unsupported_platform: 1 }]);
+  }
+  check("convert: the activation steps are ordered, each budgeted, and production steps are marked as slots", [cv.ACTIVATION.map((s) => s.n).join(","), cv.ACTIVATION.every((s) => s.budget && Number.isFinite(s.budget.minutes) && Number.isFinite(s.budget.rows_written) && s.gate), cv.activationLines().filter((l) => l.includes("[production slot]")).length],
+    ["1,2,3,4,5,6,7,8,9,10", true, 9]);
+}
+{
+  // employerintel off-site mode (fc/cov): a site that refused or said no in robots.txt is never asked again; only the
+  // hiring systems by name and the Common Crawl index (never the site) are used, and a board the archive names is checked with its own list.
+  const ei = await import("./employerintel.mjs");
+  const J = (x) => JSON.stringify(x);
+  const web = new Map();
+  const asked = [];
+  const f = async (url) => { asked.push(url); const v = web.get(url); return { status: v ? v[0] : 404, url, headers: {}, text: async () => (v ? v[1] : "not found") }; };
+  const atsFromT = (raw) => { const u = new URL(raw); if (u.hostname === "boards.greenhouse.io") return { ats: "greenhouse", token: u.pathname.split("/")[1] }; return null; };
+  web.set("https://cc.test/idx?url=offsite.test&matchType=domain&output=json&fl=url,status&filter=status:200&filter=url%3A.*(careers%3F%7Cjobs%3F%7Cemployment%7Cjoin-%3Fus%7Copportunities%7Cvacancies).*&limit=60", [200, '{"url":"https://offsite.test/careers","status":"200"}\n{"url":"https://boards.greenhouse.io/offsitewidgets/jobs/1","status":"200"}\n']);
+  web.set("https://boards-api.greenhouse.io/v1/boards/offsitewidgets/jobs", [200, J({ jobs: [{ title: "Clerk", location: { name: "Somewhere, NJ" } }] })]);
+  web.set("https://boards-api.greenhouse.io/v1/boards/offsitewidgets", [200, J({ name: "Offsite Widgets" })]);
+  const r = await ei.discoverEmployer({ name: "Offsite Widgets", careers_url: "https://offsite.test/careers", offsite: true }, { fetch: ei.makeClient(f, { gapMs: 0 }), atsFrom: atsFromT, byName: false, cc: { index: "https://cc.test/idx" } });
+  check("employerintel: off-site mode never requests the employer's own host (not even robots.txt); the archive index is asked and the board it names is verified against its own list", [
+    asked.filter((u) => new URL(u).hostname === "offsite.test").length, r.status, r.layer, r.feed?.token, r.evidence.offsite === true || r.status === "verified", ei.resolverSeen(r, "https://offsite.test/careers")?.feeds?.[0]?.ats,
+  ], [0, "verified", "commoncrawl", "offsitewidgets", true, "greenhouse"]);
+  asked.length = 0;
+  const r2 = await ei.discoverEmployer({ name: "Offsite Widgets", careers_url: "https://offsite.test/careers" }, { fetch: ei.makeClient(f, { gapMs: 0 }), atsFrom: atsFromT, byName: false, offsite: true });
+  check("employerintel: off-site with no archive: nothing on the site asked, handed back", [asked.filter((u) => new URL(u).hostname === "offsite.test").length, r2.status], [0, "none"]);
+}
+{
+  // employerhistory (fc/cov): the person's home address is never typed into a previous employer's block, whatever a stored row says.
+  const eh = await import("./employerhistory.mjs");
+  const roles = eh.rolesFrom([{ company: "Shore Widgets", title: "Clerk", location: "Red Bank, NJ" }], []);
+  const key = roles[0]?.key;
+  const row = (street, city, zip, status = "confirmed") => ({ employer_key: key, status, street, city, region: "NJ", postal_code: zip });
+  const home = { street: "12 Elm Street", city: "Red Bank", zip: "07701" };
+  check("employerhistory: a stored previous-employer address that is the person's home (same street line, same town or ZIP, abbreviations folded) is never returned to type; the employer's own address is", [
+    eh.addressFor([row("12 Elm St.", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).address, /home address/.test(eh.addressFor([row("12 Elm St.", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).why),
+    eh.addressFor([row("12 ELM STREET", "Shrewsbury", "07701", "resolved")], roles, "Shore Widgets", "", { home }).address, eh.addressFor([row("400 Broad Street", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).address?.street,
+    eh.isHome({ street: "12 Elm Street", city: "Toms River", zip: "08753" }, home), eh.isHome({ street: "12 Elm Street", city: "Red Bank" }, null),
+  ], [null, true, null, "400 Broad Street", false, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -817,6 +817,15 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     const manifest = coldManifest();
     const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems });
     for (const [g, r] of Object.entries(rep)) console.log(`by region ${g.toLowerCase()}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}; actionable vacancies (eligible, not yet sent, dedicated adapter) ${r.actionable_vacancies}`);
+    // The conversion funnel (convert.mjs): where each shared-list employer stands, and every loss in one of four classes. Counts only.
+    try {
+      const cv = await import("./convert.mjs");
+      const { knowledgeFromNote } = await import("./discoknow.mjs");
+      const rows = cv.rowsFromRecords({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null }, { employerKey, originState, eligible, knowledgeFromNote });
+      for (const l of cv.funnelLines(cv.funnel(rows))) console.log(l);
+    } catch (e) {
+      console.log(`conversion: not counted (${String(e?.message ?? e).slice(0, 60)})`);
+    }
     // The measured objective: NJ coverage against the Census count of employer establishments, priority counties first.
     if (manifest?.yardstick?.cbp_nj_by_county) {
       let domainCounty = {};

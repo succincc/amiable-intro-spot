@@ -9233,7 +9233,7 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
     return { ok: false, how: `left for the person (${why})` };
   };
   if (h.rows === null) return wait("no confirmed address on file yet");
-  const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city);
+  const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city, { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
   if (!got.address) return wait(got.why);
   const a = got.address;
   const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state }[kind];
