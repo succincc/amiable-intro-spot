@@ -11133,5 +11133,16 @@ if (process.features?.typescript) {
       ["Nothing was submitted", "Thank you for your interest in this role", "The application has not been submitted"].map((n) => g.pressEvidence({ help_reason: "captcha", last_error: n }))],
     [[true, true, true], [false, false, false]]);
 }
+{
+  // Apex QA: the held-out safeguard cases (loadtest/heldout/heldout.mjs: answers never guessed,
+  // nothing pressed offered again, STOP/cap/unreadable hold at the gate, evidence drops secrets),
+  // written from the rules and not from the code's own cases. loadtest/heldout/defects.mjs (known
+  // defects, expected to fail) is deliberately NOT run here.
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(process.execPath, ["loadtest/heldout/heldout.mjs"], { cwd: new URL(".", import.meta.url), encoding: "utf8" });
+  const said = String(r.stdout ?? "");
+  check("held-out safeguards (Apex QA): every case passes", [r.status, /heldout: \d+ passed, 0 failed/.test(said)], [0, true]);
+  if (r.status !== 0) console.log(said.split("\n").filter((l) => /FAIL/.test(l)).slice(0, 10).join("\n"));
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
