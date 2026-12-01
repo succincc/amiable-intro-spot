@@ -563,7 +563,7 @@ def synthetic(ov_path, con):
               "Provider Business Practice Location Address Postal Code", "Healthcare Provider Taxonomy Code_1", "NPI Deactivation Date", "NPI Reactivation Date"]
     small += NJS.parse_nppes([b'"1000000001","1","","FREEHOLD","NJ","07728","207Q00000X","",""\n', b'"1000000002","2","SHORE HEALTH INC","RED BANK","NJ","077011234","282N00000X","",""\n',
                               b'"1000000003","2","JOHN ROE DDS PC","TOMS RIVER","NJ","08753","1223G0001X","",""\n', b'"1000000005","2","OCEAN HOME CARE LLC","TOMS RIVER","NJ","08753","251E00000X","",""\n'], header, {"NJ"}, rec)
-    cs = "STATE|STATEFP|COUNTYFP|COUNTYNAME|COUSUBFP|COUSUBNS|COUSUBNAME|CLASSFP|FUNCSTAT\nNJ|34|025|Monmouth County|62430|1|Red Bank borough|T1|A\nNJ|34|029|Ocean County|73125|1|Toms River township|T1|A\nNJ|34|023|Middlesex County|20230|1|Edison township|T1|A\nNJ|34|021|Mercer County|29310|1|Hamilton township|T1|A\nNJ|34|039|Union County|74630|1|Union township|T1|A"
+    cs = "STATE|STATEFP|COUNTYFP|COUNTYNAME|COUSUBFP|COUSUBNS|COUSUBNAME|CLASSFP|FUNCSTAT\nNJ|34|015|Gloucester County|77210|1|Washington township|T1|A\nNJ|34|003|Bergen County|77180|1|Washington township|T1|A\nNJ|34|025|Monmouth County|62430|1|Red Bank borough|T1|A\nNJ|34|029|Ocean County|73125|1|Toms River township|T1|A\nNJ|34|023|Middlesex County|20230|1|Edison township|T1|A\nNJ|34|021|Mercer County|29310|1|Hamilton township|T1|A\nNJ|34|039|Union County|74630|1|Union township|T1|A"
     small += NJS.parse_census_gov(cs, rec)
     for r in small:
         r.setdefault("county_area", None)
@@ -749,6 +749,7 @@ def main():
     newl = ",".join(repr(x) for x in NEW_SOURCES)
     basel = ",".join(repr(x) for x in BASE_SOURCES)
     con.execute(f"""update loc set employer_key = case when domain is not null then 'd:' || domain
+      when source = 'census_gov' then 'g:' || source_id
       when source in ({newl}) then 'n:' || {NJS.norm_name_sql('name')} || '|' || state
       else 'n:' || regexp_replace(lower(name), '[^a-z0-9]+', ' ', 'g') || '|' || state end""")
     # Dedup of the NJ sources against what is held: the same business (normalised name in the same city and state, or the
@@ -767,7 +768,7 @@ def main():
     con.execute("insert into corrob select m.to_key, n.source, n.emp_signal, n.signal_kind, n.state, 'held' from m join loc n using (location_id)")
     con.execute("delete from loc where location_id in (select location_id from m)")
     con.execute(f"""create table k as select location_id, row_number() over w as rn, first(employer_key) over w as keep_key from loc
-      where source in ({newl}) and length(nn) >= 3 and ck <> '' window w as (partition by nn, ck, state order by emp_signal desc nulls last, location_id)""")
+      where source in ({newl}) and length(nn) >= 3 and ck <> '' window w as (partition by nn, ck, state, coalesce(county_area, '') order by emp_signal desc nulls last, location_id)""")
     dedup["same business in another NJ source record"] = dict(con.execute("select l.source, count(*) from k join loc l using (location_id) where k.rn > 1 group by 1").fetchall())
     con.execute("insert into corrob select k.keep_key, l.source, l.emp_signal, l.signal_kind, l.state, 'new' from k join loc l using (location_id) where k.rn > 1")
     con.execute("delete from loc where location_id in (select location_id from k where rn > 1)")
