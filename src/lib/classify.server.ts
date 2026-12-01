@@ -100,7 +100,7 @@ const RECRUITING = re(
 // Rejections and cancellations, read on the sentences that decide something
 // ---------------------------------------------------------------------------
 //
-// A corpus of 211 fictional messages (loadtest/mail-corpus.mjs) found the
+// A corpus of 213 fictional messages (loadtest/mail-corpus.mjs) found the
 // older single rule missing more than half of the ways employers say no ("we
 // have chosen to move ahead with another candidate", "the role has been
 // offered to another candidate", "your application was not shortlisted",
@@ -361,7 +361,9 @@ const RULES: Array<{
     test: re(
       "\\b(?:schedule|scheduling|set up|arrange|book) (?:a |an |some )?(?:(?:brief|quick|short|\\d+[- ]minute|phone|video|virtual|introductory|initial|first) ){0,2}(?:time|call|chat|meeting|interview|conversation|screen)\\b",
       "\\b(?:schedule|book) your interview\\b|\\b(?:select|choose|pick|book) (?:a |your )?time (?:for|to|on)\\b",
-      "\\binterview\\b[^.!?]{0,60}\\b(?:is|has been) (?:scheduled|confirmed|booked)\\b",
+      "\\binterview\\b[^.!?]{0,60}\\b(?:is|has been|was) (?:re)?(?:scheduled|confirmed|booked)\\b(?! shortly| soon)",
+      // A new time for an interview is an interview time (moments.ts sends its brief), not an update.
+      "\\b(?:re)?scheduled (?:it |your interview )?(?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\\d)",
       "\\b(?:invite|inviting|invitation) (?:you )?to\\b.{0,30}\\b(?:interviews?|call|chat|conversation|screen)\\b",
       "\\bavailability (?:for|to)\\b.{0,30}\\b(?:call|interview|chat|meeting|screen)\\b",
       "\\bbring you in (?:for|to)\\b|\\b(?:in-person|onsite|on-site|panel|final) interview\\b",
@@ -584,7 +586,7 @@ const K_ASSESS =
 const K_RECEIPT =
   /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|(?:has|have) received your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|confirms? (?:receipt|that we (?:have )?received))\b/i;
 const K_TIME =
-  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:scheduled|confirmed)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:choose|select|pick|book) a (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
+  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\d)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:choose|select|pick|book) a (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
 
 export function emailKind(category: string | null | undefined, subject?: string | null, body?: string | null): Kind {
   const s = String(subject ?? "").slice(0, 500);

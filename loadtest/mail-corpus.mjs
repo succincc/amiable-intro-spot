@@ -284,6 +284,8 @@ const R = [
   ["other", "Thanks for registering", "Thanks for registering for the {co} virtual hiring event. Your event link is below."],
   ["other", "Last chance: 50% off", "This offer expires in 24 hours. Use code SAVE50 at checkout."],
   ["other", "Your appointment is confirmed", "Your car service appointment is confirmed for Friday at 8:00 AM."],
+  ["interview", "Interview rescheduled", "Hi Sam, the hiring manager had a conflict, so your interview has been rescheduled to Thursday at 3:00 PM. The video link is unchanged."],
+  ["status_update", "Interview postponed", "Hi Sam, we need to postpone your interview while the team finalizes the role. We will send new times shortly."],
   ["other", "Your interview tips are here", "Download our free guide: 10 questions to ask at the end of every interview."],
 ];
 
