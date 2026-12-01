@@ -11,6 +11,13 @@ on:
     # resolve: the panel's "Resolve All & Resume Applying" (resolveall.functions.ts).
     types: [answers, resolve]
   workflow_dispatch:
+    inputs:
+      clean:
+        description: "The question backlog cleaner (questionclean.mjs), by hand only: none, report (reads only), or apply (deletes waiting rows that are not the application's or are second writings, fills what the record settles, releases through the Resolve All guards; idempotent)"
+        required: false
+        default: "none"
+        type: choice
+        options: ["none", "report", "apply"]
 
 concurrency:
   group: applypilot-answers
@@ -40,6 +47,8 @@ jobs:
           npm install --no-audit --no-fund playwright@1.63.0
           ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: Go through the questions
+        # Not when the cleaner is started by hand: its report reads only, and its apply is the whole of that run.
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.clean == 'none' || github.event.inputs.clean == '' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -71,3 +80,15 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           RESOLVE_SOURCE: button
         run: node forusers.mjs resolveall.mjs pass
+      # fc-int2: the question backlog cleaner, started by hand only (input "clean"); each approved person's own rows; counts only.
+      - name: The question backlog, cleaned (by hand only)
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event.inputs.clean == 'report' || github.event.inputs.clean == 'apply') }}
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
+          CLEAN_MODE: ${{ github.event.inputs.clean }}
+        run: |
+          if [ "$CLEAN_MODE" = "apply" ]; then node forusers.mjs questionclean.mjs --apply; else node forusers.mjs questionclean.mjs; fi

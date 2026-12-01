@@ -110,3 +110,6 @@ jobs:
           if git fetch -q --depth=1 origin fc/thru2 2>/dev/null && git show FETCH_HEAD:ruleheld.mjs > "$RUNNER_TEMP/ruleheld.mjs" 2>/dev/null; then export RULEHELD_PATH="$RUNNER_TEMP/ruleheld.mjs"; fi
           node forusers.mjs resolveall.mjs audit || echo "resolve audit: not finished this time"
           node forusers.mjs resolveall.mjs capacity || echo "resolve capacity: not finished this time"
+          # fc-int2: the stored questions read again with the form intelligence (questionclean.mjs, report only:
+          # unnecessary / misclassified / automatically answerable / genuinely required; releasable). Reads only.
+          node forusers.mjs questionclean.mjs || echo "question clean: not finished this time"

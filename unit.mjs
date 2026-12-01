@@ -5086,7 +5086,8 @@ quiet.hideJob({ company: "ZQ" });
     /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n    return "Yes";/.test(src),
     [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}/g) ?? []).length),
     /^\s*run: node forusers\.mjs intelcount\.mjs\s*$/m.test(wf("verify.yml")),
-  ], [true, 13, true, true, true, true, true, true, true, true, [2, 1], true]);
+    // answers.yml: the questions step and (fc-int2) the hand-started question backlog cleaner each carry the switch.
+  ], [true, 13, true, true, true, true, true, true, true, true, [2, 2], true]);
 }
 {
   // A step's name with ": " or " #" in it, unquoted, is not a name to YAML: the
