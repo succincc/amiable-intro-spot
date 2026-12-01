@@ -206,7 +206,7 @@ jobs:
           mkdir -p "$HOME/pw" && cd "$HOME/pw" && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund playwright@1.63.0 >/dev/null
           ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: The shard's cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           # (the name is from before the cache was sealed; kept so the last cache is found)
           path: monitor-cache.gz
@@ -240,6 +240,16 @@ jobs:
             stats-${{ matrix.shard }}.json
           retention-days: 7
           if-no-files-found: ignore
+      # The cache is kept only when this run's finds are written (the resolver
+      # on, and saving): a look that is cached counts as seen, and what was
+      # seen is not handed on again unless it changes, so a run that only
+      # reports must not keep it (its finds would be lost to the next run).
+      - name: Keep the shard's cache (only when the finds are written)
+        if: success() && (github.event.inputs.resolver || 'on') != 'off' && ((github.event_name == 'schedule' && env.MONITOR_SCHEDULE_WRITES == 'true') || github.event.inputs.apply == 'true')
+        uses: actions/cache/save@v4
+        with:
+          path: monitor-cache.gz
+          key: monitor-cache-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   monitor-report:
     needs: monitor
