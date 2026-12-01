@@ -478,12 +478,16 @@ export function resolveQuestion(question0, options = [], ctx0 = {}) {
   }
   // Operation Zero Blockers (agent 1): a profile field asked as a question (a name, the address, where the person
   // lives, the confirmed work authorization asked as eligibility): the profile's own value (fieldanswer.mjs).
-  if (r.source === "person" || (r.source === "generated" && !r.answer)) {
+  // Withheld in the pass by default (ZB_FIELD_RELEASE=1 turns it on): a released posting the live applier does not
+  // fill is parked again, or pressed with the box empty (e2e 46764767219, prior employment); these readings are
+  // unit-tested and reach the applier through applierAnswer, but not yet proven end to end. The analyzer counts them.
+  const fieldRelease = ctx.fieldRelease ?? String(process.env.ZB_FIELD_RELEASE ?? "") === "1";
+  if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer))) {
     const f = fieldAnswer(question, lines, p, ctx.facts ?? {});
     if (f) r = { source: "verified", answer: f.answer, ask: null, modelCalls: 0, why: f.why };
   }
   // A previous employer's address box: settled where the applier types every block from the person's stored rows.
-  if ((r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
+  if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
     const h = historyAddressesReady(ctx.employerAddresses, ctx.roles, { addressFor, rolesFrom }, p.street || p.address ? { street: p.street ?? p.address, city: p.city, zip: p.postal_code } : null);
     if (h) r = { source: "verified", answer: "the previous employers' addresses on file", ask: null, modelCalls: 0, why: h.why, typedByApplier: true };
   }

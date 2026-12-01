@@ -11316,7 +11316,7 @@ if (process.features?.typescript) {
   const row = (c, city, status = "confirmed", street = "1 Main St") => ({ employer_key: employerKey(c), employer: c, status, street, city, region: "NJ", postal_code: "08817" });
   const q = "address line n address line n public-candidate-work-history-address-n-";
   const base = { profile: { resume_text: "", posting_company: "Globex", city: "Edison", street: "9 Home Rd", postal_code: "08817" }, roles, answers: [], selfid: {}, at: {} };
-  const src = (st) => ra.resolveQuestion(q, [], { ...base, employerAddresses: st }).source;
+  const src = (st) => ra.resolveQuestion(q, [], { ...base, employerAddresses: st, fieldRelease: true }).source;
   check("work-history address: settled only when every previous employer's block is typeable (confirmed or resolved), never the person's home, never with the table missing",
     [src(null), src([row("Northwind Traders", "Edison")]), src([row("Northwind Traders", "Edison"), row("Contoso Ltd", "Newark")]), src([row("Northwind Traders", "Edison"), row("Contoso Ltd", "Newark", "asked")]), src([row("Northwind Traders", "Edison", "confirmed", "9 Home Rd"), row("Contoso Ltd", "Newark")])],
     ["person", "person", "verified", "person", "person"]);

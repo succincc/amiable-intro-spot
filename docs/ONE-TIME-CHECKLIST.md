@@ -163,6 +163,12 @@ Panel wording (`MORE_STATEMENT_LABELS.licences_complete`):
 
 ## Not on this list: settled without the person (this branch, tested in isolation)
 
+The profile-field and work-history-address readings (`fieldanswer.mjs`) are unit-tested, and the live
+applier already reaches them through `applierAnswer`. They are not yet proven end to end, so the pass
+**releases nothing on them** unless the repository variable `ZB_FIELD_RELEASE=1` is set. Set it after a
+synthetic e2e run shows those boxes filled. The analyzer counts them as "settled by the profile, release
+withheld".
+
 | What | How | Module |
 |---|---|---|
 | About 14 more production wordings of prior employment | Recognized and grouped under item 1, not yet answered (see item 1) | `priorfamily.mjs` |

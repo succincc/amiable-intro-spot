@@ -43,6 +43,7 @@ import { notApplicationField } from "./formintel.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { allRows } from "./pages.mjs";
 import { legalTopic } from "./legaltopic.mjs";
+import { fieldAnswer } from "./fieldanswer.mjs";
 
 export const SETTLED = {
   "already answered": "settled now: on record",
@@ -151,7 +152,9 @@ export function classifyItems(plans, rec) {
       else {
         const parse = faultyParse(q, i.cut);
         const fact = parse ? null : personalFact(q, company);
-        if (parse && parse.startsWith("work history")) { cls = "personal: a previous employer's address"; why = parse; }
+        const field = fieldAnswer(q, i.options ?? [], { ...(ctx.profile ?? {}) }, ctx.facts ?? {});
+        if (field) { cls = "settled by the profile, release withheld (ZB_FIELD_RELEASE)"; why = field.why; }
+        else if (parse && parse.startsWith("work history")) { cls = "personal: a previous employer's address"; why = parse; }
         else if (parse) { cls = "faulty parsing"; why = parse; }
         else if (own.has(key) || own.has(questionKey(q))) { cls = "on record, not taken"; why = (i.options ?? []).length ? "the employer's list did not take the answer on file" : "the format did not take the answer on file"; }
         else if (fact) { cls = `personal: ${fact}`; why = fact.startsWith("prior employment") ? priorWhy(q, company, ctx) : String(i.why ?? "").replace(/\(.*$/, "").slice(0, 80) || null; }
