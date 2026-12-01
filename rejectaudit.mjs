@@ -97,7 +97,10 @@ export function planRejections({ jobs = [], mail = [], events = [], own = "", li
       target,
       how,
       ruling: r,
-      write: Boolean(target) && (refile || !m.job_id),
+      // With an application: filed under it as what it is. With none to give it
+      // and none held: filed as a rejection under none (the inbox shows it). Held
+      // under an application the evidence does not name: left as it is.
+      write: target ? refile || !m.job_id : !m.job_id && refile,
       refile,
       received_at: m.received_at,
       why: v.why,

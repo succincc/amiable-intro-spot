@@ -20,7 +20,8 @@
 --   2. public.mail_reconcile(message, kind, job, rule): one message on file,
 --      read again as a rejection (or a withdrawn job, kind position_closed),
 --      filed as one under its application (given one only where it had
---      none: never moved from one application to another), the status
+--      none: never moved from one application to another; with none to give
+--      it, filed as a rejection under none, and no status moves), the status
 --      moved by the same precedence, and the job_events row of that move
 --      given its provenance (detail: by, message_id, kind, rule, from,
 --      after_interview, mail_at). The person's own rows only
@@ -168,8 +169,17 @@ begin
     return jsonb_build_object('result', 'held: filed under another application');
   end if;
   target := coalesce(e_job, p_job);
+  -- With no application to give it: filed as what it is, so the inbox shows
+  -- it under rejections; with no application, no status moves.
   if target is null then
-    return jsonb_build_object('result', 'held: no application');
+    if e_cat is distinct from 'rejection' or e_kind is distinct from p_kind then
+      update public.emails
+         set category = 'rejection', kind = p_kind,
+             classify_why = left(coalesce(nullif(p_rule, ''), 'rejectaudit'), 200)
+       where id = e_id and user_id = me and job_id is null;
+      return jsonb_build_object('result', 'filed: no application');
+    end if;
+    return jsonb_build_object('result', 'unchanged');
   end if;
   select y.status into before_status from public.jobs y where y.id = target and y.user_id = me;
   if before_status is null then

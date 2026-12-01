@@ -211,9 +211,9 @@ describe("the reconciler's plan (rejectaudit.mjs)", () => {
       ]),
     ).toEqual([["r1", "interview"]]);
   });
-  it("one that names no application among several is left with none", () => {
+  it("one that names no application among several is filed as a rejection under none, moving nothing", () => {
     expect(plan.decisions.find((d: { message_id: string }) => d.message_id === "r2")).toMatchObject(
-      { target: null, write: false },
+      { target: null, write: true, ruling: null },
     );
   });
   it("an offer is never moved", () => {

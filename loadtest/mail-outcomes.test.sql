@@ -119,6 +119,7 @@ commit;
 insert into public.emails (user_id, message_id, direction, category, kind, job_id, received_at, subject) values
   ('00000000-0000-4000-8000-0000000000e2', 'mo-m1', 'in', 'confirmation', 'acknowledgement', '00000000-0000-4000-8000-00000000e105', now() - interval '3 days', 'x'),
   ('00000000-0000-4000-8000-0000000000e2', 'mo-m2', 'in', 'other', 'other', null, now() - interval '3 days', 'x'),
+  ('00000000-0000-4000-8000-0000000000e2', 'mo-m3', 'in', 'confirmation', 'acknowledgement', null, now() - interval '3 days', 'x'),
   ('00000000-0000-4000-8000-0000000000e4', 'mo-m9', 'in', 'other', 'other', null, now() - interval '3 days', 'x');
 
 begin;
@@ -146,6 +147,11 @@ begin
   -- Another person's message is not there.
   r := public.mail_reconcile('mo-m9', 'rejection', '00000000-0000-4000-8000-00000000e105', null);
   if r->>'result' <> 'not found' then raise exception 'FAIL: the reconciler reached another person''s mail: %', r; end if;
+  -- With no application to give it: filed as a rejection under none, no status moved.
+  r := public.mail_reconcile('mo-m3', 'rejection', null, 'rejectaudit: rejection phrasing; unmatched');
+  if r->>'result' <> 'filed: no application' then raise exception 'FAIL: an unplaced rejection was not filed as one: %', r; end if;
+  r := public.mail_reconcile('mo-m3', 'rejection', null, null);
+  if r->>'result' <> 'unchanged' then raise exception 'FAIL: a second run changed an unplaced rejection: %', r; end if;
   -- A second run changes nothing.
   r := public.mail_reconcile('mo-m1', 'rejection', null, 'rejectaudit: rejection phrasing; kept: only');
   if r->>'result' <> 'unchanged' then raise exception 'FAIL: a second run changed something: %', r; end if;
@@ -165,6 +171,7 @@ do $$ begin
   end if;
   if (select status from public.jobs where id = '00000000-0000-4000-8000-00000000e401') <> 'applied' then raise exception 'FAIL: another person''s application changed'; end if;
   if exists (select 1 from public.emails where message_id = 'mo-m9' and category <> 'other') then raise exception 'FAIL: another person''s mail changed'; end if;
+  if (select category || '/' || coalesce(job_id::text, 'none') from public.emails where message_id = 'mo-m3') <> 'rejection/none' then raise exception 'FAIL: the unplaced rejection is not filed as one under none'; end if;
 end $$;
 
 select 'mail outcomes: all passed' as result;
