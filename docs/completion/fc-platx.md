@@ -18,7 +18,7 @@ Runs (all dispatched on fc/platx, read-only or `submit=false`; the last producti
 | 46553066423 | apply.yml, same inputs | Paylocity rehearsal 2, with production's work-history ids recognised |
 | 46554966494, 46555431299 | icims.yml `probe=ukg` | ukgprobe: UKG's candidate sign-in, sign-up and reset pages by shape (no form sent) |
 | 46565445033 | loadtest.yml (isolated) | 25e0060: **success** |
-| 46565442140 | e2e.yml `with_migrations=true` (isolated; every migration since the baseline applied first, both employer migrations among them) | 25e0060: see the checkpoint section |
+| 46565442140 | e2e.yml `with_migrations=true` (isolated; every migration since the baseline applied first, both employer migrations among them) | 25e0060: **success** (03:01–03:21 UTC): every migration from 20261128060000 on, both employer migrations among them, applied on the production structure (rebuild from the baseline) before the round; 2, 5, 10, 20 and 30 people at once, every ordinary posting sent once (0 twice, 0 with another person's details, 0 without a resume); two rounds at once; board routes; a whole round with no extension; the assessment lane |
 
 ## Hiring systems in the catalogue (production, 1 Dec 00:52 UTC)
 
@@ -343,7 +343,7 @@ quick=true`, one job) to see the prep step and resolved addresses typed;
 
 ## Tests (local, this branch)
 
-- At this checkpoint (head 624a196 and later; tracker-only commits after): `node unit.mjs` all 869 passed; `SELFTEST_ONLY="paylocity: "` 9 of 9 PASS; `SELFTEST_ONLY="ukg"` 9 of 9 PASS (the 2 existing UKG cases, 6 account cases, the owner's controlled test); eslint (engine config) clean on every touched .mjs; vitest employeraddresses 7/7; schemacheck 0 errors; loadtest.yml 46565445033 success (25e0060).
+- At this checkpoint (head 624a196 and later; tracker-only commits after): `node unit.mjs` all 869 passed; `SELFTEST_ONLY="paylocity: "` 9 of 9 PASS; `SELFTEST_ONLY="ukg"` 9 of 9 PASS (the 2 existing UKG cases, 6 account cases, the owner's controlled test); eslint (engine config) clean on every touched .mjs; vitest employeraddresses 7/7; schemacheck 0 errors; loadtest.yml 46565445033 success and e2e.yml `with_migrations=true` 46565442140 success (both 25e0060; the later commits change only the single-location rule, its unit check and this tracker).
 - Earlier (X's hand-back): `node unit.mjs`: all 861 passed (fc/int d469595 alone: 843; + P's fc/plat checks; + 18 here: employer history ×9, paylocity address kinds and work-history entries, platxprobe, adpmyjobs, ukgflow ×4, ukgprobe). One check outside my block changed: the coverage check's UKG row now counts 8 selftest forms that end with the person (was 2), because the UKG account fixtures are written as their own endings.
 - `APPLY_SELFTEST=1 SELFTEST_ONLY="paylocity: "`: 10 of 10 PASS (P's 5; new: confirmed typed; exact branch typed; ambiguous asked and never typed; never a guess; table not there yet), the work-history fixture on production's ids.
 - `APPLY_SELFTEST=1 SELFTEST_ONLY="ukg account"`: 6 of 6 PASS (sign-up + emailed code + registration; sign-in; wrong code; locked; human check; switched off); with the two existing UKG cases (`SELFTEST_ONLY="ukg"`): 8 of 8 PASS.
