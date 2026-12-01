@@ -45,6 +45,21 @@ here was run against production), **awaiting-owner**, **blocked**.
 | 21 | Less redundant execution | built | checks cancel-in-progress only on branches; production workflows never cancel (wfcheck rule) |
 | 22 | Integration-certification script and doc | built, tested | `certify.mjs`, docs/CERTIFY.md; unit; first use: fc/relc 66cb371 NOT certified (no Node 22 run, no e2e/loadtest on that commit) |
 
+### Integration with release E (coordinator, 1 Dec ~05:55 UTC)
+
+Release E reached main (fa04cbe, then 74cb4b1) while this was done. This
+branch now carries it: `fc/resilience-rele` 93af13e = 3fed292 + `origin/fc/rele`,
+then main merged (30315e1) and fast-forwarded here. Two conflicts (forusers.mjs, unit.mjs), resolved so the two
+compose instead of duplicating: preload order quiet → guard (budget.mjs:
+fence, read-only, breaker, pacing) → dbuse.mjs (counts, AP_DB_MAX_REQUESTS)
+→ session.mjs (one sign-in per round); the round's session is signed in
+through signInWithRetry (fence, breaker, retries) and refreshes are refused
+from a branch or while the breaker is open. wfcheck caught release E's
+measure.yml handing production secrets to branch runs (DESC_CACHE_KEY and the
+panel-summary step); fenced to main. The same for main's new holdfail.yml
+(c7c8e72: dev-prod for branch runs, secrets to main only, AP_DB_LIMITS). Local: unit 915 passed, tsc, eslint,
+wfcheck 0 problems, vitest 41. CI: see the hand-back.
+
 ### Extended (after primary)
 
 | # | Requirement | Status |
