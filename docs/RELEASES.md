@@ -17,8 +17,8 @@ release until the owner asks for it separately.
 | Release | Branch / commit | Status (1 Dec, 12:30 AM ET) | Migrations it needs | Lovable prompt |
 |---|---|---|---|---|
 | B | `fc/relb` a19985c (main + fc/hot), on main with marker 871a653 and hotfix cf45230 | released (engine); migration and card not yet published | 20261203100000 | `docs/LOVABLE-RELEASE-B.md` |
-| C | `fc/relc2` (main + `fc/relc` 66cb371; head 4527777 after main's hotfix) | certified by the coordinator | 20261203120000, 20261203120500 | `docs/LOVABLE-RELEASE-C.md` |
-| D | `fc/int2` (this branch; integration base for RSM, COV, MAIL) | being certified (see D) | 20261202150000, 20261202151500, 20261202160000, 20261203110000, 20261203110500, 20261203130000 | `docs/LOVABLE-RELEASE-D.md` |
+| C | `fc/relc2` (main + `fc/relc` 66cb371) = main 4527777, marker 1d0891e | released (engine); migrations and interface not yet published | 20261203120000, 20261203120500 | `docs/LOVABLE-RELEASE-C.md` |
+| D | `fc/int2` (this branch; integration base for RSM, COV, MAIL; fc/mail2 folded in) | being certified (see D) | 20261202150000, 20261202151500, 20261202160000, 20261203110000, 20261203110500, 20261203130000, 20261204150000, 20261204151000 | `docs/LOVABLE-RELEASE-D.md` |
 
 Production had, before B: every migration through 20261202140000 (ranking
 `jobs.fit_rank`, resume modes), except the held 20261201150000.
@@ -105,7 +105,10 @@ Production had, before B: every migration through 20261202140000 (ranking
   questions), the question backlog cleaner (questionclean.mjs), terms
   accepted only on the person's standing authorization, unchosen
   self-identification declined (owner decision granted), embedded Paylocity
-  forms, time zone and contact method from the record, fallbackaudit.mjs.
+  forms, time zone and contact method from the record, fallbackaudit.mjs;
+  and fc/mail2 359b6ef (mail refile and reconciliation, mailtransition,
+  verification codes for the engine's own account steps, the lifecycle
+  stage, recruiter visibility OFF by default).
 - **Commits (fc/int2):** 44a1bf3 (base agents branched from), b7da818
   (merge of release B), ccb7f2a (Workday second-pass fix), c0048be (form
   intelligence), 7354125 (merge of main cf45230), the types commit,
@@ -123,6 +126,10 @@ Production had, before B: every migration through 20261202140000 (ranking
      engine adds).
   6. `20261203130000_standing_answers`: `profile.standing_answers`,
      `resolve_passes`.
+  7. `20261204150000_mail_refile` (fc-mail2): SECURITY DEFINER
+     `public.mail_refile` (empty search_path, own rows, members only); needs 1.
+  8. `20261204151000_recruiter_visibility` (fc-mail2): `recruiter_visibility`,
+     `recruiter_intro_auth`, own rows, OFF by default.
   Every one feature-detected by the engine: it keeps working without them.
 - **Certification (isolated):** local, 1 Dec: the migrations applied in
   order on a copy of `cmp_tpl2` (35 from 20261129110000, 20261201150000

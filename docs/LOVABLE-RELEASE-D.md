@@ -1,14 +1,14 @@
-# Lovable: release D, Resolve All & Resume Applying, standing answers, employer addresses, rejections (1 Dec 2026)
+# Lovable: release D, Resolve All & Resume Applying, standing answers, employer addresses, rejections, next step, recruiter visibility (2 Dec 2026)
 
 One prompt, for the publish after release C is healthy. Release D is the
 branch `fc/int2`; the coordinator merges it to main before this is pasted.
 Do the four parts in order.
 
-## 1. Six migrations: apply, mirror, regenerate the types
+## 1. Eight migrations: apply, mirror, regenerate the types
 
-Apply exactly these six files, as written, in this order. Each one can
+Apply exactly these eight files, as written, in this order. Each one can
 safely be applied twice (certified on a copy of the production structure:
-every migration through 20261203130000 applied in order, then these six
+every migration through 20261204151000 applied in order, then these eight
 again; `schemacheck` 0 errors, 0 behind).
 
 1. `supabase/migrations/20261202150000_mail_outcomes.sql`
@@ -33,14 +33,24 @@ again; `schemacheck` 0 errors, 0 behind).
    - `profile.standing_answers` (an object up to 8 KB, or null; no default)
      and the table `resolve_passes` (the Resolve All pass's record; own
      rows only, one per source).
+7. `supabase/migrations/20261204150000_mail_refile.sql`
+   - `public.mail_refile`: SECURITY DEFINER with an empty search_path, the
+     caller's own rows, members only, closed to anonymous; it refiles a
+     message and its application with the evidence kept. Run by the engine
+     only on the owner's word (report first).
+8. `supabase/migrations/20261204151000_recruiter_visibility.sql`
+   - Two tables, `recruiter_visibility` (one row per person, OFF by
+     default) and `recruiter_intro_auth` (one approved message per row);
+     own rows only, nothing for anonymous, no function.
 
 Do NOT apply `supabase/migrations/20261201150000_urgent_notices_live.sql`.
 
-Then mirror the six into `drizzle/migrations` and regenerate
+Then mirror the eight into `drizzle/migrations` and regenerate
 `src/integrations/supabase/types.ts` from the database. `node
 schemacheck.mjs` must say "0 errors, 0 behind" (the branch already carries
-the generated entries for `employer_addresses`, `resolve_passes` and
-`profile.standing_answers`; regenerating must not remove them).
+the generated entries for `employer_addresses`, `resolve_passes`,
+`profile.standing_answers`, `recruiter_visibility` and
+`recruiter_intro_auth`; regenerating must not remove them).
 
 ## 2. Publish the server changes (do not edit any of them)
 
@@ -57,8 +67,15 @@ the generated entries for `employer_addresses`, `resolve_passes` and
 - **Rejections:** `rejections.ts`, `rejections.functions.ts`:
   `getRejections()`; `mailstatus.ts`.
 - **Work availability** (release B's functions, unchanged).
+- **Mail (fc-mail2):** `mailtransition.ts`, `mailstage.ts`,
+  `lifecycle-stage.functions.ts` (`getApplicationStage({ jobId })`, read
+  only), `vcode.ts`, `notices-gate`; `visibility.ts`, `visibility.server.ts`,
+  `visibility.functions.ts` (`getVisibility`, `setVisibility`,
+  `publishVisibility`, `revokeVisibility`, `getPublicPortfolio`). The public
+  page is served only while the panel's environment has
+  `PUBLIC_PORTFOLIO_PAGES=1` (not set by this publish).
 
-## 3. Four interface changes
+## 3. Six interface changes
 
 Do not modify any file in `src/lib`, `src/routes/api`, `supabase/` (apart
 from part 1), `extension/` or any `*.mjs`.
@@ -174,7 +191,42 @@ from part 1), `extension/` or any `*.mjs`.
      company is shown. Never hide a rejection; never mark one read
      automatically.
 
-All four: plain cards from `src/components/ui`, matching ReviewCard; no new
+5. **Next step on the job detail view.** Under the status, call
+   `getApplicationStage({ jobId })` from `@/lib/lifecycle-stage.functions`
+   when the view opens (query key `["stage", jobId]`). If `ok` is false or
+   `stage` is null, show nothing. Show the stage name in plain words (sent,
+   confirmed, in review, assessment, interview requested, interview
+   scheduled, offer, rejected, position closed). Then by
+   `stage.next.kind`: "handoff" → a highlighted line "Your turn: <choose a
+   time | attend the interview | complete the assessment | decide on the
+   offer>", with "by <due, local date and time>" when `next.due` is set and
+   an "Open" link when `next.link` is set; "wait" → "Waiting on the
+   employer"; "follow_up_eligible" → "No word for a while; a polite
+   check-in is possible if your follow-up emails are on" (no button);
+   "none" → nothing more. No button that sends, accepts or declines
+   anything.
+6. **Recruiter visibility (Settings, Advanced), OFF by default.** Read with
+   `getVisibility()` and change with `setVisibility({...})`,
+   `publishVisibility()`, `revokeVisibility()` from
+   `@/lib/visibility.functions`. If `ready` is false, show "Recruiter
+   visibility is not set up on this account yet." and nothing else.
+   Otherwise: a switch "Let recruiters find me" (`enabled`); one checkbox
+   per entry of `choices` (the key's text as the label; checked when
+   `fields[key]` is true; saving sends `{ fields: { [key]: checked } }`); a
+   switch "Public page" (`public_page`) and, only when `pagesOn` is true,
+   the page address `/p/<slug>` once `slug` is set; a switch "Show my email
+   and phone on the page" (`contact_opt_in`); a text box "Portfolio link"
+   (`portfolio_url`, https only). "Publish" calls `publishVisibility()` and
+   shows what `published` holds as a preview list; "Revoke" (confirm
+   dialog: "This turns it off and removes your page.") calls
+   `revokeVisibility()`. Show `never` as small text under the card and
+   `keywords` as "How recruiters may search for you". Add a public route
+   `/p/$slug` (no sign-in) that calls `getPublicPortfolio({ slug })` and
+   renders `page` as a plain list of label/value pairs (links as links), or
+   "This page is not available." when `page` is null. No analytics, no
+   contact form, nothing else on that page.
+
+All six: plain cards from `src/components/ui`, matching ReviewCard; no new
 colours, no charts beyond the eight bars, labels on every input, usable on
 a phone (stack under 640px). Change nothing else.
 
@@ -186,10 +238,11 @@ a phone (stack under 640px). Change nothing else.
 - Run the security scan. Publish only with zero findings; otherwise copy
   the exact finding into your summary.
 - Publish from GitHub main at the commit that contains this file, or later.
-- Report separately: the six migrations applied in order and mirrored (and
+- Report separately: the eight migrations applied in order and mirrored (and
   20261201150000 left unapplied); the types regenerated; the build, test
   and scan results; that the Questions page shows the Resolve All card with
   `ready` true and the standing-answers card with nothing selected for a
   person who never answered; that the Employer addresses card shows its
-  empty state for a person with no items; and that the dashboard shows the
-  Rejections card.
+  empty state for a person with no items; that the dashboard shows the
+  Rejections card; and that Recruiter visibility shows OFF for everyone and
+  `/p/<anything>` says "This page is not available.".
