@@ -301,6 +301,14 @@ R.push(
   ["receipt", "Thank you for your application", "We have received your application for {role}. In the meantime, feel free to continue searching our open roles."],
   ["status_update", "Hiring timeline for {role}", "Thank you for your patience. We will not be scheduling interviews until January, when the hiring team returns. Your application is still under review."],
   ["receipt", "{co} application confirmation", "Your application has been submitted. We are not able to offer relocation assistance for this role. A recruiter will be in touch if your background matches."],
+  // Second review: the next broadest phrases.
+  ["interview", "Re: interview time", "Hi Sam, we found a different time that works better for the panel: Tuesday at 3 PM. Please confirm it suits you."],
+  ["status_update", "Quick update on {role}", "Hi Sam, we are still interviewing other candidates this week and will be in touch soon."],
+  ["status_update", "Your application", "We are continuing with other interviews this week; your application for {role} remains under review."],
+  ["receipt", "Thank you for applying to {co}", "Thank you for applying. We will review all applications and contact candidates who better match the role requirements."],
+  ["other", "Not the right fit?", "Not the right fit? Here are 10 similar jobs you might like at companies like {co}."],
+  ["interview", "Interview update", "We regret to inform you that your interview has been rescheduled to Friday at 10 AM. The video link is unchanged."],
+  ["receipt", "Application received - {role}", "We regret that we are not able to respond to each applicant personally. Thank you for applying; your application has been received."],
 );
 
 // HELD OUT: written after the rules above were tuned on R, and measured once

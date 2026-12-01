@@ -13,7 +13,7 @@ to an employer.
 |---|---|---|---|
 | 1 | Rejections read only on the sentences that decide something (conditional receipt language and quoted text set aside); 40+ rejection wordings | implemented, certified (synthetic) | `src/lib/classify.server.ts` `rejectionOf`, `REJECT`, `NOT_A_DECISION` |
 | 2 | Kinds: `position_closed` (the employer withdrew the job; category rejection), `status_update` (still reviewing, on hold, a timeline; no decision), recruiter inquiries told apart, job alerts and newsletters, codes for candidate accounts only, non-job "applications" (a card, a loan) | implemented, certified (synthetic) | `classify.server.ts` `CLOSED`, `STATUS_UPDATE`, `INQUIRY`/`COLD`, `JOB_ALERT`, rule 4c, `NOT_A_JOB`; `emailKind` |
-| 3 | Labelled fictional corpus: 222 tuned (9 of them review negatives) + 43 held out; accuracy per class before and after | implemented | `loadtest/mail-corpus.mjs`; `node mailaudit.mjs corpus`; `src/lib/mail-corpus.test.ts` |
+| 3 | Labelled fictional corpus: 229 tuned (16 of them review negatives) + 43 held out; accuracy per class before and after | implemented | `loadtest/mail-corpus.mjs`; `node mailaudit.mjs corpus`; `src/lib/mail-corpus.test.ts` |
 | 4 | Employer and application matching for decisive mail: conversation (thread), requisition number, title (as the employer writes it), only application at the employer; otherwise none | implemented, certified (synthetic) | `src/lib/mailstatus.ts` `placeDecisive`; used by `email.server.ts` ingest and the reconciler |
 | 5 | A recruiter's first word about a role is filed under no application (it used to move a matched application to interview) | implemented, certified (synthetic) | `email.server.ts`, `isColdInquiry` |
 | 6 | Status precedence offer > interview > rejected > applied, kept by the database; a rejection after interview counts only for the same application and only when newer | implemented, certified (local Postgres, every migration) | migration `20261202150000_mail_outcomes.sql` (`sync_job_from_email`); `mailstatus.ts` `ruling`; `loadtest/mail-outcomes.test.sql` |
@@ -82,22 +82,22 @@ Recall: of the messages labelled with a class, the share read as that class.
 Precision: of the messages read as a class, the share labelled with it.
 "Before" is main's reader at `1ae836b`.
 
-Tuned set, 222 messages (the rules were written against it; the last 9 are
-the review negatives below):
+Tuned set, 229 messages (the rules were written against it; the last 16 are
+the two review sets below):
 
 | class | n | recall before | recall after | precision before | precision after |
 |---|---|---|---|---|---|
-| rejection | 65 | 43.1% | 100% | 60.9% | 100% |
+| rejection | 65 | 43.1% | 100% | 59.6% | 100% |
 | position_closed | 14 | 0% | 100% | n/a | 100% |
-| receipt (incl. conditional) | 35 | 71.4% | 100% | 46.3% | 100% |
-| status_update | 18 | 0% | 100% | n/a | 100% |
-| interview | 17 | 58.8% | 100% | 90.9% | 100% |
+| receipt (incl. conditional) | 37 | 73.0% | 100% | 48.2% | 100% |
+| status_update | 20 | 0% | 100% | n/a | 100% |
+| interview | 19 | 52.6% | 100% | 90.9% | 100% |
 | recruiter_inquiry | 8 | 0% | 100% | 0% | 100% |
 | assessment | 16 | 56.3% | 100% | 100% | 100% |
 | verification_code | 10 | 30.0% | 100% | 75.0% | 100% |
 | offer | 10 | 80.0% | 100% | 88.9% | 100% |
-| other (newsletters, alerts, personal, commercial, tricky negatives) | 29 | 93.1% | 100% | 32.1% | 100% |
-| all | 222 | 49.5% | 100% | | |
+| other (newsletters, alerts, personal, commercial, tricky negatives) | 30 | 93.3% | 100% | 31.8% | 100% |
+| all | 229 | 49.3% | 100% | | |
 
 Review negatives (9, written to attack this branch's own broadest phrases:
 "Unfortunately, we are not able to respond to every applicant", "we are
@@ -109,7 +109,12 @@ this branch's first version read 1 right, because its widened phrases made
 receipts into rejections. The phrases were narrowed (each now needs the
 person or their application as its object, an interview cancelled is an
 update, "keep looking" needs someone to have decided it), and all 9 are read
-right with no other message changing.
+right with no other message changing. A second review set (7: "we found a
+different time", "still interviewing other candidates", "continuing with other
+interviews", "we will contact candidates who better match", a job board's
+"Not the right fit?", "we regret to inform you that your interview has been
+rescheduled", "we regret that we are not able to respond to each applicant"):
+main 3 right, this branch 1 before narrowing, 7 after.
 
 Held-out set, 43 messages written after the tuning, measured once before any
 rule was changed for them (the honest generalisation figure):

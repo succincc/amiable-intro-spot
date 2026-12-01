@@ -5,7 +5,7 @@ import { mailCorpus, heldOutCorpus, LABELS } from "../../loadtest/mail-corpus.mj
 // @ts-expect-error plain JavaScript modules, no declarations
 import { corpusScore, readClass } from "../../mailaudit.mjs";
 
-// The labelled fictional corpus (loadtest/mail-corpus.mjs): 222 messages the
+// The labelled fictional corpus (loadtest/mail-corpus.mjs): 229 messages the
 // rules were tuned on, and 43 written apart. Each class is held to its own
 // bar, and the errors that matter most are held to none at all.
 type Entry = { id: number; label: string; subject: string; body: string };

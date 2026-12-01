@@ -100,7 +100,7 @@ const RECRUITING = re(
 // Rejections and cancellations, read on the sentences that decide something
 // ---------------------------------------------------------------------------
 //
-// A corpus of 222 fictional messages (loadtest/mail-corpus.mjs) found the
+// A corpus of 229 fictional messages (loadtest/mail-corpus.mjs) found the
 // older single rule missing more than half of the ways employers say no ("we
 // have chosen to move ahead with another candidate", "the role has been
 // offered to another candidate", "your application was not shortlisted",
@@ -149,9 +149,10 @@ const REJECT = re(
   "\\b(?:do not|don['’]t|did not|didn['’]t) (?:think|believe|feel) (?:it['’]?s|it is|this is|you['’]re|you are|that)\\b[^.!?]{0,20}\\b(?:right|best|good|strong) (?:fit|match)\\b",
   "\\b(?:move|moving|moved|go|going|proceed|proceeding|continue|continuing|progress|progressing)(?: forward| ahead)? with (?:other|another|a different|more qualified|the other) (?:candidates?|applicants?|profiles?|individuals?|people|finalists?)\\b",
   "\\b(?:move|moving|go|going|proceed|proceeding|continue|continuing) (?:forward |ahead )?with (?:candidates|applicants|those) (?:whose|who)\\b",
-  "\\b(?:will be|are) continuing with (?:them|those candidates|other)\\b",
-  "\\b(?:pursu(?:e|ing)|explor(?:e|ing)|consider(?:ing)?|select(?:ed|ing)?|identified|interview(?:ing)?) other (?:candidates|applicants)\\b",
-  "\\b(?:selected|chosen|hired|identified|found|picked|offered (?:the (?:role|position|job) to)) (?:another|a different|an?other|a more (?:qualified|suitable|experienced)|someone else|the other)\\b",
+  "\\b(?:will be|are) continuing with (?:them|those candidates|other candidates|other applicants)\\b",
+  // Not "interviewing other candidates" or "considering other candidates": that is a process still running.
+  "\\b(?:pursu(?:e|ing)|explor(?:e|ing)|select(?:ed|ing)?|identified) other (?:candidates|applicants)\\b",
+  "\\b(?:selected|chosen|hired|identified|found|picked) (?:another|a different|an?other|a more (?:qualified|suitable|experienced)|the other) (?:candidate|applicant|person|individual|finalist)s?\\b|\\b(?:selected|chosen|hired|found|picked) someone else\\b|\\boffered the (?:role|position|job) to\\b",
   "\\bselected (?:those|candidates|applicants) whose\\b",
   "\\b(?:hire|hiring|hired) (?:someone else|another (?:candidate|applicant|person))\\b",
   "\\b(?:offer(?:ed|ing)?|extend(?:ed|ing)? an offer|extend(?:ed|ing)? the offer) (?:the (?:role|position|job) )?to (?:another|a different|someone else|the other|an internal)\\b",
@@ -174,10 +175,11 @@ const REJECT = re(
   "\\bno longer (?:under|being|in) consider(?:ed|ation)\\b",
   "\\byour application (?:was|has been|is) (?:unsuccessful|declined|rejected|not successful|not selected)\\b",
   "\\bapplication (?:was|has been) declined\\b",
-  "\\bnot (?:be )?(?:a |the )?(?:right|best|good|strong|close|suitable) (?:fit|match)(?: for| at)?\\b",
-  "\\bnot (?:the |a )?(?:right|best) (?:candidate|person)\\b",
-  "\\bwe (?:regret|are sorry|['’]re sorry) (?:to (?:inform|share|let you know|tell you|advise|say)|that)\\b",
-  "\\b(?:i|i['’]m|i am) (?:sorry|afraid) to (?:share|say|let you know|tell you|inform)\\b",
+  // Said of the person or their application ("it is not the right fit"), not a job board's "Not the right fit?".
+  "\\b(?:you|it|this|that|your (?:\\w+ )?(?:profile|background|experience|skills|qualifications|application))(?:['’]re|['’]s| are| is| was| were| would)? not (?:be )?(?:a |the )?(?:right|best|good|strong|close|suitable) (?:fit|match)\\b",
+  "\\byou (?:are|were|['’]re) not (?:the |a )?(?:right|best) (?:candidate|person)\\b",
+  // Regret or sorrow about an outcome, not about a reschedule or an unanswered applicant.
+  "\\b(?:we|i) (?:regret|are sorry|['’]re sorry|['’]m sorry|am sorry|am afraid|['’]m afraid) (?:to (?:inform|share|let you know|tell you|advise|say)|that)\\b(?![^.!?]*\\b(?:respond|reply|answer|feedback|individually|personally|every applicant|each applicant|reschedul\\w*|postpone\\w*)\\b)[^.!?]*\\b(?:not|unable|unsuccessful|another|other (?:candidates|applicants)|no longer|filled|declined|pass|withdrawn|cancell?ed|n['’]t)\\b",
   "\\bi wish i had better news\\b",
   "\\bunfortunately\\b[^.!?]{0,100}\\b(?:not (?:be )?(?:moving|proceeding|progressing|selected|successful|shortlisted|advancing|offer(?:ing)? you)|won['’]?t be (?:moving|progressing|proceeding|offering|inviting)|another candidate|other (?:candidates|applicants)|someone else|been filled|(?:going|decided) to pass|declined|unsuccessful|decided)",
   "\\b(?:going|decided|have|need|will) to pass\\b|\\bpass (?:on your|at this time)\\b",
@@ -185,7 +187,8 @@ const REJECT = re(
   "\\b(?:decided|chosen|chose|going|plans?|planning|opted) to (?:keep|continue) (?:looking|searching|interviewing|our search|the search)\\b",
   "\\b(?:does|do|did) not (?:meet|match) (?:the |our )?(?:minimum |basic )?(?:qualifications|requirements|criteria)\\b",
   "\\bnot (?:closely )?(?:enough|sufficiently)\\b[^.!?]{0,40}\\b(?:match|aligned?|suited)\\b|\\bdoes not match the requirements\\b|\\bclosely enough to proceed\\b",
-  "\\b(?:candidates?|applicants?|others|profiles?)\\b[^.!?]{0,40}\\b(?:more closely|better|closer|more directly) (?:match|align|suit|fit|meet|suited|aligned|qualified)",
+  // "candidates whose experience more closely matches", only where someone chose them: "we will contact candidates who better match" is a receipt.
+  "\\b(?:decided|chosen|chose|selected|identified|found|moving forward|move forward|proceed(?:ing)?|pursu(?:e|ing)|continu(?:e|ing)|go(?:ing)? with|went with|filled)\\b[^.!?]{0,60}\\b(?:candidates?|applicants?|others|profiles?)\\b[^.!?]{0,40}\\b(?:more closely|better|closer|more directly) (?:match|align|suit|fit|meet|suited|aligned|qualified)",
   "\\b(?:better|more) (?:suited|qualified) for the (?:role|position)\\b",
   "\\bfound other candidates\\b",
   "\\b(?:will not be|won['’]?t be|not) (?:inviting|invite) you\\b",
@@ -406,6 +409,8 @@ const RULES: Array<{
       "\\b(?:would|'d) (?:like|love) to (?:speak|talk|chat|meet|connect)\\b",
       "\\b(?:are you|would you be) available\\b",
       "\\bwhat does your availability look like\\b",
+      // A time put to the person to confirm.
+      "\\b(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you\\b|\\bconfirm (?:it|this|that|the time) (?:suits|works for) you\\b",
     ),
   },
 
@@ -594,7 +599,7 @@ const K_ASSESS =
 const K_RECEIPT =
   /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|(?:has|have) received your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|confirms? (?:receipt|that we (?:have )?received))\b/i;
 const K_TIME =
-  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\d)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:choose|select|pick|book) a (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
+  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\d)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you|confirm (?:it|this|that|the time) (?:suits|works for) you|(?:choose|select|pick|book) a (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
 
 export function emailKind(category: string | null | undefined, subject?: string | null, body?: string | null): Kind {
   const s = String(subject ?? "").slice(0, 500);
