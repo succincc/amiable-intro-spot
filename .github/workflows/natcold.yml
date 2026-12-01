@@ -43,7 +43,7 @@ on:
       enrich:
         description: "Websites for NJ employers with evidence and none: 'irs_990,overture_other_name,name_candidate;max=N;seconds=S' (empty: off); ';key=<base64 public key>' seals a sample for a hand check"
         required: false
-        default: "irs_990,overture_other_name,name_candidate;max=6000;seconds=1500"
+        default: "irs_990,overture_other_name,name_candidate;max=12000;seconds=1500"
       seconds:
         description: "Time budget for the Overture read, seconds"
         required: false
