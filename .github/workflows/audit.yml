@@ -40,7 +40,7 @@ env:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.inputs.only == 'answers' && 20 || 5 }}
+    timeout-minutes: ${{ github.event.inputs.only == 'answers' && 30 || 5 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -151,3 +151,7 @@ jobs:
           # apx/ans: every item the person is asked by class, and "a required answer missing or not taken" split into
           # the person's (a), an answer on record not taken (b) and wording cut short (c) (answeraudit.mjs, stopsplit.mjs). Reads only.
           node forusers.mjs answeraudit.mjs || echo "answer audit: not finished this time"
+          # Operation Zero Blockers (agent 1): every blocking question classified (settled now by how; on record not taken;
+          # faulty parsing; outdated pathway; personal fact; written; standing; one-offs by hash), unique questions and
+          # facts, what each one-time fact frees (estimate) (backlogclass.mjs). Reads only; counts and hashes only.
+          node forusers.mjs backlogclass.mjs || echo "backlog classes: not finished this time"

@@ -11224,5 +11224,35 @@ if (process.features?.typescript) {
       /if \(!settled && !drawnUnmatched\) \{/.test(src), /!settled &&\n\s+!drawnUnmatched &&/.test(src)],
     ["function", true, true, true, true, true]);
 }
+{
+  // Operation Zero Blockers (agent 1): the backlog analyzer (backlogclass.mjs), read-only, counts and hashes only.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  process.env.BACKLOGCLASS_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const bl = await import("./backlogclass.mjs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\n";
+  const tables = {
+    profile: [{ id: 1, resume_text: resume }], review_marks: [], search_config: [{}],
+    answers: [{ q_key: "what is your favourite colour", question: "What is your favourite colour?", answer: "Blue", confirmed: true, provenance: "person" }],
+    experience: [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: null }],
+    jobs: [
+      { id: "j1", company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Stopped on: Have you ever been employed by Globex?; Will you now or in the future require visa sponsorship?" },
+      { id: "j2", company: "Initech", status: "needs_help", help_reason: "incomplete", last_error: "Stopped on: What is your favourite colour?" },
+      { id: "j3", company: "Vandelay", status: "needs_help", help_reason: "incomplete", last_error: "Stopped on: Do you have a forklift certification from Ohio?" },
+    ],
+  };
+  const db = async (path) => { const t = path.split("?")[0]; return t === "jobs" && /limit=1$/.test(path) ? [] : tables[t] ?? []; };
+  const rec = await ra.readRecord(db, {});
+  const plans = rec.jobs.map((job) => ({ job, plan: ra.resolvePosting(job, rec.ctx) }));
+  const items = bl.classifyItems(plans, rec);
+  const all = bl.counterfactuals(rec.ctx)["all of the above together"];
+  const r = bl.reportLines(plans, rec, { noStops: 0 });
+  check("backlogclass: each blocking question in one class; the personal facts named, with why; one-offs by hash; the counterfactual frees only with every fact; no words of a question or an employer in the lines",
+    [items.map((i) => `${i.jobId} ${i.cls}`), items.find((i) => i.cls.includes("prior"))?.why, ra.resolvePosting(rec.jobs[0], all).answerable, r.releasable, r.blocked,
+      r.lines.some((l) => /globex|vandelay|forklift|colour|sponsorship\?/i.test(l)), r.lines.some((l) => /q-[0-9a-f]{5}/.test(l)),
+      bl.faultyParse("address line n address line n public-candidate-work-history-address-n-"), bl.faultyParse("first name first_name"), bl.faultyParse("enter search query q"), bl.faultyParse("Why do you want this job?")],
+    [["j1 personal: prior employment at this employer", "j1 personal: U.S. visa sponsorship", "j2 settled now: on record", "j3 one-off"], "the complete-history statement not confirmed", true, 1, 2,
+      false, true, "work history: a previous employer's address", "a field id read as part of the question", "a search box or the site's own control", null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
