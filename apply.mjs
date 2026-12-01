@@ -73,7 +73,7 @@ import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
-import { ukgStep, ukgAccountsAllowed, mayPress, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
+import { ukgStep, ukgAccountsAllowed, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
