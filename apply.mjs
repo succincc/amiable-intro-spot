@@ -1506,7 +1506,10 @@ function answerQuestion(label, p) {
   // what applying through this portal means.
   if (has(label, "privacy policy", "privacy notice", "candidate privacy", "terms of use",
                  "attestation", "acknowledge", "i acknowledge", "i agree", "i certify",
-                 "i confirm", "have read", "read and understood", "code of conduct")) {
+                 "i confirm", "have read", "read and understood", "code of conduct")
+      // fin/run: Pinpoint's "application[process_information]" box (the processing of the application's information),
+      // read as its words: within applying only as formintel.mjs termsAuthorized classes the words beside it.
+      || /\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\bdata processing\b/i.test(String(label))) {
     // fc-int2 (owner, 1 Dec): accepted only where the person authorized terms of this kind once
     // (formintel.mjs termsAuthorized: a candidate privacy notice, a site's terms of use, the accuracy
     // of the application); never silently. Otherwise the posting waits on that one standing question.

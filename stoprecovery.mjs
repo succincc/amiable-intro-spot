@@ -65,6 +65,7 @@ export function stopRecovery(job) {
   }
   if (r === "incomplete") {
     if (n.includes(AI_SPENT)) return out("wait", "the free model allowance: offered again after six hours");
+    if (/attaching the resume failed: outbound: not typed/i.test(n)) return out("internal", "the resume box on a site off the posting's own (outbound protection): held; requeued once after a code change");
     return out("person", "a required question nothing on file answers: the person's answer, once (then requeued once after a code change)");
   }
   if (r === "login") {

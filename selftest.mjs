@@ -2594,6 +2594,24 @@ const cases = [
       : null,
   },
   {
+    name: "pinpoint: the application[process_information] box saying the application's information is processed under the privacy notice — a routine acknowledgment within applying (owner rule 7), ticked; sent once",
+    job: { id: "selftest-pinpoint-consent", url: `${base}${PINPOINT_PATH}/job5`, apply_url: `${base}${PINPOINT_PATH}/job5`, title: "Claims Team Lead", company: "Fixture Mutual", ats: "pinpoint", location: "Princeton, NJ", description: "Requirements: claims handling and team leadership." },
+    before: () => { resetPinpointSeen(); },
+    check: () =>
+      PINPOINT_SEEN.submits !== 1 ? `sent ${PINPOINT_SEEN.submits} time(s)`
+      : PINPOINT_SEEN.got?.consent !== true ? `the processing box holds ${JSON.stringify(PINPOINT_SEEN.got?.consent)}`
+      : null,
+  },
+  {
+    name: "pinpoint: the same box asking for marketing texts — never ticked for the person: the required box stays empty, nothing sent",
+    job: { id: "selftest-pinpoint-marketing", url: `${base}${PINPOINT_PATH}/job6`, apply_url: `${base}${PINPOINT_PATH}/job6`, title: "Claims Team Lead", company: "Fixture Mutual", ats: "pinpoint", location: "Princeton, NJ", description: "Requirements: claims handling and team leadership." },
+    before: () => { resetPinpointSeen(); },
+    expect: (o) =>
+      o.status === "applied" || PINPOINT_SEEN.submits !== 0 ? `sent ${PINPOINT_SEEN.submits} time(s) with the marketing box ${JSON.stringify(PINPOINT_SEEN.got?.consent)}`
+      : o.status !== "needs_help" ? `ended ${o.status}, not as the person's`
+      : null,
+  },
+  {
     name: "paylocity: a posting's page and its Apply, the application a visitor sends without an account — resume, name, address and state, the employer's question, an electronic signature — filled and sent once; Apply with Indeed never pressed",
     job: { id: "selftest-paylocity", url: `${base}${PAYLOCITY_PATH}/Details/4411`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4411`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },

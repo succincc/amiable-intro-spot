@@ -440,12 +440,15 @@ export function termsKind(label, text = "") {
   const own = humanizeIdentifier(label);
   const k = `${own} ${String(text ?? "").toLowerCase()}`.replace(/\s+/g, " ");
   if (!/\b(authori[sz]e|authori[sz]ation|agree|agreement|agreements|accept|consent|acknowledge|acknowledgement|acknowledgment|attest|attestation|certify|confirm|understand|have read|terms|privacy|policy|notice|conditions|statement|code of conduct|process(ing)? (of )?(my |personal )?(information|data)|record(ing|ed)?|transcri\w+|notetaker|hiredscore|artificial intelligence|use of ai|ai[- ](enabled|powered)|automated|subscribe|newsletter|marketing|sms|text messages?|talent (community|network|pool)|job alerts?)\b/.test(k)) return null;
-  if (/\b(text messages?|sms|marketing|newsletters?|talent (community|network|pool)|job alerts?|promotional|subscribe)\b/.test(own)) return "marketing";
+  // fin/run: a box whose own label is a machine name and nothing else ("application[process_information]") is
+  // told by the words read beside it, so a marketing, check-authorization or sharing box is never ticked on its name.
+  const ownWords = rawIdentifier(String(label ?? "").trim()) && String(text ?? "").length <= 600 ? k : own;
+  if (/\b(text messages?|sms|marketing|newsletters?|talent (community|network|pool)|job alerts?|promotional|subscribe)\b/.test(ownWords)) return "marketing";
   // The terms' own words may be a whole page: only an agreement that binds the person reads from them; a
   // check or test authorization form is told by the box's own label (a privacy page naming checks is not one).
   if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
-  if (/\b(at ?will|background (check|screen\w*|investigation)|consumer report|credit (check|report)|fcra)\b|\b(drug|alcohol|background)\b.{0,30}\b(test|tests|testing|screen|screening|check|checks)\b/.test(own)) return "personal";
-  if (/\b(share|sharing|shared|sell|sold|disclose|transfer)\b.*\b(third[- ]part(y|ies)|partners|marketers)\b|\b(bank|banking|credit card|payment|fee|fees|financial|direct deposit)\b/.test(own)) return "personal";
+  if (/\b(at ?will|background (check|screen\w*|investigation)|consumer report|credit (check|report)|fcra)\b|\b(drug|alcohol|background)\b.{0,30}\b(test|tests|testing|screen|screening|check|checks)\b/.test(ownWords)) return "personal";
+  if (/\b(share|sharing|shared|sell|sold|disclose|transfer)\b.*\b(third[- ]part(y|ies)|partners|marketers)\b|\b(bank|banking|credit card|payment|fee|fees|financial|direct deposit)\b/.test(ownWords)) return "personal";
   if (/\binterviews?\b.*\brecord(ed|ing|ings)?\b|\brecord(ed|ing|ings)?\b.*\binterviews?\b|\b(transcri(be|bed|ption)|ai notetaker|notetaker|how we interview)\b/.test(k)) return "interview_recording";
   if (/\b(hiredscore|ai[- ]enabled|ai[- ]powered|artificial intelligence|use of ai|automated (tool|screening|decision|decisions|processing|assessment|review))\b/.test(k)) return "ai_screening";
   if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";

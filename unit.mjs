@@ -11270,5 +11270,29 @@ if (process.features?.typescript) {
     [/options: \["all", "supply", "review", "answers", "holds"\]/.test(wf), /if: github\.event\.inputs\.only == 'holds'[\s\S]*?HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"[\s\S]*?HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"[\s\S]*?node forusers\.mjs holdreport\.mjs/.test(wf)],
     [true, true]);
 }
+{
+  // fin/run: Pinpoint's "application[process_information]" box is told by the words beside it (owner rule 7): a routine
+  // privacy acknowledgment is within applying; marketing, SMS, a check authorization, third-party sharing, AI screening and
+  // recording are not, however the box is named. The resume refused by outbound protection is not the person's answer.
+  const fi = await import("./formintel.mjs");
+  const L = "application[process_information]";
+  const T = (t) => { const r = fi.termsAuthorized({}, L, t); return `${r.ok} ${r.kind}`; };
+  check("terms: a machine-named box is classed by the words read beside it, never ticked on its name for marketing, a check, sharing, AI or recording",
+    [T("I agree to the processing of my personal information in accordance with the privacy policy"), T("I agree to receive marketing emails and SMS"), T("I consent to a background check"),
+      T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"),
+      fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", true]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: a box about processing the application's information reaches the terms rule (termsOk), never answered on its own",
+    [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n[\s\S]{0,400}?return termsOk\(p, label\) \? "Yes" : null;/.test(src)], [true]);
+  process.env.STUCK_IMPORT_ONLY = "1";
+  const st = await import("./stuck.mjs");
+  process.env.HOLDREPORT_IMPORT_ONLY = "1";
+  const hr = await import("./holdreport.mjs");
+  const out = st.waitingClass({ status: "needs_help", ats: "other", help_reason: "incomplete", last_error: "attaching the resume failed: outbound: not typed: the box is on a site off the posting's own" });
+  check("stuck: the resume refused by outbound protection is held by this program, not missing candidate information; the hold report names each page-side stop's kind",
+    [out.group, out.recover, ["how did you hear about us? search source", "enter search query q", "first name first_name", "middle name […]", "degree", "end date month end-date-month-n end date month", "end date year end date year n", "select input-n state", "country united states country united states public-site-addr", "attaching the resume failed", "will you now require sponsorship?"].map(hr.pageStopKind)],
+    ["held: a form box on a site off the posting's own (outbound protection)", "this program", ["how did you hear (the posting's discovery source)", "a search box (never an application question)", "a name", "a name", "education (degree, school)", "an education or work date", "an education or work date", "a state or country list", "a state or country list", "the resume box", null]]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
