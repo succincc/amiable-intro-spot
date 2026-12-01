@@ -23,7 +23,7 @@
 //
 // Pure: unit.mjs tests it; resolve.mjs and monitor.mjs use it.
 
-import { failureClass, storedFailure } from "./failclass.mjs";
+import { failureClass, storedFailure, retryDays } from "./failclass.mjs";
 
 /** Discovery methods, one bit each. `offsite`: never touches the employer's own site. */
 export const METHODS = {
@@ -116,7 +116,7 @@ export function nextKnowledge(prev, now, { caps, today, nextDays = null } = {}) 
     k.perm = false;
   }
   if (k.perm) k.next = { action: "none (gone for good; a new off-site method may reconsider it)", at: null };
-  else if (nextDays != null && today) k.next = { action: k.fail ? "look again" : "read its list", at: addDays(today, nextDays) };
+  else if (nextDays != null && today) k.next = { action: k.fail ? "look again" : "read its list", at: addDays(today, (k.fail?.cls && retryDays(k.fail.cls, k.fail.n)) || nextDays) };
   return k;
 }
 

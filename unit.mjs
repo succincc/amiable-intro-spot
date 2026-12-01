@@ -9251,6 +9251,15 @@ if (process.features?.typescript) {
     k(old("ERR_NAME_NOT_RESOLVED")).fail.cat, k(old("ERR_CONNECTION_REFUSED")).fail.cat, k("browser: the careers site refused the visit (HTTP 502)").fail.cat, k("browser: the careers site refused the visit (HTTP 404)").fail.cat,
     k("browser: the careers site refused the visit (HTTP 403)").fail.cat, k(old("ERR_NAME_NOT_RESOLVED")).fail.cls, k(old("ERR_NAME_NOT_RESOLVED")).fail.ev, k(fc.visitFailedNote("net::ERR_CONNECTION_TIMED_OUT at https://x.test/")).fail.group,
   ], ["domain-gone", "unreachable", "unreachable", "no-careers-page", "policy-refusal", "dns_failure", { code: "ERR_NAME_NOT_RESOLVED" }, "temporary"]);
+  const caps = { mask: dk.maskOf(["probe", "browser"]), systems: ["greenhouse"] };
+  const t1 = dk.nextKnowledge(null, k(old("ERR_CONNECTION_RESET")), { caps, today: "2026-12-01", nextDays: 7 });
+  const t2 = dk.nextKnowledge(t1, k(old("ERR_CONNECTION_RESET")), { caps, today: "2026-12-02", nextDays: 7 });
+  const t3 = dk.nextKnowledge(t2, k(old("ERR_CONNECTION_RESET")), { caps, today: "2026-12-05", nextDays: 7 });
+  const d1 = dk.nextKnowledge(null, k(old("ERR_NAME_NOT_RESOLVED")), { caps, today: "2026-12-01", nextDays: 7 });
+  check("failclass: temporary failures back off 1, 3, 7 days and are never gone for good; a dead name is looked at again in 30 days, then retired after two; other classes keep the resolver's pace", [
+    [t1.next.at, t2.next.at, t3.next.at, t3.perm], [d1.next.at, d1.perm, dk.nextKnowledge(d1, k(old("ERR_NAME_NOT_RESOLVED")), { caps, today: "2026-12-31", nextDays: 7 }).perm],
+    dk.nextKnowledge(null, k("browser: no application system recognised after 2 page(s)"), { caps, today: "2026-12-01", nextDays: 7 }).next.at, [fc.retryDays("tls_error"), fc.retryDays("rate_limited", 5), fc.retryDays("access_denied")],
+  ], [["2026-12-02", "2026-12-05", "2026-12-12", false], ["2026-12-31", false, true], "2026-12-08", [14, 1, null]]);
   const fa = await import("./failaudit.mjs");
   const rows = [{ id: 1, status: "failed", note: old("ERR_NAME_NOT_RESOLVED"), careers_url: "https://a.test/jobs" }, { id: 2, status: "failed", note: old("ERR_CONNECTION_RESET"), careers_url: "https://b.test/" }, { id: 3, status: "failed", note: old("ERR_CONNECTION_RESET"), careers_url: "https://b.test/other" }, { id: 4, status: "failed", note: "browser: the careers site refused the visit (HTTP 403)", careers_url: "https://c.test/" }, { id: 5, status: "failed", note: "browser: no application system recognised after 2 page(s)", careers_url: "https://d.test/" }];
   check("failaudit: the optional re-check takes only the DNS and temporary classes, one per host, within its budget; the writer is off unless FAILAUDIT_WRITE=1 and paced", [

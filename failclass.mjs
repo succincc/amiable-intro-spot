@@ -102,6 +102,22 @@ export function failureClass(row = {}) {
   return out("unclassified", {});
 }
 
+/**
+ * Days until the next look for a failure, by its class and how many times in
+ * a row it failed (n), where the class sets its own pace: temporary failures
+ * back off 1, 3, 7 days (a slow site 3, 7; a rate limit 1); a TLS error 14; a
+ * dead name 30. null: the caller's own pace stands. Pure.
+ */
+export function retryDays(cls, n = 1) {
+  const i = Math.max(0, Math.min(2, (Number(n) || 1) - 1));
+  if (cls === "connection_temporary" || cls === "server_error") return [1, 3, 7][i];
+  if (cls === "load_timeout") return [3, 7, 7][i];
+  if (cls === "rate_limited") return 1;
+  if (cls === "tls_error") return 14;
+  if (cls === "dns_failure") return 30;
+  return null;
+}
+
 /** The class to store beside discovery.fail: { cls, group, ev } (compact; no address, no page text). */
 export function storedFailure(row) {
   const c = failureClass(row);
