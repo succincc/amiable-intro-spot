@@ -206,7 +206,9 @@ trigger will treat it: filing it as what it is takes the status back first
 move per application at most (its latest allowed rejection).
 
 With `--apply`, each change goes through `public.mail_reconcile`, which
-checks the same rules again on the rows as they are. Without the function
+checks the same rules again on the rows as they are. A rejection that names
+no single application (several at that employer) is filed as a rejection
+under none, so the inbox shows it under "Not selected"; no status moves. Without the function
 (migration not applied) it writes nothing and says so. It never sends
 anything, never writes to an employer, never marks anything sent, never
 resubmits. A second run plans and writes nothing (unit and vitest tests run
@@ -217,6 +219,18 @@ Not applied by the reconciler (reported only): other category changes
 (an interview on file now read as a receipt, a rejection on file now read as
 a receipt). The second would need a decision about restoring the
 application; it is counted so the coordinator can decide.
+
+Certified end to end on the local stack (PostgREST 12.2.3 behind the
+stand-in sign-in, every migration, `forusers.mjs` signing in as the owner
+and naming each person, made-up mail for two people): the report planned 3
+moves for person 1 (interview -> rejected after interview, in the
+interview's own conversation; applied -> rejected; applied -> rejected
+[position closed]) and 1 for person 2, held the offer, left the Acme
+rejection that names neither of two applications with none; `--apply` made
+exactly those moves (`moved` 3 and 1, `filed` 1 on the offer's message with
+its status kept, `filed: no application` 1), wrote 4 `job_events` rows with
+provenance, left the second Acme application and the offer untouched; the
+report and `--apply` run again planned and wrote nothing.
 
 **To run after certification:** migration 20261202150000 applied, then from
 a checkout of main with the verify.yml environment (SUPABASE_URL,
@@ -383,5 +397,6 @@ Exact prompt:
   findings on main already and were not reformatted wholesale.
 - e2e on a local stack (PostgREST 12.2.3, every migration):
   `mail-pipeline.e2e.test.ts` 7 passed, `comms.e2e.test.ts` 8 passed.
+- Reconciler end to end on the local stack: section 3.
 - SQL: `loadtest/mail-outcomes.test.sql` all passed; `loadtest/dbsec.test.sql`
   ok with the migration; the migration applied twice is idempotent.
