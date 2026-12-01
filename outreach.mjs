@@ -48,7 +48,12 @@ const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
 const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
 const APP_URL = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, "");
 const ENGINE_KEY = process.env.ENGINE_API_KEY;
-const MODE = ["report", "preview", "send"].includes(process.env.MODE) ? process.env.MODE : "report";
+// SUSPENDED (1 Dec 2026, security finding lov_finding_78e9fe5431274fd8): nothing is sent to an
+// employer until the panel's send route binds the recipient, the posting and the file on its own
+// side and that is certified. "send" runs as "report" unless OUTREACH_SEND=certified is set.
+const ASKED = ["report", "preview", "send"].includes(process.env.MODE) ? process.env.MODE : "report";
+const MODE = ASKED === "send" && process.env.OUTREACH_SEND !== "certified" ? "report" : ASKED;
+if (ASKED !== MODE) console.log("follow-up notes to employers are suspended pending a security fix; this run reports only.");
 const MAX = Number(process.env.MAX || 12);
 const DAYS = Number(process.env.DAYS || 4);
 
