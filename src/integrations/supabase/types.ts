@@ -14,6 +14,25 @@ export type Database = {
   }
   public: {
     Tables: {
+      access_attempts: {
+        Row: {
+          at: string
+          bucket: string
+          id: number
+        }
+        ComputedFields: never
+        Insert: {
+          at?: string
+          bucket: string
+          id?: never
+        }
+        Update: {
+          at?: string
+          bucket?: string
+          id?: never
+        }
+        Relationships: []
+      }
       agent: {
         Row: {
           applied_today: number | null
@@ -1722,6 +1741,7 @@ export type Database = {
           decided_at: string | null
           email: string
           full_name: string
+          request_ref: string | null
           status: string
           user_id: string
         }
@@ -1731,6 +1751,7 @@ export type Database = {
           decided_at?: string | null
           email: string
           full_name?: string
+          request_ref?: string | null
           status?: string
           user_id: string
         }
@@ -1739,6 +1760,7 @@ export type Database = {
           decided_at?: string | null
           email?: string
           full_name?: string
+          request_ref?: string | null
           status?: string
           user_id?: string
         }
