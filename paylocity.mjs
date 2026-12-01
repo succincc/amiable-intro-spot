@@ -152,11 +152,12 @@ export async function fillBox(page, el, kind, want, isCountry = false) {
 // person confirmed, or one their own town for the role settled, is given;
 // nothing else is typed, and the home address never is.
 
-/** Which box of an address block an id or label is: line, line2, city, pick, zip, country; null otherwise. */
+/** Which box of an address block an id or label is: line, line2, city, pick, zip, country, county; null otherwise. */
 export function addressKind(id, label = "") {
   const s = `${String(id ?? "")} ${String(label ?? "")}`.toLowerCase();
-  if (!/address|street|city|state|zip|postal|country/.test(s)) return null;
+  if (!/address|street|city|state|zip|postal|country|county/.test(s)) return null;
   if (/country/.test(s)) return "country";
+  if (/county/.test(s)) return "county";
   if (/address[-_ ]?(line)?[-_ ]?2\b|address-2|suite|apt/.test(s)) return "line2";
   if (/address[-_ ]?(line)?[-_ ]?1\b|address-1|street/.test(s)) return "line";
   if (/\bcity\b|-city/.test(s)) return "city";

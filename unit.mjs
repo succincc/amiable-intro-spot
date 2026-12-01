@@ -7999,8 +7999,8 @@ if (process.features?.typescript) {
   check("employerhistory: an employer in public logs is employer-xxxxx", /^employer-[0-9a-f]{5}$/.test(eh.employerTag("Fixture Goods LLC")) && eh.employerTag("Fixture Goods LLC") === eh.employerTag("FIXTURE GOODS"), true);
   const pl = await import("./paylocity.mjs");
   check("paylocity: an address block's boxes by kind (a previous employer's block shares the home block's names with a suffix)", [
-    "public-site-address-address-1-wh0", "public-site-address-address-2-wh0", "public-site-address-city-wh0", "public-site-address-us-state-wh0", "public-site-address-zip-wh0", "public-site-address-country-wh0", "wh0-employer",
-  ].map((id) => pl.addressKind(id)), ["line", "line2", "city", "pick", "zip", "country", null]);
+    "public-site-address-address-1-wh0", "public-site-address-address-2-wh0", "public-site-address-city-wh0", "public-site-address-us-state-wh0", "public-site-address-zip-wh0", "public-site-address-country-wh0", "wh0-employer", "public-candidate-work-history-address-0-county",
+  ].map((id) => pl.addressKind(id)), ["line", "line2", "city", "pick", "zip", "country", null, "county"]);
   check("paylocity: a work-history entry's number from production's ids; the home block and others have none", [
     pl.historyEntry("public-candidate-work-history-address-1-city"), pl.historyEntry("public-candidate-work-history-address-0-address-1"), pl.historyEntry("workHistory[2].employerName"), pl.historyEntry("public-site-address-city"), pl.historyEntry("education-address-0-city"),
   ], ["1", "0", "2", null, null]);
