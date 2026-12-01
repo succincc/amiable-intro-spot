@@ -446,6 +446,15 @@ describe("the journey, read with the person's own session", () => {
     expect(a.writes.every((w) => w.table === "profile")).toBe(true);
   });
 
+  it("STOP never says stopped when no row of the person's was written (apx/ux)", async () => {
+    const store = world();
+    const nobody = sessionOf(store, "33333333-3333-4333-8333-333333333333");
+    const r = await setRunning(nobody.db, false);
+    expect(r).toMatchObject({ ok: false, running: false });
+    expect(r.said).toMatch(/could not be recorded/);
+    expect(store["profile"]!.find((p) => p["user_id"] === A)).toMatchObject({ autopilot: false });
+  });
+
   it("the activity feed is the person's own: sent, confirmed, and what needs them first", async () => {
     const store = world();
     const a = await readActivity(sessionOf(store, A).db, 14);

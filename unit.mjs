@@ -10460,5 +10460,21 @@ if (process.features?.typescript) {
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
 }
+{
+  // apx/ux: "I only want remote jobs" is kept by the applier, read only, feature-detected.
+  const ro = await import("./remoteonly.mjs");
+  const seen = [];
+  const withCol = async (path) => { seen.push(path); return [{ remote_only: true }]; };
+  const noCol = async () => { throw new Error('DB 400: {"code":"42703","message":"column search_config.remote_only does not exist"}'); };
+  check("remote only: an on-site or unknown posting is set aside for a remote-only person; remote goes on; nobody else is affected",
+    [ro.remoteOnlyVerdict({ remote: false }, true), ro.remoteOnlyVerdict({}, true), ro.remoteOnlyVerdict({ remote: true }, true), ro.remoteOnlyVerdict({ remote: false }, false), ro.remoteOnlyVerdict({ remote: false }, undefined)],
+    ["not a remote posting, and you chose remote work only", "not a remote posting, and you chose remote work only", null, null, null]);
+  check("remote only: read from the person's own row; a database without the column answers false",
+    [await ro.readRemoteOnly(withCol), seen[0], await ro.readRemoteOnly(noCol), await ro.readRemoteOnly(async () => [])],
+    [true, "search_config?id=eq.1&select=remote_only", false, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the remote-only choice is checked before the radius, and sets aside (never sends) what is not remote",
+    /if \(remoteOnlyVerdict\(job, REMOTE_ONLY\)\) \{[\s\S]{0,400}status: "skipped"[\s\S]{0,300}continue;\n\s+\}\n\s+if \(!withinReach\(job\)\)/.test(src), true);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

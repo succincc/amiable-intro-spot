@@ -73,6 +73,7 @@ import { keepEvidence, EVIDENCE as FORM_EVIDENCE } from "./formstate.mjs";
 import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
+import { readRemoteOnly, remoteOnlyVerdict } from "./remoteonly.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
 import { guardLogs, hideJob, secret, secretsIn, STATES } from "./quiet.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
@@ -17077,6 +17078,8 @@ const main = async () => {
   }
   const withinReach = (j) =>
     !(RADIUS > 0) || j?.remote === true || (j?.distance_miles != null && Number(j.distance_miles) <= RADIUS);
+  // apx/ux: the person's own "I only want remote jobs" (remoteonly.mjs), read only.
+  const REMOTE_ONLY = await readRemoteOnly(db);
   const dailyCap = Number(cfgRow?.daily_cap ?? 50);
   let sentToday = Number(await rpc("applications_today")) || 0;
   const remainingToday = Math.max(0, dailyCap - sentToday);
@@ -17706,6 +17709,14 @@ const main = async () => {
               taken--;
               continue;
             }
+          }
+          if (remoteOnlyVerdict(job, REMOTE_ONLY)) {
+            const why = remoteOnlyVerdict(job, REMOTE_ONLY);
+            hideJob(job);
+            await patchJob(job.id, { status: "skipped", skip_reason: why, last_error: `Not applied: ${why}.` }).catch(() => {});
+            used("set aside at the last moment: not remote, and remote only was chosen");
+            taken--;
+            continue;
           }
           if (!withinReach(job)) {
             const why =

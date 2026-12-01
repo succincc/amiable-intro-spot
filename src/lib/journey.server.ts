@@ -217,11 +217,21 @@ export async function setRunning(
   wake: () => Promise<boolean> = async () => false,
 ): Promise<SwitchResult> {
   if (!on) {
-    const { error } = await db
+    // apx/ux: STOP says "stopped" only when a row was written (an update that
+    // row-level security filters to nothing is not an error, and is not a STOP).
+    const { data, error } = await db
       .from("profile")
       .update({ autopilot: false, auto_reply: false })
-      .eq("id", 1);
+      .eq("id", 1)
+      .select("id");
     if (error) throw new Error(error.message);
+    if (Array.isArray(data) && data.length === 0)
+      return {
+        ok: false,
+        running: false,
+        said: "STOP could not be recorded: your profile was not found. Open Settings once and press STOP again.",
+        unmet: [],
+      };
     return { ok: true, running: false, said: STOP_SAYS };
   }
   const facts = await loadFacts(db);

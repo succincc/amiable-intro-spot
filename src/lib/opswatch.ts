@@ -40,6 +40,6 @@ export function shapeQueueWatch(body: unknown, owner: boolean): QueueWatch {
     maintenance,
     note: watchdog
       ? "Counted by the engine's queue watchdog at as_of; production measurement."
-      : "Not counted yet: the queue watchdog keeps this once its summary is switched on (WATCHDOG_SAVE).",
+      : "Not counted yet: these figures appear here once the queue watchdog has saved its first summary.",
   };
 }
