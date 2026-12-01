@@ -6370,7 +6370,9 @@ function refusedScreen(filled, blockedBy, unknown) {
     status: "needs_help",
     help_reason: "incomplete",
     filled,
-    note: `Filled ${filled} fields, then the portal refused to move past this screen over: ${(names.length ? names : blockedBy).join("; ")}`.slice(0, 300),
+    // An item's own semicolons (a list of the employer's companies) are not
+    // item breaks: the answers path reads the note by them (answerpath.mjs stopsOf).
+    note: `Filled ${filled} fields, then the portal refused to move past this screen over: ${(names.length ? names : blockedBy).map((n) => String(n).replace(/[;|]/g, ",")).join("; ")}`.slice(0, 300),
   };
 }
 

@@ -7655,5 +7655,14 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8");
   check("answerback: reads the posting's distance for it", /location,distance_miles,remote,status/.test(src), true);
 }
+{
+  // fc-thru: a refused item's own semicolons (the employer's companies listed) are not item breaks in the note (apply.mjs refusedScreen).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("refusedScreen: each refused item's semicolons and bars written as commas before the items are joined",
+    /\(names\.length \? names : blockedBy\)\.map\(\(n\) => String\(n\)\.replace\(\/\[;\|\]\/g, ","\)\)\.join\("; "\)/.test(src), true);
+  const ap = await import("./answerpath.mjs");
+  const item = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply, Inc.?";
+  check("answerpath: such a note reads as one question, not four", ap.stopsOf(`Filled 3 fields, then the portal refused to move past this screen over: ${item.replace(/[;|]/g, ",")}`).length, 1);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
