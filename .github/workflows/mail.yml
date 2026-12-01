@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       audit:
-        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, notices, corpus). Counts only; never writes."
+        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, mailreconcile, notices, corpus). Counts only; never writes."
         required: false
         default: ""
       build:
@@ -123,6 +123,8 @@ jobs:
           case "$AUDIT" in
             mailaudit) node forusers.mjs mailaudit.mjs ;;
             rejectaudit) node forusers.mjs rejectaudit.mjs ;;
+            # Every class (rejections, interviews, offers): the plan, flags and walk-back counts. Report only: this workflow never writes.
+            mailreconcile) node forusers.mjs mailreconcile.mjs ;;
             # The gate itself (noticecheck.mjs) with this branch's reader, then each miss explained.
             notices) node forusers.mjs noticecheck.mjs; node forusers.mjs mailaudit.mjs notices ;;
             corpus) git show origin/main:src/lib/classify.server.ts > "$RUNNER_TEMP/classify.server.ts" && git show origin/main:src/lib/maillinks.ts > "$RUNNER_TEMP/maillinks.ts" && MAILAUDIT_BASE="$RUNNER_TEMP" node mailaudit.mjs corpus ;;
