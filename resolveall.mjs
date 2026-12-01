@@ -59,7 +59,7 @@ import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
-import { legalTopic, workAuthFromFacts } from "./legaltopic.mjs";
+import { legalTopic, workAuthFromFacts, factAsked } from "./legaltopic.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
@@ -407,7 +407,7 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
     && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k)
     // A legally significant matter is never an acknowledgement, whatever word it uses ("lawfully accept employment").
-    && !legalTopic(question, company);
+    && !factAsked(question, company);
   // A question one of the standing answers owns ("do you agree to a drug screening?") is theirs, not an acknowledgement.
   // The accuracy attestation is within applying (acknowledged), unless the person said No to it as a standing answer.
   const owned = standingAsked(question, company).filter((key) => key !== "accuracy_attestation" || standingOf(p).accuracy_attestation?.value === "No");

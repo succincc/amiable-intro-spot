@@ -68,3 +68,25 @@ export function workAuthFromFacts(question, facts = {}, company = "") {
   }
   return { answer: "Yes", why: "the person's own confirmed work authorization" };
 }
+
+/** What a policy says of consequences or of the employer's own duties: never a statement about the person. */
+const NOT_ABOUT_THEM = /\b(may|will|could|shall|can) (result|lead) in\b[^.;]*|\bgrounds for\b[^.;]*|\bwithout regard to\b[^.;]*|\bregardless of\b[^.;]*|\bequal (employment )?opportunity\b[^.;]*|\bdoes not discriminate\b[^.;]*|\bprohibits? discrimination\b[^.;]*/g;
+
+/**
+ * The legally significant fact a label asks of the person, or has them
+ * assert ("Can you lawfully accept employment...", "I certify that I have
+ * never been convicted..."), or null. A policy's consequences ("may result
+ * in termination") and an equal-opportunity list ("without regard to race,
+ * veteran status ...") are not about the person and do not count. Used so
+ * that no acknowledgement, here or in the applier (formintel.mjs
+ * termsAuthorized), ever says such a fact for them. Pure.
+ */
+export function factAsked(label, company = "") {
+  const raw = String(label ?? "").replace(NOT_ABOUT_THEM, " ");
+  const t = legalTopic(raw, company);
+  if (!t) return null;
+  const k = questionKey(raw, company);
+  const asks = /^(are|can|could|do|does|have|has|had|will|would|is|did|were|was|may) you\b|\byou (are|have|were|will|can)\b/.test(k);
+  const asserts = /\b(i|that i|i am|i have)\b.{0,12}\b(am|have|was|were|hold|do|did|will|can|never|not|require|need|possess|currently)\b/.test(k) || /\bi (am|have|was|hold|do|will|can|require|need|possess)\b/.test(k);
+  return asks || asserts ? t : null;
+}

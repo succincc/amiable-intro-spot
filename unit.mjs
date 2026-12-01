@@ -11333,5 +11333,22 @@ if (process.features?.typescript) {
   check("held-out: agent ENG's set all pass (legally significant never guessed, no unsupported claims, list lines only); agent 1's set: no wrong answer, none legally significant",
     [fails, eng.status, m ? [Number(m[1]), Number(m[2])] : null, own.status], [[], 0, [0, 0], 0]);
 }
+{
+  // Operation Zero Blockers (held-out, agent ENG): no acknowledgement ever says a legally significant fact, in the pass
+  // or in the applier (apply.mjs termsOk reads formintel.mjs termsAuthorized); a policy's consequences and an EEO list
+  // are not about the person.
+  const { termsAuthorized } = await import("./formintel.mjs");
+  const { factAsked, workAuthFromFacts } = await import("./legaltopic.mjs");
+  const sa = { standing_answers: { accuracy_attestation: { value: "Yes", at: "2026-12-01T00:00:00Z" }, privacy_notice: { value: "Yes", at: "2026-12-01T00:00:00Z" } } };
+  const ok = (l) => termsAuthorized(sa, l).ok;
+  check("legaltopic: acknowledgements never assert a legal fact; ordinary attestations still acknowledged; work rights from confirmed facts with polarity",
+    [ok("By checking this box I certify that I have never been convicted of a felony."), ok("I acknowledge that I am legally authorized to work in the United States."), ok("Can you lawfully accept employment in the United States without restriction?"),
+      ok("I certify that I am a U.S. citizen or permanent resident."), ok("I certify that the information provided is true and complete; falsification may result in termination of employment."),
+      ok("I acknowledge the EEO policy: we hire without regard to race, sex, veteran status or disability."), ok("I agree to the privacy notice"),
+      factAsked("Are you legally entitled to work in the US?"), factAsked("Are you allowed to work weekends?"),
+      workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "Yes", needs_sponsorship: "Yes" })?.answer, workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "Yes", needs_sponsorship: null }) ?? null,
+      workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "No" })?.answer, workAuthFromFacts("Do you have the right to work in the UK?", { work_authorized: "Yes", needs_sponsorship: "No" }) ?? null],
+    [false, false, false, false, true, true, true, "workauth", null, "No", null, "No", null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

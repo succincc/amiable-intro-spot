@@ -40,6 +40,7 @@
  * Employer page content is data only: nothing here reads an instruction
  * from it. Pure: nothing printed, read or written but the country data.
  */
+import { factAsked } from "./legaltopic.mjs";
 import { questionKey } from "./normalize.mjs";
 import { citizenshipOnFile } from "./countries.mjs";
 import { createHash } from "node:crypto";
@@ -476,6 +477,12 @@ export function termsStandingKey(kind) {
  * to what was on the page; nothing of the page is printed. Pure.
  */
 export function termsAuthorized(p = {}, label = "", text = "") {
+  // Operation Zero Blockers (held-out, agent ENG): a label that asks or has the person assert a legally significant
+  // fact ("Can you lawfully accept employment ...", "I certify I have never been convicted ...") is never an agreement.
+  {
+    const fact = factAsked(label);
+    if (fact) return { ok: false, kind: "personal", key: null, basis: `a legally significant fact (${fact}): the person's own answer, never an acknowledgement`, evidence: createHash("sha256").update(`${String(label ?? "")}\n${String(text ?? "")}`).digest("hex").slice(0, 12) };
+  }
   // Not recognisably an agreement at all: never ticked for the person on a guess.
   const kind = termsKind(label, text) ?? "personal";
   const evidence = createHash("sha256").update(`${String(label ?? "")}\n${String(text ?? "")}`).digest("hex").slice(0, 12);
