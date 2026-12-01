@@ -166,6 +166,18 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
         const again = await context.request.get(url.toString(), { headers: Object.fromEntries(Object.entries(h).filter(([k]) => !/^(cookie|host|content-length)$/i.test(k))), timeout: 30_000 }).catch((e) => ({ status: () => 0, json: async () => null, err: String(e?.message ?? e).slice(0, 60) }));
         const j2 = await again.json().catch(() => null);
         console.log(`    asked again for the next page: ${again.status()} ${again.err ?? ""}, ${j2?.jobRequisitions?.length ?? 0} item(s), same first item ${j2?.jobRequisitions?.[0]?.reqId === one.reqId ? "yes" : "no"}`);
+        if (process.env.PLATXPROBE_PART === "3" && one.reqId) {
+          // A posting's own page, at the address the list's reqId gives: does it draw the posting, and what does its Apply ask?
+          const details = u.replace(/\/cx\/job-listing.*$/i, "") + `/cx/job-details?reqId=${encodeURIComponent(one.reqId)}`;
+          const dp = await context.newPage();
+          await dp.goto(details, { waitUntil: "networkidle", timeout: 45_000 }).catch(() => {});
+          await pause(3000);
+          const said = await dp.evaluate(() => (document.body?.innerText ?? "").slice(0, 20000)).catch(() => "");
+          const title = String(one.publishedJobTitle || one.jobTitle || "").trim();
+          const buttons = await dp.evaluate(() => [...document.querySelectorAll("button, a[role=button], sdf-button")].map((b) => (b.innerText ?? b.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 12)).catch(() => []);
+          console.log(`    a posting's page by its reqId: ${said.length} chars, its title shown ${title && said.includes(title) ? "yes" : "no"}, buttons ${JSON.stringify(buttons.map((b) => (/^(apply|apply now|sign in|log in|create account|back|share|search|i'm interested|join our talent community)$/i.test(b) ? b : "other")))}, sign-in words ${/\b(sign in|log in|password|verification code)\b/i.test(said) ? "yes" : "no"}`);
+          await dp.close().catch(() => {});
+        }
         const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")).filter((x) => /job|req/i.test(x)).slice(0, 3)).catch(() => []);
         for (const l of links) console.log(`    a posting's link: ${JSON.stringify(pathMask(new URL(l, location.href).toString()))}`);
       }
@@ -179,6 +191,7 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
   }
 
   // 3. ---------------------------------------------------------------------
+  if (process.env.PLATXPROBE_PART === "3") icimsHosts.length = 0;
   console.log(`platxprobe: iCIMS portals named ${hosts(/\.icims\.com$/).length}; opening up to ${icimsHosts.length}`);
   const CHECK = /confirm you are human|verify you are human|are you a robot|cf-challenge|captcha/i;
   for (const h of icimsHosts) {
@@ -229,11 +242,13 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
   // 4. The next most frequent systems with no reader: a few of each by plain request, by shape.
   process.env.SYSPROBE_IMPORT_ONLY = "1";
   const { pageShape } = await import("./sysprobe.mjs");
-  for (const sys of ["dayforce", "paycom", "avature", "cornerstone"]) {
+  for (const sys of process.env.PLATXPROBE_PART === "3" ? ["dayforce"] : ["dayforce", "paycom", "avature", "cornerstone"]) {
     const ways = rows.filter((r) => runsOn(r.note)?.system === sys).map((r) => String(r.note).match(/way in (https?:\/\/\S+)/i)?.[1]).filter(Boolean).slice(0, 2);
     for (const w of ways) {
       const r = await fetch(w, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(20_000) }).catch(() => null);
       const t = r ? await r.text().catch(() => "") : "";
+      const nd = t.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i)?.[1];
+      if (nd) { try { console.log(`  ${sys}: its page data ${JSON.stringify(jsonShape(JSON.parse(nd)))}`); } catch { console.log(`  ${sys}: its page data not JSON`); } }
       console.log(`  ${sys}: /${pathMask(r?.url ?? w).path} ${JSON.stringify(pageShape(t, r?.status ?? 0))} JobPosting ${/"@type"\s*:\s*"JobPosting"/.test(t) ? "yes" : "no"}, posting links ${(t.match(/href="[^"]*(job|requisition|posting)[^"]*"/gi) ?? []).length}`);
       await pause(1500);
     }
