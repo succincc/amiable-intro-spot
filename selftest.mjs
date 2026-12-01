@@ -307,6 +307,86 @@ document.getElementById("tf").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h2>Thank you!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
+// closure REL (formverify.mjs): a released posting whose form asks a required question nothing on file answers,
+// after a list the record does answer. The form checks itself in script (novalidate), as many do, so a press sends
+// whatever it holds: on fin/int the empty list was read as answered (its neighbour's choice) and the application
+// went with the box empty (e2e 46764767219). It must be set out, never pressed.
+const RELEASED_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Stock Associate</title></head><body>
+<h1>Stock Associate</h1><p>Fixture Retail is hiring a Stock Associate in Princeton, NJ.</p>
+<form id="rf" novalidate>
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></p>
+  <p><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></p>
+  <p><label for="authorized">Are you legally authorized to work in the United States? *</label>
+     <select id="authorized" name="authorized" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
+  <p><label for="prior">Have you previously been employed or contracted by Fixture Retail Holdings, or any of its affiliates? *</label>
+     <select id="prior" name="prior" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+document.getElementById("rf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.getElementById(n).value;
+  fetch("/released/got", { method: "POST", body: JSON.stringify({ first: v("first_name"), email: v("email"), authorized: v("authorized"), prior: v("prior") }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
+// closure REL: Greenhouse's phone field as two controls (production round 46763564700: every Greenhouse stop named
+// "country ... phone; phone" required and empty): a react-select of countries ("United States +1") beside the number,
+// and choosing a country redraws the number box empty. Filled in either order, the number must be in the box at the
+// press; read back, a box that lost what was typed is typed again. The country only from the record.
+const GH_PHONE_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Analyst</title></head><body>
+<h1>Analyst</h1><p>Fixture Labs is hiring an Analyst in Princeton, NJ.</p>
+<form id="gp" novalidate>
+  <div class="field"><label for="first_name">First Name<span aria-hidden="true">*</span></label><input id="first_name" name="first_name" aria-required="true"></div>
+  <div class="field"><label for="last_name">Last Name<span aria-hidden="true">*</span></label><input id="last_name" name="last_name" aria-required="true"></div>
+  <div class="field"><label for="email">Email<span aria-hidden="true">*</span></label><input id="email" name="email" type="email" aria-required="true"></div>
+  <div class="phone-input">
+    <div class="phone-input__country"><div class="select"><div class="select__container">
+      <label id="country-label" for="country" class="label select__label">Country<span aria-hidden="true">*</span></label>
+      <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder" id="ph">Select...</div>
+        <div class="select__input-container"><input class="select__input" id="country" role="combobox" type="text" autocomplete="off" aria-expanded="false" aria-haspopup="true" aria-labelledby="country-label" aria-required="true" value=""></div></div></div>
+      <div class="select__menu" id="menu" role="listbox" style="display:none"></div></div>
+      <input type="hidden" name="country" id="country_value" value="">
+    </div></div></div>
+    <div class="phone-input__phone"><label id="phone-label" for="phone" class="label">Phone<span aria-hidden="true">*</span></label>
+      <input id="phone" name="phone" type="tel" aria-label="Phone" aria-required="true" value=""></div>
+  </div>
+  <div class="field"><label for="resume">Resume/CV</label><input id="resume" name="resume" type="file"></div>
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+const COUNTRIES = ["Canada +1", "United Kingdom +44", "United States +1", "United States Minor Outlying Islands +1"];
+const box = document.getElementById("country"), menu = document.getElementById("menu"), ph = document.getElementById("ph");
+const draw = () => {
+  const q = box.value.trim().toLowerCase();
+  const list = COUNTRIES.filter((c) => !q || c.toLowerCase().includes(q));
+  menu.innerHTML = list.map((c) => '<div role="option" class="select__option">' + c + "</div>").join("");
+  menu.style.display = "block"; box.setAttribute("aria-expanded", "true");
+  for (const o of menu.querySelectorAll("[role=option]")) o.addEventListener("mousedown", (e) => { e.preventDefault(); pick(o.textContent); });
+};
+const pick = (c) => {
+  document.getElementById("country_value").value = c;
+  ph.className = "select__single-value"; ph.textContent = c;
+  box.value = ""; menu.style.display = "none"; box.setAttribute("aria-expanded", "false");
+  // The number box is drawn again for the new country, empty.
+  document.getElementById("phone").value = "";
+};
+// The number box is drawn once more a moment after it is first typed into, empty (a redraw).
+let redrawn = false;
+document.getElementById("phone").addEventListener("input", () => { if (!redrawn) { redrawn = true; setTimeout(() => { document.getElementById("phone").value = ""; }, 150); } });
+box.addEventListener("input", draw);
+box.addEventListener("focus", draw);
+box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const o = menu.querySelector("[role=option]"); if (o) pick(o.textContent); } });
+document.getElementById("gp").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.getElementById(n).value;
+  fetch("/ghphone/got", { method: "POST", body: JSON.stringify({ first: v("first_name"), email: v("email"), country: v("country_value"), phone: v("phone") }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
 // A form of three steps drawn all at once, the later two hidden, its final
 // "Submit application" in the hidden third (benchmark, 30 Nov): pressed
 // from the first screen the form refused it and the application was filed
@@ -1015,6 +1095,8 @@ let wdsiEmail = 0;
 let leverGot = null;
 let leverChoiceGot = null;
 let tableGot = null;
+let releasedGot = null; // closure REL
+let ghPhoneGot = null; // closure REL
 let hiddenStepsGot = null;
 const cas = { pressed: 0, got: [] };
 let hiddenStepsEarly = 0;
@@ -1150,6 +1232,12 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { try { hiddenStepsGot = JSON.parse(body); } catch { hiddenStepsGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/released/got" || url.pathname === "/ghphone/got") { // closure REL
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { let got = {}; try { got = JSON.parse(body); } catch { got = {}; } if (url.pathname === "/released/got") releasedGot = got; else ghPhoneGot = got; res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/tableform/got") {
@@ -1295,6 +1383,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
   if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
+  if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
+  if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
   if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
   if (url.pathname === "/cas/v2/job") return send("text/html", casPage("v2"));
   if (url.pathname === "/cas/hcaptcha/job") return send("text/html", casPage("hcaptcha"));
@@ -1885,6 +1975,27 @@ const cases = [
       : tableGot.first !== "Sam" || tableGot.last !== "Fixture" ? `the name boxes hold ${JSON.stringify([tableGot.first, tableGot.last])}`
       : tableGot.email !== "sam.fixture@example.com" ? `the email box holds ${JSON.stringify(tableGot.email)}`
       : tableGot.sponsor !== "No" ? `the sponsorship group holds ${JSON.stringify(tableGot.sponsor)}`
+      : null,
+  },
+  {
+    name: "readback: a released posting whose required prior-employment list nothing on file answers, after a list the record does answer, is set out naming the question whole; never pressed, nothing sent",
+    job: { id: "selftest-readback-released", url: `${base}/released/job`, apply_url: `${base}/released/job`, title: "Stock Associate", company: "Fixture Retail", ats: null, location: "Princeton, NJ", description: "Requirements: stocking and inventory." },
+    before: () => { releasedGot = null; },
+    expect: (o) =>
+      releasedGot ? `the form was sent with the list holding ${JSON.stringify(releasedGot.prior)} (${o.status}/${o.help_reason ?? ""})`
+      : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+      : !/previously been employed or contracted by fixture retail/i.test(String(o.note ?? "")) ? `the note does not name the question: ${String(o.note ?? "").slice(0, 200)}`
+      : null,
+  },
+  {
+    name: "readback: greenhouse phone as a country list beside the number, the number redrawn empty when the country is chosen; the country chosen from the record and the number typed again on read-back, sent once with both",
+    job: { id: "selftest-readback-ghphone", url: `${base}/ghphone/job`, apply_url: `${base}/ghphone/job`, title: "Analyst", company: "Fixture Labs", ats: "greenhouse", location: "Princeton, NJ", description: "Requirements: analysis and reporting." },
+    before: () => { ghPhoneGot = null; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 200)}`
+      : !ghPhoneGot ? "the application never reached the employer's form handler"
+      : !/^United States \+1$/.test(String(ghPhoneGot.country)) ? `the country holds ${JSON.stringify(ghPhoneGot.country)}`
+      : String(ghPhoneGot.phone ?? "").replace(/\D/g, "").slice(-10) !== "7325550100" ? `the phone holds ${JSON.stringify(ghPhoneGot.phone)}`
       : null,
   },
   {

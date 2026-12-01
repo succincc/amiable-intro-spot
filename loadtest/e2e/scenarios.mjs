@@ -62,7 +62,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, roundEnv, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled"];
 // The scale switches (docs/SCALE.md): asked for by name, not part of "all".
 const SCALE = ["partition", "fair-order", "backpressure"];
 // Scoped engine credentials (docs/ENGINE-CREDENTIALS.md): the cut-over path end to end, asked for by name.
@@ -921,6 +921,44 @@ const rowsOf = () => psql(`select replace(user_id::text,'00000000-0000-4000-8000
 /** Every update since: the touch trigger held off, so updated_at says what is written. */
 const age = (where, when) => psql(`set session_replication_role = replica; update jobs set updated_at = ${when} where ${where}`);
 const receivedOf = (subs) => subs.reduce((a, s) => ((a[s.posting] = (a[s.posting] ?? 0) + 1), a), {});
+
+// closure REL (formverify.mjs): released but not filled is never pressed. A posting back in the queue (as the answer
+// pass releases one) whose form asks a required question the record does not answer (prior employment at a named
+// firm, with no complete-history statement on file) is set out for the person naming the question; Submit is never
+// pressed on it (submitted_at stays empty), the employer receives nothing, and the person's ordinary postings go once.
+// e2e 46764767219 on fin/int: one such posting pressed with the box empty.
+SCENARIOS["released-unfilled"] = async (n) => {
+  const extra = people(n).map((i) => postings(i, 2, 2, "?prior")).join("\n");
+  const noStatement = "delete from public.review_marks where item = 'statement:resume_complete';";
+  await stack(n, 2, { extraSql: [GUARD_SQL, extra, noStatement].join("\n") });
+  const env = guarded(`${TMP}/net-released.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r = await round(env);
+  const subs = await portalGet("/_stats");
+  const started = await portalGet("/_started").catch(() => []);
+  const rows = rowsOf();
+  const prior = rows.filter((x) => x.kind === "prior");
+  const ordinary = rows.filter((x) => x.kind === "ordinary");
+  const named = Number(psql("select count(*) from jobs where url like '%?prior' and last_error like '%previously been employed or contracted by Fixture Prior Employer%'"));
+  const c = await check(n);
+  const received = receivedOf(subs);
+  return {
+    counts: {
+      people: n, released: prior.length, prior: tallyBy(prior), ordinary: tallyBy(ordinary), pressed: prior.filter((x) => x.pressedAt).length,
+      received: subs.filter((x) => prior.some((p) => p.posting === x.posting)).length, begun: started.filter((x) => prior.some((p) => p.posting === x.posting)).length,
+      named, roundExit: r.code, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+      readBack: lines(r, /read back before Submit: /g), heldAtButton: lines(r, /not pressed: \d+ item\(s\) the form does not hold/g),
+    },
+    checks: {
+      releasedUnfilledNeverPressed: prior.length === n * 2 && prior.every((x) => !x.pressedAt && x.status === "needs_help" && x.help === "incomplete"),
+      employerReceivesNothingForThem: subs.every((x) => !prior.some((p) => p.posting === x.posting)) && started.every((x) => !prior.some((p) => p.posting === x.posting)),
+      theQuestionIsNamed: named === prior.length,
+      ordinarySentOnce: ordinary.length === n * 2 && ordinary.every((x) => x.status === "applied") && ordinary.every((x) => received[x.posting] === 1),
+      everyPressReadBack: lines(r, /read back before Submit: /g) >= ordinary.length,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
+    },
+  };
+};
 
 // 9. STOP while workers wait on finished forms.
 SCENARIOS["stop-at-submit"] = async (n) => {

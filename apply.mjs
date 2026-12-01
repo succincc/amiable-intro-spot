@@ -113,6 +113,8 @@ import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, n
 import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
+import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
+import { priorFamilyAnswer } from "./priorapply.mjs"; // closure REL: prior employment in the family wordings
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -447,6 +449,39 @@ const patchJob = (id, patch) =>
     body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
   });
 
+/** Read-back counts this run (closure REL): forms read, held at the button, fields repaired. */
+const READBACK = { read: 0, held: 0, repaired: 0, unread: 0 };
+/** Where each posting's form is (its frame and page, set by the way that fills it) and the one record-only call. */
+const READ_ON = { frames: new Map(), recordOnly: new Set() };
+/**
+ * The form read back before the press (formverify.mjs): `on` is the form's frame(s) or page(s) where the
+ * caller has them, else every page of this posting (outbound.mjs). { ok } or { ok: false, outcome }.
+ */
+async function formReadBack(job, on = null) {
+  const where = on ?? [...(outboundState(job)?.pages ?? [])];
+  const v = await verifyForm(where);
+  READBACK.read++;
+  READBACK.repaired += v.repaired ?? 0;
+  READBACK.unread += v.unread ?? 0;
+  console.log(`    read back before Submit: ${verifySummary(v)}`);
+  if (v.ok) return { ok: true, v };
+  READBACK.held++;
+  used("application held at Submit: the form read back does not hold every required answer");
+  const empty = (v.problems ?? []).filter((p) => p.why === "empty" && p.field?.intent == null).map((p) => ({ question: String(p.label).slice(0, 300), type: p.field?.kind === "select" || p.field?.kind === "combo" ? "select" : "text" }));
+  if (empty.length) await recordUnknowns(empty).catch(() => {});
+  const items = v.items?.length ? v.items : ["the form could not be read back before Submit"];
+  console.log(`    not pressed: ${items.length} item(s) the form does not hold; set out for the person, nothing written down as pressed`);
+  return {
+    ok: false,
+    v,
+    outcome: {
+      status: "needs_help",
+      help_reason: items.some((m) => /social security|\bssn\b|date of birth|birth ?date/i.test(m)) ? "private_detail" : "incomplete",
+      note: missingNote(v.fields ?? 0, items, []).replace(/^Filled \d+ fields/, `Read back ${v.fields ?? 0} fields`),
+    },
+  };
+}
+
 /**
  * Asked right before the final Submit of an application is pressed, by
  * every way an application is sent (the form filler, the job boards).
@@ -477,6 +512,14 @@ async function beforeFinalSubmit(job, where = "form") {
       console.log(stop.intelStop === "no" ? "    not sent: the record's answer to one of this form's questions is a verified No; the posting is set aside with the reason" : "    not sent yet: the person asked to be asked about a question of this form each time");
       return { ok: false, outcome: stop };
     }
+  }
+  // closure REL (formverify.mjs): the form as the page holds it, read back from every frame, is the only proof an
+  // answer was entered. A required field still empty, or an answer the filler entered and the page did not keep
+  // (repaired once by another way first), and nothing is pressed and nothing written down: the posting is set out
+  // for the person, each item named whole, never as sent. Every way an application is pressed comes through here.
+  if (!READ_ON.recordOnly.has(id)) {
+    const fv = await formReadBack(job, READ_ON.frames.get(id) ?? null);
+    if (!fv.ok) return { ok: false, outcome: fv.outcome };
   }
   // What was typed stays on the employer's and its hiring system's sites
   // (outbound.mjs): a form whose page has left them, or that would send to
@@ -677,7 +720,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1279,6 +1322,9 @@ function answerQuestion(label, p) {
     // (resolveall.mjs applierAnswer), as the Resolve All pass that
     // released the posting read it.
     { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs, ROLE_ROWS); if (s) return s; }
+    // closure REL (priorapply.mjs): prior employment in a wording only priorfamily.mjs reads, settled by the strict
+    // reader's own rule (deducePrior); entered, then read back at the gate (formverify.mjs). Else the person's.
+    { const f = priorFamilyAnswer(label, { ...p, statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } }, ROLE_ROWS, HOLD.more.at?.resume_complete ?? null); if (f) return f.answer; }
   }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the
@@ -9988,7 +10034,7 @@ async function fillField(el, value, label) {
     .fill(String(value), { timeout: 5000 })
     .then(() => true)
     .catch((e) => String(e?.message ?? e).split("\n")[0].slice(0, 70));
-  if (outcome === true) return true;
+  if (outcome === true) { await noteIntent(el, value); return true; } // closure REL: read back before the press (formverify.mjs)
   console.log(`    could not fill "${String(label).slice(0, 34)}": ${outcome}`);
   return false;
 }
@@ -10021,7 +10067,7 @@ async function checkBox(el, label) {
     last = await attempt()
       .then(() => true)
       .catch((e) => String(e?.message ?? e).split("\n")[0].slice(0, 70));
-    if (last === true && (await el.isChecked().catch(() => true))) return true;
+    if (last === true && (await el.isChecked().catch(() => true))) { await noteIntent(el, "checked"); return true; } // closure REL
     if (last === true) last = "the click landed but the box stayed clear";
   }
   console.log(`    could not tick "${String(label).slice(0, 34)}": ${last}`);
@@ -11310,6 +11356,7 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
       lookup: process.env.APPLY_SELFTEST === "1" ? (host) => (/\.(test|localhost)$/.test(host) ? "127.0.0.1" : null) : null,
     });
     const page = await sealed.context.newPage();
+    READ_ON.frames.set(job.id, [page]); // closure REL: the reader's own window is the form read back at its gate
     const key = modelKey();
     out = await runAgent(page, {
       job, chain, sealed,
@@ -11360,6 +11407,8 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
   // application is with the employer, so the press goes on the record now
   // (whatever the gate would have said, it is sent) and is counted as what
   // it is, a press that did not go through the gate.
+  // Already sent by the portal on a way on (no press of ours to hold): only written down, so no read-back (on = false).
+  if (out.ungated && !DRY_RUN) READ_ON.recordOnly.add(job.id);
   if (out.ungated && !DRY_RUN) await beforeFinalSubmit(job, "form the fall-back reader found sent after a way on").catch(() => null);
   const kinds = Object.entries(a.blockedBy ?? {}).map(([k, n]) => `${n} ${k}`).join(", ");
   console.log(`    fall-back reader: ${out.status}${out.help_reason ? `/${out.help_reason}` : ""}; ${a.steps ?? 0} screen(s), ${a.filled ?? 0} filled, ${a.uploads ?? 0} upload(s), ${a.modelCalls ?? 0} model call(s), ${a.cacheHits ?? 0} reused, ${a.rejected ?? 0} model choice(s) refused, ${a.blocked ?? 0} request(s) off the employer's sites refused${kinds ? ` (${kinds})` : ""}, ${a.leaked ?? 0} let through, ${a.held ?? 0} private box(es) never typed into, ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -12852,7 +12901,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               }
             }
 
-            if (ok) { filled++; used(read?.route === "saved" || from === "confirmed" || from === "generated" ? Q_SAVED : Q_RULES); }
+            if (ok) { filled++; used(read?.route === "saved" || from === "confirmed" || from === "generated" ? Q_SAVED : Q_RULES); await noteIntent(el, await el.evaluate((sel) => sel.options[sel.selectedIndex]?.text ?? "").catch(() => null)); } // closure REL: what was chosen, read back before the press
             else unknown.push({ question: label.slice(0, 200), type: "select" });
             continue;
           }
@@ -14554,6 +14603,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     // page, and called it applied. Three fields were filled on a real Ashby
     // application that way. Checking first turns a silent rejection into a
     // job that says which field it stopped on.
+    // closure REL (formverify.mjs): this screen read back once filled; an answer entered that the page did not keep
+    // (a list redrawn, a box emptied when its neighbour changed) is entered once more by another way, before the
+    // check below names what is empty. The press itself is read back again at the gate (beforeFinalSubmit).
+    {
+      const back = await verifyForm([form, page]);
+      if (back.repaired || back.problems?.some((x) => x.why !== "empty")) console.log(`    read back after filling: ${verifySummary(back)}`);
+    }
     const missing = [];
     const groups = new Map();
 
@@ -14641,12 +14697,19 @@ async function applyToJobOnce(context, job, profile, answers) {
         // States +1" — the selection worked and the check could not see it.
         const chosenNearby = await el
           .evaluate((node) => {
+            // closure REL: a native list holds its own answer, and a container that holds another field holds
+            // THAT field's answer. Climbing to the form read the next list's choice as this one's (e2e 46764767219:
+            // the prior-employment list on "Select..." taken as answered beside the work-authorisation list, pressed).
+            if (node.tagName === "SELECT") return false;
             let box = node.parentElement;
             for (let d = 0; box && d < 4; d++, box = box.parentElement) {
+              if (box.tagName === "FORM" || box.querySelectorAll("input:not([type=hidden]), select, textarea").length > 1) break;
               const hidden = box.querySelector('input[type=hidden], select');
               if (hidden && String(hidden.value ?? "").trim()) return true;
               // react-select renders the chosen label in its own element.
-              if (box.querySelector('[class*="singleValue" i], [class*="multiValue" i]')) return true;
+              // closure REL: react-select under a class prefix draws "select__single-value" (Greenhouse's own form:
+              // production round 46763564700 named its chosen phone country "required and empty" on every stop).
+              if (box.querySelector('[class*="singleValue" i], [class*="multiValue" i], [class*="single-value" i], [class*="multi-value" i]')) return true;
             }
             return false;
           })
@@ -15588,6 +15651,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // What the form holds as it is about to be sent, kept with the application
     // (formstate.mjs; never holds up the press). Read before the button is made ready and the gate asked, so that
     // between the mark and the click there is still the click alone.
+    READ_ON.frames.set(job.id, [form, page]); // closure REL: this form, read back at the gate (formverify.mjs)
     if (!DRY_RUN) await keepEvidence(db, { jobId: job.id, form, where: "at submit" });
     await submit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
     await submit.click({ trial: true, timeout: 4000 }).catch(() => {});
