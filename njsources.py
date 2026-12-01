@@ -385,20 +385,39 @@ def read(source, states, get, rec, con=None, seconds=1200, work="/tmp", ua=None,
         import threading
         cols = "LoanNumber, BorrowerName, BorrowerCity, BorrowerState, BorrowerZip, JobsReported, NAICSCode, BusinessType"
         sts = ",".join(f"'{s}'" for s in sorted(st))
-        rows = []
+        rows, errors, done = [], [], 0
         t = threading.Timer(seconds, con.interrupt)
         t.start()
         try:
             for x in res:
+                if any("interrupt" in e.lower() for e in errors):
+                    break
                 u = x["url"].replace("'", "")
                 # Only the named columns are read: demographic, address and lender columns are never touched.
                 q = f"select {cols} from read_csv('{u}', header=true, all_varchar=true, ignore_errors=true, sample_size=-1) where upper(BorrowerState) in ({sts})"
-                cur = con.execute(q)
-                names = [d[0] for d in cur.description]
-                rows += [dict(zip(names, r)) for r in cur.fetchall()]
+                for attempt in (0, 1):
+                    try:
+                        if attempt:
+                            # A server without range requests: the whole file fetched first.
+                            con.execute("set force_download=true")
+                        cur = con.execute(q)
+                        names = [d[0] for d in cur.description]
+                        rows += [dict(zip(names, r)) for r in cur.fetchall()]
+                        done += 1
+                        break
+                    except Exception as e:
+                        if attempt or "interrupt" in str(e).lower():
+                            errors.append(f"{type(e).__name__}: {str(e)[:80]}")
+                        if "interrupt" in str(e).lower():
+                            break
+                    finally:
+                        if attempt:
+                            con.execute("set force_download=false")
         finally:
             t.cancel()
-        return parse_ppp(rows, st, rec), {"files": len(res), "licence_on_catalogue": lic}
+        if not done:
+            raise RuntimeError("no PPP file read: " + "; ".join(errors[:2]))
+        return parse_ppp(rows, st, rec), {"files": len(res), "files_read": done, "errors": errors[:3], "licence_on_catalogue": lic}
     if source == "nppes":
         page = get("https://download.cms.gov/nppes/NPI_Files.html").decode("utf-8", "replace")
         names = re.findall(r"NPPES_Data_Dissemination_[A-Za-z]+_\d{4}(?:_V2)?\.zip", page)
