@@ -669,6 +669,8 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       const look = { kinds: [], walls: [], deferMs: 0, rate: false, answered: 0 };
       const pages = new Map();
       const rec = async (u, h) => {
+        // Past the budget (and a minute's grace) nothing more is asked: the look ends as cut short, and comes again the next day.
+        if (now() - started > budgetMs + 60_000) { look.kinds.push("circuit"); throw Object.assign(new Error("out of time"), { code: "CIRCUIT" }); }
         try {
           const x = await pf(u, h);
           look.answered++;
