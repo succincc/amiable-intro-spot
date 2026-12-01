@@ -429,12 +429,24 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs answeraudit.mjs
+      # What measure's runs read of postings' public text (descache.mjs, sealed): the
+      # cohort report reads a posting's text only where it changed since.
+      - name: What earlier runs read of postings' text (sealed)
+        uses: actions/cache/restore@v4
+        with:
+          path: .descache
+          key: descache-verify-${{ github.run_id }}
+          restore-keys: descache-
       - name: Outcomes by cohort with intervals, and the claim order with the fit adjustment (counts only)
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          DESC_CACHE_DIR: .descache
+          DESC_CACHE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
+          # Each person's process at most this many database requests (dbuse.mjs); about 30 on the benchmark.
+          AP_DB_MAX_REQUESTS: "600"
         run: node forusers.mjs cohorts.mjs
       # Applications ApplyNow sent, by hiring system, in four states
       # (confirmed by the employer, evidenced by the hiring system's own page,

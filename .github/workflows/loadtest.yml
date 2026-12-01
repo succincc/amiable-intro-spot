@@ -378,3 +378,17 @@ jobs:
           # Inbound recruiter visibility (20261204151000): off by default, own rows only; idempotent.
           psql -U postgres -d apn_visibility -v ON_ERROR_STOP=1 -qtA -f loadtest/visibility.test.sql
           psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204151000_recruiter_visibility.sql
+      # Database efficiency (fc/dbeff, migrations 20261204100000/100500): the batch fit write and the
+      # text stamps reach only the caller's own postings; nobody else's, never pressed, never anonymous.
+      - name: The batch fit write and the text stamps keep every person to their own postings
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-dbe.sql"
+          psql -U postgres -q -c "drop database if exists apn_dbe" -c "create database apn_dbe"
+          psql -U postgres -d apn_dbe -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_dbe -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-dbe.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_dbe -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_dbe -v ON_ERROR_STOP=1 -qtA -f loadtest/dbe/security.test.sql 2>&1 | grep -E "ok:|FAILED|passed"

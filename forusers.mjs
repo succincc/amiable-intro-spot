@@ -21,7 +21,8 @@ import os from "node:os";
 // What this prints, and what every job it starts prints, goes through the
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
-import "./quiet.mjs";
+import { secret } from "./quiet.mjs";
+import { handoffOf } from "./session.mjs";
 import { isTestEmail } from "./testfence.mjs";
 // Scale (docs/SCALE.md): each off unless its switch is set.
 import { inPartition, parsePartition } from "./partition.mjs";
@@ -31,6 +32,10 @@ import { servable, configFromEnv } from "./capacity.mjs";
 /** People whose sign-in address is a test address: their rounds carry AP_TEST_ACCOUNT=1. */
 export const TEST_IDS = new Set();
 const QUIET = new URL("./quiet.mjs", import.meta.url).href;
+// One sign-in per round, handed to each script in memory (session.mjs).
+const SESSION_MOD = new URL("./session.mjs", import.meta.url).href;
+// What each script asks of the database, counted, under AP_DB_MAX_REQUESTS (dbuse.mjs); before session.mjs, so it counts only real sign-ins.
+const DBUSE = new URL("./dbuse.mjs", import.meta.url).href;
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -104,13 +109,9 @@ export function parallelFor(env, freeBytes, signals = {}) {
 export async function ownKeyCount(ids, fetchImpl = fetch) {
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return 0;
   try {
-    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
-    });
-    if (!sign.ok) return 0;
-    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}` };
+    const sign = await roundSession(fetchImpl);
+    if (!sign) return 0;
+    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${sign.access_token}` };
     let n = 0;
     for (const id of ids) {
       const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/user_keys?select=user_id&gemini_key=not.is.null&limit=1`, { headers: id ? { ...headers, "x-act-as": id } : headers });
@@ -228,6 +229,42 @@ export async function databaseBytes(fetchImpl = fetch) {
   }
 }
 
+/**
+ * The round's one session (session.mjs): signed in once, refreshed here
+ * (and only here: the refresh token never leaves this process) when it has
+ * under REFRESH_BEFORE_S left. Null where signing in is not possible.
+ */
+export const SESSION = { reply: null, signIns: 0, refreshes: 0 };
+export const REFRESH_BEFORE_S = 1800;
+export async function roundSession(fetchImpl = fetch, now = Date.now()) {
+  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return null;
+  const left = SESSION.reply ? Number(SESSION.reply.expires_at) - Math.floor(now / 1000) : -1;
+  if (SESSION.reply && left > REFRESH_BEFORE_S) return SESSION.reply;
+  const grant = SESSION.reply?.refresh_token && left > 60 ? "refresh_token" : "password";
+  const body = grant === "password" ? { email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD } : { refresh_token: SESSION.reply.refresh_token };
+  try {
+    const res = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) { SESSION.reply = null; return null; }
+    const j = await res.json();
+    if (!j?.access_token) return null;
+    if (!j.expires_at) j.expires_at = Math.floor(now / 1000) + Number(j.expires_in || 3600);
+    secret(j.access_token, j.refresh_token);
+    SESSION.reply = j;
+    SESSION[grant === "password" ? "signIns" : "refreshes"]++;
+    return j;
+  } catch {
+    return null;
+  }
+}
+
+/** The child's environment with the round's session handed to it (session.mjs), or without when there is none. */
+export async function withSession(env) {
+  const s = process.env.AP_SESSION_REUSE === "0" ? null : await roundSession();
+  if (s) env.AP_SESSION = JSON.stringify(handoffOf(s));
+  else delete env.AP_SESSION;
+  return env;
+}
+
 /** Who to run for, after the owner: approved people whose workspace exists. */
 /**
  * provision.mjs: how many of the people in the line have START on (autopilot):
@@ -240,13 +277,9 @@ export async function others(fetchImpl = fetch) {
   ACTIVE.others = 0;
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return [];
   try {
-    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
-    });
-    if (!sign.ok) return [];
-    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
+    const sign = await roundSession(fetchImpl);
+    if (!sign) return [];
+    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${sign.access_token}`, "Content-Type": "application/json" };
     const ready = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/workspaces_ready`, { method: "POST", headers, body: "{}" });
     if (!ready.ok || (await ready.json()) !== true) return [];
     // Every approved person, a page of 100 at a time, in the order they were
@@ -341,8 +374,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // time, the owner included, so that nobody's full queue is the reason
   // somebody else's is not touched.
   const share = shareOfTime(rest.length + (ownerHere ? 1 : 0), Number(process.env.RUN_BUDGET_MIN || 300));
-  const run = (actAs) => {
-    const env = { ...process.env };
+  const run = async (actAs) => {
+    const env = await withSession({ ...process.env });
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
     if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
@@ -352,7 +385,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
     if (script === "discover.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 6, 70));
-    return spawnSync(process.execPath, ["--import", QUIET, script, ...args], { stdio: "inherit", env }).status ?? 1;
+    return spawnSync(process.execPath, ["--import", QUIET, "--import", DBUSE, "--import", SESSION_MOD, script, ...args], { stdio: "inherit", env }).status ?? 1;
   };
 
   // Applying for several people at once (FORUSERS_PARALLEL, at most 4): a
@@ -382,15 +415,12 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     const each = parallelShare(people.length, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
     console.log(`${people.length} people, ${PARALLEL} at a time, ${each} min each`);
     let begun = 0;
-    const codes = await pool(people, PARALLEL, (actAs, i) => new Promise((resolve) => {
-      if (!roomFor(each, begun, people.length)) return resolve(0);
-      begun++;
-      const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
+    const codes = await pool(people, PARALLEL, async (actAs, i) => { if (!roomFor(each, begun, people.length)) return 0; begun++; const env = await withSession({ ...process.env, RUN_BUDGET_MIN: String(each) }); return new Promise((resolve) => {
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
       if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
       env.AP_PEOPLE = String(1 + ACTIVE.others);
-      const child = spawn(process.execPath, ["--import", QUIET, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
+      const child = spawn(process.execPath, ["--import", QUIET, "--import", DBUSE, "--import", SESSION_MOD, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];
       child.stdout.on("data", (d) => held.push(d));
       child.stderr.on("data", (d) => held.push(d));
@@ -399,7 +429,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
         process.stdout.write(Buffer.concat(held));
         resolve(code ?? 1);
       });
-    }));
+    }); });
     const bad = codes.filter((c) => c !== 0).length;
     console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.${pressure.stopped ? ` ${pressure.stopped} not started (backpressure).` : ""}`);
     process.exit(ownerHere && codes[0] !== 0 ? codes[0] : bad ? 1 : 0);
@@ -407,7 +437,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
 
   // The owner's round first, as it has always run.
   // (In a part other than 0 the owner's round is another part's.)
-  const first = ownerHere ? run(null) : 0;
+  const first = ownerHere ? await run(null) : 0;
   const before = ownerHere ? 1 : 0;
   let failed = 0;
   for (let i = 0; i < rest.length; i++) {
@@ -415,7 +445,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     // script's turn is short (FORUSERS_TURN_MIN, a minute unless said).
     if (!roomFor(script === "apply.mjs" ? share : Number(process.env.FORUSERS_TURN_MIN || 1), i + before, rest.length + before)) continue;
     console.log(`\n==== person ${i + 1 + before} of ${rest.length + before} ====`);
-    if (run(rest[i]) !== 0) failed++;
+    if ((await run(rest[i])) !== 0) failed++;
   }
   if (rest.length) console.log(`\n${rest.length + before} people's rounds done; ${failed + (first !== 0 ? 1 : 0)} ended in an error.${pressure.stopped ? ` ${pressure.stopped} not started (backpressure).` : ""}`);
   process.exit(first !== 0 ? first : failed ? 1 : 0);

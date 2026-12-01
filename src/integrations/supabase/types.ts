@@ -1671,6 +1671,24 @@ export type Database = {
           },
         ]
       }
+      panel_summary: {
+        Row: {
+          as_of: string
+          body: Json
+          user_id: string
+        }
+        Insert: {
+          as_of?: string
+          body?: Json
+          user_id: string
+        }
+        Update: {
+          as_of?: string
+          body?: Json
+          user_id?: string
+        }
+        Relationships: []
+      }
       past_application_audit: {
         Row: {
           answers: Json

@@ -714,6 +714,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `removeMember` | `@/lib/members.functions` | `{ user_id }` (owner only) | `{ ok, message? }` |
 | `provisionReport` | `@/lib/provision.functions` | none (owner only) | `{ ok: true, report: { providers: [{ name, state, perDay, docs }], poolPerDay, activePeople, sharePerPerson, peopleWithOwnKey, capacity, estimatedCostUsd: 0 } }` or `{ ok: false, message }`; never a key |
 | `resumeModeStatus`, `saveResumeMode`, `saveOpenAiKey`, `clearOpenAiKey` | `@/lib/resumemode.functions` | none; `{ mode, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ key }`; none | `{ ok: true, mode, scope, capUsd, model, priceIn, priceOut, keySaved, connectedAvailable, ledger, spentThisMonthUsd, callsThisMonth, tokensThisMonth }`; `{ ok, message? }`; never a key. Settings "Resumes" card (docs/completion/st-resume.md) |
+| `getCompanySummary`, `listCompanies`, `listFailedEmployers` | `@/lib/companies.functions` | none; `{ q?, filter?: "all" \| "monitored" \| "hiring" \| "paused" \| "errors", after?: { name, id } }`; `{ q?, status?: "failed" \| "pending", failureClass?, after?: { name, id } }` (owner only) | `{ ready, from: "summary" \| "live", asOf, owner, mine, catalogue }` (the catalogue for the owner only; every figure with its `source` and `as_of`); `{ ok, rows, next, total }` (50 a page by name; `total` on the first page); `{ ok, rows, next, total, classFilter }`. The Companies panel's counts and lists without the database's 1,000-row cut (section 18; `@/lib/companylist`) |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
 
@@ -721,7 +722,7 @@ Only `removeSiteAccount` has no control today (13.4 gives it one).
 
 `profile`, `search_config`, `jobs` (with the computed column
 `full_description`), `emails`, `answers`, `experience`, `companies`,
-`company_candidates`, `runs`, `agent`, `email_sync`, `google_tokens` (read
+`company_candidates`, `panel_summary` (read through `getCompanySummary` only), `runs`, `agent`, `email_sync`, `google_tokens` (read
 only, never the tokens), `board_routes`, `discovery_rounds`,
 `discovery_sources`, `archive_ledger`, `members` (owner); views `v_stats`,
 `v_email_stats`, `v_candidate_stats`; database functions `applications_today`,
@@ -831,3 +832,59 @@ preferences card and its 'book from scheduling links' sub-switch, the
 the one line of copy under 'Where calls are placed'. Where a function
 answers `ready: false`, say 'not set up on this account yet', never 'coming
 soon'. Change no file in `src/lib`."
+
+## 18. Companies panel: true counts and paged lists (fc/dbeff, 1 Dec 2026)
+
+**What was wrong.** `CompaniesBlock` read `companies` with one list request
+and showed its length; `LargeEmployerImport` did the same with the failed
+rows of `company_candidates`. The database answers at most 1,000 rows a
+request, so the panel said "Companies (1000)" and "Failed employers (1000)"
+whatever the true numbers were. ("Resolved 1,861 / Failed 3,763 / Pending
+438" come from `v_candidate_stats`, a count, and were right.)
+
+**What the interface uses now** (`@/lib/companies.functions`, helpers in
+`@/lib/companylist`):
+
+| Shown | Comes from | Source label shown under it |
+|---|---|---|
+| companies (N), monitored, hiring, with errors | `getCompanySummary().mine` | `mine.source` and `mine.as_of` ("production measurement"; "(live count)" until the engine's first summary) |
+| eligible vacancies, applications submitted | same | same |
+| Cold-tier employers (East Coast, NJ; with a website) | `getCompanySummary().catalogue.cold` (owner only) | "published-release manifest", `cold.as_of`; with the note "Cold records are candidates: not verified employers, not actively hiring." |
+| Candidates resolved / failed / pending / skipped, verified careers pages, pending never checked / checked before | `catalogue.candidates` (owner only) | "production measurement" |
+| Failed by class | `catalogue.failed_by_class` (owner only): `stored` (the structured class), `estimated` (read from the resolver's note), `unclassified` | "production measurement (stored class)" or "estimate (class read from the note)" |
+| The companies list | `listCompanies({ q, filter, after })`, 50 a page | "Showing 1–50 of 1,861" (the helper `showingLine`) |
+| The failed (or pending) employers list | `listFailedEmployers({ q, status, failureClass, after })`, 50 a page, owner only | "Showing 1–50 of 3,763" |
+
+A figure that is `null` is shown as "—", never as 0. Members see their own
+counts only; `catalogue` is null for them.
+
+**Prompt G (Companies panel counts and lists).** "Read `docs/UI-OVERHAUL.md`
+section 18 and follow it exactly. In `settings-controls.tsx` `CompaniesBlock`:
+remove the `supabase.from("companies").select("*").order("name")` query and
+every count taken from a list's length. Call `getCompanySummary` (query key
+`["company-summary"]`) for the title `companies (N)` with N =
+`mine.employer_records` formatted with thousands separators, and one line under
+it: 'monitored N · hiring N · eligible vacancies N · applications submitted N',
+then a muted line 'as of <relative time> · <mine.source>'. For the owner only
+(`catalogue` not null) add a 'Catalogue' card with the rows of the table in
+section 18, each with its source label and time. List companies with
+`listCompanies` (query key `["companies", q, filter, page]`): 50 a page, a
+search box (debounced 300 ms; back to page 1 on change), filter chips All /
+Monitored / Hiring / Paused / Errors, Previous and Next buttons (keep the
+cursors of the pages already seen in component state; the first page's cursor
+is null; Next is disabled when `next` is null), and under the list
+'Showing A–B of T' from the helper `showingLine` in `@/lib/companylist`, with A
+= 1 + 50 × the page index and T the `total` the first page returned (keep it
+while paging). Keep every row control as it is (enable box, remove) and after
+any change invalidate `["companies"]` and `["company-summary"]`. In
+`large-employer-import.tsx`: replace the failed list query with
+`listFailedEmployers` (owner only; query key `["failed-candidates", q, status,
+failureClass, page]`): the same paging, search and 'Showing' line, a Failed /
+Pending toggle, and a class dropdown filled from the keys of
+`getCompanySummary().catalogue.failed_by_class.stored` (hide it when there are
+none, or when the reply's `classFilter` is 'unavailable'). Header 'Failed
+employers' followed by the 'Showing' line, never the list's length. Each row:
+name, `failure_class` (or 'not classified yet'), the note in muted text, when
+it was last checked. Keep the counts in the import's header from
+`v_candidate_stats`. Change no file outside `src/components` and
+`src/routes/_authenticated`."
