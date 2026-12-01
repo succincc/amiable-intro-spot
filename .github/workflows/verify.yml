@@ -218,6 +218,8 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: |
           node forusers.mjs unsent.mjs || echo "unsent: not reported this time"
+          # Each queued posting by the first claim rule that passes it over (claimtrace.mjs).
+          node forusers.mjs claimtrace.mjs || echo "claim trace: not reported this time"
           node forusers.mjs stuck.mjs || echo "stuck: not reported this time"
       # Last: the panel's wiring, read from this checkout (no database, no
       # person): every name a page reaches for exists, every column the

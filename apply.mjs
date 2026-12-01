@@ -31,6 +31,9 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { secondPassAfterSignIn } from "./signinagain.mjs";
+import { isSighting, ruleOf } from "./ruleheld.mjs";
+import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
@@ -904,6 +907,36 @@ async function requeueStaleParked() {
  * job is put back — with its count of attempts left as it is, so one that
  * keeps failing this way stops at three.
  */
+/**
+ * fc-thru2: postings the employer-wide rule set out unopened whose employer
+ * has fewer than two checks met on opened postings in the two weeks (the rule
+ * as it now counts, ruleheld.mjs), back in the queue once: never opened, so
+ * never sent; never one with a press or a receipt on record, and never one
+ * offered for this before (jobs.reoffered_for, where the column is there).
+ * A check met when one is opened is recorded as seen, and the rule holds the
+ * employer again on that evidence.
+ */
+async function ruleEvidenceBack(sightings) {
+  if (DRY_RUN || !LEADS_THE_ROUND) return 0;
+  const KEY = "rule-evidence";
+  const rows = (await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.*asked%20for%20a%20human%20check%20on*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,company,help_reason,last_error,attempts${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=1000`).catch(() => null)) ?? [];
+  const ids = rows
+    .filter((r) => ruleOf(r) === "employer-wide" && (sightings.get(String(r.company ?? "").trim()) ?? 0) < 2)
+    .filter((r) => !sentPerhaps(r) && mayOfferAgain(r) && (!REOFFER_COLUMN.on || r.reoffered_for !== KEY))
+    .map((r) => r.id);
+  let back = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help&help_reason=eq.captcha`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString(), ...(REOFFER_COLUMN.on ? { reoffered_for: KEY, reoffered_at: new Date().toISOString() } : {}) }),
+    }).catch(() => null)) ?? [];
+    back += done.length;
+  }
+  if (back) { console.log(`set out by the employer-wide rule on fewer than two checks met on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
+  return back;
+}
+
 async function requeueAwaitingMail() {
   const before = new Date(Date.now() - 30 * 60_000).toISOString();
   // Never one whose code was asked for after its Submit was pressed: that
@@ -1237,6 +1270,8 @@ function answerQuestion(label, p) {
   // Sharing a personal social profile with an employer is nobody's default.
   if (/willing to share your (facebook|twitter|instagram|tiktok|x|social)/i.test(String(label))) return "No";
   if (has(label, "background check", "drug screen", "drug test")) return p.can_background_check;
+  // fc-thru2: days, shifts, hours, overtime, travel, full/part-time from the person's confirmed availability (availprofile.mjs).
+  { const av = availabilityAnswer(label, workAvailability(p)); if (av) return av; }
   // "Do you reside within a commutable distance to one of the locations?": the posting measured inside the person's own radius (commutable.mjs).
   { const c = commutableAnswer(label, p ? POSTING.get(p) : null, KNOW.search?.radius_miles); if (c) return c; }
   // Commuting is the premise of this whole system — it only ever offers jobs
@@ -6558,58 +6593,50 @@ async function adpVerify(page, job) {
 }
 
 /**
- * Workday's availability screen: a row for each day, and it will not go on
- * until "at least 1 checkbox or any time slot" is chosen. Applying is
- * already the claim to be available for the job's hours, so each day's "any
- * time" is ticked where the screen offers one. A box that says not
- * available is never ticked. Where nothing reads as "any time", what the
- * boxes do say is printed, so the next look is not blind.
+ * Workday's availability screen: a row for each day, or a list of days and
+ * a list of shifts under "In general, employees work a variety of days...".
+ * It will not go on until something is chosen. Ticked only from the
+ * person's own confirmed availability (availprofile.mjs, decision 1 of
+ * 1 Dec): nothing is assumed, "Any Time" included. Not confirmed, nothing is
+ * ticked and the screen waits for the person, who is asked it once. A box
+ * that says not available is never ticked for a day they work.
  */
+// fc-thru2: the person's confirmed availability for this process's applications (set in applyToJobOnce).
+const AVAIL = { now: null };
 async function workdayAvailability(page, form) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
   const said = await form.evaluate(() => (document.body?.innerText ?? "").slice(0, 6000)).catch(() => "");
-  if (!/time slot|\bavailability\b/i.test(said) || !/monday|tuesday|weekday|weekend/i.test(said)) return 0;
+  if (!/time slot|\bavailab/i.test(said) || !/monday|tuesday|weekday|weekend|morning|evening|overnight|shift/i.test(said)) return 0;
   const boxes = await form.$$('input[type=checkbox], [role=checkbox]').catch(() => []);
-  const seen = [];
-  let ticked = 0;
+  const read = [];
   for (const box of boxes.slice(0, 80)) {
-    const label = ((await box.evaluate(readLabel).catch(() => "")) || "").replace(/\s+/g, " ").trim();
-    if (seen.length < 16) seen.push(label.slice(0, 28));
-    if (!/\b(any ?time|all day|open availability|fully available|flexible)\b/i.test(label)) continue;
-    if (/\b(not|un)\s?available\b|\bnone\b/i.test(label)) continue;
-    const on = (await box.isChecked().catch(() => false)) || (await box.getAttribute("aria-checked").catch(() => null)) === "true";
+    const r = await box
+      .evaluate((n) => {
+        const t = (x) => String(x ?? "").replace(/\s+/g, " ").trim();
+        const byFor = n.id ? document.querySelector(`label[for="${CSS.escape(n.id)}"]`) : null;
+        const own = t(byFor?.innerText || n.closest("label")?.innerText || n.getAttribute("aria-label") || n.parentElement?.innerText || "").slice(0, 60);
+        const set = n.closest("fieldset, [role=group]");
+        const legend = t(set?.querySelector("legend")?.innerText || set?.getAttribute("aria-label") || "").slice(0, 200);
+        return { own, group: legend && legend !== own ? legend : "" };
+      })
+      .catch(() => null);
+    if (r) read.push({ box, ...r });
+  }
+  const about = read.filter((r) => asksAvailability(r.group) || /^(any ?time|any ?day|morning|afternoon|evening|overnight|night|mon|tue|wed|thu|fri|sat|sun)/i.test(r.own));
+  if (!about.length) return 0;
+  if (!AVAIL.now) {
+    console.log(`    availability: ${about.length} box(es) about when the person can work; none ticked, as their availability is not confirmed yet (asked once, then used everywhere)`);
+    return 0;
+  }
+  let ticked = 0;
+  for (const r of about) {
+    if (boxDecision(r.own, r.group, AVAIL.now) !== true) continue;
+    const on = (await r.box.isChecked().catch(() => false)) || (await r.box.getAttribute("aria-checked").catch(() => null)) === "true";
     if (on) continue;
-    await box.click({ force: true, timeout: 3000 }).catch(() => {});
+    await r.box.click({ force: true, timeout: 3000 }).catch(() => {});
     ticked++;
   }
-  if (ticked) console.log(`    availability: "any time" ticked on ${ticked} row(s)`);
-  // The other shape of the same screen: "In general, employees work a
-  // variety of days… which days are you available?" over a box for each
-  // day, and again for shifts. Every box under such a sentence carries the
-  // sentence as its label; its own word — Monday, Evenings — sits beside
-  // it. Each is ticked, except one that says none or not available.
-  if (!ticked) {
-    const own = [];
-    for (const box of boxes.slice(0, 80)) {
-      const label = ((await box.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
-      if (!/employees work a variety of|in addition to employees working/.test(label)) continue;
-      const word = await box
-        .evaluate((n) => {
-          const byFor = n.id ? document.querySelector(`label[for="${CSS.escape(n.id)}"]`) : null;
-          const near = byFor?.innerText || n.closest("label")?.innerText || n.getAttribute("aria-label") || n.parentElement?.innerText || "";
-          return String(near).replace(/\s+/g, " ").trim().slice(0, 40);
-        })
-        .catch(() => "");
-      if (own.length < 20) own.push(word);
-      if (/\b(none|not available|unavailable|unable|n\/a)\b/i.test(word)) continue;
-      const on = (await box.isChecked().catch(() => false)) || (await box.getAttribute("aria-checked").catch(() => null)) === "true";
-      if (on) continue;
-      await box.click({ force: true, timeout: 3000 }).catch(() => {});
-      ticked++;
-    }
-    if (own.length) console.log(`    availability: ${ticked} day/shift box(es) ticked; they read ${JSON.stringify(own)}`);
-  }
-  console.log(ticked ? `    availability: ticked ${ticked} in all` : `    availability: nothing reads as "any time"; the boxes say ${JSON.stringify(seen)}`);
+  console.log(`    availability: ${ticked} of ${about.length} box(es) ticked from the person's confirmed availability`);
   return ticked;
 }
 
@@ -10647,9 +10674,16 @@ function watchOwnSite(context, job) {
 
 async function applyToJobFree(context, job, profile, answers) {
   const seenOff = watchOwnSite(context, job);
+  const began = Date.now();
   let first;
   try {
     first = await applyToJobOnce(context, job, profile, answers);
+    // fc-thru2: signed in at a wall in this window: on to the application now, once (signinagain.mjs).
+    if (secondPassAfterSignIn(first, { elapsedMs: Date.now() - began, pressed: submitPressed(job) })) {
+      console.log("    signed in at the wall in this window; going on to the application now (once)");
+      used("second pass in the same window after signing in at a wall");
+      first = await applyToJobOnce(context, job, profile, answers);
+    }
   } finally {
     seenOff();
   }
@@ -11163,6 +11197,7 @@ async function handOff(job, profile, answers, landedOn = null) {
 }
 
 async function applyToJobOnce(context, job, profile, answers) {
+  AVAIL.now = workAvailability(profile); // fc-thru2: decision 1, availability only as the person confirmed it
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
   // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is
@@ -11985,15 +12020,20 @@ async function applyToJobOnce(context, job, profile, answers) {
               const q = grp?.ask ?? cut?.[1] ?? null;
               const opt = grp?.ask ? whole : cut?.[2] ?? null;
               // "Please outline your general availability (select all that
-              // apply)" over mornings, evenings, weekends. Applying is
-              // already the claim to be available for the job's hours; every
-              // real option is ticked and "none" is not.
-              if (q && opt && /\bavailab/i.test(q) && /all that apply|general availability|which (days|shifts|times)|when (are|can) you/i.test(q)) {
-                if (!/^(none|not available|unavailable|other|n\/?a)\b/i.test(opt.trim()) && !(await el.isChecked().catch(() => false))) {
-                  console.log(`    assumed "${opt.slice(0, 30)}" for "${q.slice(0, 50)}"`);
-                  if (await checkBox(el, label)) filled++;
+              // apply)", "What days are you available to work?" over days,
+              // times or shifts: ticked from the person's own confirmed
+              // availability only (availprofile.mjs; decision 1 of 1 Dec,
+              // nothing assumed). Not confirmed, the box is left to the
+              // person's own saved answer below, and otherwise waits for them.
+              if (q && opt && asksAvailability(q) && AVAIL.now) {
+                const picks = availabilityPicks(q, [opt], AVAIL.now);
+                if (picks !== null) {
+                  if (picks.length && !(await el.isChecked().catch(() => false))) {
+                    console.log(`    from the person's confirmed availability: "${opt.slice(0, 30)}" for "${q.slice(0, 50)}"`);
+                    if (await checkBox(el, label)) filled++;
+                  }
+                  continue;
                 }
-                continue;
               }
               if (
                 q && opt &&
@@ -16111,9 +16151,29 @@ const main = async () => {
       return sightingAt(seen, ev);
     })();
     const wentAt = went?.applied_at ? new Date(went.applied_at).getTime() : null;
-    const rule = systemWall({ seenAt, wentAt });
     const UNOPENED = "or=(last_error.like.SmartRecruiters%20asks*,last_error.like.SmartRecruiters:%20held*)";
-    if (rule === "set out") {
+    // fc-thru2: a rehearsal started by hand on this system alone (submit off) opens a few of the postings
+    // set out unopened, fresh ones, to see what each meets now: the form, a check (stopped there and
+    // recorded), or another route. Nothing is sent, and the rule is not applied in that run; the next
+    // timed round applies it again (their rehearsal mark sends them back to the queue first).
+    let sampled = 0;
+    if (DRY_RUN && process.env.RESPECT_AUTOPILOT !== "true" && String(process.env.ATS_ONLY ?? "").toLowerCase() === "smartrecruiters") {
+      const n = Math.max(0, Math.min(5, Number(process.env.SR_REHEARSE_N ?? 3)));
+      const sample = n ? ((await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&posted_at=gte.${encodeURIComponent(FRESH_SINCE)}&select=id&order=posted_at.desc.nullslast,score.desc.nullslast&limit=${n}`).catch(() => null)) ?? []) : [];
+      for (const one of sample) {
+        const back = await db(`jobs?id=eq.${one.id}&status=eq.needs_help`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, updated_at: new Date().toISOString() }),
+        }).catch(() => null);
+        if (back?.length) sampled++;
+      }
+      console.log(`rehearsal on SmartRecruiters (submit off): ${sampled} of the postings set out unopened are opened to see what they meet now; nothing is sent`);
+    }
+    const rule = sampled ? "rehearsal" : systemWall({ seenAt, wentAt });
+    if (rule === "rehearsal") {
+      used("postings set out unopened, opened in a rehearsal to see what they meet now", sampled);
+    } else if (rule === "set out") {
       const walled = await db("jobs?status=eq.queued&ats=eq.smartrecruiters", {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -16199,10 +16259,11 @@ const main = async () => {
   const CHECKED = new Map();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=1000`).catch(() => null)) ?? [];
+    // fc-thru2: only a check met on an opened posting counts (ruleheld.mjs); a rule's own set-outs are no evidence.
+    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
     for (const r of rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
-      if (k) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
+      if (k && isSighting(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }
     const walled = [...CHECKED.values()].filter((n) => n >= 3).length;
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
@@ -16251,12 +16312,15 @@ const main = async () => {
   if (LEADS_THE_ROUND && !DRY_RUN) {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=2000`).catch(() => null)) ?? [];
+      // fc-thru2: counted on checks met on opened postings only (ruleheld.mjs): the rule's own set-outs
+      // had been counted as evidence, so two old checks could hold an employer for as long as it posted.
+      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=2000`).catch(() => null)) ?? [];
       const times = new Map();
       for (const r of rows) {
         const name = String(r.company ?? "").trim();
-        if (name) times.set(name, (times.get(name) ?? 0) + 1);
+        if (name && isSighting(r)) times.set(name, (times.get(name) ?? 0) + 1);
       }
+      await ruleEvidenceBack(times).catch(() => {});
       let setOut = 0;
       let employers = 0;
       for (const [name, n] of times) {
@@ -16900,7 +16964,10 @@ const main = async () => {
               // three days, and has sent nothing through in that time. Its
               // postings stay queued and are tried again as those days pass;
               // every other employer goes on as before.
-              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0)) continue;
+              // fc-thru2: never a posting offered once for a fix (jobs.reoffered_for): its employer's checks may be
+              // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
+              // postings offered for door-email-step were passed over here round after round).
+              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's
