@@ -1,0 +1,258 @@
+/**
+ * breaker.mjs: the database health circuit breaker (docs/RESILIENCE.md).
+ *
+ * One health check (dbhealth.mjs: two anonymous requests, no sign-in) gates
+ * every production workload. Its state lives in the clock's own chain: each
+ * run of watch.yml hands on to the next with `inputs[breaker]=<state>`, and
+ * the run's title carries it ("watch [breaker=open.3.1764554520.1764555600]"),
+ * so any other run reads it with one REST call to the clock's latest runs.
+ * No repository variable, no cache entry, nothing in the database (which is
+ * the thing that is down). The state is the stage of restore.mjs, a count
+ * (failed probes while open, failed tries of a stage after), when the stage
+ * began, and when the next probe is due (exponential backoff, full jitter).
+ *
+ * A stage only moves forward when a run hands on (so the title of the run
+ * acting on a stage always names that stage); it falls back to open the
+ * moment a probe says the database is down.
+ *
+ *   node breaker.mjs clock   the clock's start: read the state, probe when due,
+ *                            start the stage's lead run, write breaker.env
+ *   node breaker.mjs wait    the clock's wait: probe on backoff while open, judge
+ *                            the stage's runs otherwise; hand on early on a change
+ *   node breaker.mjs gate <workflow.yml>   any production workflow, first: may it run?
+ *   node breaker.mjs read    the state the clock is acting on
+ */
+import { guardLogs } from "./quiet.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { rng, jobSeed, backoffDelay, prodFence, SUSPENDED_EXIT } from "./signinretry.mjs";
+import { probe, line as healthLine } from "./dbhealth.mjs";
+import { STAGES, allowed, mailAt, judge, after, healthyRun, JUDGED_BY, LEADS, HEAVY_QUIET_MIN } from "./restore.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const CLOSED = Object.freeze({ s: "closed", f: 0, t: 0, n: 0 });
+/** Probes while open: the n-th failed probe waits up to min(cap, base * 2^(n-1)), full jitter, never under the floor. */
+export const PROBE_BACKOFF = { base: 60, cap: 1200, floor: 30 };
+
+export function encode(st) {
+  return `${st.s}.${Math.max(0, st.f | 0)}.${Math.max(0, Math.floor(st.t))}.${Math.max(0, Math.floor(st.n))}`;
+}
+export function decode(s) {
+  const m = /(?:breaker=)?\b(open|canary|lanes|heavy|closed)\.(\d+)\.(\d+)\.(\d+)\b/.exec(String(s ?? ""));
+  return m ? { s: m[1], f: Number(m[2]), t: Number(m[3]), n: Number(m[4]) } : null;
+}
+/** Seconds to the next probe after `f` failed probes in a row. */
+export function probeWait(f, draw, B = PROBE_BACKOFF) {
+  return Math.round(backoffDelay(Math.max(0, f - 1), draw, { base: B.base, factor: 2, cap: B.cap, floor: B.floor }));
+}
+
+/**
+ * The clock's start: what it acts on now. `health` is the probe's verdict,
+ * or null where none was due (open, before its next probe).
+ * Returns { act, state, handOnNow, why }.
+ */
+export function atStart(prev, health, now, draw) {
+  const st = prev ?? CLOSED;
+  if (st.s === "open") {
+    if (!health) return { act: "open", state: st, handOnNow: false, why: `suspended: database unreachable; ${st.f} probe(s) failed in a row; the next probe in ${Math.max(0, st.n - now)} s` };
+    if (health.state === "down") {
+      const f = st.f + 1;
+      return { act: "open", state: { s: "open", f, t: st.t || now, n: now + probeWait(f, draw) }, handOnNow: false, why: `suspended: database unreachable (${health.reason}); ${f} probe(s) failed in a row` };
+    }
+    // It answers: the canary starts with the next run, whose title says so.
+    return { act: "open", state: { s: "canary", f: 0, t: now, n: 0 }, handOnNow: true, why: `the database answers again (${health.reason}); restoration starts with a canary round` };
+  }
+  if (health?.state === "down") {
+    return { act: "open", state: { s: "open", f: 1, t: now, n: now + probeWait(1, draw) }, handOnNow: false, why: `suspended: database unreachable (${health.reason}); nothing that needs it is started` };
+  }
+  return { act: st.s, state: st, handOnNow: false, why: st.s === "closed" ? `the database answers (${health?.reason ?? "not asked"})` : `restoring: stage ${st.s} (${health?.reason ?? "not asked"})` };
+}
+
+/**
+ * The clock's wait, once: open → probe when due; a restoring stage → its
+ * runs judged. Returns { state, handOnNow, why }.
+ */
+export function duringWait(st, { health = null, verdict = null, now, draw, startedAt = 0 }) {
+  if (st.s === "open") {
+    if (!health) return { state: st, handOnNow: false, why: "" };
+    if (health.state === "down") { const f = st.f + 1; return { state: { ...st, f, n: now + probeWait(f, draw) }, handOnNow: false, why: `probe: still unreachable (${health.reason}); ${f} in a row` }; }
+    return { state: { s: "canary", f: 0, t: now, n: 0 }, handOnNow: true, why: `probe: the database answers again (${health.reason}); handing on to start the canary` };
+  }
+  if (health?.state === "down") return { state: { s: "open", f: 1, t: now, n: now + probeWait(1, draw) }, handOnNow: false, why: `probe: unreachable again (${health.reason}); the breaker opens` };
+  if (st.s === "closed" || !verdict) return { state: st, handOnNow: false, why: "" };
+  if (verdict === "next") {
+    const s = after(st.s);
+    return { state: { s, f: 0, t: now, n: 0 }, handOnNow: now - startedAt >= 180, why: `stage ${st.s} finished healthy; next: ${s}` };
+  }
+  if (verdict === "again") return { state: { ...st, f: st.f + 1, t: now }, handOnNow: false, why: `stage ${st.s}: a run failed while the database answers (${st.f + 1} time(s)); its round is started again by the next run` };
+  if (verdict === "quiet") return { state: { s: "closed", f: 0, t: now, n: 0 }, handOnNow: false, why: `stage heavy: nothing to judge in ${HEAVY_QUIET_MIN} min; the breaker closes` };
+  return { state: st, handOnNow: false, why: "" };
+}
+
+/** Workflows a stage lets the clock start (null: all). */
+export function allowList(stage, files) {
+  if (stage === "closed" || stage === "heavy") return null;
+  return files.filter((wf) => allowed(wf, stage, { maxJobs: 60 }).ok);
+}
+
+// --- GitHub, by REST only --------------------------------------------------
+const REPO = () => process.env.REPO ?? process.env.GITHUB_REPOSITORY;
+async function gh(p, init = {}) {
+  const res = await fetch(`https://api.github.com/${p}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? ""}`, Accept: "application/vnd.github+json", "User-Agent": "engine", ...(init.body ? { "Content-Type": "application/json" } : {}) },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  return res.status === 204 ? null : res.json();
+}
+/** The state the clock is acting on: the newest watch run whose title carries one. */
+export async function readClock() {
+  const runs = (await gh(`repos/${REPO()}/actions/workflows/watch.yml/runs?per_page=30`)).workflow_runs ?? [];
+  for (const r of runs) { const st = decode(r.display_title); if (st) return { state: st, run: r.id }; }
+  return { state: null, run: null };
+}
+/** A stage's runs, judged: started since the stage began, by the workflows that judge it. */
+export async function stageVerdict(st, now) {
+  const wfs = JUDGED_BY[st.s];
+  if (!wfs) return null;
+  const since = new Date((st.t - 5) * 1000).toISOString();
+  const list = [];
+  for (const wf of wfs) {
+    const runs = (await gh(`repos/${REPO()}/actions/workflows/${wf}/runs?per_page=20&created=%3E%3D${encodeURIComponent(since)}`)).workflow_runs ?? [];
+    for (const r of runs) {
+      if (wf === "apply.yml" && !/\(timed\)/.test(r.display_title ?? "")) continue;
+      let healthy = r.conclusion === "success";
+      if (!healthy && r.status === "completed" && wf === "apply.yml" && r.conclusion === "failure") healthy = healthyRun(r, (await gh(`repos/${REPO()}/actions/runs/${r.id}/jobs?per_page=30`).catch(() => ({ jobs: [] }))).jobs);
+      list.push({ status: r.status, healthy });
+    }
+  }
+  const v = judge(list);
+  if (v === "wait" && !list.length && st.s === "heavy" && now - st.t >= HEAVY_QUIET_MIN * 60) return "quiet";
+  return v;
+}
+async function startRun(wf, give, ref = "main") {
+  const inputs = {};
+  for (const pair of String(give).split(",").filter(Boolean)) { const [k, v] = pair.split("="); inputs[k] = v; }
+  await gh(`repos/${REPO()}/actions/workflows/${wf}/dispatches`, { method: "POST", body: JSON.stringify({ ref, inputs }) });
+}
+async function leadStarted(st) {
+  const lead = LEADS[st.s];
+  if (!lead) return true;
+  const since = new Date((st.t - 5) * 1000).toISOString();
+  const runs = (await gh(`repos/${REPO()}/actions/workflows/${lead.wf}/runs?per_page=10&created=%3E%3D${encodeURIComponent(since)}`)).workflow_runs ?? [];
+  return runs.some((r) => /\(timed\)/.test(r.display_title ?? ""));
+}
+
+const workflowFiles = () => { try { return fs.readdirSync(path.join(HERE, ".github/workflows")).filter((f) => f.endsWith(".yml")); } catch { return []; } };
+const nowS = () => Math.floor(Date.now() / 1000);
+const out = (file, kv) => fs.appendFileSync(file, Object.entries(kv).map(([k, v]) => `${k}=${v}\n`).join(""));
+
+async function clock() {
+  const now = nowS();
+  const draw = rng(jobSeed());
+  let prev = decode(process.env.BREAKER_IN);
+  let from = "the run before";
+  if (!prev) { prev = (await readClock().catch(() => ({ state: null }))).state; from = prev ? "the clock's last titled run" : "nothing (closed)"; }
+  const due = !prev || prev.s !== "open" || now >= prev.n;
+  const health = due ? await probe() : null;
+  if (health) console.log(healthLine(health));
+  const d = atStart(prev, health, now, draw);
+  console.log(`breaker: ${d.act === "open" ? "OPEN" : d.act}: ${d.why} (state read from ${from})`);
+  let skip = "";
+  if (!d.handOnNow && LEADS[d.act] && !(await leadStarted(d.state).catch(() => true))) {
+    const lead = LEADS[d.act];
+    try { await startRun(lead.wf, lead.give); skip = lead.wf; console.log(`breaker: stage ${d.act}: its round started (${lead.wf}, ${lead.give})`); } catch (e) { console.log(`breaker: stage ${d.act}: its round could not be started (${String(e?.message ?? e).slice(0, 40)})`); }
+  }
+  const list = d.handOnNow ? [] : d.act === "open" ? [] : allowList(d.act, workflowFiles());
+  const file = process.env.BREAKER_ENV ?? path.join(process.env.RUNNER_TEMP ?? "/tmp", "breaker.env");
+  fs.writeFileSync(file, "");
+  out(file, {
+    BREAKER_ACT: d.act,
+    BREAKER_STATE: encode(d.state),
+    BREAKER_HANDON_NOW: d.handOnNow ? 1 : 0,
+    BREAKER_MAIL: d.handOnNow ? 0 : mailAt(d.act) ? 1 : 0,
+    BREAKER_ALLOW: `"${list === null ? "*" : list.join(" ")}"`,
+    BREAKER_SKIP: `"${skip}"`,
+    // Failed runs are started again only once the breaker is closed, and only those begun after it closed.
+    BREAKER_RERUN_AFTER: d.act === "closed" ? d.state.t : 9999999999,
+  });
+}
+
+async function wait() {
+  const started = Number(process.env.STARTED ?? nowS());
+  const until = started + Number(process.env.KEEP_S ?? 1500);
+  let st = decode(process.env.BREAKER_STATE) ?? CLOSED;
+  const draw = rng(`${jobSeed()}|wait`);
+  const file = process.env.BREAKER_ENV ?? path.join(process.env.RUNNER_TEMP ?? "/tmp", "breaker.env");
+  let early = false;
+  while (nowS() < until && st.s !== "closed") {
+    const now = nowS();
+    let health = null;
+    let verdict = null;
+    if (st.s === "open") {
+      if (now >= st.n) health = await probe();
+    } else {
+      verdict = await stageVerdict(st, now).catch(() => null);
+    }
+    if (health) console.log(healthLine(health));
+    const d = duringWait(st, { health, verdict, now, draw, startedAt: started });
+    if (d.why) console.log(`breaker: ${d.why}`);
+    st = d.state;
+    if (d.handOnNow) { early = true; break; }
+    const nextAt = st.s === "open" ? Math.min(st.n, until) : Math.min(now + 120, until);
+    const ms = Math.max(5, nextAt - nowS()) * 1000;
+    await new Promise((r) => setTimeout(r, ms));
+  }
+  out(file, { BREAKER_STATE: encode(st), BREAKER_EARLY: early ? 1 : 0 });
+  console.log(`breaker: handing on with ${encode(st)}${early ? " (early: the state changed)" : ""}`);
+}
+
+async function gate(wf) {
+  const url = process.env.SUPABASE_URL ?? "";
+  const fenced = prodFence(url, process.env);
+  if (fenced) {
+    console.log(`gate: ${fenced}`);
+    console.log(`::error title=refused::${fenced}`);
+    process.exit(1);
+  }
+  const health = await probe();
+  console.log(healthLine(health));
+  if (health.state === "down") {
+    const why = `suspended: database unreachable (${health.reason}); ${wf} did nothing and the clock starts it again once the database answers`;
+    console.log(why);
+    console.log(`::error title=suspended::${why}`);
+    process.exit(SUSPENDED_EXIT);
+  }
+  const { state } = await readClock().catch(() => ({ state: null }));
+  const stage = state?.s ?? "closed";
+  const dev = process.env.GITHUB_REF && process.env.GITHUB_REF !== "refs/heads/main" && process.env.GITHUB_ACTIONS === "true";
+  if (dev && stage !== "closed") {
+    const why = `held: development and certification runs wait until the breaker is closed (stage ${stage})`;
+    console.log(why);
+    console.log(`::error title=held::${why}`);
+    process.exit(SUSPENDED_EXIT);
+  }
+  const ok = allowed(wf, stage === "open" ? "canary" : stage, { maxJobs: process.env.MAX_JOBS ?? null, freshOnly: process.env.FRESH_ONLY === "true" });
+  // An open state with a database that answers now: the clock has not seen it yet. Only a canary may go.
+  if (!ok.ok) {
+    console.log(`${ok.why} (${wf})`);
+    console.log(`::error title=held for restoration::${ok.why}`);
+    process.exit(SUSPENDED_EXIT);
+  }
+  console.log(`gate: ${wf} may run (breaker ${stage}; ${health.reason})`);
+  if (process.env.GITHUB_OUTPUT) out(process.env.GITHUB_OUTPUT, { db: health.state, stage });
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  guardLogs();
+  const [mode, arg] = process.argv.slice(2);
+  if (mode === "clock") await clock();
+  else if (mode === "wait") await wait();
+  else if (mode === "gate") await gate(arg ?? "unknown.yml");
+  else if (mode === "read") { const r = await readClock(); console.log(`breaker: ${r.state ? encode(r.state) : "no state on record (closed)"}`); }
+  else { console.error("usage: node breaker.mjs clock|wait|gate <workflow.yml>|read"); process.exit(2); }
+  process.exit(0);
+}
+export { STAGES };

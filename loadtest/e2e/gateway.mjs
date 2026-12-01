@@ -21,6 +21,12 @@ export function token(sub, email) {
 
 let signIns = 0;
 let proxied = 0;
+// As the real edge does when the database behind it is down (fc-resilience,
+// loadtest/e2e/outage.mjs): 522, "the edge could not reach the server", for
+// the data API and for sign-in (which needs the database), within a moment.
+let edge522 = 0;
+const upstreamUp = () => fetch(`${PGRST}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+const unreachable = (res) => { edge522++; return res.writeHead(522, { "content-type": "text/html" }).end("<title>522: Connection timed out</title>Error code 522"); };
 http
   .createServer(async (req, res) => {
     const chunks = [];
@@ -33,7 +39,9 @@ http
     res.setHeader("access-control-expose-headers", "content-range, content-profile");
     if (req.method === "OPTIONS") return res.writeHead(204).end();
     try {
+      if (req.url.startsWith("/auth/v1/health")) return (await upstreamUp()) ? res.writeHead(200, { "content-type": "application/json" }).end('{"name":"GoTrue"}') : unreachable(res);
       if (req.url.startsWith("/auth/v1/token")) {
+        if (!(await upstreamUp())) return unreachable(res);
         const { email, password } = JSON.parse(body.toString() || "{}");
         const u = users.find((x) => x.email === email && x.password === password);
         if (!u) return res.writeHead(400, { "content-type": "application/json" }).end('{"error":"invalid_grant"}');
@@ -55,13 +63,18 @@ http
         delete headers.host;
         delete headers["content-length"];
         // No token: PostgREST answers as the anonymous role, as Supabase does.
-        const r = await fetch(`${PGRST}${req.url.slice("/rest/v1".length)}`, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body });
+        let r;
+        try {
+          r = await fetch(`${PGRST}${req.url.slice("/rest/v1".length)}`, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body });
+        } catch {
+          return unreachable(res);
+        }
         const out = Buffer.from(await r.arrayBuffer());
         const h = {};
         r.headers.forEach((v, k) => { if (!["content-encoding", "transfer-encoding", "connection"].includes(k)) h[k] = v; });
         return res.writeHead(r.status, h).end(out);
       }
-      if (req.url === "/_stats") return res.writeHead(200).end(JSON.stringify({ signIns, proxied }));
+      if (req.url === "/_stats") return res.writeHead(200).end(JSON.stringify({ signIns, proxied, edge522 }));
       res.writeHead(404).end();
     } catch (e) {
       res.writeHead(500).end(String(e?.message ?? e));

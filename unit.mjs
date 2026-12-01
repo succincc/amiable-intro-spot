@@ -8035,33 +8035,38 @@ if (process.features?.typescript) {
     ["employer resting: three human checks in three days", "tried 3 times (attempts)", "no distance measured (and not remote)", "claimable", "outside the freshness rule", "held: hiring system held by name"]);
 }
 // The engine's sign-in to the database retries only an unreachable database
-// (no answer, or a 5xx from its edge), a bounded number of times (signinretry.mjs).
+// (no answer, or a 5xx from its edge), a bounded number of times, with
+// exponential backoff and full jitter seeded per job (signinretry.mjs, fc-resilience).
 {
-  const { signInWithRetry } = await import("./signinretry.mjs");
+  const { signInWithRetry, backoffDelays, RETRIES } = await import("./signinretry.mjs");
   const reply = (status, body = "{}") => ({ ok: status === 200, status, json: async () => JSON.parse(body), text: async () => body, body: null });
   const run = async (answers) => {
     const asked = [];
     const slept = [];
     let err = null; let got = null;
+    RETRIES.spent = 0;
     try {
       got = await signInWithRetry({
         fetchImpl: async () => { asked.push(1); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
         url: "https://db.example.test/auth/v1/token", headers: {}, body: "{}",
-        sleep: async (ms) => { slept.push(ms); }, log: () => {},
+        sleep: async (ms) => { slept.push(ms); }, log: () => {}, seed: "unit-seed", env: {},
       });
     } catch (e) { err = e.message; }
     return { tries: asked.length, slept, got, err };
   };
+  const drawn = backoffDelays("unit-seed", 2);
   const once522 = await run([reply(522), reply(200, '{"access_token":"t"}')]);
   const noAnswer = await run([Object.assign(new Error("x"), { cause: { code: "ECONNRESET" } }), reply(200, '{"access_token":"t"}')]);
   const wrong = await run([reply(400, '{"error":"invalid_grant"}')]);
   const down = await run([reply(522), reply(520), reply(522)]);
-  check("sign-in retry: an unreachable database is asked again (twice at most, 10 s then 30 s); a refusal is not; the third failure says so plainly", [
+  RETRIES.spent = 0;
+  check("sign-in retry: an unreachable database is asked again (twice at most, within 10 s then 30 s, jittered); a refusal is not; the third failure says so plainly", [
     [once522.tries, once522.slept, once522.got?.access_token],
     [noAnswer.tries, noAnswer.got?.access_token],
     [wrong.tries, wrong.slept.length, /^Sign-in failed 400/.test(wrong.err ?? "")],
     [down.tries, down.slept, /after 3 tries: the database could not be reached/.test(down.err ?? "")],
-  ], [[2, [10000], "t"], [2, "t"], [1, 0, true], [3, [10000, 30000], true]]);
+    drawn[0] <= 10_000 && drawn[1] <= 30_000,
+  ], [[2, [drawn[0]], "t"], [2, "t"], [1, 0, true], [3, drawn, true], true]);
 }
 {
   // setupcount.mjs: the owner's decisions of 1 Dec, per person, in counts (docs/completion/fc-setup2.md).
@@ -8195,6 +8200,172 @@ if (process.features?.typescript) {
   check("ruleheld: set-outs at an employer with fewer than two seen challenges go back once; never one offered before, pressed, receipted, held by the guards, or a check seen on the posting itself",
     [rh.ruleEvidenceOffers(rows, seen), rh.ruleEvidenceOffers(rows, seen, { sentPerhaps: (r) => r.id === 1 }), rh.ruleEvidenceOffers(rows, new Map([["Acme", 2], ["Beta", 2]]))],
     [[1], [], []]);
+}
+// ---------------------------------------------------------------------------
+// fc-resilience: the database breaker, backoff with jitter, budgets,
+// false-success detection and staged restoration (docs/RESILIENCE.md).
+// ---------------------------------------------------------------------------
+{
+  const SR = await import("./signinretry.mjs");
+  const BR = await import("./breaker.mjs");
+  const RS = await import("./restore.mjs");
+  const BG = await import("./budget.mjs");
+  const DH = await import("./dbhealth.mjs");
+  // Backoff: deterministic per seed, inside the envelope, and 14 lanes do not retry in step.
+  const lanes = Array.from({ length: 14 }, (_, i) => SR.backoffDelays(`run-1|1|apply|lane-${i}|owner|${1000 + i}`, 2));
+  const firsts = lanes.map((d) => d[0]);
+  const buckets = new Set(firsts.map((ms) => Math.floor(ms / 1000)));
+  const many = Array.from({ length: 2000 }, (_, i) => SR.backoffDelays(`seed-${i}`, 2));
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  check("resilience: backoff is exponential with full jitter, the same for the same seed, inside 10 s then 30 s",
+    [JSON.stringify(SR.backoffDelays("x", 2)) === JSON.stringify(SR.backoffDelays("x", 2)), many.every(([a, b]) => a >= 250 && a <= 10_000 && b >= 250 && b <= 30_000),
+      Math.abs(mean(many.map((d) => d[0])) - 5125) < 400, Math.abs(mean(many.map((d) => d[1])) - 15125) < 1200],
+    [true, true, true, true]);
+  check("resilience: fourteen lanes that met one outage do not come back in step (no retry storm)",
+    [(() => { let worst = 0; for (let r = 0; r < 200; r++) { const per = {}; for (let i = 0; i < 14; i++) { const b = Math.floor(SR.backoffDelays(`run-${r}|1|apply|lane-${i}`, 2)[0] / 1000); per[b] = (per[b] ?? 0) + 1; } worst = Math.max(worst, ...Object.values(per)); } return worst <= 6; })(),
+      buckets.size >= 6, new Set(firsts).size === 14, Math.max(...firsts) - Math.min(...firsts) > 4000], [true, true, true, true]);
+  check("resilience: only no answer or a 5xx is retried, never a 4xx",
+    [SR.unreachable(0), SR.unreachable(522), SR.unreachable(503), SR.unreachable(401), SR.unreachable(429), SR.unreachable("DB 522: x"), SR.unreachable("DB 409: x"), SR.unreachable(new TypeError("fetch failed")), SR.unreachable("Sign-in failed 400: no")],
+    [true, true, true, false, false, true, false, true, false]);
+  {
+    const fsx = await import("node:fs");
+    const ledger = `${(await import("node:os")).tmpdir()}/retry-ledger-${process.pid}`;
+    try { fsx.unlinkSync(ledger); } catch { /* none */ }
+    SR.RETRIES.spent = 0;
+    const env = { AP_RETRY_CAP: "3", AP_RETRY_LEDGER: ledger };
+    const takes = Array.from({ length: 5 }, () => SR.takeRetry(env));
+    SR.RETRIES.spent = 0;
+    const another = SR.takeRetry(env); // another process of the same lane: the file says spent
+    SR.RETRIES.rest = 0;
+    const rest = Array.from({ length: 3 }, () => SR.takeRetry({ AP_REST_RETRY_CAP: "2" }, "rest"));
+    SR.RETRIES.spent = 0; SR.RETRIES.rest = 0;
+    try { fsx.unlinkSync(ledger); } catch { /* none */ }
+    check("resilience: a per-run cap on retries, shared by the processes of a lane", [takes, another, rest], [[true, true, true, false, false], false, [true, true, false]]);
+  }
+  {
+    let asked = 0;
+    let err = "";
+    try { await SR.signInWithRetry({ fetchImpl: async () => { asked++; return { ok: false, status: 522 }; }, url: "https://db.example.test/auth/v1/token", headers: {}, body: "{}", sleep: async () => {}, env: { AP_DB_BREAKER: "open" } }); } catch (e) { err = e.message; }
+    let fenced = "";
+    try { await SR.signInWithRetry({ fetchImpl: async () => { asked++; return { ok: true, json: async () => ({}) }; }, url: `https://${SR.PROD_HOST}/auth/v1/token`, headers: {}, body: "{}", env: { GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/fc/x" } }); } catch (e) { fenced = e.message; }
+    check("resilience: breaker open, no sign-in is tried (suspended at once); a branch run never signs in to production without prod_from_branch",
+      [asked, /^suspended: database unreachable/.test(err), /^refused: a run from a branch/.test(fenced),
+        SR.prodFence(`https://${SR.PROD_HOST}/x`, { GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/main" }), SR.prodFence(`https://${SR.PROD_HOST}/x`, { GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/fc/x", AP_PROD_FROM_BRANCH: "1" }), SR.prodFence("http://127.0.0.1:54321/x", { GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/fc/x" })],
+      [0, true, true, null, null, null]);
+  }
+  // The breaker's states.
+  const draw = SR.rng("unit");
+  const down = { state: "down", reason: "522" };
+  const up = { state: "up", reason: "ok" };
+  const t = 1_764_554_520;
+  const a = BR.atStart(null, down, t, draw);
+  const notDue = BR.atStart(a.state, null, t + 5, draw);
+  const b = BR.atStart(a.state, down, a.state.n, draw);
+  const c = BR.atStart(b.state, up, b.state.n + 1, draw);
+  const waitsF = Array.from({ length: 8 }, (_, i) => BR.probeWait(i + 1, SR.rng(`w${i}`)));
+  check("resilience: breaker closed → open on a failed probe; no probe before its time; failures counted; back → canary, handed on at once",
+    [a.act, a.state.s, a.state.f, a.state.n > t, notDue.act, notDue.state === a.state, b.state.f, c.state.s, c.handOnNow, BR.decode(BR.encode(c.state)).s, BR.decode("watch [breaker=open.3.1764554520.1764555600]")],
+    ["open", "open", 1, true, "open", true, 2, "canary", true, "canary", { s: "open", f: 3, t: 1764554520, n: 1764555600 }]);
+  check("resilience: probes back off exponentially (full jitter, 30 s floor, 20 min cap)",
+    [waitsF.every((w, i) => w >= 30 && w <= Math.min(1200, 60 * 2 ** i)), BR.probeWait(20, SR.rng("z")) <= 1200], [true, true]);
+  // Staged restoration.
+  const cn = { s: "canary", f: 0, t, n: 0 };
+  check("resilience: restoration in stages, each moving on only when the last finished healthy; a probe that fails opens it again",
+    [BR.duringWait(cn, { verdict: "wait", now: t + 300, draw }).state.s, BR.duringWait(cn, { verdict: "next", now: t + 300, draw, startedAt: t }).state.s,
+      BR.duringWait({ s: "lanes", f: 0, t, n: 0 }, { verdict: "next", now: t + 300, draw, startedAt: t }).state.s, BR.duringWait({ s: "heavy", f: 0, t, n: 0 }, { verdict: "next", now: t + 300, draw, startedAt: t }).state.s,
+      BR.duringWait(cn, { verdict: "again", now: t + 300, draw }).state.f, BR.duringWait({ s: "lanes", f: 0, t, n: 0 }, { health: down, now: t + 300, draw }).state.s,
+      RS.judge([]), RS.judge([{ status: "in_progress", healthy: false }]), RS.judge([{ status: "completed", healthy: true }]), RS.judge([{ status: "completed", healthy: false }, { status: "completed", healthy: true }])],
+    ["canary", "lanes", "heavy", "closed", 1, "open", "wait", "wait", "next", "again"]);
+  check("resilience: what each stage lets run",
+    [RS.allowed("apply.yml", "open", { maxJobs: 1 }).ok, RS.allowed("apply.yml", "canary", { maxJobs: 5 }).ok, RS.allowed("apply.yml", "canary", { maxJobs: 60 }).ok, RS.allowed("apply.yml", "canary", { maxJobs: 5, freshOnly: true }).ok,
+      RS.allowed("quick.yml", "canary").ok, RS.allowed("quick.yml", "lanes").ok, RS.allowed("sweep.yml", "lanes").ok, RS.allowed("natcat.yml", "lanes").ok, RS.allowed("resolve.yml", "lanes").ok, RS.allowed("measure.yml", "lanes").ok, RS.allowed("natcat.yml", "heavy").ok, RS.allowed("verify.yml", "closed").ok,
+      RS.mailAt("open"), RS.mailAt("canary"), RS.mailAt("lanes"), BR.allowList("canary", ["apply.yml", "quick.yml"]), BR.allowList("closed", ["apply.yml"])],
+    [false, true, false, false, false, true, false, false, false, false, true, true, false, false, true, [], null]);
+  check("resilience: a round of applying is healthy when it succeeded, or its gate passed and at most two portal lanes failed",
+    [RS.healthyRun({ conclusion: "success" }), RS.healthyRun({ conclusion: "failure" }, [{ name: "gate", conclusion: "success" }, ...Array.from({ length: 14 }, (_, i) => ({ name: `apply (${i})`, conclusion: i < 2 ? "failure" : "success" }))]),
+      RS.healthyRun({ conclusion: "failure" }, [{ name: "gate", conclusion: "success" }, ...Array.from({ length: 14 }, (_, i) => ({ name: `apply (${i})`, conclusion: i < 3 ? "failure" : "success" }))]), RS.healthyRun({ conclusion: "failure" }, [{ name: "gate", conclusion: "failure" }])],
+    [true, true, false, false]);
+  // The health probe: two requests, a second try on down, the verdicts.
+  {
+    const answers = (list) => { const calls = []; return { calls, fetchImpl: async (u) => { calls.push(new URL(u).pathname); const a = list.shift(); if (a === "throw") throw new TypeError("fetch failed"); return { status: a, body: null }; } }; };
+    const d = answers([522, 522, 522]);
+    const vd = await DH.probe({ url: "https://db.example.test", key: "k", fetchImpl: d.fetchImpl, sleep: async () => {} });
+    const u = answers([200, 200]);
+    const vu = await DH.probe({ url: "https://db.example.test", key: "k", fetchImpl: u.fetchImpl, sleep: async () => {} });
+    const f = answers(["throw", 401, 200]);
+    const vf = await DH.probe({ url: "https://db.example.test", key: "k", fetchImpl: f.fetchImpl, sleep: async () => {} });
+    check("resilience: the health check is a few requests (no sign-in), down only when the database itself did not answer twice",
+      [vd.state, vd.requests, d.calls, vu.state, vu.requests, vf.state, DH.verdictOf({ status: 200, ms: 9000 }, { status: 200 }).state, DH.parseRecord(DH.recordText(vu, new Date(0)))?.state],
+      ["down", 3, ["/rest/v1/companies", "/rest/v1/companies", "/auth/v1/health"], "up", 2, "up", "degraded", "up"]);
+  }
+  // Budgets, timing, backpressure and false success.
+  {
+    let clock = 0;
+    const slept = [];
+    const bucket = new BG.Bucket(60, 2, () => clock, async (ms) => { slept.push(ms); clock += ms; });
+    for (let i = 0; i < 5; i++) await bucket.take();
+    const gate = new BG.Gate(2);
+    await gate.enter(); await gate.enter();
+    let third = false;
+    const p = gate.enter().then(() => { third = true; });
+    await Promise.resolve();
+    const heldThird = !third;
+    gate.leave(); await p;
+    check("resilience: per-worker limits: requests a minute (a token bucket) and connections in flight",
+      [slept.length, slept.every((ms) => ms === 1000), heldThird, third, gate.most], [3, true, true, true, 2]);
+    const st = new BG.DbStats(2000);
+    for (let i = 0; i < 18; i++) st.record(100 + i, 200);
+    st.record(3000, 200); st.record(50, 522); st.record(60, "timeout", true); st.record(0, "none", true);
+    const sm = st.summary();
+    check("resilience: query timing per round: p50, p95, slow calls, 5xx, timeouts, failed writes (counts only)",
+      [sm.calls, sm.p50, sm.slow, sm.e5xx, sm.timeouts, sm.noAnswer, sm.writesFailed, BG.rowsInRange("0-999/*"), BG.rowsInRange("")], [22, 107, 1, 1, 1, 1, 2, 1000, 0]);
+    check("resilience: backpressure: slow → claim more slowly; failing or very slow → stop claiming",
+      [BG.pressure({ calls: 5, p95: 99999, errRate: 1 }).level, BG.pressure({ calls: 50, p95: 300, errRate: 0 }).level, BG.pressure({ calls: 50, p95: 3000, errRate: 0 }).level, BG.pressure({ calls: 50, p95: 300, errRate: 0.1 }).level, BG.pressure({ calls: 50, p95: 9000, errRate: 0 }).level, BG.pressure({ calls: 50, p95: 300, errRate: 0.5 }).level],
+      ["ok", "ok", "slow", "slow", "stop", "stop"]);
+    const br = new BG.Breaker(3, 1000, () => clock);
+    br.result(true); br.result(false); br.result(true); br.result(true);
+    const openAfter2 = br.isOpen();
+    br.result(true);
+    const opened = br.isOpen();
+    const allowNow = br.allow();
+    clock += 1000;
+    const trial = br.allow();
+    br.result(false);
+    check("resilience: a run's own breaker trips after unreachable answers in a row, refuses at once, lets one trial through a cool period later, and closes on an answer",
+      [openAfter2, opened, allowNow, trial, br.isOpen()], [false, true, false, true, false]);
+    const okRound = BG.mergeLedgers([{ calls: 10, samples: [10, 20], writesFailed: 0 }, { calls: 5, samples: [30] }]);
+    const badRound = BG.mergeLedgers([{ calls: 10, samples: [10], writesFailed: 2 }]);
+    const cutRound = BG.mergeLedgers([{ calls: 10, samples: [10], tripped: 1, unreachable: true }]);
+    check("resilience: a round whose writes could not be persisted, or that found the database unreachable, is never reported a success",
+      [BG.roundVerdict(okRound).ok, BG.roundVerdict(badRound).ok, BG.roundVerdict(badRound).word, BG.roundVerdict(cutRound).ok, okRound.calls, okRound.p95, /^database this round: 15 call/.test(BG.timingLine(okRound))],
+      [true, false, "degraded", false, 15, 30, true]);
+  }
+  // The guard on fetch: only the database's host; refuses at once while tripped; counts writes that failed.
+  {
+    const seen = [];
+    const target = { fetch: async (u, init) => { seen.push(String(u)); if (String(u).includes("/rest/v1/down")) return { status: 522, headers: { get: () => null } }; return { status: 200, headers: { get: (h) => (h === "content-range" ? "0-9/*" : null) } }; } };
+    const g = BG.installGuard({ env: { SUPABASE_URL: "https://db.example.test", AP_DB_TRIP: "2", AP_DB_PAGE_PAUSE_MS: "0" }, target });
+    await target.fetch("https://elsewhere.example.test/x");
+    await target.fetch("https://db.example.test/rest/v1/jobs?select=id");
+    await target.fetch("https://db.example.test/rest/v1/down", { method: "PATCH" });
+    await target.fetch("https://db.example.test/rest/v1/down", { method: "PATCH" });
+    let refused = "";
+    try { await target.fetch("https://db.example.test/rest/v1/jobs"); } catch (e) { refused = String(e?.cause?.code); }
+    const s = g.stats.summary();
+    check("resilience: the guard watches only the database, trips after unreachable answers, then refuses at once; failed writes counted",
+      [seen.length, g.open(), refused, s.calls, s.e5xx, s.writesFailed, s.suspended, s.rows], [4, true, "DB_SUSPENDED", 4, 2, 2, 1, 10]);
+  }
+  // Wiring: forusers starts every job under the guard and ends a round that could not persist non-success; the applier claims through the gate.
+  {
+    const fsx = await import("node:fs");
+    const fu = fsx.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
+    const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+    const mail = fsx.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
+    check("resilience: wiring (forusers guard and round verdict, the applier's suspend and claim gate, mail never green on a failed reading)",
+      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), script, \.\.\.args\]/.test(fu), /process\.exit\(roundEnd\(/.test(fu), /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
+        /await claimGate\(/.test(ap), /process\.exit\(SUSPENDED_EXIT\);\n\}\);/.test(ap), /jq -e '\(\.ok == true\)/.test(mail)],
+      [true, true, true, true, true, true]);
+  }
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

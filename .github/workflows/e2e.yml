@@ -48,6 +48,10 @@ on:
         description: "SYNTHETIC form-family benchmark (agentbench.mjs, AGENTBENCH_SET=unseen and systems): true or false"
         required: false
         default: "false"
+      outage:
+        description: "fc-resilience: the database unreachable mid-round, then back (loadtest/e2e/outage.mjs): true or false"
+        required: false
+        default: "false"
       with_migrations:
         description: "Every migration since the baseline applied first, as production has them, with a spread of fit adjustments on every posting (ranking certification): true or false"
         required: false
@@ -135,6 +139,15 @@ jobs:
           # backup-restore runs pg_dump and pg_restore inside the container.
           docker exec "$E2E_PG_CONTAINER" pg_dump --version
           node loadtest/e2e/scenarios.mjs "$SCENARIOS" "$SCENARIO_PEOPLE" | tee "$RUNNER_TEMP/scenarios.txt"
+      # fc-resilience (docs/RESILIENCE.md): PostgREST killed while a Submit
+      # is being pressed, then brought back: never sent twice, none lost, the
+      # in-hand ones by the interrupted rule, the round non-success, the
+      # breaker's canary first. Off unless asked.
+      - name: The database unreachable mid-round, then back
+        if: ${{ !cancelled() && github.event.inputs.outage == 'true' }}
+        run: |
+          set -o pipefail
+          node loadtest/e2e/outage.mjs 3 | tee "$RUNNER_TEMP/outage.txt"
       # Last, so nothing above moves. Ordinary autopilot from a stopped
       # account to an answered mailbox with no extension anywhere
       # (docs/EXTENSION-FREE.md): onboarding and START with each person's

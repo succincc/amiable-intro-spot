@@ -49,6 +49,15 @@ jobs:
           safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
           head -c 500 /tmp/tick.json 2>/dev/null | safe || true
           echo
+          # fc-resilience: a 200 whose reading failed is not a success. At
+          # 02:27 UTC on 1 Dec the panel answered 200 with the mailbox
+          # "failed" (the database unreachable) and this run was green. Only
+          # a reading that was done or not due passes; anything else, or a
+          # panel that says it is suspended, ends the run non-success.
+          if [ "${code}" = "200" ] && ! jq -e '(.ok == true) and ((.mail // "not due") | test("^(done|not due)$")) and ((.watch // "") | test("^failed") | not)' /tmp/tick.json >/dev/null 2>&1; then
+            echo "the panel answered 200, but the reading did not go through (the database may be unreachable); this run is not a success"
+            exit 1
+          fi
           case "${code}" in
             200) exit 0 ;;
             404) echo "the panel does not have this yet: it needs a publish."; exit 0 ;;

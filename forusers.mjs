@@ -23,9 +23,38 @@ import os from "node:os";
 // script that forgot to ask for them has them all the same.
 import "./quiet.mjs";
 import { isTestEmail } from "./testfence.mjs";
+// fc-resilience: the database breaker, budgets and timing (docs/RESILIENCE.md).
+import fs from "node:fs";
+import { signInWithRetry, Unreachable, SUSPENDED_EXIT, suspendedLine } from "./signinretry.mjs";
+import { readLedgers, mergeLedgers, timingLine, roundVerdict } from "./budget.mjs";
 /** People whose sign-in address is a test address: their rounds carry AP_TEST_ACCOUNT=1. */
 export const TEST_IDS = new Set();
 const QUIET = new URL("./quiet.mjs", import.meta.url).href;
+// fc-resilience: every job runs under the database guard (budget.mjs), its
+// numbers kept in one folder for the round's line, its retries in one file.
+const BUDGET = new URL("./budget.mjs", import.meta.url).href;
+const RUN_DIR = process.env.FORUSERS_IMPORT_ONLY === "1" ? "" : fs.mkdtempSync(`${process.env.RUNNER_TEMP || "/tmp"}/forusers-`);
+const GUARD_ENV = RUN_DIR ? { AP_DB_GUARD: process.env.AP_DB_GUARD ?? "1", AP_DB_LEDGER: `${RUN_DIR}/db`, AP_RETRY_LEDGER: process.env.AP_RETRY_LEDGER || `${RUN_DIR}/retries` } : {};
+/** Node's arguments for a job: the nets, the guard, the script. */
+const NODE_ARGS = (script, args) => ["--import", QUIET, ...(GUARD_ENV.AP_DB_GUARD === "1" ? ["--import", BUDGET] : []), script, ...args];
+/**
+ * The round's end (fc-resilience): its database numbers in one line, and a
+ * round whose writes could not be persisted, or that found the database
+ * unreachable, is never green: it ends "degraded" (exit 75), whatever the
+ * job itself said.
+ */
+export function roundEnd(code) {
+  if (!RUN_DIR) return code;
+  const m = mergeLedgers(readLedgers(`${RUN_DIR}/db`));
+  if (m.processes) console.log(timingLine(m));
+  const v = roundVerdict(m);
+  if (!v.ok) {
+    console.log(`round ${v.word}: ${v.why}`);
+    if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n**Round ${v.word}:** ${v.why}\n`); } catch { /* the log says it */ } }
+    return code === 0 ? SUSPENDED_EXIT : code;
+  }
+  return code;
+}
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -142,13 +171,15 @@ export async function others(fetchImpl = fetch) {
   ACTIVE.others = 0;
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return [];
   try {
-    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
-    });
-    if (!sign.ok) return [];
-    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
+    // fc-resilience: the round's first sign-in, with bounded jittered retries; an unreachable database suspends the round (below).
+    let signed;
+    try {
+      signed = await signInWithRetry({ fetchImpl, url: `${SUPABASE_URL}/auth/v1/token?grant_type=password`, headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }), log: (l) => console.log(l) });
+    } catch (e) {
+      if (e?.unreachable || /^refused: a run from a branch/.test(String(e?.message))) throw e;
+      return [];
+    }
+    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${signed.access_token}`, "Content-Type": "application/json" };
     const ready = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/workspaces_ready`, { method: "POST", headers, body: "{}" });
     if (!ready.ok || (await ready.json()) !== true) return [];
     const list = await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id,email&order=created_at.asc&limit=100`, { headers });
@@ -168,7 +199,8 @@ export async function others(fetchImpl = fetch) {
       }
     }
     return out;
-  } catch {
+  } catch (e) {
+    if (e?.unreachable || /^refused: a run from a branch/.test(String(e?.message))) throw e;
     return [];
   }
 }
@@ -180,7 +212,19 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   }
   // Finding employers and working out which hiring system each is on fills
   // one list that everybody reads. It is done once, not once per person.
-  const line = ONE_LIST.has(script) ? [] : await others();
+  // fc-resilience: a database that cannot be reached suspends the round here, before any job signs in.
+  let line = [];
+  try {
+    line = ONE_LIST.has(script) ? [] : await others();
+  } catch (e) {
+    if (e?.unreachable) {
+      console.log(suspendedLine(e.why));
+      if (process.env.GITHUB_STEP_SUMMARY) { try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n**Suspended:** database unreachable; ${script} did nothing.\n`); } catch { /* the log says it */ } }
+      process.exit(SUSPENDED_EXIT);
+    }
+    console.log(String(e?.message ?? e).slice(0, 200));
+    process.exit(1);
+  }
   // Whoever was last in the line an hour ago is first after the owner now.
   // In a fixed order the same people would always be reached last, and on a
   // day with full queues not reached at all.
@@ -191,7 +235,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // somebody else's is not touched.
   const share = shareOfTime(rest.length + 1, Number(process.env.RUN_BUDGET_MIN || 300));
   const run = (actAs) => {
-    const env = { ...process.env };
+    const env = { ...process.env, ...GUARD_ENV };
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
     if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
@@ -201,7 +245,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
     if (script === "discover.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 6, 70));
-    return spawnSync(process.execPath, ["--import", QUIET, script, ...args], { stdio: "inherit", env }).status ?? 1;
+    return spawnSync(process.execPath, NODE_ARGS(script, args), { stdio: "inherit", env }).status ?? 1;
   };
 
   // Applying for several people at once (FORUSERS_PARALLEL, at most 4): a
@@ -231,12 +275,12 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     const people = [null, ...rest];
     console.log(`${people.length} people, ${PARALLEL} at a time, ${each} min each`);
     const codes = await pool(people, PARALLEL, (actAs, i) => new Promise((resolve) => {
-      const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
+      const env = { ...process.env, ...GUARD_ENV, RUN_BUDGET_MIN: String(each) };
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
       if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
       env.AP_PEOPLE = String(1 + ACTIVE.others);
-      const child = spawn(process.execPath, ["--import", QUIET, script, ...args], { stdio: ["ignore", "pipe", "pipe"], env });
+      const child = spawn(process.execPath, NODE_ARGS(script, args), { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];
       child.stdout.on("data", (d) => held.push(d));
       child.stderr.on("data", (d) => held.push(d));
@@ -248,7 +292,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     }));
     const bad = codes.filter((c) => c !== 0).length;
     console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.`);
-    process.exit(codes[0] !== 0 ? codes[0] : bad ? 1 : 0);
+    process.exit(roundEnd(codes[0] !== 0 ? codes[0] : bad ? 1 : 0));
   }
 
   // The owner's round first, as it has always run.
@@ -259,5 +303,5 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (run(rest[i]) !== 0) failed++;
   }
   if (rest.length) console.log(`\n${rest.length + 1} people's rounds done; ${failed + (first !== 0 ? 1 : 0)} ended in an error.`);
-  process.exit(first !== 0 ? first : failed ? 1 : 0);
+  process.exit(roundEnd(first !== 0 ? first : failed ? 1 : 0));
 }

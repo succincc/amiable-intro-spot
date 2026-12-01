@@ -31,14 +31,15 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
-import { signInWithRetry } from "./signinretry.mjs";
+import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
+import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn } from "./signinagain.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
-import { readAgain, allRows } from "./pages.mjs";
+import { allRows } from "./pages.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
@@ -346,7 +347,12 @@ async function auth(body, grant) {
   ACCESS = j.access_token; REFRESH = j.refresh_token;
   EXPIRES = Date.now() + (j.expires_in - 120) * 1000;
 }
-await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password");
+// fc-resilience: an unreachable database suspends the run here: nothing claimed, nothing changed.
+await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password").catch((e) => {
+  if (!e?.unreachable) throw e;
+  console.log(e.why ? `suspended: database unreachable (${e.why}); nothing was claimed or changed` : e.message);
+  process.exit(SUSPENDED_EXIT);
+});
 async function token() {
   if (Date.now() > EXPIRES) await auth({ refresh_token: REFRESH }, "refresh_token");
   return ACCESS;
@@ -365,7 +371,8 @@ async function db(path, init = {}) {
   // A read is asked again when the line dropped or the database was busy;
   // a write is not (pages.mjs says why).
   const isRead = !init.method || init.method === "GET";
-  try { return isRead ? await readAgain(() => dbOnce(path, init)) : await dbOnce(path, init); } finally { COST.dbMs += Date.now() - t0; }
+  // fc-resilience: reads asked again with jittered backoff under the run's retry budget (signinretry.mjs retrying).
+  try { return isRead ? await retrying(() => dbOnce(path, init), { what: "database read" }) : await dbOnce(path, init); } finally { COST.dbMs += Date.now() - t0; }
 }
 // Saved portal passwords are kept sealed where SEAL_KEY is set (sealed.mjs):
 // sealed on the way in, opened on the way out, here and nowhere else, so
@@ -552,6 +559,7 @@ async function beforeFinalSubmit(job, where = "form") {
   }
 }
 /** Whether this posting's final Submit was pressed (or may have been) in this run. */
+const PRESSURE = { said: false }; // fc-resilience
 const submitPressed = (job) => Boolean(job?.id) && SUBMIT.pressedAt.has(job.id);
 
 // Told to stop (SIGTERM: a stopped round, `pkill -f apply.mjs`; SIGINT: a
@@ -16866,6 +16874,8 @@ const main = async () => {
           // Held at a Submit button by STOP or by the day's cap: nothing more
           // is taken in this round.
           if (SUBMIT.stopHit || SUBMIT.capHit || STOPPING.at) break;
+          // fc-resilience: the database's own state at each claim: slow, claim more slowly; failing or unreachable, claim nothing more (budget.mjs claimGate).
+          { const g = await claimGate({ log: (l) => console.log(l) }); if (g.stop) { if (!PRESSURE.said) { PRESSURE.said = true; console.log(g.why); } break; } }
           // A job takes minutes; starting one with less than that left only
           // guarantees it is interrupted.
           if (Date.now() > deadline - 4 * 60_000) {
