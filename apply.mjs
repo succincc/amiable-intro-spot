@@ -10062,6 +10062,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (!plain) return { wanted: true, note: "resume PDF could not be built" };
     const put = await fileInputs[0].setInputFiles(plain).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
     if (put !== true) return { wanted: true, note: `attaching the resume failed: ${put}` };
+    await recordSubmission(db, submissionRow({ jobId: job.id, text: resumeText, file: plain, kind: "pdf", kept: { mode: "original" } }));
     await page.waitForTimeout(3000);
     return { wanted: true, note: "resume attached" };
   }
