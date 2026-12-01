@@ -316,7 +316,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // told) the shared model pool leave room for it; if not, no more turns
   // are started and the reason is said once. backpressure.mjs.
   const T0 = Number(process.env.ROUND_STARTED_AT) > 0 ? Number(process.env.ROUND_STARTED_AT) * 1000 : Date.now();
-  const pressure = { on: process.env.FORUSERS_BACKPRESSURE === "1", db: null, stopped: 0, said: false };
+  const pressure = { on: process.env.FORUSERS_BACKPRESSURE === "1", db: null, stopped: 0, said: false, noted: false };
   if (pressure.on) pressure.db = await databaseBytes();
   const roomFor = (turnMin, served, lineLength) => {
     if (!pressure.on) return true;
@@ -328,7 +328,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       modelPolicy: process.env.BACKPRESSURE_MODEL,
       dbBytes: pressure.db,
     }, { ...LIMITS, minTurnMin: script === "apply.mjs" ? LIMITS.minTurnMin : 1, ...dbLines(process.env.SCALE_DB_BYTES) });
-    if (!pressure.said && d.notes.length) console.log(`backpressure: ${d.notes.join("; ")}`);
+    if (!pressure.noted && d.notes.length) console.log(`backpressure: ${d.notes.join("; ")}`);
+    pressure.noted = pressure.noted || d.notes.length > 0;
     if (d.claim) return true;
     pressure.stopped++;
     if (!pressure.said) console.log(sayStop(d, served, lineLength));
@@ -410,7 +411,9 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   const before = ownerHere ? 1 : 0;
   let failed = 0;
   for (let i = 0; i < rest.length; i++) {
-    if (!roomFor(share, i + before, rest.length + before)) continue;
+    // A turn of applying is the person's share of the job's time; any other
+    // script's turn is short (FORUSERS_TURN_MIN, a minute unless said).
+    if (!roomFor(script === "apply.mjs" ? share : Number(process.env.FORUSERS_TURN_MIN || 1), i + before, rest.length + before)) continue;
     console.log(`\n==== person ${i + 1 + before} of ${rest.length + before} ====`);
     if (run(rest[i]) !== 0) failed++;
   }
