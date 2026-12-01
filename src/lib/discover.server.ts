@@ -6,7 +6,7 @@ import { employmentOf } from "@/lib/employment";
 import { cleanLocation, coarsePlace, greenhousePlace, milesBetween } from "@/lib/careers";
 import { countOnly, placesOf, statesWritten } from "@/lib/placestate.server";
 import { cachedGeocode, geocode } from "@/lib/geo.server";
-import { suggestTitles } from "@/lib/titles.server";
+import { rankedTitles } from "@/lib/titles.server";
 import { fetchWorkday } from "@/lib/workday.server";
 
 /** How old a posting may be and still be wanted. The same number as fresh.mjs. */
@@ -442,13 +442,17 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
         .eq("id", 1)
         .single();
 
+      // Only those the person's record points to (titlerank.ts); the rest
+      // are offered in the panel, one press each.
       const generated = p0?.resume_text
-        ? suggestTitles({
-            resume: p0.resume_text,
-            profile: p0,
-            exclude: [...(cfg.exclude_titles ?? []), ...(cfg.no_go_patterns ?? [])],
-            limit: 75,
-          })
+        ? (
+            await rankedTitles({
+              resume: p0.resume_text,
+              profile: p0,
+              exclude: [...(cfg.exclude_titles ?? []), ...(cfg.no_go_patterns ?? [])],
+              limit: 75,
+            })
+          ).kept
         : [];
 
       if (generated.length) {

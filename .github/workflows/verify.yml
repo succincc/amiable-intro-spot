@@ -154,6 +154,20 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs reviewcount.mjs
+      # The owner's decisions of 1 Dec (setupcount.mjs, docs/completion/fc-setup2.md):
+      # per person, started or not and whether a home the geo code can place is
+      # on file (START would wait for one; a started person keeps running and is
+      # shown "add your home city"); per self-identification column, whether the
+      # value is the person's own or the former default nobody confirmed (what
+      # migration 20261203120500 would clear); saved titles by the new ranking.
+      # Reads only; counts and column names only.
+      - name: Home city before START, self-identification left unknown, generated titles (counts only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs setupcount.mjs
       - name: How fast postings are found per system, and what the quick reader asks for it
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co

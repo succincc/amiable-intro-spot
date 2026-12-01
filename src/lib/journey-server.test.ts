@@ -7,7 +7,9 @@ import {
   buildFeed,
   canStart,
   journeySteps,
+  placeOnFile,
   startPreconditions,
+  stillToAdd,
   type JourneyFacts,
 } from "./journey";
 import { readActivity, readJourney, recordHandled, setRunning } from "./journey.server";
@@ -338,6 +340,32 @@ describe("the journey, read with the person's own session", () => {
       at: ago(1),
     });
     expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(false);
+  });
+
+  it("START waits for a home city and state unless remote only was chosen; somebody already running keeps running and is asked for it", async () => {
+    const store = world();
+    const me = store["profile"]!.find((p) => p["user_id"] === A)!;
+    delete me["city"];
+    delete me["state"];
+    Object.assign(me, { home_city: "Exampleton" }); // a city with no state the geo code can place
+    const refused = await setRunning(sessionOf(store, A).db, true);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.unmet.map((u) => u.why)).toEqual([expect.stringMatching(/home city and state \(or choose remote only\)/)]);
+    expect(me["autopilot"]).toBe(false);
+    // Remote ok, everybody's default, is not remote only.
+    Object.assign(store["search_config"]!.find((c) => c["user_id"] === A)!, { remote_ok: true });
+    expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(false);
+    Object.assign(store["search_config"]!.find((c) => c["user_id"] === A)!, { remote_only: true });
+    expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(true);
+    // Running already, with no home and no remote-only choice: still running, asked to add it.
+    Object.assign(store["search_config"]!.find((c) => c["user_id"] === A)!, { remote_only: false });
+    Object.assign(me, { autopilot: true });
+    const j = await readJourney(sessionOf(store, A).db);
+    expect(j.running).toBe(true);
+    expect(j.stillToAdd).toEqual([expect.stringMatching(/^Add your home city and state/)]);
+    expect(me["autopilot"]).toBe(true);
+    Object.assign(me, { home_city: "Exampleton, EX" });
+    expect((await readJourney(sessionOf(store, A).db)).stillToAdd).toEqual([]);
   });
 
   it("START is refused with the reasons until every precondition is met; STOP never is", async () => {
@@ -685,14 +713,34 @@ describe("the journey's rules", () => {
       expect(pre.map((p) => p.key)).not.toContain("aikey");
     }
   });
-  it("remote only stands in for a home place", () => {
+  it("only an explicit choice of remote work only stands in for a home place; remote ok (everybody's default) does not", () => {
     const f = { ...ready, profile: { ...ready.profile, hasPlace: false } };
-    expect(journeySteps(f).find((s) => s.key === "preferences")?.done).toBe(false);
-    expect(
-      journeySteps({ ...f, prefs: { ...f.prefs, remoteOk: true } }).find(
-        (s) => s.key === "preferences",
-      )?.done,
-    ).toBe(true);
+    const prefsDone = (x: JourneyFacts) => journeySteps(x).find((s) => s.key === "preferences")?.done;
+    expect(prefsDone(f)).toBe(false);
+    expect(prefsDone({ ...f, prefs: { ...f.prefs, remoteOk: true } })).toBe(false);
+    expect(canStart(startPreconditions({ ...f, prefs: { ...f.prefs, remoteOk: true } }))).toBe(false);
+    expect(startPreconditions(f).find((p) => p.key === "preferences")?.why).toMatch(/home city and state \(or choose remote only\)/);
+    expect(prefsDone({ ...f, prefs: { ...f.prefs, remoteOk: true, remoteOnly: true } })).toBe(true);
+    expect(canStart(startPreconditions({ ...f, prefs: { ...f.prefs, remoteOnly: true } }))).toBe(true);
+  });
+  it("a home the geo code can place is a city (or a geocoded point) with its state", () => {
+    expect(placeOnFile({ home_city: "Edison, NJ" })).toBe(true);
+    expect(placeOnFile({ home_city: "Edison", home_state: "NJ" })).toBe(true);
+    expect(placeOnFile({ city: "Edison", state: "NJ" })).toBe(true);
+    expect(placeOnFile({ home_lat: 40.52, home_lon: -74.41, home_state: "NJ" })).toBe(true);
+    expect(placeOnFile({ home_city: "Edison" })).toBe(false);
+    expect(placeOnFile({ state: "NJ" })).toBe(false);
+    expect(placeOnFile({ home_lat: null, home_lon: null, home_state: "NJ" })).toBe(false);
+    expect(placeOnFile({})).toBe(false);
+    expect(placeOnFile(null)).toBe(false);
+  });
+  it("somebody already running without a home keeps running and is asked for it; nobody else is", () => {
+    const running = { ...ready, profile: { ...ready.profile, hasPlace: false, autopilot: true } };
+    expect(journeySteps(running).find((s) => s.key === "start")?.done).toBe(true);
+    expect(stillToAdd(running)).toEqual([expect.stringMatching(/^Add your home city and state/)]);
+    expect(stillToAdd({ ...running, prefs: { ...running.prefs, remoteOnly: true } })).toEqual([]);
+    expect(stillToAdd({ ...running, profile: { ...running.profile, hasPlace: true } })).toEqual([]);
+    expect(stillToAdd({ ...running, profile: { ...running.profile, autopilot: false } })).toEqual([]);
   });
   it("a link offered in the feed is the posting's own web address, never anything else", () => {
     const feed = buildFeed({

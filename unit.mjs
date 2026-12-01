@@ -8221,5 +8221,55 @@ if (process.features?.typescript) {
   check("monitor: an employer in logs is employer-xxxxx", /^employer-[0-9a-f]{5}$/.test(mo.label("acme.test")), true);
   check("monitor: a published sitemap's shape (an index of sitemaps or a list of pages) counted, nothing in it named", [mo.sitemapShape("<sitemapindex><sitemap><loc>https://x.test/a.xml</loc></sitemap><sitemap><loc>https://x.test/b.xml</loc></sitemap></sitemapindex>"), mo.sitemapShape("<urlset><url><loc>https://x.test/j/1</loc></url></urlset>"), Object.keys(mo.PLATFORM_HOSTS).length], [{ index: true, locs: 2 }, { index: false, locs: 1 }, 11]);
 }
+{
+  // setupcount.mjs: the owner's decisions of 1 Dec, per person, in counts (docs/completion/fc-setup2.md).
+  process.env.SETUPCOUNT_IMPORT_ONLY = "1";
+  const SC = await import("./setupcount.mjs");
+  const fsu = await import("node:fs");
+  const conf = (item, value) => ({ item, state: "confirmed", value });
+  check("setupcount: a home the geo code can place is a city (or a geocoded point) with its state", [
+    SC.placeableHome({ home_city: "Edison, NJ" }), SC.placeableHome({ home_city: "Edison" }), SC.placeableHome({ city: "Edison", state: "NJ" }),
+    SC.placeableHome({ home_city: "Edison", home_state: "NJ" }), SC.placeableHome({ home_lat: 40.5, home_lon: -74.4, home_state: "NJ" }), SC.placeableHome({ state: "NJ" }), SC.placeableHome({}),
+  ], [true, false, true, true, true, false, false]);
+  check("setupcount: only a self-identification column at its former default that nobody confirmed or chose would be cleared", [
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer", gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify" }, []),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "Yes, I have a disability, or have had one in the past", gender: "Decline to self-identify", race_ethnicity: null },
+      [conf("fact:veteran_status", "I am not a protected veteran"), conf("selfid:gender", "ask")]),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran" }, [conf("fact:veteran_status", "I am a protected veteran")]).veteran_status,
+  ], [
+    { veteran_status: "former default, never confirmed", disability_status: "former default, never confirmed", gender: "former default, never confirmed", race_ethnicity: "former default, never confirmed" },
+    { veteran_status: "theirs", disability_status: "theirs", gender: "theirs", race_ethnicity: "unknown" },
+    "former default, never confirmed",
+  ]);
+  const started = SC.setupCounts({ profile: { autopilot: true }, search: { remote_ok: true, remote_only: false } });
+  const remote = SC.setupCounts({ profile: { autopilot: false }, search: { remote_ok: true, remote_only: true } });
+  const older = SC.setupCounts({ profile: { autopilot: false, home_city: "Tampa, FL" }, search: { remote_ok: true } });
+  const lines = SC.setupLines(started).join("\n");
+  check("setupcount: started without a home is shown it (START stays on); remote only needs none; counts only; verify.yml runs it", [
+    started.attention, started.refusedNow, remote.attention, remote.refusedNow, older.remoteOnly, older.refusedNow,
+    /add your home city/.test(lines) && !/Edison|Tampa|@/.test(lines),
+    /^\s*run: node forusers\.mjs setupcount\.mjs\s*$/m.test(fsu.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8")),
+  ], [true, false, false, false, null, false, true, true]);
+}
+{
+  // Self-identification unknown until the person says it (migration 20261203120500): a profile whose four
+  // columns are null is no choice anywhere, nothing is held for it, and nothing is declined for the person.
+  const SI = await import("./selfid.mjs");
+  const FG = await import("./factgate.mjs");
+  const KN = await import("./knowledge.mjs");
+  const blank = { veteran_status: null, disability_status: null, gender: null, race_ethnicity: null };
+  const prefs = SI.selfIdPrefs(blank, []);
+  const VET = ["I am not a protected veteran", "I identify as a protected veteran", "I do not wish to answer"];
+  const GEN = ["Male", "Female", "Decline to self-identify"];
+  const vet = KN.knowledgeAnswer("Veteran Status", VET, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: prefs });
+  const gen = KN.knowledgeAnswer("Gender", GEN, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: prefs });
+  const declined = KN.knowledgeAnswer("Gender", GEN, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: { ...prefs, gender: { choice: "decline", value: "Decline to self-identify" } } });
+  check("selfid unknown: null columns are no standing choice; not held as a default fact; the person is asked, and a decline is picked only where they chose it", [
+    SI.SELFID_CATEGORIES.map((c) => prefs[c]?.choice ?? null),
+    FG.heldFacts({ ...blank, work_authorized: "Yes" }, []).includes("veteran_status"),
+    [vet.pick ?? null, gen.pick ?? null, Boolean(vet.hold || vet.ask || gen.hold || gen.ask || vet.item || gen.item)],
+    declined.pick,
+  ], [[null, null, null, null, null], false, [null, null, true], "Decline to self-identify"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

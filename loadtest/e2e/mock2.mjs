@@ -208,10 +208,20 @@ for (const [i, c] of CANDIDATES.entries()) {
     const obj = psql(`select count(*) from storage.objects where bucket_id = 'artifacts' and name like ${lit(`u/${uid}/resume/%.${form}`)}`);
     return { accept, saved, profile: row, storedObjects: Number(obj) };
   });
+  await step(who, "search titles read from the resume at upload (afterResume: ranked, only the kept ones saved)", async () => {
+    let n = "0";
+    for (let k = 0; k < 40 && (n = psql(`select coalesce(cardinality(titles), 0) from public.search_config where user_id = ${lit(uid)}`)) === "0"; k++) await page.waitForTimeout(500);
+    const titles = psql(`select array_to_string(titles, ' | ') from public.search_config where user_id = ${lit(uid)}`);
+    return { saved: Number(n), titles };
+  });
   await step(who, "email connected (SIMULATED: Google consent cannot run offline; token row as the callback writes it, at the stand-in)", async () => {
     const t = await (await fetch(`http://127.0.0.1:${STUB}/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `grant_type=authorization_code&code=code-${email(i)}` })).json();
     psql(`insert into public.google_tokens (id, user_id, email, refresh_token, access_token, expires_at, scope, connected_at) values (1, ${lit(uid)}, ${lit(email(i))}, ${lit(t.refresh_token)}, ${lit(t.access_token)}, now() + interval '50 minutes', ${lit(t.scope)}, now()) on conflict do nothing`);
     return "token row written (manual intervention: consent screen skipped)";
+  }, { manual: true });
+  await step(who, "the applier's own record that standing choices are in use (candidate_knowledge intel on, as apply.mjs writes it with CANDIDATE_INTEL=1, production's setting)", async () => {
+    psql(`insert into public.candidate_knowledge (user_id, summary, version, built_at) values (${lit(uid)}, '{"version": 1, "intel": {"on": true}}'::jsonb, 1, now()) on conflict (user_id) do update set summary = excluded.summary`);
+    return "written (no applier round runs on this stack before setup)";
   }, { manual: true });
   await step(who, "preferences through the panel (job titles + save)", async () => {
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -226,9 +236,23 @@ for (const [i, c] of CANDIDATES.entries()) {
     const t = await text(page);
     const i4 = t.indexOf("4. Confirm your information");
     const asked = t.slice(i4, i4 + 160);
+    // Self-identification as the screen shows it before anything is pressed: unknown, nothing pre-filled.
+    const conf = page.getByRole("button", { name: /4\. Confirm your information/ });
+    if ((await conf.getAttribute("aria-expanded")) !== "true") await conf.click();
+    await page.waitForTimeout(2000);
+    const shown = await text(page);
+    const selfIdShown = {
+      columns: psql(`select coalesce(veteran_status, 'unknown') || ' | ' || coalesce(disability_status, 'unknown') || ' | ' || coalesce(gender, 'unknown') || ' | ' || coalesce(race_ethnicity, 'unknown') from public.profile where user_id = ${lit(uid)}`),
+      veteranPrefilled: /On file, not sent until you confirm: I am not a protected veteran/.test(shown),
+      declinePrefilled: /On file, not sent until you confirm: (Decline to self-identify|I do not wish to answer)/.test(shown),
+      veteranAsked: /Veteran status/i.test(shown),
+      standingChoicesAsked: (shown.match(/standing choice for voluntary (gender|race|veteran|disability|sexual orientation)/gi) ?? []).length,
+      unansweredShown: /not answered|nothing on file|no answer on file/i.test(shown),
+    };
+    await shot(page, `${who}-7a-selfid-unanswered`);
     const did = await confirmStep(page, c);
     await shot(page, `${who}-7-confirm`);
-    return { asked, ...did };
+    return { asked, selfIdShown, ...did };
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByText(/Step \d of 4|Ready to start/).first().waitFor({ timeout: 60000 }).catch(() => {});
@@ -246,6 +270,31 @@ for (const [i, c] of CANDIDATES.entries()) {
     return { pressed: true, autopilot: psql(`select autopilot from public.profile where user_id = ${lit(uid)}`), shown: after.slice(0, 300), refusal: /could not start|not ready/i.test(after) };
   });
   if (startOut && !startOut.pressed) confusion.push({ who, screen: "/dashboard START", text: startOut.preconditions });
+  // The owner's decision of 1 Dec: a home city and state before START unless remote only. Three add a home
+  // (written as Settings' home city saves it: the town search asks a public geocoder, kept off the test stack),
+  // one chooses remote only (no switch in the panel yet: written as it would save it), one adds nothing.
+  if (process.env.M2_HOME_PLAN !== "0") {
+    const plan = i <= 2 ? "home" : i === 3 ? "remote only" : "nothing";
+    await step(who, `home before START: ${plan}${plan === "nothing" ? "" : " (MANUAL: written as the panel would save it)"}`, async () => {
+      if (plan === "home") psql(`update public.profile set home_city = ${lit(`${c.city}, ${c.state}`)} where user_id = ${lit(uid)}`);
+      if (plan === "remote only") psql(`update public.search_config set remote_only = true where user_id = ${lit(uid)}`);
+      return plan;
+    }, { manual: plan !== "nothing" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByText(/Step \d of 4|Ready to start|Running/).first().waitFor({ timeout: 60000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    await step(who, "START pressed again", async () => {
+      const btn = page.getByRole("button", { name: /^START$/ });
+      const t = await text(page);
+      if (!(await btn.count()) && /Running/.test(t)) return { pressed: false, alreadyRunning: true };
+      const pre = t.slice(Math.max(0, t.lastIndexOf("START") - 500), t.lastIndexOf("START") + 6);
+      if (await btn.isDisabled()) return { pressed: false, refused: true, preconditions: pre, autopilot: psql(`select autopilot from public.profile where user_id = ${lit(uid)}`) };
+      await btn.click();
+      await page.waitForTimeout(4000);
+      await shot(page, `${who}-8b-start`);
+      return { pressed: true, autopilot: psql(`select autopilot from public.profile where user_id = ${lit(uid)}`) };
+    });
+  }
   steps.at(-1).pageErrors = page.errors.splice(0, 8);
   steps.at(-1).blockedRequests = page.blocked;
   await page.context().close();

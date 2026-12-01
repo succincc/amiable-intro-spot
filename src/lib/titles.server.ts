@@ -253,3 +253,34 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+
+/**
+ * Generated titles ranked against the person's own (titlerank.ts, the
+ * owner's decision of 1 Dec 2026): `kept` to save as search titles (their
+ * own typed or held titles first), `offered` for one press each, `off` never
+ * saved. `typed` are the titles already saved for them, which are theirs.
+ */
+export async function rankedTitles({
+  resume,
+  profile = {},
+  typed = [],
+  exclude = [],
+  limit = 75,
+  ladder = false,
+}: {
+  resume: string;
+  profile?: any;
+  typed?: string[];
+  exclude?: string[];
+  limit?: number;
+  ladder?: boolean;
+}): Promise<{ kept: string[]; offered: string[]; off: string[] }> {
+  const { rolesFrom } = await import("@/lib/roles");
+  const { heldTitles, rankTitles } = await import("@/lib/titlerank");
+  const candidates = suggestTitles({ resume, profile, exclude, limit, ladder });
+  const held = heldTitles(rolesFrom(resume).map((r) => r.title));
+  const blocked = exclude.map((e) => String(e).toLowerCase()).filter(Boolean);
+  const allowed = (t: string) => !blocked.some((b) => t.toLowerCase().includes(b));
+  const r = rankTitles({ resume, candidates, held: held.filter(allowed), typed, targetRole: profile?.target_role ?? null });
+  return { kept: r.kept.filter(allowed), offered: r.offered.filter(allowed), off: r.off };
+}
