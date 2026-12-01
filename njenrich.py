@@ -114,8 +114,21 @@ def phrase_in(words, text):
     return re.search(r"\b" + r"\b(?:\W+\w+){0,3}?\W+\b".join(re.escape(w) for w in words) + r"\b", low) is not None
 
 
+STATE_MARK = re.compile(r"\b(NJ|N\.J\.|New Jersey)\b")
+
+
+def registrable(host):
+    """The registrable part of a host name (example.com, example.nj.us): two labels, three under a known second level."""
+    p = str(host or "").lower().rstrip(".").split(".")
+    if len(p) >= 3 and len(p[-1]) == 2 and p[-2] in ("co", "com", "org", "net", "gov", "edu", "k12", "state", "nj", "ny", "pa"):
+        return ".".join(p[-3:])
+    return ".".join(p[-2:])
+
+
 def verify(raw, nn, city, zip3, state="NJ"):
-    """(ok, why, evidence): the page names the business and its place, or its Organization JSON-LD does; never a parked page."""
+    """(ok, why, evidence): the page names the business AND its place, or its Organization JSON-LD does; never a parked page.
+    Its place: a ZIP in its ZIP3 (NJ's ZIP3s are NJ's alone), or its city named apart from the business's own name together with NJ / New Jersey
+    (a city is never taken from the name itself: "Spring Lake Golf Club" names Spring Lake; nor from another state's town of the same name)."""
     text = page_text(raw[:400000])
     title = (re.search(r"(?is)<title[^>]*>(.*?)</title>", raw) or [None, ""])[1]
     title = re.sub(r"\s+", " ", html.unescape(title or "")).strip()[:150]
@@ -126,14 +139,17 @@ def verify(raw, nn, city, zip3, state="NJ"):
     words = [t for t in tokens(nn) if t not in ("and", "of", "the")]
     dist = distinctive(nn)
     cityw = tokens(re.sub(r"[^a-z0-9]+", " ", str(city or "").lower()))
+    marked = STATE_MARK.search(text) is not None
     for o in jsonld_orgs(raw):
         on = re.sub(r"[^a-z0-9]+", " ", o["name"].lower())
-        if dist and all(re.search(rf"\b{re.escape(w)}\b", on) for w in dist) and ((cityw and phrase_in(cityw, o["locality"])) or o["region"].strip().upper() in (state, "NEW JERSEY")):
+        if dist and all(re.search(rf"\b{re.escape(w)}\b", on) for w in dist) and (o["region"].strip().upper() in (state, "NEW JERSEY", "N.J.") or (cityw and phrase_in(cityw, o["locality"]) and marked)):
             return True, "Organization JSON-LD names it and its place", {"title": title, "jsonld": o}
     named = phrase_in(words, title + " " + text)
     if not named:
         return False, "name not on the page", {"title": title}
-    placed = bool(cityw) and phrase_in(cityw, text)
+    # The city looked for in the text with the business's own name taken out.
+    rest = re.sub(r"(?i)\b" + r"\W+".join(re.escape(w) for w in words) + r"\b", " ", text) if words else text
+    placed = bool(cityw) and phrase_in(cityw, rest) and marked
     zipm = re.search(rf"\b{re.escape(zip3)}\d\d(-\d{{4}})?\b", text) if zip3 else None
     if not (placed or zipm):
         return False, "name on the page, not its place", {"title": title}
@@ -263,7 +279,11 @@ def find_sites(rows, ua, seconds=1800, concurrency=48, sample=0):
             host, page = f.front(d)
             if not host:
                 continue
-            fin = own_domain(host) or d
+            if registrable(host) != registrable(d):
+                # Sent on to another site (a parent system, a payment or donation platform, a new name): not this employer's own site.
+                stat("verdict: redirected to another site")
+                continue
+            fin = own_domain(registrable(host)) or d
             ok, why, ev = verify(page, r["nn"], r.get("city"), r.get("zip3"))
             stat(f"verdict: {why}")
             if ok:
@@ -397,10 +417,14 @@ def selftest():
     ld = ('<html><head><title>Welcome</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"MedicalOrganization","name":"Acme Tool Works",'
           '"address":{"@type":"PostalAddress","addressLocality":"Edison","addressRegion":"NJ"}}</script></head><body>' + "y " * 60 + '</body></html>')
     z = '<html><title>Acme Tool</title><body>Acme Tool, 12 Oak Ave, Suite 3, 08817 ' + "y " * 60 + '</body></html>'
+    golf = '<html><title>Spring Lake Golf Club</title><body>Spring Lake Golf Club, Middle Island, NY 11953. ' + "y " * 60 + '</body></html>'
+    denver = '<html><title>Beacon Property Management</title><body>Beacon Property Management serves Denver, Lakewood, Aurora, Colorado. ' + "y " * 60 + '</body></html>'
     return {
         "candidates": [candidates("acme tool"), candidates("shore health", nonprofit=True), candidates("family dental"), candidates("smith and jones")],
         "verify": [verify(shore, "shore health", "Red Bank", "077")[:2], verify(other_place, "shore health", "Red Bank", "077")[:2], verify(parked, "shore health", "Red Bank", "077")[:2],
-                   verify(ld, "acme tool works", "Edison", "088")[:2], verify(z, "acme tool", "Edison", "088")[:2]],
+                   verify(ld, "acme tool works", "Edison", "088")[:2], verify(z, "acme tool", "Edison", "088")[:2],
+                   verify(golf, "spring lake golf club", "Spring Lake", "077")[:2], verify(denver, "beacon property management", "Lakewood", "087")[:2]],
+        "registrable": [registrable("getcare.hackensackmeridianhealth.org"), registrable("www.acmetool.com"), registrable("twp.middletown.nj.us")],
         "own": [own_domain("www.acmetool.com"), own_domain("acme.yelp.com"), domain_from_site("HTTP://WWW.SHOREHEALTH.ORG/about"), domain_from_site("N/A")],
         "p990": parse_990(b'<Return><ReturnHeader><ReturnTypeCd>990</ReturnTypeCd><TaxYr>2024</TaxYr><Filer><EIN>221234567</EIN><USAddress><StateAbbreviationCd>NJ</StateAbbreviationCd></USAddress></Filer></ReturnHeader>'
                           b'<ReturnData><IRS990><WebsiteAddressTxt>www.shorehealth.org</WebsiteAddressTxt><TotalEmployeeCnt>312</TotalEmployeeCnt></IRS990></ReturnData></Return>'),

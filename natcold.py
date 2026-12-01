@@ -580,6 +580,7 @@ def enrich(con, a, man, work, prev_dir=""):
         rep["found"][source] = rep["found"].get(source, 0) + n
         return n + merged
 
+    sample990 = []
     # The employers this is for: NJ, evidence of employees, no website.
     con.execute(f"""create or replace table tgt as select e.employer_key as k, e.name, {nn} as nn, e.emp_signal, e.county_area, e.signal_kinds, l.city, l.zip3
       from emp e join (select employer_key, min(city) as city, min(zip3) as zip3 from loc where state = 'NJ' group by 1) l using (employer_key)
@@ -604,7 +605,22 @@ def enrich(con, a, man, work, prev_dir=""):
                 if r.get("employees"):
                     ev.append((k, r["employees"]))
         rep["irs_990"].update(eins=len(by_ein), returns_matched=len(res), with_website=len(sites), with_employees=len(ev), employees_zero=sum(1 for r in res.values() if r.get("employees") == 0))
+        # A few declared websites for the hand check (name, city, domain; sealed by the workflow).
+        for k, d, h in sorted(sites, key=lambda x: hashlib.md5(x[0].encode()).hexdigest())[:40]:
+            r = con.execute("select e.name, (select min(city) from loc where employer_key = e.employer_key) from emp e where e.employer_key = ?", [k]).fetchone()
+            if r:
+                sample990.append({"name": r[0], "city": r[1], "domain": d, "source": "irs_990", "why": h})
         apply(sites, "irs_990")
+        # Form 990 reporting no employees at all: evidence against an employer whose only evidence was the IRS revenue.
+        zero = [k for ein, r in res.items() if r.get("employees") == 0 for k in by_ein.get(ein, ())]
+        if zero:
+            path = os.path.join(work, "zero990.ndjson")
+            with open(path, "w") as f:
+                for k in zero:
+                    f.write(json.dumps({"k": k}) + "\n")
+            con.execute(f"create or replace table z0 as select distinct k from read_json('{path}', columns={{k:'varchar'}})")
+            con.execute("update emp set emp_signal = 0.3, signal_kinds = list_distinct(list_append(emp.signal_kinds, 'Form 990: no employees')) from z0 where emp.employer_key = z0.k and emp.sources = ['irs_eo'] and emp.corroborated_by is null")
+            rep["irs_990"]["no_employees_signal_lowered"] = con.execute("select count(*) from emp where list_contains(signal_kinds, 'Form 990: no employees') and emp_signal = 0.3").fetchone()[0]
         if ev:
             path = os.path.join(work, "ev990.ndjson")
             with open(path, "w") as f:
@@ -665,11 +681,11 @@ def enrich(con, a, man, work, prev_dir=""):
                         f.write(json.dumps({"k": k}) + "\n")
                 con.execute(f"create or replace table tr as select * from read_json('{path}', columns={{k:'varchar'}})")
                 con.execute(f"update emp set website_source = 'tried', website_how = 'none found {today}' from tr where emp.employer_key = tr.k and emp.domain is null")
-            if a.enrich_sample and samp:
+            if a.enrich_sample and (samp or sample990):
                 os.makedirs(os.path.dirname(os.path.abspath(a.enrich_sample)), exist_ok=True)
                 with open(a.enrich_sample, "w") as f:
-                    json.dump(samp, f, indent=0)
-            rep["sample_written"] = len(samp)
+                    json.dump(samp + sample990, f, indent=0)
+            rep["sample_written"] = len(samp) + len(sample990)
     for src, cty, n in con.execute("select website_source, coalesce(county_area, '(county not settled)'), count(*) from emp where state = 'NJ' and website_source not in ('source record', 'tried') group by 1, 2 order by 1, 2").fetchall():
         rep.setdefault("by_source_county", {}).setdefault(src, {})[cty] = n
     rep["seconds"] = round(time.time() - t0, 1)
