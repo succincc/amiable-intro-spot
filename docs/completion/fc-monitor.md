@@ -76,23 +76,23 @@ Artifacts of this public repository are public. The monitor's hand-on (names, do
 
 ## 3. Benchmark on GitHub (report-only, fc/monitor, apply=false, resolver=off, no database)
 
-All three runs: `resolve.yml` dispatched on `fc/monitor` with `apply=false`, `resolver=off`, `monitor=4`, `monitor_states=NJ`: no database read or written, no browser, nothing submitted. Four shards at a time (the plan job and the report job run before and after them), so at most 4 of this account's 20 concurrent jobs. These are production measurements against real employer sites from public records; the unit checks are the synthetic ones.
+All four runs: `resolve.yml` dispatched on `fc/monitor` with `apply=false`, `resolver=off`, `monitor=4`, `monitor_states=NJ`: no database read or written, no browser, nothing submitted. Four shards at a time (the plan job and the report job run before and after them), so at most 4 of this account's 20 concurrent jobs. These are production measurements against real employer sites from public records; the unit checks are the synthetic ones.
 
-| | Run 1: first looks | Run 2: look again (cache) | Run 3: first looks, resilient layer |
-|---|---|---|---|
-| Run | 46544074340 (e2bb426), 00:18-00:55 UTC | 46549640521 (560283f), 00:59-01:04 | 46550162663 (2eb6380), 01:04-01:39 |
-| Budget a shard | 35 min, 32 at once | 15 min, 32 at once, every cached employer with a known page | 20 min, 32 at once (that version had no hard stop: the shards ran 26.5 to 34 min finishing the looks in flight) |
-| Domains looked at | 17,198 (s0 4,809, s1 3,963, s2 4,240, s3 4,186) | 5,118 (4,899 conditional re-looks, 219 full passes where the page had gone) | 11,668 |
-| Per shard-hour | 6,562 to 7,949 (2,162-2,178 s each) | 29,700 (620 shard-seconds) | 5,990 (7,010 shard-seconds) |
-| All shards, per hour | 28,426 | 77,415 | 20,981 over the longest shard's 2,002 s (23,960 by shard-hours) |
-| Requests | 117,674 (6.84 a domain; 126 to boards' own lists) | 5,614 (1.10 a domain) | 80,462 (6.90 a domain); 72,180 sent through the resilient layer, 10,987 not sent because a host's circuit was open; 2,734 retries, 65 Retry-After waits, 62 deferrals |
-| Unchanged on the second look | - | 4,354 of 5,118 (85.1%); 304 "not modified" on 1,194 of 5,624 requests (21%); the rest unchanged by ETag or fingerprint | - |
-| Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | 711 refused (6.1%: 530 behind a wall, 147 without one, 34 rate limits), 195 robots.txt no (1.7%) |
-| Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | about 120 |
+| | Run 1: first looks | Run 2: look again (cache) | Run 3: first looks, resilient layer | Run 4: first looks, final code |
+|---|---|---|---|---|
+| Run | 46544074340 (e2bb426), 00:18-00:55 UTC | 46549640521 (560283f), 00:59-01:04 | 46550162663 (2eb6380), 01:04-01:39 | 46555212093 (ea701f8), 01:40-01:59; plan saw 9 runs going, kept 4 shards |
+| Budget a shard | 35 min, 32 at once | 15 min, 32 at once, every cached employer with a known page | 20 min, 32 at once (that version had no hard stop: the shards ran 26.5 to 34 min finishing the looks in flight) | 15 min + 1 min grace (hard stop), 32 at once, one retry a request; shards 35,860 to 36,534 domains (size-balanced packing) |
+| Domains looked at | 17,198 (s0 4,809, s1 3,963, s2 4,240, s3 4,186) | 5,118 (4,899 conditional re-looks, 219 full passes where the page had gone) | 11,668 | 9,209 |
+| Per shard-hour | 6,562 to 7,949 (2,162-2,178 s each) | 29,700 (620 shard-seconds) | 5,990 (7,010 shard-seconds) | 8,397 (3,948 shard-seconds) |
+| All shards, per hour | 28,426 | 77,415 | 20,981 over the longest shard's 2,002 s (23,960 by shard-hours) | 31,544 over the longest shard's 1,051 s (33,588 by shard-hours) |
+| Requests | 117,674 (6.84 a domain; 126 to boards' own lists) | 5,614 (1.10 a domain) | 80,462 (6.90 a domain); 72,180 sent through the resilient layer, 10,987 not sent because a host's circuit was open; 2,734 retries, 65 Retry-After waits, 62 deferrals | 63,396 (6.88 a domain); 56,839 sent, 7,627 not sent (circuit open); 1,151 retries, 33 Retry-After waits, 56 deferrals |
+| Unchanged on the second look | - | 4,354 of 5,118 (85.1%); 304 "not modified" on 1,194 of 5,624 requests (21%); the rest unchanged by ETag or fingerprint | - | - |
+| Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | 711 refused (6.1%: 530 behind a wall, 147 without one, 34 rate limits), 195 robots.txt no (1.7%) | 571 refused (6.2%: 405 behind a wall, 146 without, 20 rate limits), 118 robots.txt no (1.3%) |
+| Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | about 120 | about 67 |
 
 What the plain look found in run 1 (17,198 NJ domains, the priority counties first in s0; most are small businesses): a board the applier reads with openings on its own list (B) 113 (0.66%), such a board empty or unconfirmed (b) 13, a system with its own reader (S) 132, ADP/Paylocity/UKG (A) 229, another system (O) 356, own-site JobPosting within 30 days (J) 6, a careers page with nothing recognised (C) 4,553 (26.5%), nothing (N) 7,561 (44.0%), no answer (D) 3,026 (17.6%), refused (R) 946, robots.txt no (X) 263. Settled without a browser (B, b, S, A, O, J, R, X): 2,058 (12.0%); handed on to the resolver when it runs with apply=true: 493 (2.9%) plus at most 50 careers pages and 50 refused/robots sites a shard a run. The top-300 bench of agent C (natcold run 46539447244: boards 8%, other systems 34%) was the most promising 300 of the shortlist; the whole cold tier is far thinner, which is why the monitor hands on by evidence rather than by count.
 
-Run 3 found the same shape on the next 11,668 domains: B 25 (0.2%), b 4, S 46, A 64, O 81, J 4, C 2,472 (21.2%), N 5,399 (46.3%), D 2,667 (22.9%), R 711 (6.1%), X 195 (1.7%); 543 handed on (143 found + 200 careers pages + 200 off-site).
+Runs 3 and 4 found the same shape on the next 20,877 domains (run 4: B 39 (0.4%), b 6, S 52, A 74, O 125, J 3, C 2,239 (24.3%), N 4,115 (44.7%), D 1,867 (20.3%), R 571, X 118; 574 handed on). Run 3: B 25 (0.2%), b 4, S 46, A 64, O 81, J 4, C 2,472 (21.2%), N 5,399 (46.3%), D 2,667 (22.9%), R 711 (6.1%), X 195 (1.7%); 543 handed on (143 found + 200 careers pages + 200 off-site).
 
 These are counts of looks, not employers verified: a B is "a board seen whose own list answered with openings"; it becomes a verified careers page only once the resolver's name check (bestFeed) accepts it with apply=true, which none of these runs did.
 
@@ -137,15 +137,15 @@ So none of the eleven publishes a list of its customers' boards for bulk use tha
 
 ## 5. Projection and the proposed schedule
 
-From measured numbers only (run 1's 28,426 domains an hour with 4 shards, and run 3's 23,960 by shard-hours with the resilient layer, the lower taken as the planning figure; run 2's 1.10 requests a re-look; NJ's own dedup), and saying where something is an estimate.
+From measured numbers only (run 4, the final code: 31,544 domains an hour with 4 shards by the longest shard; run 1 28,426; run 3, with two retries and no hard stop, 23,960 by shard-hours; run 2's 1.10 requests a re-look; NJ's own dedup), and saying where something is an estimate.
 
 **The schedule proposed** (in `resolve.yml` now): the monitor twice a day at 02:41 and 14:41 UTC, between the resolver's own batches (09:17, 20:47) and away from the watch clock's hourly rounds; 4 shards of 40 minutes, 32 employers at once per shard; the plan job counts the runs already going in the repository and uses 2 shards when 10 or more are going and 1 when 14 or more, so applying rounds keep their runners; then the resolver in the same run takes what was handed on (settled-without-a-browser first, then hiring signs, then careers pages). The monitor's clock runs write nothing until `MONITOR_SCHEDULE_WRITES` is set to "true" (section 8).
 
 | | Measured or estimated | Days |
 |---|---|---|
-| Daily first looks at that schedule | 2 runs x 40 min x 23,960 an hour = about 31,900 domains (run 3's rate; 37,900 at run 1's); assumes 4 shards are free | - |
-| NJ cold tier: 244,108 employers; 154,045 with a domain in `emp-NJ.parquet` (the manifest's 165,223 "with website" counts every employer with an NJ location); 145,207 registrable domains | first look at every NJ domain: 145,207 / 31,900 | **about 4.5 days** (3.8 at run 1's rate; 6.1 hours of 4-shard time), against about 305 days at 800 a day |
-| East Coast: 2,166,919 employers with a website; at NJ's dedup ratio (0.943, an assumption) about 2.04 million domains | at the same schedule, the shares (60% NJ) inside every shard | about 64 days (about 32 at four runs a day); NJ itself about 7.6 days when it shares the runs |
+| Daily first looks at that schedule | 2 runs x 40 min x 31,544 an hour = about 42,000 domains (run 4's rate; 31,900 at run 3's); assumes 4 shards are free | - |
+| NJ cold tier: 244,108 employers; 154,045 with a domain in `emp-NJ.parquet` (the manifest's 165,223 "with website" counts every employer with an NJ location); 145,207 registrable domains | first look at every NJ domain: 145,207 / 42,000 | **about 3.5 days** (4.6 hours of 4-shard time; 4.5 days at run 3's rate), against about 305 days at 800 a day. Already looked at in the four runs: 38,075 cached domains (about 26%) |
+| East Coast: 2,166,919 employers with a website; at NJ's dedup ratio (0.943, an assumption) about 2.04 million domains | at the same schedule, the shares (60% NJ) inside every shard | about 49 days (about 24 at four runs a day); NJ itself about 5.8 days when it shares the runs |
 | A look again | 1.10 requests (run 2, same day, robots.txt not re-read); after a week robots.txt is asked again conditionally, so about 2.1 (estimate) | - |
 | NJ once every domain has had its first look (estimate from run 1's verdict shares and the back-off) | nothing-found (44%) and robots-no (1.5%) are gone for good after two looks and one; careers page only, other systems, no answer and refusals (about 53%) settle at 60 days, about 1,300 looks a day; hiring (about 1.5%) daily near somebody, about 2,200 | about 3,500 looks, 7,000 requests a day: about 10 minutes of one shard |
 | The browser | about 9 a minute (the resolver); the monitor offers it 50 careers pages a shard a run (400 a day); NJ's careers-page-only share (26.5%) is about 38,500 | about 96 days to offer every NJ careers page to the browser at that rate: the browser, not the plain look, is now the slow part (owner decision 4) |
@@ -157,11 +157,11 @@ Not measured: other states' sites (assumed like NJ's), the share of hand-ons the
 
 | What | Where | Size (measured, else estimated) | Why there |
 |---|---|---|---|
-| The career-page cache (validators, fingerprint, verdict, back-off, knowledge for the cold tier) | Actions cache, one sealed file a shard (`monitor-cache-<shard>-<run>`) | 19.7 bytes a domain sealed (run 2: 339,157 bytes for 17,198); NJ about 2.9 MB; East Coast about 40 MB | the cache limit is 10 GB a repository; in the database the same would be one row a domain (about 0.45 kB with indexes: NJ 65 MB, the East Coast about 920 MB, over the 500 MB free plan). Evicted after 7 days unused (two runs a day keep it); losing it means looking again, no harm |
+| The career-page cache (validators, fingerprint, verdict, back-off, knowledge for the cold tier) | Actions cache, one sealed file a shard (`monitor-cache-<shard>-<run>`) | 19.0 bytes a domain sealed (run 4: 722,048 bytes for 38,075); NJ about 2.8 MB; East Coast about 39 MB | the cache limit is 10 GB a repository; in the database the same would be one row a domain (about 0.45 kB with indexes: NJ 65 MB, the East Coast about 920 MB, over the 500 MB free plan). Evicted after 7 days unused (two runs a day keep it); losing it means looking again, no harm |
 | The hand-on between the shards and the resolver | artifacts, sealed, one a shard a run | 10-40 kB a shard (run 2: 836 rows in 4 files); kept 1 day (the repository's maximum) | the resolver job reads them in the same run |
 | What the resolver adds with apply=true (estimate from run 1) | `company_candidates` (natcat's path) | NJ's first pass: about 4,200 found (2.9%) + about 3,200 careers-page and off-site offers, about 7,400 rows, 3.3 MB, plus the knowledge column about 250 bytes a row (1.9 MB) | only what the resolver can act on enters the database |
 | Boards found | `companies` | NJ about 950 boards (0.66%); 0.35 kB each, copied to each person by `catalogue_sync`: about 10 MB at 30 people; the East Coast about 140 MB at 30 people | the existing path (owner decision 6) |
-| Runner time | GitHub Actions (public repository: free minutes) | run 1 about 147 runner-minutes (4 x 36.6 + plan + report), run 2 about 13; production about 6 runner-hours a day for the monitor + the resolver's job in its two runs (up to 75 min each) | peak 4 concurrent jobs of the account's 20, fewer when the account is busy |
+| Runner time | GitHub Actions (public repository: free minutes) | run 1 about 147 runner-minutes (4 x 36.6 + plan + report), run 2 about 13, run 3 about 120, run 4 about 67; production about 6 runner-hours a day for the monitor + the resolver's job in its two runs (up to 75 min each) | peak 4 concurrent jobs of the account's 20, fewer when the account is busy |
 | Network | the runners' own | run 1: 117,674 requests in 36 min, about 54 a second over 4 runners; at most one request each 1.5 s to any host, the boards' list hosts one each 1.5 s x shards | - |
 
 
