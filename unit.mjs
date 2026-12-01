@@ -10460,5 +10460,99 @@ if (process.features?.typescript) {
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
 }
+{
+  // apx-cov: a board new to the catalogue (the resolver's or natcat's) is
+  // read back over the freshness window on its first quick read, not the
+  // three days of a cold start, with its own share of saving.
+  process.env.QUICK_IMPORT_ONLY = "1";
+  const qk = await import("./quick.mjs");
+  const H = 3_600_000;
+  const D = 24 * H;
+  const now = Date.UTC(2026, 11, 1, 15);
+  const known = new Set(["greenhouse|old", "workday|old|Ext"]);
+  check("quick back-read: only boards new since the last run are read back; none on a cold start or with nothing known before; too many at once is a cold start", [
+    qk.newBoards(known, ["greenhouse|old", "greenhouse|new", "workday|n|Ext", "greenhouse|new"], {}, false),
+    qk.newBoards(known, ["greenhouse|new"], {}, true),
+    qk.newBoards(new Set(), ["greenhouse|new"], {}, false),
+    qk.newBoards(known, ["greenhouse|new"], { "greenhouse|new": { last: now } }, false),
+    qk.newBoards(known, ["a", "b", "c"], {}, false, 2),
+  ], [{ keys: ["greenhouse|new", "workday|n|Ext"], skipped: 0 }, { keys: [], skipped: 0 }, { keys: [], skipped: 0 }, { keys: [], skipped: 0 }, { keys: [], skipped: 3 }]);
+  const p = (id, ageD) => ({ id, title: "Store Manager", where: "Edison, NJ", url: `https://example.test/${id}`, posted: now - ageD * D, precision: "days", days: ageD });
+  const list = { status: 200, requests: 1, full: true, postings: [p("a", 1), p("b", 10), p("c", 29), p("d", 45)] };
+  const back = qk.afterRead({ back: 1, cost: 1 }, list, now);
+  const cold = qk.afterRead(undefined, list, now);
+  check("quick back-read: the first read of a new board takes the last thirty days (not three), counts as found now only what a cold start would, keeps no latency samples, and is a plain board after", [
+    back.fresh.map((x) => x.id), back.e.hits.length, back.samples.length, back.e.back, Number.isFinite(back.e.last),
+    cold.fresh.map((x) => x.id),
+  ], [["a", "b", "c"], 1, 0, undefined, true, ["a"]]);
+  // A Workday list of 60 postings, newest first, a page of twenty at a time.
+  const ages = Array.from({ length: 70 }, (_, i) => Math.floor(i / 2));
+  const fake = () => {
+    const c = { n: 0 };
+    return { c, client: { counts: {}, get: async (_u, o) => {
+      c.n++;
+      const { offset, limit } = JSON.parse(o.body);
+      const jobPostings = ages.slice(offset, offset + limit).map((d, i) => ({ title: "Store Manager", externalPath: `/job/x_${offset + i}`, locationsText: "Edison, NJ", postedOn: d === 0 ? "Posted Today" : d >= 30 ? "Posted 30+ Days Ago" : `Posted ${d} Days Ago` }));
+      return { status: 200, json: { total: ages.length, jobPostings } };
+    } } };
+  };
+  const wd = { ats: "workday", token: "acme", pod: "wd5", site: "Ext", name: "Acme" };
+  const f1 = fake();
+  const r1 = await qk.read.workday(wd, { back: 1 }, f1.client, now);
+  const f2 = fake();
+  const r2 = await qk.read.workday(wd, undefined, f2.client, now);
+  check("quick back-read: a new Workday board is paged back over thirty days (nothing older); a cold one stops at three", [r1.postings.length, f1.c.n, r2.postings.length, f2.c.n], [60, 4, 8, 2]);
+  // In a run: the new board's postings are handed on as a back-read, and
+  // what could not be saved is read back again next run.
+  const st = { e: { "workday|acme|Ext": { back: 1, cost: 13 } }, people: {} };
+  const seenBack = [];
+  const run = await qk.sweepDue({
+    employers: [{ key: "workday|acme|Ext", ...wd }], state: st, client: fake().client, now, night: false,
+    onFresh: async (_c, postings, _v, o) => { seenBack.push(o?.back); return { saved: 10, retry: postings.slice(10).map((x) => x.id) }; },
+  });
+  check("quick back-read: in a run, the new board is read first with its postings marked as a back-read, and one whose postings did not all fit is read back again next run", [
+    run.planned, seenBack, st.e["workday|acme|Ext"].back, Number.isFinite(st.e["workday|acme|Ext"].last),
+  ], [1, [true], 1, true]);
+}
+{
+  // apx-cov: the cheap pass (careersprobe.mjs) reads a hiring system's address
+  // written inside a page's JSON (escaped slashes), in data-href/data-link,
+  // for every system the resolver names, and JobPosting as microdata or under
+  // mainEntity. Synthetic fixtures shaped on pages the resolver logged as
+  // "nothing recognised"; main recognised 2 of the 10, none of the 4 controls.
+  // (resolve.mjs's atsFrom loads the browser, which these checks must not:
+  // its host rules for these systems, as far as the fixtures need them.)
+  const cp = await import("./careersprobe.mjs");
+  const HOSTS = { lever: /^jobs\.lever\.co$/, greenhouse: /greenhouse\.io$/, ashby: /^jobs\.ashbyhq\.com$/, workday: /\.myworkdayjobs\.com$/, recruitee: /\.recruitee\.com$/, teamtailor: /\.teamtailor\.com$/, breezy: /\.breezy\.hr$/, paylocity: /\.paylocity\.com$/ };
+  const atsFrom = (u) => { let h; try { h = new URL(u).hostname; } catch { return null; } const k = Object.keys(HOSTS).find((x) => HOSTS[x].test(h)); return k ? { other: k, host: h } : null; };
+  const POS = [
+    ["next-json-lever", `<script id="__NEXT_DATA__" type="application/json">{"props":{"careersUrl":"https:\\/\\/jobs.lever.co\\/exampleco"}}</script>`, "lever"],
+    ["wp-json-greenhouse", `<script>var cfg={"board":"https:\\/\\/boards.greenhouse.io\\/embed\\/job_board?for=exampleco"};</script>`, "greenhouse"],
+    ["unicode-escaped-ashby", `<script>window.x="https:\\u002F\\u002Fjobs.ashbyhq.com\\u002Fexampleco";</script>`, "ashby"],
+    ["button-data-href-workday", `<button class="cta" data-href="https://exampleco.wd5.myworkdayjobs.com/en-US/Careers">Open roles</button>`, "workday"],
+    ["recruitee-widget", `<script>loadWidget("https://exampleco.recruitee.com/api/offers")</script>`, "recruitee"],
+    ["teamtailor-script", `<script>const jobs = "https://exampleco.teamtailor.com/jobs";</script>`, "teamtailor"],
+    ["breezy-json", `<script type="application/json">{"u":"https:\\/\\/exampleco.breezy.hr\\/"}</script>`, "breezy"],
+    ["div-data-link-paylocity", `<div class="job" data-link="https://recruiting.paylocity.com/Recruiting/Jobs/All/abc-123">Apply</div>`, "paylocity"],
+    ["microdata-jobposting", `<ul><li itemscope itemtype="https://schema.org/JobPosting"><span itemprop="title">Store Manager</span><meta itemprop="datePosted" content="2026-11-24"></li></ul>`, "jobposting"],
+    ["ldjson-mainentity", `<script type="application/ld+json">{"@type":"WebPage","mainEntity":[{"@type":"https://schema.org/JobPosting","datePosted":"2026-11-27"}]}</script>`, "jobposting"],
+  ];
+  const NEG = [
+    ["org-ldjson", `<script type="application/ld+json">{"@type":"Organization","name":"Exampleco"}</script>`],
+    ["text-mention", `<p>We use lever and greenhouse in our garden.</p><p>jobs.lever.co is not a link here</p>`],
+    ["lookalike-host", `<script>var u="https://exampleco.lever.co.example.net/x";</script>`],
+    ["itemtype-other", `<div itemscope itemtype="https://schema.org/Event"><meta itemprop="datePosted" content="2026-11-24"></div>`],
+  ];
+  const what = (html) => {
+    const r = cp.readPage(html, "https://exampleco.test/careers", atsFrom);
+    const names = [...r.feeds.map((f) => f.ats), ...r.others.keys()];
+    if (r.postings.count) names.push("jobposting");
+    return names;
+  };
+  check("careers probe: systems written in a page's JSON, data-href and data-link, every system the resolver names, and JobPosting microdata are recognised; organisation markup, plain mentions, look-alike hosts and other microdata are not", [
+    POS.filter(([, h, want]) => what(h).includes(want)).length, NEG.filter(([, h]) => what(h).length).length,
+    cp.jobPostingsIn(POS[8][1]), cp.jobPostingsIn(POS[9][1]),
+  ], [10, 0, { count: 1, newest: "2026-11-24" }, { count: 1, newest: "2026-11-27" }]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
