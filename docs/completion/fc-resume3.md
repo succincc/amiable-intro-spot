@@ -122,6 +122,36 @@ capitals (PDF / DOCX / OWN), "made in-house" when `mode` is "smart-inhouse", "wr
 `readBackOk` is true. Add a "View" button that opens a read-only, scrollable monospace panel with `text`
 (hide the button when `text` is null). Do not change anything else.
 
-## Extended (Workstreams 14 and 13)
+## Extended (Workstreams 14 and 13): design only, nothing switched on
 
-See the section below, if present; primary objectives first.
+Reconciled with what exists (mx-outcome, st-resume): `cohorts.mjs` (last step of verify.yml) already
+associates each sent application with its hiring system (platform), title family, industry, seniority,
+posting age when applied, hour and weekday (timing), resume (mode, read-back, essential coverage, and
+now the exact file kind and whether the shared model was asked), pay against the floor, score against
+the bar, qualification match (alignment), applications to the same employer, and discovery source; per
+cohort: sent, receipts, responses, rejections, interviews, offers, too young (< 14 d, < 30 d), and an
+interview rate with a 95% Wilson interval only over >= 30 applications at least 14 days old, otherwise
+"too few to tell". Nothing in it, or here, excludes, demotes or reorders a posting.
+
+Workstream 14, what is left (not built tonight; primary objectives first):
+- Answers per application: count, by provenance (user_entered / user_confirmed / standing / record /
+  left for the person), as a cohort "answers from the person vs from the record"; needs the applier to
+  put the counts (never the answers) in `runs.detail` beside `resumes`. No migration.
+- Method: `jobs.apply_mode` (engine / assisted) as a cohort, `by_hand` and `found_applied` kept out as
+  today (`reporting.mjs ours`).
+- Mature comparable cohorts: compare two cohorts only when both have >= 30 applications at least 14 days
+  old in the same weeks (same hiring systems mix reported beside them); otherwise print the counts and
+  "too few to tell". With 4 interviews in 245, every cohort is "too few to tell" for weeks.
+- Guard, written down for whoever builds on it: no statistic from these cohorts may skip, hold or
+  down-rank a posting that meets the person's minimum qualifications and preferences; at most an
+  owner-read report line.
+
+Workstream 13 (continuous-improvement records), design:
+- One record per change that claims an effect: what changed (commit, flag), the metric it should move
+  (from the lists above), the before window and after window (dates), counts in each, and the reading
+  ("too few to tell" until both windows mature). Storage, feature-detected and preferring no migration:
+  a generated `docs/IMPROVEMENTS.md` table from a small `improvements.mjs` list kept in the repository
+  (public: counts only), read back by `cohorts.mjs` to print the before/after counts for each open
+  record. First records this branch would add: in-house-first default (metric: shared-model resume
+  requests per application; read-back failures; essential coverage of sent resumes), strict last look
+  (metric: claims found by the read-back; "own resume sent instead").
