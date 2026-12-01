@@ -145,6 +145,23 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/noextension.mjs 3 4 | tee "$RUNNER_TEMP/noextension.txt"
+      # The queue watchdog, the maintenance registry and the day's report
+      # (fc/ops) on two synthetic people: every watchdog class, the summary
+      # kept beside the Companies numbers, recovery only through the existing
+      # paths and never past begin_submit, the registry and the day's figures
+      # kept (loadtest/ops/watch.mjs). Nothing leaves the runner.
+      - name: Queue watchdog, maintenance registry and the day's report on synthetic people
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-ops.sql"
+          psql -U postgres -q -c "drop database if exists ops_tpl" -c "create database ops_tpl"
+          psql -U postgres -d ops_tpl -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d ops_tpl -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-ops.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d ops_tpl -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          OPS_PGHOST=localhost OPS_PGPORT=5432 OPS_AUTH_PASSWORD=loadtest-only node loadtest/ops/watch.mjs | tee "$RUNNER_TEMP/ops.txt"
       # The assessment lane (assessrun.mjs, off in production unless started)
       # on local pages shaped like real ones: a questionnaire answered from
       # verified facts and sent once; a sensitive question, a timed test
