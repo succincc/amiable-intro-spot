@@ -17,6 +17,8 @@ export const LIMIT_KEYS = Object.freeze([
   "AP_DB_PER_MIN", "AP_DB_ROWS_PER_MIN", "AP_DB_IN_FLIGHT", "AP_DB_PAGE_PAUSE_MS",
   "AP_DB_SLOW_MS", "AP_DB_TRIP", "AP_DB_COOL_MS", "AP_DB_SLOW_PROBE_MS",
   "AP_RETRY_CAP", "AP_REST_RETRY_CAP",
+  // fc/dbeff dbuse.mjs: the whole-run request ceiling, where a workflow did not set one for its job.
+  "AP_DB_MAX_REQUESTS",
 ]);
 
 /** The pairs AP_DB_LIMITS names: { key: value } for known keys and numeric values only. */

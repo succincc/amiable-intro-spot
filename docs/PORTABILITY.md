@@ -82,8 +82,8 @@ it*:
 
 ## Next steps that pay off without any move
 
-1. `clocklist.mjs`: the clock's list as data, read by watch.yml (removes
-   the list's duplication between watch.yml and maintenance.mjs).
+1. `clocklist.mjs`: the clock's list as data, read by watch.yml (and by
+   the maintenance registry, Workstream 16, agent OPS).
 2. A breaker state store interface with the GitHub implementation only.
 3. The DR recommendations (docs/DR.md): a copy of the rows the owner
    controls is the precondition for any move.

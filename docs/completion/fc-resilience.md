@@ -49,8 +49,8 @@ here was run against production), **awaiting-owner**, **blocked**.
 
 | # | Requirement | Status |
 |---|---|---|
-| 24 | Queue watchdog | built, tested-isolated: `queuewatch.mjs` (read only) in verify.yml; unit; run on res_x via PostgREST 3102 with one synthetic posting per class (every class as seeded; workday lane starved; 2 overdue). docs/RESILIENCE.md "Queue watchdog". Production run: awaiting a verify slot |
-| 16 | Maintenance registry | built, tested: `maintenance.mjs` + `docs/maintenance.json` (all 52 workflows; clock cadences from watch.yml), docs/MAINTENANCE.md; unit. Found: the mailbox catch-up ran only on GitHub's timer (twice in 29 h): mail.yml now on the clock every 2 h. `node maintenance.mjs` (GitHub record only) at 05:12 UTC: 3 overdue (mail.yml timer, storage.yml and endurance.yml never succeeded on main) |
+| 24 | Queue watchdog | **reassigned to agent OPS (fc/ops)** by the coordinator. Built and isolated-tested here first (commit fec6479: `queuewatch.mjs`, unit checks, run on res_x via PostgREST 3102), then removed from this branch so the two do not collide; OPS may cherry-pick fec6479 |
+| 16 | Maintenance registry | **reassigned to agent OPS**. Built here first (2128ac4: `maintenance.mjs`, `docs/maintenance.json`, docs/MAINTENANCE.md, unit), removed from this branch. Kept here: its finding that the mailbox catch-up ran only on GitHub's timer, fixed by mail.yml on the clock every 2 h (watch.yml) |
 | 20 | Backup/DR audit | done (isolated): docs/DR.md. Schema from git 2.3 s; sanitized 25 MB sample dump 0.4 s / restore 1.0 s; 46 tables, 55 policies, 155 functions, grants, rows identical; isolation through PostgREST on the restored copy (300/300 own, 0 others; anonymous 0). Finding: no copy of the rows outside Supabase; free-plan backup terms to confirm (owner) |
 | 18 | Portability design doc | done: docs/PORTABILITY.md |
 
