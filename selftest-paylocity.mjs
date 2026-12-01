@@ -128,8 +128,25 @@ function paylocityRealShape(id, mode) {
   for (const frame of document.querySelectorAll(".pcty-input-select-frame")) {
     const menu = frame.querySelector(".pcty-select-menu");
     const shown = frame.querySelector(".pcty-input-select-value");
+    const box = frame.querySelector("input");
+    // "address-typed" (production's canary 46579476108: "offered no options" on a press): the State list is a
+    // searchable select drawn only as letters are typed, its lines plain divs with no role, filtered by the words.
+    if (${JSON.stringify(mode)} === "address-typed" && /us-state/.test(box.id)) {
+      if (menu) menu.remove();
+      const typed = document.createElement("div");
+      typed.className = "css-26l3qy-menu"; typed.hidden = true; frame.appendChild(typed);
+      const NAMES = ["Alabama", "Alaska", "New Hampshire", "New Jersey", "New Mexico", "New York", "Pennsylvania"];
+      box.addEventListener("input", () => {
+        const q = box.value.trim().toLowerCase();
+        const hits = q ? NAMES.filter((n) => n.toLowerCase().includes(q)) : [];
+        typed.innerHTML = hits.map((n, i) => '<div class="css-yt9ioa-option" id="react-select-5-option-' + i + '" tabindex="-1">' + n + '</div>').join("");
+        typed.hidden = !hits.length;
+      });
+      typed.addEventListener("click", (e) => { const o = e.target.closest("[id^=react-select-5-option-]"); if (o) { shown.textContent = o.textContent; shown.removeAttribute("data-empty"); box.value = ""; typed.hidden = true; } });
+      continue;
+    }
     const open = () => { if (menu) menu.hidden = false; };
-    frame.querySelector("input").addEventListener("click", open);
+    box.addEventListener("click", open);
     frame.querySelector("button").addEventListener("click", open);
     if (menu) menu.addEventListener("click", (e) => { if (e.target.matches("li")) { shown.textContent = e.target.textContent; shown.removeAttribute("data-empty"); menu.hidden = true; } });
   }
@@ -178,7 +195,7 @@ function paylocityRealShape(id, mode) {
 
 export function paylocityApply(id, mode = "pass") {
   if (mode === "signin") return SIGNIN;
-  if (mode === "address" || mode === "address2" || mode === "workhist") return paylocityRealShape(id, mode);
+  if (mode === "address" || mode === "address2" || mode === "workhist" || mode === "address-typed") return paylocityRealShape(id, mode);
   return `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Dock Coordinator</title></head><body>
 <div id="react-root">
 <h1>Dock Coordinator</h1>

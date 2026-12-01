@@ -2582,6 +2582,16 @@ const cases = [
       : null,
   },
   {
+    name: "paylocity: a State list drawn only as letters are typed (no line on a press, lines with no role: canary 46579476108 'offered no options') — the state's own name typed, its exact line chosen, nothing left typed in the box, sent once",
+    job: { id: "selftest-paylocity-typed", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4415?mode=address-typed`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4415?mode=address-typed`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
+      : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" ? `Address Line 1 holds ${JSON.stringify(PAYLOCITY_SEEN.got?.line1)}`
+      : null,
+  },
+  {
     name: "paylocity: a second address block of other ids that nothing on file answers is not answered from the home block (its line and state left empty); the application waits for the person, nothing sent",
     job: { id: "selftest-paylocity-address2", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },

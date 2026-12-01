@@ -9813,6 +9813,9 @@ if (process.features?.typescript) {
     ["2020", "12", "6", null, "3", null, null, null, null,
      JSON.stringify({ startMonth: null, startYear: 2016, endMonth: 12, endYear: 2020, current: false }), JSON.stringify({ startMonth: 9, startYear: 2019, endMonth: null, endYear: null, current: true })]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const pay = (await import("node:fs")).readFileSync(new URL("./paylocity.mjs", import.meta.url), "utf8");
+  check("thru3: paylocity: a pick-one's list opened by a press, the arrow key, its own open button, then the state's own words typed; only an exact line pressed; typed words taken back when none",
+    [/el\.press\("ArrowDown"\)/.test(pay), /\[aria-label="open" i\]/.test(pay), /stateName\(stateCode\(want\) \?\? ""\) \|\| String\(want\)/.test(pay), /if \(typed\) await el\.fill\(""\)/.test(pay), /if \(!sameChoice\(text, want\)\) continue;/.test(pay)], [true, true, true, true, true]);
   check("thru3: apply.mjs: a block's date box answered before the latest-role reader, and its 'I currently work here' by the block's own role",
     [/const want =\s*blockWant \?\?/.test(src), /const w = wb \? roleForBlock\(wb, rolesFor\(profile\)\) : await workHistory\(profile, job\);/.test(src)], [true, true]);
 }
