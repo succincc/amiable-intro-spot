@@ -839,8 +839,9 @@ const CACHE = new Map();
  * Promise of the same (polishAnswer): always safe to await.
  */
 export function writeAnswer({ question, options = [], posting = {}, knowledge = {}, limits = {} } = {}) {
-  if (limits?.model) return writeAnswerAsync({ question, options, posting, knowledge, limits });
-  return writeInHouse({ question, options, posting, knowledge, limits });
+  if (limits?.model) return writeAnswerAsync({ question, options, posting, knowledge, limits }).catch(() => null);
+  // Never a throw into a form's loop: a record or posting this cannot read gives no answer.
+  try { return writeInHouse({ question, options, posting, knowledge, limits }); } catch { return null; }
 }
 
 function writeInHouse({ question, options = [], posting = {}, knowledge = {}, limits = {} } = {}) {
@@ -967,7 +968,8 @@ export async function polishAnswer(draft, { question, posting, knowledge, limits
 
 /** In-house, then polished where a free model has allowance; the in-house draft on anything else. */
 export async function writeAnswerAsync(args = {}) {
-  const draft = writeInHouse(args);
+  let draft = null;
+  try { draft = writeInHouse(args); } catch { draft = null; }
   if (!draft) return null;
   try { return await polishAnswer(draft, { ...args, ask: args.ask ?? null }); } catch { return draft; }
 }

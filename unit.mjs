@@ -7992,8 +7992,9 @@ if (process.features?.typescript) {
       pr.writeAnswer({ question: "Why are you a strong candidate?", posting: job, knowledge: { profile: { full_name: "Nobody Example", resume_text: "Nobody Example\nSKILLS\nExcel" } } }),
       pr.writeAnswer({ question: "Describe your career objectives.", posting: job, knowledge: { profile: { ...ops.profile, target_role: "" }, roles: ops.bank } }),
       pr.writeAnswer({ question: "Why do you want this job?", options: ["Pay", "Location"], posting: job, knowledge: kOf(ops) }),
-      pr.writeAnswer({ question: "What is your greatest weakness?", posting: job, knowledge: kOf(ops) })],
-    [null, null, null, null, null]);
+      pr.writeAnswer({ question: "What is your greatest weakness?", posting: job, knowledge: kOf(ops) }),
+      pr.writeAnswer({ question: "Why do you want to work here?", posting: null, knowledge: null })],
+    [null, null, null, null, null, null]);
   const lens = [80, 160, 250, 500].map((maxChars) => pr.writeAnswer({ question: "What makes you a strong candidate for this role?", posting: job, knowledge: kOf(ops), limits: { maxChars } })?.text ?? "");
   const words = pr.writeAnswer({ question: "In 40 words or fewer, what makes you a strong candidate?", posting: job, knowledge: kOf(ops) })?.text ?? "";
   check("prose: the field's length limit and a limit the question states are never exceeded (whole sentences)",
