@@ -11,8 +11,9 @@ Status words: **implemented** (code on the branch), **tested (synthetic)** (unit
 | 2 | Universal employer intelligence (`discoverEmployer`) | implemented; tested (synthetic); run on GitHub (report only) | layers below; `resolverSeen()` hands a result to the resolver in its own shape |
 | 2b | Licence, access, security, accuracy of the references | done | table below; endpoint knowledge re-implemented with attribution, no code vendored |
 | 3 | Acceptance (part 9): the same employers again, cheap pass + discoverEmployer, no statuses written | run on GitHub (report only) | universal run 46555657584: 5 resolved (board verified against its own list), 56 openings on 5 new boards, 5 postings for an approved person; numbers below |
-| 4 | Tests | tested (synthetic) | `node unit.mjs`: all pass (850 on this branch; the new block adds 24 checks: every layer's parser on fixtures, the polite client, the walk with a fake web, ownership, classification, the hand-over shape, no names in public lines, the migration's shape). Lint: `eslint --no-config-lookup -c eslint.engine.config.mjs "*.mjs"` clean; `ats-apis/endpoints.mjs` clean under the same rules |
+| 4 | Tests | tested (synthetic) | `node unit.mjs`: all pass (853 on this branch; the new block adds 27 checks: every layer's parser on fixtures, the polite client, the walk with a fake web, ownership, classification, the hand-over shape, no names in public lines, the migration's shape). Lint: `eslint --no-config-lookup -c eslint.engine.config.mjs "*.mjs"` clean; `ats-apis/endpoints.mjs` clean under the same rules |
 | 5 | Actual successful applications | none from this work | the coordinator activates writing after integration |
+| 6 | Production hold (02:0x UTC, Supabase 522) | honoured | the re-evaluation (run 46555657584) signed in and read its rows at 01:44, before the hold, and finished at 02:16; nothing was dispatched after the hold. A run with `ROOTCAUSE_WRITE=1` waits for the hold to lift and the migration |
 
 ## Layer architecture (`employerintel.mjs`)
 
@@ -71,14 +72,14 @@ Production, universal run 46555657584 (fc/universal b37b69f, 01:44-02:16 UTC, 31
 | no_vacancies_board | 0 | 0 | 0 | 1 | 1 |
 
 What the main classes are, by their evidence:
--  (101): the employer's careers page answers with a page about work (careers words in its visible text, not a front page served at any path), and neither its links, frames, scripts, forms, JSON-LD, feeds, sitemap, the archive's copy nor any hiring system asked by name shows a hiring system or a posting. Small employers that take applications by email, phone or their own form.
--  (88): a system with no application adapter, seen by the resolver's browser (its note) or now: ADP 17, NEOGOV 9, AppliTrack 8, Radancy 7, Paylocity 6, Paycom 6, UKG 6, Jibe 4, Dayforce 3, and 19 others at 1-2. Recognition only.
--  (39): the site answers and is the employer's; no careers link, path, sitemap entry or archived careers address was found.
--  (35),  (11),  (6),  (2): genuine restrictions, honoured (HTTP 403 without a recognised wall signature in this sample; 401 or a sign-in page; robots.txt; 429 with Retry-After).
--  (14),  (10),  (1): the address on record is not (or no longer) the employer's site.
--  (13),  (12),  (4),  (2): infrastructure; 12 of the 13 TLS failures were "refused" in the resolver's words.
--  (5): a board verified against its own list (3 by a hiring system's public API asked by the employer's name, 2 by the cheap pass's page read with the stricter ownership check).
--  (3),  (1),  (1),  (1),  (1),  (2).
+- `own_site_no_system` (101): the employer's careers page answers with a page about work (careers words in its visible text, not a front page served at any path), and neither its links, frames, scripts, forms, JSON-LD, feeds, sitemap, the archive's copy nor any hiring system asked by name shows a hiring system or a posting. Small employers that take applications by email, phone or their own form.
+- `unsupported_ats` (88): a system with no application adapter, seen by the resolver's browser (its note) or now: ADP 17, NEOGOV 9, AppliTrack 8, Radancy 7, Paylocity 6, Paycom 6, UKG 6, Jibe 4, Dayforce 3, and 19 others at 1-2. Recognition only.
+- `no_careers_page` (39): the site answers and is the employer's; no careers link, path, sitemap entry or archived careers address was found.
+- `access_denied` (35), `auth_required` (11), `robots_disallow` (6), `rate_limited` (2): genuine restrictions, honoured (HTTP 403 without a recognised wall signature in this sample; 401 or a sign-in page; robots.txt; 429 with Retry-After).
+- `redirects_to_another_company` (14), `site_mismatch` (10), `parked_or_for_sale` (1): the address on record is not (or no longer) the employer's site.
+- `tls_failure` (13), `timeout` (12), `connection_failed` (4), `dns_unresolved` (2): infrastructure; 12 of the 13 TLS failures were "refused" in the resolver's words.
+- `resolved_now` (5): a board verified against its own list (3 by a hiring system's public API asked by the employer's name, 2 by the cheap pass's page read with the stricter ownership check).
+- `js_rendered_careers` (3), `job_feed` (1), `careers_link_missed` (1), `board_unconfirmed` (1), `no_vacancies_board` (1), `inconclusive` (2).
 
 Failure stage: recognition 190, http 48, navigation 40, identity 25, connect 16, tls 13, verification 7, robots 6, render 3, dns 2, budget 2. Confidence: high 118, medium 183, low 51. Next action: owner decision on own-site applications 101, adapter queue 88, browser visit then 30 days 39, defer 30 days after a refusal 37, re-link or drop 14, re-check 14 days 14, re-check 7 days with a longer wait 12, sign-in walls not entered 11, check the address on record 10, robots.txt honoured 6, save after integration 5, and smaller.
 
@@ -97,7 +98,7 @@ Production, universal run 46555657584 (report only; no status, note or row writt
 | Newly recognised hiring systems, recognition only (were "nothing"/"refused") | 6: NEOGOV, Radancy, UKG, PageUp, AppliTrack, Interview Exchange, one each; with a reader here: 0 |
 | Systems recognised in all (recognition, not a working adapter) | 88 employers on 28 systems without an adapter |
 | Openings on the new boards (their own count) | 56 (42 postings read) |
-| Of those read, for an approved person (title and place; jobposting.mjs , near.mjs ) | 5 postings for anyone; 3 for each of the two people with a search |
+| Of those read, for an approved person (title and place; jobposting.mjs `wanted`, near.mjs `nearPattern`) | 5 postings for anyone; 3 for each of the two people with a search |
 | Boards confirmed with no openings now | 1 |
 | Genuine access restrictions remaining | access denied (403) 35, sign-in required 11, robots.txt 6, rate limited (429) 2 |
 | Processing time | cheap pass 346 s, discovery 1,549 s, all 1,898 s; 31.9 runner minutes (job 01:44:14-02:16:06) |
