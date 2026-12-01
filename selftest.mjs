@@ -2372,7 +2372,7 @@ const cases = [
       : null,
   },
   {
-    name: "paylocity: a second address block of other ids that nothing on file answers is never given the home address; the application waits for the person, nothing sent",
+    name: "paylocity: a second address block of other ids that nothing on file answers is not answered from the home block (its line and state left empty); the application waits for the person, nothing sent",
     job: { id: "selftest-paylocity-address2", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },
     expect: (o) =>
