@@ -253,16 +253,18 @@ export function crossReference(site = [], overture = [], { siteCurrent = true } 
 /**
  * The branch from cross-referenced addresses: resolved only to a verified
  * address; a conflict, or Overture alone, is asked. "The employer's only
- * location" counts only where both sources agree on it and neither knows
- * another (an employer's site often publishes its head office alone, so one
- * address on the site is no proof there is one workplace).
+ * location" counts only where both sources agree on it, neither knows
+ * another, and the person gave the role's state (Overture is searched there):
+ * an employer's site often publishes its head office alone, so one address on
+ * the site is no proof there is one workplace.
  */
 export function resolveVerified(role, places) {
   const verified = (places ?? []).filter((a) => a.verified);
   const all = dedupe([...verified, ...(places ?? []).filter((a) => !a.verified)]);
   const res = resolveBranch(role, verified);
   const agreed = (a) => (a?.sources ?? []).includes("employer_site") && (a?.sources ?? []).includes("overture");
-  if (res.status === "resolved" && (res.rule !== "single" || (all.length === 1 && agreed(res.address)))) return res;
+  // Overture is searched in the role's own state (employerplaces.py), so "neither knows another" holds only where the person gave one.
+  if (res.status === "resolved" && (res.rule !== "single" || (all.length === 1 && agreed(res.address) && !!role?.state))) return res;
   const inState = role?.state ? all.filter((a) => a.state === role.state) : all;
   const here = role?.city ? inState.filter((a) => flat(a.city) === flat(role.city)) : [];
   const reason = res.status === "resolved" ? "one address published, not confirmed as the employer's only workplace" : res.reason;

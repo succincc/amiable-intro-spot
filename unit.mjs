@@ -8012,15 +8012,16 @@ if (process.features?.typescript) {
     eh.resolveBranch(plainRole, townNamed).status, eh.resolveBranch(plainRole, townNamed).options.length, eh.resolveBranch(r37, townNamed).address?.street,
     eh.resolveBranch(harborPA, branches).status,
   ], ["ask", 2, "400 Route 37 W", "ask"]);
-  const noTown = { ...plainRole, city: "", state: "" };
+  const noTown = { ...plainRole, city: "" };
   const hq = [{ street: "1 Head Office Pl", city: "Newark", state: "NJ", zip: "07102", source: "employer_site" }];
-  check("employerhistory (decisions 2 and 3): \"the employer's only location\" only where its own site and Overture agree on it and neither knows another; the site's one address alone (often its head office), or Overture knowing more, is asked", [
+  check("employerhistory (decisions 2 and 3): \"the employer's only location\" only where its own site and Overture agree on it, neither knows another, and the person gave the role's state (Overture's search area); the site's one address alone (often its head office), Overture knowing more, or no state given: asked", [
+    eh.resolveVerified({ ...noTown, state: "" }, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }])).status,
     eh.resolveVerified(noTown, eh.crossReference(hq, [], { siteCurrent: true })).status,
     eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }])).status,
     eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }])).address?.street,
     eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }, { street: "7 Bay Ave", city: "Brick", state: "NJ", zip: "08723", source: "business_record" }])).status,
     eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }, { street: "7 Bay Ave", city: "Brick", state: "NJ", zip: "08723", source: "business_record" }])).options.length,
-  ], ["ask", "resolved", "1 Head Office Pl", "ask", 2]);
+  ], ["ask", "ask", "resolved", "1 Head Office Pl", "ask", 2]);
   const roles = eh.rolesFrom([{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025" }], [{ name: "Fixture Goods, LLC", position: "Owner" }, { name: "Other Works Inc", position: "Clerk", location: "Trenton, NJ" }, { name: "", position: "Ghost" }]);
   check("employerhistory: the person's roles from settings and the resume, once each, with the town only where they gave one; a role with no employer left out", roles.map((r) => `${r.key}|${r.city}|${r.state}|${r.source}`), ["fixture goods|Toms River|NJ|settings", "other works|Trenton|NJ|resume"]);
   const confirmed = { employer_key: "fixture goods", branch_key: "toms river|NJ", status: "confirmed", street: "200 Fixture Way", city: "Toms River", region: "NJ", postal_code: "08753" };
