@@ -300,8 +300,27 @@ The 15 listed in the inventory are unchanged:
     109 boards read back; 250 postings saved for the owner, 100 of them
     from boards new to the catalogue (the per-run cap). Measuring and
     scoring queue them next.
-- **The lane fix in production:** the first rounds on ee001ab; see section
-  13.
+- **First round on release 2** (apply 46725771216, 2:23 PM ET, on
+  10f9c45). 0 sent.
+  - **Submission evidence is proven in production:** "application
+    evidence (formstate.mjs): 1 kept, 0 failed to save", on a press written
+    down through the gate.
+  - **The lane fix is NOT yet demonstrated.** The "other" lane still said
+    "0 sent of 0 tried - nothing was waiting in this lane". That message
+    means the lane's queue query returned no rows at all, not that held rows
+    filled the page; the fix would instead report the rules that passed
+    postings over.
+  - So the ~96 postings the 11:32 AM verify counted as claimable in that
+    lane were either no longer queued at 2:23 PM, or are not on the other
+    lane's system list. The application engine agent's diagnosis explains
+    the 54 resting postings but is incomplete for the rest.
+  - **Continuation, first item for the next session:**
+    1. Read the other lane's ATS_ONLY list in apply.yml against the systems
+       of those postings (eightfold, ukg, adp, paylocity, icims, pinpoint).
+    2. Run verify.yml (P4) to see where they stand now.
+    3. Read round 46729012098 (2:40 PM, in progress at handover).
+  - The other lanes' stops were answers only the owner holds (5) and
+    postings held by owner settings (2).
 
 ## 9. Discovery and monitoring
 
@@ -507,7 +526,8 @@ Audit main at the release commit in section 13. Suggested order:
 
 ## 17. Private rollout readiness
 
-**Not yet ready for a broad rollout.** It is ready to keep running for the
+**Not yet ready for a broad rollout.** Applications sent today: 0. The
+lane fix is not yet shown in production (section 8). It is ready to keep running for the
 two current people while the first post-release rounds are measured.
 
 **Ready (evidence):**
