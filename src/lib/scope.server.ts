@@ -16,6 +16,7 @@
 export const OWN_TABLES = new Set([
   "agent", "answer_picks", "answers", "assessments", "board_routes", "board_search_log", "booking_requests", "call_keys", "candidate_knowledge", "companies", "company_candidates", "email_sync", "emails", "experience", "notice_prefs", "resume_usage", "scheduling_prefs", "urgent_notices",
   "archive_ledger", "archive_stubs", "discovery_rounds", "discovery_sources", "discovery_sweeps", "employer_addresses", "google_tokens", "job_events", "jobs", "outreach", "past_application_audit", "posting_reconsiderations", "posting_seen", "profile", "reply_switches", "resolve_passes", "review_marks", "runs", "search_config", "site_accounts", "user_keys",
+  "recruiter_intro_auth", "recruiter_visibility",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

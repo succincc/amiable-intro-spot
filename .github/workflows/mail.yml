@@ -19,11 +19,15 @@ on:
   workflow_dispatch:
     inputs:
       audit:
-        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, notices, corpus). Counts only; never writes."
+        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, mailreconcile, notices, corpus). Counts only; never writes."
         required: false
         default: ""
       build:
         description: "For the notices audit: the commit whose reader recorded the rows (default: the build live now, by its release marker)"
+        required: false
+        default: ""
+      published_at:
+        description: "For the notices audit: when the build with the daily catch-up went live (ISO, UTC). The gate is judged only after the first 07:00 UTC catch-up hour since then; rerun it then."
         required: false
         default: ""
   schedule:
@@ -118,11 +122,14 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           AUDIT: ${{ inputs.audit }}
+          NOTICES_PUBLISHED_AT: ${{ inputs.published_at }}
         run: |
           set -uo pipefail
           case "$AUDIT" in
             mailaudit) node forusers.mjs mailaudit.mjs ;;
             rejectaudit) node forusers.mjs rejectaudit.mjs ;;
+            # Every class (rejections, interviews, offers): the plan, flags and walk-back counts. Report only: this workflow never writes.
+            mailreconcile) node forusers.mjs mailreconcile.mjs ;;
             # The gate itself (noticecheck.mjs) with this branch's reader, then each miss explained.
             notices) node forusers.mjs noticecheck.mjs; node forusers.mjs mailaudit.mjs notices ;;
             corpus) git show origin/main:src/lib/classify.server.ts > "$RUNNER_TEMP/classify.server.ts" && git show origin/main:src/lib/maillinks.ts > "$RUNNER_TEMP/maillinks.ts" && MAILAUDIT_BASE="$RUNNER_TEMP" node mailaudit.mjs corpus ;;

@@ -2013,6 +2013,81 @@ export type Database = {
         }
         Relationships: []
       }
+      recruiter_intro_auth: {
+        Row: {
+          authorized_at: string
+          draft_hash: string
+          id: string
+          recipient_domain: string
+          revoked_at: string | null
+          used_at: string | null
+          user_id: string
+        }
+        Insert: {
+          authorized_at?: string
+          draft_hash: string
+          id?: string
+          recipient_domain: string
+          revoked_at?: string | null
+          used_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          authorized_at?: string
+          draft_hash?: string
+          id?: string
+          recipient_domain?: string
+          revoked_at?: string | null
+          used_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      recruiter_visibility: {
+        Row: {
+          contact_opt_in: boolean
+          enabled: boolean
+          fields: Json
+          portfolio_url: string | null
+          public_page: boolean
+          published: Json | null
+          published_at: string | null
+          revoked_at: string | null
+          slug: string | null
+          talent_communities: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          contact_opt_in?: boolean
+          enabled?: boolean
+          fields?: Json
+          portfolio_url?: string | null
+          public_page?: boolean
+          published?: Json | null
+          published_at?: string | null
+          revoked_at?: string | null
+          slug?: string | null
+          talent_communities?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          contact_opt_in?: boolean
+          enabled?: boolean
+          fields?: Json
+          portfolio_url?: string | null
+          public_page?: boolean
+          published?: Json | null
+          published_at?: string | null
+          revoked_at?: string | null
+          slug?: string | null
+          talent_communities?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       reply_switches: {
         Row: {
           acknowledge: boolean
