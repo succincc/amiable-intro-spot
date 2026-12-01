@@ -26,6 +26,7 @@ import { identify, systemOfUrl, unfamiliarIn } from "./atsid.mjs";
 import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue } from "./careersprobe.mjs";
+import { readFound, handedRank } from "./monitor.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 import { chromium } from "playwright";
@@ -46,9 +47,12 @@ const PER_SITE_MS = 80_000;
 // one at a time per host, before any browser visit. PROBE=off turns it off.
 const PROBE = process.env.PROBE !== "off";
 const PROBE_CONCURRENCY = Math.max(1, Number(process.env.PROBE_CONCURRENCY || 12));
+// What the catalogue monitor's shards handed on (resolve.yml, monitor.mjs): a directory of found-*.ndjson.
+const MONITOR_FOUND = String(process.env.MONITOR_FOUND || "").trim();
 // For trying it against a handful of addresses without a database:
 //   RESOLVE_URLS="Target|https://jobs.target.com/,Stripe|https://stripe.com/jobs"
 const LOCAL = String(process.env.RESOLVE_URLS || "").trim();
+let MONITOR_SEEDS = new Map();
 
 // ---------------------------------------------------------------------------
 // Database, the same way measure.mjs talks to it
@@ -825,6 +829,39 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     // for a site to have changed. The one exception is made once: employers
     // written off as "no such page" before the front page was tried (28 Nov)
     // are looked at again now, whenever they were last looked at.
+    // The catalogue monitor's finds (resolve.yml's monitor shards): added to
+    // the shared list the way natcat adds the cold tier (its own dedup by
+    // name, domain, board and address, and its own record shape), so they
+    // are looked at below, first, with the plain look's answer already in
+    // hand (no site is asked twice).
+    if (MONITOR_FOUND) {
+      const found = readFound(MONITOR_FOUND, fs);
+      try {
+        process.env.NATCAT_IMPORT_ONLY = "1";
+        const nc = await import("./natcat.mjs");
+        const [cands, comps] = await Promise.all([allRows(db, "company_candidates?select=name,careers_url,resolved_url"), allRows(db, "companies?select=name,careers_url,ats,token")]);
+        const tally = {};
+        const fresh = nc.freshFromList(found.map((f) => ({ name: f.name, domain: f.domain, site: f.careers_url, state: f.state, source: "cold-monitor", promise: f.promise, v: f.v })), nc.heldFrom({ candidates: cands, companies: comps }), tally);
+        const byV = {};
+        for (const f of fresh) byV[f.v] = (byV[f.v] ?? 0) + 1;
+        let added = 0;
+        if (APPLY) {
+          const rows = fresh.map((r) => nc.asCandidate({ ...r, prio: { score: r.promise } }));
+          for (let i = 0; i < rows.length; i += 50) {
+            try {
+              await db("company_candidates?on_conflict=user_id,careers_url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(rows.slice(i, i + 50)) });
+              added += Math.min(50, rows.length - i);
+            } catch (e) {
+              console.log(`monitor: a batch could not be added (${String(e?.message ?? e).slice(0, 80)})`);
+            }
+          }
+        }
+        console.log(`monitor: ${found.length} employer(s) handed on; already in the list ${tally.held ?? 0}; new ${fresh.length} by what the plain look saw ${JSON.stringify(byV)}; ${APPLY ? `added ${added}` : "report only: none added"}`);
+      } catch (e) {
+        console.log(`monitor: the hand-on could not be read (${String(e?.message ?? e).slice(0, 80)})`);
+      }
+      MONITOR_SEEDS = new Map(found.map((f) => [String(f.careers_url).replace(/\/+$/, "").toLowerCase(), f]));
+    }
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const FRONT_PAGE_TRIED_FROM = "2026-11-28T07:40:00Z";
     list =
@@ -835,15 +872,32 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
           `&select=id,name,careers_url,note,status,checked_at&order=checked_at.asc.nullsfirst&limit=${process.env.ONLY_SYSTEM ? MAX : MAX * 3}`,
       // Should the database not take the question as put, the plain one is asked: everything not yet placed.
       ).catch(() => db(`company_candidates?status=in.(failed,pending)&select=id,name,careers_url,note&order=checked_at.asc.nullsfirst&limit=${MAX}`))) ?? [];
+    // The monitor's finds, when they are not among the oldest already asked for.
+    if (MONITOR_SEEDS.size) {
+      const more = (await db(`company_candidates?status=eq.pending&note=like.${encodeURIComponent("list: cold-monitor*")}&select=id,name,careers_url,note,status,checked_at&limit=${MAX}`).catch(() => [])) ?? [];
+      const have = new Set(list.map((c) => c.id));
+      for (const c of more) if (!have.has(c.id)) list.push(c);
+    }
     // Never looked at first, as before; among those the people's regions (NJ, then NY/PA, then the East Coast), then natcat's priority.
-    list = orderForResolver(list).slice(0, MAX);
+    // The monitor's finds lead: those settled without a browser, then hiring signs, then careers pages.
+    const seedOf = (c) => MONITOR_SEEDS.get(String(c.careers_url ?? "").replace(/\/+$/, "").toLowerCase());
+    const ordered = orderForResolver(list);
+    list = [...ordered.filter(seedOf).sort((a, b) => handedRank(seedOf(a).v) - handedRank(seedOf(b).v)), ...ordered.filter((c) => !seedOf(c))].slice(0, MAX);
   }
   hideNames(list.map((c) => c.name));
+  // The plain look the monitor already made, kept for the employers it handed on.
+  const seeded = new Map();
+  for (const c of list) {
+    const f = MONITOR_SEEDS.get(String(c.careers_url ?? "").replace(/\/+$/, "").toLowerCase());
+    if (f?.probe) seeded.set(c.id, f.probe);
+  }
   console.log(`${list.length} employer(s) to look at; ${APPLY && !LOCAL ? "saving what is found" : "report only"}.`);
 
   // The cheap pass first: what it settles never opens a browser.
   const probeStarted = Date.now();
-  const probed = PROBE ? await prepass(list, { fetchText: plainFetch(), atsFrom, concurrency: PROBE_CONCURRENCY, budgetMs: Math.min(15 * 60_000, BUDGET_MS / 3) }).catch(() => new Map()) : new Map();
+  const probed = PROBE ? await prepass(list.filter((c) => !seeded.has(c.id)), { fetchText: plainFetch(), atsFrom, concurrency: PROBE_CONCURRENCY, budgetMs: Math.min(15 * 60_000, BUDGET_MS / 3) }).catch(() => new Map()) : new Map();
+  for (const [id, p] of seeded) probed.set(id, p);
+  if (seeded.size) console.log(`monitor: ${seeded.size} employer(s) in this batch with the monitor's plain look in hand (not asked again)`);
   if (PROBE) {
     const v = [...probed.values()];
     console.log(`cheap pass: ${v.length} of ${list.length} employer(s) in ${Math.round((Date.now() - probeStarted) / 1000)} s, ${v.reduce((n, r) => n + r.requests, 0)} request(s); a hiring system seen at ${v.filter((r) => r.feeds.length).length}, another system at ${v.filter((r) => !r.feeds.length && r.others.size).length}; JobPosting markup at ${v.filter((r) => r.postings.count).length}; refused ${v.filter((r) => r.refused).length}; robots.txt said no at ${v.filter((r) => r.robotsNo).length}`);

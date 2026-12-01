@@ -238,12 +238,15 @@ export function orderLooks(rows, cache, { today, budget = Infinity, shares = SHA
   for (const r of rows ?? []) {
     const e = cache.get(r.domain);
     // relookAll (the benchmark's second run only): every cached employer again, nothing new.
-    if (relookAll ? Boolean(e) : isDue(e, today, { near: near(r) })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
+    // A refusal and a robots.txt "no" are never asked again early, benchmark or not.
+    if (relookAll ? Boolean(e) && e.v !== "R" && e.v !== "X" : isDue(e, today, { near: near(r) })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
   }
   due.sort((a, b) => b.active - a.active || a.g - b.g || b.fresh - a.fresh || b.p - a.p);
+  // Hiring employers first, wherever they are (a look again at one is a conditional request or two).
+  const lead = due.filter((d) => d.active).slice(0, Number.isFinite(budget) ? budget : undefined).map((d) => d.r);
   const byRegion = {};
-  for (const d of due) (byRegion[regionOf(d.r.state)] ??= []).push(d.r);
-  const cap = Number.isFinite(budget) ? budget : due.length;
+  for (const d of due) if (!d.active) (byRegion[regionOf(d.r.state)] ??= []).push(d.r);
+  const cap = (Number.isFinite(budget) ? budget : due.length) - lead.length;
   const counts = Object.fromEntries(Object.entries(byRegion).map(([k, v]) => [k, v.length]));
   const take = allocateLooks(cap, counts, shares);
   // Interleaved by share, so a run cut short by its time budget still keeps the mix.
@@ -261,7 +264,7 @@ export function orderLooks(rows, cache, { today, budget = Infinity, shares = SHA
     if (!best) break;
     out.push(queues[best.k][used[best.k]++]);
   }
-  return out;
+  return [...lead, ...out];
 }
 
 // ---------------------------------------------------------------------------
@@ -486,7 +489,7 @@ export function jsonFetch({ timeoutMs = 12_000 } = {}) {
  * (with the plain look's answer, so the resolver does not ask again).
  *   listCount(feed) -> openings on the board's own list, or null
  */
-export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false } = {}) {
+export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0 } = {}) {
   const started = now();
   const today = dayOf(started);
   const order = orderLooks(rows, cache, { today, budget: maxLooks, near, relookAll });
@@ -573,13 +576,66 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       stats.verdicts[verdict] = (stats.verdicts[verdict] ?? 0) + 1;
       const reg = regionOf(r.state);
       stats.by_region[reg] = (stats.by_region[reg] ?? 0) + 1;
+      // A page that changed may be offered to the browser again.
+      if (change === "changed") delete entry.hb;
       cache.set(r.domain, { ...entry, v: verdict, t: today, k: nextStep(prev, verdict, change === "changed") });
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  // The browser's share: careers pages the plain look could not read, never
+  // offered before, the priority counties and the most promising first; the
+  // rest wait for a later run (the resolver takes about 9 a minute).
+  const offer = pickForBrowser(rows, cache, browserRoom);
+  for (const r of offer) {
+    found.push({ name: r.name, domain: r.domain, state: r.state, zip3: r.zip3 ?? null, promise: r.promise ?? 0, careers_url: cache.get(r.domain).u ?? r.careers_url ?? `https://${r.domain}/careers`, v: "C", probe: null });
+    cache.set(r.domain, { ...cache.get(r.domain), hb: today });
+  }
+  stats.to_browser = offer.length;
   stats.seconds = Math.round((now() - started) / 1000);
   stats.left_due = Math.max(0, order.length - stats.looked);
   return { stats, found, cache };
+}
+
+/** Careers pages the plain look left undecided (C), never offered to the browser, best first; at most `room`. */
+export function pickForBrowser(rows, cache, room) {
+  if (!(room > 0)) return [];
+  return (rows ?? [])
+    .filter((r) => { const e = cache.get(r.domain); return e && e.v === "C" && e.hb == null; })
+    .sort((a, b) => geoRank(a) - geoRank(b) || (Number(b.promise) || 0) - (Number(a.promise) || 0))
+    .slice(0, room);
+}
+
+/**
+ * What the shards handed on, for the resolver: one row per employer, and the
+ * plain look's answer in the shape careersprobe.probe gives it (null where the
+ * browser is to look). Reads every found-*.ndjson in a directory.
+ */
+export function readFound(dir, fs) {
+  const out = [];
+  const seen = new Set();
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => /^found-.*\.ndjson$/.test(f)); } catch { return out; }
+  for (const f of files.sort()) {
+    for (const l of fs.readFileSync(`${dir}/${f}`, "utf8").split("\n")) {
+      if (!l) continue;
+      let r;
+      try { r = JSON.parse(l); } catch { continue; }
+      if (!r?.name || !r?.careers_url || seen.has(r.domain)) continue;
+      seen.add(r.domain);
+      // A careers page for the browser: an empty look, so the resolver does not ask the site again before opening it.
+      out.push({ ...r, probe: seedOf(r.probe) ?? (r.v === "C" ? seedOf({ careersUrl: r.careers_url }) : null) });
+    }
+  }
+  return out;
+}
+/** A handed-on look back in careersprobe.probe's shape (Maps restored). */
+export function seedOf(p) {
+  if (!p) return null;
+  return { feeds: Array.isArray(p.feeds) ? p.feeds : [], others: new Map(Array.isArray(p.others) ? p.others : []), hosts: new Map(Array.isArray(p.hosts) ? p.hosts : []), postings: p.postings ?? { count: 0, newest: null }, careersUrl: p.careersUrl ?? null, requests: Number(p.requests) || 0, refused: null, robotsNo: false };
+}
+/** The resolver's order for handed-on employers: settled without a browser first, then hiring signs, then careers pages. */
+export function handedRank(v) {
+  return { B: 0, S: 0, A: 0, J: 1, b: 2, C: 3 }[v] ?? 4;
 }
 
 /** An employer's public label in logs: employer- and five letters of a hash, never its name or domain. */
@@ -662,6 +718,7 @@ async function main() {
     concurrency: Number(arg("--concurrency", 24)), budgetMs: Number(arg("--minutes", 40)) * 60_000,
     maxLooks: Number(arg("--max", Infinity)), near: (r) => nearStates.has(String(r.state).toUpperCase()),
     relookAll: process.argv.includes("--relook-all"),
+    browserRoom: Number(arg("--browser-room", 0)),
   });
   stats.shard = shard;
   stats.cache_before = before;
