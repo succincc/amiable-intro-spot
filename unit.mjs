@@ -8821,7 +8821,13 @@ if (process.features?.typescript) {
      /revoke all on function public\.mail_reconcile\(text, text, uuid, text\) from public, anon;/.test(sql), /\bexecute\s+(?!on\b)/i.test(sql.replace(/grant execute|for each row execute/gi, "")), /\btemp(?:orary)? table\b/i.test(sql)],
     [true, true, true, true, false, false]);
   const yml = fs.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
-  check("mail.yml: the audit is by hand, reads only, never --apply", [/inputs\.audit/.test(yml), /--apply/.test(yml)], [true, false]);
+  // apx-rec: the owner approved accurate, idempotent reconciliation: the ONLY --apply in mail.yml is the reconciler's, behind main + confirm, followed by its read-back.
+  const applies = yml.match(/^.*--apply.*$/gm) ?? [];
+  check("mail.yml: the audit is by hand; its one writing mode is mailreconcile --apply, from main and with confirm only, then the report again and the read-back",
+    [/inputs\.audit/.test(yml), applies.length, applies.every((l) => /node forusers\.mjs mailreconcile\.mjs --apply/.test(l)),
+     /mailreconcile-apply\)\n\s+if \[ "\$GITHUB_REF" != "refs\/heads\/main" \] \|\| \[ "\$CONFIRM" != "apply-mail-reconcile" \]; then [^\n]*exit 1; fi\n\s+node forusers\.mjs mailreconcile\.mjs --apply/.test(yml),
+     /node mailreconcile\.mjs --readback/.test(yml), /rejectaudit\.mjs --apply|questionclean|mailaudit\.mjs --apply/.test(yml)],
+    [true, 1, true, true, true, false]);
 }
 {
   // fc-thru2: a pass put back for having just got past a sign-in wall goes on to the application in the same window, once (signinagain.mjs).
@@ -10459,6 +10465,37 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
+}
+// apx-rec: the reconciler's read-back (mail.yml audit mailreconcile-apply) and an interview on file before its application's rejection counted as history, not flagged.
+{
+  const fsx = await import("node:fs");
+  const src = fsx.readFileSync(new URL("./mailreconcile.mjs", import.meta.url), "utf8");
+  const per = (mode, w, m) => `mailreconcile, 365 days, ${mode}: applications 3, inbound messages 4\n  status changes the rules allow (one an application): ${m} {}\n  writes with --apply: mail_reconcile ${w}, mail_refile 0\n  another person's applications set aside: 0`;
+  const { readBack } = await import("./mailreconcile.mjs");
+  const applyLog = `${per("APPLY", 3, 2)}\n  applied: {"rejection moved":2,"rejection filed":1}\n${per("APPLY", 0, 0)}\n  applied: {}`;
+  const done = readBack(applyLog, `${per("report only", 0, 0)}\n${per("report only", 0, 0)}`);
+  const left = readBack(applyLog, `${per("report only", 1, 1)}\n${per("report only", 0, 0)}`);
+  const refused = readBack(`${per("APPLY", 2, 2)}\n  applied: {"rejection moved":1,"rejection refused 500":1}`, per("report only", 0, 0));
+  const missing = readBack(`${per("APPLY", 2, 2)}\n  applied: {"mail_reconcile not on the database: nothing written":1}`, per("report only", 0, 0));
+  const onePersonOnly = readBack(applyLog, per("report only", 0, 0));
+  check("mailreconcile read-back: DONE only when every planned write was answered, none refused, the function present, every person read again, and nothing left",
+    [done.ok, done.planned, done.answered, left.ok, left.leftMoves, refused.ok, refused.refused, missing.ok, onePersonOnly.ok, readBack("", "").ok,
+     /const pastInterview = filed && full\.reason === "an interview older than \(or undated against\) the rejection"\n\s+&& Date\.parse\(m\.received_at \?\? ""\) < Date\.parse\(rejectedAt\.get\(full\.job_id\) \?\? ""\);\n\s+if \(full\.action === "flag" && !pastInterview\) inc\(flags, full\.reason\);/.test(src)],
+    [true, 3, 3, false, 1, false, 1, false, false, false, true]);
+  if (process.features?.typescript) {
+    const rc = await import("./mailreconcile.mjs");
+    const { planRejections } = await import("./rejectaudit.mjs");
+    const lib = await rc.libs();
+    const jobs = [{ id: "j1", user_id: "u1", company: "Driftwood Logistics", title: "Planner", status: "rejected" }];
+    const inv = { message_id: "i1", thread_id: "t1", category: "interview", job_id: "j1", from_addr: "hr@driftwoodlogistics.com", subject: "Interview invitation - Planner", body: "Thank you for applying to Driftwood Logistics. We would like to invite you to a phone interview for the Planner role. Please reply with your availability." };
+    const plan = (at, rejAt) => rc.planReconcile({ jobs, mail: [{ ...inv, received_at: at }], events: rejAt ? [{ job_id: "j1", kind: "rejected", at: rejAt }] : [], own: "me@example.test", owner: "u1", lib, planRejections });
+    const before = plan("2026-11-10T10:00:00Z", "2026-11-20T10:00:00Z");
+    const after = plan("2026-11-25T10:00:00Z", "2026-11-20T10:00:00Z");
+    const undated = plan("2026-11-10T10:00:00Z", null);
+    check("mailreconcile: an interview on file under its application before that application's rejection is history (no flag); one after it, or undated against it, is still the person's; nothing moves",
+      [Object.keys(before.flags).length, Object.keys(after.flags), Object.keys(undated.flags), before.moves.length + after.moves.length + undated.moves.length],
+      [0, ["an interview after a rejection: for the person"], ["an interview older than (or undated against) the rejection"], 0]);
+  }
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

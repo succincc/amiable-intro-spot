@@ -89,9 +89,13 @@ export function planReconcile({ jobs = [], mail = [], events = [], own = "", own
       ? lib.decideTransition({ mail: m, apps: jobs, owner, own, threadJobs: tj, reading, history: (historyOf.get(d.job_id) ?? []).filter((h) => h.message_id !== m.message_id), interviewAt: interviewAt.get(d.job_id) ?? null, rejectedAt: rejectedAt.get(d.job_id) ?? null }, "mailreconcile")
       : d;
     isolated = Math.max(isolated, full.isolated);
-    if (full.action === "flag") inc(flags, full.reason);
     // Only what is not already so on file is a change.
     const filed = m.category === reading.category && m.job_id && m.job_id === full.job_id;
+    // apx-rec: an interview already on file under its application, older than that application's
+    // rejection, is its history (the interview, then the no), not a question for the person.
+    const pastInterview = filed && full.reason === "an interview older than (or undated against) the rejection"
+      && Date.parse(m.received_at ?? "") < Date.parse(rejectedAt.get(full.job_id) ?? "");
+    if (full.action === "flag" && !pastInterview) inc(flags, full.reason);
     if (full.action === "move" && !filed) decisions.push({ ...full, stored: m.category, had: m.job_id ?? null });
   }
 
@@ -137,6 +141,29 @@ export function reconcileLines(plan) {
   lines.push(`  interview/offer on file now read as something else (counted only, never walked back here): ${Object.values(plan.walkBack).reduce((a, b) => a + b, 0)} ${JSON.stringify(plan.walkBack)}`);
   lines.push(`  another person's applications set aside: ${plan.isolated}`);
   return lines;
+}
+
+/**
+ * apx-rec: the read-back of a writing run (mail.yml audit mailreconcile-apply),
+ * from the two logs alone (counts only): what --apply answered for every
+ * person, and the report run straight after it. Ready means every planned
+ * write was answered and none refused or missing a function, and the report
+ * after it plans no status change and no write for anyone.
+ */
+export function readBack(applyText = "", afterText = "") {
+  const planned = [...applyText.matchAll(/writes with --apply: mail_reconcile (\d+), mail_refile (\d+)/g)].reduce((a, m) => a + Number(m[1]) + Number(m[2]), 0);
+  const answers = [...applyText.matchAll(/^ {2}applied: (\{.*\})$/gm)].map((m) => { try { return JSON.parse(m[1]); } catch { return { unreadable: 1 }; } });
+  const written = {};
+  for (const o of answers) for (const [k, n] of Object.entries(o)) inc(written, k, Number(n) || 0);
+  const answered = Object.values(written).reduce((a, b) => a + b, 0);
+  const refused = Object.entries(written).filter(([k]) => /refused|not on the database|unreadable/.test(k)).reduce((a, [, n]) => a + n, 0);
+  const peopleApplied = (applyText.match(/^mailreconcile, \d+ days, APPLY:/gm) ?? []).length;
+  const peopleAfter = (afterText.match(/^mailreconcile, \d+ days, report only:/gm) ?? []).length;
+  const leftMoves = [...afterText.matchAll(/status changes the rules allow \(one an application\): (\d+)/g)].reduce((a, m) => a + Number(m[1]), 0);
+  const leftWrites = [...afterText.matchAll(/writes with --apply: mail_reconcile (\d+), mail_refile (\d+)/g)].reduce((a, m) => a + Number(m[1]) + Number(m[2]), 0);
+  const otherPerson = [...`${applyText}\n${afterText}`.matchAll(/another person's applications set aside: (\d+)/g)].reduce((a, m) => a + Number(m[1]), 0);
+  const ok = peopleApplied > 0 && peopleAfter === peopleApplied && answers.length === peopleApplied && planned === answered && refused === 0 && leftMoves === 0 && leftWrites === 0;
+  return { ok, people: peopleApplied, planned, answered, written, refused, leftMoves, leftWrites, otherPerson };
 }
 
 /** The reading code, from the engine's own sources. */
@@ -187,4 +214,11 @@ async function main() {
   console.log(`  applied: ${JSON.stringify(said)}`);
 }
 
-if (process.argv[1]?.endsWith("mailreconcile.mjs")) main().catch((e) => { console.error(`mailreconcile: ${String(e?.message ?? e).slice(0, 160)}`); process.exit(1); });
+// apx-rec: `node mailreconcile.mjs --readback <apply log> <report log>`: the verdict in counts; exit 1 unless ready.
+if (process.argv[1]?.endsWith("mailreconcile.mjs") && process.argv[2] === "--readback") {
+  const fs = await import("node:fs");
+  const rd = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return ""; } };
+  const v = readBack(rd(process.argv[3]), rd(process.argv[4]));
+  console.log(`mailreconcile read-back: ${v.ok ? "DONE" : "NOT DONE"}; people ${v.people}; writes planned ${v.planned}, answered ${v.answered} ${JSON.stringify(v.written)}, refused ${v.refused}; left after: status changes ${v.leftMoves}, writes ${v.leftWrites}; another person's applications set aside ${v.otherPerson}`);
+  process.exit(v.ok ? 0 : 1);
+} else if (process.argv[1]?.endsWith("mailreconcile.mjs")) main().catch((e) => { console.error(`mailreconcile: ${String(e?.message ?? e).slice(0, 160)}`); process.exit(1); });
