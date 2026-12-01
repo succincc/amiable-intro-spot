@@ -227,16 +227,37 @@ owner always first in every round, E4 the reader trial owner-only, E5 the owner'
 held to autopilot), 2 privacy findings (P1 `x-act-as` lets the owner's own login read any member's
 rows; P2 archive owner-only), the admin-only list, and a twins test design.
 
-## 7. Read-only audit of the other Apex branches (snapshot, 1 Dec ~17:30 UTC)
+## 7. Read-only audit of the other Apex branches (final pass, 18:10 UTC)
 
-`git fetch` + `git diff 8c1c978...origin/apx/<x>`; apx/ans and apx/ux had not been pushed. The 200
-held-out cases were run against each branch tree: **all pass on ats, cov, rec, perf and sec**, and
-the 5 QA defects still reproduce on every one of them. No secret value appears in any diff.
+`git fetch` + `git diff 8c1c978...origin/apx/<x>`; each branch tree extracted to scratch and the
+held-out files run in it. **The 200 held-out safeguard cases pass on every branch** (ans 1bab06b,
+ats 302873e, cov d79545d, rec d8bb949, perf 34cb9ab, sec 193b85b, ux b70d26d). No secret value
+appears in any diff.
 
-| Branch (head) | Risky for the coordinator | Safeguards touched | Tests changed | Migrations |
-|---|---|---|---|---|
-| apx/ats a2965ab | (1) `framegone.mjs`: a throw matching "frame detached / execution context destroyed / **target closed**" before a press goes back to the queue once (attempt spent). "Target closed" is also what a STOPped or killed run's browser throws; the press mark decides (pressed -> null), so it is not a duplicate risk, but **re-run the killed-mid-submit, signal-at-submit and stop-at-submit scenarios** on this branch. (2) The claim loop now pages (`CLAIM_PAGES`) | claim loop (apply.mjs ~17518) and error filing after settleAfterPress; `PASSED.pass()` always returns true, so the skip rules are unchanged | 3 unit regexes widened with an optional group to accept the new code (keepEvidence in the reader's gate; `&& PASSED.pass(...)`); still anchored. Not weakened | none |
-| apx/perf 2a4cb71 | (1) Migration `20261206140000_daily_cap_300.sql` runs `update search_config set daily_cap = 300 where daily_cap is null or daily_cap = 50`: this **changes stored caps**, including a member who deliberately chose 50 (impossible to tell apart from the old default). The Apex rule "never change ... the cap" conflicts with the new equality requirement: needs the owner's explicit word. (2) begin_submit is re-created: QA diffed it against the latest definition (20261130170000): identical except `50 -> 300` twice. (3) `peek.mjs` skips a lane's browser and applier when nothing is claimable; put-backs (requeueStaleParked, requeueAwaitingMail, stale claims) are not lane-scoped and the leading lane always runs, so nothing parked is stranded; a full page reads "unsure" and the lane runs | the cap at begin_submit (fallback literal), apply.mjs cap fallbacks | fairshare expectation 50 -> 300 (consistent with the change) | 1 (PERF): invoker function, `set search_path = ''`, revoked from public/anon; additive; reruns cleanly by inspection |
-| apx/sec 09d9277 | (1) Access requests: a per-address limit and a reference the owner checks with the person (`access_attempts`, `members.request_ref`): this is NOT the e-mail verification the owner asked for (still blocked); the owner should accept it as the interim. (2) `permissions: contents: read` added to 12 workflows; QA found no token write (gh workflow run, issues, releases) in any of them | wfcheck fence made stricter (the branch side of `\|\|` may not name a secret); DESC_CACHE_KEY fenced in verify.yml | none weakened | 1 (SEC) `20261206150000_access_gate.sql`: no auth.users reference, grants before RLS, nothing to anon/authenticated, service_role only; not a person table (no user_id) |
-| apx/rec 2314dfc | mail.yml gains the one writing mode (`mailreconcile --apply`, main + `confirm=apply-mail-reconcile` only, then the report and a read-back): owner-approved (mailbox reconciliation) | none | the unit check "mail.yml never --apply" was **replaced** by a stricter one (exactly one `--apply`, that one only, behind main + confirm, read-back required): deliberate, equally strict | none |
-| apx/cov ec34417 | resolve.yml cache restore falls back to shard 0's cache; resolver backs off stable failures; quick.mjs reads new catalogue boards back 30 days (more rows written per new board; freshness at claim is unchanged) | none | none removed | none |
+### QA defects, per owning branch
+
+| Defect | Branch | Result with QA's cases | QA's further held-out probes of the fix |
+|---|---|---|---|
+| QA-D1 sponsorship instruction inverted | apx/ans 1bab06b | **PASS** 3/3 | 7 more phrasings: all right (instructions no longer invert; genuine "without sponsorship" still inverts; "No" on file kept) |
+| QA-D2 prior employment "No" by spelling | apx/ans 1bab06b | **PASS** 4/4 | Alphabet/Google, EY, 3M/Minnesota Mining, BofA: go to the person; a resume naming another employer only still answers "No" (feature kept) |
+| QA-D3 evidence keeps secrets | main 58e7cf5 (SEC fix) | **7/8 PASS** | Still kept: an SSN inside a free-text answer ("My SSN is 123-45-6789 ..."). Residual, low. SS#, Soc. Sec. No., D.O.B., Taxpayer ID, bare/spaced 9-digit values, card numbers: all dropped |
+| QA-D4 final button pressed as a step | apx/ats 302873e | **PASS** 7/7 | Next / Continue / Save and Continue / Review still steps. Any button containing "submit" is now gated ("Submit later", "Submit & Next"): safe; a form whose step button says "Submit and Continue" now stops at that step (possible throughput cost on such portals) |
+| QA-D5 confirmation words not press evidence | apx/ats 302873e | **PASS** 3/3 | Not covered: "Thanks for applying!" and "We have received your application" (still not press evidence). Residual, low (only where no press mark exists) |
+
+### Risky changes for the coordinator
+
+| Branch | Risk | Level |
+|---|---|---|
+| apx/perf 34cb9ab | Migration `20261206140000_daily_cap_optional.sql`: `daily_cap` default dropped; **rows at 50 set to NULL; NULL = no personal daily limit**, only a 600-presses-an-hour runaway circuit in begin_submit; `claim_next_job` with a NULL cap also has no daily stop. The Apex rules list "the 300/day cap" as a safeguard to preserve; PERF cites an owner amendment ("cap optional"). The coordinator must confirm the owner really removed the 300/day ceiling for everyone without a number, and that changing stored 50s is approved (APEX-DECISIONS.md X3). Also: apply.mjs's fallback path now passes `Infinity` to `fallbackVerdict`, which answers "unknown" (held) for a non-finite cap: on a database without begin_submit a NULL-cap person is never sent. Safe, but the e2e run without migrations should show it. begin_submit was otherwise copied from the latest definition (QA diffed it) | **high** (safeguard semantics) |
+| apx/perf | `peek.mjs` ends a lane before the browser install when nothing is claimable. Put-backs are not lane-scoped and the leading lane always runs, so nothing parked is stranded; a full page reads "unsure" | low |
+| apx/ats 302873e | `framegone.mjs`: "target closed" before a press requeues once (attempt spent). A STOPped or killed run's browser throws the same words; the press mark decides, so it is not a duplicate risk. Re-run the killed-mid-submit, signal-at-submit and stop-at-submit scenarios on the integrated build. Claim paging (`CLAIM_PAGES`) | medium (scenario re-run) |
+| apx/ux b70d26d | New last-moment gate in apply.mjs (`remoteonly.mjs`): a person's "remote only" now enforced; not-remote postings skipped, unknown parked for the person. If the choice cannot be read twice (not a missing column), **the whole round exits without applying** (fail closed). Reads `search_config?id=eq.1` as the rest of apply.mjs does. Changes which postings are applied for remote-only people (their own stated preference: correct, but it moves counts) | medium |
+| apx/sec 193b85b | Access requests: per-address limit plus a reference the owner checks with the person. This is not the e-mail verification the owner asked for (still blocked by Lovable Cloud); the owner should accept it as the interim. `permissions: contents: read` on 12 workflows: no token write found in any. Migration `20261206150000_access_gate.sql` follows the Cloud rules (no auth.users, grants before RLS, nothing to anon/authenticated) | low |
+| apx/rec d8bb949 | mail.yml's one writing mode (`mailreconcile --apply`, main + confirm only, then the read-back): owner-approved. The unit check "never --apply" was replaced by a stricter one | low |
+| apx/ans 1bab06b | Stop notes now keep each item whole (no 300-character cut). Employer question text in a note is read by `pressEvidence`/`PRE_PRESS` regexes (unchanged, existed before at 300): longer notes give it more employer words to match. Direction is safe (more "pressed"), but watch for parked postings never offered again because a question's own words say "submitted" | low |
+| apx/cov d79545d | Monitor cache falls back to shard 0's; stable failures back off; new boards read back 30 days (more rows written; freshness at claim unchanged) | low |
+
+Tests changed (not weakened): ats widened 3 source-shape regexes with optional groups for its new
+code; perf's fair-share expectation follows its cap change; rec replaced "never --apply" with a
+stricter rule; ans replaced one note-format regex; ux passes a fixed time to one test and adds
+assertions. No test was skipped or deleted outright.

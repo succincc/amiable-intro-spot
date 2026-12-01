@@ -11,5 +11,5 @@ nothing dispatched against production.
 | 4 | Modules with no test | listed | done | APEX-HISTORY.md section 4 |
 | 5 | Held-out/adversarial tests on the riskiest paths | new cases, run, reported; defects in a separate file not run by CI | done: 200/200 pass and now guarded by one appended unit block (unit 1177/1177); 25 cases reproduce 5 defects (not run by CI) | loadtest/heldout/heldout.mjs, loadtest/heldout/defects.mjs, unit.mjs last block |
 | 6 | Owner-identity audit (coordinator's addition) | every identity-dependent behaviour marked admin or capability difference; held-out test idea | done | docs/APEX-EQUALITY-AUDIT.md |
-| 7 | Branch audit (apx/ans, ats, cov, rec, perf, sec, ux) | risky changes listed for the coordinator | see hand-back | read-only `git fetch` + diff vs main |
+| 7 | Branch audit (apx/ans, ats, cov, rec, perf, sec, ux) | risky changes listed for the coordinator; QA defects re-tested per owning branch | done (18:10 UTC): D1, D2 pass on apx/ans; D4, D5 pass on apx/ats (D5 misses 2 variants); D3 7/8 on main 58e7cf5 | APEX-HISTORY.md section 7 |
 | 8 | "claimable 204" | an explanation or a precise request | code reading with 3 mismatches + one read-only slot request | APEX-HISTORY.md 3.5 |
