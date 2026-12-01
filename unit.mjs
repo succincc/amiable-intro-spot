@@ -8014,7 +8014,7 @@ if (process.features?.typescript) {
   const a1 = fs2.allot(crowd, 12, { now: 0 });
   check("fair share: slots go round-robin to the least served, never past a cap", [[...a1.given.entries()].map(([k, v]) => `${k}${v}`).join(" "), a1.used, a1.unused], ["a2 b6 c0 d4", 12, 0]);
   const a2 = fs2.allot([{ id: "o", servedToday: 0, cap: 1000 }, { id: "n", servedToday: 49, cap: null }], 1000);
-  check("fair share: the owner's 300 is the ceiling for anybody; a cap never set is 50; a slot nobody can take is left unused", [a2.given.get("o"), a2.given.get("n"), a2.unused], [300, 1, 699]);
+  check("fair share: the round ceiling (300) bounds anybody; a cap never set is no personal limit (apx/perf, owner 1 Dec; was 50), so only the ceiling bounds it; a slot nobody can take is left unused", [a2.given.get("o"), a2.given.get("n"), a2.unused, fs2.DEFAULT_CAP], [300, 251, 449, Infinity]);
   check("fair share: Jain's index (1 even, lower uneven)", [fs2.jain([5, 5, 5]), fs2.jain([10, 0]) ], [1, 0.5]);
   const cap = await import("./capacity.mjs");
   process.env.FORUSERS_IMPORT_ONLY = "1";
@@ -10563,6 +10563,93 @@ if (process.features?.typescript) {
      /^    30 d and over \(settled\): 35 sent.*interview rate 2\/35 = 5\.7% \[95% 1\.6%-18\.6%\]; response rate 8\/35 = 22\.9% \[95% 12\.1%-39%\]$/.test(band(/settled/)),
      C.maturityOf(null), C.maturityOf(ago(13.9), now), C.maturityOf(ago(14), now)],
     [true, true, false, true, true, "not dated", "under 14 d (immature)", "14-29 d (judging)"]);
+// apx/perf: the peek before a lane installs a browser (peek.mjs).
+{
+  const pk = await import("./peek.mjs");
+  // apply.mjs needs a browser to load (the check above): its shardFor is compared as text.
+  const fsP = await import("node:fs");
+  const body = (f) => (fsP.readFileSync(new URL(f, import.meta.url), "utf8").match(/export function shardFor\(company, n\) \{[\s\S]*?\n\}/) ?? [""])[0];
+  check("peek: lane names and shards read as the applier reads them; the same employer hash as apply.mjs",
+    [pk.laneOfName("workday@1of3"), pk.laneOfName("lever"), pk.laneOfName(""), body("./apply.mjs").length > 50 && body("./apply.mjs") === body("./peek.mjs"), [pk.shardFor("Acme", 3), pk.shardFor("acme", 3) === pk.shardFor(" ACME ", 3)]],
+    [{ lane: "workday", i: 1, n: 3 }, { lane: "lever", i: 0, n: 1 }, { lane: "", i: 0, n: 1 }, true, [pk.shardFor("acme", 3), true]]);
+  check("peek: only the round's leading lane (workday, shard 0, not fresh-only) always runs",
+    [pk.leadsTheRound("workday@0of3"), pk.leadsTheRound("workday"), pk.leadsTheRound("workday@1of3"), pk.leadsTheRound("greenhouse"), pk.leadsTheRound("workday@0of3", true)],
+    [true, true, false, false, false]);
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const q = pk.peekQuery({ lane: "lever", radius: 28, bar: 7, now });
+  const qw = pk.peekQuery({ lane: "workday", radius: 0, bar: null, submitColumn: false, now });
+  check("peek: the claim's own query (queued, the lane's systems, radius, window, never pressed, under 3 attempts), widened to every tier",
+    [q.startsWith("jobs?status=eq.queued&ats=eq.lever&and=(or(remote.is.true,distance_miles.lte.28))&posted_at=gte."), /&submitted_at=is\.null&attempts=lt\.3&/.test(q),
+      /or=\(posted_at\.gte\.[^,]+,posted_at\.is\.null\)/.test(qw), qw.includes("submitted_at"),
+      pk.systemsFilter("other"), pk.systemsFilter("none"), pk.peekQuery({ lane: "lever", bar: null, freshOnly: true, now }), /score=gte\.7/.test(pk.peekQuery({ lane: "lever", bar: 7, freshOnly: true, now }))],
+    [true, true, true, false, "ats=not.in.(workday,greenhouse,oracle,successfactors,ashby,lever,linkedin,indeed,ziprecruiter)&ats=not.is.null", "ats=is.null", null, true]);
+  const held = new Set(["ashby"]);
+  const own = { id: 1, ats: null, company: "A", url: "https://careers.acme-own.test/1" };
+  const sys = { id: 2, ats: "lever", company: "B", url: "https://jobs.lever.co/b/1" };
+  const ash = { id: 3, ats: "ashby", company: "C", url: "https://jobs.ashbyhq.com/c/1" };
+  const other = ["Acme", "Beta", "Gamma", "Delta"].find((c) => pk.shardFor(c.toLowerCase(), 3) !== 1);
+  check("peek: passes over exactly what the claim always passes over (held system, own site under the hold, another shard)",
+    [pk.passedOver(own, { ownSiteHold: true }), pk.passedOver(own, { ownSiteHold: false }), pk.passedOver(sys, { holdSystems: held, ownSiteHold: true }), pk.passedOver(ash, { holdSystems: held }),
+      pk.passedOver({ ...sys, company: other }, { shard: { i: 1, n: 3 } })],
+    [true, false, false, true, true]);
+  check("peek: a verdict errs towards running: a full page passed over is unsure; a failed read is unsure; every person must say none to skip",
+    [pk.verdict([sys], { holdSystems: held }), pk.verdict([ash], { holdSystems: held }), pk.verdict(Array(3).fill(ash), { holdSystems: held }, 3), pk.verdict(null, {}),
+      pk.decide(["none", "none"]), pk.decide(["none", "work"]), pk.decide(["none", "unsure"]), pk.decide([]), pk.decide(["", " "])],
+    ["work", "none", "unsure", "unsure", false, true, true, true, true]);
+  const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const lane = yml.slice(yml.indexOf("  apply:\n    needs: gate"));
+  const gated = ["Restore Playwright + Chromium", "Install Playwright + Chromium", "This lane's browser starts", "Apply"].map((n) => new RegExp(`- name: ${n.replace(/[+]/g, "\\+")}\\n(\\s+id: [^\\n]+\\n)?\\s+if: \\$\\{\\{ steps\\.peek\\.outputs\\.run != 'false'`).test(lane));
+  check("apply.yml: the peek comes before the browser install, only on a timed round's lanes, and gates the install and the applier",
+    [lane.indexOf("id: peek") > 0 && lane.indexOf("id: peek") < lane.indexOf("- name: Restore Playwright + Chromium"), /if: \$\{\{ matrix\.lane != '' && vars\.PEEK_LANES != '0' \}\}/.test(lane), gated, /- name: In short\n\s+if: always\(\)/.test(lane)],
+    [true, true, [true, true, true, true], true]);
+}
+// apx/perf: every active member's summary carries the same shared catalogue, handed on from the owner's round.
+{
+  const cs = await import("./catsummary.mjs");
+  const fsC = await import("node:fs");
+  const osC = await import("node:os");
+  const dir = fsC.mkdtempSync(`${osC.tmpdir()}/catshare-`);
+  const good = `${dir}/c.json`, junk = `${dir}/j.json`, list = `${dir}/l.json`;
+  fsC.writeFileSync(good, JSON.stringify({ cold: { all: { employers: 9 } }, candidates: { total: 12 }, failed_by_class: { stored: 3 }, mine: { applications_submitted: 7 } }));
+  fsC.writeFileSync(junk, "{not json");
+  fsC.writeFileSync(list, "[1,2]");
+  check("catsummary: a member's row gets the shared catalogue from the owner's round, its three parts only (never anybody's own counts); nothing when there is none",
+    [cs.sharedCatalogue(good), cs.sharedCatalogue(junk), cs.sharedCatalogue(list), cs.sharedCatalogue(`${dir}/none.json`), cs.sharedCatalogue(""), cs.summaryBody({ asOf: "t", mine: {}, catalogue: cs.sharedCatalogue(good) }).catalogue.candidates.total],
+    [{ cold: { all: { employers: 9 } }, candidates: { total: 12 }, failed_by_class: { stored: 3 } }, null, null, null, null, 12]);
+  fsC.rmSync(dir, { recursive: true, force: true });
+}
+// apx/perf: each person's part of a shared model's minute (modelpace.mjs, MODEL_PACE=1).
+{
+  const mp = await import("./modelpace.mjs");
+  const on = { MODEL_PACE: "1", AP_SIDE_BY_SIDE: "6" };
+  check("model pace: off unless switched on; a person's own key and the local model never paced; six side by side share the minute",
+    [mp.spacingMs("gemini", { env: {} }), mp.spacingMs("gemini", { env: on, own: true }), mp.spacingMs("local", { env: on }), mp.spacingMs("gemini", { env: on }), mp.spacingMs("groq", { env: on }), mp.spacingMs("openrouter", { env: { MODEL_PACE: "1" } }), mp.spacingMs("unknown", { env: on })],
+    [0, 0, 0, 36000, 12000, 3000, 0]);
+  mp.resetPace();
+  const t0 = 1_000_000;
+  const first = mp.waitFor("groq", t0, { env: on });
+  await mp.pace("groq", { env: { MODEL_PACE: "0" } });
+  const offAfter = mp.waitFor("groq", t0, { env: on });
+  check("model pace: the first request waits nothing; with the switch off nothing is recorded or delayed",
+    [first, offAfter], [0, 0]);
+  // Six people's processes each held to 60 s x 6 / 30 = 12 s: together at most 30 a minute, each at most 5: nobody's turn taken by another.
+  const each = Math.floor(60_000 / mp.spacingMs("groq", { env: on }));
+  check("model pace: six people side by side on Groq (30 a minute) get 5 a minute each, together within the limit", [each, each * 6 <= 30], [5, true]);
+  mp.resetPace();
+}
+// apx/perf: the blocks read the full record once a day (and on any change to blocked.mjs), only new postings between.
+{
+  const fsB = await import("node:fs");
+  const src = fsB.readFileSync(new URL("./block.mjs", import.meta.url), "utf8");
+  const yml = fsB.readFileSync(new URL("./.github/workflows/measure.yml", import.meta.url), "utf8");
+  check("block.mjs: unset, the full record as before; BLOCK_SINCE_HOURS reads only postings found since then, and says so",
+    [/const since = sinceHours > 0 \? `&found_at=gte\.\$\{encodeURIComponent\(new Date\(Date\.now\(\) - sinceHours \* 3_600_000\)\.toISOString\(\)\)\}` : "";/.test(src), /jobs\?select=id,company,url,apply_url,status\$\{since\}&order=id\.asc/.test(src), /the full record once a day/.test(src)],
+    [true, true, true]);
+  check("measure.yml: the marker is per blocked.mjs version and per day; only a writing full read sets it; a missed lookup reads everything",
+    [/key: blockfull-\$\{\{ hashFiles\('blocked\.mjs'\) \}\}-day-\$\{\{ steps\.blockday\.outputs\.day \}\}\n\s+lookup-only: true/.test(yml),
+      /BLOCK_SINCE_HOURS: \$\{\{ steps\.blockfull\.outputs\.cache-hit == 'true' && '48' \|\| '' \}\}/.test(yml),
+      /if \[ -z "\$BLOCK_SINCE_HOURS" \] && \[ "\$APPLY" = "true" \]; then/.test(yml), (yml.match(/blockfull-/g) ?? []).length],
+    [true, true, true, 2]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

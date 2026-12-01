@@ -29,7 +29,8 @@ import { optionFromReply } from "./normalize.mjs";
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import "./quiet.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { recordOutcome, available, outOfService, withinShare, spend, cacheKey, cached, remember } from "./provision.mjs";
+import { recordOutcome, available, outOfService, withinShare, spend, cacheKey, cached, remember, isOwn } from "./provision.mjs";
+import { pace } from "./modelpace.mjs"; // apx/perf: each person's part of a shared model's minute (MODEL_PACE=1; off unless set)
 import { deidentify, reidentify, personalFacts, sensitiveQuestion, promptQuestion, leftoverPlaceholder, PLACEHOLDER_RULE } from "./deident.mjs";
 let MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
@@ -363,6 +364,7 @@ async function secondOpinion(prompt, maxTokens, temperature) {
     const model = await secondModel(p);
     if (!model) continue;
     try {
+      await pace(pid, { own: isOwn(pid) });
       note("request", p.name === "the local model" ? "local" : "second");
       const res = await fetch(`${p.base}/chat/completions`, {
         method: "POST",
@@ -459,6 +461,7 @@ async function geminiRouted(prompt, apiKey, maxTokens = 600, attempt = 0, temper
   const skipped = apiKey !== "local" && (outOfService("gemini") || !withinShare("gemini"));
   try {
     if (skipped) throw new Error("RATE_LIMIT");
+    if (apiKey !== "local") await pace("gemini", { own: isOwn("gemini") });
     const text = await geminiOnly(prompt, apiKey, maxTokens, attempt, temperature, hops);
     if (apiKey !== "local") { recordOutcome("gemini", 200); spend("gemini"); }
     return text;

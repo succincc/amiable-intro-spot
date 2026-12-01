@@ -26,9 +26,14 @@ const db = async (path, init = {}) => {
   return t ? JSON.parse(t) : null;
 };
 
+// apx/perf: between the day's full reads (and every change to blocked.mjs, measure.yml's marker), only the
+// postings found lately are read: a new posting is what can newly belong to a blocked employer; the full record
+// is read again once a day. Unset: the full record, as before.
+const sinceHours = Number(process.env.BLOCK_SINCE_HOURS || 0);
+const since = sinceHours > 0 ? `&found_at=gte.${encodeURIComponent(new Date(Date.now() - sinceHours * 3_600_000).toISOString())}` : "";
 const all = [];
 for (let from = 0; from < 60000; from += 1000) {
-  const rows = await db(`jobs?select=id,company,url,apply_url,status&order=id.asc&offset=${from}&limit=1000`);
+  const rows = await db(`jobs?select=id,company,url,apply_url,status${since}&order=id.asc&offset=${from}&limit=1000`);
   all.push(...rows);
   if (rows.length < 1000) break;
 }
@@ -51,4 +56,4 @@ for (let i = 0; i < kept.length; i += 50) {
 const sent = theirs.filter((j) => SENT.has(j.status)).length;
 let notes = 0;
 try { notes = ((await db("outreach?state=eq.sent&select=job_id&limit=5000")) ?? []).filter((o) => theirs.some((j) => j.id === o.job_id)).length; } catch { /* no such table for this person */ }
-console.log(`blocked employer: ${theirs.length} posting(s) on record ${JSON.stringify(by)}; ${pulled} not yet sent were set aside now, with any resume written for them removed; ${sent} had already been sent and cannot be recalled from here; follow-up emails already sent there: ${notes}`);
+console.log(`blocked employer${since ? ` (postings found in the last ${sinceHours} h; the full record once a day)` : ""}: ${theirs.length} posting(s) on record ${JSON.stringify(by)}; ${pulled} not yet sent were set aside now, with any resume written for them removed; ${sent} had already been sent and cannot be recalled from here; follow-up emails already sent there: ${notes}`);

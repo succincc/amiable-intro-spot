@@ -21,6 +21,7 @@
  * on a database without it, it counts and says so. Prints counts only.
  */
 import { guardLogs } from "./quiet.mjs";
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 guardLogs();
@@ -69,7 +70,19 @@ export function classTally(rows, classify = null) {
   };
 }
 
-/** The row kept for one person: their own counts, and the owner's catalogue (null for a member). */
+/**
+ * The shared catalogue the owner's round handed on (CATALOGUE_FILE), for a
+ * member's row: counts only, its shape checked; null when there is none.
+ */
+export function sharedCatalogue(file) {
+  if (!file) return null;
+  try {
+    const c = JSON.parse(fs.readFileSync(file, "utf8"));
+    return c && typeof c === "object" && !Array.isArray(c) && "candidates" in c ? { cold: c.cold ?? null, candidates: c.candidates ?? null, failed_by_class: c.failed_by_class ?? null } : null;
+  } catch { return null; }
+}
+
+/** The row kept for one person: their own counts, and the shared catalogue (the same for the owner and every member). */
 export function summaryBody({ asOf, mine, catalogue = null }) {
   return { v: 1, as_of: asOf, mine: { source: SOURCES.measured, as_of: asOf, ...mine }, catalogue };
 }
@@ -148,6 +161,11 @@ if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
       cold = prev?.body?.catalogue?.cold ?? null;
     }
     catalogue = { cold, candidates, failed_by_class: { ...classes, failed_read: failed.length, structured_column: hasDiscovery, classifier: Boolean(classify) } };
+    // apx/perf: handed on to every member's round in this job (counts only, nothing of anybody's).
+    if (env.CATALOGUE_FILE) { try { fs.writeFileSync(env.CATALOGUE_FILE, JSON.stringify(catalogue)); } catch { /* the members' rows keep the panel's own read */ } }
+  } else {
+    // apx/perf (owner requirement, 1 Dec): every active member is shown the same shared catalogue, from the owner's round.
+    catalogue = sharedCatalogue(env.CATALOGUE_FILE);
   }
   const body = summaryBody({ asOf, mine, catalogue });
   let saved = "counts only (APPLY=true saves)";

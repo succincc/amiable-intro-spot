@@ -16,6 +16,7 @@ import {
   type Cursor,
   type Json,
 } from "@/lib/companylist";
+import { catalogueAccess, keeperCandidates, keeperId, keptCatalogue } from "@/lib/catalogueread.server";
 
 // ============================================================================
 // companies.functions.ts: the Companies panel's numbers and lists without the
@@ -23,13 +24,15 @@ import {
 //
 //   getCompanySummary    one row (panel_summary, kept by the engine's
 //                        catsummary.mjs with the measure round), each figure
-//                        with its source and time; the shared catalogue only
-//                        for the owner. Until that row exists: exact counts,
+//                        with its source and time; the shared catalogue for
+//                        the owner and every active member (apx/perf,
+//                        catalogueread.server.ts). Until that row exists: exact counts,
 //                        a handful of HEAD queries, said to be live.
 //   listCompanies        the person's own employer list, 50 a page by name,
 //                        with a name search and a filter; the total on the
 //                        first page.
-//   listFailedEmployers  the owner's failed (or pending) candidates, 50 a
+//   listFailedEmployers  the catalogue's failed (or pending) candidates (the
+//                        owner's and every active member's same read), 50 a
 //                        page by name, with a name search and, where the
 //                        structured failure class is stored, a class filter.
 //
@@ -40,11 +43,6 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sb = any;
 
-async function isOwner(sb: Sb): Promise<boolean> {
-  const { data, error } = await sb.rpc("is_app_owner");
-  return !error && data === true;
-}
-
 async function exact(q: Sb): Promise<number | null> {
   const { count, error } = await q;
   return error ? null : (count ?? null);
@@ -54,9 +52,20 @@ export const getCompanySummary = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<CompanySummary> => {
     const sb = context.supabase as Sb;
-    const owner = await isOwner(sb);
+    // apx/perf: the catalogue for the owner and every active member alike; a member's comes from the keeper's (catalogueread.server.ts).
+    const access = await catalogueAccess(sb);
+    const owner = access.owner;
+    const shared = async (): Promise<{ [k: string]: Json } | null> => {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const keeper = await keeperId(supabaseAdmin);
+      return keeper ? ((await keptCatalogue(supabaseAdmin, keeper)) as { [k: string]: Json } | null) : null;
+    };
     const kept = await sb.from("panel_summary").select("body,as_of").maybeSingle();
-    if (!kept.error && kept.data?.body?.mine) return shapeSummary(kept.data.body, kept.data.as_of ?? null, owner);
+    if (!kept.error && kept.data?.body?.mine) {
+      const body = { ...kept.data.body };
+      if (!owner && access.member && !body.catalogue) body.catalogue = await shared();
+      return { ...shapeSummary(body, kept.data.as_of ?? null, access.member), owner };
+    }
     // Not kept yet (or the table is not on this database): counted now, exactly, without reading rows.
     const head = (t: string) => sb.from(t).select("id", { count: "exact", head: true });
     const asOf = new Date().toISOString();
@@ -83,7 +92,8 @@ export const getCompanySummary = createServerFn({ method: "POST" })
         failed_by_class: null,
       };
     }
-    return shapeSummary({ mine, catalogue }, asOf, owner, "live");
+    if (!owner && access.member) catalogue = await shared();
+    return { ...shapeSummary({ mine, catalogue }, asOf, access.member, "live"), owner };
   });
 
 export type CompanyRow = {
@@ -145,12 +155,21 @@ export const listFailedEmployers = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }): Promise<{ ok: boolean; rows: CandidateRow[]; next: Cursor | null; total: number | null; classFilter: "applied" | "none" | "unavailable"; message?: string }> => {
     const sb = context.supabase as Sb;
-    if (!(await isOwner(sb))) return { ok: false, rows: [], next: null, total: null, classFilter: "none", message: "Only the owner can see this list." };
+    // apx/perf: the owner reads as before; an active member reads the same catalogue rows, pinned to the keeper (catalogueread.server.ts).
+    const access = await catalogueAccess(sb);
+    if (!access.member) return { ok: false, rows: [], next: null, total: null, classFilter: "none", message: "Only an active member can see this list." };
+    let keeper: string | null = null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let admin: any = null;
+    if (!access.owner) {
+      ({ supabaseAdmin: admin } = await import("@/integrations/supabase/client.server"));
+      keeper = await keeperId(admin);
+      if (!keeper) return { ok: false, rows: [], next: null, total: null, classFilter: "none", message: "The list could not be read." };
+    }
     const first = !data.after;
     const run = async (withClass: boolean) => {
-      let q = sb
-        .from("company_candidates")
-        .select(`id,name,status,note,ats,checked_at${withClass ? ",failure_class:discovery->fail->>cls" : ""}`, first ? { count: "exact" } : undefined)
+      const cols = `id,name,status,note,ats,checked_at${withClass ? ",failure_class:discovery->fail->>cls" : ""}`;
+      let q = (access.owner || !keeper ? sb.from("company_candidates").select(cols, first ? { count: "exact" } : undefined) : keeperCandidates(admin, keeper, cols, first ? { count: "exact" } : undefined))
         .eq("status", data.status);
       if (data.q) q = q.ilike("name", `%${data.q}%`);
       if (withClass && data.failureClass) q = q.filter("discovery->fail->>cls", "eq", data.failureClass);

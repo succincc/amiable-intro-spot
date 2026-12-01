@@ -319,6 +319,44 @@ jobs:
         with:
           node-version: "20"
 
+      # apx/perf (peek.mjs): before a browser is installed, whether this lane
+      # has anything it could claim. The claim's own query, widened to every
+      # tier, with the same pass-overs (held systems, own-site hold, shard):
+      # a superset of what the claim could take. A lane where every person
+      # has nothing claimable ends here after a handful of requests, with no
+      # browser install and no applier start-up (~78 requests). The lane that
+      # leads the round, a run started by hand, and any read in doubt run as
+      # before; PEEK_LANES=0 (repository variable) switches this off.
+      - name: Anything claimable in this lane
+        id: peek
+        if: ${{ matrix.lane != '' && vars.PEEK_LANES != '0' }}
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ATS_ONLY: ${{ matrix.lane }}
+          RADIUS_MILES: ${{ github.event.inputs.radius || '' }}
+          RESPECT_AUTOPILOT: ${{ github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true' }}
+          OWN_SITE_HOLD: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.submit != 'true' && github.event.inputs.as_scheduled != 'true') && '0' || '1' }}
+          HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
+          FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
+          FORUSERS_FAIR: ${{ vars.FORUSERS_FAIR || '' }}
+          FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
+          FORUSERS_CAPACITY: ${{ vars.FORUSERS_CAPACITY || '' }}
+          PEEK_FILE: ${{ runner.temp }}/peek.txt
+        run: |
+          case "$ATS_ONLY" in *"#"*) export FORUSERS_SHARD="${ATS_ONLY#*#}"; export ATS_ONLY="${ATS_ONLY%%#*}" ;; esac
+          node forusers.mjs peek.mjs || true
+          RUN=$(node peek.mjs decide 2>/dev/null || echo true)
+          case "$RUN" in false) ;; *) RUN=true ;; esac
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          if [ "$RUN" = false ]; then
+            echo "nothing claimable in this lane for anybody: no browser installed, the applier not started"
+            { echo "### ${{ matrix.lane }}"; echo "- nothing claimable: lane ended before the browser install (peek.mjs)"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Installed in a directory of its own, then linked in.
       #
       # Running `npm install playwright` in the repo root makes npm reconcile
@@ -336,6 +374,7 @@ jobs:
       # The key pins the Playwright version, so a version bump misses the
       # cache and reinstalls exactly once.
       - name: Restore Playwright + Chromium
+        if: ${{ steps.peek.outputs.run != 'false' }}
         id: pw-cache
         uses: actions/cache@v4
         with:
@@ -345,6 +384,7 @@ jobs:
           key: pw-1.63.0-${{ runner.os }}
 
       - name: Install Playwright + Chromium
+        if: ${{ steps.peek.outputs.run != 'false' }}
         run: |
           set -euo pipefail
           PW_DIR="$HOME/pw"
@@ -384,12 +424,14 @@ jobs:
       # The rules that decide things without a browser — what goes on a
       # resume, who a note may be sent to, what counts as fresh. One second.
       - name: Unit checks
+        if: ${{ steps.peek.outputs.run != 'false' }}
         run: node unit.mjs
 
       # The form self-test is the gate job's, once for the round. What a
       # lane still checks for itself is what can differ on its own machine:
       # that the browser it was given starts.
       - name: This lane's browser starts
+        if: ${{ steps.peek.outputs.run != 'false' }}
         run: node -e "import('playwright').then(async ({chromium})=>{const b=await chromium.launch();await b.close();console.log('browser starts')})"
 
       # The printed resume is also read back with pdfjs (resumeverify.mjs),
@@ -397,6 +439,7 @@ jobs:
       # Playwright, in about four seconds; where it cannot be, pdftotext
       # reads the resume back instead and nothing else changes.
       - name: Resume reader
+        if: ${{ steps.peek.outputs.run != 'false' }}
         continue-on-error: true
         run: npm install --prefix "$HOME/pdfjs" --no-audit --no-fund --omit=optional pdfjs-dist@6.5.438 >/dev/null 2>&1 || echo "pdfjs not installed; pdftotext reads the resume back"
 
@@ -408,7 +451,7 @@ jobs:
       # Does nothing until the employer_addresses migration is applied.
       # Counts only in the log.
       - name: Previous employers' addresses (before the round)
-        if: matrix.lane == 'other' || github.event.inputs.ats == 'paylocity'
+        if: ${{ steps.peek.outputs.run != 'false' && (matrix.lane == 'other' || github.event.inputs.ats == 'paylocity') }}
         continue-on-error: true
         timeout-minutes: 8
         env:
@@ -422,6 +465,7 @@ jobs:
           node forusers.mjs employerprep.mjs
 
       - name: Apply
+        if: ${{ steps.peek.outputs.run != 'false' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -475,6 +519,8 @@ jobs:
           # among the people of the run. Empty: the providers' documented
           # free limits for the shared keys that are set.
           MODEL_POOL_PER_DAY: ${{ vars.MODEL_POOL_PER_DAY || '' }}
+          # apx/perf modelpace.mjs: each person's part of a shared model's minute; off unless the variable is 1.
+          MODEL_PACE: ${{ vars.MODEL_PACE || '' }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}
           # Per run. Eight scheduled runs a day, so this is also the ceiling
           # on a day's volume whatever daily_cap says: at 25 the cap could
