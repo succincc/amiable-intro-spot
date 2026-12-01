@@ -53,3 +53,15 @@ export function heldByRest(row, rested, sentToday = 0) {
   if (Number(sentToday) > 0) return false;
   return rested.has(restKey(row?.company, row?.ats));
 }
+
+/**
+ * A posting whose sign-in was not tried at all because the same portal's
+ * sign-in refused an earlier posting in that run (apply.mjs WALLED_HOSTS).
+ * It says nothing about the posting itself, so it is never "the same stop
+ * after a retry" (which ends its re-offers for good: 14 of the owner's 24
+ * login loops, verify 46565688016, Workday 9 and SuccessFactors 5), and the
+ * attempt the claim took is given back, as for an outage. It stays parked
+ * (login): a portal refusing sign-in is not visited once a posting a round. Pure.
+ */
+export const NOT_TRIED_HERE = /this portal's sign-in already refused an earlier job in this run/i;
+export const notTriedHere = (outcome) => outcome?.help_reason === "login" && NOT_TRIED_HERE.test(String(outcome?.note ?? ""));

@@ -8483,6 +8483,19 @@ if (process.features?.typescript) {
     [[...rested], sr.heldByRest({ company: "Alder Health", ats: "ukg" }, rested), sr.heldByRest({ company: "Alder Health", ats: "oracle" }, rested),
      sr.heldByRest({ company: "Alder Health", ats: "ukg", reoffered_for: "fix" }, rested), sr.heldByRest({ company: "Alder Health", ats: "ukg" }, rested, 1), sr.heldByRest({ company: "Cedar Co", ats: "ukg" }, rested)],
     [["alder health|ukg"], true, false, false, false, false]);
+  // A posting not tried at all (its portal refused an earlier posting's sign-in this run): never its own repeat stop;
+  // those already marked so are offered once (refixed.mjs walled-not-tried), never one with a press on record.
+  const rf = await import("./refixed.mjs");
+  const WALLED = "this portal's sign-in already refused an earlier job in this run; not trying it again";
+  const markedRow = (ats, extra = {}) => ({ status: "needs_help", ats, help_reason: "login", last_error: `${WALLED} ${rf.MARK}`, updated_at: "2026-12-01T05:00:00Z", ...extra });
+  check("thru3: a sign-in not tried (an earlier posting's refused this run) is not the posting's own stop; marked ones offered once, never pressed ones",
+    [sr.notTriedHere({ help_reason: "login", note: WALLED }), sr.notTriedHere({ help_reason: "login", note: `Could not get past the sign-in wall: ${WALLED}.` }), sr.notTriedHere({ help_reason: "login", note: "sign-in did not complete" }), sr.notTriedHere({ help_reason: "error", note: WALLED }),
+     rf.refixedStop(markedRow("workday"))?.key, rf.refixedStop(markedRow("workday", { reoffered_for: "walled-not-tried" })), rf.refixedStop(markedRow("workday", { updated_at: "2026-12-01T09:00:00Z" })), rf.markedOfferable(markedRow("workday", { submitted_at: "2026-12-01T04:00:00Z" }))],
+    [true, true, false, false, "walled-not-tried", null, null, false]);
+  const applySrc = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("thru3: apply.mjs: sameStopAgain passes over a not-tried stop; its attempt given back; the claim reads the rest by board",
+    [/export function sameStopAgain[\s\S]{0,400}if \(notTriedHere\(outcome\)\) return false;/.test(applySrc), /if \(!DRY_RUN && notTriedHere\(outcome\)\) patch\.attempts = Math\.max\(0, \(job\.attempts \?\? 1\) - 1\);/.test(applySrc), /heldByRest\(row, SIGNIN_RESTED, SENT_TO\.get\(companyOf\(row\)\) \?\? 0\)\) continue;/.test(applySrc), /CHECKED\.set\(k, Math\.max\(CHECKED\.get\(k\) \?\? 0, 3\)\)/.test(applySrc)],
+    [true, true, true, false]);
   // The reports know the rest now: claimtrace's verdict and the watchdog's class.
   process.env.CLAIMTRACE_IMPORT_ONLY = "1";
   const ct = await import("./claimtrace.mjs");

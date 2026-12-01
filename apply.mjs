@@ -34,7 +34,7 @@ import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, c
 import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
-import { signInRested, heldByRest } from "./signinrest.mjs";
+import { signInRested, heldByRest, notTriedHere } from "./signinrest.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -623,6 +623,8 @@ const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
  */
 export function sameStopAgain(job, outcome) {
   if (!RETRYABLE_PARKED.includes(String(outcome?.help_reason ?? ""))) return false;
+  // fc-thru3: not tried at all (an earlier posting's sign-in refused this run): never a repeat of its own stop.
+  if (notTriedHere(outcome)) return false;
   const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").replace(NOT_PRESSED, "").trim();
   const now = String(outcome?.note ?? "").trim();
   // The note as it is kept: a stop on a held default fact named as the fact.
@@ -17312,6 +17314,8 @@ const main = async () => {
         patch.help_reason = null;
         if (!String(job.last_error ?? "").startsWith(PORTAL_DOWN_NOTE)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
       }
+      // fc-thru3: a posting whose sign-in was not tried (the portal refused an earlier one this run): its attempt given back.
+      if (!DRY_RUN && notTriedHere(outcome)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
       // The note is kept either way: on a dry run it is the only record of
       // what the applier saw on that form.
       if (outcome.note) patch.last_error = outcome.note;
