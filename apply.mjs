@@ -47,7 +47,7 @@ import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpeci
 import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { holdToFixtures, fenceFor, fenceLine } from "./testfence.mjs";
-import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
+import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines, vendorHost } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
@@ -69,7 +69,9 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
-import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen } from "./paylocity.mjs";
+import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf } from "./paylocity.mjs";
+import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
+import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
@@ -8989,6 +8991,92 @@ const UKG_LOOKED = { done: false };
 // Jobs whose phone box has been typed into again, key by key, once.
 const RETYPED = new Set();
 
+// Previous employers' street addresses (employerhistory.mjs): the person's
+// stored rows, read once a round; null until read, { rows: null } where the
+// table is not there yet (every such box then stays the person's).
+const HISTORY = { rows: undefined, roles: [], enriched: false };
+// Why a posting's previous-employer address waits for the person, by job.
+const HISTORY_WAIT = new Map();
+
+/** The employer's own site from the catalogue (never a hiring system's host), or null. */
+async function employerSite(role) {
+  const name = String(role?.employer ?? "").replace(/[%*,()]/g, " ").trim();
+  if (!name) return null;
+  const rows = (await db(`company_candidates?select=name,resolved_url,careers_url&name=ilike.${encodeURIComponent(name)}&limit=5`).catch(() => [])) ?? [];
+  for (const r of rows) {
+    if (employerKey(r.name) !== role.key) continue;
+    for (const u of [r.careers_url, r.resolved_url]) {
+      if (!u || vendorHost(u)) continue;
+      try { return new URL(u).hostname; } catch { /* not an address */ }
+    }
+  }
+  return null;
+}
+
+/** A page of an employer's own site, read once and politely (its robots.txt kept to). */
+const ROBOTS_SEEN = new Map();
+async function employerPage(url) {
+  const host = new URL(url).hostname;
+  if (!ROBOTS_SEEN.has(host)) {
+    const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    ROBOTS_SEEN.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
+  }
+  const rules = ROBOTS_SEEN.get(host);
+  if (rules && !robotsAllow(rules, url)) return { status: 0, text: "" };
+  const res = await fetch(url, { headers: { "User-Agent": CONTEXT_OPTIONS.userAgent, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(12000) });
+  return { status: res.status, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
+}
+
+/** The person's previous employers' addresses, read (and enriched) once a round. */
+async function historyAddresses(profile, job) {
+  if (HISTORY.rows !== undefined) return HISTORY;
+  await allRoles().catch(() => "");
+  const latest = await workHistory(profile, job).catch(() => null);
+  HISTORY.roles = rolesFrom(ROLE_ROWS, latest?.company ? [{ name: latest.company, position: latest.title }] : []);
+  HISTORY.rows = await loadStored(db).catch(() => null);
+  if (HISTORY.rows === null) {
+    console.log(`    employer history: the private address table is not there yet; every previous employer's address stays the person's (${HISTORY.roles.length} role(s) on file)`);
+    return HISTORY;
+  }
+  if (!HISTORY.enriched) {
+    HISTORY.enriched = true;
+    const save = (row) => db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) });
+    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
+    if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own town, ${c.asked} asked of the person, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
+    HISTORY.rows = (await loadStored(db).catch(() => HISTORY.rows)) ?? HISTORY.rows;
+  }
+  return HISTORY;
+}
+
+/**
+ * A previous employer's address box: given only what the person confirmed
+ * or what their own town settled; otherwise left empty and the reason kept
+ * for the posting's stop note.
+ */
+async function fillHistoryBox(page, el, block, label, profile, job) {
+  const id = await el.getAttribute("id").catch(() => null);
+  const kind = addressKind(id, label);
+  if (!kind) return { ok: false, how: "not an address box" };
+  if (kind === "country") return { ok: false, how: "the page's own country left as it is" };
+  const h = await historyAddresses(profile, job);
+  const tag = block.employer ? employerTag(block.employer) : "an employer not named in the block";
+  const wait = (why) => {
+    const set = HISTORY_WAIT.get(job.id) ?? new Set();
+    set.add(`${tag}: ${why}`);
+    HISTORY_WAIT.set(job.id, set);
+    return { ok: false, how: `left for the person (${why})` };
+  };
+  if (h.rows === null) return wait("no confirmed address on file yet");
+  const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city);
+  if (!got.address) return wait(got.why);
+  const a = got.address;
+  const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state }[kind];
+  if (!want) return { ok: false, how: "nothing on file for this box" };
+  if (kind === "pick") return fillBox(page, el, "pick", want);
+  await el.fill("", { timeout: 3000 }).catch(() => {});
+  return fillBox(page, el, "line", want);
+}
+
 /**
  * "How many accounts were in your most recent book?" over "Under 50",
  * "50 to 150", "150 to 300", "300+": a list that is nothing but sizes.
@@ -12414,6 +12502,19 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
             continue;
           }
+          // A previous employer's address block (employerhistory.mjs,
+          // paylocity.mjs): only a confirmed or exactly settled address is
+          // typed; the home address never is, and nothing is guessed.
+          if (isPaylocityHost(hostOf(page.url())) && addressKind(await el.getAttribute("id").catch(() => null), label)) {
+            const block = await historyBlockOf(el);
+            if (block) {
+              if (existing && existing.trim()) { skips.prefilled++; continue; }
+              const got = await fillHistoryBox(page, el, block, label, profile, job);
+              console.log(`    previous employer's address: "${label.slice(0, 20)}" ${got.how}`);
+              if (got.ok) filled++;
+              continue;
+            }
+          }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
           const want =
             answerQuestion(label, profile) ??
@@ -14190,10 +14291,11 @@ async function applyToJobOnce(context, job, profile, answers) {
         // one of the kinds tried again after each change.
         help_reason: /social security|\bssn\b|date of birth|birth ?date/i.test(missing.join("; ")) ? "private_detail" : "incomplete",
         filled,
-        note:
+        note: (
+          (HISTORY_WAIT.has(job.id) ? `A previous employer's street address is the person's to confirm (${[...HISTORY_WAIT.get(job.id)].slice(0, 2).join("; ")}). ` : "") +
           `Filled ${filled} fields, but ${missing.length} required item` +
           `${missing.length === 1 ? " is" : "s are"} still empty — submitting would be ` +
-          `rejected. Stopped before clicking: ${list}`.slice(0, 300),
+          `rejected. Stopped before clicking: ${list}`).slice(0, 300),
       };
     }
 

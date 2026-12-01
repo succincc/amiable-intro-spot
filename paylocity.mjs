@@ -89,6 +89,16 @@ export async function fillHomeBox(page, el, want) {
   const id = await el.getAttribute("id").catch(() => null);
   const kind = homeBox(id);
   if (!kind || !String(want ?? "").trim()) return { ok: false, how: "not this block" };
+  return fillBox(page, el, kind, want, id === "public-site-address-country");
+}
+
+/**
+ * One box of an address block answered: "line" typed and kept (suggestions
+ * closed unchosen), "pick" chosen only by a line that is exactly the answer.
+ * A country pick is never chosen: what the page drew is left as it is.
+ */
+export async function fillBox(page, el, kind, want, isCountry = false) {
+  if (!String(want ?? "").trim()) return { ok: false, how: "nothing to give" };
   if (kind === "line") {
     await el.click({ timeout: 3000 }).catch(() => {});
     await el.fill("", { timeout: 3000 }).catch(() => {});
@@ -106,7 +116,7 @@ export async function fillHomeBox(page, el, want) {
   // Country: the general reading of its label ("...-address-country") asks
   // for the street, never a country. What the page itself drew is left as it
   // is, and nothing is chosen for the person.
-  if (id === "public-site-address-country") return { ok: false, how: before ? "the page's own choice left as it is" : "nothing chosen (no country asked of the record here)" };
+  if (isCountry) return { ok: false, how: before ? "the page's own choice left as it is" : "nothing chosen (no country asked of the record here)" };
   await el.click({ timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(500);
   // Only lines drawn after the press, visible, whose words are exactly the answer.
@@ -130,4 +140,55 @@ export async function fillHomeBox(page, el, want) {
   const after = drawnChoice(await drawn(el));
   const held = String(await el.inputValue().catch(() => "")).trim();
   return { ok: sameChoice(after, want) || sameChoice(held, want), how: "chosen from its list" };
+}
+
+// ---------------------------------------------------------------------------
+// A previous employer's address block (employerhistory.mjs).
+//
+// The work-history part of the application repeats the address block for
+// each employer. Its boxes are told apart from the home block's by their ids
+// (the home block's are exactly HOME_ADDRESS) and tied to an employer by the
+// employer's name box in the same part of the form. Only an address the
+// person confirmed, or one their own town for the role settled, is given;
+// nothing else is typed, and the home address never is.
+
+/** Which box of an address block an id or label is: line, line2, city, pick, zip, country; null otherwise. */
+export function addressKind(id, label = "") {
+  const s = `${String(id ?? "")} ${String(label ?? "")}`.toLowerCase();
+  if (!/address|street|city|state|zip|postal|country/.test(s)) return null;
+  if (/country/.test(s)) return "country";
+  if (/address[-_ ]?(line)?[-_ ]?2\b|address-2|suite|apt/.test(s)) return "line2";
+  if (/address[-_ ]?(line)?[-_ ]?1\b|address-1|street/.test(s)) return "line";
+  if (/\bcity\b|-city/.test(s)) return "city";
+  if (/zip|postal/.test(s)) return "zip";
+  if (/\bstate\b|-state|us-state|province|region/.test(s)) return "pick";
+  return null;
+}
+
+/**
+ * Whether an element sits in a previous employer's block: the employer's name
+ * typed in that block, and the town that block's own City box holds; null
+ * where it is the home block or no employer box shares its part of the form.
+ */
+export async function historyBlockOf(el) {
+  return el
+    .evaluate((n) => {
+      if (/^public-site-address-(address-1|address-2|city|us-state|zip|country)$/.test(n.id ?? "")) return null;
+      const label = (x) => {
+        const id = x.getAttribute("id");
+        const l = (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) || x.closest("label");
+        return `${l?.innerText ?? ""} ${x.getAttribute("aria-label") ?? ""} ${x.getAttribute("name") ?? ""} ${id ?? ""}`.toLowerCase();
+      };
+      let box = n.parentElement;
+      for (let d = 0; box && d < 10; d++, box = box.parentElement) {
+        if (box.querySelector("#public-site-address-address-1")) return null;
+        const boxes = [...box.querySelectorAll("input:not([type=hidden]), select")].filter((x) => x !== n);
+        const emp = boxes.find((x) => /\b(employer|company)( name)?\b/.test(label(x)) && !/address|phone|email|city|state|zip|country|website/.test(label(x)));
+        if (!emp) continue;
+        const city = boxes.find((x) => /\bcity\b|-city/.test(label(x)));
+        return { employer: String(emp.value ?? "").trim().slice(0, 120), city: String(city?.value ?? "").trim().slice(0, 60) };
+      }
+      return null;
+    })
+    .catch(() => null);
 }
