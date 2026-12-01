@@ -94,10 +94,12 @@ export function corpusLines(before, after, labels) {
 async function corpusMain() {
   const sets = await import("./loadtest/mail-corpus.mjs");
   const { LABELS } = sets;
-  // node mailaudit.mjs corpus [tuned | heldout | heldout2 | heldout3]: the tuned set by default.
+  // node mailaudit.mjs corpus [tuned | heldout | heldout2 | heldout3 | heldout4 | heldout5]: the tuned set by default.
   const which = process.argv[3] ?? "tuned";
   const corpus =
-    which === "heldout3" ? (await import("./loadtest/mail-corpus3.mjs")).heldOut3Corpus()
+    which === "heldout5" ? (await import("./loadtest/mail-corpus5.mjs")).heldOut5Corpus()
+    : which === "heldout4" ? (await import("./loadtest/mail-corpus4.mjs")).heldOut4Corpus()
+    : which === "heldout3" ? (await import("./loadtest/mail-corpus3.mjs")).heldOut3Corpus()
     : which === "heldout2" ? sets.heldOut2Corpus() : which === "heldout" ? sets.heldOutCorpus() : sets.mailCorpus();
   const after = corpusScore(await import("./src/lib/classify.server.ts"), corpus);
   let before = null;

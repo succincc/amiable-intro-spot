@@ -171,3 +171,29 @@ export function heldOut5Corpus() {
     return { id: 5001 + i, label, subject: fill(subject), body: fill(body), company: co, role };
   });
 }
+
+// FIFTH REVIEW SET (14): look-alikes written after H4's and H5's fixes to
+// attack the phrases they added (closed applications, "cannot offer you a
+// position", conditional asks, moved interviews, a recruiter's first word).
+// Tuned on, so not held out; its first reading is in fc-mail2.md.
+const REVIEW5 = [
+  ["status_update", "Your application", "Hi Alex, as you asked, we have closed your application for the Copy Editor role. You are welcome to apply again at any time."],
+  ["status_update", "Interviews", "Hi Alex, we will not be scheduling interviews until the new year because of the holidays. Your application remains active."],
+  ["receipt", "Application received", "Thank you for applying for the Dispatcher position. We will review your application, and if the hiring manager would like to set up a call, a recruiter will contact you."],
+  ["interview", "Interview moved", "Hi Alex, your interview with the team lead has been moved to Friday at 2:00 PM. The location is unchanged."],
+  ["other", "Kitchen remodel", "Hi Alex, I'm hiring a contractor for my kitchen remodel. Would you be interested in giving me a quote?"],
+  ["other", "Your apartment search", "We cannot offer you a lease at this time. Please check back next month for available units."],
+  ["status_update", "Re: Data Engineer", "Hi Alex, we're not able to offer you a decision yet - the hiring manager is still interviewing. I'll update you next week."],
+  ["interview", "Re: Copy Editor", "Hi Alex, thanks for applying! I'd love to set up a call this week. Are you free Wednesday at 10?"],
+  ["receipt", "Thanks for applying", "Thanks for applying to the Library Associate role. If we'd like to move forward, we'll reach out to schedule an interview. No reply needed."],
+  ["other", "Neighborhood update", "The community garden application window has closed. Plots will be assigned next week."],
+  ["other", "Your loan", "Unfortunately we are unable to offer you a loan at this time based on the information provided."],
+  ["status_update", "Your references", "Hi Alex, we have now received both of your references for the Loan Officer position and will be in touch with a decision soon."],
+  ["recruiter_inquiry", "Data Engineer roles", "Hi Alex, I'm hiring a Data Engineer for a client in fintech. Your experience looks like a great fit - would you like to hear more about the position?"],
+  ["interview", "Change of plan", "Hi Alex, could we move your interview to tomorrow at 11 instead? The hiring manager has a conflict this afternoon."],
+];
+
+/** The fifth review set, as written. */
+export function review5Corpus() {
+  return REVIEW5.map(([label, subject, body], i) => ({ id: 5501 + i, label, subject, body, company: "", role: "" }));
+}
