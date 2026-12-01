@@ -379,13 +379,31 @@ def signal_990(employees):
 
 
 # ---- NCES CCD LEA directory: school districts with their website ----
+# The LEA directory files NCES has published (school year 2023-24, 2022-23, 2021-22), newest first. files.asp builds its
+# list in the browser, so a plain request finds no name there; these are tried in turn and the first that answers is read.
+CCD_LEA_FILES = ["ccd_lea_029_2324_w_1a_073124.zip", "ccd_lea_029_2223_w_1a_083023.zip", "ccd_lea_029_2122_w_1a_071722.zip"]
+
+
 def read_ccd(get, states, work, ua):
-    page = get("https://nces.ed.gov/ccd/files.asp").decode("utf-8", "replace")
-    names = sorted(set(re.findall(r'(ccd_lea_029_\d{4}_w_[0-9a-z]+_\d{6}\.zip)', page)))
-    if not names:
-        raise RuntimeError("no LEA directory file listed")
+    try:
+        page = get("https://nces.ed.gov/ccd/files.asp").decode("utf-8", "replace")
+    except Exception:
+        page = ""
+    listed = sorted(set(re.findall(r'(ccd_lea_029_\d{4}_w_[0-9a-z]+_\d{6}\.zip)', page)), reverse=True)
+    names = listed + [n for n in CCD_LEA_FILES if n not in listed]
     path = os.path.join(work, "ccd.zip")
-    download("https://nces.ed.gov/ccd/Data/zip/" + names[-1], path, ua)
+    tried, got = [], None
+    for n in names:
+        try:
+            download("https://nces.ed.gov/ccd/Data/zip/" + n, path, ua)
+            if zipfile.is_zipfile(path):
+                got = n
+                break
+            tried.append(f"{n[12:16]}: not a zip")
+        except urllib.error.HTTPError as e:
+            tried.append(f"{n[12:16]}: HTTP {e.code}")
+    if not got:
+        raise RuntimeError("no LEA directory file answered: " + ", ".join(tried))
     out = []
     with zipfile.ZipFile(path) as z:
         member = next(n for n in z.namelist() if n.lower().endswith((".csv", ".txt")))
@@ -397,7 +415,7 @@ def read_ccd(get, states, work, ua):
         if st not in states or (r.get("SY_STATUS_TEXT") or "Open").lower() not in ("open", "added", "new", "changed boundary/agency", "reopened"):
             continue
         out.append({"id": r.get("LEAID"), "name": r.get("LEA_NAME"), "website": r.get("WEBSITE"), "city": r.get("LCITY"), "state": st, "zip": r.get("LZIP"), "type": r.get("LEA_TYPE_TEXT")})
-    return out, {"file": names[-1]}
+    return out, {"file": got, "listed_on_page": len(listed), "tried": tried}
 
 
 def download(url, path, ua, chunk=1 << 22):
@@ -408,6 +426,32 @@ def download(url, path, ua, chunk=1 << 22):
             if not b:
                 break
             f.write(b)
+
+
+def _ccd_selftest():
+    """read_ccd with no network: files.asp refuses, the newest pinned file is missing, the next one is read."""
+    import tempfile
+    global download
+    csv_text = ("SCHOOL_YEAR,ST,LEA_NAME,LEAID,LCITY,LZIP,PHONE,WEBSITE,SY_STATUS_TEXT,LEA_TYPE_TEXT\n"
+                "2022-2023,NJ,Red Bank Borough School District,3413500,RED BANK,07701,(732) 555-0100,http://www.rbb.k12.nj.us,Open,Regular local school district\n"
+                "2022-2023,NJ,Old Closed District,3400001,TRENTON,08608,,,Closed,Regular local school district\n"
+                "2022-2023,NY,Albany City School District,3600001,ALBANY,12207,,http://www.albanyschools.org,Open,Regular local school district\n")
+
+    def fake(url, path, ua):
+        if "_2324_" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("ccd_lea_029_2223_w_1a_083023.csv", csv_text)
+
+    def no_page(url):
+        raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
+    real, download = download, fake
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            rows, info = read_ccd(no_page, {"NJ"}, d, "test")
+    finally:
+        download = real
+    return [[[r["name"], r["website"], r["city"], r["zip"], sorted(r)] for r in rows], info["file"], info["tried"]]
 
 
 def selftest():
@@ -429,6 +473,7 @@ def selftest():
         "p990": parse_990(b'<Return><ReturnHeader><ReturnTypeCd>990</ReturnTypeCd><TaxYr>2024</TaxYr><Filer><EIN>221234567</EIN><USAddress><StateAbbreviationCd>NJ</StateAbbreviationCd></USAddress></Filer></ReturnHeader>'
                           b'<ReturnData><IRS990><WebsiteAddressTxt>www.shorehealth.org</WebsiteAddressTxt><TotalEmployeeCnt>312</TotalEmployeeCnt></IRS990></ReturnData></Return>'),
         "signal990": [signal_990(312), signal_990(12), signal_990(1), signal_990(0)],
+        "ccd": _ccd_selftest(),
     }
 
 
