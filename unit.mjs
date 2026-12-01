@@ -7793,7 +7793,9 @@ if (process.features?.typescript) {
   check("monitor: priority by place — NJ's priority counties, around them, the rest of NJ, NY/PA, the East Coast, elsewhere", geo.map(mo.geoRank), [0, 0, 0, 1, 2, 3, 3, 4, 5]);
   const plan = mo.planShards(geo, 3);
   const assigned = geo.map((r) => mo.shardOf(r, plan));
-  check("monitor: partitions (state and ZIP3) packed whole into at most n shards, priority first, every employer in exactly one", [plan.shards.length, assigned.every(Boolean), assigned[0] === assigned[1], assigned[0], plan.shards.reduce((n, s) => n + s.employers, 0), mo.planShards(geo, 50).shards.length <= mo.MAX_SHARDS, mo.partitionKey(geo[8])], [3, true, true, "s0", 9, true, "TX-xxx"]);
+  const bigger = [...geo, ...Array.from({ length: 6 }, (_, i) => ({ domain: `nj${i}.com`, state: "NJ", zip3: "088" })), ...Array.from({ length: 4 }, (_, i) => ({ domain: `ny${i}.com`, state: "NY", zip3: "100" }))];
+  const bplan = mo.planShards(bigger, 3);
+  check("monitor: partitions (state and ZIP3) packed whole into at most n shards, the largest first to the emptiest (about equal sizes), every employer in exactly one", [plan.shards.length, assigned.every(Boolean), assigned[0] === assigned[1], plan.shards.reduce((n, s) => n + s.employers, 0), mo.planShards(geo, 50).shards.length <= mo.MAX_SHARDS, mo.partitionKey(geo[8]), bplan.shards.map((x) => x.employers), Object.values(bplan.of).length], [3, true, true, 9, true, "TX-xxx", [7, 6, 6], 8]);
   check("monitor: the same list always gives the same plan (shards are stable between runs)", JSON.stringify(mo.planShards([...geo].reverse(), 3)), JSON.stringify(plan));
   const a1 = mo.allocateLooks(100, { nj: 500, ny_pa: 500, east: 500, remote: 500 });
   const a2 = mo.allocateLooks(100, { nj: 10, ny_pa: 500, east: 500, remote: 0 });

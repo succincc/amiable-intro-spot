@@ -127,35 +127,33 @@ export function partitionKey(row) {
 export const MAX_SHARDS = 8;
 /**
  * Partitions packed into at most n shards (never more than MAX_SHARDS), whole
- * partitions only, in priority order, each shard about the same size.
+ * partitions only: the largest first, each to the shard holding least so far
+ * (ties to the lower shard), so the shards come out about the same size and
+ * each holds partitions of every region. Inside a shard the looks are
+ * ordered by priority and spread by the owner's shares (orderLooks), so every
+ * shard works on the priority counties first and keeps the 60/20/15/5 mix.
+ * The same list always gives the same plan.
  * Returns { shards: [{ id, partitions, employers }], of: { partition: shard id } }.
  */
 export function planShards(rows, n) {
   const k = Math.max(1, Math.min(MAX_SHARDS, Math.floor(Number(n) || 1)));
   const count = new Map();
-  const rank = new Map();
   for (const r of rows ?? []) {
     const p = partitionKey(r);
     count.set(p, (count.get(p) ?? 0) + 1);
-    rank.set(p, Math.min(rank.get(p) ?? 9, geoRank(r)));
   }
-  const parts = [...count.keys()].sort((a, b) => rank.get(a) - rank.get(b) || (a < b ? -1 : a > b ? 1 : 0));
-  const total = [...count.values()].reduce((a, b) => a + b, 0);
-  const shards = Array.from({ length: k }, (_, i) => ({ id: `s${i}`, partitions: [], employers: 0 }));
-  let i = 0;
-  let done = 0;
+  const parts = [...count.keys()].sort((a, b) => count.get(b) - count.get(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const shards = Array.from({ length: Math.min(k, Math.max(1, parts.length)) }, (_, i) => ({ id: `s${i}`, partitions: [], employers: 0 }));
   for (const p of parts) {
-    // Move on once this shard holds its share of what is left to place.
-    const left = shards.length - i;
-    if (i < k - 1 && shards[i].employers > 0 && shards[i].employers >= (total - done + shards[i].employers) / left) i++;
-    shards[i].partitions.push(p);
-    shards[i].employers += count.get(p);
-    done += count.get(p);
+    let best = shards[0];
+    for (const sh of shards) if (sh.employers < best.employers) best = sh;
+    best.partitions.push(p);
+    best.employers += count.get(p);
   }
-  const used = shards.filter((s) => s.partitions.length);
+  for (const sh of shards) sh.partitions.sort();
   const of = {};
-  for (const s of used) for (const p of s.partitions) of[p] = s.id;
-  return { shards: used, of };
+  for (const sh of shards) for (const p of sh.partitions) of[p] = sh.id;
+  return { shards, of };
 }
 
 /** The shard a row belongs to under a plan (null: a partition the plan never saw). */
