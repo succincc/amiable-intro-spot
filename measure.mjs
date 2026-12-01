@@ -464,6 +464,16 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   const BANDS = [15, 25, 30, 40, 50, 75];
   const bands = Object.fromEntries(BANDS.map((b) => [b, 0]));
   let written = 0;
+  // Far by the places it names, with places not named ("A +2 more"): not
+  // measured, as one the geocoder could not find is not (held as unplaced
+  // on a search that keeps only what it can place; tried again later).
+  const partlyNamed = async (job) => {
+    tally.partlyNamed = (tally.partlyNamed ?? 0) + 1;
+    if (APPLY && STRICT) {
+      await db(`jobs?id=eq.${job.id}&status=in.(new,queued,review)`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "skipped", skip_reason: UNPLACED }) }).catch(() => {});
+      tally.setAside = (tally.setAside ?? 0) + 1;
+    }
+  };
 
   for (const job of jobs) {
     const bucket = (byAts[job.ats ?? "none"] ??= { within: 0, beyond: 0, unknown: 0 });
@@ -518,7 +528,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
         } else if (more.location) job.location = more.location;
         // Beyond the radius by the places named, with places not named still to come ("+2 more"):
         // not the whole answer, so nothing is written; the nearer one may be among the rest.
-        if (more.best && more.best.miles > radius && namesFewer(job.location)) { tally.partlyNamed = (tally.partlyNamed ?? 0) + 1; bucket.unknown++; continue; }
+        if (more.best && more.best.miles > radius && namesFewer(job.location)) { await partlyNamed(job); bucket.unknown++; continue; }
         if (more.best && !(SAME_STATE && HOME_STATE && more.state && more.state !== HOME_STATE)) {
           countMore(more.how);
           for (const edge of BANDS) if (more.best.miles <= edge) bands[edge]++;
@@ -581,7 +591,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
       continue;
     }
 
-    if (best.miles > radius && namesFewer(job.location)) { tally.partlyNamed = (tally.partlyNamed ?? 0) + 1; bucket.unknown++; continue; }
+    if (best.miles > radius && namesFewer(job.location)) { await partlyNamed(job); bucket.unknown++; continue; }
     for (const edge of BANDS) if (best.miles <= edge) bands[edge]++;
     const inside = best.miles <= radius;
     if (inside) { tally.within++; bucket.within++; } else { tally.beyond++; bucket.beyond++; }
@@ -653,6 +663,8 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
       } else if (here) {
         placedState = (String(read.places.find((p) => p.lat === here.lat && p.lon === here.lon)?.name ?? "").match(/,\s*([A-Z]{2})$/) ?? [])[1] ?? null;
       }
+      // Far by the places named, with others not named ("+2 more"): still unplaced, never "too far".
+      if (here && here.miles > radius && namesFewer(newLocation ?? job.location)) here = null;
       // A posting the same-state rule set aside for having no state, placed
       // now, is judged by that rule: in another state, it says so.
       if (here && SAME_STATE && HOME_STATE && placedState && placedState !== HOME_STATE) {
