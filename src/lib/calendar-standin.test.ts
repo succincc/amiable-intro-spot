@@ -20,10 +20,21 @@ const realFetch = globalThis.fetch;
 function fakeDb(row: any, profile: any) {
   const q = (table: string) => {
     const api: any = {
-      select: () => api, eq: () => api, limit: () => api,
-      maybeSingle: async () => ({ data: table === "google_tokens" ? row : table === "profile" ? profile : null, error: null }),
+      select: () => api,
+      eq: () => api,
+      limit: () => api,
+      maybeSingle: async () => ({
+        data: table === "google_tokens" ? row : table === "profile" ? profile : null,
+        error: null,
+      }),
       single: async () => ({ data: table === "google_tokens" ? row : profile, error: null }),
-      update: (patch: any) => ({ eq: async () => { if (table === "profile") Object.assign(profile, patch); if (table === "google_tokens") Object.assign(row, patch); return { error: null }; } }),
+      update: (patch: any) => ({
+        eq: async () => {
+          if (table === "profile") Object.assign(profile, patch);
+          if (table === "google_tokens") Object.assign(row, patch);
+          return { error: null };
+        },
+      }),
     };
     return api;
   };
@@ -66,12 +77,32 @@ describe("calendar through the stand-in", () => {
     const { busyBetween, timesFromWindows, timesToOffer } = await import("./calendar.server");
     const now = new Date("2026-12-01T14:00:00Z"); // Tuesday 9:00 Eastern
     // Busy Wednesday 10:00-12:00 and Thursday 14:00-15:00 Eastern.
-    const busy = [{ start: "2026-12-02T15:00:00Z", end: "2026-12-02T17:00:00Z" }, { start: "2026-12-03T19:00:00Z", end: "2026-12-03T20:00:00Z" }];
-    await realFetch(`${base}/_busy`, { method: "POST", body: JSON.stringify({ email: MAILBOX, busy }) });
-    const tok = await (await realFetch(`${base}/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `grant_type=authorization_code&code=code-${MAILBOX}` })).json();
-    const row = { id: 1, email: MAILBOX, refresh_token: tok.refresh_token, access_token: tok.access_token, expires_at: new Date(Date.now() + 3_000_000).toISOString() };
+    const busy = [
+      { start: "2026-12-02T15:00:00Z", end: "2026-12-02T17:00:00Z" },
+      { start: "2026-12-03T19:00:00Z", end: "2026-12-03T20:00:00Z" },
+    ];
+    await realFetch(`${base}/_busy`, {
+      method: "POST",
+      body: JSON.stringify({ email: MAILBOX, busy }),
+    });
+    const tok = await (
+      await realFetch(`${base}/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `grant_type=authorization_code&code=code-${MAILBOX}`,
+      })
+    ).json();
+    const row = {
+      id: 1,
+      email: MAILBOX,
+      refresh_token: tok.refresh_token,
+      access_token: tok.access_token,
+      expires_at: new Date(Date.now() + 3_000_000).toISOString(),
+    };
     const profile: any = {
-      availability: "weekdays between 9am and 5pm", timezone: "America/New_York", interview_holds: [],
+      availability: "weekdays between 9am and 5pm",
+      timezone: "America/New_York",
+      interview_holds: [],
       availability_slots: [
         { day: "2026-12-02", from: 9 * 60, to: 17 * 60, kinds: ["phone", "virtual"] },
         { day: "2026-12-03", from: 9 * 60, to: 17 * 60, kinds: ["phone", "virtual"] },
@@ -85,15 +116,29 @@ describe("calendar through the stand-in", () => {
     const words = await timesToOffer(db, profile, now);
     expect(words).toBeTruthy();
 
-    const invite = "We would like to invite you to a 30-minute phone interview. Are you available Wednesday or Thursday? Please reply with times that work.";
-    const offered = await timesFromWindows(db, profile, { text: invite, ref: "msg-interview-1" }, now);
+    const invite =
+      "We would like to invite you to a 30-minute phone interview. Are you available Wednesday or Thursday? Please reply with times that work.";
+    const offered = await timesFromWindows(
+      db,
+      profile,
+      { text: invite, ref: "msg-interview-1" },
+      now,
+    );
     expect(offered).toBeTruthy();
-    const holds = profile.interview_holds as Array<{ start: string; end: string; state: string; ref: string }>;
+    const holds = profile.interview_holds as Array<{
+      start: string;
+      end: string;
+      state: string;
+      ref: string;
+    }>;
     expect(holds.length).toBeGreaterThan(0);
     for (const h of holds) {
       expect(h.state).toBe("offered");
       expect(h.ref).toBe("msg-interview-1");
-      for (const b of busy) expect(Date.parse(h.start) < Date.parse(b.end) && Date.parse(h.end) > Date.parse(b.start)).toBe(false);
+      for (const b of busy)
+        expect(
+          Date.parse(h.start) < Date.parse(b.end) && Date.parse(h.end) > Date.parse(b.start),
+        ).toBe(false);
     }
     // The stand-in saw the asks; nothing left loopback.
     expect(stub.freebusy.length).toBeGreaterThanOrEqual(3);
@@ -104,10 +149,21 @@ describe("calendar through the stand-in", () => {
 
   it("a revoked grant: no calendar, no times named, nothing sent anywhere else", async () => {
     const { timesToOffer } = await import("./calendar.server");
-    await realFetch(`${base}/_revoke`, { method: "POST", body: JSON.stringify({ email: MAILBOX }) });
-    const row = { id: 1, email: MAILBOX, refresh_token: `rt-${MAILBOX}`, access_token: null, expires_at: new Date(0).toISOString() };
+    await realFetch(`${base}/_revoke`, {
+      method: "POST",
+      body: JSON.stringify({ email: MAILBOX }),
+    });
+    const row = {
+      id: 1,
+      email: MAILBOX,
+      refresh_token: `rt-${MAILBOX}`,
+      access_token: null,
+      expires_at: new Date(0).toISOString(),
+    };
     const profile: any = { availability: "weekdays 9 to 5", timezone: "America/New_York" };
-    expect(await timesToOffer(fakeDb(row, profile), profile, new Date("2026-12-01T14:00:00Z"))).toBeNull();
+    expect(
+      await timesToOffer(fakeDb(row, profile), profile, new Date("2026-12-01T14:00:00Z")),
+    ).toBeNull();
     expect(hosts.every((h) => h === "127.0.0.1")).toBe(true);
   });
 });

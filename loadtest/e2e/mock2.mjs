@@ -55,7 +55,7 @@ const procs = [];
 const step = async (who, name, fn, extra = {}) => {
   const t0 = Date.now();
   let result; let ok = true;
-  try { result = await fn(); } catch (e) { ok = false; result = String(e?.message ?? e).slice(0, 400); }
+  try { result = await fn(); } catch (e) { ok = false; result = String(e?.message ?? e).slice(0, 4000); }
   const s = { who, name, ok, seconds: Math.round((Date.now() - t0) / 100) / 10, result, ...extra };
   steps.push(s);
   console.log(`${ok ? "ok  " : "FAIL"} ${who.padEnd(12)} ${name} (${s.seconds}s)${ok ? "" : `: ${result}`}`);
@@ -102,6 +102,7 @@ await step("all", "services up (PostgREST, fullgate, portal, Gmail/Google stand-
   start("fullgate", process.execPath, [path.join(HERE, "fullgate.mjs")], { JWT_SECRET: SECRET, GATEWAY_USERS: path.join(OUT, "users.json"), GATEWAY_PORT: String(GATE), PGRST_URL: `http://127.0.0.1:${PGRST}`, GATE_DB: DB, GATE_FILES: path.join(OUT, "files") });
   start("portal", process.execPath, [path.join(HERE, "portal.mjs")], { PORTAL_PORT: String(PORTAL_P) });
   start("gmailstub", process.execPath, [path.join(HERE, "gmailstub.mjs")], { GMAIL_STUB_PORT: String(STUB) });
+  start("modelstub", process.execPath, [path.join(HERE, "modelstub.mjs")], { MODEL_STUB_PORT: String(BASE + 6) });
   const stub = `http://127.0.0.1:${STUB}`;
   start("panel", process.execPath, [path.join(ROOT, "node_modules/vite/bin/vite.js"), "dev", "--host", "127.0.0.1", "--port", String(PANEL_P), "--strictPort"], {
     VITE_SUPABASE_URL: REST, VITE_SUPABASE_PUBLISHABLE_KEY: ANON, SUPABASE_URL: REST, SUPABASE_PUBLISHABLE_KEY: ANON, SUPABASE_SERVICE_ROLE_KEY: SERVICE,
@@ -198,9 +199,10 @@ for (const [i, c] of CANDIDATES.entries()) {
     const accept = await input.getAttribute("accept");
     await input.setInputFiles(file);
     let t = "";
-    for (let k = 0; k < 120 && !/saved resume-|Almost no text|Sign in again|row-level|Invalid `workerSrc`|could not/i.test(t); k++) { await page.waitForTimeout(500); t = await text(page); }
+    for (let k = 0; k < 120 && !/saved resume-|resume on file|Almost no text|Sign in again|row-level|Invalid `workerSrc`|could not/i.test(t); k++) { await page.waitForTimeout(500); t = await text(page); }
     await shot(page, `${who}-5-resume`);
-    const saved = /saved resume-[^·]+· \d+ words/.exec(t)?.[0];
+    // The step closes as soon as it is done, so the "saved" line may be gone already: "resume on file" is the step's own word.
+    const saved = /saved resume-[^·]+· \d+ words/.exec(t)?.[0] ?? /resume on file[^.;]*/.exec(t)?.[0];
     if (!saved) throw new Error(`no saved line: ${t.slice(0, 200)}`);
     const row = psql(`select resume_file_name || '|' || resume_word_count || '|' || (resume_text like ${lit(`%${c.last}%`)}) from public.profile where user_id = ${lit(uid)}`);
     const obj = psql(`select count(*) from storage.objects where bucket_id = 'artifacts' and name like ${lit(`u/${uid}/resume/%.${form}`)}`);
@@ -253,6 +255,25 @@ fs.writeFileSync(path.join(OUT, "uids.json"), JSON.stringify(uids));
 const footBefore = Object.fromEntries(uids.map((u, i) => [CANDIDATES[i].key, footprint(u)]));
 const ownerBefore = footprint(OWNER.id);
 
+// ------------------------------------- discovery from controlled employer sources
+const disco = (expect) => () => {
+    const r = spawnSync(process.execPath, [path.join(HERE, "discocheck.mjs")], { encoding: "utf8", timeout: 300000, env: { ...process.env, E2E_DB: DB, M2_REST: REST, M2_UIDS: JSON.stringify(uids), M2_SECRET: SECRET, M2_SOURCES_PORT: String(BASE + 4), M2_OUT: OUT, M2_EXPECT: expect } });
+    const last = (r.stdout || "").trim().split("\n").at(-1);
+    if (r.status !== 0 || !last?.startsWith("{")) throw new Error((r.stderr || r.stdout).slice(-600));
+    const j = JSON.parse(last);
+    if (!j.ok) throw new Error(last.slice(0, 4000));
+    return j;
+  };
+if (process.env.M2_SKIP_DISCO !== "1") {
+  // As onboarded: the setup never asks for a home location, and START does not need one.
+  await step("all", "discovery as onboarded (no home location on file): fixture Greenhouse/Workday sources read by the real quick.mjs", disco("report"));
+  await step("all", "home location set as Settings' home city saves it (MANUAL: the setup steps never ask for it)", () => {
+    for (const [i, c] of CANDIDATES.entries()) if (uids[i]) psql(`update public.profile set home_city = ${lit(`${c.city}, ${c.state}`)}, home_state = ${lit(c.state)}, city = ${lit(c.city)}, state = ${lit(c.state)} where user_id = ${lit(uids[i])}`);
+    return "home city and state written for 5";
+  }, { manual: true });
+  await step("all", "discovery with a home location: each person's titles near them kept; far, other titles, other people's employers left", disco("all"));
+}
+
 // ------------------------------------------------- ranking (held migration)
 if (process.env.M2_SKIP_RANK !== "1") {
   await step("all", "ranking: held migration applied to THIS test database only; scored postings; fitwrite.mjs; claim order", async () => {
@@ -273,18 +294,20 @@ if (process.env.M2_SKIP_ASSESS !== "1" && uids[1]) {
     return { tests: tail.join(" | "), rows: psql(`select message_id || ':' || ai_stance || '/' || delegation || ':' || status from public.assessments where user_id = ${lit(uid)} order by message_id`).split("\n") };
   });
   await step(who, "assessment lane ON (assessrun.mjs) on the fixture assessment; employer's record; application resumes", () => {
-    const r = spawnSync(process.execPath, [path.join(ROOT, "assessrun.mjs")], { cwd: ROOT, encoding: "utf8", timeout: 300000, env: { ...process.env, SUPABASE_URL: REST, SUPABASE_ANON_KEY: ANON, APPLYPILOT_EMAIL: OWNER.email, APPLYPILOT_PASSWORD: OWNER.password, AP_ACT_AS: uid, AP_TEST_ACCOUNT: "1", ASSESS_LANE: "on", ASSESS_LIMIT: "3", APPLY: "true", GEMINI_API_KEY: process.env.M2_GEMINI_API_KEY ?? "", GROQ_API_KEY: process.env.M2_GROQ_API_KEY ?? "", OPENROUTER_API_KEY: "" } });
+    const r = spawnSync(process.execPath, [path.join(ROOT, "assessrun.mjs")], { cwd: ROOT, encoding: "utf8", timeout: 300000, env: { ...process.env, SUPABASE_URL: REST, SUPABASE_ANON_KEY: ANON, APPLYPILOT_EMAIL: OWNER.email, APPLYPILOT_PASSWORD: OWNER.password, AP_ACT_AS: uid, AP_TEST_ACCOUNT: "1", ASSESS_LANE: "on", ASSESS_LIMIT: "3", APPLY: "true", ASSESS_MODEL: "on", LOCAL_AI_URL: `http://127.0.0.1:${BASE + 6}/v1`, LOCAL_AI_MODEL: "fixture-answer-key", GEMINI_API_KEY: "", GROQ_API_KEY: "", OPENROUTER_API_KEY: "" } });
     const lines = `${r.stdout}\n${r.stderr}`.split("\n").filter((l) => /assessment|lane|opened|sent|resumed|reason|handoff|refused/i.test(l)).slice(0, 10);
     const portal = spawnSync("curl", ["-s", `http://127.0.0.1:${PORTAL_P}/_assess`], { encoding: "utf8" }).stdout;
     const rows = psql(`select a.message_id || ':' || a.status || ':' || coalesce(a.executor, '-') || ':' || coalesce(a.executor_reason, '-') || ':' || coalesce(a.completed_by, '-') || ':job ' || coalesce(j.status, '-') from public.assessments a left join public.jobs j on j.id = a.job_id where a.user_id = ${lit(uid)} order by a.message_id`).split("\n");
-    return { exit: r.status, lines, employerRecords: JSON.parse(portal || "[]").length, rows };
+    const model = spawnSync("curl", ["-s", `http://127.0.0.1:${BASE + 6}/_asked`], { encoding: "utf8" }).stdout;
+    const records = JSON.parse(portal || "[]");
+    return { exit: r.status, lines, employerRecords: records.length, employerAnswers: records.map((x) => x.answers), modelStandIn: JSON.parse(model || "{}"), rows };
   });
 }
 
 // ---------------------------------------------------------------- removal
 const footMid = Object.fromEntries(uids.map((u, i) => [CANDIDATES[i].key, footprint(u)]));
 const removal = {};
-for (const [i, c] of CANDIDATES.entries()) {
+for (const [i, c] of (process.env.M2_SKIP_REMOVE === "1" ? [] : CANDIDATES.entries())) {
   const uid = uids[i];
   if (!uid) continue;
   const others = Object.fromEntries(uids.map((u, j) => [j, footprint(u).rowTotal]).filter(([j]) => Number(j) > i));

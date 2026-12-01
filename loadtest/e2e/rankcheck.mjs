@@ -46,7 +46,7 @@ for (const [i, uid] of UIDS.entries()) {
       values (${lit(uid)}, ${lit(`${PORTAL}/apply/${n}`)}, ${lit(`${PORTAL}/apply/${n}`)}, ${lit(title)}, ${lit(`Fixture Employer ${n}`)}, 'Remote', true,
       ${lit(`Fixture Employer is hiring a ${title}. Full-time. Fixture posting for the ranking check.`)}, 'fixture', 'none', ${score},
       ${lit(kind === "skipped" ? "skipped" : "queued")}, now() - interval '6 days', now() - interval '${k} minutes', ${kind === "three-attempts" ? 3 : 0},
-      ${kind === "pressed" ? "now() - interval '1 day'" : "null"}, ${kind === "held" ? lit("uncertain send (fixture)") : "null"})`);
+      ${kind === "pressed" ? "now() - interval '1 day'" : "null"}, ${kind === "held" ? "'uncertain'" : "null"})`);
   });
   people.push({ uid, i });
 }
@@ -61,7 +61,7 @@ const fitLines = `${run.stdout}\n${run.stderr}`.split("\n").filter((l) => /fit r
 const out = { fitwrite: { exit: run.status, lines: fitLines.slice(0, 6) }, people: [] };
 for (const p of people) {
   const rows = psql(`select id || '|' || title || '|' || score || '|' || coalesce(fit_rank::text, '') || '|' || to_char(found_at, 'YYYYMMDDHH24MISSUS') || '|' || status || '|' || attempts || '|' || (submitted_at is not null) || '|' || (send_hold is not null) from public.jobs where user_id = ${lit(p.uid)} and source = 'fixture'`)
-    .split("\n").filter(Boolean).map((l) => { const [id, title, score, fit, found, status, attempts, pressed, held] = l.split("|"); return { id, title, score: Number(score), fit: fit === "" ? null : Number(fit), found, status, attempts: Number(attempts), pressed: pressed === "t", held: held === "t" }; });
+    .split("\n").filter(Boolean).map((l) => { const [id, title, score, fit, found, status, attempts, pressed, held] = l.split("|"); return { id, title, score: Number(score), fit: fit === "" ? null : Number(fit), found, status, attempts: Number(attempts), pressed: pressed === "true" || pressed === "t", held: held === "true" || held === "t" }; });
   const eligible = rows.filter((r) => r.status === "queued" && r.attempts < 3 && !r.pressed && !r.held);
   const expected = [...eligible].sort((a, b) => (b.score + (b.fit ?? 0)) - (a.score + (a.fit ?? 0)) || a.found.localeCompare(b.found)).map((r) => r.id);
   const byScoreOnly = [...eligible].sort((a, b) => b.score - a.score || a.found.localeCompare(b.found)).map((r) => r.id);
@@ -94,4 +94,5 @@ for (const p of people) {
 }
 out.ok = out.people.every((p) => p.orderMatches && !p.neverTakeClaimed && p.capOf2Claimed === 2);
 console.log(JSON.stringify(out));
+if (process.env.M2_OUT) (await import("node:fs")).writeFileSync(`${process.env.M2_OUT}/rank.json`, JSON.stringify(out, null, 2));
 process.exit(out.ok ? 0 : 1);
