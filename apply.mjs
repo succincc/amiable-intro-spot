@@ -937,6 +937,34 @@ async function ruleEvidenceBack(sightings) {
   return back;
 }
 
+/**
+ * fc-thru2: postings that spent their three attempts meeting a sign-in wall
+ * and being put back ("Signed in at a wall…", "Signed in with the saved
+ * account…", "Account created…"), from before a pass went on to the
+ * application in the same window (signinagain.mjs). The claim takes only
+ * attempts below three, so they waited in the queue for ever. One more
+ * attempt each, once (jobs.reoffered_for, where the column is there); never
+ * one with a press or a receipt on record.
+ */
+export const WALL_SPENT = /^(Signed in at a wall|Signed in with the saved account|Account created for this portal)/;
+async function wallSpentBack() {
+  if (DRY_RUN || !LEADS_THE_ROUND || !REOFFER_COLUMN.on) return 0;
+  const KEY = "wall-second-pass";
+  const rows = (await db(`jobs?status=eq.queued&attempts=gte.3&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,help_reason,attempts,reoffered_for&limit=500`).catch(() => null)) ?? [];
+  const ids = rows.filter((r) => WALL_SPENT.test(String(r.last_error ?? "")) && r.reoffered_for !== KEY && !sentPerhaps(r) && mayOfferAgain(r)).map((r) => r.id);
+  let back = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.queued&attempts=gte.3`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ attempts: 2, reoffered_for: KEY, reoffered_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+    }).catch(() => null)) ?? [];
+    back += done.length;
+  }
+  if (back) { console.log(`spent their attempts meeting a sign-in wall, one more attempt each now that a pass goes on in the same window: ${back}`); used("posting whose attempts went on a sign-in wall, given one more", back); }
+  return back;
+}
+
 async function requeueAwaitingMail() {
   const before = new Date(Date.now() - 30 * 60_000).toISOString();
   // Never one whose code was asked for after its Submit was pressed: that
@@ -16624,6 +16652,7 @@ const main = async () => {
   await allRoles();
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
+  if (!DRY_RUN && LEADS_THE_ROUND) await wallSpentBack().catch(() => 0); // fc-thru2
   if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed

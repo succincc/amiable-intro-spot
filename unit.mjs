@@ -8033,5 +8033,20 @@ if (process.features?.typescript) {
       ct.claimVerdict({ ats: "greenhouse", company: "B", distance_miles: 3 }, ctx), ct.claimVerdict({ ats: "ashby", company: "B", distance_miles: 3, posted_at: fresh }, ctx)],
     ["employer resting: three human checks in three days", "tried 3 times (attempts)", "no distance measured (and not remote)", "claimable", "outside the freshness rule", "held: hiring system held by name"]);
 }
+{
+  // fc-thru2: postings whose three attempts went on a sign-in wall get one more, once, never one with a press.
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const spent = /^(Signed in at a wall|Signed in with the saved account|Account created for this portal)/;
+  check("wall: the notes of a pass put back at a wall, and nothing else",
+    [spent.test("Signed in at a wall that had rendered no fields. Requeued to apply."), spent.test("Signed in with the saved account for this portal. Requeued to apply."), spent.test("Account created for this portal and saved in Settings → applying. Requeued to apply with it."), spent.test("Filled 14 fields, then the portal refused to move past this screen over: x")],
+    [true, true, true, false]);
+  check("wall: one more attempt, once, guarded as every other offer, and only where the offer can be written down",
+    [/export const WALL_SPENT = \/\^\(Signed in at a wall\|Signed in with the saved account\|Account created for this portal\)\//.test(src),
+      /if \(DRY_RUN \|\| !LEADS_THE_ROUND \|\| !REOFFER_COLUMN\.on\) return 0;\n  const KEY = "wall-second-pass";/.test(src),
+      /r\.reoffered_for !== KEY && !sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src),
+      /status=eq\.queued&attempts=gte\.3&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+      /await wallSpentBack\(\)\.catch\(\(\) => 0\); \/\/ fc-thru2/.test(src)],
+    [true, true, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
