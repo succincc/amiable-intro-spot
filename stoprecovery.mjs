@@ -27,13 +27,14 @@ import { holdClass } from "./humangate.mjs";
 
 /** The note of a portal's first step refused by its own invisible check, nothing shown to solve (apply.mjs: iCIMS and Oracle email steps). */
 export const UNSEEN_CHECK_REFUSAL = /showed no human check \(an invisible [a-z/ ]+ check's answer field (was )?on the page, nothing to solve/i;
-/** The same, where the program left the notice box it had to tick unticked: then the refusal may be this program's. */
+/** The same, where the program left the notice box it had to tick unticked: then the refusal may be this program's (and where the page asks for cookies, below). */
 const BOX_NOT_TICKED = /the notice box not ticked/i;
 
 /** Whether an "error" stop is a portal's own unseen check refusing its first step (external), not a defect. Pure. */
 export function unseenCheckRefusal(note) {
   const n = String(note ?? "");
-  return UNSEEN_CHECK_REFUSAL.test(n) && !BOX_NOT_TICKED.test(n);
+  // iCIMS's refusal often quotes "Please enable cookies": then the browser's own cookies may be the cause (this program's).
+  return UNSEEN_CHECK_REFUSAL.test(n) && !BOX_NOT_TICKED.test(n) && !/enable cookies/i.test(n);
 }
 
 /** apply.mjs: a frame redrawn mid-read (framegone.mjs), or the database not answering. */

@@ -17474,6 +17474,7 @@ const main = async () => {
     const CLAIMING = new Set();
     const STALLED_COMPANIES = new Set();
     const INCOMPLETE_AT = new Map();
+    const ERRORED_AT = new Map();
     // What a portal's session is made of once it has been verified, by
     // employer: handed to the next application there so that it is not
     // asked for a second emailed code.
@@ -18032,6 +18033,17 @@ const main = async () => {
         const n = (INCOMPLETE_AT.get(companyOf(job)) ?? 0) + 1;
         INCOMPLETE_AT.set(companyOf(job), n);
         if (n >= 2) STALLED_COMPANIES.add(companyOf(job));
+      }
+      // fin/run: an employer's first step refused by its own unseen check meets the next posting the same way (1 Dec,
+      // run 46659772891: 8 of one employer's Oracle postings, the same refusal each); an error of this program's met
+      // twice at one employer in a run is met a third time. The rest stay queued for a later run (or a fix).
+      if (outcome.status === "needs_help" && outcome.help_reason === "error") {
+        const n = (ERRORED_AT.get(companyOf(job)) ?? 0) + 1;
+        ERRORED_AT.set(companyOf(job), n);
+        if (unseenCheckRefusal(outcome.note) || n >= 2) {
+          if (!STALLED_COMPANIES.has(companyOf(job))) console.log("    this employer's form stopped the same way again (or its first step refused the visit); its other postings wait for a later run");
+          STALLED_COMPANIES.add(companyOf(job));
+        }
       }
       // A portal that met one application with a human check, or with "try
       // again later", meets the next the same way: six of one employer's

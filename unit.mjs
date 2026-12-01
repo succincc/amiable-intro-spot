@@ -11237,8 +11237,13 @@ if (process.features?.typescript) {
   const icims = `The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve; the page said: nothing). Open it to finish.`;
   const job = (help_reason, last_error, extra = {}) => ({ status: "needs_help", ats: "oracle", company: "Acme", help_reason, last_error, ...extra });
   check("stop recovery: an email step refused by the portal's unseen check is external (not a defect) unless the program left the notice box unticked",
-    [sr.unseenCheckRefusal(oracle), sr.unseenCheckRefusal(icims), sr.unseenCheckRefusal(oracleBox), st.waitingClass(job("error", oracle)).group, st.waitingClass(job("error", oracleBox)).group, st.waitingClass(job("error", icims)).recover],
-    [true, true, false, "human check: the portal's unseen check refused the step (external)", "programming defect", "never"]);
+    [sr.unseenCheckRefusal(oracle), sr.unseenCheckRefusal(icims), sr.unseenCheckRefusal(oracleBox), sr.unseenCheckRefusal(icims.replace('said: nothing', 'said: "Please Enable Cookies to Continue"')), st.waitingClass(job("error", oracle)).group, st.waitingClass(job("error", oracleBox)).group, st.waitingClass(job("error", icims)).recover],
+    [true, true, false, false, "human check: the portal's unseen check refused the step (external)", "programming defect", "never"]);
+  {
+    const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+    check("apply: an employer whose first step its unseen check refused, or whose form stopped twice on an error, is not tried again in the run",
+      [/const ERRORED_AT = new Map\(\);/.test(src), /if \(unseenCheckRefusal\(outcome\.note\) \|\| n >= 2\) \{[\s\S]{0,300}?STALLED_COMPANIES\.add\(companyOf\(job\)\);/.test(src)], [true, true]);
+  }
   check("stop recovery: every stop has a class and an action; a press is never resent; a rendered challenge is never re-attempted unchanged; a defect is requeued once after a fix",
     [sr.stopRecovery(job("unconfirmed", "x")).cls, sr.stopRecovery(job("error", "boom", { submitted_at: "2026-12-01" })).cls,
       sr.stopRecovery(job("captcha", "This portal asks for a human check: datadome widget 300x300 shown, unsolved")).cls,
