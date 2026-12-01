@@ -20,8 +20,12 @@ on:
   schedule:
     - cron: "7 12 * * *"
 
+# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
+# production waits its turn in one group shared by every such run (dev-prod),
+# so development and certification never reconnect to production together.
+# On main the group is as it was.
 concurrency:
-  group: applypilot-summary
+  group: ${{ github.ref == 'refs/heads/main' && 'applypilot-summary' || 'dev-prod' }}
   cancel-in-progress: false
 
 jobs:

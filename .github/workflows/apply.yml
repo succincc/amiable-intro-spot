@@ -118,8 +118,12 @@ on:
 # theirs and together could send twice the cap. Manual runs are named by
 # portal and parallelise; the unattended one stays single and keeps the cap
 # honest.
+# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
+# production waits its turn in one group shared by every such run (dev-prod),
+# so development and certification never reconnect to production together.
+# On main the group is as it was.
 concurrency:
-  group: applypilot-apply-${{ github.event.inputs.ats || github.event.client_payload.ats || 'all' }}
+  group: ${{ github.ref == 'refs/heads/main' && format('applypilot-apply-{0}', github.event.inputs.ats || github.event.client_payload.ats || 'all') || 'dev-prod' }}
   cancel-in-progress: false
 
 jobs:

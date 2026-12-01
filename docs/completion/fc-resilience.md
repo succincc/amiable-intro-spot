@@ -1,0 +1,89 @@
+# fc-resilience tracker
+
+Branch `fc/resilience`, made from `origin/fc/relc` (8199d75) with `origin/main`
+merged in for `health.mjs` and `health.yml`, which fc/relc did not have.
+Production hold: everything below was certified on isolated infrastructure
+only. Nothing was dispatched against production.
+
+Design: `docs/RESILIENCE.md`.
+
+## Status per requirement
+
+Legend:
+
+- **I**: implemented on the branch
+- **C**: certified on isolated infrastructure (unit checks, e2e, loadtest)
+- **U**: unfinished, with the next step
+
+| # | Requirement | State | Where |
+|---|---|---|---|
+| 1 | Centralized database health circuit breaker | I, C (unit) | `dbhealth.mjs`, `breaker.mjs`. **U**: not yet wired into watch.yml or into each workflow's first step (next steps 1 and 2). |
+| 2 | Automatic suspension of database-dependent workloads during outages | I, C (unit; e2e outage) | `forusers.mjs` suspends a round (exit 75) before any job signs in. `apply.mjs` suspends at sign-in and stops claiming. The guard trips per process. `breaker.mjs gate`. **U**: clock-level suspension waits on the watch.yml wiring. |
+| 3 | Bounded retries with exponential backoff | I, C (unit) | `signinretry.mjs` (`signInWithRetry`, `retrying`). `apply.mjs` reads go through `retrying`. |
+| 4 | Prevention of simultaneous retry storms | I, C (unit) | Full jitter seeded per job: across 200 simulated outages, at most 6 of 14 lanes retried in the same second. Per-run caps. No sign-in while the breaker is open. |
+| 5 | Shared database connection budgets | I | Every production workflow: branch runs share one `dev-prod` group (one at a time across all agents); main keeps its groups. Per process: `AP_DB_IN_FLIGHT` 6. |
+| 6 | Per-agent and per-worker resource limits | I, C (unit) | `budget.mjs`: requests a minute, rows a minute (disk-I/O proxy), in flight, page pause. Branch fence on production sign-in (guard, signinretry, gate). |
+| 7 | Production query performance monitoring | I, C (unit; e2e outage checks the timing line) | Guard records p50/p95, slow, 5xx, timeouts, no answer, rows and in flight, then prints one line per round. `dbhealth.mjs record` and `trend`. **U**: health.yml does not run `dbhealth.mjs record` yet (next step 3). |
+| 8 | Automatic backpressure under elevated database load | I, C (unit) | `budget.mjs pressure` and `claimGate`. `apply.mjs` claims more slowly, or stops. fc/scale's `backpressure.mjs` is not on this base, so a minimal version was built here. |
+| 9 | Graceful recovery without losing queued applications | I, C (e2e outage, run below) | Queue rows are untouched by a suspended round. The interrupted rule is certified for any outage length. |
+| 10 | Reconciliation of interrupted or uncertain submissions | Existing rule, C (e2e outage) | Pressed ones are held as unconfirmed and never resent. Unpressed ones are offered again and sent once. Receipt matching (receiptmatch.ts) runs with the mailbox. **U**: `reconcile.mjs` (a count of held postings against receipts after recovery) is not built. |
+| 11 | Gmail reconciliation for messages received during downtime | Verified, U | There is no cursor, so nothing can advance on a failed run (fc/mail certified this in `src/lib/mail-downtime.test.ts`, e929be8). Gap: the 6 h / 30-message window. Fix designed in RESILIENCE.md, not built. This 55-minute outage is covered. |
+| 12 | Protection against false successful-round reporting | I, C (unit; e2e outage) | `mail.yml`; every forusers round ends degraded (75) if a write could not be persisted. **U**: summary.yml, quick.yml (not run through forusers) and sweep.yml would need `jq` checks like mail.yml's. |
+| 13 | Gradual workload restoration after recovery | I, C (unit; e2e outage checks the breaker's steps and a small canary) | `restore.mjs`, `breaker.mjs`. **U**: wiring into watch.yml. Until then, use the manual runbook below. |
+| 14 | Development and certification cannot overwhelm production | I | `dev-prod` concurrency group for every production workflow run from a branch. Branch fence on production sign-in. `gate` holds development runs until the breaker is closed. |
+| + | Disk-I/O pressure (owner, 1 Dec) | I, C (unit) | Rows-a-minute budget and page pause in the guard. Latency as a proxy. A table of what the engine can and cannot see is in RESILIENCE.md. Heavy-reader recommendations are listed for their owners. |
+
+## Test evidence
+
+| Test | Result |
+|---|---|
+| `node unit.mjs` (local, Node 22) | all 887 passed, 18 of them in the resilience block |
+| checks.yml on GitHub, run 46566529006 (1cd462f), Node 20 | one failure, `provenance: ... the panel copy could not be read here`. The same failure is on fc/relc's own checks (run 46564085529, 8199d75), so it is not from this branch. |
+| e2e.yml on GitHub, run 46566513007 (sizes 2, outage true) | see the hand-back |
+| loadtest.yml on GitHub, run 46566517419 (sizes 2,5) | see the hand-back |
+| Every changed workflow | parsed as YAML: e2e, mail, and the 43 given the dev-prod group |
+
+## Next steps, in order
+
+1. **watch.yml.**
+   - Add input `breaker`, and a run-name that keeps `backfill` and `tick`.
+   - At the start, after the one-clock check:
+     `node breaker.mjs clock`, then `source $RUNNER_TEMP/breaker.env`.
+   - In the job loop, skip a workflow that is not in `$BREAKER_ALLOW`, skip
+     `$BREAKER_SKIP`, and rerun a failed run only if it was created after
+     `$BREAKER_RERUN_AFTER`.
+   - Call the panel only when `$BREAKER_MAIL` = 1.
+   - In the keep-time step: `STARTED=... KEEP_S=1500 node breaker.mjs wait`,
+     then hand on with `-f inputs[breaker]=$BREAKER_STATE`.
+   - Certify with a clock simulation (clocksim.mjs) before merging.
+2. **Each production workflow's first step:**
+   `node breaker.mjs gate <file>.yml` with `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY`, `GH_TOKEN` and `MAX_JOBS`/`FRESH_ONLY` for apply.
+   Exit 75 means suspended or held.
+3. **health.yml:** add a step `node dbhealth.mjs record`.
+4. **summary.yml, quick.yml, sweep.yml:** a `jq` success check like mail.yml's.
+5. **tick.ts:** a 3 s database ping first, answering 503 `suspended`. Then the
+   Gmail last-good window (RESILIENCE.md). Both need a publish.
+
+## Manual staged-restoration runbook (until step 1 is merged)
+
+Every step is the coordinator's, in a granted slot, from main. For each
+stage, wait for the previous run to finish green before going on.
+
+1. **Probe.** `gh workflow run health.yml`. The verdict line must read
+   "database answers through it yes; sign-in ok; database read ok".
+2. **Canary.** `gh workflow run apply.yml -f as_scheduled=true -f max_jobs=5`.
+   The run must be green, and the log must show
+   `database this round: ...` with 5xx 0, and no `round degraded` line.
+3. **Lanes.** Restart the watch chain:
+   `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/watch.yml/dispatches -f ref=main -f "inputs[link]=true"`.
+   Before that, hold the heavy readers by disabling these workflows for one
+   round:
+   `gh api -X PUT repos/succincc/amiable-intro-spot/actions/workflows/<f>/disable`
+   for sweep, natcat, resolve and measure. Disabling is an owner decision.
+   An alternative is to let the clock run them when due.
+4. **Heavy readers.** Once one timed apply round is green, enable sweep,
+   then measure, then resolve, then natcat, one per round.
+5. **Uncertain postings.** Postings left `applying` from the outage are set
+   out by the interrupted rule 90 minutes after they were last touched. They
+   are never resent. The mailbox reading after recovery matches receipts.

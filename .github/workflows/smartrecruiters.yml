@@ -10,8 +10,12 @@ on:
         description: "Optional: one portal only, e.g. careers-acme.icims.com"
         required: false
         default: ""
+# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
+# production waits its turn in one group shared by every such run (dev-prod),
+# so development and certification never reconnect to production together.
+# On main the group is as it was.
 concurrency:
-  group: applypilot-smartrecruiters
+  group: ${{ github.ref == 'refs/heads/main' && 'applypilot-smartrecruiters' || 'dev-prod' }}
   cancel-in-progress: false
 jobs:
   smartrecruiters:

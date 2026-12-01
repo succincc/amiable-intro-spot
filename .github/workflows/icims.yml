@@ -20,8 +20,12 @@ on:
   # like that is not something this project does. Kept for running by hand
   # should that change.
 
+# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
+# production waits its turn in one group shared by every such run (dev-prod),
+# so development and certification never reconnect to production together.
+# On main the group is as it was.
 concurrency:
-  group: applypilot-icims
+  group: ${{ github.ref == 'refs/heads/main' && 'applypilot-icims' || 'dev-prod' }}
   cancel-in-progress: false
 
 jobs:
