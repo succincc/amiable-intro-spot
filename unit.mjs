@@ -1449,8 +1449,9 @@ quiet.hideJob({ company: "ZQ" });
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
+    // Three reads of the postings set out unopened, each guarded: the probe, the offer once the check is gone, and the hand-started rehearsal's sample (fc-thru2).
     (engine.match(/ats=eq\.smartrecruiters&\$\{UNOPENED\}&applied_at=is\.null&confirm_state=is\.null/g) ?? []).length,
-  ], [true, true, 2]);
+  ], [true, true, 3]);
   // Told to stop (SIGTERM, SIGINT): Playwright closes the browsers, so no
   // press may be written down after it, a press written down as it came is
   // taken off (no click can follow), and the process ends once no press is
@@ -1679,6 +1680,7 @@ quiet.hideJob({ company: "ZQ" });
     sc.postingCountry("Toronto, ON, Canada"), sc.postingCountry("London, England, United Kingdom"), sc.postingCountry("Princeton, NJ"),
     sc.postingCountry("Remote - US"), sc.postingCountry(""), sc.postingCountry(null), sc.postingCountry("Vancouver, BC"),
   ].map(Boolean), [true, true, false, false, false, false, true]);
+  // 4b (1 Dec 2026): never inferred from a citizenship; the fourth, a citizen who never answered, is unknown.
   check("screening: sponsorship from the record, for the United States only, turned round where it asks \"without\"", [
     sc.sponsorshipAnswer("Will you now or in the future require sponsorship?", us),
     sc.sponsorshipAnswer("Will you require sponsorship for a UK visa?", us),
@@ -1688,7 +1690,7 @@ quiet.hideJob({ company: "ZQ" });
     sc.sponsorshipAnswer("Are you able to work in the U.S. without sponsorship?", us),
     sc.sponsorshipAnswer("Are you able to work in the U.S. without sponsorship?", { needs_sponsorship: "Yes" }),
     sc.sponsorshipAnswer("Will you require sponsorship?", {}),
-  ], ["No", null, null, "No", null, "Yes", "No", null]);
+  ], ["No", null, null, null, null, "Yes", "No", null]);
   const two = (q, p = us) => sc.compoundAnswer(q, p);
   check("screening: two questions in one, each condition on its own: Yes only where every one is a Yes on file", [
     two("Are you 18 or older and able to lift 50 lbs?"),
@@ -3391,7 +3393,7 @@ quiet.hideJob({ company: "ZQ" });
     fg.heldFacts({ ...defaults, date_of_birth: "01/02/1990", citizenship: "United States only", state: "NJ" }, []),
     fg.heldFacts({ ...defaults, date_of_birth: "01/02/2015" }, [], new Date("2026-11-29T12:00:00Z")).includes("over_18"),
     fg.heldFacts({ ...defaults, state: "Ontario" }, []).includes("country"),
-  ], [Object.keys(fg.FACT_DEFAULTS), false, false, true, true, ["can_background_check", "veteran_status", "willing_to_relocate", "earliest_start"], true, true]);
+  ], [Object.keys(fg.FACT_DEFAULTS), false, false, true, true, ["work_authorized", "needs_sponsorship", "can_background_check", "veteran_status", "willing_to_relocate", "earliest_start"], true, true]);
   const masked = fg.asVerified(defaults, fg.heldFacts(defaults, []));
   check("factgate: a held fact is not on file as the applier answers from it; a held veteran status is declined, which claims nothing", [
     masked.work_authorized, masked.over_18, masked.country, masked.veteran_status, masked.full_name, defaults.work_authorized,
@@ -8337,6 +8339,76 @@ if (process.features?.typescript) {
   check("monitor: a published sitemap's shape (an index of sitemaps or a list of pages) counted, nothing in it named", [mo.sitemapShape("<sitemapindex><sitemap><loc>https://x.test/a.xml</loc></sitemap><sitemap><loc>https://x.test/b.xml</loc></sitemap></sitemapindex>"), mo.sitemapShape("<urlset><url><loc>https://x.test/j/1</loc></url></urlset>"), Object.keys(mo.PLATFORM_HOSTS).length], [{ index: true, locs: 2 }, { index: false, locs: 1 }, 11]);
 }
 {
+  // fc-thru2: the employer- and system-wide human-check rules rest on checks met on opened postings, never on their own set-outs (ruleheld.mjs).
+  const rh = await import("./ruleheld.mjs");
+  const setOut = { company: "Acme", help_reason: "captcha", last_error: "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand." };
+  const seen = { company: "Acme", help_reason: "captcha", last_error: "human check: recaptcha checkbox, before the form" };
+  const unproven = { company: "Acme", help_reason: "captcha", last_error: "The portal's first step ran its own invisible human check (recaptcha) and did not let the email through." };
+  const sr = { company: "Beta", ats: "smartrecruiters", help_reason: "captcha", last_error: "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 4 opened posting(s), the latest 4 day(s) ago). Open the posting and apply by hand." };
+  check("ruleheld: what each captcha row is as evidence",
+    [rh.sightingKind(setOut), rh.sightingKind(seen), rh.sightingKind(unproven), rh.sightingKind(sr), rh.ruleOf(setOut), rh.ruleOf(sr), rh.isSighting(setOut), rh.isSighting(seen)],
+    ["rule", "seen", "unproven", "rule", "employer-wide", "system-wide", false, true]);
+  const m = rh.employerChecks([setOut, setOut, setOut, seen]);
+  check("ruleheld: an employer's own set-outs do not count as checks", m.get("acme"), { all: 4, sightings: 1, seen: 1 });
+  const ctx = { checks14: m, checks3: m, sentToday: new Map(), systemRule: { smartrecruiters: "set out" }, handoff: new Set(["ashby"]), held: new Set(), sightingsOnly: true };
+  check("ruleheld: held by a rule now or once queued (the answer audit's predicate)",
+    [rh.ruleHeld({ company: "Acme", ats: "workday", status: "needs_help", help_reason: "incomplete" }, ctx), rh.ruleHeld({ company: "Acme", ats: "workday" }, { ...ctx, sightingsOnly: false }),
+      rh.ruleHeld({ company: "Beta", ats: "smartrecruiters" }, ctx), rh.ruleHeld({ company: "C", ats: "ashby" }, ctx), rh.ruleHeld(setOut, ctx)],
+    [null, "employer-wide", "system-wide", "handed over at Submit", "employer-wide"]);
+  check("ruleheld: the owner's five classes",
+    [rh.auditClass(setOut, { checks14: m }).cls, rh.auditClass(setOut, { checks14: rh.employerChecks([seen, seen]) }).cls, rh.auditClass(seen).cls, rh.auditClass(unproven).cls,
+      rh.auditClass(sr, { systemEvidence: { smartrecruiters: { seen: 4, latestDays: 4 } } }).cls, rh.auditClass(sr, { systemEvidence: { smartrecruiters: { seen: 4, latestDays: 9 } } }).cls],
+    ["c", "b", "a", "d", "b", "c"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("ruleheld: both employer rules in apply.mjs count sightings only, and the no-evidence set-outs are offered again once",
+    [/if \(k && isSeen\(r\)\) CHECKED\.set/.test(src), /if \(name && isSeen\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /ruleEvidenceOffers\(rows, sightings, \{ key: KEY, sentPerhaps, mayOfferAgain, reofferColumn: REOFFER_COLUMN\.on \}\)/.test(src)],
+    [true, true, true, true]);
+}
+{
+  // fc-thru2: the claim's employer rest never passes over a posting offered once for a fix (as the set-out rule).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("claim: an employer resting after checks still lets a posting offered once for a fix be tried",
+    /\(CHECKED\.get\(companyOf\(row\)\) \?\? 0\) >= 3 && !\(SENT_TO\.get\(companyOf\(row\)\) > 0\) && !row\.reoffered_for\) continue;/.test(src), true);
+  process.env.CLAIMTRACE_IMPORT_ONLY = "1";
+  const ct = await import("./claimtrace.mjs");
+  const ctx = { radius: 28, freshSince: Date.now() - 30 * 86_400_000, checked: new Map([["acme", 3]]), sentToday: new Map(), held: new Set(["ashby"]), perEmployer: 10 };
+  const fresh = new Date().toISOString();
+  check("claimtrace: the first claim rule that passes a queued posting over",
+    [ct.claimVerdict({ ats: "eightfold", company: "Acme", distance_miles: 3, posted_at: fresh }, ctx), ct.claimVerdict({ ats: "workday", company: "B", distance_miles: 3, attempts: 3 }, ctx),
+      ct.claimVerdict({ ats: "workday", company: "B", distance_miles: null }, ctx), ct.claimVerdict({ ats: "workday", company: "B", distance_miles: 3 }, ctx),
+      ct.claimVerdict({ ats: "greenhouse", company: "B", distance_miles: 3 }, ctx), ct.claimVerdict({ ats: "ashby", company: "B", distance_miles: 3, posted_at: fresh }, ctx)],
+    ["employer resting: three human checks in three days", "tried 3 times (attempts)", "no distance measured (and not remote)", "claimable", "outside the freshness rule", "held: hiring system held by name"]);
+}
+// The engine's sign-in to the database retries only an unreachable database
+// (no answer, or a 5xx from its edge), a bounded number of times (signinretry.mjs).
+{
+  const { signInWithRetry } = await import("./signinretry.mjs");
+  const reply = (status, body = "{}") => ({ ok: status === 200, status, json: async () => JSON.parse(body), text: async () => body, body: null });
+  const run = async (answers) => {
+    const asked = [];
+    const slept = [];
+    let err = null; let got = null;
+    try {
+      got = await signInWithRetry({
+        fetchImpl: async () => { asked.push(1); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
+        url: "https://db.example.test/auth/v1/token", headers: {}, body: "{}",
+        sleep: async (ms) => { slept.push(ms); }, log: () => {},
+      });
+    } catch (e) { err = e.message; }
+    return { tries: asked.length, slept, got, err };
+  };
+  const once522 = await run([reply(522), reply(200, '{"access_token":"t"}')]);
+  const noAnswer = await run([Object.assign(new Error("x"), { cause: { code: "ECONNRESET" } }), reply(200, '{"access_token":"t"}')]);
+  const wrong = await run([reply(400, '{"error":"invalid_grant"}')]);
+  const down = await run([reply(522), reply(520), reply(522)]);
+  check("sign-in retry: an unreachable database is asked again (twice at most, 10 s then 30 s); a refusal is not; the third failure says so plainly", [
+    [once522.tries, once522.slept, once522.got?.access_token],
+    [noAnswer.tries, noAnswer.got?.access_token],
+    [wrong.tries, wrong.slept.length, /^Sign-in failed 400/.test(wrong.err ?? "")],
+    [down.tries, down.slept, /after 3 tries: the database could not be reached/.test(down.err ?? "")],
+  ], [[2, [10000], "t"], [2, "t"], [1, 0, true], [3, [10000, 30000], true]]);
+}
+{
   // setupcount.mjs: the owner's decisions of 1 Dec, per person, in counts (docs/completion/fc-setup2.md).
   process.env.SETUPCOUNT_IMPORT_ONLY = "1";
   const SC = await import("./setupcount.mjs");
@@ -8346,14 +8418,18 @@ if (process.features?.typescript) {
     SC.placeableHome({ home_city: "Edison, NJ" }), SC.placeableHome({ home_city: "Edison" }), SC.placeableHome({ city: "Edison", state: "NJ" }),
     SC.placeableHome({ home_city: "Edison", home_state: "NJ" }), SC.placeableHome({ home_lat: 40.5, home_lon: -74.4, home_state: "NJ" }), SC.placeableHome({ state: "NJ" }), SC.placeableHome({}),
   ], [true, false, true, true, true, false, false]);
-  check("setupcount: only a self-identification column at its former default that nobody confirmed or chose would be cleared", [
+  check("setupcount: only a sensitive column at its former default that nobody confirmed or chose would be cleared", [
+    SC.selfIdPlan({ work_authorized: "Yes", needs_sponsorship: "No" }, [conf("fact:work_authorized", "Yes")], [{ q_key: "will you now or in the future require sponsorship", answer: "No", provenance: "person" }]),
+    SC.selfIdPlan({ work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only" }, [], [{ q_key: "are you legally authorized to work in canada", answer: "Yes", provenance: "person" }]),
     SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer", gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify" }, []),
     SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "Yes, I have a disability, or have had one in the past", gender: "Decline to self-identify", race_ethnicity: null },
       [conf("fact:veteran_status", "I am not a protected veteran"), conf("selfid:gender", "ask")]),
     SC.selfIdPlan({ veteran_status: "I am not a protected veteran" }, [conf("fact:veteran_status", "I am a protected veteran")]).veteran_status,
   ], [
-    { veteran_status: "former default, never confirmed", disability_status: "former default, never confirmed", gender: "former default, never confirmed", race_ethnicity: "former default, never confirmed" },
-    { veteran_status: "theirs", disability_status: "theirs", gender: "theirs", race_ethnicity: "unknown" },
+    { work_authorized: "theirs", needs_sponsorship: "theirs", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown" },
+    { work_authorized: "former default, never confirmed", needs_sponsorship: "former default, never confirmed", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown" },
+    { work_authorized: "unknown", needs_sponsorship: "unknown", veteran_status: "former default, never confirmed", disability_status: "former default, never confirmed", gender: "former default, never confirmed", race_ethnicity: "former default, never confirmed" },
+    { work_authorized: "unknown", needs_sponsorship: "unknown", veteran_status: "theirs", disability_status: "theirs", gender: "theirs", race_ethnicity: "unknown" },
     "former default, never confirmed",
   ]);
   const started = SC.setupCounts({ profile: { autopilot: true }, search: { remote_ok: true, remote_only: false } });
@@ -8484,6 +8560,85 @@ if (process.features?.typescript) {
   check("platxprobe: systems counted from the resolver's notes; a domain seen at one employer folded away; a path's ids as #, query by names only", [
     sc.bySystem, sc.domains, sc.single, px.pathMask("https://myjobs.adp.com/public/staffing/v1/career-site/abc123?cid=9&x=1").path, px.pathMask("https://x.test/a?cid=9").params,
   ], [{ adp: 2, paylocity: 1, icims: 1 }, { "adp.com": 2 }, 2, "public/staffing/#/career-site/#", ["cid"]]);
+}
+{
+  // Decision 4b (1 Dec 2026): work authorization and sponsorship are the person's word, never inferred; a U.S.
+  // answer answers no other country's question; who said each sensitive fact, from evidence (provenance.mjs,
+  // its panel copy src/lib/provenance.ts held to it).
+  const PV = await import("./provenance.mjs");
+  const PT = await import("./src/lib/provenance.ts").catch(() => null);
+  const SCR = await import("./screening.mjs");
+  const OP = await import("./options.mjs");
+  const FGT = await import("./factgate.mjs");
+  const conf = (item, value) => ({ item, state: "confirmed", value });
+  const fixtures = [
+    [{ work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only" }, []],
+    [{ work_authorized: "Yes", needs_sponsorship: "No" }, [conf("fact:work_authorized", "Yes")]],
+    [{ work_authorized: "No", needs_sponsorship: "Yes", veteran_status: "I am not a protected veteran", gender: "Decline to self-identify" }, [conf("selfid:gender", "decline")]],
+    [{ work_authorized: null, needs_sponsorship: "", race_ethnicity: "Asian", hispanic_latino: "No" }, [conf("fact:work_authorized", "Yes")]],
+  ];
+  const fieldOf = (q) => FGT.factOfQuestion(q);
+  const answers = [{ question: "Are you legally authorized to work in Canada?", answer: "Yes", provenance: "person" }, { question: "Will you now or in the future require sponsorship?", answer: "No", provenance: "person" }];
+  check("provenance: from evidence only; the former default with no word of the person's is unknown; a Canada answer says nothing of the United States", [
+    fixtures.map(([p, m]) => PV.provenanceOf(p, m)),
+    PV.factProvenance("needs_sponsorship", { needs_sponsorship: "No" }, [], answers, fieldOf),
+    PV.factProvenance("work_authorized", { work_authorized: "Yes" }, [], answers, fieldOf),
+    PV.confirmedFact("work_authorized", { work_authorized: "Yes", citizenship: "United States only" }, []),
+    PV.confirmedFact("citizenship", { citizenship: "United States only", work_authorized: "Yes" }, [conf("fact:work_authorized", "Yes")]),
+    PT ? fixtures.map(([p, m]) => JSON.stringify(PT.provenanceOf(p, m)) === JSON.stringify(PV.provenanceOf(p, m))) : "the panel copy could not be read here",
+  ], [
+    [
+      { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "user_entered", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown", hispanic_latino: "unknown" },
+      { work_authorized: "user_confirmed", needs_sponsorship: "unknown", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown", hispanic_latino: "unknown" },
+      { work_authorized: "user_entered", needs_sponsorship: "user_entered", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "user_confirmed", race_ethnicity: "unknown", hispanic_latino: "unknown" },
+      { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "user_entered", hispanic_latino: "user_entered" },
+    ],
+    "user_entered", "unknown", null, "United States only", [true, true, true, true],
+  ]);
+  const citizen = { citizenship: "United States only", work_authorized: null, needs_sponsorship: null };
+  const said = { citizenship: "Another country", work_authorized: "Yes", needs_sponsorship: "Yes" };
+  const yn = ["Yes", "No"];
+  check("4b: nothing inferred from a citizenship; the U.S. facts answer no other country's question; each fact only where the person said it", [
+    SCR.sponsorshipAnswer("Will you now or in the future require sponsorship?", citizen),
+    SCR.sponsorshipAnswer("Will you now or in the future require sponsorship?", said),
+    SCR.sponsorshipAnswer("Will you require sponsorship to work in Canada?", said),
+    SCR.aboutUS("Are you legally authorized to work in Canada?", said),
+    SCR.aboutUS("Are you currently authorized to work in the United States?", said),
+    SCR.conditionAnswer("authorized to work in the us", citizen, "Are you 18 or older and authorized to work in the US?").answer,
+    OP.sponsorshipNowOrLater("Do you currently require sponsorship?", citizen),
+    OP.chooseByMeaning({ question: "Are you legally authorized to work in Canada?", options: yn, profile: said }).pick ?? null,
+    OP.chooseByMeaning({ question: "Are you legally authorized to work in the United States?", options: yn, profile: citizen }).pick ?? null,
+    OP.chooseByMeaning({ question: "Are you legally authorized to work in the United States?", options: yn, profile: said }).pick ?? null,
+    FGT.factOfQuestion("Are you legally authorized to work in Canada?"),
+    FGT.factOfQuestion("Do you have the right to work in the UK?"),
+    FGT.heldFacts({ work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States only" }, []).filter((f) => f === "work_authorized" || f === "needs_sponsorship"),
+  ], [null, "Yes", null, false, true, null, null, null, null, "Yes", null, null, ["work_authorized", "needs_sponsorship"]]);
+}
+{
+  // fc-thru2: postings whose three attempts went on a sign-in wall get one more, once, never one with a press.
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const spent = /^(Signed in at a wall|Signed in with the saved account|Account created for this portal)/;
+  check("wall: the notes of a pass put back at a wall, and nothing else",
+    [spent.test("Signed in at a wall that had rendered no fields. Requeued to apply."), spent.test("Signed in with the saved account for this portal. Requeued to apply."), spent.test("Account created for this portal and saved in Settings → applying. Requeued to apply with it."), spent.test("Filled 14 fields, then the portal refused to move past this screen over: x")],
+    [true, true, true, false]);
+  check("wall: one more attempt, once, guarded as every other offer, and only where the offer can be written down",
+    [/export const WALL_SPENT = \/\^\(Signed in at a wall\|Signed in with the saved account\|Account created for this portal\)\//.test(src),
+      /if \(DRY_RUN \|\| !LEADS_THE_ROUND \|\| !REOFFER_COLUMN\.on\) return 0;\n  const KEY = "wall-second-pass";/.test(src),
+      /r\.reoffered_for !== KEY && !sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src),
+      /status=eq\.queued&attempts=gte\.3&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+      /await wallSpentBack\(\)\.catch\(\(\) => 0\); \/\/ fc-thru2/.test(src)],
+    [true, true, true, true, true]);
+}
+{
+  // fc-thru2: which employer-wide set-outs go back once (ruleheld.mjs ruleEvidenceOffers).
+  const rh = await import("./ruleheld.mjs");
+  const note = "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand.";
+  const row = (id, company, more = {}) => ({ id, company, help_reason: "captcha", last_error: note, ...more });
+  const rows = [row(1, "Acme"), row(2, "Beta"), row(3, "Acme", { reoffered_for: "rule-evidence" }), row(4, "Acme", { submitted_at: "2026-12-01T00:00:00Z" }), row(5, "Acme", { confirm_state: "matched" }), { id: 6, company: "Acme", help_reason: "captcha", last_error: "human check: recaptcha checkbox, before the form" }];
+  const seen = new Map([["Beta", 2]]);
+  check("ruleheld: set-outs at an employer with fewer than two seen challenges go back once; never one offered before, pressed, receipted, held by the guards, or a check seen on the posting itself",
+    [rh.ruleEvidenceOffers(rows, seen), rh.ruleEvidenceOffers(rows, seen, { sentPerhaps: (r) => r.id === 1 }), rh.ruleEvidenceOffers(rows, new Map([["Acme", 2], ["Beta", 2]]))],
+    [[1], [], []]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

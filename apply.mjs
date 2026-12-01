@@ -31,7 +31,9 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn } from "./signinagain.mjs";
+import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -338,13 +340,13 @@ let ACCESS = "";
 let REFRESH = "";
 let EXPIRES = 0;
 async function auth(body, grant) {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
-    method: "POST",
+  // Bounded retries only when the database could not be reached (signinretry.mjs).
+  const j = await signInWithRetry({
+    url: `${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`,
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    log: (l) => console.log(l),
   });
-  if (!res.ok) throw new Error(`Sign-in failed ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const j = await res.json();
   ACCESS = j.access_token; REFRESH = j.refresh_token;
   EXPIRES = Date.now() + (j.expires_in - 120) * 1000;
 }
@@ -910,6 +912,61 @@ async function requeueStaleParked() {
  * job is put back — with its count of attempts left as it is, so one that
  * keeps failing this way stops at three.
  */
+/**
+ * fc-thru2: postings the employer-wide rule set out unopened whose employer
+ * has fewer than two challenges seen on opened postings in the two weeks (the rule
+ * as it now counts, ruleheld.mjs), back in the queue once: never opened, so
+ * never sent; never one with a press or a receipt on record, and never one
+ * offered for this before (jobs.reoffered_for, where the column is there).
+ * A check met when one is opened is recorded as seen, and the rule holds the
+ * employer again on that evidence.
+ */
+async function ruleEvidenceBack(sightings) {
+  if (DRY_RUN || !LEADS_THE_ROUND) return 0;
+  const KEY = "rule-evidence";
+  const rows = (await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.*asked%20for%20a%20human%20check%20on*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,company,help_reason,last_error,attempts${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=1000`).catch(() => null)) ?? [];
+  const ids = ruleEvidenceOffers(rows, sightings, { key: KEY, sentPerhaps, mayOfferAgain, reofferColumn: REOFFER_COLUMN.on });
+  let back = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help&help_reason=eq.captcha`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString(), ...(REOFFER_COLUMN.on ? { reoffered_for: KEY, reoffered_at: new Date().toISOString() } : {}) }),
+    }).catch(() => null)) ?? [];
+    back += done.length;
+  }
+  if (back) { console.log(`set out by the employer-wide rule on fewer than two challenges seen on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
+  return back;
+}
+
+/**
+ * fc-thru2: postings that spent their three attempts meeting a sign-in wall
+ * and being put back ("Signed in at a wall…", "Signed in with the saved
+ * account…", "Account created…"), from before a pass went on to the
+ * application in the same window (signinagain.mjs). The claim takes only
+ * attempts below three, so they waited in the queue for ever. One more
+ * attempt each, once (jobs.reoffered_for, where the column is there); never
+ * one with a press or a receipt on record.
+ */
+export const WALL_SPENT = /^(Signed in at a wall|Signed in with the saved account|Account created for this portal)/;
+async function wallSpentBack() {
+  if (DRY_RUN || !LEADS_THE_ROUND || !REOFFER_COLUMN.on) return 0;
+  const KEY = "wall-second-pass";
+  const rows = (await db(`jobs?status=eq.queued&attempts=gte.3&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,help_reason,attempts,reoffered_for&limit=500`).catch(() => null)) ?? [];
+  const ids = rows.filter((r) => WALL_SPENT.test(String(r.last_error ?? "")) && r.reoffered_for !== KEY && !sentPerhaps(r) && mayOfferAgain(r)).map((r) => r.id);
+  let back = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.queued&attempts=gte.3`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ attempts: 2, reoffered_for: KEY, reoffered_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+    }).catch(() => null)) ?? [];
+    back += done.length;
+  }
+  if (back) { console.log(`spent their attempts meeting a sign-in wall, one more attempt each now that a pass goes on in the same window: ${back}`); used("posting whose attempts went on a sign-in wall, given one more", back); }
+  return back;
+}
+
 async function requeueAwaitingMail() {
   const before = new Date(Date.now() - 30 * 60_000).toISOString();
   // Never one whose code was asked for after its Submit was pressed: that
@@ -1195,19 +1252,19 @@ function answerQuestion(label, p) {
     return p.work_authorized;
   }
   // "Are you currently in F-1 status or J-1 status to attend a university in
-  // the US?" A citizen of the United States is in neither; for anybody else
-  // it is theirs to say, and nothing is assumed (28 Nov: a Workday form
-  // refused to move past it, unanswered).
+  // the US?" A person's immigration status is theirs to say, citizen or not:
+  // it is never inferred from the citizenship on file (the owner's decision
+  // 4b, 1 Dec 2026; 28 Nov a Workday form waited on it, which is right).
   if (STUDENT_STATUS.test(String(label))) {
-    return aboutUS(label, p) && /^united states/i.test(String(p.citizenship ?? "").trim()) ? "No" : null;
+    // Never inferred from a citizenship (the owner's decision 4b, 1 Dec 2026): theirs to say.
+    return null;
   }
   if (has(label, "sponsorship", "visa", "h-1b", "h1b", "work permit")) {
-    // A citizen of the United States needs nobody's sponsorship to work in
-    // it: where the box in the panel was left alone, the citizenship on
-    // file answers. Both are about the United States only: "a UK visa" or
-    // "to work in Canada" is never answered from them, and "can you work
-    // here without sponsorship" is the same answer turned round
-    // (screening.mjs).
+    // The person's own answer only, never inferred from the citizenship on
+    // file (the owner's decision 4b, 1 Dec 2026). About the United States
+    // only: "a UK visa" or "to work in Canada" is never answered from it,
+    // and "can you work here without sponsorship" is the same answer turned
+    // round (screening.mjs).
     // "Do you currently require sponsorship?" is not answered Yes from a
     // Yes that may be about later (options.mjs sponsorshipNowOrLater).
     return sponsorshipNowOrLater(label, p);
@@ -16322,9 +16379,29 @@ const main = async () => {
       return sightingAt(seen, ev);
     })();
     const wentAt = went?.applied_at ? new Date(went.applied_at).getTime() : null;
-    const rule = systemWall({ seenAt, wentAt });
     const UNOPENED = "or=(last_error.like.SmartRecruiters%20asks*,last_error.like.SmartRecruiters:%20held*)";
-    if (rule === "set out") {
+    // fc-thru2: a rehearsal started by hand on this system alone (submit off) opens a few of the postings
+    // set out unopened, fresh ones, to see what each meets now: the form, a check (stopped there and
+    // recorded), or another route. Nothing is sent, and the rule is not applied in that run; the next
+    // timed round applies it again (their rehearsal mark sends them back to the queue first).
+    let sampled = 0;
+    if (DRY_RUN && process.env.RESPECT_AUTOPILOT !== "true" && String(process.env.ATS_ONLY ?? "").toLowerCase() === "smartrecruiters") {
+      const n = Math.max(0, Math.min(5, Number(process.env.SR_REHEARSE_N ?? 3)));
+      const sample = n ? ((await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&posted_at=gte.${encodeURIComponent(FRESH_SINCE)}&select=id&order=posted_at.desc.nullslast,score.desc.nullslast&limit=${n}`).catch(() => null)) ?? []) : [];
+      for (const one of sample) {
+        const back = await db(`jobs?id=eq.${one.id}&status=eq.needs_help`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, updated_at: new Date().toISOString() }),
+        }).catch(() => null);
+        if (back?.length) sampled++;
+      }
+      console.log(`rehearsal on SmartRecruiters (submit off): ${sampled} of the postings set out unopened are opened to see what they meet now; nothing is sent`);
+    }
+    const rule = sampled ? "rehearsal" : systemWall({ seenAt, wentAt });
+    if (rule === "rehearsal") {
+      used("postings set out unopened, opened in a rehearsal to see what they meet now", sampled);
+    } else if (rule === "set out") {
       const walled = await db("jobs?status=eq.queued&ats=eq.smartrecruiters", {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -16410,10 +16487,11 @@ const main = async () => {
   const CHECKED = new Map();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=1000`).catch(() => null)) ?? [];
+    // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
+    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
     for (const r of rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
-      if (k) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
+      if (k && isSeen(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }
     const walled = [...CHECKED.values()].filter((n) => n >= 3).length;
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
@@ -16462,12 +16540,16 @@ const main = async () => {
   if (LEADS_THE_ROUND && !DRY_RUN) {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=2000`).catch(() => null)) ?? [];
+      // fc-thru2: counted on challenges seen on opened postings only (ruleheld.mjs isSeen): the rule's own
+      // set-outs had been counted as evidence, so two old checks could hold an employer for as long as it
+      // posted; and an unproven check (its cause not shown) is not evidence enough to set an employer out.
+      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=2000`).catch(() => null)) ?? [];
       const times = new Map();
       for (const r of rows) {
         const name = String(r.company ?? "").trim();
-        if (name) times.set(name, (times.get(name) ?? 0) + 1);
+        if (name && isSeen(r)) times.set(name, (times.get(name) ?? 0) + 1);
       }
+      await ruleEvidenceBack(times).catch(() => {});
       let setOut = 0;
       let employers = 0;
       for (const [name, n] of times) {
@@ -16771,6 +16853,7 @@ const main = async () => {
   await allRoles();
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
+  if (!DRY_RUN && LEADS_THE_ROUND) await wallSpentBack().catch(() => 0); // fc-thru2
   if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
@@ -17111,7 +17194,10 @@ const main = async () => {
               // three days, and has sent nothing through in that time. Its
               // postings stay queued and are tried again as those days pass;
               // every other employer goes on as before.
-              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0)) continue;
+              // fc-thru2: never a posting offered once for a fix (jobs.reoffered_for): its employer's checks may be
+              // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
+              // postings offered for door-email-step were passed over here round after round).
+              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's

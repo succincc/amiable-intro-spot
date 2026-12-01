@@ -175,15 +175,16 @@ export function aboutUS(question, p) {
 
 /**
  * The answer to a sponsorship question from the record: the person's own
- * answer, else "No" for a citizen of the United States (who needs nobody's
- * sponsorship to work there); turned round where the question asks
- * "without sponsorship". Null where the record does not say, or the
+ * answer, and nothing in its place (never inferred from a citizenship);
+ * turned round where the question asks "without sponsorship". Null where the record does not say, or the
  * question is about another country.
  */
 export function sponsorshipAnswer(question, p) {
   if (!aboutUS(question, p)) return null;
   const said = p?.needs_sponsorship;
-  const needs = said !== null && said !== undefined && String(said).trim() !== "" ? said : usCitizen(p) ? "No" : null;
+  // The person's own answer only: never inferred from a citizenship, a
+  // place, a resume or anything else (the owner's decision 4b of 1 Dec 2026).
+  const needs = said !== null && said !== undefined && String(said).trim() !== "" ? said : null;
   if (needs === null) return null;
   if (NOT_NEEDING.test(questionKey(question))) {
     const v = yn(needs);
