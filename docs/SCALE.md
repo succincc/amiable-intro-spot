@@ -142,7 +142,9 @@ Run on GitHub (e2e.yml run 46550352399 on fc/scale, ubuntu-latest, Postgres
 | database requests to read the line, a round (14 lanes) | 448 | 1,428 | 7,084 | 14,154 |
 | isolation: rows of another person seen (39 tables, up to 99 people each; naming the owner without being the owner; every person through the owner) | **0 / 0 / 0** | **0 / 0 / 0** | **0 / 0 / 0** | **0 / 0 / 0** |
 
-The same run on a local machine (Postgres 16.15, 4 CPUs, 8 workers) gave the
+Run again at the branch's head (e2e.yml run 46552691400): the same safety
+results at every size, 574-925 claims a second, p95 9.0-10.8 ms.
+The same benchmark on a local machine (Postgres 16.15, 4 CPUs, 8 workers) gave the
 same safety results and 621-1,092 claims a second, p95 10.6-15.5 ms.
 
 What the benchmark says, and what it does not:

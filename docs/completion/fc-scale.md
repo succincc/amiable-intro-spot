@@ -11,17 +11,24 @@ Branch `fc/scale`, from `fc/int` at 619b09d. The full write-up is
 | Architecture map with evidence (docs/SCALE.md section 1) | yes | - | - |
 | Production measurements, read only: database 125.5 MB of 500 (25.1%), `jobs` 14,086 rows for 2 people, file store 0.5 MB | - | - | storage.yml `mode=report` on fc/scale, run 46549675906 (counts and sizes only; nothing changed) |
 | Job lengths of today's workflows (sweep 30-47 min a person, measure 237 s, tailor 203 s, discover 301 s, quick 396 s, apply round 9 jobs / 64 job-min) | - | - | read from production runs of 1 Dec (REST, no dispatch) |
-| `partition.mjs`: stable FNV-1a part by person id; the owner in part 0; lane splitting | yes | unit (stable, disjoint, complete, even, invalid specs) | through e2e scenario `partition` (run 46551678791) |
+| `partition.mjs`: stable FNV-1a part by person id; the owner in part 0; lane splitting | yes | unit (stable, disjoint, complete, even, invalid specs) | through e2e scenario `partition` (runs 46551678791, 46552691400) |
 | `forusers.mjs`: approved members a page at a time (a 101st person was never reached) | yes, on | unit (250 read in 3 pages; 30 in the one read as before) | - |
-| `forusers.mjs` FORUSERS_SHARD | yes, off | unit, scenario `partition` | scenario run 46551678791 |
+| `forusers.mjs` FORUSERS_SHARD | yes, off | unit, scenario `partition` | scenario runs 46551678791 and 46552691400 |
 | apply.yml SCALE_SHARDS (lanes split `lane#i/n` in the gate; the lane's step sets FORUSERS_SHARD) | yes, off (variable unset = 1) | YAML parse; `node partition.mjs lanes` | not dispatched (a real round applies for real) |
-| `backpressure.mjs` + FORUSERS_BACKPRESSURE (runner time, database line, model pool) | yes, off | unit (each reason; missing signals never stop); scenario `backpressure` | scenario run 46551678791 |
-| `fairshare.mjs` + FORUSERS_FAIR (least served first; at-cap not started; allot by least served, own cap, owner's 300) | yes, off | unit; SYNTHETIC benchmark (Jain 0.94 vs 0.51 at 1,000); scenario `fair-order` | bench run 46550352399; scenario run 46551678791 |
+| `backpressure.mjs` + FORUSERS_BACKPRESSURE (runner time, database line, model pool) | yes, off | unit (each reason; missing signals never stop); scenario `backpressure` | scenario runs 46551678791 and 46552691400 |
+| `fairshare.mjs` + FORUSERS_FAIR (least served first; at-cap not started; allot by least served, own cap, owner's 300) | yes, off | unit; SYNTHETIC benchmark (Jain 0.94 vs 0.51 at 1,000); scenario `fair-order` | bench run 46550352399; scenario runs 46551678791 and 46552691400 |
 | `capacity.mjs` + FORUSERS_CAPACITY (number or auto; `capacity.mjs check <n>` for an approval step) | yes, off | unit | - |
-| `loadtest/e2e/scale.mjs` (bench.mjs `scale:<sizes>`) at 30/100/500/1,000 | yes | SYNTHETIC: 0 sent twice, 0 over cap, 0 left in hand, 0 rows of another person, 1 request per employer at every size | e2e.yml run 46550352399 (96 s for the four sizes) |
+| `loadtest/e2e/scale.mjs` (bench.mjs `scale:<sizes>`) at 30/100/500/1,000 | yes | SYNTHETIC: 0 sent twice, 0 over cap, 0 left in hand, 0 rows of another person, 1 request per employer at every size | e2e.yml runs 46550352399 and 46552691400 (the head of the branch: claims 574-925 a second, p95 9-11 ms, every safety check 0) |
 | measure.yml: FORUSERS_CAPACITY / FORUSERS_BACKPRESSURE from variables; the job's start for backpressure | yes, off | YAML parse | not dispatched (measure writes to production) |
 | watch.yml | unchanged (the clock keeps its own time and its `inputs[link]=true` hand-on) | YAML parse | - |
 | Provider-independent model processing | already present (`provision.mjs`, `src/lib/provision.ts`) | - | - |
+
+Final certification on GitHub: e2e.yml run 46552691400 at the branch's head
+(c0a8662): the scale benchmark at 30/100/500/1,000 and the three scenarios
+passed, as did the run's other steps with every switch off.
+
+Merging with fc/int as it now stands: `unit.mjs` conflicts only where both
+sides appended a block before the summary line; keep both blocks.
 
 Unit checks: `node unit.mjs` all 842 passed on this machine (822 before this
 work on the same machine, plus 20 new; fc/int's count of 843 is from a runner
