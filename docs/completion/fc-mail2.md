@@ -332,10 +332,23 @@ Local (Node 22):
   process against one database they interfere), `loadtest/e2e/mailreconcile.mjs`
   exit 0.
 
-GitHub (fc/mail2): see the hand-back for run ids (checks, e2e with
-`with_migrations=true`, loadtest). The first e2e run (46580962465) failed
-before any test: the PostgREST download returned HTTP 618 (infrastructure);
-re-dispatched.
+GitHub (fc/mail2):
+
+- checks 46585578143 on cf36918 (head of the code): **success** (window,
+  applier, panel, fixtures). An earlier run on 3415236 (46583980955) failed
+  in the panel's vitest: the two new tables were not in `OWN_TABLES`
+  (`scope.server.ts`); fixed in cf36918. Full vitest locally after the fix:
+  108 files passed, 8 skipped (the PostgREST ones), 1030 tests.
+- e2e with `with_migrations=true` 46585304394 on 3415236: **success** (sizes
+  2–30: sent twice 0, wrong person's details 0; mail pipeline 7/7 and what
+  cannot wait 8/8 at 30 people; no extension round; assessment lane;
+  "mail read again, end to end": statusesWrong 0, eventsWithEvidence 4,
+  secondRunQuiet true). Also 46582260351 on e65f08d: success. The first run
+  (46580962465) failed before any test: the PostgREST download returned HTTP
+  618 (infrastructure).
+- loadtest 46582478626 on 99c3ac6: **success** (including mail-outcomes,
+  mail-refile and visibility SQL on the production structure; no SQL changed
+  after it).
 
 ## 8. Owner decisions and what is open
 
