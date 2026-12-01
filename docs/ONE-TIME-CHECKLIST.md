@@ -60,9 +60,19 @@ leaves none out.
 
 **Frees:**
 
-- Of the 64 production wordings probed, 56 settle after confirmation; 42 did before this branch.
-- Applying that share to the about 208 prior-employment postings: about 180 have the question settled (estimate).
-- Postings freed by this answer alone: an estimate of about 150 to 180. The ones it does not free also wait on sponsorship or citizenship.
+- Of the 64 production wordings probed, 42 settle after confirmation, the same as before this branch.
+- `priorfamily.mjs` recognizes 14 more. They count as this one item and the analyzer counts them, but they
+  are **not answered yet**. In e2e run 46764767219 the live applier did not fill them, so a released posting
+  was parked again, and one was pressed with the box empty and is now held as unconfirmed. Answering them
+  waits on the applier side (agent RUN; continuation below).
+- Applying the 42/64 share to the about 208 prior-employment postings: about 135 have the question settled
+  (estimate). Postings freed by this answer alone: an estimate of about 110 to 135.
+
+**Continuation (agent RUN, apply.mjs).** Find why `answerQuestion` does not reach `deduce` for "Have you
+previously been employed or contracted by X, or any of its affiliates? *" on the synthetic portal: e2e
+`resolve-all`, kind `prior`, prints `priorAfterRound`. Then switch `deducePrior` in answerpath.mjs from
+`priorEmploymentStrict` to `priorEmployment`. The pass and the applier then answer these wordings together,
+and the e2e check `priorNeverReleasedOnAWordingTheApplierDoesNotRead` becomes "released and sent No".
 
 **Note for the owner.** The wording says "intern". A co-op placement is an internship. If the person held a
 co-op or a temporary placement that is not on the resume, the true answer is **No**.
@@ -155,7 +165,7 @@ Panel wording (`MORE_STATEMENT_LABELS.licences_complete`):
 
 | What | How | Module |
 |---|---|---|
-| About 60 production wordings of prior employment | Read as the question they are; the answer is still item 1's | `priorfamily.mjs` |
+| About 14 more production wordings of prior employment | Recognized and grouped under item 1, not yet answered (see item 1) | `priorfamily.mjs` |
 | First, last and full name; email; phone; city; state; postal code; country | The profile's own value, and a list's own line for it | `fieldanswer.mjs` |
 | "Where do you reside", "Are you located in A, B or C", "Are you an EU resident" | From the profile's address. A single name such as "New York" or "Washington" may be a city, so it goes to the person | `fieldanswer.mjs` |
 | How did you hear | The posting's actual discovery source (owner decision) | `formintel.mjs` |

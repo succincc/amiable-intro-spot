@@ -880,14 +880,16 @@ SCENARIOS["resolve-all"] = async (n) => {
     },
     checks: {
       passRan: pass.status === 0 && passRows === n,
-      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 5 && ["drug", "weekend", "sponsor", "prior"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
-      priorNoOnlyUnderTheStatementAndNeverWhereTheResumeMayNameIt: afterPass.filter((x) => x.kind === "prioralias").every((x) => x.status === "needs_help") && mineOf(afterPass, others).filter((x) => x.kind === "prior").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "prioralias"),
+      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 4 && ["drug", "weekend", "sponsor"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      // A wording only priorfamily.mjs reads is recognized, never released, until the applier fills it on the form
+      // (run 46764767219: released, it was parked again, one pressed with the box empty); a doubtful name never.
+      priorNeverReleasedOnAWordingTheApplierDoesNotRead: afterPass.filter((x) => x.kind === "prior" || x.kind === "prioralias").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "prior" && kindOf(x) !== "prioralias"),
       sponsorshipNeverFromAnUnconfirmedDefault: mineOf(afterPass, others).filter((x) => x.kind === "sponsor").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "sponsor" || said.includes(personOfPosting(x.posting) - 1)),
       weekendsOnlyFromConfirmedAvailability: mineOf(afterPass, others).filter((x) => x.kind === "weekend").every((x) => x.status === "needs_help"),
       neverPressedOrHeld: pressedOrHeld(afterPass).every((x) => x.status === "needs_help") && subs.every((x) => ![4, 5].includes(Number(x.posting) % 1000) || !afterPass.some((a) => a.posting === x.posting)),
-      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 5 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
+      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 4 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
       nothingForThoseWhoDidNotSay: parkedSubs.every((x) => !others.includes(personOfPosting(x.posting) - 1)),
-      releasedEqualsRecorded: releasedRows === said.length * 5,
+      releasedEqualsRecorded: releasedRows === said.length * 4,
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
     },

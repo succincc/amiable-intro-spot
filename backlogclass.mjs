@@ -36,7 +36,7 @@
 import "./quiet.mjs";
 import { aliasFor } from "./quiet.mjs";
 import { readRecord, resolvePosting, mayRelease, signedIn, loadProse, PROSE } from "./resolveall.mjs";
-import { stopsOf, writtenQuestion, leftKind, priorEmployment, GROUP_WORDING_AT, BACK_KEY } from "./answerpath.mjs";
+import { stopsOf, writtenQuestion, leftKind, priorEmployment, priorEmploymentStrict, GROUP_WORDING_AT, BACK_KEY } from "./answerpath.mjs";
 import { topicOf } from "./options.mjs";
 import { questionKey } from "./normalize.mjs";
 import { notApplicationField } from "./formintel.mjs";
@@ -107,6 +107,7 @@ export function priorWhy(question, company, ctx) {
   const at = ctx?.at?.resume_complete ?? null;
   const q = priorEmployment(question, company);
   if (!q) return "the deduction does not read this phrasing";
+  if (!priorEmploymentStrict(question, company)) return said === "Yes" ? "a wording recognized (priorfamily.mjs) that the applier does not answer yet" : "the complete-history statement not confirmed (and a wording the applier does not answer yet)";
   if (said !== "Yes") return said ? `the complete-history statement answered ${said === "No" ? "No" : "otherwise"}` : "the complete-history statement not confirmed";
   if (q.group && !(at && Date.parse(at) >= Date.parse(GROUP_WORDING_AT))) return "confirmed before the group wording (asks of its companies)";
   if (q.names.some((n) => mayName(p?.resume_text ?? "", n))) return "the resume may name this employer (doubt: the person's)";

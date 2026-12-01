@@ -306,18 +306,21 @@ function twice(raw, company) {
 }
 
 /**
- * Operation Zero Blockers (agent 1): the strict reader below, and where it leaves a question
- * the wordings of prior employment it does not read (priorfamily.mjs; never acquisitions,
- * predecessors, relatives or a government). The answer is still deducePrior's.
+ * Operation Zero Blockers (agent 1): the wordings of prior employment the strict reader below
+ * does not read (priorfamily.mjs) are recognized as that question, so they group under the one
+ * statement (askOf) and are counted as prior employment (leftKind, the backlog analyzer), but
+ * NOT answered yet: e2e run 46764767219 showed the live applier does not fill them, so a posting
+ * released on them was parked again (and one pressed with the box empty). Answering them waits
+ * for the applier side (agent RUN); deducePrior reads only the strict reader.
  */
 export function priorEmployment(question, company = "") {
   return priorEmploymentStrict(question, company) ?? priorFamily(question, company);
 }
 
-function priorEmploymentStrict(question, company = "") {
+export function priorEmploymentStrict(question, company = "") {
   // fc-int2: "Previous employment with X or its affiliates", written as a phrase, is the question it stands for (formintel.mjs).
   const phrased = priorPhraseQuestion(question);
-  if (phrased) return priorEmployment(phrased, company);
+  if (phrased) return priorEmploymentStrict(phrased, company);
   const core = coreQuestion(question, company);
   const k = employmentKey(core.text, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
@@ -381,7 +384,7 @@ function priorEmploymentStrict(question, company = "") {
  */
 export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   const company = String(p?.posting_company ?? "");
-  const q = priorEmployment(question, company);
+  const q = priorEmploymentStrict(question, company);
   if (!q) return null;
   // For a "No", every name the employer's family goes by must be absent;
   // for a "Yes", only the employer itself under another name, or a company
