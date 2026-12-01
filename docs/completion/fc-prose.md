@@ -88,7 +88,12 @@ writeAnswer({ question, options, posting, knowledge, limits })
 - Also exported: `isOpenEnded`, `classifyQuestion`, `standsUp`, `verifyProse`, `checkSentence`, `composeLetter`,
   `aboutOf`, `misattributed`, `polishAnswer`.
 A1 proposed `{ text, sources, modelCalls }` and `limits.maxLength/model`; agreed by message with the additive fields
-above.
+above. A1 reports integrating against fc/prose 6585310 locally (resolveall.mjs loads prose.mjs dynamically and counts
+only its answer for open-ended questions without a list; null asks the person; ats.mjs `composeAnswer` only where
+prose.mjs is absent), with 9/9, 8/8 and 8/8 prose questions answered on its development and held-out sets, 0 wrong,
+0 model calls, and "leading a team" not written for records that show no leading (A1's numbers, not re-run here).
+answerpath.mjs `planAnswer` step 4 stays on `composeAnswer` (a static import back from answerpath.mjs would be
+circular); the resolver prefers prose.mjs.
 
 ## Status
 
@@ -186,7 +191,7 @@ Weak points I saw while scoring: openings are still recognisably templated ("Tha
 answers are thin (only the target titles are ever said).
 
 ## Tests
-- `node unit.mjs`: all 854 passed; 11 new "prose:" checks: the owner's nine questions classified and person-only
+- `node unit.mjs`: all 854 passed; 11 new "prose:" checks (null inputs never throw, also checked): the owner's nine questions classified and person-only
   questions refused; the reduced benchmark (5 people x 5 postings x 12 intents, rotating limits) with no invented
   claim, no other employer, every limit kept and identical output twice; an answer quotes the record and names its
   ids, in-house, 0 model calls; null where the record cannot support it (no leadership, no roles, no target titles,
@@ -195,7 +200,8 @@ answers are thin (only the target titles are ever said).
   invented skill, figure, feeling or employer; no employer of the person's in the prompt; posting fenced);
   attribution; the cover letter with no model; the applier's wiring.
 - `node selftest.mjs` fixtures touched: "plain form" (cover letter box and upload) PASS; "iframe form" (a required
-  "why are you applying to work here" textarea) PASS.
+  "why are you applying to work here" textarea) PASS. Whole suite (`node shards.mjs 4 selftest.mjs`): 60 of 60
+  cases passed, no part failed.
 - Engine lint (`eslint -c eslint.engine.config.mjs`) clean on prose.mjs, proseb.mjs, apply.mjs, coverletter.mjs,
   unit.mjs.
 
