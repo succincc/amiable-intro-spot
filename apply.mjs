@@ -1795,6 +1795,16 @@ const FIELD_PLACE = (el) => {
   const own = el.form ?? null;
   return { type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", inSearch: inSearch || inNav, inBanner, inNav, ownForm: !!(own && own.querySelectorAll("input:not([type=hidden]), select, textarea").length <= 2) };
 };
+// fc-int2: Paylocity's own form, on its host or embedded on an employer's site (its "public-site-address-*" boxes
+// and "pcty-" widgets; canary run 46579476108: an embedded one left the state and address boxes empty, 12 times).
+const PAYLOCITY_PAGES = new WeakMap();
+async function onPaylocity(page) {
+  if (isPaylocityHost(hostOf(page.url()))) return true;
+  if (PAYLOCITY_PAGES.has(page)) return PAYLOCITY_PAGES.get(page);
+  const seen = await page.evaluate(() => !!document.querySelector('[id^="public-site-address-"], [id^="public-candidate-work-"], [class*="pcty-input"]')).catch(() => false);
+  if (seen) PAYLOCITY_PAGES.set(page, true);
+  return seen;
+}
 const readLabel = (el) => {
   const parts = [];
   if (el.id) {
@@ -12762,7 +12772,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           // A previous employer's address block (employerhistory.mjs,
           // paylocity.mjs): only a confirmed or exactly settled address is
           // typed; the home address never is, and nothing is guessed.
-          if (isPaylocityHost(hostOf(page.url())) && addressKind(await el.getAttribute("id").catch(() => null), label)) {
+          if ((await onPaylocity(page)) && addressKind(await el.getAttribute("id").catch(() => null), label)) {
             const block = await historyBlockOf(el);
             const boxId = String((await el.getAttribute("id").catch(() => null)) ?? "");
             const idShape = boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id";
@@ -12872,7 +12882,7 @@ async function applyToJobOnce(context, job, profile, answers) {
 
             // Paylocity's home address block (paylocity.mjs): its line takes
             // what is typed; its pick-ones are chosen only by an exact line.
-            if (combo && isPaylocityHost(hostOf(page.url())) && homeBox(await el.getAttribute("id").catch(() => null))) {
+            if (combo && (await onPaylocity(page)) && homeBox(await el.getAttribute("id").catch(() => null))) {
               const got = await fillHomeBox(page, el, want);
               console.log(`    paylocity: "${label.slice(0, 20)}" ${got.how}`);
               if (got.ok) filled++;
@@ -14426,7 +14436,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           .catch(() => null);
         if (drawnBeside) continue;
         // Paylocity's pick-one draws its choice beside an empty box (paylocity.mjs).
-        if (isPaylocityHost(hostOf(page.url())) && (await paylocityChosen(el))) continue;
+        if ((await onPaylocity(page)) && (await paylocityChosen(el))) continue;
 
         // "unnamed field" names nothing and cannot be acted on. Fall back to
         // whatever the markup does carry before giving up on it.
@@ -14506,6 +14516,17 @@ async function applyToJobOnce(context, job, profile, answers) {
       missing.push(g.ask ? `${g.ask.slice(0, 70)} [${String(key).slice(0, 28)}]` : String(key).slice(0, 60));
     }
     if (resumeWanted && resumeNote !== "resume attached") missing.push(resumeNote);
+    // fc-int2: one item per question. A drawn pick-one (react-select) is read twice, its search box and its shell
+    // ("will you now ..." and "Will you now ..."; canary run 46579476108 named every such question twice), and a
+    // label may carry the box's machine names: the same words, as a person reads them, are one item.
+    {
+      const seenItems = new Set();
+      for (let i = 0; i < missing.length; i++) {
+        const k = cleanLabel(String(missing[i])).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        if (k && seenItems.has(k)) { missing.splice(i, 1); i--; continue; }
+        if (k) seenItems.add(k);
+      }
+    }
     for (const q of wrongHeld) missing.push(`a list would not take the answer on file for "${q}"`);
 
     // A password among the missing items is a sign-in wall that was not

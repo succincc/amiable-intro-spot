@@ -62,7 +62,17 @@ export function identifierToken(t) {
   // name people write that way ("2nd", "H1B", "401k", "W2", "I-9", "K-12", "24/7").
   const bare = s.replace(/[^a-z0-9]/gi, "").toLowerCase();
   const word = /^\d+(st|nd|rd|th|k|s|am|pm|hrs?|lbs?|yrs?|mo|wk)$/.test(bare) || /^(h\d+b|w\d|i\d+|k\d+|cpr|\d+[a-z]?)$/.test(bare);
-  return /[a-z][A-Z]/.test(s) || /[_[\]]/.test(s) || /^[a-z]+\.[a-z0-9.-]+$/i.test(s) || (!word && /[a-z]{2,}\d|\d[a-z]{2,}|^[a-z]\d+[a-z]$/i.test(bare));
+  return /[a-z][A-Z]/.test(s) || /[_[\]]/.test(s) || /^[a-z]{2,}\.[a-z][a-z0-9.-]*$/.test(s) || (!word && /[a-z]{2,}\d|\d[a-z]{2,}|^[a-z]\d+[a-z]$/i.test(bare));
+}
+
+/**
+ * A token after real words that is the box's own machine name and nothing a person wrote: camelCase,
+ * snake_case, a[b], a dotted id, or a field's serial ("field0", "question12"); never a code a question
+ * names on purpose ("posting pa0001", "requisition R12345", "H-1B").
+ */
+export function machineToken(t) {
+  const s = String(t ?? "").replace(/^[("']+|[)"'?:,.;]+$/g, "");
+  return /[a-z][A-Z]/.test(s) || /[_[\]]/.test(s) || /^[a-z]{2,}\.[a-z][a-z0-9.-]*$/.test(s) || /^(field|input|question|q|answer|custom|select|text|cards?)\d+[a-z]?$/i.test(s);
 }
 
 /** A machine name written as words: "application[process_information]" -> "application process information", "acceptTermsAndAgreements" -> "accept terms and agreements". */
@@ -119,7 +129,7 @@ export function cleanLabel(raw) {
     if (echo) continue;
     // A machine-looking token said twice, or a machine name after real words.
     if (seen.has(sq) && (/^[a-z]{10,}$/.test(tok) || identifierToken(tok))) continue;
-    if (human.length >= 1 && identifierToken(tok) && human.some((h) => !identifierToken(h))) { seen.add(sq); continue; }
+    if (human.length >= 1 && machineToken(tok) && human.some((h) => !identifierToken(h))) { seen.add(sq); continue; }
     seen.add(sq);
     human.push(tok);
   }
@@ -168,9 +178,10 @@ const BOARDS = [
   [/jooble/, "Jooble"], [/themuse|^muse$|\bmuse\b/, "The Muse"], [/remotive/, "Remotive"], [/remoteok|remote ok/, "Remote OK"],
   [/weworkremotely|we work remotely/, "We Work Remotely"], [/workingnomads|working nomads/, "Working Nomads"], [/usajobs/, "USAJOBS"],
   [/adzuna/, "Adzuna"], [/careerbuilder/, "CareerBuilder"], [/simplyhired/, "SimplyHired"], [/\bdice\b|dice\.com/, "Dice"], [/handshake/, "Handshake"],
+  [/himalayas/, "Himalayas"], [/jobicy/, "Jobicy"],
 ];
 /** The employer's own careers site or its hiring system's feed: where the engine reads postings straight from the employer. */
-const EMPLOYER_SOURCES = /^(greenhouse|lever|ashby|workable|workday|smartrecruiters|successfactors|oracle|taleo|phenom|icims|ukg|jobvite|bamboohr|paylocity|paycom|adp|jazzhr|breezy|recruitee|personio|teamtailor|rippling|eightfold|avature|dayforce|ceridian|applicantpro|isolved|hirebridge|cornerstone|pinpoint|gem|dover|jobposting|employer_site|careers?|sweep|crawl|natcat|monitor)$|^discover:(employer_site|employer_system)$|^system:|^ats:/;
+const EMPLOYER_SOURCES = /^(greenhouse|lever|ashby|workable|workday|smartrecruiters|successfactors|oracle|taleo|phenom|icims|ukg|jobvite|bamboohr|paylocity|paycom|adp|jazzhr|breezy|recruitee|personio|teamtailor|rippling|eightfold|avature|dayforce|ceridian|applicantpro|isolved|hirebridge|cornerstone|pinpoint|gem|dover|jobposting|employer_site|careers?|sweep|crawl|natcat|monitor|adp-myjobs|cold-monitor|cold-overture|overture|fdic|ipeds|business_record)$|^discover:(employer_site|employer_system|education|staffing)$|^system:|^ats:/;
 
 /**
  * Where the posting was found: { kind: "company" | "board", name, from } or
@@ -468,4 +479,67 @@ export function termsAuthorized(p = {}, label = "", text = "") {
   const e = p?.standing_answers?.[key];
   const ok = !!e && typeof e === "object" && /^yes$/i.test(String(e.value ?? "").trim()) && Number.isFinite(Date.parse(String(e.at ?? "")));
   return { ok, kind, key };
+}
+
+// ---------------------------------------------------------------------------
+// Time zone and contact method (production canary run 46579476108, 1 Dec:
+// "What time zone are you currently based in?" and "How would you prefer we
+// contact you for scheduling?" left required boxes empty on every form that
+// asked them; both are settled by the record without any model)
+// ---------------------------------------------------------------------------
+
+/** U.S. states wholly in one time zone (those split between two are never guessed). */
+const STATE_ZONE = (() => {
+  const z = {
+    eastern: "CT DE DC GA ME MD MA NH NJ NY NC OH PA RI SC VT VA WV",
+    central: "AL AR IL IA LA MN MS MO OK WI",
+    mountain: "AZ CO MT NM UT WY",
+    pacific: "CA NV WA",
+    alaska: "AK",
+    hawaii: "HI",
+  };
+  const out = {};
+  for (const [zone, list] of Object.entries(z)) for (const s of list.split(" ")) out[s] = zone;
+  return out;
+})();
+const STATE_ABBR = { "new jersey": "NJ", "new york": "NY", pennsylvania: "PA", connecticut: "CT", delaware: "DE", "district of columbia": "DC", georgia: "GA", maine: "ME", maryland: "MD", massachusetts: "MA", "new hampshire": "NH", "north carolina": "NC", ohio: "OH", "rhode island": "RI", "south carolina": "SC", vermont: "VT", virginia: "VA", "west virginia": "WV", alabama: "AL", arkansas: "AR", illinois: "IL", iowa: "IA", louisiana: "LA", minnesota: "MN", mississippi: "MS", missouri: "MO", oklahoma: "OK", wisconsin: "WI", arizona: "AZ", colorado: "CO", montana: "MT", "new mexico": "NM", utah: "UT", wyoming: "WY", california: "CA", nevada: "NV", washington: "WA", alaska: "AK", hawaii: "HI" };
+const ZONE_WORDS = {
+  eastern: [/\beastern\b/i, /\b(e[sd]?t)\b/, /america\/new_york/i, /gmt-0?5|utc-0?5/i],
+  central: [/\bcentral\b/i, /\b(c[sd]?t)\b/, /america\/chicago/i, /gmt-0?6|utc-0?6/i],
+  mountain: [/\bmountain\b/i, /\b(m[sd]?t)\b/, /america\/(denver|phoenix)/i, /gmt-0?7|utc-0?7/i],
+  pacific: [/\bpacific\b/i, /\b(p[sd]?t)\b/, /america\/los_angeles/i, /gmt-0?8|utc-0?8/i],
+  alaska: [/\balaska\b/i, /\bak[sd]?t\b/i],
+  hawaii: [/\bhawaii\b/i, /\bhst\b/i],
+};
+
+/** "What time zone are you (currently) based in / located in?" */
+export function timeZoneAsked(question) {
+  const k = questionKey(question);
+  return /\btime ?zone\b/.test(k) && /\b(you|your)\b/.test(k) && !/\b(willing|able|work (in|across)|overlap|comfortable|hours in)\b/.test(k);
+}
+
+/** The person's time zone from the state on their profile (a state wholly in one zone), as the form's line where it gives a list; null otherwise. */
+export function timeZoneAnswer(question, lines = [], p = {}) {
+  if (!timeZoneAsked(question)) return null;
+  const raw = String(p?.state ?? "").trim();
+  const abbr = raw.length === 2 ? raw.toUpperCase() : STATE_ABBR[raw.toLowerCase()] ?? null;
+  const zone = abbr ? STATE_ZONE[abbr] : null;
+  if (!zone || (p?.country && !/^(us|usa|united states( of america)?)$/i.test(String(p.country).trim()))) return null;
+  const why = "the time zone of the state on the person's profile";
+  const ls = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const name = `${zone[0].toUpperCase()}${zone.slice(1)} Time`;
+  if (!ls.length) return { answer: name, why };
+  const hits = ls.filter((o) => ZONE_WORDS[zone].some((re) => re.test(o)) && !Object.entries(ZONE_WORDS).some(([z, res]) => z !== zone && res.some((re) => re.test(o))));
+  return hits.length === 1 ? { answer: hits[0], why } : null;
+}
+
+/** "How would you prefer we contact you (for scheduling)?": email, where the form offers it (the address is always on file). */
+export function contactMethodAnswer(question, lines = []) {
+  const k = questionKey(question);
+  if (!/\b(how (would|do) you (prefer|like) (we|us|to be) (to )?contact(ed)?|prefer(red)? (method|way|mode) of (contact|communication)|best way to (contact|reach) you|how should we contact you)\b/.test(k)) return null;
+  const ls = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const why = "email, the contact the person always has on file (never a text-message consent)";
+  if (!ls.length) return { answer: "Email", why };
+  const hits = ls.filter((o) => /^e-?mail\b/i.test(o) || /^(by |via )?e-?mail( only)?$/i.test(o));
+  return hits.length === 1 ? { answer: hits[0], why } : null;
 }

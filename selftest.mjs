@@ -1570,11 +1570,13 @@ const profile = {
     ["Is the compensation for this role acceptable to you?", { ...us, salary_expectation: 36000 }, job("", { salary_text: "$45,000 - $50,000 a year" }), "Yes"],
     ["Is the compensation for this role acceptable to you?", { ...us, salary_expectation: 36000 }, job(""), null],
     ["What is your desired hourly rate?", { ...us, salary_expectation: 52000 }, job(""), "25"],
-    // Self-identification: nothing chosen for the person; their standing choice where they made one.
-    ["Gender", us, job(""), null],
-    ["Veteran Status", { ...us, veteran_status: "I do not wish to answer" }, job(""), null],
-    ["Disability Status", us, job(""), null],
-    ["What is your sexual orientation?", us, job(""), null],
+    // Self-identification: nothing substantive chosen for the person; where they made no choice, the form's own
+    // decline (the owner's decision of 1 Dec, granted: resolveall.mjs declineUnchosen); their standing choice where
+    // they made one; "ask me each time" stays theirs.
+    ["Gender", us, job(""), "Decline to self-identify"],
+    ["Veteran Status", { ...us, veteran_status: "I do not wish to answer" }, job(""), "I do not wish to answer"],
+    ["Disability Status", us, job(""), "I do not want to answer"],
+    ["What is your sexual orientation?", us, job(""), "Decline to self-identify"],
     ["Gender", { ...us, ...DECLINES_ALL }, job(""), "Decline to self-identify"],
     ["Disability Status", { ...us, ...DECLINES_ALL }, job(""), "I do not want to answer"],
     ["What is your sexual orientation?", { ...us, ...DECLINES_ALL }, job(""), "Decline to self-identify"],
@@ -2666,7 +2668,7 @@ if (Number(process.env.ENDURANCE_ROUNDS) > 0) {
     try {
       outcome = await Promise.race([
         // A posting of its own each time: one already pressed is never pressed again.
-        applyToJob(context, { ...c.job, id: `${c.job.id}-${Date.now()}-${Math.random()}` }, { ...profile, ...(c.profile ?? {}) }, []),
+        applyToJob(context, { ...withSource(c.job), id: `${c.job.id}-${Date.now()}-${Math.random()}` }, { ...profile, ...(c.profile ?? {}) }, []),
         new Promise((_, no) => setTimeout(() => no(new Error("took longer than 4 minutes")), 240_000)),
       ]);
     } catch (e) {
@@ -2714,6 +2716,11 @@ let listening = false;
 }
 
 let failed = 0;
+// A posting as the database holds it carries how it was found (jobs.source): an employer's own hiring system's feed
+// gives its name. The fixtures are employer-site postings found that way, so "How did you hear about us?" is answered
+// from the record (owner decision, 1 Dec; formintel.mjs); a fixture may still set its own source, or null for unknown.
+const withSource = (job) => (job && !("source" in job) ? { ...job, source: job.ats ?? "employer_site" } : job);
+
 // SELFTEST_ONLY=<words>: only the cases whose name holds them, for working
 // on one; the gate runs them all.
 // TEST_SHARD=i/n: one part of them (shards.mjs runs all parts at once;
@@ -2730,7 +2737,7 @@ for (const c of chosen) {
   let outcome;
   try {
     outcome = await Promise.race([
-      applyToJob(context, c.job, { ...profile, ...(c.profile ?? {}) }, []),
+      applyToJob(context, withSource(c.job), { ...profile, ...(c.profile ?? {}) }, []),
       new Promise((_, no) => setTimeout(() => no(new Error("took longer than 4 minutes")), 240_000)),
     ]);
   } catch (e) {

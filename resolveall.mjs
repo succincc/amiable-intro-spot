@@ -59,7 +59,7 @@ import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
-import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsKind, termsStandingKey, gpaAsked, gpaAnswer, middleNameAnswer } from "./formintel.mjs";
+import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsKind, termsStandingKey, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
 
 // ---------------------------------------------------------------------------
 // Open-ended prose (agent A2, prose.mjs): in-house first, loaded once.
@@ -367,6 +367,11 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
     return { ask: "availability:profile", why: "weekly hours the person has not confirmed, or outside the form's range", override: true };
   }
   {
+    // The time zone of the state on the profile; email as the way to be contacted (canary run 46579476108).
+    const z = timeZoneAnswer(question, lines, p) ?? contactMethodAnswer(question, lines);
+    if (z) return { source: "verified", answer: z.answer, why: z.why };
+  }
+  {
     // The middle name from the profile's name record; none on record: an optional box stays blank (the applier), a required one is the person's.
     const m = middleNameAnswer(question, p);
     if (m) return { source: "verified", answer: m.answer, why: m.why };
@@ -661,7 +666,7 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const marks = (await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => [])) ?? [];
   // Columns a database may not have yet (each migration feature-detected): asked only where they answer.
   const has = async (c) => db(`jobs?select=${c}&limit=1`).then(() => true, () => false);
-  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "url", "apply_url"];
+  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "url", "apply_url", "source"];
   const opt = {};
   for (const c of ["confirmed_at", "send_hold", "submitted_at", "reoffered_for", "ats", "distance_miles", "remote", "updated_at"]) {
     if ((c === "submitted_at" && !submitColumn) || (c === "reoffered_for" && !reofferColumn)) continue;
@@ -759,7 +764,7 @@ export function unlockTable(plans) {
   return { items, order };
 }
 
-async function signedIn() {
+export async function signedIn() {
   const URL0 = process.env.SUPABASE_URL;
   const KEY = process.env.SUPABASE_ANON_KEY;
   let sign = null;
@@ -780,7 +785,7 @@ async function signedIn() {
 }
 
 /** T's human-check rules (ruleheld.mjs, fc/thru2), where present: (job) -> rule or null, for today's and the fixed behaviour. */
-async function ruleHeldOf(db) {
+export async function ruleHeldOf(db) {
   let m = null;
   try {
     const p = process.env.RULEHELD_PATH;

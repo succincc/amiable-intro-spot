@@ -9194,5 +9194,45 @@ if (process.features?.typescript) {
     !/return "Company website";/.test(src),
   ], [true, true, true, true, true, true]);
 }
+// fc-int2: the question backlog cleaner (questionclean.mjs): report only by default; --apply deletes only waiting rows
+// with no answer that are not the application's or a second writing, fills what the pass settles, releases through the pass's guards.
+{
+  process.env.QUESTIONCLEAN_IMPORT_ONLY = "1";
+  const qc = await import("./questionclean.mjs");
+  const AT = "2026-12-01T00:00:00Z";
+  const profile = { id: 1, full_name: "Ann Example", state: "NJ", country: "United States", resume_text: "Ops Manager, Fictional Freight, 2019 - present. GPA 3.6", citizenship: "United States", standing_answers: { drug_screen: { value: "Yes", at: AT } } };
+  const job = (id, stops, extra = {}) => ({ id, company: "Widget Example", status: "needs_help", help_reason: "incomplete", applied_at: null, confirm_state: null, url: "https://boards.greenhouse.io/x/jobs/1", source: "greenhouse", last_error: `Filled 4 fields. Stopped before clicking: ${stops}`, ...extra });
+  const jobs = [job("a", "enter search query q; Are you willing to take a drug test?"), job("b", "overall result (gpa) gradeaverage gradeaverage"), job("c", "Have you ever been convicted of a felony?"), job("d", "What time zone are you currently based in?; How did you hear about us?"), job("e", "Are you willing to take a drug test?", { submitted_at: AT }), job("f", "Are you willing to take a drug test?", { send_hold: "uncertain" })];
+  const answers = [
+    { id: 1, question: "enter search query q", options: null, answer: null, confirmed: false },
+    { id: 2, question: "Are you willing to take a drug test?", options: ["Yes", "No"], answer: null, confirmed: false },
+    { id: 3, question: "are you willing to take a drug test", options: ["Yes", "No"], answer: null, confirmed: false },
+    { id: 4, question: "Have you ever been convicted of a felony?", options: ["Yes", "No"], answer: null, confirmed: false },
+    { id: 5, question: "acceptTermsAndAgreements", options: null, answer: null, confirmed: false },
+  ];
+  const writes = [];
+  const db = async (path, init) => {
+    if (init?.method) { writes.push([init.method, path]); return null; }
+    if (path.startsWith("profile")) return [profile];
+    if (path.startsWith("jobs?select=")) return [{}];
+    if (path.startsWith("jobs?status=eq.needs_help")) return path.includes("offset=0") ? jobs : [];
+    if (path.startsWith("jobs?")) return [];
+    if (path.startsWith("answers?select=provenance")) return [{ provenance: null }];
+    if (path.startsWith("answers?")) return path.includes("offset=0") ? answers : [];
+    return [];
+  };
+  const quietLog = () => {};
+  const rep = await qc.clean(db, { log: quietLog });
+  const reportWrites = writes.length;
+  const app = await qc.clean(db, { apply: true, log: quietLog });
+  const patchedJobs = writes.filter(([m, p]) => m === "PATCH" && p.startsWith("jobs?")).map(([, p]) => p);
+  check("question clean: report only writes nothing; --apply deletes only empty waiting rows not the person's, fills what the pass settles, releases with every guard", [
+    reportWrites, rep.out.unnecessary, rep.out.duplicate, rep.out.answerable.map((a) => a.id), rep.out.required, rep.stopKinds,
+    app.deleted, app.filled, app.released,
+    writes.filter(([m]) => m === "DELETE").every(([, p]) => /confirmed=eq\.false/.test(p) && /answer\.is\.null/.test(p) && /provenance\.neq\.person/.test(p)),
+    patchedJobs.length === 1 && /id=in\.\(a,b,d\)/.test(patchedJobs[0]) && /submitted_at=is\.null/.test(patchedJobs[0]) && /send_hold=is\.null/.test(patchedJobs[0]),
+    qc.classify("middle name middlename middlename").why, qc.classify("Search jobs").kind,
+  ], [0, [1], [3], [2], 2, { unnecessary: 1, question: 4, misclassified: 1 }, 2, 1, 3, true, true, "label", "unnecessary"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

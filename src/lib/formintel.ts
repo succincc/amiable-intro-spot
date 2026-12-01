@@ -25,8 +25,19 @@ export function identifierToken(t: unknown): boolean {
   return (
     /[a-z][A-Z]/.test(s) ||
     /[_[\]]/.test(s) ||
-    /^[a-z]+\.[a-z0-9.-]+$/i.test(s) ||
+    /^[a-z]{2,}\.[a-z][a-z0-9.-]*$/.test(s) ||
     (!word && /[a-z]{2,}\d|\d[a-z]{2,}|^[a-z]\d+[a-z]$/i.test(bare))
+  );
+}
+
+/** A token after real words that is the box's own machine name (formintel.mjs machineToken). */
+export function machineToken(t: unknown): boolean {
+  const s = String(t ?? "").replace(/^[("']+|[)"'?:,.;]+$/g, "");
+  return (
+    /[a-z][A-Z]/.test(s) ||
+    /[_[\]]/.test(s) ||
+    /^[a-z]{2,}\.[a-z][a-z0-9.-]*$/.test(s) ||
+    /^(field|input|question|q|answer|custom|select|text|cards?)\d+[a-z]?$/i.test(s)
   );
 }
 
@@ -83,7 +94,7 @@ export function cleanLabel(raw: unknown): string {
     }
     if (echo) continue;
     if (seen.has(sq) && (/^[a-z]{10,}$/.test(tok) || identifierToken(tok))) continue;
-    if (human.length >= 1 && identifierToken(tok) && human.some((h) => !identifierToken(h))) {
+    if (human.length >= 1 && machineToken(tok) && human.some((h) => !identifierToken(h))) {
       seen.add(sq);
       continue;
     }
