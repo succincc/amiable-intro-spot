@@ -7973,5 +7973,25 @@ if (process.features?.typescript) {
     /^\s*run: node forusers\.mjs setupcount\.mjs\s*$/m.test(fsu.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8")),
   ], [true, false, false, false, null, false, true, true]);
 }
+{
+  // Self-identification unknown until the person says it (migration 20261203120500): a profile whose four
+  // columns are null is no choice anywhere, nothing is held for it, and nothing is declined for the person.
+  const SI = await import("./selfid.mjs");
+  const FG = await import("./factgate.mjs");
+  const KN = await import("./knowledge.mjs");
+  const blank = { veteran_status: null, disability_status: null, gender: null, race_ethnicity: null };
+  const prefs = SI.selfIdPrefs(blank, []);
+  const VET = ["I am not a protected veteran", "I identify as a protected veteran", "I do not wish to answer"];
+  const GEN = ["Male", "Female", "Decline to self-identify"];
+  const vet = KN.knowledgeAnswer("Veteran Status", VET, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: prefs });
+  const gen = KN.knowledgeAnswer("Gender", GEN, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: prefs });
+  const declined = KN.knowledgeAnswer("Gender", GEN, { now: new Date("2026-12-01T12:00:00Z"), intel: true, profile: blank, selfid: { ...prefs, gender: { choice: "decline", value: "Decline to self-identify" } } });
+  check("selfid unknown: null columns are no standing choice; not held as a default fact; the person is asked, and a decline is picked only where they chose it", [
+    SI.SELFID_CATEGORIES.map((c) => prefs[c]?.choice ?? null),
+    FG.heldFacts({ ...blank, work_authorized: "Yes" }, []).includes("veteran_status"),
+    [vet.pick ?? null, gen.pick ?? null, Boolean(vet.hold || vet.ask || gen.hold || gen.ask || vet.item || gen.item)],
+    declined.pick,
+  ], [[null, null, null, null, null], false, [null, null, true], "Decline to self-identify"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

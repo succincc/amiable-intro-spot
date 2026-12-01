@@ -29,10 +29,10 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 
 /** The self-identification columns whose default was pre-filled, with that former default and their category. */
 export const SELFID_FORMER_DEFAULTS = {
-  veteran_status: { default: "I am not a protected veteran", category: "veteran" },
-  disability_status: { default: "I do not wish to answer", category: "disability" },
-  gender: { default: "Decline to self-identify", category: "gender" },
-  race_ethnicity: { default: "Decline to self-identify", category: "race" },
+  veteran_status: { default: "I am not a protected veteran", category: "veteran", asked: /veteran/i },
+  disability_status: { default: "I do not wish to answer", category: "disability", asked: /disab/i },
+  gender: { default: "Decline to self-identify", category: "gender", asked: /(gender|\bsex\b)/i },
+  race_ethnicity: { default: "Decline to self-identify", category: "race", asked: /(race|ethnic)/i },
 };
 
 const blank = (v) => v == null || String(v).trim() === "";
@@ -46,8 +46,12 @@ export function placeableHome(p = {}) {
   return city && state;
 }
 
-/** Per self-identification column: "theirs", "former default, never confirmed" or "unknown". Pure. */
-export function selfIdPlan(profile = {}, marks = []) {
+/**
+ * Per self-identification column: "theirs", "former default, never confirmed"
+ * or "unknown" — the same rule as migration 20261203120500. `answers` are the
+ * person's own answers on file ({ q_key, answer, provenance }). Pure.
+ */
+export function selfIdPlan(profile = {}, marks = [], answers = []) {
   const p = profile ?? {};
   const prefs = selfIdPrefs(p, marks ?? []);
   const out = {};
@@ -56,13 +60,14 @@ export function selfIdPlan(profile = {}, marks = []) {
     if (!v) { out[field] = "unknown"; continue; }
     const choice = prefs[spec.category]?.choice ?? null;
     const anyMark = (marks ?? []).some((m) => m?.state === "confirmed" && (m?.item === `selfid:${spec.category}` || (m?.item === `fact:${field}` && String(m?.value ?? "").trim() === v)));
-    out[field] = v === spec.default && choice === null && !anyMark ? "former default, never confirmed" : "theirs";
+    const answered = (answers ?? []).some((a) => a?.provenance === "person" && spec.asked.test(String(a?.q_key ?? "")) && String(a?.answer ?? "").trim() === v);
+    out[field] = v === spec.default && choice === null && !anyMark && !answered ? "former default, never confirmed" : "theirs";
   }
   return out;
 }
 
 /** The counts for one person: { started, placeable, remoteOnly, attention, selfid, titles }. Pure. */
-export function setupCounts({ profile = null, search = null, marks = [], titleRank = null } = {}) {
+export function setupCounts({ profile = null, search = null, marks = [], answers = [], titleRank = null } = {}) {
   const p = profile ?? {};
   const started = p.autopilot === true;
   const placeable = placeableHome(p);
@@ -74,7 +79,7 @@ export function setupCounts({ profile = null, search = null, marks = [], titleRa
     // Shown "add your home city" (START stays on) / refused START until it is added.
     attention: started && !placeable && remoteOnly !== true,
     refusedNow: !started && !placeable && remoteOnly !== true,
-    selfid: selfIdPlan(p, marks),
+    selfid: selfIdPlan(p, marks, answers),
     titles: titleRank,
   };
 }
@@ -109,17 +114,20 @@ async function main() {
   if (!profile) { console.log("no profile yet"); return; }
   const [search] = (await get("search_config?id=eq.1&select=*").catch(() => [])) ?? [];
   const marks = (await get("review_marks?select=item,state,value&or=(item.like.fact:*,item.like.selfid:*)&limit=500").catch(() => [])) ?? [];
+  const answers = (await get("answers?select=q_key,answer,provenance&provenance=eq.person&limit=2000").catch(() => [])) ?? [];
   let titleRank = null;
   try {
-    const { rankTitles, plainRoles } = await import("./src/lib/titlerank.ts");
+    const { rankTitles, heldTitles } = await import("./src/lib/titlerank.ts");
+    const { rolesFrom } = await import("./src/lib/roles.ts");
     const saved = (search?.titles ?? []).filter((t) => !blank(t));
     const resume = String(profile.resume_text ?? "");
-    const r = rankTitles({ resume, typed: [], held: plainRoles(resume), candidates: saved, targetRole: profile.target_role ?? null });
+    // Their saved titles ranked as a generated list would be, against what they hold or held.
+    const r = rankTitles({ resume, typed: [], held: heldTitles(rolesFrom(resume).map((x) => x.title)), candidates: saved, targetRole: profile.target_role ?? null });
     titleRank = { saved: saved.length, kept: r.kept.length, offered: r.offered.length, off: r.off.length, resume: resume.trim().length >= 200 };
   } catch {
     titleRank = null;
   }
-  for (const line of setupLines(setupCounts({ profile, search: search ?? null, marks, titleRank }))) console.log(line);
+  for (const line of setupLines(setupCounts({ profile, search: search ?? null, marks, answers, titleRank }))) console.log(line);
 }
 
 if (process.env.SETUPCOUNT_IMPORT_ONLY !== "1") main().catch((err) => { console.error(`setupcount: ${String(err?.message ?? err).slice(0, 120)}`); process.exit(1); });
