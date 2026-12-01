@@ -76,11 +76,49 @@ Artifacts of this public repository are public. The monitor's hand-on (names, do
 
 ## 3. Benchmark on GitHub (report-only, fc/monitor, apply=false, resolver=off, no database)
 
-BENCH_PLACEHOLDER
+All three runs: `resolve.yml` dispatched on `fc/monitor` with `apply=false`, `resolver=off`, `monitor=4`, `monitor_states=NJ`: no database read or written, no browser, nothing submitted. Four shards at a time (the plan job and the report job run before and after them), so at most 4 of this account's 20 concurrent jobs. These are production measurements against real employer sites from public records; the unit checks are the synthetic ones.
+
+| | Run 1: first looks | Run 2: look again (cache) | Run 3: first looks, resilient layer |
+|---|---|---|---|
+| Run | 46544074340 (e2bb426), 00:18-00:55 UTC | 46549640521 (560283f), 00:59-01:04 | 46550162663 (2eb6380), from 01:04 |
+| Budget a shard | 35 min, 32 at once | 15 min, 32 at once, every cached employer with a known page | 20 min, 32 at once |
+| Domains looked at | 17,198 (s0 4,809, s1 3,963, s2 4,240, s3 4,186) | 5,118 (4,899 conditional re-looks, 219 full passes where the page had gone) | RUN3_LOOKED |
+| Per shard-hour | 6,562 to 7,949 (2,162-2,178 s each) | 29,700 (620 shard-seconds) | RUN3_RATE |
+| All shards, per hour | 28,426 | 77,415 | RUN3_TOTAL |
+| Requests | 117,674 (6.84 a domain; 126 to boards' own lists) | 5,614 (1.10 a domain) | RUN3_REQ |
+| Unchanged on the second look | - | 4,354 of 5,118 (85.1%); 304 "not modified" on 1,194 of 5,624 requests (21%); the rest unchanged by ETag or fingerprint | - |
+| Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | RUN3_REF |
+| Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | RUN3_MIN |
+
+What the plain look found in run 1 (17,198 NJ domains, the priority counties first in s0; most are small businesses): a board the applier reads with openings on its own list (B) 113 (0.66%), such a board empty or unconfirmed (b) 13, a system with its own reader (S) 132, ADP/Paylocity/UKG (A) 229, another system (O) 356, own-site JobPosting within 30 days (J) 6, a careers page with nothing recognised (C) 4,553 (26.5%), nothing (N) 7,561 (44.0%), no answer (D) 3,026 (17.6%), refused (R) 946, robots.txt no (X) 263. Settled without a browser (B, b, S, A, O, J, R, X): 2,058 (12.0%); handed on to the resolver when it runs with apply=true: 493 (2.9%) plus at most 50 careers pages and 50 refused/robots sites a shard a run. The top-300 bench of agent C (natcold run 46539447244: boards 8%, other systems 34%) was the most promising 300 of the shortlist; the whole cold tier is far thinner, which is why the monitor hands on by evidence rather than by count.
+
+These are counts of looks, not employers verified: a B is "a board seen whose own list answered with openings"; it becomes a verified careers page only once the resolver's name check (bestFeed) accepts it with apply=true, which none of these runs did.
+
+### Runner connectivity: what "blocked" is
+
+RUN3_NET
+
 
 ## 4. Shared platform feeds
 
-PLATFORM_PLACEHOLDER
+Read from the GitHub runner (run 2's report job, `node monitor.mjs --platforms`: each system's job host's robots.txt and the first sitemap it names; counts only, nothing a sitemap lists was printed or kept). This session itself cannot reach these hosts; the terms were not read live.
+
+| System | Job host's robots.txt | Sitemap named | Public read API per board (documented) | Bulk list of customers' boards |
+|---|---|---|---|---|
+| Greenhouse | 2 hosts: allowed | none | yes (Job Board API, per board token) | none published |
+| Lever | allowed | none | yes (Postings API, per site) | none published |
+| Ashby | allowed | none | yes (posting API, per board) | none published |
+| SmartRecruiters | jobs host: no robots.txt, /sitemap.xml 404; careers host: allowed, none | none | yes (Posting API, per company) | none published |
+| Workday | www host did not answer | - | no public documentation (the per-tenant list the readers use) | none |
+| iCIMS | `/` disallowed | - | no public API without the customer | none (and robots.txt says no) |
+| Recruitee | allowed | 1 sitemap, 1,149 entries | yes (Careers Site API, per company) | not established (the sitemap's entries were not inspected) |
+| Workable | apply host: allowed, none; jobs host: 1 sitemap, 2,158 entries | jobs host | per-account widget list | not established (a job-search site; its terms not read) |
+| BambooHR | allowed | an index of 12; first 58 entries | per-company list (undocumented); the API needs the customer's key | not established (likely the marketing site) |
+| JazzHR | allowed | 1 sitemap, 553 entries | the API needs the customer's key | not established |
+| Breezy | robots.txt refused (403) | - | per-company list (undocumented) | none (refused) |
+
+So none of the eleven publishes a list of its customers' boards for bulk use that could be confirmed; the per-board public APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workable's widget) are what the readers already use, one employer at a time, after the employer is found. Using a platform's sitemap in bulk is **owner decision 2** (read each platform's terms first, or ask the platform). Nothing was used in bulk.
+
 
 ## 5. Projection and the proposed schedule
 

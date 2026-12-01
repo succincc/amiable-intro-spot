@@ -79,6 +79,13 @@ on:
     - cron: "41 2 * * *"
     - cron: "41 14 * * *"
 
+# The monitor's own two clock runs (02:41, 14:41) hand on to the database
+# only once this says "true": the coordinator dispatches the first applying
+# run by hand after integration, then sets it. The resolver's own clock
+# runs (09:17, 20:47) and the watch clock's dispatches save as before.
+env:
+  MONITOR_SCHEDULE_WRITES: "false"
+
 # A run on another branch (a benchmark) never waits on, or displaces, the production batch.
 concurrency:
   group: applypilot-resolve${{ github.ref_name != 'main' && format('-{0}', github.ref_name) || '' }}
@@ -300,7 +307,7 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          APPLY: ${{ (github.event_name == 'schedule' && ((github.event.schedule != '41 2 * * *' && github.event.schedule != '41 14 * * *') || env.MONITOR_SCHEDULE_WRITES == 'true')) || github.event.inputs.apply == 'true' }}
           MAX_CANDIDATES: ${{ github.event.inputs.max || '400' }}
           PROBE: ${{ github.event.inputs.probe || 'on' }}
           ONLY_SYSTEM: ${{ github.event.inputs.system }}
