@@ -1,0 +1,198 @@
+// Research for the platform expansion (fc-platx), read-only, shapes and
+// counts only.
+//
+// 1. Which hiring systems the resolver named for the catalogue's employers,
+//    counted from company_candidates.note ("runs on X at host"): per system,
+//    and per platform domain of the host (a domain seen at fewer than two
+//    employers is folded into "single", so an employer's own domain is never
+//    printed).
+// 2. ADP myjobs (myjobs.adp.com): the page is a shell drawn by script. Up to
+//    PROBE_EACH of its pages are opened in a browser and the requests the
+//    page itself makes are listed by shape: method, ADP host, path with ids
+//    as "#", query parameter NAMES, answer code, size, the answer's top-level
+//    keys and the length of its longest list. Nothing typed or pressed.
+// 3. iCIMS: up to PROBE_EACH portals' search pages opened in a browser: a
+//    human check shown or not, postings listed, and for one posting what its
+//    Apply opens (an email-first step, a password box, a form, a check), by
+//    shape. Apply is followed as a link only; nothing typed or pressed.
+//
+// Never signs in anywhere but the project's own database (read-only rows);
+// never names an employer; no address, no URL with an employer's id.
+
+import { guardLogs, hideNames } from "./quiet.mjs";
+guardLogs();
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const ANON_KEY = process.env.SUPABASE_ANON_KEY;
+const EACH = Math.max(1, Math.min(5, Number(process.env.PROBE_EACH || 3)));
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** "runs on X at host" -> { system, host } (null where the note says no such thing). */
+export function runsOn(note) {
+  const m = String(note ?? "").match(/runs on ([a-z0-9_.-]+)(?: at ([a-z0-9.-]+))?/i);
+  return m ? { system: m[1].toLowerCase(), host: (m[2] ?? "").toLowerCase() } : null;
+}
+
+/** The registrable part of a host, for counting platforms: "myjobs.adp.com" -> "adp.com". */
+export function domainOf(host) {
+  const parts = String(host ?? "").toLowerCase().split(".").filter(Boolean);
+  if (parts.length < 2) return "";
+  const two = parts.slice(-2).join(".");
+  return /^(co|com|org|net|gov|ac)\.[a-z]{2}$/.test(two) && parts.length >= 3 ? parts.slice(-3).join(".") : two;
+}
+
+/** Counts per system and per platform domain; a domain at fewer than `min` employers is "single". */
+export function systemCounts(notes, min = 2) {
+  const bySystem = {};
+  const byDomain = {};
+  for (const n of notes) {
+    const r = runsOn(n);
+    if (!r) continue;
+    bySystem[r.system] = (bySystem[r.system] ?? 0) + 1;
+    const d = domainOf(r.host);
+    if (d) byDomain[d] = (byDomain[d] ?? 0) + 1;
+  }
+  const domains = {};
+  let single = 0;
+  for (const [d, c] of Object.entries(byDomain)) {
+    if (c >= min) domains[d] = c;
+    else single += c;
+  }
+  return { bySystem, domains, single };
+}
+
+/** A path with every part that is not a plain word printed as "#". */
+export function pathMask(u) {
+  try {
+    const url = new URL(u);
+    const path = url.pathname.split("/").filter(Boolean).map((x) => (/^[a-z][a-z-]{1,24}$/i.test(x) && !/\d/.test(x) ? x : "#")).slice(0, 8).join("/");
+    return { host: url.hostname, path, params: [...url.searchParams.keys()].slice(0, 12) };
+  } catch {
+    return { host: "", path: "", params: [] };
+  }
+}
+
+/** A JSON answer by shape: its top-level keys and its longest list's length and item keys. */
+export function jsonShape(j) {
+  let longest = { at: "", n: 0, keys: [] };
+  const walk = (v, at, depth) => {
+    if (depth > 4 || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      if (v.length > longest.n) longest = { at, n: v.length, keys: v[0] && typeof v[0] === "object" ? Object.keys(v[0]).slice(0, 16) : [] };
+      for (const x of v.slice(0, 2)) walk(x, `${at}[]`, depth + 1);
+      return;
+    }
+    for (const [k, x] of Object.entries(v)) walk(x, at ? `${at}.${k}` : k, depth + 1);
+  };
+  walk(j, "", 0);
+  return { keys: j && typeof j === "object" && !Array.isArray(j) ? Object.keys(j).slice(0, 16) : [], longest };
+}
+
+if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
+  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) { console.error("Missing sign-in settings."); process.exit(1); }
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}` };
+
+  // 1. ---------------------------------------------------------------------
+  const rows = [];
+  for (let from = 0; from < 60_000; from += 1000) {
+    const got = await (await fetch(`${SUPABASE_URL}/rest/v1/company_candidates?note=ilike.*runs%20on*&select=name,note&order=id&offset=${from}&limit=1000`, { headers })).json().catch(() => []);
+    if (!Array.isArray(got) || !got.length) break;
+    rows.push(...got);
+    if (got.length < 1000) break;
+  }
+  hideNames(rows.map((r) => r.name));
+  const c = systemCounts(rows.map((r) => r.note));
+  const sorted = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]));
+  console.log(`platxprobe: ${rows.length} employer(s) with a "runs on" note`);
+  console.log(`platxprobe: per system ${JSON.stringify(sorted(c.bySystem))}`);
+  console.log(`platxprobe: per platform domain (2+ employers) ${JSON.stringify(sorted(c.domains))}; at a domain seen once: ${c.single}`);
+
+  const hosts = (re) => [...new Set(rows.map((r) => runsOn(r.note)).filter((r) => r && re.test(r.host)).map((r) => r.host))];
+  const adpNotes = rows.map((r) => String(r.note ?? "").match(/https?:\/\/myjobs\.adp\.com\/[^\s"'<>]+/i)?.[0]).filter(Boolean);
+  const icimsHosts = hosts(/^careers-[a-z0-9-]+\.icims\.com$/).slice(0, EACH);
+
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
+  const context = await browser.newContext({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", locale: "en-US" });
+
+  // 2. ---------------------------------------------------------------------
+  const myjobs = [...new Set([...adpNotes, ...hosts(/^myjobs\.adp\.com$/).map(() => null)].filter(Boolean))];
+  console.log(`platxprobe: ADP myjobs addresses in notes ${adpNotes.length}; opening up to ${EACH}`);
+  for (const u of myjobs.slice(0, EACH)) {
+    const page = await context.newPage();
+    const seen = [];
+    page.on("response", async (res) => {
+      try {
+        const req = res.request();
+        if (!["xhr", "fetch"].includes(req.resourceType())) return;
+        const m = pathMask(res.url());
+        if (!/adp\.com$/i.test(m.host)) return;
+        const type = res.headers()["content-type"] ?? "";
+        let shape = null;
+        let size = 0;
+        if (/json/i.test(type)) {
+          const t = await res.text().catch(() => "");
+          size = t.length;
+          try { shape = jsonShape(JSON.parse(t)); } catch { shape = null; }
+        }
+        seen.push({ method: req.method(), host: m.host, path: m.path, params: m.params, status: res.status(), size, shape });
+      } catch { /* a response gone before it was read */ }
+    });
+    try {
+      await page.goto(u, { waitUntil: "networkidle", timeout: 45_000 }).catch(() => {});
+      await pause(4000);
+      const text = await page.evaluate(() => (document.body?.innerText ?? "").length).catch(() => 0);
+      const links = await page.evaluate(() => document.querySelectorAll("a[href]").length).catch(() => 0);
+      console.log(`  adp myjobs: page text ${text} chars, ${links} link(s), ${seen.length} ADP request(s) by script`);
+      for (const s of seen.slice(0, 25)) console.log(`    ${s.method} ${s.host} /${s.path} ?${s.params.join(",")} -> ${s.status} ${s.size}b ${s.shape ? JSON.stringify(s.shape) : ""}`);
+    } catch (e) { console.log(`  adp myjobs: not read (${String(e?.message ?? e).slice(0, 50)})`); }
+    await page.close().catch(() => {});
+    await pause(2000);
+  }
+
+  // 3. ---------------------------------------------------------------------
+  console.log(`platxprobe: iCIMS portals named ${hosts(/\.icims\.com$/).length}; opening up to ${icimsHosts.length}`);
+  const CHECK = /confirm you are human|verify you are human|are you a robot|cf-challenge|captcha/i;
+  for (const h of icimsHosts) {
+    const page = await context.newPage();
+    try {
+      await page.goto(`https://${h}/jobs/search?ss=1&in_iframe=1`, { waitUntil: "domcontentloaded", timeout: 40_000 }).catch(() => {});
+      await pause(3500);
+      const html = await page.content().catch(() => "");
+      const jobs = [...new Set([...html.matchAll(/href="(https?:\/\/[^"]+\/jobs\/\d+\/[^"]+\/job[^"]*)"/gi)].map((m) => m[1]))];
+      console.log(`  icims search: human check ${CHECK.test(html) ? "shown" : "none"}, ${jobs.length} posting link(s)`);
+      if (!jobs.length) continue;
+      await pause(2000);
+      await page.goto(jobs[0].replace(/in_iframe=1/, "").replace(/\?$/, "") + (jobs[0].includes("?") ? "&" : "?") + "in_iframe=1", { waitUntil: "domcontentloaded", timeout: 40_000 }).catch(() => {});
+      await pause(2500);
+      const posting = await page.content().catch(() => "");
+      const apply = posting.match(/href="([^"]+\/jobs\/\d+\/[^"]*\/login[^"]*)"/i)?.[1] ?? posting.match(/href="([^"]+(?:mode=apply|\/apply)[^"]*)"/i)?.[1];
+      console.log(`    posting: human check ${CHECK.test(posting) ? "shown" : "none"}, JSON-LD JobPosting ${/"@type"\s*:\s*"JobPosting"/.test(posting) ? "yes" : "no"}, an Apply link ${apply ? pathMask(apply.replace(/&amp;/g, "&")).path : "none"}`);
+      if (!apply) continue;
+      await pause(2000);
+      await page.goto(apply.replace(/&amp;/g, "&"), { waitUntil: "domcontentloaded", timeout: 40_000 }).catch(() => {});
+      await pause(3500);
+      const frames = page.frames();
+      let shape = { email: 0, password: 0, text: 0, file: 0, check: false, signInWords: false, guestWords: false };
+      for (const f of frames) {
+        const s = await f.evaluate(() => {
+          const q = (sel) => document.querySelectorAll(sel).length;
+          const t = (document.body?.innerText ?? "").slice(0, 8000);
+          return { email: q('input[type="email"], input[name*="email" i]'), password: q('input[type="password"]'), text: q('input[type="text"]'), file: q('input[type="file"]'), t };
+        }).catch(() => null);
+        if (!s) continue;
+        shape = {
+          email: shape.email + s.email, password: shape.password + s.password, text: shape.text + s.text, file: shape.file + s.file,
+          check: shape.check || CHECK.test(s.t), signInWords: shape.signInWords || /\b(sign in|log in|password)\b/i.test(s.t), guestWords: shape.guestWords || /\b(apply as a guest|continue as guest|guest)\b/i.test(s.t),
+        };
+      }
+      console.log(`    apply opens: ${JSON.stringify(shape)}`);
+    } catch (e) { console.log(`  icims: not read (${String(e?.message ?? e).slice(0, 50)})`); }
+    await page.close().catch(() => {});
+    await pause(2000);
+  }
+  await browser.close().catch(() => {});
+  console.log("platxprobe: done (read-only; nothing typed, pressed or signed in to)");
+}
