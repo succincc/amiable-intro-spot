@@ -8,3 +8,12 @@
 
 Final mock journey (1 Dec 01:57-02:03 UTC, `M2_SKIP_DISCO=1 M2_SKIP_RANK=1 M2_SKIP_ASSESS=1 node loadtest/e2e/mock2.mjs`): 73/73 steps ok, 0 browser requests off loopback;
 removal: 20 rows each -> 0 in every user_id table, 0 files, login gone, others and owner unchanged.
+
+Production reads: verify run 46554871954 (1 Dec 01:37 UTC, commit with the first setupcount.mjs) gave the counts above. A second run
+(46558252002, with the titles measure and the person's-answer rule of the migration) was cancelled at the coordinator's production
+hold (Supabase 522 on sign-in). The first run's rule did not yet count the person's own answers as theirs, so its "would clear 1" is an
+upper bound for the migration. When the hold is lifted: `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/verify.yml/dispatches -f ref=fc/setup2`
+and read the step "Home city before START, self-identification left unknown, generated titles (counts only)".
+
+Not changed: titles.mjs / titles.yml (hand-run, prints unless "save" is ticked) still generates the broad list; the
+CANDIDATE_INTEL=0 fallback still declines self-identification for everybody (production runs with 1).
