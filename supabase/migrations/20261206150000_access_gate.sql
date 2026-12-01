@@ -22,10 +22,10 @@ create table if not exists public.access_attempts (
 create index if not exists access_attempts_bucket_at on public.access_attempts (bucket, at);
 create index if not exists access_attempts_at on public.access_attempts (at);
 
-revoke all on table public.access_attempts from public;
-revoke all on table public.access_attempts from anon;
-revoke all on table public.access_attempts from authenticated;
-grant select, insert, delete on table public.access_attempts to service_role;
+revoke all on public.access_attempts from public;
+revoke all on public.access_attempts from anon;
+revoke all on public.access_attempts from authenticated;
+grant select, insert, delete on public.access_attempts to service_role;
 alter table public.access_attempts enable row level security;
 
 alter table public.members add column if not exists request_ref text;
