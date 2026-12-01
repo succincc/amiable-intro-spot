@@ -1449,8 +1449,9 @@ quiet.hideJob({ company: "ZQ" });
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
+    // Three reads of the postings set out unopened, each guarded: the probe, the offer once the check is gone, and the hand-started rehearsal's sample (fc-thru2).
     (engine.match(/ats=eq\.smartrecruiters&\$\{UNOPENED\}&applied_at=is\.null&confirm_state=is\.null/g) ?? []).length,
-  ], [true, true, 2]);
+  ], [true, true, 3]);
   // Told to stop (SIGTERM, SIGINT): Playwright closes the browsers, so no
   // press may be written down after it, a press written down as it came is
   // taken off (no click can follow), and the process ends once no press is

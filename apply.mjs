@@ -16151,9 +16151,29 @@ const main = async () => {
       return sightingAt(seen, ev);
     })();
     const wentAt = went?.applied_at ? new Date(went.applied_at).getTime() : null;
-    const rule = systemWall({ seenAt, wentAt });
     const UNOPENED = "or=(last_error.like.SmartRecruiters%20asks*,last_error.like.SmartRecruiters:%20held*)";
-    if (rule === "set out") {
+    // fc-thru2: a rehearsal started by hand on this system alone (submit off) opens a few of the postings
+    // set out unopened, fresh ones, to see what each meets now: the form, a check (stopped there and
+    // recorded), or another route. Nothing is sent, and the rule is not applied in that run; the next
+    // timed round applies it again (their rehearsal mark sends them back to the queue first).
+    let sampled = 0;
+    if (DRY_RUN && process.env.RESPECT_AUTOPILOT !== "true" && String(process.env.ATS_ONLY ?? "").toLowerCase() === "smartrecruiters") {
+      const n = Math.max(0, Math.min(5, Number(process.env.SR_REHEARSE_N ?? 3)));
+      const sample = n ? ((await db(`jobs?status=eq.needs_help&ats=eq.smartrecruiters&${UNOPENED}&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&posted_at=gte.${encodeURIComponent(FRESH_SINCE)}&select=id&order=posted_at.desc.nullslast,score.desc.nullslast&limit=${n}`).catch(() => null)) ?? []) : [];
+      for (const one of sample) {
+        const back = await db(`jobs?id=eq.${one.id}&status=eq.needs_help`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, updated_at: new Date().toISOString() }),
+        }).catch(() => null);
+        if (back?.length) sampled++;
+      }
+      console.log(`rehearsal on SmartRecruiters (submit off): ${sampled} of the postings set out unopened are opened to see what they meet now; nothing is sent`);
+    }
+    const rule = sampled ? "rehearsal" : systemWall({ seenAt, wentAt });
+    if (rule === "rehearsal") {
+      used("postings set out unopened, opened in a rehearsal to see what they meet now", sampled);
+    } else if (rule === "set out") {
       const walled = await db("jobs?status=eq.queued&ats=eq.smartrecruiters", {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
