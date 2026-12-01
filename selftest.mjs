@@ -1321,7 +1321,8 @@ const server = http.createServer((req, res) => {
       return;
     }
     const host = decodeURIComponent(url.searchParams.get("host") ?? "").replace(/^eq\./, "");
-    return send("application/json", JSON.stringify(UKG_ON_FILE.test(host) ? [{ host, email: "sam.fixture@example.com", password: UKG_SAVED_PASSWORD, status: "active" }] : []));
+    const made = UKGX_SAVED.filter((r) => r.host === host).slice(-1);
+    return send("application/json", JSON.stringify(UKG_ON_FILE.test(host) ? [{ host, email: "sam.fixture@example.com", password: UKG_SAVED_PASSWORD, status: "active" }] : made));
   }
   // The person's roles and stored employer addresses for the employer-history cases (employerhistory.mjs).
   if (url.pathname === "/rest/v1/experience") return send("application/json", JSON.stringify(HIST.experience));
@@ -1370,7 +1371,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory, setDryRunForTests } = await import("./apply.mjs");
 const { PAY_FLOOR_QUESTION } = await import("./pay.mjs");
 const { selfIdPrefs, maskSelfId, SELFID_ITEM } = await import("./selfid.mjs");
 const { noteWithAsks } = await import("./intel.mjs");
@@ -2097,6 +2098,22 @@ const cases = [
       o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
       : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
       : UKGX.typed || UKGX.logins || UKGX.signups || UKGX.thirdParty ? `typed ${UKGX.typed}, sign-ins ${UKGX.logins}, sign-ups ${UKGX.signups}, third party ${UKGX.thirdParty}`
+      : null,
+  },
+  {
+    name: "ukg account: the owner's controlled test (decision 6) — a rehearsal: one account made (code from the mailbox, registration), signed in again on a second visit in a fresh browser, the record printed; no application filled or sent",
+    job: { id: "selftest-ukgx-test", url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    // The owner's authorisation stands in for the switch: create_accounts is off here on purpose.
+    profile: { create_accounts: false, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; process.env.UKG_ACCOUNT_TEST = "1"; setDryRunForTests(true); resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; delete process.env.UKG_ACCOUNT_TEST; setDryRunForTests(false); },
+    expect: (o) =>
+      o.status !== "needs_help" || o.help_reason !== "dry_run" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits ? `an application was sent (${UKGX.submits})`
+      : UKGX.signups !== 1 || UKGX.codes.length !== 1 || UKGX.registered !== 1 ? `sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}, registrations ${UKGX.registered}`
+      : UKGX.loginOk !== 1 ? `signed in again ${UKGX.loginOk} time(s) on the second visit`
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
       : null,
   },
   {

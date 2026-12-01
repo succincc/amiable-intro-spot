@@ -51,6 +51,18 @@ on:
         type: boolean
         required: false
         default: false
+      # The owner's ONE controlled UKG account test (decision 6; ukgflow.mjs):
+      # with ats=ukg, max_jobs=1 and submit unchecked, the owner's own round
+      # makes one account on one UKG board (the emailed code read from the
+      # owner's own mailbox), signs in with it again in a fresh browser,
+      # checks the stored password is sealed, and prints a record of
+      # booleans. No application is filled or sent; members' rounds never
+      # run it. Only when the coordinator says the release order reached it.
+      ukg_account_test:
+        description: "The owner's controlled UKG account test (with ats=ukg, max_jobs=1, submit unchecked)"
+        type: boolean
+        required: false
+        default: false
       prove_gate:
         description: "Fail the shared check on purpose, to see that no lane then starts"
         type: boolean
@@ -397,6 +409,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Opens secrets stored sealed (sealed.mjs); empty until the owner sets it, which changes nothing.
           SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          # Only for the owner's controlled UKG test, and only in a rehearsal (ukgflow.mjs refuses otherwise).
+          UKG_ACCOUNTS: ${{ github.event.inputs.ukg_account_test == 'true' && github.event.inputs.submit != 'true' && '1' || '' }}
+          UKG_ACCOUNT_TEST: ${{ github.event.inputs.ukg_account_test == 'true' && github.event.inputs.submit != 'true' && '1' || '' }}
           # A model on the runner itself, where the runner is one's own machine
           # with Ollama or the like on it. Unset on GitHub's runners.
           LOCAL_AI_URL: ${{ vars.LOCAL_AI_URL }}

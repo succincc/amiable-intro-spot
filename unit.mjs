@@ -4068,7 +4068,7 @@ quiet.hideJob({ company: "ZQ" });
     C.ownFunctions("function leverage() {}\nasync function leverBoard() {}\nfunction geminiAsk() {}\nfunction gemBoard() {}", "lever"), C.ownFunctions("function geminiAsk() {}\nfunction gemBoard() {}", "gem"),
     written === C.embed(written, C.coverageMarkdown(cov.rows, cov.evidence)), written.includes("<!-- coverage:begin"),
     C.tiersFromJobs(cov.rows, [{ ats: "workday", attempts: 1, applied_at: "x", confirmed_at: "y" }, { ats: "taleo" }, { ats: "smartrecruiters", attempts: 2, applied_at: "x" }, { ats: null }, { ats: "peoplesoft" }]).tiers,
-  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 8], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
+  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 9], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
       [1, "its list is a form posted back inside a session"], 1, "enterprise: a career section's list answers only inside the session its page opens", [], [],
       ["leverBoard"], ["gemBoard"], true, true,
       { 1: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 2: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 3: { systems: 3, found: 3, tried: 2, sent: 2, confirmed: 1 } }]);
@@ -8048,6 +8048,11 @@ if (process.features?.typescript) {
     uf.ukgAccountsAllowed({ env: {}, createAccounts: true }).why, uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1", ATS_ONLY: "ukg" }, dryRun: true, createAccounts: true }).why,
     uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1" }, createAccounts: false }).go, uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1" }, createAccounts: true }).go, uf.ukgAccountsAllowed({ env: { ATS_ONLY: "ukg" }, createAccounts: true }).go,
   ], ["off", "rehearsal", false, true, false]);
+  check("ukgflow (decision 6): the owner's controlled test runs only as a rehearsal, only in the owner's own round, only with UKG_ACCOUNTS=1; its record is booleans, never a value, and never says submitted", [
+    uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1", UKG_ACCOUNT_TEST: "1" }, dryRun: true, createAccounts: false }).test, uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1", UKG_ACCOUNT_TEST: "1" }, dryRun: false }).go,
+    uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1", UKG_ACCOUNT_TEST: "1", AP_ACT_AS: "member" }, dryRun: true }).go, uf.ukgAccountsAllowed({ env: { UKG_ACCOUNT_TEST: "1" }, dryRun: true }).go,
+    uf.ukgTestRecord({ account: { ok: true, key: "k" }, codeRead: true, reuse: true, sealed: false }), uf.ukgTestRecord({ account: { ok: false, reason: "human_check" }, humanCheck: true }).stopped,
+  ], [true, false, false, false, { account_created: true, stopped: null, emailed_code_read: true, signed_in_again_on_a_second_visit: true, password_sealed_in_site_accounts: false, human_check_met: false, submitted: false }, "human_check"]);
   check("ukgflow: each screen by what it says — a human check first, then a lock, a refused code, a code asked for, an account that exists, a refused sign-in", [
     uf.ukgStep({ text: "Log in", checks: ["recaptcha"] }), uf.ukgStep({ text: "Please verify you are human" }),
     uf.ukgStep({ text: "Your account has been blocked after multiple consecutive login attempts." }), uf.ukgStep({ text: "Too many failed login attempts. Try again later." }),
