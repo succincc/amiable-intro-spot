@@ -80,15 +80,15 @@ All three runs: `resolve.yml` dispatched on `fc/monitor` with `apply=false`, `re
 
 | | Run 1: first looks | Run 2: look again (cache) | Run 3: first looks, resilient layer |
 |---|---|---|---|
-| Run | 46544074340 (e2bb426), 00:18-00:55 UTC | 46549640521 (560283f), 00:59-01:04 | 46550162663 (2eb6380), from 01:04 |
-| Budget a shard | 35 min, 32 at once | 15 min, 32 at once, every cached employer with a known page | 20 min, 32 at once |
-| Domains looked at | 17,198 (s0 4,809, s1 3,963, s2 4,240, s3 4,186) | 5,118 (4,899 conditional re-looks, 219 full passes where the page had gone) | RUN3_LOOKED |
-| Per shard-hour | 6,562 to 7,949 (2,162-2,178 s each) | 29,700 (620 shard-seconds) | RUN3_RATE |
-| All shards, per hour | 28,426 | 77,415 | RUN3_TOTAL |
-| Requests | 117,674 (6.84 a domain; 126 to boards' own lists) | 5,614 (1.10 a domain) | RUN3_REQ |
+| Run | 46544074340 (e2bb426), 00:18-00:55 UTC | 46549640521 (560283f), 00:59-01:04 | 46550162663 (2eb6380), 01:04-01:39 |
+| Budget a shard | 35 min, 32 at once | 15 min, 32 at once, every cached employer with a known page | 20 min, 32 at once (that version had no hard stop: the shards ran 26.5 to 34 min finishing the looks in flight) |
+| Domains looked at | 17,198 (s0 4,809, s1 3,963, s2 4,240, s3 4,186) | 5,118 (4,899 conditional re-looks, 219 full passes where the page had gone) | 11,668 |
+| Per shard-hour | 6,562 to 7,949 (2,162-2,178 s each) | 29,700 (620 shard-seconds) | 5,990 (7,010 shard-seconds) |
+| All shards, per hour | 28,426 | 77,415 | 20,981 over the longest shard's 2,002 s (23,960 by shard-hours) |
+| Requests | 117,674 (6.84 a domain; 126 to boards' own lists) | 5,614 (1.10 a domain) | 80,462 (6.90 a domain); 72,180 sent through the resilient layer, 10,987 not sent because a host's circuit was open; 2,734 retries, 65 Retry-After waits, 62 deferrals |
 | Unchanged on the second look | - | 4,354 of 5,118 (85.1%); 304 "not modified" on 1,194 of 5,624 requests (21%); the rest unchanged by ETag or fingerprint | - |
-| Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | RUN3_REF |
-| Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | RUN3_MIN |
+| Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | 711 refused (6.1%: 530 behind a wall, 147 without one, 34 rate limits), 195 robots.txt no (1.7%) |
+| Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | about 120 |
 
 What the plain look found in run 1 (17,198 NJ domains, the priority counties first in s0; most are small businesses): a board the applier reads with openings on its own list (B) 113 (0.66%), such a board empty or unconfirmed (b) 13, a system with its own reader (S) 132, ADP/Paylocity/UKG (A) 229, another system (O) 356, own-site JobPosting within 30 days (J) 6, a careers page with nothing recognised (C) 4,553 (26.5%), nothing (N) 7,561 (44.0%), no answer (D) 3,026 (17.6%), refused (R) 946, robots.txt no (X) 263. Settled without a browser (B, b, S, A, O, J, R, X): 2,058 (12.0%); handed on to the resolver when it runs with apply=true: 493 (2.9%) plus at most 50 careers pages and 50 refused/robots sites a shard a run. The top-300 bench of agent C (natcold run 46539447244: boards 8%, other systems 34%) was the most promising 300 of the shortlist; the whole cold tier is far thinner, which is why the monitor hands on by evidence rather than by count.
 
@@ -96,7 +96,20 @@ These are counts of looks, not employers verified: a B is "a board seen whose ow
 
 ### Runner connectivity: what "blocked" is
 
-RUN3_NET
+From run 3 (11,668 first looks, NJ; counts only):
+
+| What happened | Count | Whose doing |
+|---|---|---|
+| Requests answered | 2xx 28,187; 404 31,870 (the usual careers paths that do not exist); 410 20; 3xx 18; other 4xx 106 | - |
+| Refused behind a bot wall (by header and page) | 530 employers (Cloudflare 515 responses, Akamai 14, Imperva 3, DataDome 3, Sucuri 1) | the wall's bot score, in which the runner's data-centre address weighs: **the runner's network reputation, as far as can be told** (4.5% of looks) |
+| Refused with no wall's signature (401/403) | 147 employers | **the site's own policy** (or a filter that does not say so) (1.3%) |
+| Rate limited (429) | 34 employers (50 responses) | the site's policy on pace: deferred, never retried in the round |
+| robots.txt says no | 195 employers | **the site's stated policy** (1.7%); gone for good |
+| No answer at all (D) | 2,667 employers (22.9%) | mostly not the runner: DNS failures 3,855 requests (the domain is gone or misconfigured: the records' quality), TLS failures 2,731 (expired or wrong certificates), connect timeouts 2,528 and refused/reset connections 486 (a site down, or one that drops data-centre traffic without saying: the only part that may be the runner's reputation), timeouts after connecting 573 |
+| 5xx | 964 responses | retried once (twice in run 3), Retry-After honoured |
+
+So of everything that kept a look from an answer in run 3, the part that can be put down to the runner's network reputation is the bot walls (530 employers, 4.5% of looks) and an unknown share of the connect timeouts; the sites' own policies (robots.txt, plain refusals, rate limits) are 376 employers (3.2%); the rest of "no answer" is dead or broken sites (DNS, TLS). In run 2's look again on the same day, 387 sites that had answered 40 minutes earlier refused, and only 25 of them showed a wall: repeat visits within the hour are what those sites refuse, which the back-off already avoids (no look again within a week). None of this is got round: a wall is never retried, a refusal ends the visit, and the employer is handed only to the ways that never touch the site.
+
 
 
 ## 4. Shared platform feeds
