@@ -1,6 +1,6 @@
 # fc-monitor: the catalogue as a continuously monitored job-discovery network (agent W)
 
-Branch `fc/monitor` from `fc/int` 619b09d. No migration. New: `monitor.mjs`, `monitorlist.py`, this file. Edits: `careersprobe.mjs` (paced() passes validators through), `resolve.mjs` (the monitor's hand-on), `.github/workflows/resolve.yml` (plan / monitor matrix / report jobs, two monitor crons, a branch-scoped concurrency group), `unit.mjs` (one block at the end). Not touched: `natcold.py`, `natcold.yml`, natcat's allocation, `apply.mjs`, adapters, `src/`.
+Branch `fc/monitor` from `fc/int` 619b09d. Scope: catalogue activation (the owner's request), plus "Operation Limitless Coverage" network resilience and reconsideration (coordinator, 1 Dec 00:50 UTC). New: `monitor.mjs` (the monitor: shards, dedup, cache, back-off, shares, resilient access), `discoknow.mjs` (discovery knowledge and reconsideration), `monitorlist.py` (the cold tier's list with ZIP3), migration `supabase/migrations/20261202160000_discovery_knowledge.sql` (one nullable jsonb column, additive and idempotent; the code works without it), this file. Edits: `careersprobe.mjs` (paced() passes validators through), `resolve.mjs` (the monitor's hand-on; knowledge written and read; gone-for-good left alone unless reconsidered; a refused or robots-no site never opened but the off-site ways still tried; robots.txt obeyed by the browser; the CALL POINT for agent U's `discoverEmployer`), `.github/workflows/resolve.yml` (plan / monitor matrix / report jobs, two monitor crons, a branch-scoped concurrency group), `unit.mjs` (one block at the end). Not touched: `natcold.py`, `natcold.yml`, natcat's allocation, `apply.mjs`, adapters, `employerintel.mjs`/`rootcause.mjs` (agent U), `src/`.
 
 Status words: **implemented** (in the code), **tested (synthetic)** (unit.mjs against fake sites), **run on GitHub (report-only)** (dispatched on fc/monitor with apply=false, no database read or written), **not run** (nothing has measured it yet).
 
@@ -38,6 +38,41 @@ What is handed on (`handOn`): B, b, S, A, J when new or changed since the last l
 | Rules | robots.txt obeyed (its own UA, then `*`), 401/403/429 ends the visit and backs it off 30 then 60 days, never re-asked early (not even by the benchmark's re-look), 1.5 s per host; the board lists' hosts (shared by every shard) paced at 1.5 s x shards so the hosts see at most one request each 1.5 s from all shards; honest User-Agent (`UA_PROBE`), no proxy, no stealth, no CAPTCHA, no Google/Bing | implemented; tested |
 
 Known limit: a careers address that redirects to a shared host (an ATS's own domain) is paced by the address asked, not by where it lands, as in the existing cheap pass.
+
+## 2b. Resilient access (Operation Limitless Coverage)
+
+| Item | What | Status |
+|---|---|---|
+| Per-domain scheduling | one request at a time per host, 1.5 s apart (careersprobe.paced); a Retry-After on a 5xx of up to 120 s is waited for and the request tried again; a longer one defers: the domain's next look is set (`x`) to the day after it; a 429 ends the round for that host (its circuit opens) and sets the next look from its Retry-After (a day if none) | implemented; tested (synthetic) |
+| Bounded retries with jitter | `resilient()`: at most 2 retries, 1 s x 2^n x (0.5 to 1.5), only for timeouts (headers, body, abort) and connect timeouts, and 5xx without a wall; never for DNS, TLS, refused, reset, 401/403/429 or a wall's challenge (CAPTCHA) | implemented; tested (synthetic) |
+| Circuit breaker | per host (employer sites and each hiring system's list host): opens after 3 failures in a row (errors after retries, 5xx after retries, deferrals) or at once on a 429; then requests to it fail at once (code CIRCUIT) for the rest of the round, and the employer is looked at again the next day | implemented; tested (synthetic) |
+| Conditional requests, incremental cache | section 2 | implemented; run on GitHub |
+| Runner connectivity measured | `errorKind` (dns, tls, connect-timeout, refused, reset, timeout, circuit, other), status buckets, `wallOf` (Cloudflare, Akamai, Imperva, DataDome, PerimeterX, Sucuri, AWS WAF by header and the first 16 kB of a refusal), and `blocked` split into bot wall / site policy / robots.txt / rate limit / network; counts only | implemented; tested (synthetic); run on GitHub (section 3) |
+| Fall-through when a source is closed | a site that refused (401/403, not a 429) or said no in robots.txt is handed to the resolver (up to 50 a shard a run) marked "never open": the resolver asks the hiring systems by name (`askFeedsByName`, `askByName`) and agent U's layers with `offsite: true`, and never opens the browser on it. In the resolver itself a refusal or robots.txt "no" from the cheap pass no longer skips the ask by name; and the browser now checks robots.txt before every page it opens (it did not before) | implemented; tested (synthetic) for the marking and the reading; not run with apply=true |
+| CALL POINT for agent U | `resolve.mjs` worker, after the cheap pass and the ask by name, before the browser: when `./employerintel.mjs` exists, `discoverEmployer({ id, name, careers_url, offsite }, { fetch, budget: { requests: 12, ms: 30000 } })`; its evidence counts only as a board whose own list answers for the employer (`bestFeed`) or a named system | implemented (guarded dynamic import; inert until the file exists) |
+| Trusted infrastructure | research only, nothing activated: owner decision 5 | not run |
+
+## 2c. Discovery knowledge and reconsideration
+
+Per employer (`discoknow.mjs`): `method` that worked (probe, browser, byname, intel), `system`, `page` (verified careers page), `cadence` (openings at the last check), `submit` (adapter, reader, queued-adapter, unsupported), `fail` {`cat`, `stage`, `conf`, `n` in a row}, `fresh` (date), `next` {`action`, `at`}, `tried` (bitmask of the methods available when judged: probe 1, browser 2, byname 4, intel 8, sitemap 16, commoncrawl 32), `sys` (fingerprint of the systems the applier could use), `perm` (gone for good).
+
+| Failure category | Stage | Gone for good after |
+|---|---|---|
+| domain-gone (DNS fails) | website | 2 in a row |
+| no-careers-page | careers page | 2 in a row |
+| policy-refusal (401/403 without a wall) | careers page | 2 in a row |
+| robots-no | careers page | 1 |
+| bot-wall, rate-limited, timeout, unreachable | careers page / website | never (backs off 30/60 days, or the Retry-After) |
+| no-system, board-empty, board-mismatch | platform / verification | never (7, 14, 30, 60 days) |
+| unsupported-system, adapter-pending | submission | never; reconsidered when the system is supported |
+
+Where it lives: for employers on the shared list, `company_candidates.discovery` (jsonb, migration `20261202160000_discovery_knowledge.sql`), written by the resolver's `save()` and read with the list; the code asks for the column once (`select=discovery&limit=1`) and, until it is there, reads the same record from the note the resolver already writes (`knowledgeFromNote`), with no repeat counting, so nothing is put away for good before the column exists. For the cold tier (not in the database), the monitor's sealed cache line per domain (`f`, `fn`, `p`, `mt`, `s`, `x`).
+
+Reconsideration is automatic: each record is compared with the running code's capabilities. An employer whose system is now one the applier reads or applies on (READ_SYSTEMS, the feeds, an adapter added there) is looked at again; one judged before a method existed (for example once `employerintel.mjs` is present the intel bit is new) is looked at again; for a site that refused or said no in robots.txt only the off-site methods (by name, Common Crawl) are used. Gone for good is never retried otherwise. **Implemented; tested (synthetic); the column path not run (no apply=true; migration not applied).**
+
+## 2d. What leaves the runner
+
+Artifacts of this public repository are public. The monitor's hand-on (names, domains, addresses) is sealed (AES-256-GCM, `cadence.seal`, a key derived from the repository secret `QUICK_STATE_KEY`, else `ENGINE_API_KEY`, with its own label) before it is uploaded; without the key nothing is handed on and nothing is kept. The shard cache (domains and validators) is sealed the same way before it goes into the Actions cache (which other runs, a fork's pull request included, can restore). The list is never uploaded: each shard builds it again from the release. Stats artifacts and logs hold counts only; an employer appears only as employer-xxxxx (`label`). Run 1 (46544074340) predates this rule: its artifacts `monitor-list` (15437561829, the list and plan: public-record names and domains from the release `catalogue-cold`) and `monitor-s0..s3` (15439533107, 15440186809, 15439702605, 15439727623: the unsealed hand-on) are public until they expire at 00:18 UTC on 2 Dec (the repository clamps retention to 1 day). I did not delete them (rule); the coordinator may.
 
 ## 3. Benchmark on GitHub (report-only, fc/monitor, apply=false, resolver=off, no database)
 

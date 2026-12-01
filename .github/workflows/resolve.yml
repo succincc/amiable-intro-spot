@@ -208,7 +208,7 @@ jobs:
           MONITOR_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
         run: |
           # shellcheck disable=SC2086
-          node monitor.mjs --shard "$SHARD" --list list.ndjson.gz --plan plan.json --cache monitor-cache.gz --minutes "$MINUTES" --concurrency 32 --browser-room 100 --found "found-$SHARD.bin" --stats "stats-$SHARD.json" $RELOOK
+          node monitor.mjs --shard "$SHARD" --list list.ndjson.gz --plan plan.json --cache monitor-cache.gz --minutes "$MINUTES" --concurrency 32 --browser-room 50 --found "found-$SHARD.bin" --stats "stats-$SHARD.json" $RELOOK
           # Only counts and sealed bytes leave the runner.
           rm -f list.ndjson.gz plan.json
       - uses: actions/upload-artifact@v4
