@@ -1479,7 +1479,7 @@ function answerQuestion(label, p) {
     // fc-int2 (owner, 1 Dec): accepted only where the person authorized terms of this kind once
     // (formintel.mjs termsAuthorized: a candidate privacy notice, a site's terms of use, the accuracy
     // of the application); never silently. Otherwise the posting waits on that one standing question.
-    return termsAuthorized(p, label).ok ? "Yes" : null;
+    return termsOk(p, label) ? "Yes" : null;
   }
 
   // Recording and transcription during interviews. Declining it here means
@@ -1488,7 +1488,7 @@ function answerQuestion(label, p) {
   if (has(label, "transcription", "record the interview", "recording", "ai notetaker",
                  "interview process", "how we interview")) {
     // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (interview_recording).
-    return termsAuthorized(p, label).ok ? "Yes" : null;
+    return termsOk(p, label) ? "Yes" : null;
   }
   // The resume says whether they graduated; the degree reader already knows.
   if (has(label, "did you graduate", "graduated", "degree completed", "complete your degree")) {
@@ -1809,6 +1809,19 @@ function fieldValue(label, p) {
 // across the boundary, so it returns undefined — every field on every ATS
 // then counted as having no label, and the applier filled nothing, ever.
 // Greenhouse was sending `aria-label="First Name"` the whole time.
+// fc-int2 (owner rule 7 as the coordinator set it, 2 Dec): whether a terms or consent box may be accepted
+// (formintel.mjs termsAuthorized), with the category it fell in counted and the words read kept as a short
+// hash (evidence; nothing of the page is printed).
+const TERMS_SEEN = new Set();
+function termsOk(p, label, text = "") {
+  const t = termsAuthorized(p, label, text);
+  used(`terms, ${t.kind}: ${t.ok ? "acknowledged" : "left for the person"}`);
+  if (!TERMS_SEEN.has(t.evidence)) {
+    TERMS_SEEN.add(t.evidence);
+    console.log(`    terms (${t.kind}) ${t.ok ? "acknowledged" : "left for the person"}: ${t.basis}; words read ${t.evidence}`);
+  }
+  return t.ok;
+}
 // fc-int2: where a box stands on the page, for formintel.mjs notApplicationField: a site's search form,
 // a cookie or consent banner, navigation; its type and name. Page-side, self-contained.
 const FIELD_PLACE = (el) => {
@@ -2675,7 +2688,7 @@ async function icimsDoor(page, profile) {
       const shown = (await tick.isVisible().catch(() => false)) || (await tick.evaluate((n) => !!(n.closest("label") || (n.id && document.querySelector(`label[for="${CSS.escape(n.id)}"]`)))).catch(() => false));
       if (!shown) continue;
       // fc-int2: the notice is accepted only where the person authorized that kind of terms (formintel.mjs termsAuthorized).
-      if (!termsAuthorized(profile, (await tick.evaluate(readLabel).catch(() => "")) || "notice", ((await frame.innerText("body").catch(() => "")) || "").slice(0, 4000)).ok) continue;
+      if (!termsOk(profile, (await tick.evaluate(readLabel).catch(() => "")) || "notice", ((await frame.innerText("body").catch(() => "")) || "").slice(0, 4000))) continue;
       await tick.check({ timeout: 2000 }).catch(() => tick.check({ force: true, timeout: 2000 }).catch(() => {}));
       if (await tick.isChecked().catch(() => false)) ticked++;
     }
@@ -2935,7 +2948,7 @@ async function ensureAccount(page, profile, job) {
         const said = ((await page.innerText("body").catch(() => "")) || "").toLowerCase();
         if (!/privacy|terms|consent|data protection|personal (data|information)/.test(said)) break;
         // fc-int2: the statement's own words tell its kind; agreed to only where the person authorized that kind.
-        if (!termsAuthorized(profile, "privacy statement", said.slice(0, 4000)).ok) { console.log("    a privacy statement before the account form: not agreed to (the person has not authorized it)"); break; }
+        if (!termsOk(profile, "privacy statement", said.slice(0, 4000))) { console.log("    a privacy statement before the account form: not agreed to (the person has not authorized it)"); break; }
         const agreed = await frame
           .evaluateHandle(() => {
             const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -3214,7 +3227,7 @@ async function ensureAccount(page, profile, job) {
       // box on a registration form is how you opt into marketing mail.
       if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
       // fc-int2: a consent or terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
-      if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsAuthorized(profile, boxLabel).ok) { console.log("    a consent box the person has not authorized: left for them"); continue; }
+      if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsOk(profile, boxLabel)) { console.log("    a consent box the person has not authorized: left for them"); continue; }
       await box
         .check({ timeout: 3000 })
         .catch(() => box.click({ timeout: 3000 }).catch(() => {}));
@@ -3410,7 +3423,7 @@ async function ensureAccount(page, profile, job) {
             (await box.getAttribute("aria-required")) === "true";
           // The same rule as above: required, or plainly a consent.
           if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
-          if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsAuthorized(profile, boxLabel).ok) continue;
+          if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsOk(profile, boxLabel)) continue;
           await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000 }).catch(() => {}));
         } catch {
           /* one unreadable box must not end the attempt */
@@ -3524,7 +3537,7 @@ async function ensureAccount(page, profile, job) {
         if (!(await box.isVisible().catch(() => false))) continue;
         if (await box.isChecked().catch(() => false)) continue;
         // fc-int2: a box the page insists on is still terms: ticked only where the person authorized that kind.
-        if (!termsAuthorized(profile, (await box.evaluate(readLabel).catch(() => "")) || "terms", after.slice(0, 4000)).ok) continue;
+        if (!termsOk(profile, (await box.evaluate(readLabel).catch(() => "")) || "terms", after.slice(0, 4000))) continue;
         await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000, force: true }).catch(() => {}));
         ticked++;
       } catch {
@@ -6118,7 +6131,7 @@ async function oracleStart(page, profile, job) {
       if (await box.isChecked().catch(() => false)) continue;
       const text = ((await box.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
       if (!/agree|terms|acknowledge|privacy|consent/.test(text)) continue;
-      if (!termsAuthorized(profile, text).ok) continue; // fc-int2: only the kind the person authorized
+      if (!termsOk(profile, text)) continue; // fc-int2: only the kind the person authorized
       await box.check({ timeout: 2500 }).catch(async () => {
         const id = await box.getAttribute("id").catch(() => null);
         const label = id ? await page.$(`label[for="${id}"]`).catch(() => null) : null;
@@ -8154,7 +8167,7 @@ function lastResort(label, p, job) {
   // it read that way is agreed to.
   if (/hiredscore|ai-enabled|ai-powered|artificial intelligence|automated (tool|screening|decision|processing|assessment)/i.test(l)) {
     // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (ai_screening).
-    return termsAuthorized(p, l).ok ? "Yes" : null;
+    return termsOk(p, l) ? "Yes" : null;
   }
 
   // "Type to add skills", required. A skill the resume actually names.
@@ -9146,7 +9159,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
       for (const c of await f.$$('input[type=checkbox]').catch(() => [])) {
         if (!(await c.isVisible().catch(() => false))) continue;
         // fc-int2: the registration's terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
-        if (!termsAuthorized(profile, (await c.evaluate(readLabel).catch(() => "")) || "terms").ok) continue;
+        if (!termsOk(profile, (await c.evaluate(readLabel).catch(() => "")) || "terms")) continue;
         if (!(await c.isChecked().catch(() => false))) await c.check({ force: true, timeout: 3000 }).catch(() => c.click({ force: true }).catch(() => {}));
       }
     }
@@ -12506,7 +12519,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // authorization covers this kind of terms (formintel.mjs termsAuthorized: a candidate privacy
               // notice, a site's terms of use, the accuracy of the application); arbitration, a waiver, a
               // consent to checks, a signature or terms of a kind nobody can tell: left for the person.
-              if (termsAuthorized(profile, String(asks ?? ""), String(label ?? "")).ok && !(await el.isChecked())) {
+              if (termsOk(profile, String(asks ?? ""), String(label ?? "")) && !(await el.isChecked())) {
                 if (await checkBox(el, label)) filled++;
               }
             }

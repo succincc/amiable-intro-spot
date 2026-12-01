@@ -119,14 +119,20 @@ from part 1), `extension/` or any `*.mjs`.
    - Above the list: "ApplyNow uses these only where a form asks exactly
      this. It never answers questions about criminal history, citizenship,
      disability, veteran status or other personal declarations for you,
-     and never accepts an arbitration agreement, a waiver, a non-compete or
-     a signature."
+     and never accepts an arbitration agreement, a waiver, a non-compete, a
+     background-check or drug-test authorization form or a signature."
    - The list includes three new questions; show them like the others:
-     "Are you 21 or older?" (`age_21`), "May ApplyNow accept an employer's
-     candidate privacy notice for you (...)?" (`privacy_notice`) and "May
-     ApplyNow accept an application site's own terms of use for you
-     (...)?" (`site_terms`). Until the person answers the last two, an
-     application with a privacy or terms box waits for them.
+     "Are you 21 or older?" (`age_21`), "May ApplyNow agree for you that an
+     employer may record or transcribe your interviews (...)?"
+     (`interview_recording`) and "May ApplyNow agree for you that an employer
+     may use an AI or automated tool to review your application?"
+     (`ai_screening`). Until the person answers the last two, an application
+     asking that consent waits for them. (Routine acknowledgements needed to
+     apply at all, a privacy notice, the terms of use for applying, the
+     accuracy of the application, are acknowledged under the person's START,
+     as today; arbitration, check or test authorization forms, third-party
+     sharing and anything financial are always the person's; marketing and
+     texts never.)
 3. **"Employer addresses" card on the Questions page,** below the
    existing `<ReviewCard mode="questions" />`, in a new component
    `src/components/mission-control/employer-addresses-card.tsx`:

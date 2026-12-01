@@ -98,9 +98,6 @@ export async function stack(n, per, { extraSql = "", portalEnv = {} } = {}) {
       .map((f) => fs.readFileSync(path.join(ROOT, "supabase/migrations", f), "utf8")).join("\n"));
     psqlFile(`${TMP}/migrations.sql`);
   }
-  // Release D's standing answers (20261203130000): the engine accepts no terms without them (above); applied here
-  // when every migration was not, as release D's prerequisite. Idempotent.
-  if (process.env.E2E_MIGRATIONS !== "1") psqlFile(path.join(ROOT, "supabase/migrations/20261203130000_standing_answers.sql"));
   fs.writeFileSync(`${TMP}/seed.sql`, sh("node", [path.join(HERE, "seed.mjs"), String(n), String(per), `${TMP}/users.json`], { env: { ...process.env, PORTAL_URL: PORTAL } }));
   psqlFile(`${TMP}/seed.sql`);
   // E2E_FIT_RANK=1: a spread of fit adjustments (-3..3) on every posting, so the claim's fit order is exercised.
@@ -114,16 +111,6 @@ export async function stack(n, per, { extraSql = "", portalEnv = {} } = {}) {
     fs.writeFileSync(`${TMP}/extra.sql`, extraSql);
     psqlFile(`${TMP}/extra.sql`);
   }
-  // Release D (fc-int2; owner, 1 Dec): terms are accepted only on the person's standing authorization of that kind.
-  // The synthetic people are onboarded people who authorized a candidate privacy notice, a site's terms of use and
-  // the accuracy attestation (never arbitration, a waiver or a signature): merged into whatever a scenario set, where
-  // the column is there (20261203130000; applied below in the production-structure mode, as release D requires it).
-  fs.writeFileSync(`${TMP}/standing.sql`, `do $$ begin
-  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profile' and column_name = 'standing_answers') then
-    update public.profile set standing_answers = coalesce(standing_answers, '{}'::jsonb) || '{"privacy_notice":{"value":"Yes","at":"2026-12-01T00:00:00Z"},"site_terms":{"value":"Yes","at":"2026-12-01T00:00:00Z"},"accuracy_attestation":{"value":"Yes","at":"2026-12-01T00:00:00Z"}}'::jsonb;
-  end if;
-end $$;`);
-  psqlFile(`${TMP}/standing.sql`);
   await services(DB, portalEnv);
 }
 

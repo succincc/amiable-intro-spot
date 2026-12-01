@@ -59,7 +59,7 @@ import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
-import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsKind, termsStandingKey, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
+import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
 
 // ---------------------------------------------------------------------------
 // Open-ended prose (agent A2, prose.mjs): in-house first, loaded once.
@@ -393,15 +393,21 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   }
   // An acceptance box ("I agree to the terms", "acceptTermsAndAgreements", a bare "Privacy Policy"), never a question
   // about an agreement the person may be party to ("Are you bound by a non-compete agreement?": the answer path's).
-  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge)\b|\bi have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
+  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
     && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k);
-  const kind = accepts ? termsKind(question) : null;
-  if (kind) {
-    const key = termsStandingKey(kind);
-    if (!key) return { ask: `q:${k}`, why: "terms only the person may accept (arbitration, a waiver, a consent or a signature)" };
-    const s = standingAnswer(question, lines, p, company);
-    if (s && s.keys.includes(key)) return { source: "preference", answer: s.pick ?? s.answer, why: s.rule };
-    return { ask: `standing:${key}`, why: `terms of this kind (${kind.replace("_", " ")}) are accepted only once the person authorized it` };
+  // A question one of the standing answers owns ("do you agree to a drug screening?") is theirs, not an acknowledgement.
+  // The accuracy attestation is within applying (acknowledged), unless the person said No to it as a standing answer.
+  const owned = standingAsked(question, company).filter((key) => key !== "accuracy_attestation" || standingOf(p).accuracy_attestation?.value === "No");
+  const terms = accepts && !owned.length ? termsAuthorized(p, question) : null;
+  if (terms) {
+    if (terms.ok) {
+      // Acknowledged: within applying under the person's authorization to apply, or beyond it on their standing answer.
+      const ack = lines.length ? (fitAnswer("Yes", lines, question) ?? (lines.filter((o) => /\b(i )?(agree|accept|acknowledge|consent|certify|confirm|understand|have read|yes)\b/i.test(o) && !/\b(do not|don'?t|disagree|decline|not)\b/i.test(o)).length === 1 ? lines.find((o) => /\b(i )?(agree|accept|acknowledge|consent|certify|confirm|understand|have read|yes)\b/i.test(o) && !/\b(do not|don'?t|disagree|decline|not)\b/i.test(o)) : null)) : "Yes";
+      if (ack) return { source: terms.key ? "preference" : "derived", answer: ack, why: `${terms.kind.replace("_", " ")}: ${terms.basis} (terms ${terms.evidence})`, override: true };
+      return { ask: `q:${k}`, why: "no line of this list acknowledges it" };
+    }
+    if (terms.key) return { ask: `standing:${terms.key}`, why: `${terms.kind.replace("_", " ")}: ${terms.basis}` };
+    return { ask: `q:${k}`, why: `${terms.kind}: ${terms.basis}` };
   }
   return null;
 }

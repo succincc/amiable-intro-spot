@@ -1415,10 +1415,6 @@ const profile = {
   needs_sponsorship: "No",
   over_18: "Yes",
   create_accounts: false,
-  // fc-int2 (owner, 1 Dec): terms are accepted only on the person's standing authorization of that kind; this
-  // made-up person authorized a candidate privacy notice, a site's terms of use and the accuracy attestation
-  // (never arbitration, a waiver or a signature: unit.mjs "int2 case 2 and 7" holds that no authorization accepts those).
-  standing_answers: { privacy_notice: { value: "Yes", at: "2026-12-01T00:00:00Z" }, site_terms: { value: "Yes", at: "2026-12-01T00:00:00Z" }, accuracy_attestation: { value: "Yes", at: "2026-12-01T00:00:00Z" } },
   resume_text:
     "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\n" +
     "Managed vendor relationships, scheduling and inventory. Handled upset customers and " +

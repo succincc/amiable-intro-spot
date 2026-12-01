@@ -9342,17 +9342,23 @@ if (process.features?.typescript) {
     R("How did you hear about us?", ["Company Careers Site", "Online Job Board", "Employee Referral"], {}, { company: "Acme Parts", source: "discover:board" }),
     fi.discoveryOf({ source: "jooble" })?.kind, fi.discoveryOf({}),
   ], ["verified: Indeed", "verified: Company Website", "verified: LinkedIn", "ask standing:how_heard", "verified: Online Job Board", "board", null]);
-  check("int2 case 2 and 7: a raw field name is read as its words; terms are accepted only on the person's authorization for that kind", [
+  check("int2 case 2 and 7: a raw field name is read as its words; terms within applying are acknowledged under the person's authorization to apply, with their category and evidence; consents beyond applying only on a dated standing answer; arbitration, check authorization forms, third-party sharing, money and marketing never", [
     fi.cleanLabel("application[process_information]"), fi.cleanLabel("acceptTermsAndAgreements"),
-    R("application[process_information]", []), R("acceptTermsAndAgreements", ["Yes"]),
-    R("acceptTermsAndAgreements", ["Yes"], { standing_answers: { site_terms: { value: "Yes", at: AT } } }),
-    R("I agree to the arbitration agreement", ["Yes"], { standing_answers: { site_terms: { value: "Yes", at: AT } } }).startsWith("ask q:"),
+    R("application[process_information]", ["Yes"]).split(":")[0], R("acceptTermsAndAgreements", ["Yes"]),
+    R("I certify that the information I provided is true and complete", ["I agree", "I do not agree"]),
+    R("I agree to the arbitration agreement", ["Yes"]).startsWith("ask q:"),
     R("Are you bound by a non-compete agreement with your current employer?", ["Yes", "No"]).startsWith("ask"),
-    fi.termsAuthorized({}, "I accept the privacy policy").ok, fi.termsAuthorized({ standing_answers: { privacy_notice: { value: "Yes", at: AT } } }, "I accept the privacy policy").ok,
-    fi.termsAuthorized({ standing_answers: { privacy_notice: { value: "Yes", at: AT }, site_terms: { value: "Yes", at: AT } } }, "I agree to the terms", "Any dispute will be resolved by binding arbitration").ok,
-    fi.termsKind("I agree to the candidate consent"),
-    fi.termsAuthorized({}, "I consent to my interviews being recorded and transcribed").key, fi.termsAuthorized({ standing_answers: { ai_screening: { value: "Yes", at: AT } } }, "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree").ok,
-  ], ["process information", "accept terms and agreements", "ask standing:privacy_notice", "ask standing:site_terms", "preference: Yes", true, true, false, true, false, "privacy_notice", "interview_recording", true]);
+    R("I consent to my interviews being recorded and transcribed", ["Yes"]),
+    R("I consent to my interviews being recorded and transcribed", ["Yes"], { standing_answers: { interview_recording: { value: "Yes", at: AT } } }),
+    fi.termsKind("I agree to the candidate consent"), fi.termsAuthorized({}, "I accept the privacy policy").ok, fi.termsAuthorized({}, "I accept the privacy policy").evidence.length,
+    fi.termsAuthorized({}, "I agree to the terms", "Any dispute will be resolved by binding arbitration").ok,
+    ["I authorize a background check", "I consent to a pre-employment drug test", "I consent to sharing my data with third parties", "I agree to receive text messages about jobs", "Join our talent community", "I authorize direct deposit to my bank"].map((x) => [fi.termsAuthorized({}, x).ok, fi.termsAuthorized({}, x).kind]),
+    fi.termsAuthorized({}, "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree").key, fi.termsAuthorized({ standing_answers: { ai_screening: { value: "Yes", at: AT } } }, "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree").ok,
+    fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok,
+  ], ["process information", "accept terms and agreements", "derived", "derived: Yes", "derived: I agree", true, true, "ask standing:interview_recording", "preference: Yes",
+    "privacy_notice", true, 12, false,
+    [[false, "personal"], [false, "personal"], [false, "personal"], [false, "marketing"], [false, "marketing"], [false, "personal"]],
+    "ai_screening", true, true]);
   check("int2 case 3: 21 or older only from the person's own answer (date of birth on file, a standing answer), never from 18 or older", [
     R("Are you 21 or older?", ["Yes", "No"]), R("Are you 21 or older?", ["Yes", "No"], { over_18: "Yes" }),
     R("Are you 21 or older?", ["Yes", "No"], { standing_answers: { age_21: { value: "Yes", at: AT } } }),
@@ -9407,8 +9413,8 @@ if (process.features?.typescript) {
   ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
-    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), /return termsAuthorized\(p, label\)\.ok \? "Yes" : null;/.test(src),
-    (src.match(/termsAuthorized\(profile/g) ?? []).length >= 7 && (src.match(/return termsAuthorized\(p, (label|l)\)\.ok \? "Yes" : null;/g) ?? []).length === 3, /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
+    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), /return termsOk\(p, label\) \? "Yes" : null;/.test(src),
+    (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 3 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
     !/return "Company website";/.test(src),
   ], [true, true, true, true, true, true]);
 }
@@ -9450,7 +9456,8 @@ if (process.features?.typescript) {
     writes.filter(([m]) => m === "DELETE").every(([, p]) => /confirmed=eq\.false/.test(p) && /&and=\(or\(answer\.is\.null,answer\.eq\.\),or\(provenance\.is\.null,provenance\.neq\.person\)\)/.test(p)),
     patchedJobs.length === 1 && /id=in\.\(a,b,d\)/.test(patchedJobs[0]) && /submitted_at=is\.null/.test(patchedJobs[0]) && /send_hold=is\.null/.test(patchedJobs[0]),
     qc.classify("middle name middlename middlename").why, qc.classify("Search jobs").kind,
-  ], [0, [1], [3], [2], 2, { unnecessary: 1, question: 4, misclassified: 1 }, 2, 1, 3, true, true, "label", "unnecessary"]);
+  // "acceptTermsAndAgreements" (row 5): the site's terms for applying, acknowledged under the person's authorization to apply.
+  ], [0, [1], [3], [2, 5], 1, { unnecessary: 1, question: 4, misclassified: 1 }, 2, 2, 3, true, true, "label", "unnecessary"]);
 }
 // fc-mail2: the refile migration's shape, and mail read again across every class (mailreconcile.mjs over src/lib/mailtransition.ts, where Node reads TypeScript).
 {

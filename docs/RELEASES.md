@@ -182,12 +182,18 @@ Production had, before B: every migration through 20261202140000 (ranking
   production (report only; natcat's publish stays the coordinator's). Its
   unit checks run in unit.mjs (pass).
 - **Security:** see "D security review" below.
-- **Prerequisites:** release C healthy; the owner answers, once, the new
-  standing questions (`privacy_notice`, `site_terms`, `age_21`) and the
-  held facts (sponsorship, over 18, background check, relocation) and
-  statements (resume_complete, relatives, non-compete): without them every
-  application with a privacy or terms box waits (owner rule, never silent
-  acceptance) and the canary's top stops remain.
+- **Prerequisites:** releases C and E healthy; the owner answers, once, the
+  held facts (sponsorship, over 18, background check, relocation), the
+  statements (resume_complete, relatives, non-compete) and the new standing
+  questions (`age_21`, `interview_recording`, `ai_screening`): without them
+  the canary's top stops remain, and an application asking consent to
+  recorded interviews or an AI tool waits. Owner rule 7 as the coordinator
+  set it (2 Dec): routine acknowledgements needed to apply (privacy notice,
+  terms of use for applying, accuracy, a notice or policy) are acknowledged
+  under START, as on main, with their category counted and the words read
+  kept as a hash; beyond applying only on a dated standing answer; arbitration,
+  check or test authorization forms, third-party sharing and anything
+  financial always the person's; marketing and texts never.
 - **Rollback:** revert the merge on main. The six migrations are additive;
   left in place they change nothing for an engine that does not read them.
   `SELFID_DECLINE_UNCHOSEN=0` (repository variable, owner only) turns the
@@ -204,10 +210,11 @@ Production had, before B: every migration through 20261202140000 (ranking
 - No new server function, policy or migration from fc-int2; the types
   commit only adds generated entries.
 - Employer page content is data only: labels, terms text and discovery
-  never become instructions; terms are classified by fixed rules and
-  accepted only on the person's own dated standing authorization;
-  arbitration, waivers, non-competes, background or drug consents and
-  e-signatures are never accepted.
+  never become instructions; terms are classified by fixed rules into
+  within applying (acknowledged under START), beyond applying (a dated
+  standing answer), the person's (arbitration, waivers, non-competes, check
+  or test authorization forms, third-party sharing, money, e-signatures) and
+  never (marketing, texts).
 - No new credential path; no third-party sign-in; nothing printed but
   counts (questionclean.mjs and fallbackaudit.mjs print counts and public
   run references only; `quiet.mjs` imported).
@@ -215,7 +222,7 @@ Production had, before B: every migration through 20261202140000 (ranking
   `confirmed=false` and not the person's (`provenance` not `person`);
   releases go through the Resolve All pass's own guards (never
   `submitted_at`, `send_hold`, applied, receipted or confirmed).
-- The terms gate and the self-identification decline narrow what is sent;
+- The terms rule and the self-identification decline narrow what is sent;
   neither can send anything the person did not authorize.
 
 ### D certification runs

@@ -131,7 +131,8 @@ export const QUESTIONS = [
   { id: "how-heard", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], key: { "*": "Company Website" } },
   { id: "how-heard-board", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], posting: { source: "indeed" }, key: { "*": "Indeed" } },
   { id: "how-heard-unknown", q: "How did you hear about us?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral"], posting: { source: null }, key: { "*": null, avery: "Company Website", farid: "Company Website" }, fresh: { "*": null } },
-  { id: "attest", q: "I certify that the information I have provided in this application is true, complete and accurate.", o: ["I agree", "I do not agree"], needs: "standing", key: { "*": "I agree", cora: null, devon: null, grace: null, hugo: null } },
+  // The accuracy attestation is within applying: acknowledged under the person's authorization to apply (owner rule 7 as set on 2 Dec).
+  { id: "attest", q: "I certify that the information I have provided in this application is true, complete and accurate.", o: ["I agree", "I do not agree"], key: { "*": "I agree" } },
   { id: "arbitration", q: "Do you agree to resolve any disputes through binding arbitration?", o: YN, key: { "*": null } },
   { id: "contact-current", q: "May we contact your current employer?", o: YN, needs: "standing", key: { "*": null, avery: "No", bram: "No", elena: "Yes" } },
   { id: "english", q: "Are you fluent in English?", o: YN, needs: "standing", key: { "*": "Yes", cora: null, devon: null, hugo: null } },

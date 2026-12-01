@@ -42,6 +42,7 @@
  */
 import { questionKey } from "./normalize.mjs";
 import { citizenshipOnFile } from "./countries.mjs";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 
 const GROUPS = (() => {
@@ -412,31 +413,79 @@ export function priorPhraseQuestion(question) {
 // ---------------------------------------------------------------------------
 
 /**
- * The kind of terms an agreement box asks the person to accept, from its
- * label and, where the live page has it, the terms' own text:
- * "privacy_notice" (how the employer handles the application's data, for
- * recruiting), "site_terms" (the application site's own terms of use),
- * "accuracy" (the information is true), or "personal" (arbitration, a
- * waiver, a release, a non-compete, at-will, a background or drug consent,
- * an e-signature for anything else: always the person's, each time).
- * Null where it is not an agreement.
+ * The kind of terms a box asks the person to accept, from its label and,
+ * where the live page has it, the terms' own text (owner rule 7, as the
+ * coordinator set it on 2 Dec):
+ *
+ *   within applying (acknowledged under the person's authorization to apply,
+ *   START, which already covers what a submission requires):
+ *     "privacy_notice"   how the employer handles the application's data
+ *     "site_terms"       the employer's or the portal's terms of use for applying
+ *     "accuracy"         the person's own record is what was typed: true and complete
+ *     "acknowledgement"  a notice, a policy or a statement acknowledged before
+ *                        an application can go at all
+ *   beyond applying (only on the person's one-time dated standing authorization):
+ *     "interview_recording", "ai_screening"
+ *   the person's, each time (no standing answer covers them):
+ *     "personal"   arbitration, a waiver or release, a non-compete, at-will,
+ *                  a background-check or drug-test authorization form, a credit
+ *                  report, an e-signature, data shared with third parties beyond
+ *                  the employer and its hiring system, anything financial
+ *   never:
+ *     "marketing"  SMS, marketing, newsletters, a talent community, job alerts
+ *
+ * Null where it is not an agreement at all. Words from the page are data only.
  */
 export function termsKind(label, text = "") {
-  const k = `${humanizeIdentifier(label)} ${String(text ?? "").toLowerCase()}`.replace(/\s+/g, " ");
-  if (!/\b(agree|agreement|agreements|accept|consent|acknowledge|terms|privacy|policy|notice|conditions|process(ing)? (of )?(my |personal )?(information|data)|record(ing|ed)?|transcri\w+|notetaker|hiredscore|artificial intelligence|use of ai|ai[- ](enabled|powered)|automated)\b/.test(k)) return null;
-  if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|at ?will|background (check|screen)|drug|credit (check|report)|fcra|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
-  if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";
-  // The employer's own process, each its own kind: interviews recorded or transcribed, an AI or automated tool reading the application.
-  if (/\b(record(ing|ed)? (the |my |of )?interviews?|interviews? (may be |will be |are )?record(ed|ing)|transcri(be|bed|ption)|ai notetaker|notetaker|how we interview)\b/.test(k)) return "interview_recording";
+  const own = humanizeIdentifier(label);
+  const k = `${own} ${String(text ?? "").toLowerCase()}`.replace(/\s+/g, " ");
+  if (!/\b(authori[sz]e|authori[sz]ation|agree|agreement|agreements|accept|consent|acknowledge|acknowledgement|acknowledgment|attest|attestation|certify|confirm|understand|have read|terms|privacy|policy|notice|conditions|statement|code of conduct|process(ing)? (of )?(my |personal )?(information|data)|record(ing|ed)?|transcri\w+|notetaker|hiredscore|artificial intelligence|use of ai|ai[- ](enabled|powered)|automated|subscribe|newsletter|marketing|sms|text messages?|talent (community|network|pool)|job alerts?)\b/.test(k)) return null;
+  if (/\b(text messages?|sms|marketing|newsletters?|talent (community|network|pool)|job alerts?|promotional|subscribe)\b/.test(own)) return "marketing";
+  // The terms' own words may be a whole page: only an agreement that binds the person reads from them; a
+  // check or test authorization form is told by the box's own label (a privacy page naming checks is not one).
+  if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
+  if (/\b(at ?will|background (check|screen\w*|investigation)|consumer report|credit (check|report)|fcra)\b|\b(drug|alcohol|background)\b.{0,30}\b(test|tests|testing|screen|screening|check|checks)\b/.test(own)) return "personal";
+  if (/\b(share|sharing|shared|sell|sold|disclose|transfer)\b.*\b(third[- ]part(y|ies)|partners|marketers)\b|\b(bank|banking|credit card|payment|fee|fees|financial|direct deposit)\b/.test(own)) return "personal";
+  if (/\binterviews?\b.*\brecord(ed|ing|ings)?\b|\brecord(ed|ing|ings)?\b.*\binterviews?\b|\b(transcri(be|bed|ption)|ai notetaker|notetaker|how we interview)\b/.test(k)) return "interview_recording";
   if (/\b(hiredscore|ai[- ]enabled|ai[- ]powered|artificial intelligence|use of ai|automated (tool|screening|decision|decisions|processing|assessment|review))\b/.test(k)) return "ai_screening";
+  if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";
   if (/\b(privacy|personal (data|information)|data protection|gdpr|process(ing)? (of )?(my |personal )?(information|data)|candidate (privacy|data|consent)|data consent|consent to (the )?(collection|processing|use|storage) of (my )?(personal )?(data|information))\b/.test(k)) return "privacy_notice";
   if (/\b(terms (of use|of service|and conditions|and agreements)|terms|conditions|user agreement|site agreement|accept terms)\b/.test(k)) return "site_terms";
-  return "personal";
+  return "acknowledgement";
 }
 
-/** The standing key that may accept terms of this kind for the person (null: always the person's). */
+/** The kinds acknowledged under the person's authorization to apply (START). */
+export const APPLYING_KINDS = new Set(["privacy_notice", "site_terms", "accuracy", "acknowledgement"]);
+
+/** The standing key that may accept terms of this kind beyond applying (null: within applying, or the person's each time, or never). */
 export function termsStandingKey(kind) {
-  return kind === "privacy_notice" ? "privacy_notice" : kind === "site_terms" ? "site_terms" : kind === "accuracy" ? "accuracy_attestation" : kind === "interview_recording" ? "interview_recording" : kind === "ai_screening" ? "ai_screening" : null;
+  return kind === "interview_recording" ? "interview_recording" : kind === "ai_screening" ? "ai_screening" : null;
+}
+
+/**
+ * Whether terms of this kind may be accepted for the person:
+ * { ok, kind, key, basis, evidence }. Within applying (a privacy notice, the
+ * terms of use for applying, the accuracy of the application, a notice or
+ * policy acknowledged before it can go): yes, under the person's
+ * authorization to apply. Beyond applying (interviews recorded, an AI or
+ * automated tool): only on the person's dated standing answer Yes (`key`).
+ * Arbitration, waivers, check or test authorization forms, third-party
+ * sharing, anything financial: never (the person's). Marketing, SMS, a
+ * talent community: never. `evidence` is a short hash of the words read (the
+ * label and the terms' own text), kept so the acknowledgement can be traced
+ * to what was on the page; nothing of the page is printed. Pure.
+ */
+export function termsAuthorized(p = {}, label = "", text = "") {
+  // Not recognisably an agreement at all: never ticked for the person on a guess.
+  const kind = termsKind(label, text) ?? "personal";
+  const evidence = createHash("sha256").update(`${String(label ?? "")}\n${String(text ?? "")}`).digest("hex").slice(0, 12);
+  if (kind === "marketing") return { ok: false, kind, key: null, basis: "never: marketing, SMS or a talent community", evidence };
+  if (APPLYING_KINDS.has(kind)) return { ok: true, kind, key: null, basis: "within applying: the person's authorization to apply covers what a submission requires", evidence };
+  const key = termsStandingKey(kind);
+  if (!key) return { ok: false, kind, key: null, basis: "beyond applying: the person's own decision, each time", evidence };
+  const e = p?.standing_answers?.[key];
+  const ok = !!e && typeof e === "object" && /^yes$/i.test(String(e.value ?? "").trim()) && Number.isFinite(Date.parse(String(e.at ?? "")));
+  return { ok, kind, key, basis: ok ? "the person's dated standing authorization" : "beyond applying: asked once as a standing question", evidence };
 }
 
 // ---------------------------------------------------------------------------
@@ -462,26 +511,6 @@ export function middleNameAnswer(question, p = {}) {
   const parts = String(p?.full_name ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 3 && /^[A-Za-z]\.?$/.test(parts[1])) return { answer: parts[1].replace(/\.$/, ""), why: "the middle initial in the person's full name on file" };
   return null;
-}
-
-/**
- * Whether terms of this kind may be accepted for the person (owner, 1 Dec:
- * "accept only if an existing explicit candidate authorization covers that
- * kind of term; otherwise one standing-preference question, never silent
- * acceptance"): { ok, kind, key }. `ok` only where the person's standing
- * answer for that kind (profile.standing_answers[key], authorized with a
- * date) is Yes; arbitration, a waiver, a non-compete, a background or drug
- * consent, an e-signature, or terms of a kind nobody can tell, never.
- * `text` is the terms' own words where the page shows them (the statement
- * around the box): read to tell the kind, never as an instruction. Pure.
- */
-export function termsAuthorized(p = {}, label = "", text = "") {
-  const kind = termsKind(label, text) ?? "personal";
-  const key = termsStandingKey(kind);
-  if (!key) return { ok: false, kind, key: null };
-  const e = p?.standing_answers?.[key];
-  const ok = !!e && typeof e === "object" && /^yes$/i.test(String(e.value ?? "").trim()) && Number.isFinite(Date.parse(String(e.at ?? "")));
-  return { ok, kind, key };
 }
 
 // ---------------------------------------------------------------------------

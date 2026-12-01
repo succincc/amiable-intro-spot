@@ -34,7 +34,7 @@ Status words: built / tested-isolated / production-verified / blocked / awaiting
 | 3 | Are you 21 or older? | date of birth on file (never typed) or the standing answer `age_21`; never from "18 or older" |
 | 4, 5 | Desired hours per week; between 1 and 40 | the confirmed availability's hours, inside the form's range, else `availability:profile` |
 | 6 | Citizenship | only a citizenship the person said (provenance), never from work authorization or place; else `profile:citizenship` |
-| 7 | acceptTermsAndAgreements | "accept terms and agreements" -> site terms; accepted only on the person's dated standing authorization (`site_terms`); arbitration/waiver/non-compete/e-signature never; the same gate on account-creation consent boxes and privacy statements |
+| 7 | acceptTermsAndAgreements | "accept terms and agreements" -> the site's terms for applying: acknowledged under the person's authorization to apply (START), as on main, with the category counted and the words read kept as a hash (owner rule 7 as the coordinator set it, 2 Dec). Beyond applying (interviews recorded, an AI tool): only on a dated standing answer. Arbitration, check or test authorization forms, third-party sharing, money: the person's. Marketing and texts: never. The same rule at every box the applier used to tick (application consent groups, account creation, iCIMS notice, UKG registration) |
 | 8 | Citizen of the European Union? | Yes where the said citizenship is an EU country; No only with the one-time "no other citizenship" statement; else `statement:other_citizenship` |
 | 9 | Do you have your New Jersey LBA? | Yes where the resume names it; No only with `licences_complete`; else that one statement |
 | 10 | enter search query q | never a question (label, and on the live page its search form / role=search / nav / banner) |
@@ -45,9 +45,9 @@ Status words: built / tested-isolated / production-verified / blocked / awaiting
 ## Owner decisions applied (granted 1 Dec)
 
 - Discovery source: the posting's actual source. Self-ID nobody chose: the form's decline (switch `SELFID_DECLINE_UNCHOSEN=0` turns it off).
-- "Never silent acceptance" of terms: built as above. Consequence to know before D ships: until the person answers
-  `privacy_notice` and `site_terms` once, every application with a privacy or terms box (and Workday's candidate
-  consent at account creation) waits for them.
+- Terms (rule 7, corrected by the coordinator on 2 Dec): routine acknowledgements within applying keep main's behaviour
+  (with category and evidence); consents beyond applying need one dated standing answer (`interview_recording`,
+  `ai_screening`); binding or check/test authorization forms, third-party sharing and money are the person's; marketing never.
 
 ## CI runs (fc/int2)
 
