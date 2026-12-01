@@ -167,38 +167,59 @@ const wantedTypes = (search) => {
  */
 export function fitOf(job, person, now = Date.now()) {
   const p = person?.kb ? person : personContext(person ?? {}, now);
-  const company = String(job?.company ?? "");
-  const parts = {};
-  const sec = postingSections(job?.description ?? "");
+  // job.textInfo: what was read of its text before (descache.mjs); the same as reading it now.
+  return fitFromText(job, p, fitTextParts(job?.textInfo ?? textInfo(job), p, job?.company), now);
+}
 
-  // Essential: stated minimums weighed against the verified record first.
+/**
+ * What the ranking reads of a posting's text, and nothing of the person:
+ * its essential and preferred lines, its stated minimums (requirements.mjs)
+ * and its main terms. Pure and plain data (it survives JSON), so it can be
+ * kept with a stamp of the text and the text need not be read again while
+ * the stamp holds (descache.mjs). Depends on the text and the employer only.
+ */
+export function textInfo(job) {
+  const company = String(job?.company ?? "");
+  const sec = postingSections(job?.description ?? "");
+  const main = requirementTerms(job?.description ?? "", 15, company).map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t));
+  return { essential: sec.essential, preferred: sec.preferred, requirements: sec.read.requirements ?? [], main };
+}
+
+/** The text's three parts of the fit for this person, from textInfo. Exactly what fitOf adds up. */
+export function fitTextParts(info, p, companyText) {
+  const company = String(companyText ?? "");
   let essentialUnmet = 0, essentialUnsupported = 0;
   const weighed = new Set();
-  for (const r of sec.read.requirements ?? []) {
+  for (const r of info.requirements ?? []) {
     let w = null;
     try { w = weighRequirement(p.kb, r, { company }); } catch { w = null; }
     if (w?.answer === "No") { essentialUnmet++; weighed.add(r.line); }
     else if (w?.answer === "Yes" || w?.answer == null) weighed.add(r.line);
   }
-  for (const line of sec.essential) {
+  for (const line of info.essential ?? []) {
     if (weighed.has(line) || SCHOOLING.test(line)) continue;
     const terms = termsOf(line, company);
     if (terms.length && !terms.some((t) => carries(p.source, t))) essentialUnsupported++;
   }
-  parts.essential = Math.max(WEIGHTS.essentialCap, essentialUnmet * WEIGHTS.essentialUnmet + essentialUnsupported * WEIGHTS.essentialUnsupported);
-
   let preferredMissing = 0;
-  for (const line of sec.preferred) {
+  for (const line of info.preferred ?? []) {
     if (SCHOOLING.test(line)) continue;
     const terms = termsOf(line, company);
     if (terms.length && !terms.some((t) => carries(p.source, t))) preferredMissing++;
   }
-  parts.preferred = Math.max(WEIGHTS.preferredCap, preferredMissing * WEIGHTS.preferredMissing);
-
-  // Transferable skills: the share of the posting's main terms the record carries.
-  const main = requirementTerms(job?.description ?? "", 15, company).map((t) => String(t.term).toLowerCase()).filter((t) => !GENERIC.has(t));
+  const main = info.main ?? [];
   const covered = main.filter((t) => carries(p.source, t)).length;
-  parts.coverage = main.length ? Math.round(WEIGHTS.coverage * (covered / main.length) * 100) / 100 : 0;
+  return {
+    essential: Math.max(WEIGHTS.essentialCap, essentialUnmet * WEIGHTS.essentialUnmet + essentialUnsupported * WEIGHTS.essentialUnsupported),
+    preferred: Math.max(WEIGHTS.preferredCap, preferredMissing * WEIGHTS.preferredMissing),
+    coverage: main.length ? Math.round(WEIGHTS.coverage * (covered / main.length) * 100) / 100 : 0,
+    counts: { essentialLines: (info.essential ?? []).length, unmet: essentialUnmet, unsupported: essentialUnsupported, preferredLines: (info.preferred ?? []).length, missing: preferredMissing },
+  };
+}
+
+/** The fit from the text's parts and the posting's own fields (title, pay, type, age). */
+export function fitFromText(job, p, text, now = Date.now()) {
+  const parts = { essential: text.essential, preferred: text.preferred, coverage: text.coverage };
 
   const gap = postingLevel(job?.title) - p.level;
   parts.seniority = gap >= 2 ? WEIGHTS.overreach2 : gap === 1 ? WEIGHTS.overreach1 : gap <= -2 ? WEIGHTS.underreach2 : 0;
@@ -219,8 +240,8 @@ export function fitOf(job, person, now = Date.now()) {
   return {
     adjust,
     parts,
-    essential: { lines: sec.essential.length, unmet: essentialUnmet, unsupported: essentialUnsupported },
-    preferred: { lines: sec.preferred.length, missing: preferredMissing },
+    essential: { lines: text.counts.essentialLines, unmet: text.counts.unmet, unsupported: text.counts.unsupported },
+    preferred: { lines: text.counts.preferredLines, missing: text.counts.missing },
   };
 }
 
