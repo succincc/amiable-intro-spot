@@ -10491,8 +10491,9 @@ if (process.features?.typescript) {
     [true, false, false, true, true]);
   check("peek: a verdict errs towards running: a full page passed over is unsure; a failed read is unsure; every person must say none to skip",
     [pk.verdict([sys], { holdSystems: held }), pk.verdict([ash], { holdSystems: held }), pk.verdict(Array(3).fill(ash), { holdSystems: held }, 3), pk.verdict(null, {}),
-      pk.decide(["none", "none"]), pk.decide(["none", "work"]), pk.decide(["none", "unsure"]), pk.decide([]), pk.decide(["", " "])],
-    ["work", "none", "unsure", "unsure", false, true, true, true, true]);
+      pk.decide(["none", "none"]), pk.decide(["none", "work"]), pk.decide(["none", "unsure"]), pk.decide([]), pk.decide(["", " "]),
+      pk.decide(["expect 3", "none", "expect 3", "none"]), pk.decide(["expect 2", "none", "expect 2", "none"]), pk.decide(["expect 1", "none"])],
+    ["work", "none", "unsure", "unsure", false, true, true, true, true, true, false, false]);
   const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
   const lane = yml.slice(yml.indexOf("  apply:\n    needs: gate"));
   const gated = ["Restore Playwright + Chromium", "Install Playwright + Chromium", "This lane's browser starts", "Apply"].map((n) => new RegExp(`- name: ${n.replace(/[+]/g, "\\+")}\\n(\\s+id: [^\\n]+\\n)?\\s+if: \\$\\{\\{ steps\\.peek\\.outputs\\.run != 'false'`).test(lane));
@@ -10533,14 +10534,24 @@ if (process.features?.typescript) {
   const each = Math.floor(60_000 / mp.spacingMs("groq", { env: on }));
   check("model pace: six people side by side on Groq (30 a minute) get 5 a minute each, together within the limit", [each, each * 6 <= 30], [5, true]);
   mp.resetPace();
+  // A process's own workers asking at once queue behind each other (the slot is taken before the wait).
+  const fast = { MODEL_PACE: "1", AP_SIDE_BY_SIDE: "1" };
+  const t1 = Date.now();
+  const waits = await Promise.all([mp.pace("groq", { env: fast }), mp.pace("groq", { env: fast }), mp.pace("groq", { env: fast })]);
+  check("model pace: three workers of one process at once are spaced, not fired together", [waits[0], waits[1] >= 1900, waits[2] >= 3900, Date.now() - t1 >= 3900], [0, true, true, true]);
+  mp.resetPace();
+  const sg = await import("./submitgate.mjs");
+  check("submit gate fallback: no personal limit (Infinity) never reads as the cap; an unknown cap still holds",
+    [sg.fallbackVerdict({ watched: false, cap: Infinity, pressedToday: 5000, marked: true }), sg.fallbackVerdict({ watched: false, cap: null, pressedToday: 0, marked: true }), sg.fallbackVerdict({ watched: false, cap: 2, pressedToday: 2, marked: true }), sg.fallbackVerdict({ watched: false, cap: "x", pressedToday: 0, marked: true })],
+    ["go", "unknown", "cap", "unknown"]);
 }
 // apx/perf: the blocks read the full record once a day (and on any change to blocked.mjs), only new postings between.
 {
   const fsB = await import("node:fs");
   const src = fsB.readFileSync(new URL("./block.mjs", import.meta.url), "utf8");
   const yml = fsB.readFileSync(new URL("./.github/workflows/measure.yml", import.meta.url), "utf8");
-  check("block.mjs: unset, the full record as before; BLOCK_SINCE_HOURS reads only postings found since then, and says so",
-    [/const since = sinceHours > 0 \? `&found_at=gte\.\$\{encodeURIComponent\(new Date\(Date\.now\(\) - sinceHours \* 3_600_000\)\.toISOString\(\)\)\}` : "";/.test(src), /jobs\?select=id,company,url,apply_url,status\$\{since\}&order=id\.asc/.test(src), /the full record once a day/.test(src)],
+  check("block.mjs: unset, the full record as before; BLOCK_SINCE_HOURS reads only postings found or changed since then, and says so",
+    [/const since = sinceAt \? `&or=\(found_at\.gte\.\$\{sinceAt\},updated_at\.gte\.\$\{sinceAt\}\)` : "";/.test(src) && /const sinceAt = sinceHours > 0 \?/.test(src), /jobs\?select=id,company,url,apply_url,status\$\{since\}&order=id\.asc/.test(src), /the full record once a day/.test(src)],
     [true, true, true]);
   check("measure.yml: the marker is per blocked.mjs version and per day; only a writing full read sets it; a missed lookup reads everything",
     [/key: blockfull-\$\{\{ hashFiles\('blocked\.mjs'\) \}\}-day-\$\{\{ steps\.blockday\.outputs\.day \}\}\n\s+lookup-only: true/.test(yml),
