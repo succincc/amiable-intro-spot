@@ -1279,6 +1279,8 @@ SCENARIOS["engine-login"] = async (n) => {
       counts: {
         listed, exits: [r1.code, r2.code, r3.code], peopleRoundsInError: [roundErrors(r1), roundErrors(r2), roundErrors(r3)], crashLines: [crashes(r1), crashes(r2), crashes(r3)],
         engineLines: [lines(r1, /sign-in: engine login \(/g), lines(r2, /sign-in: engine login not used/g), lines(r3, /sign-in: engine login not used/g)],
+        // Why a round did not use the engine, in the engine's own words (a diagnosis; e2e 46764212273 had none).
+        notUsedWhy: [r1, r2, r3].map((r) => (r.log.match(/sign-in: engine login not used \(([^)]{0,80})\)/) ?? [])[1] ?? null),
         engineSignIns: [by(g1, ENGINE_EMAIL) - by(g0, ENGINE_EMAIL), by(g2, ENGINE_EMAIL) - by(g1, ENGINE_EMAIL), by(g3, ENGINE_EMAIL) - by(g2, ENGINE_EMAIL)],
         ownerSignIns: [by(g1, OWNER_EMAIL) - by(g0, OWNER_EMAIL), by(g2, OWNER_EMAIL) - by(g1, OWNER_EMAIL), by(g3, OWNER_EMAIL) - by(g2, OWNER_EMAIL)],
         ordinary: c1.ordinary, ordinaryApplied: c1.ordinaryApplied, perPerson: c1.perPerson, peopleWithAllTheirs: c1.peopleWithAllTheirs, panelSummaries: summaries,

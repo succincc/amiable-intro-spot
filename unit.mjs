@@ -11515,5 +11515,30 @@ if (process.features?.typescript) {
       workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "No" })?.answer, workAuthFromFacts("Do you have the right to work in the UK?", { work_authorized: "Yes", needs_sponsorship: "No" }) ?? null],
     [false, false, false, false, true, true, true, "workauth", null, "No", null, "No", null]);
 }
+{
+  // cl/sec (e2e 46764212273): the engine probe's answer is read from its own pipe (fd 3), not stdout,
+  // which on a runner passes the log nets (quiet.mjs prints an id as "[id]"): there the answer never
+  // held the owner's id, the round fell back to the owner's login while the engine had signed in.
+  const EC = await import("./enginecreds.mjs");
+  const { spawnSync } = await import("node:child_process");
+  const owner = "00000000-0000-4000-8000-00000000f001";
+  const eng = { SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_ANON_KEY: "k", APPLYPILOT_EMAIL: "owner@example.test", APPLYPILOT_PASSWORD: "owner-pw", ENGINE_EMAIL: "engine@example.test", ENGINE_PASSWORD: "engine-pw" };
+  // The real child (node, quiet.mjs's nets on as on a runner, enginecreds.mjs's own tell()), with the
+  // stdio settle asks for: only the probe itself is replaced by a fixed answer.
+  const child = `import { tell } from ${JSON.stringify(new URL("./enginecreds.mjs", import.meta.url).href)}; process.stdout.write(${JSON.stringify(JSON.stringify({ ok: true, owner }))} + "\\n"); tell({ ok: true, owner: ${JSON.stringify(owner)} });`;
+  const asked = [];
+  const run = (exe, args, opts) => { asked.push([args.at(-1), opts.env.AP_ENGINE, opts.env.AP_ENGINE_ANSWER_FD, opts.stdio.length]); return spawnSync(exe, ["--input-type=module", "-e", child], { ...opts, env: { ...opts.env, GITHUB_ACTIONS: "true", QUIET: "on" } }); };
+  const e = { ...eng };
+  const lines = [];
+  EC.settle(e, { run, log: (l) => lines.push(l) });
+  // Premise: what the same child prints on stdout on a runner does not hold the id.
+  const printed = spawnSync(process.execPath, ["--input-type=module", "-e", child], { env: { ...process.env, ...eng, AP_ENGINE: "probe", GITHUB_ACTIONS: "true" }, encoding: "utf8" }).stdout;
+  check("engine login: on a runner the probe's answer reaches settle on its own pipe with the owner's id; stdout's copy is netted",
+    [asked, e.AP_ENGINE, e.AP_OWNER_ID, e.AP_ACT_AS, EC.login(e, "apply.mjs").kind, lines.length, /engine login \(/.test(lines[0] ?? ""), printed.includes(owner), /\[id\]/.test(printed)],
+    [[["--probe", "probe", "3", 4]], "1", owner, owner, "engine", 1, true, false, true]);
+  check("engine login: readAnswer takes fd 3 first, stdout only when there is no fd 3; nothing parses as no answer",
+    [EC.readAnswer({ output: [null, "x", null, `{"ok":true,"owner":"${owner}"}\n`], stdout: '{"ok":false}' })?.owner, EC.readAnswer({ stdout: '{"ok":false,"why":"w"}' })?.why, EC.readAnswer({ output: [null, null, null, ""] })],
+    [owner, "w", null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

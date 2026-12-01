@@ -37,6 +37,7 @@
  * save_panel_summary, storage_report); is_app_owner() is never true for it.
  */
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { secret } from "./quiet.mjs";
@@ -133,14 +134,24 @@ export function decide(env, answer) {
   return { env: out, line: `sign-in: engine login not used (${String(answer?.why ?? "no answer").slice(0, 80)}); the owner's login, as before` };
 }
 
+/** The probe's answer from its result: its own pipe (fd 3) first, stdout for a runner that gives only that. Pure. */
+export function readAnswer(r) {
+  const text = String(r?.output?.[3] ?? r?.stdout ?? "").trim();
+  return JSON.parse(text.split("\n").pop() || "null");
+}
+
 /** Asks once per job (see the header); sets AP_ENGINE, AP_OWNER_ID and, in the owner's round, AP_ACT_AS. */
 export function settle(env = process.env, { run = spawnSync, log = (l) => console.log(l) } = {}) {
   if (!engineConfigured(env) || env.AP_ENGINE === "1" || env.AP_ENGINE === "0") return null;
   if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
   let answer = null;
   try {
-    const r = run(process.execPath, [path.join(HERE, "enginecreds.mjs"), "--probe"], { env: { ...env, AP_ENGINE: "probe" }, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
-    answer = JSON.parse(String(r?.stdout ?? "").trim().split("\n").pop() || "null");
+    // The answer comes back on its own pipe (fd 3), not stdout: on a runner every line a
+    // process prints passes the log nets (quiet.mjs), which print an id as "[id]", so an
+    // answer read from stdout never held the owner's id there (e2e 46764212273: the engine
+    // signed in, the round fell back to the owner's login). Nothing on fd 3 is printed.
+    const r = run(process.execPath, [path.join(HERE, "enginecreds.mjs"), "--probe"], { env: { ...env, AP_ENGINE: "probe", AP_ENGINE_ANSWER_FD: "3" }, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "ignore", "ignore", "pipe"] });
+    answer = readAnswer(r);
   } catch {
     answer = null;
   }
@@ -171,8 +182,18 @@ export async function probe(env = process.env, fetchImpl = fetch) {
   return { ok: true, owner };
 }
 
+/** The probe's answer to its parent: on fd 3 when settle opened it, never through the printed streams. */
+export function tell(answer, env = process.env) {
+  const line = `${JSON.stringify(answer)}\n`;
+  if (env.AP_ENGINE_ANSWER_FD === "3") {
+    try { fs.writeSync(3, line); return "fd3"; } catch { /* no fd 3: stdout below */ }
+  }
+  process.stdout.write(line);
+  return "stdout";
+}
+
 if (process.argv[2] === "--probe" && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  probe().then((a) => console.log(JSON.stringify(a)), () => console.log(JSON.stringify({ ok: false, why: "probe failed" })));
+  probe().then((a) => tell(a), () => tell({ ok: false, why: "probe failed" }));
 } else if (process.env.AP_ENGINE !== "probe") {
   settle();
 }
