@@ -48,7 +48,7 @@ const PER_SITE_MS = 80_000;
 // one at a time per host, before any browser visit. PROBE=off turns it off.
 const PROBE = process.env.PROBE !== "off";
 const PROBE_CONCURRENCY = Math.max(1, Number(process.env.PROBE_CONCURRENCY || 12));
-// What the catalogue monitor's shards handed on (resolve.yml, monitor.mjs): a directory of found-*.ndjson.
+// What the catalogue monitor's shards handed on (resolve.yml, monitor.mjs): a directory of sealed found-*.bin (MONITOR_STATE_KEY opens them).
 const MONITOR_FOUND = String(process.env.MONITOR_FOUND || "").trim();
 // For trying it against a handful of addresses without a database:
 //   RESOLVE_URLS="Target|https://jobs.target.com/,Stripe|https://stripe.com/jobs"
