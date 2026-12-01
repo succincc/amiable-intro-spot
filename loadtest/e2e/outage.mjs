@@ -160,7 +160,8 @@ result.checks = {
   nothingSentDuringOutage: result.counts.sentDuringOutage === 0,
   probeSaysDownThenUp: healthDown.state === "down" && healthUp.state === "up" && healthDown.requests <= 3,
   breakerOpensThenCanary: opened.state.s === "open" && next.state.s === "canary" && Object.values(result.counts.breaker).slice(3).every(Boolean),
-  canaryIsSmall: canarySent <= canaryMax && r3.code === 0,
+  // MAX_JOBS is per person's round, as in production (the canary's max_jobs is each person's).
+  canaryIsSmall: canarySent <= canaryMax * N && r3.code === 0,
   inHandLeftAloneUntilNinetyMinutes: inHandTouchedByCanary === 0,
   pressedInHandNeverSentAgain: pressedInHand.every((h) => (got[h.posting] ?? 0) <= 1 && byPosting[h.posting].status === "needs_help" && byPosting[h.posting].help === "unconfirmed"),
   unpressedInHandSentOnce: unpressedInHand.every((h) => sentOnce(h.posting) && ["applied", "needs_help"].includes(byPosting[h.posting].status)),
