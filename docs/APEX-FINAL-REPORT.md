@@ -282,7 +282,26 @@ The 15 listed in the inventory are unchanged:
     which is now fixed.
 - **Last 7 days:** 42 sent of 111 attempted, 33 confirmed by the employer,
   0 interviews (verify 46663994183).
-- **Before and after the lane fix:** section 15.
+- **Production slots run after release 1 reached main (ee001ab):**
+  - **P2, mailbox reconciliation `--apply`** (owner-approved; mail
+    46723334373):
+    - 13 of the owner's applications moved applied → rejected, each with
+      the employer's rejection message as evidence;
+    - 15 writes answered, 0 refused, 0 other person's applications
+      touched; the member had 0 changes.
+    - The strict read-back said NOT DONE: the report afterwards still plans
+      2 "rejection filed" writes, so those two filings are not idempotent
+      in production as they were in the isolated test.
+    - It was deliberately **not** re-run. That is a defect to fix before
+      any second `--apply`.
+    - 14 items stay flagged for the owner (several applications at one
+      employer, and the message names none).
+  - **P1, back-read of boards new since this morning** (quick 46723530031):
+    109 boards read back; 250 postings saved for the owner, 100 of them
+    from boards new to the catalogue (the per-run cap). Measuring and
+    scoring queue them next.
+- **The lane fix in production:** the first rounds on ee001ab; see section
+  13.
 
 ## 9. Discovery and monitoring
 
@@ -305,8 +324,31 @@ the owner.
 
 - The optional cap removes the user-facing ceiling. Operational budgets
   stay.
-- The benchmarks of 300, 1,000, 5,000 and 10,000 applications a person a
-  day: section 15 says what was measured. Nothing is extrapolated.
+- **Benchmarks** (synthetic, isolated):
+  - Database claim path at 2 / 30 / 100 / 500 / 1,000 people: 70.6 / 743.6
+    / 1,034.8 / 1,180.1 / 1,175.8 claims a second, p95 2.8–9.2 ms. 0 taken
+    twice, 0 over a cap, 0 other person's rows (e2e 46701573853).
+  - Fair-share Jain index at 1,000 people: 0.916, against 0.433 for a fixed
+    order.
+  - One person with no cap, a day through claim, `begin_submit` and the
+    sent mark: 300, 1,000, 5,000 and 10,000 all sent with 0 errors; claim
+    p95 37–73 ms.
+  - A burst of 700 in an hour: 600 sent, then the runaway circuit refused
+    100.
+  - The 5,000–10,000 browser path end to end was not measured, and nothing
+    is extrapolated.
+- **Main's code at 30 and 100 synthetic people through the real engine**
+  (e2e 46699116967):
+  - every ordinary posting was applied (60 of 60, 200 of 200); 0 sent
+    twice, 0 wrong person, 0 without a resume;
+  - 8.7–11.9 applications a minute with 3 side by side;
+  - peak memory about 1 GB.
+  - The step failed on one mail-pipeline test at 100 people, which timed
+    out at vitest's 5-second default (`mail-pipeline.e2e.test.ts:240`, "an
+    approved reply goes once per word…"). No assertion failed.
+  - Continuation: time that path at 100 people, and raise the test's
+    timeout only if the harness is what is slow. Automatic replies are off
+    for both people, so production mail is unaffected.
 - The browser path is the bound: 25–131 s per application per lane in
   production, and 20 concurrent jobs on a public repository.
 
@@ -319,8 +361,29 @@ the owner.
 
 ## 13. Release commits and certification
 
-To be filled in at release: the integrated commit, checks (Node 20 and 22),
-loadtest, e2e with all scenarios, and main's checks.
+Every release below was certified on its exact commit before it reached
+main. The run ids are on GitHub Actions in succincc/amiable-intro-spot.
+
+| Release | Commit | Contents | checks (Node 20 + 22, fixtures, panel, window) | loadtest | e2e, all 15 scenarios | On main |
+|---|---|---|---|---|---|---|
+| Evidence privacy fix (QA-D3) | 58e7cf5 | formstate.mjs secret filter | unit 1177/1177 locally; main's checks | — | — | 12:30 PM ET |
+| Held-job restores | aceb80c, 19ad79d, 72f44d5, b8cbe05 | watch.yml hold list, one job each | unit and wfcheck before each push | — | — | 12:10–12:42 PM ET |
+| **Release 1** | **ee001ab** | main + rec + perf@a012250 + ux + cov + ans + sec + ats; rollout list #19/#20 | 46711570602 success (5/5) | 46711576084 success | **46711581368: 15/15 pass** | 2:10 PM ET (fast-forward) |
+| **Release 2** | **998b7df** (main **5f5a36f** = 998b7df + the release-marker commit b8df557; diff: public/version.json only) | release 1 + perf c1cf767…34cb9ab (catalogue for every member, MODEL_PACE off, light blocks read, runaway 600/h, review fixes) + QA held-out tests | 46713005647 success (5/5) | 46713009891 success | **46713015518: 15/15 pass** | 2:20 PM ET |
+
+- **Each agent's own CI:** see section 3's trackers. Among them: ats
+  46708317088; ans 46703950618 and 46707113892; cov 46706997708; rec
+  46704026148 and e2e 46704032402; sec 46702960656, loadtest 46702965844
+  and e2e 46705550096; ux 46703275328, e2e 46703375021 and 46705904809;
+  perf 46710044884 and e2e 46706464758; qa 46702703130.
+- **Locally on the integration:** unit 1243/1243, tsc, eslint, wfcheck,
+  and `loadtest/dailycap.sh` PASS.
+- **Not yet published:** the server changes reach applynow.lol with
+  Lovable's next publish (section 14). Migrations #19 and #20 are not
+  applied.
+  - Until #19 is applied, every production cap is a number, so the "no
+    limit" path cannot occur.
+  - Until #20 is applied, the sign-up route behaves as before.
 
 ## 14. Lovable instructions
 
@@ -340,15 +403,143 @@ In order:
 
 ## 15. Remaining defects and unfinished work
 
-To be completed at release.
+### Defects found and not fixed in Apex
+- **Equality.** Two owner-only behaviours remain (APEX-EQUALITY-AUDIT.md):
+  - E2: the review band is sent automatically for the owner only;
+  - E3: the owner always runs first in the person order, ahead of members
+    for the shared AI allowance and the claim.
+  - `FORUSERS_FAIR` (off by default) is the built remedy for E3.
+- **Privacy (P1).** The owner's own login can act as any member
+  (`x-act-as`). The engine depends on this today to work for each person.
+  It conflicts with "the owner never reads others' private records", and
+  the fix is the scoped engine credentials decision (section 5, item 2).
+- **Tests that never run (QA).** 17 of the 40 skipped panel tests never run
+  in any workflow: journey (6), assessments (3), mock-mail (7) and
+  assess-permitted (1). The other 23 run and pass in e2e. The Final
+  Activation report's "all run in e2e.yml" was inaccurate.
+- **Built but unreachable:**
+  - `VCODE_STRICT` is read by apply.mjs, but no workflow passes it.
+  - `fallbackaudit.mjs` was never run.
+  - `resolveall.releasableNow` / `unlockTable` are never called.
+  - `assesslane.e2e.mjs` runs in no workflow.
+- **natcat's catalogue growth is on by default** (`vars.CATALOGUE_GROWTH ||
+  'on'`), not off as the inventory said. Decide this before natcat goes back
+  on the clock.
+- **Claim-rule mismatch:** `trialScope` and `claimVerdict` disagree on which
+  systems count as own-site (QA).
+- **Small accuracy residuals:**
+  - D3: an SSN typed inside a free-text answer is still kept.
+  - D5: "Thanks for applying!" and "We have received your application" are
+    not read as press evidence.
+  - The mail reader reads "You have cancelled the job alert" as a closed
+    position.
+- **Throughput cost to watch:** any button containing "submit" is now
+  pressed through the gate (QA-D4 fix), so a mid-form "Submit and Continue"
+  may end a form as sent-unconfirmed.
+- **The remote-only gate ends the round** if the choice cannot be read
+  twice. Fail-closed by design.
+
+### Unfinished work, with continuation steps
+- **Production proof of the lane fix:** the first rounds after release.
+  Expect the other lane to claim, or to name the rules that passed postings
+  over. verify's "queued: claimable" should drop from 204 toward 116.
+- **Production slots, coordinator, one at a time:**
+  - P1: `quick.yml apply=true backfill_since=2026-12-01`, the back-read of
+    today's 51 boards.
+  - P2: `mail.yml audit=mailreconcile-apply confirm=apply-mail-reconcile`
+    (owner-approved; read-back must say DONE).
+  - P3: `audit.yml only=answers` (the a/b/c split of "required answer
+    missing").
+  - P4: verify.yml after a round.
+  - P5: resolve Q2–Q5 (max 500, then monitor 2/4/6 shards, each gated on
+    the measured thresholds in apx-cov.md).
+- **Performance:**
+  - measure's towns read: about 3,687 unplaced postings of person 2 on
+    every run;
+  - fitwrite incremental;
+  - a dynamic runaway bound;
+  - model pacing across lanes;
+  - lanes.mjs using the peek rule at the gate;
+  - the 5k–10k browser path end to end.
+- **Application:**
+  - Workday stragglers, dropdowns, employer addresses, education blocks
+    (A item 5);
+  - A5, A6, A11 remainder, A15, A20.
+- **Coverage:** C6, C10, C16; and Q6 (title matching by whole word, measured
+  first).
+- **Panel:** Lovable messages A–C (section 14), then re-run the journeys
+  and the 9 signed-in security checks.
 
 ## 16. Independent Codex audit instructions
 
-To be completed at release.
+Audit main at the release commit in section 13. Suggested order:
+1. **Safeguards first** (`submitgate.mjs`, `begin_submit` in
+   `supabase/migrations/20261206140000_daily_cap_optional.sql`,
+   `claimpage.mjs`, `framegone.mjs`, apply.mjs `finalWords` and the evidence
+   hook):
+   - nothing pressed outside the gate;
+   - STOP, the cap and the runaway circuit hold;
+   - nothing resent.
+   - Run `loadtest/dailycap.sh` (local Postgres with the production
+     template), the e2e scenarios `stop-at-submit`, `cap-at-submit`,
+     `killed-mid-submit`, `signal-at-submit` and `start-stop`, and
+     `loadtest/heldout/heldout.mjs` (200 held-out cases).
+2. **Answer accuracy** (`screening.mjs askedPart`, `employerfamily.mjs`,
+   `factgate.mjs`, `answerpath.mjs`, `stopwords.mjs`):
+   - legally significant classes are never guessed (sponsorship,
+     authorization, prior employment, self-ID, criminal, clearance);
+   - `loadtest/heldout/defects.mjs` cases D1–D5 should pass except the
+     documented residuals.
+3. **Privacy:**
+   - `formstate.mjs` (keepable, labelWords, secretValue);
+   - `src/lib/appevidence.ts` and `myexport.ts`, own rows only;
+   - RLS: `loadtest/evidence.test.sql`, `sec-isolation.test.sql`,
+     `removal.test.sql`;
+   - the open P1 (`x-act-as`).
+4. **Workflows:** secrets fenced to main (`wfcheck.mjs` and the fence unit
+   check); no production dispatch from branches; the hold list in
+   watch.yml.
+5. **Claims in the reports:** every production figure has a run id; check a
+   sample against the public job logs (counts only).
+   - Treat "tested" as isolated and synthetic.
+   - Treat only run-id figures as production.
+6. **Known gaps:** section 15. Report anything else as new.
 
 ## 17. Private rollout readiness
 
-To be completed at release.
+**Not yet ready for a broad rollout.** It is ready to keep running for the
+two current people while the first post-release rounds are measured.
+
+**Ready (evidence):**
+- Duplicate prevention, STOP and the cap: certified scenarios; 0 duplicates
+  in production.
+- Per-person isolation: RLS tests on the full structure.
+- Submission evidence: live, with secrets filtered.
+- No High or Critical security finding open.
+- Database healthy under every restored job.
+
+**Needed before inviting more people:**
+1. The lane fix shown sending in production.
+2. The owner's one-time answers. Each new person will face the same
+   one-time list, so its order and wording must be right; they are tested
+   now.
+3. Lovable messages A–C published: the cap control, Resolve All order,
+   evidence drawer, sign-up reference, deep scan with zero findings.
+4. A decision on scoped engine credentials (P1 / the open Medium).
+5. Email verification for access requests stays blocked. Accept the
+   reference read-back as the interim, or provide a mail path.
+6. The 17 never-run panel tests wired into e2e.yml.
+
+**Capacity, measured:**
+- The database claim path is not the limit: about 1,175 claims/s at 1,000
+  synthetic people, p95 7.4 ms, 0 taken twice; 10,000 a day for one person
+  through the same path with 0 errors.
+- The limit is the browser: 25–131 s per application per lane, at most 20
+  concurrent jobs on a public repository, so about 2,880 an hour for
+  everyone together at best.
+- The free AI pool covers about 100 model-needing applications a day.
+- These are synthetic and isolated. Production throughput is what the
+  rounds show.
 
 ## Competitive superiority assessment
 

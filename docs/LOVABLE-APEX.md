@@ -16,6 +16,95 @@ PostgREST + the stand-in sign-in, fictional people), *on main*, *published*,
 
 ---
 
+## Part 0. Operation Apex: what to send Lovable, in this order (coordinator)
+
+Three messages, in order. Send each only after Lovable has finished and
+published the one before.
+
+**Message A: interface only, no migration.** Paste Part 1 below as it is,
+and add these four steps to the end of the same message, before Part 1's
+last paragraph ("After the change: …"):
+
+> 13. **Daily cap: "Unlimited" or a limit** (engine: apx/perf). In
+>     `src/components/mission-control/search-essentials.tsx` (around line
+>     226), `src/hooks/use-mission-control.ts` (around line 270, and
+>     `parseDailyCap`) and
+>     `src/components/mission-control/dashboard-diagnostics.tsx` (around
+>     line 391): a `daily_cap` of null means "no personal limit".
+>     - Show the cap setting as two choices: "Unlimited (recommended)"
+>       (saves `daily_cap = null`) and "Set a daily limit" (a number from 1
+>       to 1000, saved as `daily_cap`).
+>     - Saving search settings with no cap must succeed and write null. Only
+>       a typed number outside 1–1000 is an error.
+>     - Remove the `?? 50` fallbacks. Where the cap is null, show
+>       "Unlimited".
+>     - Under the setting, the copy: "Unlimited means no personal limit. How
+>       many applications go out each day still depends on how many relevant
+>       openings there are, the accuracy checks every application passes,
+>       and a fair share of the engine among everyone."
+> 14. **Resolve All order** (engine: apx/ans). In
+>     `src/components/mission-control/resolve-all-card.tsx`, the list of
+>     `last.remaining` is already in the order that frees the most
+>     applications soonest.
+>     - Change only the line under each item's label. When
+>       `item.freedSoFar` is a number, show "Answer in this order: this
+>       frees {item.freesInOrder} application(s); {item.freedSoFar} freed
+>       once this and the ones above are answered". Otherwise keep the
+>       existing "Answering this frees {item.freesAlone} application(s) (on
+>       {item.postings})".
+>     - When `item.cut` is true, add a small muted note under the label:
+>       "Only the start of this question was recorded; it will be read in
+>       full on the next visit."
+>     - Do not hide or reorder items.
+> 15. **"Prepared ahead" resume label** (engine: apx/rec). In
+>     `src/components/mission-control/job-detail-meta.tsx`, where the
+>     "Resume sent" line maps `lastVersion.mode`, add:
+>     `else if (lastVersion.mode === "smart-pretailored") resumeParts.push("prepared ahead");`
+>     (if step 2 above already rewrote that mapping, add the same case
+>     there).
+> 16. **Sign-up reference** (engine: apx/sec).
+>     - On the sign-in page, after a sign-up request is sent, the server's
+>       JSON answer now has `message` and `reference` (like "ABCD-2345").
+>       Show `message` instead of the fixed "Sign-up request sent…" notice.
+>       Below it, show "Your reference: <reference>" in a monospace font,
+>       with the line "Keep this; the owner may ask you to read it back."
+>       When `reference` is absent, show only `message`.
+>     - On /admin, in the list of pending requests, read
+>       `supabase.from("members").select("user_id, request_ref").eq("status", "pending")`
+>       (if the column is missing, show nothing). Show each one's
+>       `request_ref` beside the name, with the hint "Ask the person to read
+>       this back before approving."
+>     - Do not change approval logic.
+
+**Message B: two migrations, only after Message A is published.** Today's
+panel refuses to save settings while `daily_cap` is null, so the cap
+control in step 13 must be live first.
+
+> Apply, in this order, each exactly as written (each can safely be applied
+> twice), from GitHub main:
+> 1. `supabase/migrations/20261206140000_daily_cap_optional.sql`
+> 2. `supabase/migrations/20261206150000_access_gate.sql`
+>
+> Then:
+> - mirror both into `drizzle/migrations`;
+> - regenerate `src/integrations/supabase/types.ts` in full;
+> - run `bun run build`, the application tests, `node unit.mjs`,
+>   `node uiwiring.mjs` and `node schemacheck.mjs` (0 errors, 0 behind);
+> - run the security scan, and publish only with zero findings.
+>
+> Never apply `20261201150000_urgent_notices_live.sql`. Leave
+> `SEAL_UNSEAL_KEY` unset. Report each migration, the types, the results,
+> and the live build marker.
+
+**Message C: the deep security scan.** Use the exact request text in
+docs/completion/apx-sec.md §5 ("Please run your full (deep) security
+scan…").
+
+After A and B: re-run the signed-in journeys (Part 3) and the 9 security
+checks (apx-sec.md §5) on the published panel.
+
+---
+
 ## Part 1. The prompt (paste as one message)
 
 > Interface-only changes, in this order. Do not change any server function,
