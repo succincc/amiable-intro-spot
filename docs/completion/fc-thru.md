@@ -1,6 +1,6 @@
 # fc-thru: production throughput (agent T), 30 Nov 2026
 
-Branch fc/thru from main 93d72b5. Evidence (counts only): apply round 46511981184 (20:59 UTC), verify 46516554501, measure 46536025752 (23:22 UTC), verify on this branch 46538821939.
+Branch fc/thru from main 93d72b5. Evidence (counts only): apply round 46511981184 (20:59 UTC), verify 46516554501, measure 46536025752 (23:22 UTC), verify on this branch 46538821939 and 46541319608. Code review: the code-review skill returned nothing for this worktree; the diff was reviewed by hand.
 
 ## Where the unsent ones stand (production, before)
 
@@ -16,6 +16,7 @@ Branch fc/thru from main 93d72b5. Evidence (counts only): apply round 4651198118
 - Parked on questions (191): prior employment holds 87 (+48 counted by topic), sponsorship 26, availability or schedule 11 (9 by it alone on their notes; the notes of that shape can hide a refused sponsorship question, which stopnote.mjs now names).
 - Queued with no distance (25, down from 68 at 20:52): remote words only 17 (the owner's remote switch is off: not claimed, by the person's preference), a count of places not yet read 7, a state alone 1.
 - platforms.mjs with the reclassification (workday, 30 days): defect or portal fault 99 (was 135), a person's answer 124 (was 64).
+- Saved answers left unused as not the person's (verify 46541319608): 33 confirmed answers on record as legacy (30), rule (1) or assumed (2), none the person's: needs_sponsorship 11, a person-only topic 7, willing_to_relocate 4, over_18 3, debarment 2, restrictive_agreement 1, veteran_status 1 (withheld in a round: 28, the held facts and statements, which matches the round's count exactly), work_authorized 4 (confirmed now, so used). None is wrongly withheld under the rules; a legacy answer may be the person's from the old Answers page and is used once they verify it in the review. What the person said about when they can work: 3 answers, all legacy.
 - A refused prior-employment question that lists the employer's companies with semicolons was split into fragments the person was asked, so the posting could never be freed by resume_complete; notes are now written with commas (existing notes keep their fragments).
 
 | # | Task | Acceptance | Status | Evidence / tests |
