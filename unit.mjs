@@ -7594,5 +7594,17 @@ if (process.features?.typescript) {
     sp.paylocityData(`<script>window.pageData = {"Job":{"JobId":1},"Questions":[],"ElectronicSignature":true};</script>`)?.parts, sp.paylocityData("<p>none</p>"),
   ], [1, { text: 1, password: 1, file: 1 }, true, true, true, "#/cx/job-listing", "Recruiting/Jobs/Apply/#", ["questions", "signature"], null]);
 }
+{
+  // Paylocity's home address block (paylocity.mjs): only its three boxes by
+  // id; a drawn prompt is no answer; a line is the answer only when its
+  // words are exactly the answer (a state by name or code).
+  const pl = await import("./paylocity.mjs");
+  check("paylocity: the home block's boxes by id only; a prompt drawn is no answer; a state line by its name or code, never a near one", [
+    pl.homeBox("public-site-address-address-1"), pl.homeBox("public-site-address-us-state"), pl.homeBox("public-site-address-address-1-h1"), pl.homeBox(null),
+    pl.drawnChoice("United States"), pl.drawnChoice("Select a state"), pl.drawnChoice("  "), pl.drawnChoice("This field is required"),
+    pl.sameChoice("New Jersey", "NJ"), pl.sameChoice("NJ", "New Jersey"), pl.sameChoice("New Mexico", "NJ"), pl.sameChoice("New York", "New Jersey"), pl.sameChoice("United States of America", "United States"), pl.sameChoice("United Kingdom", "United States"),
+    pl.isPaylocityHost("recruiting.paylocity.com"), pl.isPaylocityHost("paylocity.com.example.test"),
+  ], ["line", "pick", null, null, "United States", "", "", "", true, true, false, false, true, false, true, false]);
+}
 console.log(failed ?`unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

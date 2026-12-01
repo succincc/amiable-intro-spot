@@ -20,6 +20,17 @@
 //   "pass"   — sent, and Paylocity's thank-you drawn in place of the form.
 //   "signin" — the posting's Apply opens a sign-in with a password box and
 //              no form (a board set to take only accounts): the person's.
+//   "address" — the shape production met on 30 Nov (apply.yml 46532019533,
+//              46533737685; paylocity.mjs): boxes named only info.firstname
+//              and the like, and the home address block — Country and State
+//              as Paylocity's pick-one (an empty box, the choice drawn beside
+//              it in a frame `<id>-input-base`; State's list opens on a
+//              press, not on typing), Address Line 1 a role=combobox that
+//              suggests an unrelated address as one types and takes what is
+//              typed — then "Next Step" and "Submit Application".
+//   "address2" — as "address", with a second address block of other ids
+//              that nothing on file answers: never given the home address;
+//              the application waits for the person.
 
 export const PAYLOCITY_PATH = "/Recruiting/Jobs";
 
@@ -52,8 +63,98 @@ const SIGNIN = `<!doctype html><html><head><title>Sign In</title></head><body>
 <script>for (const id of ["u", "p"]) document.getElementById(id).addEventListener("input", () => fetch("${PAYLOCITY_PATH}/signin-typed", { method: "POST" }));</script>
 </body></html>`;
 
+const STATE_LINES = ["Alabama", "Alaska", "New Hampshire", "New Jersey", "New Mexico", "New York", "Pennsylvania"].map((s) => `<li role="option">${s}</li>`).join("");
+const addressBlock = (suffix = "") => `
+  <div class="pcty-input-select_"><div data-automation-id="public-site-address-country${suffix}-input-base" class="pcty-input-select-frame">
+    <label for="public-site-address-country${suffix}">Country</label>
+    <input id="public-site-address-country${suffix}" type="text" aria-haspopup="listbox" autocomplete="off" required>
+    <span class="pcty-input-select-value">United States</span><button type="button" tabindex="-1" aria-label="open"><svg width="8" height="8" aria-hidden="true"><path d="M0 0L4 4L8 0"/></svg></button>
+  </div></div>
+  <div data-automation-id="public-site-address-address-1${suffix}">
+    <label for="public-site-address-address-1${suffix}">Address Line 1</label>
+    <input id="public-site-address-address-1${suffix}" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" ${suffix ? "" : 'aria-controls="addr-suggest"'} autocomplete="off" required>
+    ${suffix ? "" : '<ul id="addr-suggest" role="listbox" hidden></ul>'}
+  </div>
+  <p><label for="public-site-address-address-2${suffix}">Address Line 2(optional)</label><input id="public-site-address-address-2${suffix}" type="text"></p>
+  <p><label for="public-site-address-city${suffix}">City</label><input id="public-site-address-city${suffix}" type="text" required></p>
+  <div class="pcty-input-select_"><div data-automation-id="public-site-address-us-state${suffix}-input-base" class="pcty-input-select-frame">
+    <label for="public-site-address-us-state${suffix}">State</label>
+    <input id="public-site-address-us-state${suffix}" type="text" aria-haspopup="listbox" autocomplete="off" required>
+    <span class="pcty-input-select-value" data-empty="1">Select a state</span><button type="button" tabindex="-1" aria-label="open"><svg width="8" height="8" aria-hidden="true"><path d="M0 0L4 4L8 0"/></svg></button>
+    <ul class="pcty-select-menu" role="listbox" hidden>${STATE_LINES}</ul>
+  </div></div>
+  <p><label for="public-site-address-zip${suffix}">Zip Code</label><input id="public-site-address-zip${suffix}" type="text" required></p>`;
+
+function paylocityRealShape(id, mode) {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Dock Coordinator</title></head><body>
+<div id="react-root"><h1>Dock Coordinator</h1>
+<form id="applicationForm" novalidate>
+ <section id="step1">
+  <h2>Contact Information</h2>
+  <p><label for="fn">First Name</label><input id="fn" name="info.firstname" type="text" required></p>
+  <p><label for="ln">Last Name</label><input id="ln" name="info.lastname" type="text" required></p>
+  <p><label for="em">Email</label><input id="em" name="info.email" type="email" required></p>
+  <p><label for="cp">Cell Phone</label><input id="cp" name="info.cellphone" type="tel" required></p>
+  <p><label for="Resume">Resume *</label><input id="Resume" name="Resume" type="file" required></p>
+  ${addressBlock("")}
+  ${mode === "address2" ? `<h3>Address history</h3>${addressBlock("-h1")}` : ""}
+  <p><button type="button" id="next">Next Step</button></p>
+ </section>
+ <section id="step2" hidden>
+  <h2>Review</h2>
+  <p><button type="submit">Submit Application</button></p>
+ </section>
+ <div role="alert" id="err" style="display:none"></div>
+</form></div>
+<script>
+  const f = document.getElementById("applicationForm");
+  const sug = document.getElementById("addr-suggest");
+  const line = document.getElementById("public-site-address-address-1");
+  line.addEventListener("input", () => { sug.innerHTML = '<li role="option">99 Unrelated Rd, Elsewhere</li>'; sug.hidden = false; line.setAttribute("aria-expanded", "true"); });
+  line.addEventListener("keydown", (e) => { if (e.key === "Escape") { sug.hidden = true; line.setAttribute("aria-expanded", "false"); } });
+  sug.addEventListener("click", (e) => { if (e.target.matches("li")) { line.value = e.target.textContent; sug.hidden = true; } });
+  for (const frame of document.querySelectorAll(".pcty-input-select-frame")) {
+    const menu = frame.querySelector(".pcty-select-menu");
+    const shown = frame.querySelector(".pcty-input-select-value");
+    const open = () => { if (menu) menu.hidden = false; };
+    frame.querySelector("input").addEventListener("click", open);
+    frame.querySelector("button").addEventListener("click", open);
+    if (menu) menu.addEventListener("click", (e) => { if (e.target.matches("li")) { shown.textContent = e.target.textContent; shown.removeAttribute("data-empty"); menu.hidden = true; } });
+  }
+  const shownOf = (id) => document.querySelector('[data-automation-id="' + id + '-input-base"] .pcty-input-select-value');
+  const blocks = ["", ${mode === "address2" ? '"-h1"' : ""}].filter((x) => x !== undefined);
+  const missing = () => {
+    const out = [];
+    for (const n of ["info.firstname", "info.lastname", "info.email", "info.cellphone"]) if (!f.elements[n].value.trim()) out.push(n);
+    if (!f.elements["Resume"].files.length) out.push("Resume");
+    for (const b of blocks) {
+      for (const id of ["public-site-address-address-1", "public-site-address-city", "public-site-address-zip"]) if (!document.getElementById(id + b).value.trim()) out.push(id + b);
+      if (shownOf("public-site-address-us-state" + b).hasAttribute("data-empty")) out.push("state" + b);
+    }
+    return out;
+  };
+  document.getElementById("next").addEventListener("click", () => {
+    const m = missing();
+    if (m.length) { const err = document.getElementById("err"); err.textContent = "Please complete all required fields."; err.style.display = "block"; return; }
+    document.getElementById("step1").hidden = true; document.getElementById("step2").hidden = false;
+  });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (missing().length) return;
+    fetch("${PAYLOCITY_PATH}/Apply/${id}/submit", { method: "POST", body: JSON.stringify({
+      first: f.elements["info.firstname"].value, last: f.elements["info.lastname"].value,
+      line1: line.value, city: document.getElementById("public-site-address-city").value, zip: document.getElementById("public-site-address-zip").value,
+      state: shownOf("public-site-address-us-state").textContent, country: shownOf("public-site-address-country").textContent,
+      resume: f.elements["Resume"].files[0]?.name ?? null,
+    }) }).then(() => { document.getElementById("react-root").innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been submitted successfully.</p>"; });
+  });
+</script>
+</body></html>`;
+}
+
 export function paylocityApply(id, mode = "pass") {
   if (mode === "signin") return SIGNIN;
+  if (mode === "address" || mode === "address2") return paylocityRealShape(id, mode);
   return `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Dock Coordinator</title></head><body>
 <div id="react-root">
 <h1>Dock Coordinator</h1>

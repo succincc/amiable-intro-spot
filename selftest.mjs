@@ -1314,9 +1314,10 @@ const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
 const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().port}`;
 const ADP = `http://selftest.adp.com:${server.address().port}`;
 const UKG = `http://selftest.ultipro.com:${server.address().port}`;
+const PAYLOCITY = `http://selftest.paylocity.com:${server.address().port}`;
 const INDEED = `http://selftest.indeed.com:${server.address().port}`;
 const WORKDAY = `http://selftest.wd1.myworkdayjobs.com:${server.address().port}`;
-const RESOLVE_HERE = `--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP selftest.wd1.myworkdayjobs.com 127.0.0.1, ${RESOLVE_TEST}, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`;
+const RESOLVE_HERE = `--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.paylocity.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP selftest.wd1.myworkdayjobs.com 127.0.0.1, ${RESOLVE_TEST}, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`;
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -2359,6 +2360,27 @@ const cases = [
       : null,
   },
   {
+    name: "paylocity: the address block production met — Country and State drawn beside empty boxes, State's list opened by a press, Address Line 1 suggesting an unrelated address — the home address typed and kept, the state chosen by its exact line, Next Step, sent once",
+    job: { id: "selftest-paylocity-address", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4413?mode=address`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4413?mode=address`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" ? `Address Line 1 holds ${JSON.stringify(PAYLOCITY_SEEN.got?.line1)}`
+      : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
+      : PAYLOCITY_SEEN.got?.country !== "United States" ? `Country shows ${JSON.stringify(PAYLOCITY_SEEN.got?.country)}`
+      : PAYLOCITY_SEEN.got?.first !== "Sam" || PAYLOCITY_SEEN.got?.city !== "Princeton" ? "the name or city boxes do not hold the person's"
+      : null,
+  },
+  {
+    name: "paylocity: a second address block of other ids that nothing on file answers is never given the home address; the application waits for the person, nothing sent",
+    job: { id: "selftest-paylocity-address2", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
     name: "paylocity: a board whose Apply opens a sign-in with a password box and no form is the person's sign-in: nothing typed, nothing sent",
     job: { id: "selftest-paylocity-signin", url: `${base}${PAYLOCITY_PATH}/Details/4412?mode=signin`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4412?mode=signin`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },
@@ -2389,7 +2411,7 @@ function trialOff() {
 
 // What this process fetches for the engine's window (a redirect's hops,
 // outbound.mjs) resolves the names the browser does, and no other.
-(await import("./outbound.mjs")).resolveForTests((h) => (/\.test$|^selftest\.(oraclecloud|successfactors|adp|ultipro|indeed)\.com$|^selftest\.wd1\.myworkdayjobs\.com$/.test(h) ? "127.0.0.1" : null));
+(await import("./outbound.mjs")).resolveForTests((h) => (/\.test$|^selftest\.(oraclecloud|successfactors|adp|ultipro|paylocity|indeed)\.com$|^selftest\.wd1\.myworkdayjobs\.com$/.test(h) ? "127.0.0.1" : null));
 const browser = await chromium.launch({ args: [RESOLVE_HERE] });
 
 // ---------------------------------------------------------------------------
