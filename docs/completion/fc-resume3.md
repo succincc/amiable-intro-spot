@@ -110,7 +110,18 @@ table detected once and not asked again that run. Engine works without it (featu
   selftest "ashby: its own form" PASS, "workday: six screens" PASS, "ashby: a resume box that takes only
   Word files…" PASS (`the file box takes Word, not PDF: the resume as a .docx (read back: passes)`);
   `node uiwiring.mjs` 0 dangling; `node schemacheck.mjs` 0 errors.
-- GitHub (fc/resume3): see the hand-back for run ids and results.
+- GitHub (fc/resume3, isolated stacks only):
+  - checks.yml 46581421510 on c0bb06c: applier, fixtures (full selftest incl. the new docx fixture), window, panel: all success
+    (the earlier run 46579591137 on 76ff7c9 failed only the panel's `scope.test.ts`: resume_submissions was not in OWN_TABLES; fixed in 3cfaa77).
+  - e2e.yml with_migrations=true 46586276958 on 38a7e07 (final): success (also 46580642425 on 3cfaa77, second attempt after a
+    PostgREST download error 618 on the first: success).
+  - loadtest.yml 46583986843 on 38a7e07: success.
+  - checks.yml on 38a7e07 (cohorts + unit only since c0bb06c): see the hand-back.
+- Security review: the `security-review` skill could not run here (it looks for origin/HEAD in another directory);
+  reviewed by hand: RLS (own rows; insert only against the person's own job; no update/delete; anon none), no resume
+  text or hashes printed in any log, workflow inputs used only in `if:` (no script injection), the live comparison job
+  holds model keys only in that step's environment and prints counts, the .docx reader only ever reads the engine's own
+  buffer, `resumeSent` validates its id and reads under RLS.
 
 ## Lovable prompt (optional, after the migration is published)
 
