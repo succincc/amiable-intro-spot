@@ -100,3 +100,22 @@ Expected outcomes once reached, from their last notes. Not a send forecast, and 
 1. After integration, read the next timed rounds' other-lane verdicts. Expect claims of Eightfold, ADP, Paylocity, iCIMS, Pinpoint and SmartRecruiters at non-resting employers.
 2. Read `claimtrace` in the next verify for the SR evidence lines.
 3. A8 across lanes (separate processes) is not covered: two lanes rarely share an employer (lanes are by system).
+
+## Evidence (isolated; nothing here is production)
+
+- unit.mjs: 1191/1191 on f988eff. Before this branch: 1176.
+- Targeted local selftests, all PASS on f988eff (19 cases): icims (2), oracle (1), fault (13, with answering and former defaults), hidden steps (1), workday six screens (1), evidence (1).
+- checks.yml (applier on Node 20 and 22, fixtures = full selftest, panel, window):
+  - 46701426778 on de06a88: success.
+  - 46704175958 on 1dc805b: success.
+  - 46708317088 on f988eff: see the hand-back.
+- e2e.yml 46708373092 on f988eff: see the hand-back.
+
+## Production slot (read-only, for the coordinator after integration)
+
+- What: `verify.yml` on main, no inputs. About 23 min (46692452587 took 22.6). Reads only, writes nothing.
+- Why: it runs `claimtrace.mjs` (which now prints the SmartRecruiters evidence per posting) and `unsent.mjs` (whose "queued: claimable" now follows the claim's rules).
+- When: after the first timed round on the integrated release.
+- Compare:
+  - the other lane's verdict: it should claim, or name the rules that passed postings over;
+  - `unsent` "queued: claimable" should be about 116, not 204, on the same queue.
