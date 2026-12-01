@@ -35,7 +35,7 @@ public run on real sites; "synthetic" means selftest/unit only.
 
 | System | Employers | 1 Recognition | 2 Vacancy extraction | 3 Application compatibility | 4 Submission success |
 |---|---|---|---|---|---|
-| Paylocity | 37 | yes (production) | yes: boards.mjs, 23 of 23 boards, 290 postings (production, P) | visitor form without account (production probe, P); home address block fixed (production rehearsal 46543365658, P); previous employers' address blocks: typed only from confirmed/resolved data (synthetic, 5 selftests); rehearsal RUN_REHEARSAL: see below | none in production (0 sent; rehearsals never press Submit); synthetic: 4 forms sent |
+| Paylocity | 37 | yes (production) | yes: boards.mjs, 23 of 23 boards, 290 postings (production, P) | visitor form without account (production probe, P); home address block fixed (production rehearsal 46543365658, P); previous employers' address blocks: typed only from confirmed/resolved data (synthetic, 5 selftests); rehearsals 46551627621 and 46553066423: see below | none in production (0 sent; rehearsals never press Submit); synthetic: 4 forms sent |
 | ADP Workforce Now | ~106 of 131 | yes | yes: adp.mjs, 83 read / 0 refused (production, P) | ends at ADP's sign-in or an emailed code that never arrives (production, P): the person's | 0 |
 | ADP myjobs | 25 | yes | **new: adpmyjobs.mjs** — the page's own list request (`job-requisitions/apply-custom-filters`, no cookie) asked again by `$skip`: next page answered (production research, 46549485028); a posting's page by its reqId draws the posting (46551702681); reader in production (46552272806, report only): 25 employers, 22 sites, lists seen on 18 (4 pages made no list request), 117 further pages asked, **1,256 postings read**, 89 wanted by title, 59 fresh, 36 fresh and in reach; 0 saved | a posting's page shows "Sign in" and "Apply"; the site has one-time-code sign-in on (`isOtpLoginEnabled`). Apply not pressed: application path not verified; treated as the person's (ADP sign-in) | 0; postings are reported, not queued (ADP_MYJOBS_SAVE=1 to queue) |
 | UKG | 77 | yes | yes: ukg.mjs, 54 boards read (production, P) | a signed-in board only (production, P): the person's | 0 |
@@ -55,7 +55,7 @@ public run on real sites; "synthetic" means selftest/unit only.
 | 3 | Exact branch only when the person's own town settles it (one published location in that town) → `resolved` | implemented, tested (synthetic) | `resolveBranch`; unit; selftest "exact branch … is typed" PASS |
 | 4 | Otherwise asked once, the candidate locations offered (review item like listReview's) | implemented, tested (synthetic) | `rowFor`/`reviewItem`; selftest "ambiguous branch … never typed … waits with the reason" PASS; server functions + vitest |
 | 5 | Saved privately per person (RLS own rows, active members, cascades from auth.users) and reused | implemented (migration written, not applied) | `supabase/migrations/20261203100000_employer_addresses.sql` |
-| 5a | Feature detection: table missing → every previous-employer address stays the person's | implemented, tested (synthetic) | selftest "address table not there yet" PASS; rehearsal RUN_REHEARSAL |
+| 5a | Feature detection: table missing → every previous-employer address stays the person's | implemented, tested (synthetic) | selftest "address table not there yet" PASS; rehearsals 46551627621, 46553066423 (logged "the private address table is not there yet") |
 | 5b | Paylocity work-history address blocks filled only from confirmed/resolved rows; never the home address; never a guess; Country left as drawn; State chosen only by its exact line | implemented, tested (synthetic), rehearsed in production (see below) | paylocity.mjs `historyBlockOf`/`addressKind`/`fillBox`, apply.mjs hook; selftests 5 of 5 PASS |
 | 5c | Workday, Oracle, SuccessFactors, iCIMS work-history address fields | not done: no production form of theirs seen asking it; `addressFor` is the shared lookup a hook there would call | — |
 | 6 | Stop note names the reason ("A previous employer's street address is the person's to confirm (employer-xxxxx: …)") | implemented, tested (synthetic) | selftest asked/guess cases check the note |
@@ -94,7 +94,32 @@ given the home address; the selftest fixture now uses production's ids.
 The private table is not applied in production, so the rehearsal logged
 "the private address table is not there yet" and enrichment did not run.
 
-REHEARSAL2
+**Rehearsal 2 — 46553066423 (043a996, 01:24–01:28 UTC).** verdict: "0 sent of 2
+tried (a rehearsal: nothing is ever sent)", both needs_help/incomplete
+(employer-9c1da, two postings). Every work-history entry was recognised by
+production's ids, with its employer read from the same entry
+(`workHistory.companyName.#`; the entry's other boxes: position,
+responsibilities, start/end date, reason for leaving, currently working here).
+The private table is not applied, so the engine fell back as designed:
+**39 previous-employer address boxes left for the person, 0 typed, 0 attempts
+to type the home address** (rehearsal 1 had them), Country left as the page drew
+it, education address boxes left as they were. Stop note, as the person and
+the review read it: "A previous employer's street address is the person's to
+confirm (employer-3e364: no confirmed address on file yet; employer-f96cf: no
+confirmed address on file yet). Filled 9 fields, but 12 required items are
+still empty …" (the other: 8 filled, 10 empty). The required items left are
+exactly the work-history entries' Address Line 1, City, State and Zip.
+
+Filled from confirmed data in production: nothing yet (no confirmed address
+exists until the migration is applied and the person answers). Synthetic:
+the confirmed and the exactly-resolved address are typed into production's
+id shape and the application is sent once (selftests).
+
+What waits for the person: each previous employer's street address (their
+history holds 4 roles; the form asked 3 entries), one confirmation each, after
+which every Paylocity application reuses it. The County box (seen on 2 of the
+entries) is named as an address box in 76c2239, after this rehearsal; here it
+was already left empty for the person.
 
 ## Migration
 
