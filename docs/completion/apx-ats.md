@@ -88,6 +88,8 @@ Expected outcomes once reached, from their last notes. Not a send forecast, and 
 | 2 | SR evidence per posting | report by evidence class and employer | built, tested (unit); report only | srevidence.mjs, claimtrace.mjs |
 | 3 | iCIMS detached frame not a program defect | requeued once before any press | built, tested (unit) | framegone.mjs |
 | 4 | Evidence once before every final press | all gates covered; failure never throws | built, tested (unit) | unit "evidence: each gate…" |
+| QA-D4 | A final button worded differently is never pressed as a step | "Submit ›", "Submit.", "Submit and Continue", "Review and Submit" go through the gate | built, tested (unit; selftest "workday: six screens" PASS) | submitgate.mjs finalWords |
+| QA-D5 | Employer words of a sent application are press evidence | never offered again | built, tested (unit) | submitgate.mjs PRESS_WORDS |
 | A1 | Throughput | sends in production | not proven; needs the next rounds after integration | |
 | A7 | Oracle/iCIMS email step | unchanged (external) | open | |
 | A8 | Two workers, one employer (two spellings) | not done | open | normalise companyOf before claim |
