@@ -18,6 +18,7 @@
 //   FORUSERS_SHARD=i/n    forusers.mjs serves only part i of n (off when unset)
 //
 // Pure; no network.
+import "./quiet.mjs";
 
 /** FNV-1a, 32 bits, over the id's lowercase UTF-8 bytes: an unsigned integer. */
 export function stableHash(id) {

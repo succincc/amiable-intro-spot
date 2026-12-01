@@ -18,6 +18,8 @@
 
 import { simulate as growthSimulate } from "./growth.mjs";
 
+import "./quiet.mjs";
+
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
 
