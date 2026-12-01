@@ -139,3 +139,19 @@ export function auditClass(job, ctx = {}) {
   if (rule === "handed over at Submit") return { cls: "b", why: "the system is named in HANDOFF_SYSTEMS (its Submit meets a check): the owner's setting" };
   return { cls: "c", why: "set out with no evidence on record" };
 }
+
+/**
+ * Of the postings the employer-wide rule set out unopened, those to offer
+ * again once: their employer has fewer than two challenges seen on opened
+ * postings in the window (seen: Map of trimmed company name -> count, as
+ * apply.mjs counts it), never one offered for this before, and never one
+ * the guards say may have been sent (sentPerhaps, mayOfferAgain from
+ * submitgate.mjs, passed in). Pure.
+ */
+export function ruleEvidenceOffers(rows, seen, { key = "rule-evidence", sentPerhaps = () => false, mayOfferAgain = () => true, reofferColumn = true } = {}) {
+  return (rows ?? [])
+    .filter((r) => ruleOf(r) === "employer-wide" && !r.applied_at && !r.confirm_state && !r.submitted_at)
+    .filter((r) => (seen?.get(String(r.company ?? "").trim()) ?? 0) < 2)
+    .filter((r) => !sentPerhaps(r) && mayOfferAgain(r) && (!reofferColumn || r.reoffered_for !== key))
+    .map((r) => r.id);
+}

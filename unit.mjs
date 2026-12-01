@@ -8015,7 +8015,7 @@ if (process.features?.typescript) {
     ["c", "b", "a", "d", "b", "c"]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("ruleheld: both employer rules in apply.mjs count sightings only, and the no-evidence set-outs are offered again once",
-    [/if \(k && isSeen\(r\)\) CHECKED\.set/.test(src), /if \(name && isSeen\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /!sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src)],
+    [/if \(k && isSeen\(r\)\) CHECKED\.set/.test(src), /if \(name && isSeen\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /ruleEvidenceOffers\(rows, sightings, \{ key: KEY, sentPerhaps, mayOfferAgain, reofferColumn: REOFFER_COLUMN\.on \}\)/.test(src)],
     [true, true, true, true]);
 }
 {
@@ -8047,6 +8047,17 @@ if (process.features?.typescript) {
       /status=eq\.queued&attempts=gte\.3&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
       /await wallSpentBack\(\)\.catch\(\(\) => 0\); \/\/ fc-thru2/.test(src)],
     [true, true, true, true, true]);
+}
+{
+  // fc-thru2: which employer-wide set-outs go back once (ruleheld.mjs ruleEvidenceOffers).
+  const rh = await import("./ruleheld.mjs");
+  const note = "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand.";
+  const row = (id, company, more = {}) => ({ id, company, help_reason: "captcha", last_error: note, ...more });
+  const rows = [row(1, "Acme"), row(2, "Beta"), row(3, "Acme", { reoffered_for: "rule-evidence" }), row(4, "Acme", { submitted_at: "2026-12-01T00:00:00Z" }), row(5, "Acme", { confirm_state: "matched" }), { id: 6, company: "Acme", help_reason: "captcha", last_error: "human check: recaptcha checkbox, before the form" }];
+  const seen = new Map([["Beta", 2]]);
+  check("ruleheld: set-outs at an employer with fewer than two seen challenges go back once; never one offered before, pressed, receipted, held by the guards, or a check seen on the posting itself",
+    [rh.ruleEvidenceOffers(rows, seen), rh.ruleEvidenceOffers(rows, seen, { sentPerhaps: (r) => r.id === 1 }), rh.ruleEvidenceOffers(rows, new Map([["Acme", 2], ["Beta", 2]]))],
+    [[1], [], []]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

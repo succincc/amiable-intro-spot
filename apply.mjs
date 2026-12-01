@@ -32,7 +32,7 @@ import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { secondPassAfterSignIn } from "./signinagain.mjs";
-import { isSeen, ruleOf } from "./ruleheld.mjs";
+import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -920,10 +920,7 @@ async function ruleEvidenceBack(sightings) {
   if (DRY_RUN || !LEADS_THE_ROUND) return 0;
   const KEY = "rule-evidence";
   const rows = (await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.*asked%20for%20a%20human%20check%20on*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,company,help_reason,last_error,attempts${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=1000`).catch(() => null)) ?? [];
-  const ids = rows
-    .filter((r) => ruleOf(r) === "employer-wide" && (sightings.get(String(r.company ?? "").trim()) ?? 0) < 2)
-    .filter((r) => !sentPerhaps(r) && mayOfferAgain(r) && (!REOFFER_COLUMN.on || r.reoffered_for !== KEY))
-    .map((r) => r.id);
+  const ids = ruleEvidenceOffers(rows, sightings, { key: KEY, sentPerhaps, mayOfferAgain, reofferColumn: REOFFER_COLUMN.on });
   let back = 0;
   for (let i = 0; i < ids.length; i += 50) {
     const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help&help_reason=eq.captcha`, {
