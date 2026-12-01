@@ -33,7 +33,7 @@ appended later pushed the note past 299 characters.
 | B5 | Repeated answer failures (prior employment, sponsorship) | — | **partly**: QA-D1 and QA-D2 are in these two topics | — |
 | B6 | 3 parked postings with no question for the person | — | **open**: needs production rows; the split's "by nothing read" counts them | split report |
 | B8 | Free AI allowance | Fewer model calls | unchanged by this branch (0 added) | — |
-| B9 | Model-written answers checked for unsupported terms | — | **not started** (out of time) | Next: run `unsupportedTerms` over `composeAnswer` output in answerpath.mjs planAnswer step 4 |
+| B9 | Model-written answers checked for unsupported terms | Every written answer checked before it is typed | **already built on main** (found while reconciling; the inventory row is stale) | apply.mjs ~13990: each written answer (in-house, the model's, the template's) passes prose.mjs `standsUp` and answerpath.mjs `writtenSound`, which runs `namesUnsupportedSkill`, i.e. tailor.mjs `unsupportedTerms` per sentence, before `fillField`. answerpath.mjs planAnswer step 4 checks the same |
 
 ## Measured, held out (isolated; synthetic, not production)
 
@@ -73,6 +73,5 @@ not a production rate.
 
 1. Run the slot above. If (b) "a list would not take the answer on file" is large, use the topics it prints to
    pick the next option-matching fixes in options.mjs `fitAnswer`.
-2. B9: check composed answers for unsupported terms.
-3. Remove QA-D1 and QA-D2 from agent QA's `loadtest/heldout/defects.mjs` once merged: their cases are in
+2. Remove QA-D1 and QA-D2 from agent QA's `loadtest/heldout/defects.mjs` once merged: their cases are in
    unit.mjs here.
