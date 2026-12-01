@@ -14,6 +14,7 @@ Apply as written. It can safely be applied twice.
 | 19 | `20261206140000_daily_cap_optional.sql` | (apx/perf) the daily cap becomes optional: no column default, rows at the old default 50 set to no personal limit, every other value kept; `begin_submit` recreated with only the cap logic changed (a number refuses as before; no limit goes on; an operational runaway circuit of 600 presses an hour for everyone) |
 | 20 | `20261206150000_access_gate.sql` | (apx/sec, S5) new table `access_attempts` (requests to join by keyed address hash, service role only) and column `members.request_ref` (the reference the owner checks with the person); the sign-up route works without it |
 | 21 | `20261207100000_advisor_search_paths.sql` | (brk/sec, database advisor) pins `search_path = ''` on twelve fully schema-qualified SQL functions (`alter function ... set search_path` only: no body, right or owner changes; each statement runs only where the function exists); see `docs/SECURITY-ADVISORIES.md` |
+| 22 | `20261208120000_booking_transitions.sql` | (security warning lov_finding_77fdff5770e402a1) `booking_requests_guard` copied exactly, plus one check: a booking request moves one step at a time (requested -> holding -> confirming -> booked or uncertain; stopped, cancelled or expired before the press). No table, policy or grant change |
 <!-- next:end -->
 
 What the table holds and who can reach it:
