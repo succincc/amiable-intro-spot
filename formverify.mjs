@@ -57,6 +57,16 @@ export function normal(s) {
 }
 
 /** Whether what a field shows is what was meant. A phone by its digits; a pick by its words. Pure. */
+/** A written date as { y, m, d }: year first (ISO) or year last (month/day/year, as US forms show it). Pure. */
+export function ymd(t) {
+  const g = String(t ?? "").trim().match(/^(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})$/);
+  if (!g) return null;
+  const [x, y2, z] = [g[1], g[2], g[3]];
+  if (x.length === 4) return { y: Number(x), m: Number(y2), d: Number(z) };
+  if (z.length === 4) return { y: Number(z), m: Number(x), d: Number(y2) };
+  return null;
+}
+
 export function retained(intent, actual, kind = "text") {
   const want = String(intent ?? "");
   const got = String(actual ?? "");
@@ -64,8 +74,12 @@ export function retained(intent, actual, kind = "text") {
   if (kind === "checkbox") return /^(checked|true|yes|on|1)$/i.test(want) ? /^checked$/i.test(got) : /^unchecked$/i.test(want) ? !/^checked$/i.test(got) : true;
   const dw = want.replace(/\D/g, "");
   const dg = got.replace(/\D/g, "");
-  // A date written another way ("2024-05-01" shown as "05/01/2024"): the same digits.
-  if (/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(want.trim()) && dw.length === dg.length && [...dw].sort().join("") === [...dg].sort().join("")) return true;
+  // A date written another way ("2024-05-01" shown as "05/01/2024"): the same year, month and day, in order.
+  if (/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(want.trim())) {
+    const a = ymd(want);
+    const b = ymd(got);
+    return Boolean(a && b && a.y === b.y && a.m === b.m && a.d === b.d);
+  }
   // A phone number (or any number) is kept when its digits are, however the box formats them.
   if (/^[\d\s()+.-]{7,}$/.test(want.trim()) && dw.length >= 7) return dg.length >= 7 && (dg.endsWith(dw.slice(-10)) || dw.endsWith(dg.slice(-10)));
   const a = normal(want);
@@ -74,8 +88,6 @@ export function retained(intent, actual, kind = "text") {
   if (a === b) return true;
   // A pick may show more than was typed ("United States" as "United States of America (+1)"), or the
   // box may hold a shorter form of it; words, not letters, so "No" is never kept by "None of the above".
-  // A date or a number written another way ("2024-05-01" shown as "05/01/2024"): the same digits.
-  if (dw.length >= 4 && dw.length === dg.length && [...dw].sort().join("") === [...dg].sort().join("") && !/[a-z]{3,}/i.test(want)) return true;
   const wa = a.split(" ");
   const wb = b.split(" ");
   const inside = (x, y) => x.length > 0 && x.every((w) => y.includes(w));

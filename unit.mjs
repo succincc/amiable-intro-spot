@@ -11521,8 +11521,8 @@ if (process.features?.typescript) {
   const fv = await import("./formverify.mjs");
   const fs = await import("node:fs");
   check("formverify: what was meant is kept, read as the page shows it",
-    [fv.retained("United States", "United States of America (+1)", "combo"), fv.retained("No", "None of the above", "select"), fv.retained("No", "No", "radio"), fv.retained("7325550100", "(732) 555-0100"), fv.retained("Princeton", "Princeton, NJ, USA"), fv.retained("Yes", "No", "select"), fv.retained("Sam", "", "text"), fv.retained("checked", "unchecked", "checkbox"), fv.retained("unchecked", "unchecked", "checkbox"), fv.retained("2024-05-01", "05/01/2024")],
-    [true, false, true, true, true, false, false, false, true, true]);
+    [fv.retained("United States", "United States of America (+1)", "combo"), fv.retained("No", "None of the above", "select"), fv.retained("No", "No", "radio"), fv.retained("7325550100", "(732) 555-0100"), fv.retained("Princeton", "Princeton, NJ, USA"), fv.retained("Yes", "No", "select"), fv.retained("Sam", "", "text"), fv.retained("checked", "unchecked", "checkbox"), fv.retained("unchecked", "unchecked", "checkbox"), fv.retained("2024-05-01", "05/01/2024"), fv.retained("2024-05-01", "01/05/2024"), fv.retained("2024-05-10", "2024-01-05")],
+    [true, false, true, true, true, false, false, false, true, true, false, false]);
   const F = (o) => ({ i: 0, kind: "select", label: "Q", required: true, value: "", empty: true, intent: null, invalid: false, error: "", place: {}, ...o });
   check("formverify: a required field empty by its own control, an answer not kept, and a refused one are each a problem; an optional, a search box and a filled field are not",
     fv.problemsOf([
