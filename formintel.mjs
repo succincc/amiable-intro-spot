@@ -423,9 +423,12 @@ export function priorPhraseQuestion(question) {
  */
 export function termsKind(label, text = "") {
   const k = `${humanizeIdentifier(label)} ${String(text ?? "").toLowerCase()}`.replace(/\s+/g, " ");
-  if (!/\b(agree|agreement|agreements|accept|consent|acknowledge|terms|privacy|policy|notice|conditions|process(ing)? (of )?(my |personal )?(information|data))\b/.test(k)) return null;
+  if (!/\b(agree|agreement|agreements|accept|consent|acknowledge|terms|privacy|policy|notice|conditions|process(ing)? (of )?(my |personal )?(information|data)|record(ing|ed)?|transcri\w+|notetaker|hiredscore|artificial intelligence|use of ai|ai[- ](enabled|powered)|automated)\b/.test(k)) return null;
   if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|at ?will|background (check|screen)|drug|credit (check|report)|fcra|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
   if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";
+  // The employer's own process, each its own kind: interviews recorded or transcribed, an AI or automated tool reading the application.
+  if (/\b(record(ing|ed)? (the |my |of )?interviews?|interviews? (may be |will be |are )?record(ed|ing)|transcri(be|bed|ption)|ai notetaker|notetaker|how we interview)\b/.test(k)) return "interview_recording";
+  if (/\b(hiredscore|ai[- ]enabled|ai[- ]powered|artificial intelligence|use of ai|automated (tool|screening|decision|decisions|processing|assessment|review))\b/.test(k)) return "ai_screening";
   if (/\b(privacy|personal (data|information)|data protection|gdpr|process(ing)? (of )?(my |personal )?(information|data)|candidate (privacy|data|consent)|data consent|consent to (the )?(collection|processing|use|storage) of (my )?(personal )?(data|information))\b/.test(k)) return "privacy_notice";
   if (/\b(terms (of use|of service|and conditions|and agreements)|terms|conditions|user agreement|site agreement|accept terms)\b/.test(k)) return "site_terms";
   return "personal";
@@ -433,7 +436,7 @@ export function termsKind(label, text = "") {
 
 /** The standing key that may accept terms of this kind for the person (null: always the person's). */
 export function termsStandingKey(kind) {
-  return kind === "privacy_notice" ? "privacy_notice" : kind === "site_terms" ? "site_terms" : kind === "accuracy" ? "accuracy_attestation" : null;
+  return kind === "privacy_notice" ? "privacy_notice" : kind === "site_terms" ? "site_terms" : kind === "accuracy" ? "accuracy_attestation" : kind === "interview_recording" ? "interview_recording" : kind === "ai_screening" ? "ai_screening" : null;
 }
 
 // ---------------------------------------------------------------------------

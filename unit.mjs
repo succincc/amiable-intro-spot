@@ -9135,7 +9135,8 @@ if (process.features?.typescript) {
     fi.termsAuthorized({}, "I accept the privacy policy").ok, fi.termsAuthorized({ standing_answers: { privacy_notice: { value: "Yes", at: AT } } }, "I accept the privacy policy").ok,
     fi.termsAuthorized({ standing_answers: { privacy_notice: { value: "Yes", at: AT }, site_terms: { value: "Yes", at: AT } } }, "I agree to the terms", "Any dispute will be resolved by binding arbitration").ok,
     fi.termsKind("I agree to the candidate consent"),
-  ], ["process information", "accept terms and agreements", "ask standing:privacy_notice", "ask standing:site_terms", "preference: Yes", true, true, false, true, false, "privacy_notice"]);
+    fi.termsAuthorized({}, "I consent to my interviews being recorded and transcribed").key, fi.termsAuthorized({ standing_answers: { ai_screening: { value: "Yes", at: AT } } }, "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree").ok,
+  ], ["process information", "accept terms and agreements", "ask standing:privacy_notice", "ask standing:site_terms", "preference: Yes", true, true, false, true, false, "privacy_notice", "interview_recording", true]);
   check("int2 case 3: 21 or older only from the person's own answer (date of birth on file, a standing answer), never from 18 or older", [
     R("Are you 21 or older?", ["Yes", "No"]), R("Are you 21 or older?", ["Yes", "No"], { over_18: "Yes" }),
     R("Are you 21 or older?", ["Yes", "No"], { standing_answers: { age_21: { value: "Yes", at: AT } } }),
@@ -9191,7 +9192,7 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
     /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), /return termsAuthorized\(p, label\)\.ok \? "Yes" : null;/.test(src),
-    (src.match(/termsAuthorized\(profile/g) ?? []).length >= 4, /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
+    (src.match(/termsAuthorized\(profile/g) ?? []).length >= 7 && (src.match(/return termsAuthorized\(p, (label|l)\)\.ok \? "Yes" : null;/g) ?? []).length === 3, /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
     !/return "Company website";/.test(src),
   ], [true, true, true, true, true, true]);
 }

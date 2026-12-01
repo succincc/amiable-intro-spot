@@ -1465,7 +1465,8 @@ function answerQuestion(label, p) {
   // to anything about the candidate.
   if (has(label, "transcription", "record the interview", "recording", "ai notetaker",
                  "interview process", "how we interview")) {
-    return "Yes";
+    // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (interview_recording).
+    return termsAuthorized(p, label).ok ? "Yes" : null;
   }
   // The resume says whether they graduated; the degree reader already knows.
   if (has(label, "did you graduate", "graduated", "degree completed", "complete your degree")) {
@@ -8103,7 +8104,8 @@ function lastResort(label, p, job) {
   // out". The resume was written to be read against the posting, so having
   // it read that way is agreed to.
   if (/hiredscore|ai-enabled|ai-powered|artificial intelligence|automated (tool|screening|decision|processing|assessment)/i.test(l)) {
-    return "Yes";
+    // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (ai_screening).
+    return termsAuthorized(p, l).ok ? "Yes" : null;
   }
 
   // "Type to add skills", required. A skill the resume actually names.

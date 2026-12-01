@@ -120,6 +120,16 @@ export const STANDING = {
     kind: "ack",
     asks: (k) => /\b(agree|accept|consent|acknowledge)\b/.test(k) && termsKind(k) === "site_terms",
   },
+  interview_recording: {
+    label: "May ApplyNow agree for you that an employer may record or transcribe your interviews (as part of its own hiring process)?",
+    kind: "ack",
+    asks: (k) => /\b(agree|accept|consent|acknowledge|understand|authori[sz]e|allow|ok)\b/.test(k) && termsKind(k) === "interview_recording",
+  },
+  ai_screening: {
+    label: "May ApplyNow agree for you that an employer may use an AI or automated tool to review your application?",
+    kind: "ack",
+    asks: (k) => /\b(agree|accept|consent|acknowledge|understand|authori[sz]e|allow|ok)\b/.test(k) && termsKind(k) === "ai_screening",
+  },
   how_heard: {
     label: "How do you want \"How did you hear about this job?\" answered (for example: Company website, Job board)?",
     kind: "text",

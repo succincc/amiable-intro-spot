@@ -21,6 +21,8 @@ export type StandingKey =
   | "age_21"
   | "privacy_notice"
   | "site_terms"
+  | "interview_recording"
+  | "ai_screening"
   | "how_heard";
 
 export type StandingEntry = { value: string; at: string };
@@ -74,6 +76,16 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind }
   site_terms: {
     label:
       "May ApplyNow accept an application site's own terms of use for you (never an arbitration agreement, a waiver of your rights, a non-compete or a signature)?",
+    kind: "ack",
+  },
+  interview_recording: {
+    label:
+      "May ApplyNow agree for you that an employer may record or transcribe your interviews (as part of its own hiring process)?",
+    kind: "ack",
+  },
+  ai_screening: {
+    label:
+      "May ApplyNow agree for you that an employer may use an AI or automated tool to review your application?",
     kind: "ack",
   },
   how_heard: {
