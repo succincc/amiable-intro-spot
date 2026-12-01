@@ -14,7 +14,8 @@ Runs (all dispatched on fc/platx, read-only or `submit=false`):
 | 46549485028 | icims.yml | platxprobe part 2: ADP myjobs list asked again for its next page; iCIMS by plain request; Dayforce/Avature/Cornerstone by shape |
 | 46551702681 | icims.yml | platxprobe part 3: an ADP myjobs posting's page by its reqId; Dayforce's page data |
 | RUN_MYJOBS | icims.yml | adpmyjobs.mjs, report only |
-| RUN_REHEARSAL | apply.yml `ats=paylocity max_jobs=3 submit=false quick=true` | Paylocity rehearsal with employer-history enrichment |
+| 46551627621 | apply.yml `ats=paylocity max_jobs=3 submit=false quick=true` | Paylocity rehearsal 1 (enrichment on; showed production's work-history ids) |
+| 46553066423 | apply.yml, same inputs | Paylocity rehearsal 2, with production's work-history ids recognised |
 
 ## Hiring systems in the catalogue (production, 1 Dec 00:52 UTC)
 
@@ -69,7 +70,31 @@ names.
 
 ### Rehearsal (production, `submit=false`)
 
-REHEARSAL_RESULTS
+**Rehearsal 1 — 46551627621 (043a996's parent, 01:13–01:21 UTC).** 3 Paylocity
+postings tried, 0 sent (rehearsal: Submit never pressed), 3 needs_help/incomplete
+(employer-9c1da, employer-d7233 and one more). Each stopped on exactly 2 kinds of
+required item left: the work-history entries' **Address Line 1** and **State**
+(P's run 46543365658 stopped on 6 work-history address items; the home block now
+fills: Address Line 1 typed and kept, State already chosen, Country left as
+drawn). Filled 29, 55 and 58 fields.
+
+What it showed (ids with digits as #, logged by this branch): production's
+work-history address boxes are `public-candidate-work-history-address-#-{country,
+address-#, city, county, us-state, zip}`, plus education address blocks; the
+home block's city/zip/line 2 are `public-site-address-*`. None of them sat beside
+an employer box my first reader recognised, so **the general filler handled them
+and tried to type the person's home street (an 18-letter answer) and home state
+(10 letters) into previous employers' blocks**; both were refused by the widgets,
+and its City/Zip boxes may have taken the home city/zip. Nothing was sent, but
+that is the guess the owner forbids. Fixed in 043a996: every
+`public-candidate-work-history-address-<n>-*` box is a previous employer's block
+(the employer read from the same entry's employer box), filled only from a
+confirmed or resolved address; education/reference address boxes are never
+given the home address; the selftest fixture now uses production's ids.
+The private table is not applied in production, so the rehearsal logged
+"the private address table is not there yet" and enrichment did not run.
+
+REHEARSAL2
 
 ## Migration
 
