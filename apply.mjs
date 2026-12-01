@@ -66,6 +66,9 @@ import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
+import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
+import { submissionRow, recordSubmission, docxBeside, SUBMITTED } from "./resumesubmit.mjs";
+import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -10215,6 +10218,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (own) {
       const put = await fileInputs[0].setInputFiles(own).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
       if (put === true) {
+        await recordSubmission(db, submissionRow({ jobId: job.id, text: profile.resume_text, file: own, kind: "own", kept: { mode: "original" } }));
         await page.waitForTimeout(3000);
         return { wanted: true, note: "resume attached" };
       }
@@ -10229,6 +10233,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (!plain) return { wanted: true, note: "resume PDF could not be built" };
     const put = await fileInputs[0].setInputFiles(plain).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
     if (put !== true) return { wanted: true, note: `attaching the resume failed: ${put}` };
+    await recordSubmission(db, submissionRow({ jobId: job.id, text: resumeText, file: plain, kind: "pdf", kept: { mode: "original" } }));
     await page.waitForTimeout(3000);
     return { wanted: true, note: "resume attached" };
   }
@@ -10238,7 +10243,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // for experience the resume already evidences. Nothing is added that the
   // candidate's own text does not prove, and what is missing is reported as
   // a gap rather than written in.
-  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS);
+  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
   if (aligned.after !== undefined) ATS_REPORT.set(job.id, { match: aligned.after, gaps: (aligned.gaps ?? []).slice(0, 12) });
   if (aligned.added?.length) used("resume put in the posting's own wording");
   if (aligned.added.length || aligned.before !== undefined) {
@@ -10265,7 +10270,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     const claims = unsupportedClaims(finalText, ownMaterial);
     if (claims.length) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS);
+      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
       const plain = tidyWriting(again.text || own).text;
       if (plain.trim() && !unsupportedClaims(plain, ownMaterial).length) {
         console.log(`    the resume written for this posting carried ${claims.length} thing(s) not in the candidate's own material; their own resume goes instead`);
@@ -10279,7 +10284,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     // for the posting, names more, that goes instead.
     if ((job.description ?? "").length > 300) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS).text || own).text;
+      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() }).text || own).text;
       // By the named skills, tools and credentials where the posting names
       // three or more; by every frequent term otherwise.
       const ra = requirementReport(finalText, job.description, job.company ?? "");
@@ -10367,11 +10372,23 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (check.pdf.checked && !check.pdf.ok) console.log(`    the PDF does not read back cleanly: ${check.pdf.problems.join("; ")}`);
   } catch { /* a report, not a gate */ }
 
+  // A box that takes Word and refuses PDF (its accept list): the same text as a .docx, read back first (resumedocx.mjs).
+  let file = pdf;
+  let kind = "pdf";
+  try {
+    if (wantsDocx(await fileInputs[0].getAttribute("accept").catch(() => null))) {
+      const docx = await docxBeside({ text: finalText, profile, pdfPath: pdf });
+      if (docx) { file = docx.path; kind = "docx"; }
+      console.log(`    the file box takes Word, not PDF: ${docx ? "the resume as a .docx (read back: passes)" : "the .docx did not read back whole; the PDF is offered"}`);
+    }
+  } catch { /* the PDF, as before */ }
   const outcome = await fileInputs[0]
-    .setInputFiles(pdf)
+    .setInputFiles(file)
     .then(() => true)
     .catch((e) => String(e?.message ?? e).slice(0, 80));
   if (outcome !== true) return { wanted: true, note: `attaching the resume failed: ${outcome}` };
+  // Which exact version went with this application (resumesubmit.mjs; feature-detected table).
+  await recordSubmission(db, submissionRow({ jobId: job.id, text: finalText, file, kind, kept: RESUME_RECORDS.get(job.id), modelRequests: job.resume_model_requests ?? 0 }));
 
   await page.waitForTimeout(3000); // ATS parse the upload
   // Whether the form is in fact holding a file. Where the box itself can
@@ -10380,12 +10397,12 @@ async function attachResumeOnly(context, page, form, profile, job) {
   const holding = async () => fileInputs[0].evaluate((n) => (n.isConnected ? n.files?.length ?? null : null)).catch(() => null);
   let held = await holding();
   if (held === 0) {
-    const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(pdf)).catch(() => false);
+    const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
     if (!named) {
-      await fileInputs[0].setInputFiles(pdf).catch(() => {});
+      await fileInputs[0].setInputFiles(file).catch(() => {});
       await page.waitForTimeout(2500);
       held = await holding();
-      const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(pdf)).catch(() => false);
+      const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
       if (held === 0 && !namedNow) console.log("    the form shows no resume held after two tries; it may have taken it without saying");
     }
   }
@@ -11449,6 +11466,23 @@ async function ensureTailored(job, profile) {
     console.log(`    resume: written for this posting on the person's own key (${premium.usage.inputTokens + premium.usage.outputTokens} tokens)`);
     await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: premium.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
     return true;
+  }
+  // Smart Tailoring in-house first (inhousefirst.mjs): composed from the verified record, the shared model
+  // asked only where the independent judge finds the page lacking, its page used only where measurably better.
+  // RESUME_INHOUSE_FIRST=off returns to the model-first path below.
+  if (inHouseFirstOn()) {
+    const roles = [await allRoles(), CONFIRMED_QUALS.length ? `ALSO CONFIRMED BY THE CANDIDATE, IN THEIR OWN WORDS\n${qualificationLines(CONFIRMED_QUALS)}` : ""].filter(Boolean).join("\n\n");
+    const first = await tailorFirst({ job, profile, roleRows: ROLE_ROWS, confirmed: CONFIRMED_QUALS, roles, apiKey: process.env.GEMINI_API_KEY, log: console.log }).catch(() => null);
+    if (first?.text) {
+      job.tailored_resume = first.text;
+      job.resume_mode = first.mode === "model" ? "smart-written" : "smart-inhouse";
+      job.resume_model_requests = first.modelRequests;
+      if (first.mode === "model") TAILORED.written++;
+      else TAILORED.inhouse = (TAILORED.inhouse ?? 0) + 1;
+      console.log(`    resume: ${first.mode === "model" ? "written by the model, better than the in-house page by the rule" : "tailored in-house first"} (${first.why}; ${first.modelRequests} model request(s))`);
+      await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: first.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
+      return true;
+    }
   }
   const made = await tailorResume({
     job,
@@ -17973,7 +18007,7 @@ const main = async () => {
       method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
         status: "done", processed: tally.applied, errors: tally.errors,
-        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}) }, message, ended_at: new Date().toISOString(),
+        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}), ...(INHOUSE.composed ? { resume_inhouse: { ...INHOUSE } } : {}) }, message, ended_at: new Date().toISOString(),
       }),
     }).catch(() => {});
     if (recap.length) console.log("recap:\n" + recap.map((r) => "  " + r).join("\n"));
@@ -18096,7 +18130,9 @@ const main = async () => {
       console.log(`standing: not queued ${JSON.stringify(waitingOn)}`);
       console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
       console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
-      console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);
+      if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);
       if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);
       if (sameJobSkipped) console.log(`standing: ${sameJobSkipped} posting(s) set aside as a job already applied to under another address`);
       console.log(

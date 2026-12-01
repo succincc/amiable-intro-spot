@@ -9876,5 +9876,128 @@ if (process.features?.typescript) {
     [t.sent, t.byClass["2+ roles, latest current: any unticked block could have been ticked current"], t2.byClass["2+ roles, latest ended: empty date boxes of other blocks could have taken the latest role's dates"], t.byClass["not filled by the engine"], t.byClass["sent before the first commit on record (code not known)"], t.metWorkStop, t.inLogWindow, JSON.stringify(t).includes("Current Co")],
     [5, 3, 1, 1, 1, 1, 1, false]);
 }
+{
+  // fc-resume3: the independent judge, in-house-first tailoring and the comparison's decision rule.
+  const J = await import("./resumejudge.mjs");
+  const IF = await import("./inhousefirst.mjs");
+  const RC = await import("./resumecompare.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { POSTINGS } = await import("./resumebench2.mjs");
+  const { MORE_PEOPLE } = await import("./resumefixtures3.mjs");
+  const { craftResume, resetCraftCaches } = await import("./resumecraft.mjs");
+  const { buildRecord } = await import("./resumerecord.mjs");
+  const p = BENCH_PEOPLE.find((x) => x.key === "sales");
+  const job = POSTINGS.sales[0];
+  const source = IF.recordSource(p.profile, p.bank, []);
+  const page = (bullets, summary = "Customer service representative with four years on phones and chat.") => [p.profile.full_name, "Customer Service Representative", `${p.profile.email} | ${p.profile.phone}`, "", "SUMMARY", summary, "", "EXPERIENCE", "Example Telecom - Customer Service Representative (Feb 2022 - Present)", ...bullets.map((b) => `- ${b}`)].join("\n");
+  const own = J.judgeResume({ text: page(["Answered 60 calls a day by phone and chat."]), source: source + "\nAnswered 60 calls a day by phone and chat.", job, profile: p.profile });
+  const invented = J.judgeResume({ text: page(["Answered 85 calls a day by phone and chat.", "Led de-escalation training for a Zendesk rollout."]), source: source + "\nAnswered 60 calls a day by phone and chat.", job, profile: p.profile });
+  const fakeRole = J.judgeResume({ text: page(["Answered calls."]).replace("Example Telecom", "Imaginary Corp"), source, job, profile: p.profile });
+  check("resume judge: the record's own lines pass; an invented figure, a posting tool the record never names and an employer not on the record are each unsupported", [own.accuracy.unsupported, invented.accuracy.unsupported, invented.accuracy.reasons.some((r) => /figure/.test(r)), invented.accuracy.reasons.some((r) => /name|posting word/.test(r)), fakeRole.accuracy.reasons.some((r) => /role part/.test(r))], [0, 2, true, true, true]);
+  check("resume judge: requirement phrases by the posting's own headings ('What You Bring' essential, 'Bonus Points' preferred), years and filler taken off", [J.phrasesOf("3+ years of experience with inventory control and scheduling"), J.postingLines("Intro\nWhat You Bring\n- Excel\nBonus Points\n- SQL").preferred, J.phrasesOf("Experience with a WMS (warehouse management system)")], [["inventory control", "scheduling"], ["SQL"], ["warehouse management", "wms"]]);
+  const text = page(["Answered calls by phone and chat."]);
+  const good = J.atsReadBack(text, { text: text.replace("Example Telecom - Customer Service Representative (Feb 2022 - Present)", "Customer Service Representative , Example Telecom Feb 2022 – Present"), pages: 1 }, p.profile);
+  const bad = J.atsReadBack(text, { text: "S U M M A R Y\n" + text.split("\n").slice(0, 3).join("\n"), pages: 2 }, p.profile);
+  check("resume judge: the file's read-back passes with the role printed title first and dates at the edge; a garbled read-back fails on headings, roles and words", [good.ok, bad.ok, bad.problems.some((x) => /heading/.test(x)), bad.problems.some((x) => /role line/.test(x)), bad.problems.some((x) => /words read back/.test(x))], [true, false, true, true, true]);
+  // In-house first: the gate, the margin and the counts.
+  resetCraftCaches();
+  IF.resetInHouse();
+  let asked = 0;
+  const stub = async () => { asked++; return { text: page(["Answered 85 calls a day by phone and chat."]) }; };
+  const ops = BENCH_PEOPLE.find((x) => x.key === "ops");
+  const a = await IF.tailorFirst({ job: POSTINGS.ops[0], profile: ops.profile, roleRows: ops.bank, apiKey: "k", model: stub });
+  const keep = IF.MODEL_RULE.essentialBelow;
+  IF.MODEL_RULE.essentialBelow = 2; // every page "lacks" for this check: the model is asked
+  resetCraftCaches();
+  const b = await IF.tailorFirst({ job: POSTINGS.ops[1], profile: ops.profile, roleRows: ops.bank, apiKey: "k", model: stub });
+  const c = await IF.tailorFirst({ job: POSTINGS.ops[2], profile: ops.profile, roleRows: ops.bank, apiKey: null, model: stub });
+  IF.MODEL_RULE.essentialBelow = keep;
+  check("in-house first: a page that meets the rule asks nothing of the model; when the rule asks, a model page with an invented figure is not used (the in-house page goes); no key, no request", [a.mode, a.modelRequests, asked, b.mode, /unsupported/.test(b.why), c.mode, IF.INHOUSE.modelAsked, IF.INHOUSE.modelNotBetter, IF.INHOUSE.noKey], ["inhouse", 0, 1, "inhouse", true, "inhouse", 1, 1, 1]);
+  const jh = { accuracy: { unsupported: 0 }, coverage: { essential: [4, 5] }, quality: 90 };
+  check("in-house first: the model's page is used only with no unsupported unit, at least the same essential coverage and 3+ composite points more", [IF.modelBetter({ ...jh, quality: 92.9 }, jh).better, IF.modelBetter({ ...jh, quality: 93 }, jh).better, IF.modelBetter({ ...jh, quality: 99, accuracy: { unsupported: 1 } }, jh).better, IF.modelBetter({ ...jh, quality: 99, coverage: { essential: [3, 5] } }, jh).better], [false, true, false, false]);
+  check("in-house first: on unless RESUME_INHOUSE_FIRST=off", [IF.inHouseFirstOn({}), IF.inHouseFirstOn({ RESUME_INHOUSE_FIRST: "off" }), IF.inHouseFirstOn({ RESUME_INHOUSE_FIRST: "on" })], [true, false, true]);
+  const base = { unsupportedUnits: 2, postingsWithUnsupported: 2, productionClaims: 0, quality: 90, essentialPct: 95, readBackPass: 60, formatPass: 60 };
+  check("resume comparison: passes with accuracy at least as good and quality within 2 points / coverage within 3; fails on one more unsupported unit or 2.1 points lower", [RC.decide(base, { ...base, quality: 88 }).pass, RC.decide(base, { ...base, quality: 87.9 }).pass, RC.decide(base, { ...base, unsupportedUnits: 3 }).accuracyOk, RC.decide(base, { ...base, essentialPct: 91.9 }).pass], [true, false, false, false]);
+  // The comparison itself, text only: in-house first never below the original's accuracy, and its own page adds no unsupported unit.
+  let unsupportedCraft = 0, n = 0;
+  for (const person of [...BENCH_PEOPLE.map((x) => ({ ...x, postings: POSTINGS[x.key] })), ...MORE_PEOPLE]) {
+    const rec = buildRecord(person.profile, person.bank ?? [], []);
+    const src = IF.recordSource(person.profile, person.bank ?? [], []);
+    for (const jb of person.postings) { resetCraftCaches(); const t = craftResume(rec, jb, person.profile)?.text; n++; unsupportedCraft += J.judgeResume({ text: t, source: src, job: jb, profile: person.profile }).accuracy.unsupported; }
+  }
+  check("resume judge on the in-house page itself (68 fictional postings, before the applier's last look): 0 unsupported units", [n, unsupportedCraft], [68, 0]);
+}
+{
+  // fc-resume3: the .docx export (read back) and the record of which exact resume went with an application.
+  const D = await import("./resumedocx.mjs");
+  const S = await import("./resumesubmit.mjs");
+  const J = await import("./resumejudge.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { standardResume } = await import("./tailor.mjs");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const p = BENCH_PEOPLE.find((x) => x.key === "tech");
+  const text = standardResume(p.profile.resume_text, p.profile);
+  const buf = await D.buildDocx(text, p.profile);
+  const again = await D.buildDocx(text, p.profile);
+  const back = await D.readDocxText(buf);
+  const rb = J.atsReadBack(text, back, p.profile);
+  const xml = D.documentXml(text);
+  check("resume docx: one column, real bullets, no table/textbox/header/image; the same text gives the same bytes; read back by unzipping: every heading, role, contact and word", [/<w:tbl|<w:txbx|<w:hdr|<w:drawing|<w:pict/.test(xml), /<w:numPr>/.test(xml), S.sha256(buf) === S.sha256(again), rb.ok, rb.wordShare, rb.rolesBack[0] === rb.rolesBack[1]], [false, true, true, true, 100, true]);
+  check("resume docx: offered only where the box takes Word and refuses PDF", [D.wantsDocx(".doc,.docx"), D.wantsDocx(".pdf,.docx"), D.wantsDocx(""), D.wantsDocx("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), D.wantsDocx("*/*")], [true, false, false, true, false]);
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/rsm-unit-`);
+  const pdf = `${dir}/x.pdf`;
+  fs.writeFileSync(pdf, "%PDF-1.4 fictional");
+  const docx = await S.docxBeside({ text, profile: p.profile, pdfPath: pdf });
+  const row = S.submissionRow({ jobId: "00000000-0000-0000-0000-000000000001", text, file: docx.path, kind: "docx", kept: { mode: "smart-inhouse", ess: [4, 4], read: { ok: true, words: 100, claims: 0, reader: "pdfjs" }, family: "tech" }, modelRequests: 0 });
+  check("resume versions: the row names the exact text and file by SHA-256, its kind, size and mode; counts only in checks; an own upload keeps no text", [row.text_sha256 === S.sha256(text), row.file_sha256 === S.sha256(fs.readFileSync(docx.path)), row.file_kind, row.file_bytes > 1000, row.mode, row.generator, JSON.stringify(row.checks), S.submissionRow({ jobId: "j", text: "own words", file: pdf, kind: "own" }).body], [true, true, "docx", true, "smart-inhouse", S.GENERATOR, '{"ess":[4,4],"read":{"ok":true,"words":100,"claims":0,"reader":"pdfjs"},"family":"tech"}', null]);
+  S.resetSubmissions();
+  const calls = [];
+  const okDb = async (path, init) => { calls.push([path, init.method, JSON.parse(init.body).job_id]); return null; };
+  const goneDb = async () => { throw new Error("DB 404: PGRST205 Could not find the table"); };
+  const a = await S.recordSubmission(okDb, row);
+  S.resetSubmissions();
+  const b1 = await S.recordSubmission(goneDb, row);
+  const b2 = await S.recordSubmission(okDb, row);
+  check("resume versions: written once per file (ignore-duplicates on user, job, file); on a database without the table nothing more is asked that run", [a, calls[0][0], calls[0][1], b1, b2, calls.length], ["recorded", "resume_submissions?on_conflict=user_id,job_id,file_sha256", "POST", "no-table", "no-table", 1]);
+  fs.rmSync(dir, { recursive: true, force: true });
+  // The zip itself (no package: the applier's runner has only Playwright): CRC-32 check value, round trip, a damaged file refused.
+  const zipped = D.zipFiles([["a.txt", "fictional"], ["b/c.xml", "<x/>"]]);
+  const un = D.unzipFiles(zipped);
+  const bad = Buffer.from(buf); bad[80] ^= 0xff;
+  check("resume docx: zip by node:zlib alone (CRC-32 check value, round trip, damaged file read as an error)", [D.crc32(Buffer.from("123456789")).toString(16), un.get("a.txt").toString(), un.get("b/c.xml").toString(), Boolean((await D.readDocxText(bad)).error)], ["cbf43926", "fictional", "<x/>", true]);
+}
+{
+  // fc-resume3: the stricter last look of in-house first: a posting term goes in only in the page's own words.
+  const A = await import("./ats.mjs");
+  const C = await import("./resumecompare.mjs");
+  const posting = "Warehouse lead. Requirements: logistics experience, inventory management, Microsoft Excel, scheduling. Logistics and inventory management daily. Excel reports.";
+  const resume = "EXPERIENCE\nExample Depot - Lead (2020 - 2024)\n- Handled shipping and receiving for the dock.\n- Managed the store inventory and kept spreadsheets.\n";
+  const loose = A.alignToPosting(resume, posting, "X");
+  const strict = A.alignToPosting(resume, posting, "X", [], { strict: true });
+  const said = A.alignToPosting(resume, posting, "X", [{ term: "logistics" }], { strict: true });
+  check("resume strict terms: shipping is not 'logistics', spreadsheets are not 'Microsoft Excel'; managed inventory is 'inventory management'; what the person confirmed still goes in", [A.namesTerm(resume, "inventory management"), A.namesTerm(resume, "Microsoft Excel"), A.namesTerm(resume, "logistics"), loose.added.includes("logistics"), strict.added.includes("logistics"), strict.added.includes("Microsoft Excel"), strict.gaps.includes("logistics"), said.added.includes("logistics")], [true, false, false, true, false, false, true, true]);
+  const { out } = await C.runCompare({});
+  const units = (arm) => out[arm].reduce((a, r) => a + r.j.accuracy.unsupported, 0);
+  const asked = out.inhouse.filter((r) => r.requests > 0).length;
+  check("resume comparison (68 fictional pairs, text only, no model): in-house first after the strict last look has 0 unsupported units; every .docx reads back; no model request without a key", [out.inhouse.length, units("inhouse"), out.inhouse.every((r) => r.docx.own), asked], [68, 0, true, 0]);
+}
+{
+  // fc-resume3: resume quality and outcome analytics from the exact version sent (counts only; never a cause).
+  const K = await import("./cohorts.mjs");
+  const subs = [
+    { job_id: "j1", file_kind: "pdf", mode: "smart-inhouse", model_requests: 0, checks: { read: { ok: true, claims: 0 }, ess: [3, 4] } },
+    { job_id: "j2", file_kind: "pdf", mode: "smart-written", model_requests: 1, checks: { read: { ok: false, claims: 1 }, ess: [2, 4] } },
+    { job_id: "j2", file_kind: "docx", mode: "smart-written", model_requests: 1, checks: {} },
+  ];
+  const recs = K.resumeRecordsFromSubmissions(subs, { j1: { mode: "smart", family: "ops" }, j3: { mode: "original" } });
+  const lines = K.resumeQualityLines(subs);
+  const at = "2026-11-01T12:00:00Z";
+  const how = K.cohortReport({ jobs: [{ id: "x1", status: "applied", applied_at: at, title: "Clerk" }, { id: "x2", status: "applied", applied_at: at, title: "Clerk", apply_mode: "assisted" }, { id: "x3", status: "applied", applied_at: at, title: "Clerk", apply_mode: "by_hand" }], now: Date.parse("2026-11-30T00:00:00Z"), resumes: K.resumeRecordsFromSubmissions([{ job_id: "x1", file_kind: "docx", mode: "smart-inhouse", model_requests: 0, checks: {} }]) });
+  const after = (head) => how.slice(how.findIndex((l) => l.includes(head)) + 1, how.findIndex((l) => l.includes(head)) + 4).join(" | ");
+  check("conversion cohorts: how it was sent (the engine alone / with the person at a check; by hand left out), the exact resume file and whether the model was asked; nothing concluded", [/the engine alone: 1 sent/.test(after("how it was sent")), /with the person at a human check: 1 sent/.test(after("how it was sent")), /docx: 1 sent/.test(after("resume file (as sent)")), /in-house only: 1 sent/.test(after("resume model requests (as sent)")), how.some((l) => /conclusion: none drawn/.test(l))], [true, true, true, true, true]);
+  check("resume analytics: the last file attached is the version sent (exact), over the run's record; counts only", [recs.j1.mode, recs.j1.family, recs.j1.exact, recs.j2.fileKind, recs.j3.exact, recs.j1.read.ok, lines[0], /read back clean 1\/2, claims found 1; essential requirements shown 5\/8; shared-model requests for these resumes 2 \(2 file\(s\)/.test(lines[1]), K.resumeQualityLines([])[0].startsWith("resume versions (resume_submissions): none")],
+    ["smart-inhouse", "ops", true, "docx", undefined, true, "resume versions (resume_submissions): 3 file(s) attached to 2 application(s); mode: smart-written 2, smart-inhouse 1; file: pdf 2, docx 1", true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

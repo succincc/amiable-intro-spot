@@ -1715,6 +1715,19 @@ const cases = [
     },
   },
   {
+    // fc-resume3: a resume box that takes Word files only gets the same resume as a .docx (resumedocx.mjs), read back first.
+    name: "ashby: a resume box that takes only Word files gets the resume as a .docx, read back before it goes, and the form sent",
+    job: { id: "selftest-ashby-docx", url: `${base}${ASHBY_PATH}/docx`, apply_url: `${base}${ASHBY_PATH}/docx`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "docx");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)`
+        : !/\.docx$/i.test(got[0].resume ?? "") ? `the resume box holds ${got[0].resume ?? "nothing"}`
+        : got[0].resumeZip !== true || !(got[0].resumeBytes > 1000) ? `the file is not a Word file (${got[0].resumeBytes ?? 0} bytes)`
+        : (gateAsked["selftest-ashby-docx"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-docx"] ?? 0} time(s)`
+        : null;
+    },
+  },
+  {
     name: "ashby: a required Yes/No drawn as two plain buttons is answered from the record and the form sent",
     job: { id: "selftest-ashby-questions", url: `${base}${ASHBY_PATH}/questions`, apply_url: `${base}${ASHBY_PATH}/questions`, title: "Compliance Analyst", company: "Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
     check: () => {

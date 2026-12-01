@@ -26,6 +26,7 @@ import { useOwnKey } from "./ownkey.mjs";
 import { usePersonalFacts } from "./answers.mjs";
 import { tailorResume, rolesText, structureResume } from "./tailor.mjs";
 import { premiumIfChosen, PERSON } from "./resumemode.mjs";
+import { inHouseFirstOn, tailorFirst } from "./inhousefirst.mjs";
 import { guardLogs, hideJob } from "./quiet.mjs";
 import { fastSince, freshFirst, uniqueById } from "./fastlane.mjs";
 
@@ -204,8 +205,11 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
     console.log(`experience: could not be filled from the resume — ${String(e?.message ?? e).slice(0, 100)}`);
   }
   let roles = "";
+  let roleRows = [];
+  let confirmed = [];
   try {
-    roles = rolesText((await db("experience?select=company,title,location,start_date,end_date,details&order=created_at.desc&limit=40")) ?? []);
+    roleRows = (await db("experience?select=company,title,location,start_date,end_date,details&order=created_at.desc&limit=40")) ?? [];
+    roles = rolesText(roleRows);
   } catch {
     roles = "";
   }
@@ -214,6 +218,7 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
   try {
     const { confirmedQualifications, qualificationLines } = await import("./candidate.mjs");
     const said = confirmedQualifications((await db("answers?confirmed=eq.true&question=ilike.About%20you:*&select=q_key,answer,confirmed&limit=200")) ?? []);
+    confirmed = said;
     if (said.length) {
       roles = [roles, `ALSO CONFIRMED BY THE CANDIDATE, IN THEIR OWN WORDS\n${qualificationLines(said)}`].filter(Boolean).join("\n\n");
       console.log(`the writer also has ${said.length} qualification(s) the person confirmed beyond the resume`);
@@ -345,6 +350,25 @@ if (process.env.PRETAILOR_IMPORT_ONLY !== "1") {
     // Mode D (resumemode.mjs): only where the person chose it, on their own key, within their own limit.
     PERSON.bar = WANT.bar;
     const premium = await premiumIfChosen({ job, profile, roles, db, log: console.log });
+    // In-house first (inhousefirst.mjs): where the in-house page meets the rule nothing is asked of the
+    // model and nothing is written ahead (the applier composes the same page in milliseconds at the claim);
+    // where the model was asked, the better page is kept so the same posting is not asked about again.
+    if (!premium && inHouseFirstOn()) {
+      const first = await tailorFirst({ job, profile, roleRows, confirmed, roles, apiKey: process.env.GEMINI_API_KEY }).catch(() => null);
+      if (first?.text && !first.modelRequests) {
+        tally.inHouse = (tally.inHouse ?? 0) + 1;
+        continue;
+      }
+      if (first?.text) {
+        tally.modelAsked = (tally.modelAsked ?? 0) + 1;
+        if (first.mode === "model") tally.written++;
+        else tally.keptInHouse = (tally.keptInHouse ?? 0) + 1;
+        console.log(`  ok ${String(job.company ?? "").slice(0, 26)} — the model was asked (${first.why}); ${first.mode === "model" ? "its page" : "the in-house page"} kept`);
+        if (WRITE) await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: first.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
+        await pause(GAP_MS);
+        continue;
+      }
+    }
     const made = premium ?? await tailorResume({ job, profile, roles, apiKey: process.env.GEMINI_API_KEY }).catch((e) => ({ text: null, why: String(e?.message ?? e).slice(0, 40) }));
     if (made.text) {
       refusedInARow = 0;
