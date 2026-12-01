@@ -8604,5 +8604,23 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./queuewatch.mjs", import.meta.url), "utf8");
   check("queuewatch: reads only (no PATCH, POST to the data API, DELETE or rpc)", [/method:\s*"(PATCH|DELETE)"|rest\/v1\/rpc|Prefer:/.test(src.replace(/auth\/v1\/token[^\n]*/g, ""))], [false]);
 }
+{
+  // fc-resilience (Workstream 16): the maintenance registry holds every workflow, and the clock's own cadences.
+  const MT = await import("./maintenance.mjs");
+  const fsx = await import("node:fs");
+  const files = fsx.readdirSync(new URL("./.github/workflows/", import.meta.url)).filter((f) => f.endsWith(".yml")).sort();
+  const watch = fsx.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const cad = MT.clockCadence(watch);
+  const reg = MT.withCadence(watch);
+  const regFiles = MT.REGISTRY.map((e) => e.wf).sort();
+  const clockReg = MT.REGISTRY.filter((e) => e.kind === "clock").map((e) => e.wf).sort();
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const doc = fsx.readFileSync(new URL("./docs/MAINTENANCE.md", import.meta.url), "utf8");
+  check("maintenance: every workflow file is in the registry once; the clock's entries are exactly watch.yml's list with its cadences; overdue past twice the cadence, never while held; the doc is current",
+    [files.filter((f) => !regFiles.includes(f)), regFiles.filter((f, i) => regFiles.indexOf(f) !== i || !files.includes(f)), JSON.stringify(clockReg) === JSON.stringify(Object.keys(cad).sort()), reg.find((e) => e.wf === "quick.yml").everyH === cad["quick.yml"], reg.find((e) => e.wf === "health.yml").everyH,
+      MT.overdue({ wf: "a.yml", everyH: 1 }, new Date(now - 2.5 * 3_600_000).toISOString(), now), MT.overdue({ wf: "a.yml", everyH: 1 }, new Date(now - 1.5 * 3_600_000).toISOString(), now), MT.overdue({ wf: "a.yml", everyH: 4 }, null, now), MT.overdue({ wf: "a.yml", everyH: 4 }, null, now, new Set(["a.yml"])), MT.overdue({ wf: "a.yml", everyH: null }, null, now),
+      reg.every((e) => doc.includes(`| ${e.wf} | ${e.kind} | ${e.everyH ? `${e.everyH} h` : "on demand"} |`))],
+    [[], [], true, true, 0.5, true, false, true, false, false, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -248,6 +248,10 @@ jobs:
           # with its hand-start default, fresh=false, and the reader counted
           # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
           # 253 within reach, 0 saved).
+          # mail.yml every 2 hours: its mailbox catch-up (mailcatchup.mjs)
+          # ran only when GitHub's timer fired it, which it did twice in 29
+          # hours (docs/CI-AUDIT.md); the panel's own reading is asked above
+          # every run, and the panel answers that at most once in 50 minutes.
           # health.yml every run (0: whenever the clock looks, about every 25
           # minutes): GitHub's own timer never started it (its cron had made
           # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
@@ -279,6 +283,7 @@ jobs:
           natcat.yml|6|apply=true,cold_in=true,max=400
           outreach.yml|6|mode=send
           summary.yml|20|dry=false|12
+          mail.yml|2|-
           "
           {
             echo "## Jobs"
