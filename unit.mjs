@@ -8149,7 +8149,8 @@ if (process.features?.typescript) {
       { work_authorized: "user_entered", needs_sponsorship: "user_entered", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "user_confirmed", race_ethnicity: "unknown", hispanic_latino: "unknown" },
       { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "user_entered", hispanic_latino: "user_entered" },
     ],
-    "user_entered", "unknown", null, "United States only", [true, true, true, true],
+    // The panel copy (provenance.ts) loads only where Node reads TypeScript (22+); Node 20 (checks.yml) says so instead.
+    "user_entered", "unknown", null, "United States only", PT ? [true, true, true, true] : "the panel copy could not be read here",
   ]);
   const citizen = { citizenship: "United States only", work_authorized: null, needs_sponsorship: null };
   const said = { citizenship: "Another country", work_authorized: "Yes", needs_sponsorship: "Yes" };
