@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       audit:
-        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, mailreconcile, notices, corpus). Counts only; never writes."
+        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, mailreconcile, notices, corpus), or mailreconcile-apply (writes; main + confirm only). Counts only."
         required: false
         default: ""
       build:
@@ -28,6 +28,10 @@ on:
         default: ""
       published_at:
         description: "For the notices audit: when the build with the daily catch-up went live (ISO, UTC). The gate is judged only after the first 07:00 UTC catch-up hour since then; rerun it then."
+        required: false
+        default: ""
+      confirm:
+        description: "Only for audit mailreconcile-apply (the owner-approved writing reconcile, main only): type apply-mail-reconcile. Anything else writes nothing."
         required: false
         default: ""
   schedule:
@@ -113,7 +117,8 @@ jobs:
   # The mail reader measured, by hand only, per person from their own rows
   # (forusers.mjs signs in as the owner and names each approved person in
   # turn; the database shows each round that person's rows and nobody
-  # else's). Reads only: the reconciler runs here in report mode only, never in its writing mode.
+  # else's). Reads only, except audit mailreconcile-apply (main + confirm only, owner-approved): the
+  # reconciler's writing mode, then its report again and the read-back.
   # Counts only: never an address, a subject or a word of any mail.
   audit:
     if: ${{ inputs.audit }}
@@ -161,6 +166,7 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           AUDIT: ${{ inputs.audit }}
           NOTICES_PUBLISHED_AT: ${{ inputs.published_at }}
+          CONFIRM: ${{ inputs.confirm }}
         run: |
           set -uo pipefail
           case "$AUDIT" in
@@ -168,6 +174,15 @@ jobs:
             rejectaudit) node forusers.mjs rejectaudit.mjs ;;
             # Every class (rejections, interviews, offers): the plan, flags and walk-back counts. Report only: this workflow never writes.
             mailreconcile) node forusers.mjs mailreconcile.mjs ;;
+            # apx-rec: the ONE writing mode, owner-approved (accurate, idempotent reconciliation): from main only and
+            # only with confirm=apply-mail-reconcile. Each person's own rows through public.mail_reconcile and
+            # public.mail_refile (which check every rule again); then the report again, and the read-back verdict
+            # (every planned write answered, none refused; 0 status changes and 0 writes left). Counts only.
+            mailreconcile-apply)
+              if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$CONFIRM" != "apply-mail-reconcile" ]; then echo "mailreconcile-apply: main and confirm=apply-mail-reconcile only; nothing written"; exit 1; fi
+              node forusers.mjs mailreconcile.mjs --apply | tee "$RUNNER_TEMP/reconcile-apply.txt"
+              node forusers.mjs mailreconcile.mjs | tee "$RUNNER_TEMP/reconcile-after.txt"
+              node mailreconcile.mjs --readback "$RUNNER_TEMP/reconcile-apply.txt" "$RUNNER_TEMP/reconcile-after.txt" ;;
             # The gate itself (noticecheck.mjs) with this branch's reader, then each miss explained.
             notices) node forusers.mjs noticecheck.mjs; node forusers.mjs mailaudit.mjs notices ;;
             corpus) git show origin/main:src/lib/classify.server.ts > "$RUNNER_TEMP/classify.server.ts" && git show origin/main:src/lib/maillinks.ts > "$RUNNER_TEMP/maillinks.ts" && MAILAUDIT_BASE="$RUNNER_TEMP" node mailaudit.mjs corpus ;;

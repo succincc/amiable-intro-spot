@@ -210,6 +210,16 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/mailreconcile.mjs | tee "$RUNNER_TEMP/mailreconcile.txt"
+      # apx-rec: --apply readiness on production-shaped made-up mail (rejection after interview, withdrawn job,
+      # same-title twins, an offer that stands, another person's employer): the report writes nothing, --apply
+      # writes exactly the plan with evidence, a second --apply changes nothing, the read-back says DONE.
+      - name: Mailbox reconciliation --apply readiness (isolated, synthetic)
+        if: ${{ !cancelled() }}
+        env:
+          E2E_MIGRATIONS: "1"
+        run: |
+          set -o pipefail
+          node loadtest/e2e/mailreconcile2.mjs | tee "$RUNNER_TEMP/mailreconcile2.txt"
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size

@@ -182,14 +182,43 @@ export function tally(list, now = Date.now()) {
     judged: old14.length,
     judgedInterviews: iv14,
     ci: old14.length >= FLOOR ? wilson(iv14, old14.length) : null,
+    // apx-rec: the employer response rate over the same applications old enough to judge, with its interval.
+    judgedResponses: old14.filter((r) => r.o.answered).length,
+    rci: old14.length >= FLOOR ? wilson(old14.filter((r) => r.o.answered).length, old14.length) : null,
   };
 }
 
 /** One cohort's line. */
 export function tallyLine(t) {
   const head = `${t.n} sent: receipt ${t.receipts}, employer response ${t.responses}, rejected ${t.rejections}, interview ${t.interviews}, offer ${t.offers}; too young to judge: ${t.young14} under 14 d, ${t.young30} under 30 d`;
-  if (!t.ci) return `${head}; interview rate: too few to tell (${t.judged} old enough, fewer than ${FLOOR})`;
-  return `${head}; interview rate ${t.judgedInterviews}/${t.judged} = ${pct(t.ci.p)} [95% ${pct(t.ci.lo)}-${pct(t.ci.hi)}]`;
+  if (!t.ci) return `${head}; interview rate: too few to tell (${t.judged} old enough, fewer than ${FLOOR}); response rate: too few to tell`;
+  const resp = t.rci ? `; response rate ${t.judgedResponses}/${t.judged} = ${pct(t.rci.p)} [95% ${pct(t.rci.lo)}-${pct(t.rci.hi)}]` : "";
+  return `${head}; interview rate ${t.judgedInterviews}/${t.judged} = ${pct(t.ci.p)} [95% ${pct(t.ci.lo)}-${pct(t.ci.hi)}]${resp}`;
+}
+
+/** apx-rec: the maturity band of an application (its age): no rate is ever drawn from the immature one. */
+export function maturityOf(appliedAt, now = Date.now()) {
+  const a = ts(appliedAt);
+  if (a === null) return "not dated";
+  const d = (now - a) / DAY;
+  return d < WINDOWS[0] ? `under ${WINDOWS[0]} d (immature)` : d < WINDOWS[1] ? `${WINDOWS[0]}-${WINDOWS[1] - 1} d (judging)` : `${WINDOWS[1]} d and over (settled)`;
+}
+
+/** apx-rec: cohorts by maturity, each with response and interview rates and intervals; the immature band prints counts only. */
+export function maturityLines(rows, now = Date.now()) {
+  const g = {};
+  for (const r of rows) (g[maturityOf(r.j.applied_at, now)] ??= []).push(r);
+  const order = [`under ${WINDOWS[0]} d (immature)`, `${WINDOWS[0]}-${WINDOWS[1] - 1} d (judging)`, `${WINDOWS[1]} d and over (settled)`, "not dated"];
+  const out = ["  by maturity (age of the application; no rate from an immature cohort):"];
+  for (const k of order) {
+    const list = g[k];
+    if (!list?.length) continue;
+    if (k.includes("immature") || k === "not dated") {
+      const t = tally(list, now);
+      out.push(`    ${k}: ${t.n} sent; so far: receipt ${t.receipts}, employer response ${t.responses}, rejected ${t.rejections}, interview ${t.interviews}, offer ${t.offers}; no rate: too young to tell`);
+    } else out.push(`    ${k}: ${tallyLine(tally(list, now))}`);
+  }
+  return out;
 }
 
 /** The report's lines. Pure, so it is tested. */
@@ -217,6 +246,7 @@ export function cohortReport({ jobs = [], events = [], emails = [], bar = null, 
     const ci = wilson(k, old30.length);
     lines.push(`  at ${WINDOWS[1]} days: ${k}/${old30.length}${ci ? ` = ${pct(ci.p)} [95% ${pct(ci.lo)}-${pct(ci.hi)}]` : ""}; offers ${all.offers}`);
   }
+  lines.push(...maturityLines(rows, now));
   for (const [name, of] of Object.entries(COHORTS)) {
     const g = {};
     for (const r of rows) (g[of(r)] ??= []).push(r);

@@ -245,26 +245,26 @@ own.
 - **Reconciliation of uncertain submissions with receipts.** The mailbox
   pass matches receipts to held postings (receiptmatch.ts). After recovery
   it needs only the mailbox to read the outage window (next section).
-  `reconcile.mjs` is not built.
+  `reconcile.mjs` (verify.yml) counts held postings against receipts after
+  recovery: built and tested on isolated data (fc-resilience.md row 11);
+  not yet run in production.
 
 ### Gmail during downtime
 
-There is no stored sync cursor (finding confirmed by fc/mail,
-`src/lib/mail-downtime.test.ts` on fc/mail).
+Built since (fc-resilience row 10; migration 20261204110000_mail_catchup_cursor,
+applied in production): a stored per-person cursor. `mail.yml` runs
+`node forusers.mjs mailcatchup.mjs` every hour, which asks the panel's sync
+route for a catch-up from the cursor, oldest first, each message filed once by
+its Gmail id, the cursor moved only past what was recorded, and asked again
+while there is more (`src/lib/mailcatchup.server.ts`, `mailcatchup.mjs`).
+Built and tested on isolated data; **not yet production-verified**: read one
+mail.yml run's "Catch up each person's mailbox" step to confirm it uses the
+cursor (inventory D3).
 
-- **No sync point to advance.** Each reading asks Gmail for a rolling
-  window: the cron tick reads `in:inbox newer_than:6h`, at most 30 messages,
-  newest first. Mail is filed by message id, so a repeat reading files
-  nothing twice. A failed reading cannot move a sync point past mail,
-  because there is none.
-- **The gap.** An outage or a failing mailbox longer than 6 hours, or more
-  than 30 messages in 6 hours, loses the older mail for the cron.
-- **This outage.** It lasted 55 minutes, so the next reading per person
-  covers it.
-- **The fix, not built.** Keep a last-good time that advances only when a
-  reading filed everything with 0 errors. When that time is older than 6
-  hours, read `after:<last-good − 30 min>`, capped at 7 days, and page past
-  30 messages.
+Before it (kept for the record): each reading asked Gmail for a rolling
+window (`in:inbox newer_than:6h`, at most 30 messages), so an outage longer
+than 6 hours, or more than 30 messages in 6 hours, lost the older mail for
+the cron.
 - **One-off catch-up.** POST `/api/public/email/sync` with
   `{"query":"in:inbox newer_than:2d","max":200}` per person, in a granted
   slot. This route also sends approved replies.

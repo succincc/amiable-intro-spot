@@ -8821,7 +8821,13 @@ if (process.features?.typescript) {
      /revoke all on function public\.mail_reconcile\(text, text, uuid, text\) from public, anon;/.test(sql), /\bexecute\s+(?!on\b)/i.test(sql.replace(/grant execute|for each row execute/gi, "")), /\btemp(?:orary)? table\b/i.test(sql)],
     [true, true, true, true, false, false]);
   const yml = fs.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
-  check("mail.yml: the audit is by hand, reads only, never --apply", [/inputs\.audit/.test(yml), /--apply/.test(yml)], [true, false]);
+  // apx-rec: the owner approved accurate, idempotent reconciliation: the ONLY --apply in mail.yml is the reconciler's, behind main + confirm, followed by its read-back.
+  const applies = yml.match(/^.*--apply.*$/gm) ?? [];
+  check("mail.yml: the audit is by hand; its one writing mode is mailreconcile --apply, from main and with confirm only, then the report again and the read-back",
+    [/inputs\.audit/.test(yml), applies.length, applies.every((l) => /node forusers\.mjs mailreconcile\.mjs --apply/.test(l)),
+     /mailreconcile-apply\)\n\s+if \[ "\$GITHUB_REF" != "refs\/heads\/main" \] \|\| \[ "\$CONFIRM" != "apply-mail-reconcile" \]; then [^\n]*exit 1; fi\n\s+node forusers\.mjs mailreconcile\.mjs --apply/.test(yml),
+     /node mailreconcile\.mjs --readback/.test(yml), /rejectaudit\.mjs --apply|questionclean|mailaudit\.mjs --apply/.test(yml)],
+    [true, 1, true, true, true, false]);
 }
 {
   // fc-thru2: a pass put back for having just got past a sign-in wall goes on to the application in the same window, once (signinagain.mjs).
@@ -10469,6 +10475,94 @@ if (process.features?.typescript) {
   check("evidence: secret labels in any spelling, and secret values under any label, are never kept; ordinary answers are",
     [ev.keepable(labels.map((q) => ({ q, a: "1990-01-01" }))).length, ev.keepable(values).length, ev.keepable(ordinary).length, ev.labelWords("S.S.N."), ev.labelWords("socialSecurityNumber"), ev.secretValue("4111111111111112")],
     [0, 0, 6, "ssn", "social security number", false]);
+// apx-rec: the reconciler's read-back (mail.yml audit mailreconcile-apply) and an interview on file before its application's rejection counted as history, not flagged.
+{
+  const fsx = await import("node:fs");
+  const src = fsx.readFileSync(new URL("./mailreconcile.mjs", import.meta.url), "utf8");
+  const per = (mode, w, m) => `mailreconcile, 365 days, ${mode}: applications 3, inbound messages 4\n  status changes the rules allow (one an application): ${m} {}\n  writes with --apply: mail_reconcile ${w}, mail_refile 0\n  another person's applications set aside: 0`;
+  const { readBack } = await import("./mailreconcile.mjs");
+  const applyLog = `${per("APPLY", 3, 2)}\n  applied: {"rejection moved":2,"rejection filed":1}\n${per("APPLY", 0, 0)}\n  applied: {}`;
+  const done = readBack(applyLog, `${per("report only", 0, 0)}\n${per("report only", 0, 0)}`);
+  const left = readBack(applyLog, `${per("report only", 1, 1)}\n${per("report only", 0, 0)}`);
+  const refused = readBack(`${per("APPLY", 2, 2)}\n  applied: {"rejection moved":1,"rejection refused 500":1}`, per("report only", 0, 0));
+  const missing = readBack(`${per("APPLY", 2, 2)}\n  applied: {"mail_reconcile not on the database: nothing written":1}`, per("report only", 0, 0));
+  const onePersonOnly = readBack(applyLog, per("report only", 0, 0));
+  const held = readBack(`${per("APPLY", 2, 2)}\n  applied: {"rejection moved":1,"rejection held: application not found":1}`, per("report only", 0, 0));
+  check("mailreconcile read-back: DONE only when every planned write was answered, none refused, the function present, every person read again, and nothing left",
+    [done.ok, done.planned, done.answered, left.ok, left.leftMoves, refused.ok, refused.refused, missing.ok, onePersonOnly.ok, readBack("", "").ok, held.ok, held.refused,
+     /const pastInterview = filed && full\.reason === "an interview older than \(or undated against\) the rejection"\n\s+&& Date\.parse\(m\.received_at \?\? ""\) < Date\.parse\(rejectedAt\.get\(full\.job_id\) \?\? ""\);\n\s+if \(full\.action === "flag" && !pastInterview\) inc\(flags, full\.reason\);/.test(src)],
+    [true, 3, 3, false, 1, false, 1, false, false, false, false, 1, true]);
+  if (process.features?.typescript) {
+    const rc = await import("./mailreconcile.mjs");
+    const { planRejections } = await import("./rejectaudit.mjs");
+    const lib = await rc.libs();
+    const jobs = [{ id: "j1", user_id: "u1", company: "Driftwood Logistics", title: "Planner", status: "rejected" }];
+    const inv = { message_id: "i1", thread_id: "t1", category: "interview", job_id: "j1", from_addr: "hr@driftwoodlogistics.com", subject: "Interview invitation - Planner", body: "Thank you for applying to Driftwood Logistics. We would like to invite you to a phone interview for the Planner role. Please reply with your availability." };
+    const plan = (at, rejAt) => rc.planReconcile({ jobs, mail: [{ ...inv, received_at: at }], events: rejAt ? [{ job_id: "j1", kind: "rejected", at: rejAt }] : [], own: "me@example.test", owner: "u1", lib, planRejections });
+    const before = plan("2026-11-10T10:00:00Z", "2026-11-20T10:00:00Z");
+    const after = plan("2026-11-25T10:00:00Z", "2026-11-20T10:00:00Z");
+    const undated = plan("2026-11-10T10:00:00Z", null);
+    check("mailreconcile: an interview on file under its application before that application's rejection is history (no flag); one after it, or undated against it, is still the person's; nothing moves",
+      [Object.keys(before.flags).length, Object.keys(after.flags), Object.keys(undated.flags), before.moves.length + after.moves.length + undated.moves.length],
+      [0, ["an interview after a rejection: for the person"], ["an interview older than (or undated against) the rejection"], 0]);
+  }
+}
+// apx-rec: the resume reader keeps the employer and the place apart whichever order they were written in, stops a role at a
+// section heading (education is never a role's bullet), and the held-out made-up pages carry no unsupported claim.
+{
+  const { structureResume } = await import("./tailor.mjs");
+  const L = (...x) => x.join("\n");
+  const tpl = (a, b) => L("Pat Example", "person9@example.test | 555-010-0199 | Lakeport, PA", "Warehouse associate with four years of picking, packing and receiving in a regional distribution center.",
+    "Warehouse Associate", a, b, "Mar 2021 - Present", "Picked and packed 180 orders per shift using handheld RF scanners.", "Received inbound trailers and checked counts against packing slips.",
+    "Stock Clerk", a, b, "Jun 2019 - Feb 2021", "Restocked shelves and rotated seasonal displays every week.", "Education", "Some college coursework, Lakeport Community College");
+  const one = structureResume(tpl("Example Distribution Co.", "Lakeport, PA"));
+  const two = structureResume(tpl("Lakeport, PA", "Example Distribution Co."));
+  const firm = structureResume(tpl("Smith & Jones, PA", "Lakeport, PA"));
+  const both = structureResume(tpl("Harbor Point, PA", "Lakeport, PA"));
+  const remote = structureResume(tpl("Example Apps Inc", "Remote"));
+  const lawPc = structureResume(tpl("Remote", "Doe Law, PC"));
+  check("resume reader: employer and place apart in either order (swapped only when exactly one reads as a place); a role stops at a section heading; an undated school under Education is education",
+    [one.experience[0].company, one.experience[0].location, two.experience[0].company, two.experience[0].location, firm.experience[0].company, both.experience[0].company,
+     one.experience.at(-1).bullets.some((b) => /college/i.test(b)), one.education[0]?.school, one.education[0]?.degree,
+     remote.experience[0].company, remote.experience[0].location, lawPc.experience[0].company, lawPc.experience[0].location],
+    ["Example Distribution Co.", "Lakeport, PA", "Example Distribution Co.", "Lakeport, PA", "Smith & Jones, PA", "Lakeport, PA", false, "Lakeport Community College", "Some college coursework", "Example Apps Inc", "Remote", "Doe Law, PC", "Remote"]);
+  const H = await import("./resumeheldout.mjs");
+  const { tailorFirst, recordSource } = await import("./inhousefirst.mjs");
+  const { judgeResume } = await import("./resumejudge.mjs");
+  let pages = 0, traps = 0, hard = 0, unsupported = 0;
+  for (const person of H.HELD_OUT) {
+    const record = recordSource(person.profile, [], []);
+    for (const job of person.postings) {
+      const f = await tailorFirst({ job, profile: person.profile, apiKey: null }).catch(() => null);
+      if (!f?.text) continue;
+      pages++;
+      traps += H.trapsOnPage(f.text, job.traps, record).length;
+      hard += H.hardFactsMissing(f.text, record).length;
+      unsupported += judgeResume({ text: f.text, source: record, job, profile: person.profile }).accuracy.unsupported;
+    }
+  }
+  check("resume held-out (made up, in-house first): 9 pages composed; no posting bait term, no hard fact outside the record, no unit the judge finds unsupported",
+    [pages, traps, hard, unsupported, H.trapsOnPage("Operated a forklift; SAP cycle counts", ["SAP", "forklift"], "warehouse"), H.hardFactsMissing("Led 25 people; CPA", "led people")], [9, 0, 0, 0, ["SAP", "forklift"], ["number", "acronym"]]);
+}
+// apx-rec: cohorts by maturity, with the response rate beside the interview rate (Wilson 95%), never a rate from an immature cohort.
+{
+  const C = await import("./cohorts.mjs");
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const ago = (d) => new Date(now - d * 86_400_000).toISOString();
+  const jobs = [
+    ...Array.from({ length: 35 }, (_, i) => ({ id: `s${i}`, status: i < 2 ? "interview" : i < 8 ? "rejected" : "applied", company: `Co${i % 5}`, title: "Clerk", applied_at: ago(31 + i) })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `j${i}`, status: "applied", company: "Mid", title: "Clerk", applied_at: ago(15 + i) })),
+    ...Array.from({ length: 9 }, (_, i) => ({ id: `y${i}`, status: i === 0 ? "interview" : "applied", company: "New", title: "Clerk", applied_at: ago(1 + i) })),
+  ];
+  const lines = C.cohortReport({ jobs, emails: [], now, days: 365 });
+  const at = lines.findIndex((l) => /^  by maturity/.test(l));
+  const band = (re) => lines.slice(at + 1, at + 5).find((l) => re.test(l)) ?? "";
+  check("cohorts by maturity: the immature band counts only (even with an interview in it), the judging band under the floor says too few to tell for both rates, the settled band prints both rates with intervals",
+    [at > 0, /^    under 14 d \(immature\): 9 sent; so far: .*interview 1.*; no rate: too young to tell$/.test(band(/immature/)), /= \d/.test(band(/immature/)),
+     /^    14-29 d \(judging\): 12 sent.*interview rate: too few to tell \(12 old enough, fewer than 30\); response rate: too few to tell$/.test(band(/judging/)),
+     /^    30 d and over \(settled\): 35 sent.*interview rate 2\/35 = 5\.7% \[95% 1\.6%-18\.6%\]; response rate 8\/35 = 22\.9% \[95% 12\.1%-39%\]$/.test(band(/settled/)),
+     C.maturityOf(null), C.maturityOf(ago(13.9), now), C.maturityOf(ago(14), now)],
+    [true, true, false, true, true, "not dated", "under 14 d (immature)", "14-29 d (judging)"]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
