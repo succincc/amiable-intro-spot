@@ -400,10 +400,10 @@ Exact prompt:
 
 ## 8. Tests
 
-- `npx vitest run src/lib/`: 101 files (93 passed, 8 skipped), 945 tests passed, 40 skipped.
+- `npx vitest run src/lib/`: 101 files (93 passed, 8 skipped), 947 tests passed, 40 skipped.
   New: `mail-corpus.test.ts` (corpus bars, no false rejection, no missed
   rejection, `rejectionOf`), `mailstatus.test.ts` (placement, precedence,
-  reconciler plan and idempotency), `rejections.test.ts`, 4 ingest cases in
+  reconciler plan and idempotency, the interview margin), `rejections.test.ts`, 5 ingest cases in
   `email-ingest.test.ts`, 2 catch-up cases in `urgent-server.test.ts`.
   Existing classifier, receipt, moments, urgent, comms suites unchanged and
   passing.
@@ -417,4 +417,4 @@ Exact prompt:
   `mail-pipeline.e2e.test.ts` 7 passed, `comms.e2e.test.ts` 8 passed.
 - Reconciler end to end on the local stack: section 3.
 - SQL: `loadtest/mail-outcomes.test.sql` all passed; `loadtest/dbsec.test.sql`
-  ok with the migration; the migration applied twice is idempotent.
+  ok with the migration; `archive`, `adaptive`, `intel` and `comms` SQL tests pass on a clean database with every migration; the migration applied twice is idempotent.
