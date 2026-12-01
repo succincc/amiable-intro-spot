@@ -63,7 +63,7 @@ jobs:
       # (never one pressed or held; the claim's cap, STOP and radius still
       # apply); what is left kept for the panel. Each person's own rows.
       - name: Resolve All, for the panel's button
-        if: github.event.action == 'resolve'
+        if: ${{ !cancelled() && github.event.action == 'resolve' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
