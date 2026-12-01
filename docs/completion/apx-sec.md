@@ -44,11 +44,11 @@ No High or Critical finding remains open in the code read. A7 is fixed; A8 is a 
 | Case | Covered by | Status |
 |---|---|---|
 | Browser install fails (Ubuntu mirror "Could not wait for server fd") | every workflow's install now 3 tries with 30/60 s pauses (13 workflows, 16 installs; apply.yml already had it) | built; unit: every install is in the loop, and the loop itself survives 2 failures and fails the step on the 3rd (fake npx) |
-| Worker killed mid-round / at Submit | e2e scenarios `killed-mid-submit`, `signal-at-submit` | run on this branch: see CI below |
-| Database slow / outage mid-round → exit 75, breaker, canary restore | `loadtest/e2e/outage.mjs` (quiet.mjs exits 75 on a gone database) | run on this branch: see CI below |
-| AI provider exhaustion | e2e scenario `ai-quota` | run on this branch |
-| Scheduler interruption / duplicate requests | `start-stop`, `cap-at-submit` (two rounds at once), loadtest claims at 2/8/16/30 workers, fastlane race | loadtest + e2e on this branch |
-| Failed / partial migration | loadtest "partly migrated production schema" step (twice, documented order) | loadtest on this branch |
+| Worker killed mid-round / at Submit | e2e scenarios `killed-mid-submit`, `signal-at-submit` | passed on this branch (e2e 46705550096) |
+| Database slow / outage mid-round → exit 75, breaker, canary restore | `loadtest/e2e/outage.mjs` (quiet.mjs exits 75 on a gone database) | passed on this branch (e2e 46705550096) |
+| AI provider exhaustion | e2e scenario `ai-quota` | passed on this branch (e2e 46705550096) |
+| Scheduler interruption / duplicate requests | `start-stop`, `cap-at-submit` (two rounds at once), loadtest claims at 2/8/16/30 workers, fastlane race | passed (loadtest 46702965844, e2e 46705550096) |
+| Failed / partial migration | loadtest "partly migrated production schema" step (twice, documented order) | passed (loadtest 46702965844) |
 | G5: a runner's request answered 403 "not a person with a workspace" while the database was down | `src/lib/whofor.server.ts` `nobodyHere`: asks the database once more; 503 + Retry-After when it cannot answer, the 403 only when it can. Seven engine routes (not tick.ts, outside this brief). Callers treat any non-200 the same (sweep.yml: bounded, 3 in a row stops), so nothing else changes | built; `src/lib/whofor.test.ts` (2) |
 
 ## 3b. Inventory items (area F, resilience of G)
@@ -77,7 +77,7 @@ Owner check (no workflow needed): GitHub Settings → Actions → General → Wo
 | loadtest 46700217408 (sizes 2) | 2db4c25 | failure in one step: "not in the rollout: 20261206150000_access_gate.sql" (the migration was not yet listed in docs/LOVABLE-ACTIVATION.md); fixed in 09d9277. sec-isolation and removal passed in that run |
 | checks 46702960656 | 27f8660 | success (all five jobs; the browser install steps now carry the retry loop) |
 | loadtest 46702965844 (sizes 2) | 27f8660 | success: claims at 2/8/16/30 workers "every posting taken exactly once", removal OK (twice), sec-isolation ok (full structure and the partly migrated one, access_gate applied twice in the rollout order) |
-| e2e 46705550096 (sizes 2; scenarios ai-quota, killed-mid-submit, signal-at-submit, cap-at-submit, start-stop; outage true) | 27f8660 | see hand-back |
+| e2e 46705550096 (sizes 2; scenarios ai-quota, killed-mid-submit, signal-at-submit, cap-at-submit, start-stop; outage true) | 27f8660 | success: sizes 2 "no posting sent twice, no person's details on another's"; scenarios 5 of 5 passed (ai-quota: 30 of 30 model calls refused, round exit 0, 0 people in error; signal-at-submit: 3 presses being written when stopped, 0 marked after the stop; cap-at-submit: 0 sent after the cap was lowered; start-stop: 0 sent to stopped people after the stop; killed-mid-submit passed); outage: "every check passed" (the round during the outage suspended at once) |
 
 Local: unit 1180/1180; vitest accessgate (9), whofor (2), enginekey, sync-scripts, scope: passed; tsc clean; engine eslint clean; wfcheck 54 files, 0 problems; sec-isolation on a fresh full structure with the new migration: ok.
 
