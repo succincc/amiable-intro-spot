@@ -10475,6 +10475,7 @@ if (process.features?.typescript) {
   check("evidence: secret labels in any spelling, and secret values under any label, are never kept; ordinary answers are",
     [ev.keepable(labels.map((q) => ({ q, a: "1990-01-01" }))).length, ev.keepable(values).length, ev.keepable(ordinary).length, ev.labelWords("S.S.N."), ev.labelWords("socialSecurityNumber"), ev.secretValue("4111111111111112")],
     [0, 0, 6, "ssn", "social security number", false]);
+}
 // apx-rec: the reconciler's read-back (mail.yml audit mailreconcile-apply) and an interview on file before its application's rejection counted as history, not flagged.
 {
   const fsx = await import("node:fs");
@@ -10563,6 +10564,7 @@ if (process.features?.typescript) {
      /^    30 d and over \(settled\): 35 sent.*interview rate 2\/35 = 5\.7% \[95% 1\.6%-18\.6%\]; response rate 8\/35 = 22\.9% \[95% 12\.1%-39%\]$/.test(band(/settled/)),
      C.maturityOf(null), C.maturityOf(ago(13.9), now), C.maturityOf(ago(14), now)],
     [true, true, false, true, true, "not dated", "under 14 d (immature)", "14-29 d (judging)"]);
+}
 // apx/perf: the peek before a lane installs a browser (peek.mjs).
 {
   const pk = await import("./peek.mjs");
