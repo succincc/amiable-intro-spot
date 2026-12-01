@@ -23,7 +23,9 @@ with gzip.open(out, "wt") as f:
             print(f"no employers file for one state asked; skipped", flush=True)
             continue
         locs = sorted(glob.glob(os.path.join(src, f"loc-*-{st}.parquet")))
-        zq = f"(select employer_key, mode(zip3) as zip3 from read_parquet({json.dumps(locs).replace(chr(34), chr(39))}) group by 1)" if locs else "(select null::varchar as employer_key, null::varchar as zip3 where false)"
+        # The ZIP3 most of its locations are in; a tie goes to the lowest ZIP3 (the same answer on every run and DuckDB version).
+        src_l = f"read_parquet({json.dumps(locs).replace(chr(34), chr(39))})"
+        zq = f"(select employer_key, zip3 from (select employer_key, zip3, row_number() over (partition by employer_key order by count(*) desc, zip3) as rn from {src_l} where zip3 is not null group by 1, 2) where rn = 1)" if locs else "(select null::varchar as employer_key, null::varchar as zip3 where false)"
         q = f"select e.name, e.domain, e.state, e.sources[1], e.class, e.locations, e.size_hint, e.promise, z.zip3 from read_parquet('{emp}') e left join {zq} z using (employer_key) where e.domain is not null order by e.promise desc"
         for name, domain, state, source, cls, locations, size, promise, zip3 in con.execute(q).fetchall():
             f.write(json.dumps({"name": name, "domain": domain, "state": state, "source": source, "class": cls, "locations": locations, "size": size, "promise": promise, "zip3": zip3}) + "\n")
