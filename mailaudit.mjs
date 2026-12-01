@@ -157,10 +157,8 @@ async function auditMain() {
   process.env.REJECTAUDIT_DAYS = String(days);
   const reader = await signedIn();
   const ra = await import("./rejectaudit.mjs");
-  const { since } = await import("./reporting.mjs");
   const jobs = (await reader.all("jobs?select=id,company,title,url,status,ats,applied_at,submitted_at&status=in.(applied,interview,offer,rejected,needs_help)&order=id.asc")) ?? [];
-  const cols = "message_id,thread_id,job_id,category,from_addr,to_addr,subject,body,received_at";
-  const mail = (await reader.all(`emails?select=${cols},kind&direction=eq.in&received_at=gte.${since(days)}&order=id.asc`)) ?? (await reader.all(`emails?select=${cols}&direction=eq.in&received_at=gte.${since(days)}&order=id.asc`)) ?? [];
+  const mail = await ra.loadMail(reader, days);
   const events = (await reader.all("job_events?select=job_id,kind,at&kind=in.(interview,offer,rejected)&order=id.asc")) ?? [];
   const [profile] = (await reader.rows("profile?select=email&limit=1")) ?? [];
   const lib = { ...(await import("./src/lib/classify.server.ts")), ...(await import("./src/lib/mailstatus.ts")), planLines: ra.planLines };

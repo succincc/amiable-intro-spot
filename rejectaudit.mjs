@@ -145,11 +145,31 @@ export function planLines(plan, byId = new Map()) {
   return lines;
 }
 
-async function load({ all, rows }, days) {
+/**
+ * One person's inbound mail of the last `days`: light columns in pages, then
+ * the words in batches of 50 with a pause between, so a database under load
+ * is asked for little at a time. Nothing of it is printed.
+ */
+export async function loadMail({ all, rows }, days, { batch = 50, pauseMs = 150 } = {}) {
   const { since } = await import("./reporting.mjs");
+  const cols = "message_id,thread_id,job_id,category,from_addr,to_addr,subject,received_at";
+  const mail = (await all(`emails?select=${cols},kind&direction=eq.in&received_at=gte.${since(days)}&order=id.asc`))
+    ?? (await all(`emails?select=${cols}&direction=eq.in&received_at=gte.${since(days)}&order=id.asc`)) ?? [];
+  const byId = new Map(mail.map((m) => [String(m.message_id), m]));
+  const ids = [...byId.keys()];
+  for (let i = 0; i < ids.length; i += batch) {
+    const list = ids.slice(i, i + batch).map((m) => `"${m.replace(/"/g, "")}"`).join(",");
+    const got = (await rows(`emails?select=message_id,body&message_id=in.(${encodeURIComponent(list)})`)) ?? [];
+    for (const g of got) { const m = byId.get(String(g.message_id)); if (m) m.body = g.body ?? ""; }
+    if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
+  }
+  return mail;
+}
+
+async function load(reader, days) {
+  const { all, rows } = reader;
   const jobs = (await all("jobs?select=id,company,title,url,status,ats,applied_at,submitted_at&status=in.(applied,interview,offer,rejected,needs_help)&order=id.asc")) ?? [];
-  const mail = (await all(`emails?select=message_id,thread_id,job_id,category,kind,from_addr,to_addr,subject,body,received_at&direction=eq.in&received_at=gte.${since(days)}&order=id.asc`))
-    ?? (await all(`emails?select=message_id,thread_id,job_id,category,from_addr,to_addr,subject,body,received_at&direction=eq.in&received_at=gte.${since(days)}&order=id.asc`)) ?? [];
+  const mail = await loadMail(reader, days);
   const events = (await all("job_events?select=job_id,kind,at&kind=in.(interview,offer,rejected)&order=id.asc")) ?? [];
   const [profile] = (await rows("profile?select=email&limit=1")) ?? [];
   return { jobs, mail, events, own: profile?.email ?? "" };
