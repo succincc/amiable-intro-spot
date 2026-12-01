@@ -2264,7 +2264,10 @@ async function buildResumePdf(context, text, profile, jobId) {
 let EMPLOYMENT_WANT = { types: null, unknown: true };
 
 function portalPassword(rules = {}) {
-  const own = String(AP_PASSWORD ?? "");
+  // The owner's own panel password only in the owner's own round (no AP_ACT_AS): a
+  // member's portal account always gets a password made for it, never the owner's,
+  // which the member could otherwise read back from their own saved account.
+  const own = process.env.AP_ACT_AS ? "" : String(AP_PASSWORD ?? "");
   // Sixteen at least: a Workday portal refused a shorter one in its own
   // words, "password must include a minimum of 16 characters", twice a
   // round for three rounds. One made here is twenty, unless the portal
