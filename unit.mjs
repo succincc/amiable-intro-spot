@@ -8073,6 +8073,11 @@ if (process.features?.typescript) {
     mj.siteBase("https://myjobs.adp.com/fixturesite/cx/job-listing"), mj.siteBase("https://evil.test/fixturesite/cx"), mr.title, mr.location, mr.href, mr.posted_at, mr.description, mj.myjobsRow({ reqId: "1" }, "s"),
     pt.asked, pt.total, pt.requisitions.length,
   ], ["https://myjobs.adp.com/fixturesite", null, "Receiving Clerk", "Edison, NJ", "https://myjobs.adp.com/fixturesite/cx/job-details?reqId=9001", "2026-11-28T00:00:00.000Z", "Count stock.\nKeep the dock.", null, 2, 22, 21]);
+  check("adpmyjobs (decision 4): each posting's route — an application off ADP at a hiring system the engine applies on is actionable; ADP's own Apply (the person's sign-in with an emailed code) or no online application is the person's, with the hand-off note", [
+    mj.myjobsRoute({ reqId: "1", canApply: true }).route, mj.myjobsRoute({ reqId: "1", canApply: false }).route,
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://acme.wd1.myworkdayjobs.com/en-US/External/job/X_1" }).route, mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://myjobs.adp.com/acme/cx/apply" }).route,
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "http://acme.wd1.myworkdayjobs.com/x" }).route, mr.route.route, /apply yourself/.test(mj.myjobsHandoffNote(mj.myjobsRoute({}).reason)),
+  ], ["person", "person", "auto", "person", "person", "person", true]);
   process.env.PLATXPROBE_IMPORT_ONLY = "1";
   const px = await import("./platxprobe.mjs");
   const sc = px.systemCounts(["browser: runs on adp at myjobs.adp.com, read by its own job", "runs on paylocity at recruiting.paylocity.com", "runs on adp at workforcenow.adp.com", "runs on icims at careers-acme.icims.com", "no system"]);

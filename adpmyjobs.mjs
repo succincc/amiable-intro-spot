@@ -18,8 +18,12 @@
 //
 // The application on myjobs is ADP's: its posting offers the person's ADP
 // sign-in (a one-time code by email: `isOtpLoginEnabled`), which stays the
-// person's (fc-plat row 5). So postings are only reported here, and saved to
-// the queue only when the owner says so (ADP_MYJOBS_SAVE=1 with APPLY=true).
+// person's (fc-plat row 5). Owner's decision 4: eligible postings are queued
+// (ADP_MYJOBS_SAVE on unless set to "0", with APPLY=true), each marked with
+// its route (myjobsRoute): automatically actionable goes to the queue as any
+// posting; one that needs the person's sign-in or intervention goes straight
+// to their "apply yourself" list (needs_help / apply_yourself, the hand-off
+// path boardroute.mjs uses), with the reason, never into an attempt.
 //
 // Free: a public-repo runner and public pages. Logs: counts only.
 
@@ -67,8 +71,29 @@ export function myjobsRow(r, site) {
     remote: /\bremote\b/i.test(`${title} ${location ?? ""}`),
     can_apply: r.canApply !== false,
     description: strip(r.jobDescription).slice(0, 12000),
+    route: myjobsRoute(r),
   };
 }
+
+/**
+ * A requisition's route (owner's decision 4):
+ *   { route: "auto" }    the engine can apply without the person: an
+ *                        application off ADP at a hiring system it applies on
+ *                        (the requisition's own external apply address);
+ *   { route: "person", reason }  everything else: ADP's own Apply is the
+ *                        person's ADP sign-in (a one-time code by email), or
+ *                        the posting takes no application online.
+ * Nothing here signs in or presses anything.
+ */
+export function myjobsRoute(r, { known = /(myworkdayjobs|greenhouse|lever\.co|ashbyhq|smartrecruiters|icims|successfactors|oraclecloud|paylocity)\./i } = {}) {
+  if (r?.canApply === false) return { route: "person", reason: "this posting takes no application online on the employer's ADP site" };
+  const ext = [r?.externalApplyUrl, r?.applyUrl, r?.links?.find?.((l) => /apply/i.test(String(l?.rel ?? "")))?.href].find((u) => typeof u === "string" && /^https:\/\//i.test(u));
+  if (ext && !/\.adp\.com\//i.test(ext) && known.test(ext)) return { route: "auto", url: ext };
+  return { route: "person", reason: "ADP's Apply on this site asks for the person's own ADP sign-in (a one-time code sent by email)" };
+}
+
+/** The note on a posting set out for the person (its last_error). */
+export const myjobsHandoffNote = (why) => `This employer's ADP career site: ${why}. Open the posting and apply yourself; your resume for it and the answers you verified are ready on the posting.`.slice(0, 300);
 
 /** The list asked again page by page: `ask(url)` -> { count, jobRequisitions }; at most `cap` requisitions. */
 export async function pageThrough(firstUrl, first, ask, { cap = 300 } = {}) {
@@ -93,7 +118,7 @@ if (process.env.ADPMYJOBS_IMPORT_ONLY !== "1") {
   const SUPABASE_URL = process.env.SUPABASE_URL;
   const ANON_KEY = process.env.SUPABASE_ANON_KEY;
   const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-  const SAVE = process.env.APPLY === "true" && process.env.ADP_MYJOBS_SAVE === "1";
+  const SAVE = process.env.APPLY === "true" && process.env.ADP_MYJOBS_SAVE !== "0";
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) { console.error("Missing sign-in settings."); process.exit(1); }
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
@@ -120,7 +145,7 @@ if (process.env.ADPMYJOBS_IMPORT_ONLY !== "1") {
       if (s && !sites.has(s)) { sites.set(s, { name: e.name, page: /\/cx\//.test(u) ? u : `${s}/cx/job-listing` }); break; }
     }
   }
-  const tally = { employers: found.length, sites: sites.size, listSeen: 0, noList: 0, pagesAsked: 0, read: 0, rows: 0, canApply: 0, wanted: 0, fresh: 0, near: 0, saved: 0 };
+  const tally = { employers: found.length, sites: sites.size, listSeen: 0, noList: 0, pagesAsked: 0, read: 0, rows: 0, canApply: 0, wanted: 0, fresh: 0, near: 0, auto: 0, person: 0, saved: 0 };
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const context = await browser.newContext({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", locale: "en-US" });
@@ -151,8 +176,14 @@ if (process.env.ADPMYJOBS_IMPORT_ONLY !== "1") {
         keep.push(r);
       }
       console.log(`  ok ${name} — ${rows.length} of ${got.total} read (${got.asked} more page(s) asked), ${keep.length} wanted, fresh and in reach`);
-      if (!SAVE || !keep.length) continue;
-      const body = keep.slice(0, 25).map((r) => ({ url: r.href, apply_url: r.href, title: r.title, company: name, location: r.location, remote: r.remote, description: r.description, source: "adp-myjobs", ats: "adp", posted_at: r.posted_at, status: "new" }));
+      if (!SAVE) { for (const r of keep) tally[r.route.route === "auto" ? "auto" : "person"]++; continue; }
+      if (!keep.length) continue;
+      for (const r of keep) tally[r.route.route === "auto" ? "auto" : "person"]++;
+      // Each saved with its route: actionable to the queue, the rest straight to the person's list with why.
+      const body = keep.slice(0, 25).map((r) => ({
+        url: r.href, apply_url: r.route.route === "auto" ? r.route.url : r.href, title: r.title, company: name, location: r.location, remote: r.remote, description: r.description, source: "adp-myjobs", ats: r.route.route === "auto" ? null : "adp", posted_at: r.posted_at,
+        ...(r.route.route === "auto" ? { status: "new" } : { status: "needs_help", help_reason: "apply_yourself", last_error: myjobsHandoffNote(r.route.reason) }),
+      }));
       const saved = await db("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(body) }).catch(() => []);
       tally.saved += saved?.length ?? 0;
     } catch (e) {
@@ -162,7 +193,7 @@ if (process.env.ADPMYJOBS_IMPORT_ONLY !== "1") {
     }
   }
   await browser.close().catch(() => {});
-  console.log(`adp myjobs: ${SAVE ? "saving postings" : "report only (postings are saved only with ADP_MYJOBS_SAVE=1: the application is ADP's sign-in)"}`);
+  console.log(`adp myjobs: ${SAVE ? "saving postings, each with its route (actionable to the queue; the person's sign-in to their own list)" : "report only (APPLY off, or ADP_MYJOBS_SAVE=0)"}`);
   console.log(`result: ${JSON.stringify(tally)}`);
   process.exit(0);
 }

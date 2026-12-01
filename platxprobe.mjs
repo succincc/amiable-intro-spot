@@ -166,6 +166,34 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
         const again = await context.request.get(url.toString(), { headers: Object.fromEntries(Object.entries(h).filter(([k]) => !/^(cookie|host|content-length)$/i.test(k))), timeout: 30_000 }).catch((e) => ({ status: () => 0, json: async () => null, err: String(e?.message ?? e).slice(0, 60) }));
         const j2 = await again.json().catch(() => null);
         console.log(`    asked again for the next page: ${again.status()} ${again.err ?? ""}, ${j2?.jobRequisitions?.length ?? 0} item(s), same first item ${j2?.jobRequisitions?.[0]?.reqId === one.reqId ? "yes" : "no"}`);
+        if (process.env.PLATXPROBE_PART === "4" && one.reqId) {
+          // Owner's decision 4, research only: what ADP's Apply on a myjobs
+          // posting opens for a visitor. Every request but a page load is
+          // refused in this tab, so nothing can be sent; nothing is typed;
+          // a sign-in or a code shown is recorded and left.
+          const details = u.replace(/\/cx\/job-listing.*$/i, "") + `/cx/job-details?reqId=${encodeURIComponent(one.reqId)}`;
+          const dp = await context.newPage();
+          await dp.route("**/*", (route) => (route.request().method() === "GET" ? route.continue() : route.abort()));
+          await dp.goto(details, { waitUntil: "networkidle", timeout: 45_000 }).catch(() => {});
+          await pause(3000);
+          const apply = dp.getByRole("button", { name: /^\s*apply\s*$/i }).first();
+          const shown = await apply.isVisible().catch(() => false);
+          if (shown) await apply.click({ timeout: 6000 }).catch(() => {});
+          await pause(6000);
+          const after = [];
+          for (const f of dp.frames()) {
+            const one2 = await f.evaluate(() => {
+              const on = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+              return {
+                inputs: [...document.querySelectorAll("input")].filter(on).filter((i) => i.type !== "hidden").map((i) => i.type),
+                said: /\b(sign in|log in|password|verification code|one-time|create an account|continue as guest|apply as guest)\b/i.exec((document.body?.innerText ?? "").slice(0, 8000))?.[0]?.toLowerCase() ?? null,
+              };
+            }).catch(() => null);
+            if (one2) after.push(one2);
+          }
+          console.log(`    ADP's Apply (no request but page loads allowed): button ${shown ? "pressed" : "not shown"}; then ${JSON.stringify(after.map((a) => ({ inputs: a.inputs.reduce((m, t) => ({ ...m, [t]: (m[t] ?? 0) + 1 }), {}), said: a.said })).slice(0, 3))}; on ADP's host ${/adp\.com$/i.test(new URL(dp.url()).hostname) ? "yes" : "no"}`);
+          await dp.close().catch(() => {});
+        }
         if (process.env.PLATXPROBE_PART === "3" && one.reqId) {
           // A posting's own page, at the address the list's reqId gives: does it draw the posting, and what does its Apply ask?
           const details = u.replace(/\/cx\/job-listing.*$/i, "") + `/cx/job-details?reqId=${encodeURIComponent(one.reqId)}`;
@@ -191,7 +219,7 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
   }
 
   // 3. ---------------------------------------------------------------------
-  if (process.env.PLATXPROBE_PART === "3") icimsHosts.length = 0;
+  if (process.env.PLATXPROBE_PART === "3" || process.env.PLATXPROBE_PART === "4") icimsHosts.length = 0;
   console.log(`platxprobe: iCIMS portals named ${hosts(/\.icims\.com$/).length}; opening up to ${icimsHosts.length}`);
   const CHECK = /confirm you are human|verify you are human|are you a robot|cf-challenge|captcha/i;
   for (const h of icimsHosts) {
@@ -242,7 +270,7 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
   // 4. The next most frequent systems with no reader: a few of each by plain request, by shape.
   process.env.SYSPROBE_IMPORT_ONLY = "1";
   const { pageShape } = await import("./sysprobe.mjs");
-  for (const sys of process.env.PLATXPROBE_PART === "3" ? ["dayforce"] : ["dayforce", "paycom", "avature", "cornerstone"]) {
+  for (const sys of process.env.PLATXPROBE_PART === "3" ? ["dayforce"] : process.env.PLATXPROBE_PART === "4" ? [] : ["dayforce", "paycom", "avature", "cornerstone"]) {
     const ways = rows.filter((r) => runsOn(r.note)?.system === sys).map((r) => String(r.note).match(/way in (https?:\/\/\S+)/i)?.[1]).filter(Boolean).slice(0, 2);
     for (const w of ways) {
       const r = await fetch(w, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(20_000) }).catch(() => null);
