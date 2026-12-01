@@ -34,3 +34,10 @@ own production logs.
 | ADP myjobs | 23 | no reader (script-drawn) | 0 | 0 | 0 | 0 | research |
 | Paylocity | 23–26 boards | 23 of 23, 290 postings, ~50 kept a round (first saved 22:15) | 48 / 52 | 7 / 23 | 6 / 0 | 0 | address block (row 3b) |
 | UKG | 71 named, 54 boards read | 5364 postings, 32 saved | 23 / 115 | 12 / 110 | 12 / 0 | 0 | signed-in board only |
+
+## Tests (local, this branch)
+
+- `node unit.mjs`: 797 passed (baseline 792; +5: adppace x3, sysprobe, paylocity).
+- `APPLY_SELFTEST=1 SELFTEST_ONLY="paylocity: "`: 4 of 4 PASS (visitor form; production address block; second block left to the person; sign-in ends `login`).
+- eslint (engine config) clean on every touched file; `node coverage.mjs check` matches (paylocity: selftest 2 sent, 2 ending with the person; production none yet).
+- Review: code-review (low) on the diff: one nit fixed (probe's catalogue answer not a list); one ADP finding checked and not a defect (a slowed 429 has no list, so `said` is set and nothing partial is cached).
