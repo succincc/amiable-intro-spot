@@ -212,7 +212,8 @@ do $$ begin
   begin
     update public.booking_requests set state = 'booked' where message_id = 'cm-m1';
     raise exception 'FAIL: booked without the press on record';
-  exception when check_violation then null;
+  -- Refused by the step rule (BK001, 20261208120000) before the table's check is reached; either refusal is the one wanted.
+  exception when check_violation or sqlstate 'BK001' then null;
   end;
   -- 7. The one press, recorded once; never tried again, whatever happens next.
   update public.booking_requests set state = 'confirming', pressed_at = now() where message_id = 'cm-m1';
