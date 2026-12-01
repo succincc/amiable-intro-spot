@@ -27,6 +27,7 @@ import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
 import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
+import { servePinpoint, PINPOINT_PATH, SEEN as PINPOINT_SEEN, resetSeen as resetPinpointSeen } from "./selftest-pinpoint.mjs";
 import { servePaylocity, PAYLOCITY_PATH, SEEN as PAYLOCITY_SEEN, resetSeen as resetPaylocitySeen } from "./selftest-paylocity.mjs";
 import { serveUkg, SEEN as UKGX, resetSeen as resetUkgx, UKG_SAVED_PASSWORD } from "./selftest-ukg.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
@@ -1032,6 +1033,7 @@ const server = http.createServer((req, res) => {
   if (serveAgentFixture(req, res, server.address().port)) return;
   const url = new URL(req.url, "http://x");
   if (servePaylocity(req, res, url)) return;
+  if (servePinpoint(url, req, res)) return;
   // Any request at all on the job board's host is a page of the board asked for.
   if (/^selftest\.indeed\.com\b/i.test(String(req.headers.host ?? ""))) indeedOpened++;
   if (url.pathname === "/v1/chat/completions") {
@@ -2569,6 +2571,29 @@ const cases = [
       : null,
   },
   {
+    name: "pinpoint: pick-one boxes drawn over hidden lists, their lines carrying no roles (production 1 Dec, 'offered no options') — each opened and read, the country chosen by its exact line, gender, ethnicity and veteran status with nothing on file given the form's own way of declining, never a guess; sent once",
+    job: { id: "selftest-pinpoint-", url: `${base}${PINPOINT_PATH}/job`, apply_url: `${base}${PINPOINT_PATH}/job`, title: "Claims Team Lead", company: "Fixture Mutual", ats: "pinpoint", location: "Princeton, NJ", description: "Requirements: claims handling and team leadership." },
+    before: () => { resetPinpointSeen(); },
+    check: () =>
+      PINPOINT_SEEN.submits !== 1 ? `sent ${PINPOINT_SEEN.submits} time(s)`
+      : PINPOINT_SEEN.got?.country !== "United States" ? `Country holds ${JSON.stringify(PINPOINT_SEEN.got?.country)}`
+      : PINPOINT_SEEN.got?.gender !== "Prefer not to say" ? `Gender holds ${JSON.stringify(PINPOINT_SEEN.got?.gender)}`
+      : PINPOINT_SEEN.got?.ethnicity !== "Prefer not to say" ? `Ethnicity holds ${JSON.stringify(PINPOINT_SEEN.got?.ethnicity)}`
+      : PINPOINT_SEEN.got?.veteran !== "I don't wish to answer" ? `Veteran status holds ${JSON.stringify(PINPOINT_SEEN.got?.veteran)}`
+      : PINPOINT_SEEN.got?.authorized !== "Yes" || PINPOINT_SEEN.got?.first !== "Sam" ? "the person's own answers are not in their boxes"
+      : null,
+  },
+  {
+    name: "pinpoint: a country on file that is none of the list's lines — the opened list is closed again and no key pressed at it: no line nobody chose is taken, the required box stays empty, nothing sent",
+    profile: { country: "Narnia" },
+    job: { id: "selftest-pinpoint-nomatch", url: `${base}${PINPOINT_PATH}/job3`, apply_url: `${base}${PINPOINT_PATH}/job3`, title: "Claims Team Lead", company: "Fixture Mutual", ats: "pinpoint", location: "Princeton, NJ", description: "Requirements: claims handling and team leadership." },
+    before: () => { resetPinpointSeen(); },
+    expect: (o) =>
+      o.status === "applied" || PINPOINT_SEEN.submits !== 0 ? `sent ${PINPOINT_SEEN.submits} time(s) with a country nobody chose (${JSON.stringify(PINPOINT_SEEN.got?.country)})`
+      : o.status !== "needs_help" ? `ended ${o.status}, not as the person's`
+      : null,
+  },
+  {
     name: "paylocity: a posting's page and its Apply, the application a visitor sends without an account — resume, name, address and state, the employer's question, an electronic signature — filled and sent once; Apply with Indeed never pressed",
     job: { id: "selftest-paylocity", url: `${base}${PAYLOCITY_PATH}/Details/4411`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4411`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },
@@ -2602,6 +2627,35 @@ const cases = [
       PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
       : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
       : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" ? `Address Line 1 holds ${JSON.stringify(PAYLOCITY_SEEN.got?.line1)}`
+      : null,
+  },
+  {
+    name: "paylocity how heard: a required pick-one named only info.howDidYouHearAboutUs (production 1 Dec: Next Step refused, 'Please select an option') — a posting read from the employer's own board is answered Company Website from its list, Next Step taken, sent once",
+    job: { id: "selftest-paylocity-heard", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4431?mode=howheard`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4431?mode=howheard`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.heard !== "Company Website" ? `how the posting was heard of shows ${JSON.stringify(PAYLOCITY_SEEN.got?.heard)}`
+      : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
+      : null,
+  },
+  {
+    name: "paylocity how heard: the same box for a posting found on a job board — the board's own line (Indeed) chosen, never Company Website; sent once",
+    job: { id: "selftest-paylocity-heard-board", source: "indeed", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4432?mode=howheard`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4432?mode=howheard`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.heard !== "Indeed" ? `how the posting was heard of shows ${JSON.stringify(PAYLOCITY_SEEN.got?.heard)}`
+      : null,
+  },
+  {
+    name: "paylocity how heard: a posting whose record does not say where it was found — the box is never guessed: left empty, nothing sent, the person's",
+    job: { id: "selftest-paylocity-heard-unknown", source: null, url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4433?mode=howheard`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4433?mode=howheard`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    expect: (o) =>
+      o.status === "applied" ? "sent with where the posting was found unknown"
+      : PAYLOCITY_SEEN.submits !== 0 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : o.status !== "needs_help" ? `ended ${o.status}, not as the person's`
       : null,
   },
   {

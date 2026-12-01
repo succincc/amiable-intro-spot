@@ -32,7 +32,7 @@ runs `coverage.mjs` for each person and prints the same per tier from
 their rows as they stand that day.
 
 <!-- coverage:begin (written by coverage.mjs; do not edit by hand) -->
-74 systems: 10 with a working application workflow, 18 with a reader and no application proven (8 of them seen finding postings in production, 10 checked against made-up answers only), 46 recognised only.
+74 systems: 11 with a working application workflow, 17 with a reader and no application proven (7 of them seen finding postings in production, 10 checked against made-up answers only), 46 recognised only.
 
 Production numbers: the public log of verify.yml run 46312237822 (platforms.mjs: postings by when found, per hiring system), as of 2026-11-29T21:27Z, 2 people together, 30 days. A reader or a path with no production number has not been seen working in production.
 
@@ -47,14 +47,14 @@ Production numbers: the public log of verify.yml run 46312237822 (platforms.mjs:
 | ashby | ats | 3 working application | `quick.mjs` | its public list of postings | unit checks load it; production: 869 found | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 5 form(s) sent; selftest: 3 form(s) that end with the person, not a send; production: 3 tried, 1 sent, 0 confirmed |
 | lever | ats | 3 working application | `quick.mjs` | its public list of postings | unit checks load it; production: 114 found | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 2 form(s) sent; production: 1 tried, 0 sent, 0 confirmed |
 | icims | ats | 3 working application | `icims.mjs` | its public list of postings | production: 44 found | `apply.mjs`: 1 function(s) of its own (`icimsDoor`) | selftest: 1 form(s) sent; selftest: 1 form(s) that end with the person, not a send; production: 6 tried, 0 sent, 0 confirmed |
-| paylocity | ats | 3 working application | `boards.mjs` | its public list of postings | unit checks load it; production: none yet | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 5 form(s) sent; selftest: 5 form(s) that end with the person, not a send; production: none yet |
+| pinpoint | ats | 3 working application | `boards.mjs` | its public list of postings | unit checks load it; production: 13 found | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 1 form(s) sent; selftest: 1 form(s) that end with the person, not a send; production: 1 tried, 0 sent, 0 confirmed |
+| paylocity | ats | 3 working application | `boards.mjs` | its public list of postings | unit checks load it; production: none yet | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 7 form(s) sent; selftest: 6 form(s) that end with the person, not a send; production: none yet |
 | smartrecruiters | ats | 2 working reader | `smartrecruiters.mjs` | its public list of postings | unit checks load it; production: 300 found | the general form engine (`apply.mjs`, `formkit.mjs`) | production: 2 tried, 0 sent, 0 confirmed |
 | jobvite | ats | 2 working reader | `boards.mjs` | its public list of postings | unit checks load it; production: 47 found | none proven | production: 0 tried, 0 sent, 0 confirmed |
 | ukg | ats | 2 working reader | `ukg.mjs` | its public list of postings | production: 38 found | `apply.mjs`: 1 function(s) of its own (`ukgAccount`) | selftest: 10 form(s) that end with the person, not a send; production: 11 tried, 0 sent, 0 confirmed |
 | bamboohr | ats | 2 working reader | `boards.mjs` | its public list of postings | unit checks load it; production: 26 found | the general form engine (`apply.mjs`, `formkit.mjs`) | production: 9 tried, 0 sent, 0 confirmed |
 | workable | ats | 2 working reader | `sweep` | its public list of postings | production: 20 found | none proven | production: 0 tried, 0 sent, 0 confirmed |
 | adp | ats | 2 working reader | `adp.mjs` | its public list of postings | production: 18 found | `apply.mjs`: 3 function(s) of its own (`adpVerify`, `adpAlias`, `adpSignInWall`) | selftest: 1 form(s) that end with the person, not a send; production: 1 tried, 0 sent, 0 confirmed |
-| pinpoint | ats | 2 working reader | `boards.mjs` | its public list of postings | unit checks load it; production: 13 found | the general form engine (`apply.mjs`, `formkit.mjs`) | production: 1 tried, 0 sent, 0 confirmed |
 | jazzhr | ats | 2 working reader | `boards.mjs` | its public list of postings | unit checks load it; production: 12 found | the general form engine (`apply.mjs`, `formkit.mjs`) | production: 3 tried, 0 sent, 0 confirmed |
 | breezy | ats | 2 reader, not yet seen working in production | `sysread.mjs` | the board's public list of positions (counts as employer system) | fixture `sys-breezy-posting.html`, `sys-breezy.json`; unit checks load it; production: none yet | none proven | production: none yet |
 | bullhorn | staffing | 2 reader, not yet seen working in production | `sysread.mjs` | the public job list its own career portal is drawn from (counts as staffing) | fixture `sys-bullhorn-app.json`, `sys-bullhorn.json`; unit checks load it; production: none yet | none proven | production: none yet |

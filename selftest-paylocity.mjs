@@ -28,6 +28,10 @@
 //              press, not on typing), Address Line 1 a role=combobox that
 //              suggests an unrelated address as one types and takes what is
 //              typed — then "Next Step" and "Submit Application".
+//   "howheard" — as "address", with the box production met on 1 Dec (apply
+//              run 46729012098): a required pick-one named only
+//              info.howDidYouHearAboutUs, no words beside it, whose own error
+//              line "Please select an option" refuses "Next Step".
 //   "address2" — as "address", with a second address block of other ids
 //              that nothing on file answers: never given the home address;
 //              the application waits for the person.
@@ -104,6 +108,12 @@ function paylocityRealShape(id, mode) {
   <p><label for="cp">Cell Phone</label><input id="cp" name="info.cellphone" type="tel" required></p>
   <p><label for="Resume">Resume *</label><input id="Resume" name="Resume" type="file" required></p>
   ${addressBlock("")}
+  ${mode === "howheard" ? `<div class="pcty-input-select_"><div data-automation-id="info.howDidYouHearAboutUs-input-base" class="pcty-input-select-frame">
+    <input id="info.howDidYouHearAboutUs" name="info.howDidYouHearAboutUs" type="text" aria-haspopup="listbox" autocomplete="off" required>
+    <span class="pcty-input-select-value" data-empty="1">Select an option</span><button type="button" tabindex="-1" aria-label="open"><svg width="8" height="8" aria-hidden="true"><path d="M0 0L4 4L8 0"/></svg></button>
+    <ul class="pcty-select-menu" role="listbox" hidden>${["Employee Referral", "Company Website", "Indeed", "LinkedIn", "Job Fair", "Staffing Agency", "Other"].map((x) => `<li role="option">${x}</li>`).join("")}</ul>
+    <span id="info.howDidYouHearAboutUs-error" class="info.howDidYouHearAboutUs-error-message" hidden>Please select an option</span>
+  </div></div>` : ""}
   ${mode === "address2" ? `<h3>Address history</h3>${addressBlock("-h1")}` : ""}
   ${mode === "workhist" ? `<section class="work-history-item"><h3>Work History</h3>
     <p><label for="public-candidate-work-history-0-employer">Employer Name</label><input id="public-candidate-work-history-0-employer" name="workHistory[0].employerName" type="text" required></p>
@@ -158,6 +168,11 @@ function paylocityRealShape(id, mode) {
     const out = [];
     for (const n of ["info.firstname", "info.lastname", "info.email", "info.cellphone"]) if (!f.elements[n].value.trim()) out.push(n);
     if (!f.elements["Resume"].files.length) out.push("Resume");
+    {
+      // production's refusal (apply run 46729012098): the box's own error line, "Please select an option".
+      const hh = shownOf("info.howDidYouHearAboutUs");
+      if (hh) { const empty = hh.hasAttribute("data-empty"); document.getElementById("info.howDidYouHearAboutUs-error").hidden = !empty; if (empty) out.push("howheard"); }
+    }
     for (const b of blocks) {
       for (const id of ["public-site-address-address-1", "public-site-address-city", "public-site-address-zip"]) if (!document.getElementById(idOf(id, b)).value.trim()) out.push(idOf(id, b));
       if (shownOf(idOf("public-site-address-us-state", b)).hasAttribute("data-empty")) out.push("state" + b);
@@ -177,6 +192,7 @@ function paylocityRealShape(id, mode) {
       line1: line.value, city: document.getElementById("public-site-address-city").value, zip: document.getElementById("public-site-address-zip").value,
       state: shownOf("public-site-address-us-state").textContent, country: shownOf("public-site-address-country").textContent,
       resume: f.elements["Resume"].files[0]?.name ?? null,
+      heard: shownOf("info.howDidYouHearAboutUs")?.textContent ?? null,
       wh: document.getElementById("public-candidate-work-history-0-employer") ? {
         employer: document.getElementById("public-candidate-work-history-0-employer").value,
         line1: document.getElementById("public-candidate-work-history-address-0-address-1").value, city: document.getElementById("public-candidate-work-history-address-0-city").value,
@@ -195,7 +211,7 @@ function paylocityRealShape(id, mode) {
 
 export function paylocityApply(id, mode = "pass") {
   if (mode === "signin") return SIGNIN;
-  if (mode === "address" || mode === "address2" || mode === "workhist" || mode === "address-typed") return paylocityRealShape(id, mode);
+  if (mode === "address" || mode === "address2" || mode === "workhist" || mode === "address-typed" || mode === "howheard") return paylocityRealShape(id, mode);
   return `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Dock Coordinator</title></head><body>
 <div id="react-root">
 <h1>Dock Coordinator</h1>
