@@ -22,7 +22,7 @@ employer from this work.
 | 9.6 | Notices gate rerunnable after the catch-up | built, tested-isolated | `noticecheck.mjs gateReady`, `mail.yml` input `published_at`; `src/lib/notices-gate.test.ts` |
 | HC.1 | Verification codes: ordinary verification vs human checks vs phishing-like/unrelated; `awaitCode({ personId, portalDomain, startedAt, timeoutMs })` only for the candidate's own mailbox, after a step the engine started for that portal within a short window, from the portal's sending domain; never printed or stored | built, tested-isolated; wired behind `VCODE_STRICT=1` (off) | `src/lib/vcode.ts`, `vcode.mjs`, strict mode of `src/routes/api/public/email/verify-code.ts` (needs a publish), `apply.mjs strictCodeOrLink`; section 3 |
 | HC.2 | Fixtures for Workday, UKG, Paylocity, SuccessFactors, iCIMS; look-alike and stale codes rejected; precision/recall | tested-isolated | `loadtest/vcode-fixtures.mjs` (29 + 12 held out), `loadtest/vcode-fixtures2.mjs` (18 held out); section 3 |
-| 17 | Lifecycle after submission: confirmation, correspondence, interviews, scheduling, assessments (only with written permission), deadlines, follow-ups, offers, reconciliation; never impersonate; minimal hand-off; calling optional and OFF | built (pure), tested-isolated; gap analysis | `src/lib/mailstage.ts stageOf` (7 vitest cases); section 5 |
+| 17 | Lifecycle after submission: confirmation, correspondence, interviews, scheduling, assessments (only with written permission), deadlines, follow-ups, offers, reconciliation; never impersonate; minimal hand-off; calling optional and OFF | built, tested-isolated (pure + one read-only server function); gap analysis | `src/lib/mailstage.ts stageOf` (7 vitest cases), `getApplicationStage`; section 5 and its Lovable prompt |
 | 10 | Inbound recruiter visibility: opt-in, revocable, verified facts only, per-field public page, existing portfolio link, official talent-community forms only, public-source discovery only, introductions only per authorised message, inquiry classification; server functions + feature-detected migration + Lovable prompt; all off by default | built, tested-isolated; **off** | migration `20261204151000_recruiter_visibility.sql`, `src/lib/visibility.ts`, `visibility.server.ts`, `visibility.functions.ts`; `src/lib/visibility.test.ts` (6), `loadtest/visibility.test.sql`; section 6 |
 | Live | — | **nothing live** | needs: coordinator merge, Lovable publish, the two migrations applied on the owner's word, the switches |
 
@@ -255,8 +255,16 @@ scheduling (`schedprefs.ts`, `calendar.server.ts` free/busy,
 lane off), outreach (`outreach.mjs`), calling (`caller.ts`: optional, paid,
 OFF; quality and routing tests only, unchanged).
 
-Gaps found, not filled tonight: (1) `stageOf` is not yet called by the
-panel (a server function and a feed line are the next step); (2) a
+Read by the panel through `getApplicationStage({ jobId })`
+(`src/lib/lifecycle-stage.functions.ts`): one application on demand, at most
+50 of its messages, read only.
+
+**Lovable prompt (exact):**
+
+> On the job detail view, add a "Next step" line under the status: call `getApplicationStage({ jobId })` from `@/lib/lifecycle-stage.functions` when the view opens (query key `["stage", jobId]`). If `ok` is false or `stage` is null, show nothing. Show the stage name in plain words (sent, confirmed, in review, assessment, interview requested, interview scheduled, offer, rejected, position closed). Then by `stage.next.kind`: "handoff" → a highlighted line "Your turn: <choose a time | attend the interview | complete the assessment | decide on the offer>", with "by <due, local date and time>" when `next.due` is set and an "Open" link when `next.link` is set; "wait" → "Waiting on the employer"; "follow_up_eligible" → "No word for a while; a polite check-in is possible if your follow-up emails are on" (no button); "none" → nothing more. Do not add any button that sends, accepts or declines anything.
+
+Gaps found, not filled tonight: (1) the stage is shown per application on
+demand, not yet in the feed; (2) a
 follow-up after silence has no sender of its own: `outreach.mjs` writes once
 after applying, and the `follow_up` reply kind answers an employer's check-in;
 an "eligible" follow-up goes nowhere until the owner decides it should;
