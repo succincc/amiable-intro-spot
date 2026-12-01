@@ -17,9 +17,13 @@
 //   UKGSIGNIN  — an account on file (site_accounts): signed in with it, applied once.
 //   UKGWRONG   — the board refuses the emailed code: stops, typed once, nothing sent.
 //   UKGLOCKED  — the account on file is locked: stops, nothing reset or made, nothing sent.
-//   UKGCAPTCHA — a human check on the sign-in: stops before anything is typed.
+//   UKGCAPTCHA — a human check on the sign-in, rendered (the checkbox's frame shown): stops before anything is typed.
+//   UKGSCRIPT  — the sign-up of UKGSIGNUP with what is NOT a human check on its screens: a check's script tag that
+//                never draws anything, an invisible widget, a cookie banner, the emailed-code step (humangate.mjs).
 
-export const UKG_MODES = ["UKGSIGNUP", "UKGSIGNIN", "UKGWRONG", "UKGLOCKED", "UKGCAPTCHA"];
+export const UKG_MODES = ["UKGSIGNUP", "UKGSIGNIN", "UKGWRONG", "UKGLOCKED", "UKGCAPTCHA", "UKGSCRIPT"];
+const NOT_A_CHECK = (mode) => (mode === "UKGSCRIPT" ? `<div id="cookies"><p>We use cookies to run this site.</p><button type="button" onclick="this.parentElement.remove()">Accept all</button></div>
+<div class="g-recaptcha" data-sitekey="fixture" data-size="invisible"></div><script src="/${mode}/recaptcha/api.js" async></script>` : "");
 export const UKG_SAVED_PASSWORD = "Fixture-Board-Pass-7731!";
 const FRESH = () => ({ logins: 0, loginOk: 0, signups: 0, signupPassword: null, codes: [], registered: 0, registeredName: null, resets: 0, thirdParty: 0, typed: 0, submits: 0, got: null });
 export const SEEN = FRESH();
@@ -45,7 +49,7 @@ const posting = (mode, signedIn) => page("Posting Details", signedIn
 <form id="token"><input type="hidden" name="__RequestVerificationToken" value="t"></form>`);
 
 const login = (mode, said = "") => page("Log in", `
-${mode === "UKGCAPTCHA" ? '<div class="g-recaptcha" data-sitekey="fixture"></div><script src="https://www.google.com/recaptcha/api.js" async></script>' : ""}
+${mode === "UKGCAPTCHA" ? `<div class="g-recaptcha" data-sitekey="fixture" style="width:304px;height:78px"><iframe title="reCAPTCHA" src="/${mode}/recaptcha/api2/anchor?k=fixture&size=normal" width="304" height="78" frameborder="0"></iframe></div>` : ""}${NOT_A_CHECK(mode)}
 <form method="post" action="/${mode}/u/login">
   <p><label for="username">Email address</label><input id="username" name="username" type="text" required></p>
   <p><label for="password">Password</label><input id="password" name="password" type="password"></p>
@@ -55,7 +59,7 @@ ${mode === "UKGCAPTCHA" ? '<div class="g-recaptcha" data-sitekey="fixture"></div
 <p><a href="/${mode}/u/reset">Create or reset your password</a></p>
 <p><a href="/${mode}/u/signup">Sign up</a></p>`);
 
-const signup = (mode) => page("Sign up", `
+const signup = (mode) => page("Sign up", `${NOT_A_CHECK(mode)}
 <form method="post" action="/${mode}/u/signup">
   <p><label for="email">Email address</label><input id="email" name="email" type="text" required></p>
   <p><label for="password">Password</label><input id="password" name="password" type="password"></p>

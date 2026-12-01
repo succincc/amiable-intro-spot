@@ -2067,6 +2067,20 @@ const cases = [
       : null,
   },
   {
+    name: "ukg account: not a human check (humangate.mjs) — a check's script tag that draws nothing, an invisible widget and a cookie banner on the sign-in and sign-up, and the emailed-code step: the account is made and the application sent once",
+    job: { id: "selftest-ukgx-script", url: `${UKG}/UKGSCRIPT/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSCRIPT/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.signups !== 1 ? `signed up ${UKGX.signups} time(s)`
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
     name: "ukg account: sign-in — the account on file for this board signed in to with its own saved password, then the application sent once; no sign-up, no code",
     job: { id: "selftest-ukgx-signin", url: `${UKG}/UKGSIGNIN/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNIN/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
     profile: { create_accounts: true, account_recovery: false },

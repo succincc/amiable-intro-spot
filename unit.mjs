@@ -1444,8 +1444,10 @@ quiet.hideJob({ company: "ZQ" });
     // The fourth: human-check stops nobody saw, offered once after a fix
     // for a cause that looks the same (refixed.mjs unprovenOffer, which
     // asks sentPerhaps and mayOfferAgain too). The fifth: those offered for
-    // such a fix and set straight back out unopened (setOutAfterOffer).
-  ], [5, true, true, true, true, true, true]);
+    // such a fix and set straight back out unopened (setOutAfterOffer). The
+    // sixth (fc/cov): holds offered once after a capability change
+    // (humangate.mjs capabilityOffer, which asks sentPerhaps and mayOfferAgain too).
+  ], [6, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
@@ -4070,7 +4072,7 @@ quiet.hideJob({ company: "ZQ" });
     C.ownFunctions("function leverage() {}\nasync function leverBoard() {}\nfunction geminiAsk() {}\nfunction gemBoard() {}", "lever"), C.ownFunctions("function geminiAsk() {}\nfunction gemBoard() {}", "gem"),
     written === C.embed(written, C.coverageMarkdown(cov.rows, cov.evidence)), written.includes("<!-- coverage:begin"),
     C.tiersFromJobs(cov.rows, [{ ats: "workday", attempts: 1, applied_at: "x", confirmed_at: "y" }, { ats: "taleo" }, { ats: "smartrecruiters", attempts: 2, applied_at: "x" }, { ats: null }, { ats: "peoplesoft" }]).tiers,
-  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 9], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
+  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 10], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
       [1, "its list is a form posted back inside a session"], 1, "enterprise: a career section's list answers only inside the session its page opens", [], [],
       ["leverBoard"], ["gemBoard"], true, true,
       { 1: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 2: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 3: { systems: 3, found: 3, tried: 2, sent: 2, confirmed: 1 } }]);
@@ -9155,6 +9157,59 @@ if (process.features?.typescript) {
     eh.addressFor([row("12 ELM STREET", "Shrewsbury", "07701", "resolved")], roles, "Shore Widgets", "", { home }).address, eh.addressFor([row("400 Broad Street", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).address?.street,
     eh.isHome({ street: "12 Elm Street", city: "Toms River", zip: "08753" }, home), eh.isHome({ street: "12 Elm Street", city: "Red Bank" }, null),
   ], [null, true, null, "400 Broad Street", false, false]);
+}
+{
+  // humangate.mjs (fc/cov, owner's human-check intelligence): a hold needs a rendered, blocking challenge on the posting.
+  const hg = await import("./humangate.mjs");
+  const signIn = { text: "Log in Email address Password Sign in Create or reset your password Sign up", inputs: ["text:username", "password:password"], buttons: ["Sign in", "Continue with Google", "Sign up", "Create or reset your password"] };
+  const not = (s) => { const c = hg.challengeFrom(s); return [c.challenge, c.signals]; };
+  check("humangate: NOT a human check — an ordinary sign-in, a password box, a cookie banner, a check's script tag that drew nothing, an invisible widget, the reCAPTCHA badge, a solved widget, a 'verify your email' page, an emailed-code box, a widget box with nothing drawn in it, a check frame parked off-screen, the words alone", [
+    not(signIn)[0], not(signIn)[1].includes("sign-in form") && not(signIn)[1].includes("password box"),
+    not({ text: "We use cookies to improve this site. Accept all Manage preferences", buttons: ["Accept all", "Manage preferences"] })[1].includes("cookie banner"),
+    not({ scripts: ["https://www.google.com/recaptcha/api.js"], widgets: [] }), not({ widgets: [{ cls: "g-recaptcha", size: "invisible", visible: false, w: 0, h: 0 }] })[0],
+    not({ frames: [{ src: "https://www.google.com/recaptcha/api2/anchor?k=x&size=invisible", w: 256, h: 60, visible: true }] })[0], not({ widgets: [{ cls: "grecaptcha-badge", badge: true, visible: true, w: 256, h: 60, inner: 1 }] })[0],
+    not({ widgets: [{ cls: "cf-turnstile", visible: true, w: 300, h: 65, inner: 1, solved: true }] })[0],
+    not({ text: "Verify Your Email. We've sent an email with your code to your inbox. Enter the code to continue.", inputs: ["text:code"] })[1].filter((x) => /code|verify/.test(x)).length,
+    not({ widgets: [{ cls: "g-recaptcha", visible: true, w: 304, h: 78, inner: 0 }] }), not({ frames: [{ src: "/hcaptcha/challenge#frame=challenge", title: "Main content of the hCaptcha challenge", w: 400, h: 600, visible: false }] })[0],
+    not({ text: "Please verify you are human" })[1].includes("human-check words without a rendered challenge"),
+  ], [false, true, true, [false, ["check script loaded"]], false, false, false, false, 2, [false, ["unrendered check box"]], false, true]);
+  const yes = (s) => { const c = hg.challengeFrom(s); return c.challenge ? `${c.vendor} ${c.kind}` : null; };
+  check("humangate: a human check — a rendered reCAPTCHA checkbox or picture challenge, an hCaptcha challenge shown, an unsolved Turnstile widget that drew its frame, DataDome's challenge frame, a server's challenge response (Cloudflare cf-mitigated, a captcha-delivery redirect)", [
+    yes({ frames: [{ src: "https://www.google.com/recaptcha/api2/anchor?k=x&size=normal", w: 304, h: 78, visible: true }] }), yes({ frames: [{ src: "https://www.google.com/recaptcha/api2/bframe?k=x", w: 400, h: 580, visible: true }] }),
+    yes({ frames: [{ src: "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html#frame=challenge", w: 400, h: 600, visible: true }] }), yes({ widgets: [{ cls: "cf-turnstile", visible: true, w: 300, h: 65, inner: 1 }] }),
+    yes({ frames: [{ src: "https://geo.captcha-delivery.com/captcha/?initialCid=x", w: 500, h: 500, visible: true }] }), yes({ status: 403, headers: { "cf-mitigated": "challenge" } }), yes({ status: 403, headers: { Location: "https://geo.captcha-delivery.com/captcha/" } }),
+  ], ["recaptcha checkbox", "recaptcha picture challenge", "hcaptcha widget", "turnstile widget", "datadome widget", "turnstile challenge response", "datadome challenge response"]);
+  check("humangate: the authorised route a screen offers — guest apply first; the platform's own account with the candidate's email only where the person allows accounts; the held account's sign-in; an emailed code; never a third party's sign-in", [
+    hg.authRoute({ text: "Apply as a guest or sign in", buttons: ["Continue as guest", "Sign in"], inputs: ["email:email"] }).route, hg.authRoute(signIn, { createAccounts: true }).route, hg.authRoute(signIn, { createAccounts: false }).route,
+    hg.authRoute(signIn, { haveAccount: true }).route, hg.authRoute({ text: "Enter the code we sent you", inputs: ["text:code"] }).route, hg.authRoute({ frames: [{ src: "https://www.google.com/recaptcha/api2/anchor?k=x", w: 304, h: 78, visible: true }], ...signIn }, { createAccounts: true }).route,
+    ["Continue with Google", "Sign in with LinkedIn", "Apply with Indeed", "Sign in with Apple", "Single Sign-On", "Sign in", "Create account", "Continue"].map(hg.neverPress),
+  ], ["guest", "create_account", "person", "sign_in", "code", "person", [true, true, true, true, true, false, false, false]]);
+  const row = (help_reason, last_error, more = {}) => ({ id: 1, status: "needs_help", help_reason, last_error, ats: "icims", updated_at: "2026-11-30T12:00:00Z", ...more });
+  check("humangate: holds on record by what they rest on — rendered on the posting, false (an invisible check's field or script, nothing shown), a rule's unopened set-out, the owner's handoff setting, a rate limit", [
+    hg.holdClass(row("captcha", "human check: recaptcha checkbox, on the first screen. The portal asks for a person here; open the posting to finish it."))?.cls,
+    hg.holdClass(row("captcha", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present, the email refused twice; the page said: nothing)"))?.cls,
+    hg.holdClass(row("captcha", "This employer's portal asked for a human check on 3 applications in the last two weeks"))?.cls, hg.holdClass(row("captcha", "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 2 opened posting(s))"))?.cls,
+    hg.holdClass(row("captcha", "Ashby: handed to you unopened. Its Submit meets a human check"))?.cls, hg.holdClass(row("captcha", "Too many requests, try again later"))?.cls, hg.holdClass(row("login", "x")),
+    hg.holdAudit([row("captcha", "human check: hcaptcha widget, at Submit"), row("captcha", "ran its own human check on the visit and did not let the email through."), row("error", "x")]).rows,
+  ], ["rendered", "false", "rule", "rule", "setting", "not a check", null, 2]);
+  const guards = { sentPerhaps: (r) => /pressed/.test(r.last_error ?? ""), mayOfferAgain: () => true };
+  check("humangate: a hold is offered once more when the capability that caused it changed — never a rendered one, never one sent, pressed, uncertain or held; a stop written by this code carries the mark and is never re-assessed for it; a rule's set-out only from before the change", [
+    hg.capabilityOffer(row("captcha", "The portal's first step ran its own invisible human check (hcaptcha)"), undefined, guards)?.key, hg.capabilityOffer(row("captcha", "human check: recaptcha checkbox, on the first screen."), undefined, guards),
+    hg.capabilityOffer(row("captcha", "ran its own invisible human check", { submitted_at: "2026-11-30T12:00:00Z" }), undefined, guards), hg.capabilityOffer(row("captcha", "ran its own invisible human check", { send_hold: "uncertain" }), undefined, guards),
+    hg.capabilityOffer(row("captcha", "ran its own invisible human check", { reoffered_for: "hc2" }), undefined, guards), hg.capabilityOffer(row("captcha", `ran its own invisible human check ${hg.CAP_MARK}`), undefined, guards),
+    hg.capabilityOffer(row("captcha", "This employer's portal asked for a human check on 3 applications", { updated_at: "2026-12-02T00:00:00Z" }), undefined, guards), hg.capabilityOffer(row("captcha", "This employer's portal asked for a human check on 3 applications"), undefined, guards)?.key,
+    hg.capabilityOffer(row("login", "This employer's UKG board shows a human check at its sign-in; ApplyNow never gets past one.", { ats: "ukg" }), undefined, guards)?.key, hg.capabilityOffer(row("captcha", "Ashby: handed to you unopened.", { ats: "ashby" }), undefined, guards),
+    hg.capMarked("human check: recaptcha checkbox, on the first screen.", { help_reason: "captcha" }).endsWith(hg.CAP_MARK), hg.capMarked("Filled 9 fields", { help_reason: "incomplete" }),
+  ], ["hc2", null, null, null, null, null, null, "hc2-rules", "ukg-rendered", null, true, "Filled 9 fields"]);
+  check("humangate: a genuine challenge's hand-off is minimal (a link, everything else filled, complete the check and press Continue); completion is read from the next page state, never guessed", [
+    hg.handoffNote({ evidence: "recaptcha checkbox", where: "at Submit", filled: 14, resumeVersion: "v3", url: "https://jobs.example/apply/1" }),
+    hg.checkCleared({ url: "a", inputs: ["text:x"] }, { url: "a", inputs: ["text:x"] }), hg.checkCleared({ url: "a" }, { url: "b" }), hg.checkCleared({ url: "a" }, { url: "b", frames: [{ src: "https://www.google.com/recaptcha/api2/bframe?k=x", w: 400, h: 580, visible: true }] }),
+    hg.checkCleared({ url: "a", text: "x" }, { url: "a", text: "Thank you for applying" }),
+  ], ["human check: recaptcha checkbox, at Submit. Everything else is filled (14 field(s), resume v3): complete the check and press Continue. Link: https://jobs.example/apply/1", false, true, false, true]);
+  check("humangate: an emailed code is fetched only for an account step the engine started, on that board's host, after it was asked (agent MAIL recognises the message)", [
+    hg.codeAllowed({ startedByEngine: true, host: "login.board.test", since: Date.now(), kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: false, host: "login.board.test", since: Date.now(), kind: "sign_up" }).ok,
+    hg.codeAllowed({ startedByEngine: true, host: "", since: Date.now(), kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: true, host: "login.board.test", kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: true, host: "login.board.test", since: 1, kind: "password_reset" }).ok,
+  ], [true, false, false, false, false]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
