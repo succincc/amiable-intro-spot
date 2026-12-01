@@ -43,7 +43,7 @@ export const Route = createFileRoute("/api/public/cron/sweep")({
           const { supabaseAdmin: everybody } = await import("@/integrations/supabase/client.server");
           const { forUser, personFor } = await import("@/lib/scope.server");
           const who = await personFor(everybody, request);
-          if (!who) return Response.json({ ok: false, error: "not a person with a workspace" }, { status: 403 });
+          if (!who) return (await import("@/lib/whofor.server")).nobodyHere(everybody);
           const supabaseAdmin = forUser(everybody, who);
           // "Is there a person at this place in the line?" — asked by the
           // runner before it does a round for them.

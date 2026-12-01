@@ -50,6 +50,26 @@ No High or Critical finding remains open in the code read. A7 is fixed; A8 is a 
 | Scheduler interruption / duplicate requests | `start-stop`, `cap-at-submit` (two rounds at once), loadtest claims at 2/8/16/30 workers, fastlane race | loadtest + e2e on this branch |
 | Failed / partial migration | loadtest "partly migrated production schema" step (twice, documented order) | loadtest on this branch |
 
+| G5: a runner's request answered 403 "not a person with a workspace" while the database was down | `src/lib/whofor.server.ts` `nobodyHere`: asks the database once more; 503 + Retry-After when it cannot answer, the 403 only when it can. Seven engine routes (not tick.ts, outside this brief). Callers treat any non-200 the same (sweep.yml: bounded, 3 in a row stops), so nothing else changes | built; `src/lib/whofor.test.ts` (2) |
+
+## 3b. Inventory items (area F, resilience of G)
+
+| Item | Status after this branch | Evidence / next |
+|---|---|---|
+| F1 (S5) | partly closed: enumeration and per-caller limiting built (tested-isolated); address verification blocked (no mail path; owner I11) | §2; publish 20261206150000 + Lovable prompt |
+| F2 (S6) | unchanged: on main; needs the Lovable publish; `SEAL_UNSEAL_KEY` unset (correct) | sealscope.test.ts |
+| F3 (S2) | unchanged: on main, needs publish; signed-in check 5 below | |
+| F4 (S1/S3/S4/S10) | unchanged; re-read during this audit, holds | A4, A12, A15 |
+| F5 (extension loop) | not re-decided here; the served extension version must be read from the published panel (owner) | owner I31 |
+| F6 | UI only (Lovable) | |
+| F7 (isolation) | strengthened: engine key no longer reaches branch runs through verify.yml; fence rule now reads the branch side of `||` | A7; unit |
+| G5 | built (503 when the database is down) | above |
+| G1, G15, G16 | unchanged (production confirmation needed) | |
+| G3 | not touched (loadtest claims at 30 workers) | |
+| G6 (Node 20 actions) | not touched (one commit through checks; other agents edit workflows today) | |
+
+Owner check (no workflow needed): GitHub Settings → Actions → General → Workflow permissions: set "Read repository contents" as the default (A9; the proxy refuses this API to agents).
+
 ## 4. CI on this branch
 
 See the hand-back for run ids and results.

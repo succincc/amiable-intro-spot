@@ -35,7 +35,7 @@ export const Route = createFileRoute("/api/public/email/ingest")({
         const { supabaseAdmin: everybody } = await import("@/integrations/supabase/client.server");
         const { forUser, personFor } = await import("@/lib/scope.server");
         const who = await personFor(everybody, request);
-        if (!who) return Response.json({ ok: false, error: "not a person with a workspace" }, { status: 403 });
+        if (!who) return (await import("@/lib/whofor.server")).nobodyHere(everybody);
         const supabaseAdmin = forUser(everybody, who);
         const email = await import("@/lib/email.server");
 
