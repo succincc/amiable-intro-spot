@@ -172,6 +172,8 @@ export function holdClass(job) {
   if (String(job?.help_reason ?? "") !== "captcha") return null;
   const n = String(job?.last_error ?? "");
   if (/handed to you unopened\./.test(n)) return { cls: "setting", why: "HANDOFF_SYSTEMS (owner's setting)" };
+  // A check met after Submit was pressed: whether it went is not known; never re-offered from here (submitgate.mjs guards it too).
+  if (/pressed (the )?submit|after the press|after submit was pressed/i.test(n)) return { cls: "pressed", why: "met after the press: possibly sent" };
   if (/asked for a human check on \d+ applications|^SmartRecruiters(?: asks an automated visitor|: held while one posting)/i.test(n)) return { cls: "rule", why: "set out unopened by a rule" };
   if (/try again later|too many (requests|attempts)/i.test(n)) return { cls: "not a check", why: "a rate limit or the portal's own refusal" };
   if (/invisible human check|ran its own human check on the visit|human checks? loaded|its answer field present/i.test(n)) return { cls: "false", why: "an invisible check's field or script; nothing rendered" };
@@ -183,7 +185,7 @@ export function holdClass(job) {
 
 /** Counts of holdClass over rows (a benchmark): { rendered, false, rule, setting, "not a check", unknown, by_system }. */
 export function holdAudit(rows = []) {
-  const out = { rows: 0, rendered: 0, false: 0, rule: 0, setting: 0, "not a check": 0, unknown: 0, by_system: {} };
+  const out = { rows: 0, rendered: 0, false: 0, rule: 0, setting: 0, "not a check": 0, pressed: 0, unknown: 0, by_system: {} };
   for (const r of rows) {
     const c = holdClass(r);
     if (!c) continue;
@@ -225,6 +227,7 @@ export function capabilityOffer(row, caps = CAPABILITIES, { sentPerhaps = () => 
   if (row.applied_at || row.confirm_state || row.confirmed_at || row.submitted_at || row.send_hold) return null;
   if (["unconfirmed", "interrupted", "submitting"].includes(String(row.help_reason ?? ""))) return null;
   if (sentPerhaps(row) || !mayOfferAgain(row)) return null;
+  if (holdClass(row)?.cls === "pressed") return null;
   const note = String(row.last_error ?? "");
   const at = Date.parse(row.updated_at ?? "");
   const ats = String(row.ats ?? "none");

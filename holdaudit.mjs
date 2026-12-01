@@ -61,7 +61,7 @@ async function main() {
   const b = benchmark(held, reoffered);
   const login = held.filter((r) => r.help_reason === "login").length;
   console.log(`holds: ${b.before.rows} human-check hold(s) (and ${login} sign-in stop(s) read for UKG's check)`);
-  console.log(`  by what they rest on: rendered ${b.before.rendered}, false (nothing rendered) ${b.before.false}, rule (unopened) ${b.before.rule}, owner's handoff setting ${b.before.setting}, rate limit ${b.before["not a check"]}, unknown ${b.before.unknown}`);
+  console.log(`  by what they rest on: rendered ${b.before.rendered}, false (nothing rendered) ${b.before.false}, rule (unopened) ${b.before.rule}, owner's handoff setting ${b.before.setting}, rate limit ${b.before["not a check"]}, met after a press (never re-offered) ${b.before.pressed}, unknown ${b.before.unknown}`);
   console.log(`  by system: ${JSON.stringify(b.before.by_system)}`);
   console.log(`  (a) offered once more by the capability change, by capability: ${JSON.stringify(b.offer)}`);
   console.log(`  (b) offered once for it so far: ${reCol ? JSON.stringify(b.recovered) : "jobs.reoffered_for is not in this database: not measurable"}`);

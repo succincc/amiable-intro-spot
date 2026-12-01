@@ -9200,7 +9200,9 @@ if (process.features?.typescript) {
     hg.capabilityOffer(row("captcha", "This employer's portal asked for a human check on 3 applications", { updated_at: "2026-12-02T00:00:00Z" }), undefined, guards), hg.capabilityOffer(row("captcha", "This employer's portal asked for a human check on 3 applications"), undefined, guards)?.key,
     hg.capabilityOffer(row("login", "This employer's UKG board shows a human check at its sign-in; ApplyNow never gets past one.", { ats: "ukg" }), undefined, guards)?.key, hg.capabilityOffer(row("captcha", "Ashby: handed to you unopened.", { ats: "ashby" }), undefined, guards),
     hg.capMarked("human check: recaptcha checkbox, on the first screen.", { help_reason: "captcha" }).endsWith(hg.CAP_MARK), hg.capMarked("Filled 9 fields", { help_reason: "incomplete" }),
-  ], ["hc2", null, null, null, null, null, null, "hc2-rules", "ukg-rendered", null, true, "Filled 9 fields"]);
+    hg.capabilityOffer(row("captcha", "Filled 14 fields and pressed submit; the portal answered with a captcha challenge (a check)."), undefined, { sentPerhaps: () => false, mayOfferAgain: () => true }),
+    hg.holdClass(row("captcha", "Filled 14 fields and pressed submit; the portal answered with a captcha challenge (a check)."))?.cls,
+  ], ["hc2", null, null, null, null, null, null, "hc2-rules", "ukg-rendered", null, true, "Filled 9 fields", null, "pressed"]);
   check("humangate: a genuine challenge's hand-off is minimal (a link, everything else filled, complete the check and press Continue); completion is read from the next page state, never guessed", [
     hg.handoffNote({ evidence: "recaptcha checkbox", where: "at Submit", filled: 14, resumeVersion: "v3", url: "https://jobs.example/apply/1" }),
     hg.checkCleared({ url: "a", inputs: ["text:x"] }, { url: "a", inputs: ["text:x"] }), hg.checkCleared({ url: "a" }, { url: "b" }), hg.checkCleared({ url: "a" }, { url: "b", frames: [{ src: "https://www.google.com/recaptcha/api2/bframe?k=x", w: 400, h: 580, visible: true }] }),
