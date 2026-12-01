@@ -48,9 +48,10 @@ on:
   # Twice a day, 400 each (30 Nov 2026: 150 a day left 1,200 cold-tier
   # employers eight days in the queue). The cheap pass (plain requests, one
   # at a time per host) settles part of each batch before any browser visit.
-  schedule:
-    - cron: "17 9 * * *"
-    - cron: "47 20 * * *"
+  # TEMPORARY database-load hold (1 Dec): schedule paused; restore these lines to lift it.
+  # schedule:
+  #   - cron: "17 9 * * *"
+  #   - cron: "47 20 * * *"
 
 concurrency:
   group: applypilot-resolve
