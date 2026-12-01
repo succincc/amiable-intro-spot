@@ -167,6 +167,15 @@ offer > interview > rejected > applied / waiting.
   was last moved to interview (`job_events`). Before this, a rejection after
   an interview was never recorded at all (the trigger refused any move from
   interview).
+- An interview is closed only by a rejection in one of the stronger
+  phrasings ("we have decided not to move forward", "you were not
+  selected", "we have chosen another candidate", "the role has been offered
+  to another candidate"). A softer one ("unfortunately", "it is not the
+  right fit", "we are going to pass", "does not meet the requirements") is
+  the kind the review sets showed to misfire; against an interview it is
+  filed with no application and left for the person (ingest and
+  reconciler; `rejectionOf(...).strong`, `REJECT_SOFT`). 2 of the corpus's
+  77 rejections are worded only softly; neither speaks of an interview.
 - A rejection older than the interview changes nothing.
 - A rejection for another application never touches this one: it is never
   given this application.

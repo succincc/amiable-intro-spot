@@ -133,6 +133,20 @@ describe("the status precedence", () => {
       ruling({ status: "interview" }, "2026-11-20T10:00:00Z", history, "2026-11-21T00:00:00Z"),
     ).toEqual({ to: null, held: "older than the interview" });
   });
+  it("an interview only by a strongly worded rejection", () => {
+    const history = [
+      { message_id: "i", category: "interview", received_at: "2026-11-10T10:00:00Z" },
+    ];
+    expect(
+      ruling({ status: "interview" }, "2026-11-20T10:00:00Z", history, null, null, false),
+    ).toEqual({
+      to: null,
+      held: "a softer wording against an interview: left for the person",
+    });
+    expect(ruling({ status: "applied" }, "2026-11-20T10:00:00Z", [], null, null, false).to).toBe(
+      "rejected",
+    );
+  });
   it("leaves alone what was never sent, and what is already rejected", () => {
     expect(ruling({ status: "queued" }, "2026-11-20T10:00:00Z").to).toBeNull();
     expect(ruling({ status: "rejected" }, "2026-11-20T10:00:00Z").to).toBeNull();

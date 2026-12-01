@@ -85,7 +85,10 @@ export function planRejections({ jobs = [], mail = [], events = [], own = "", li
         app = { ...app, status: back };
       }
     }
-    const r = app ? lib.ruling(app, m.received_at, historyOf.get(target) ?? [], misread && app.status !== "interview" ? null : interviewAt.get(target) ?? null, m.message_id) : null;
+    const strong = lib.rejectionOf ? lib.rejectionOf(m.subject, m.body)?.strong !== false : true;
+    const r = app ? lib.ruling(app, m.received_at, historyOf.get(target) ?? [], misread && app.status !== "interview" ? null : interviewAt.get(target) ?? null, m.message_id, strong) : null;
+    // Filed under an interview it may not close, the database would close it: left as it is.
+    const softHeld = Boolean(r && r.to === null && r.held.startsWith("a softer wording"));
     if (r && misread && r.to === "rejected") r.from = `${m.category} (this message, misread)`;
     const refile = m.category !== "rejection" || (m.kind ?? null) !== kind;
     decisions.push({
@@ -100,7 +103,7 @@ export function planRejections({ jobs = [], mail = [], events = [], own = "", li
       // With an application: filed under it as what it is. With none to give it
       // and none held: filed as a rejection under none (the inbox shows it). Held
       // under an application the evidence does not name: left as it is.
-      write: target ? refile || !m.job_id : !m.job_id && refile,
+      write: softHeld ? false : target ? refile || !m.job_id : !m.job_id && refile,
       refile,
       received_at: m.received_at,
       why: v.why,

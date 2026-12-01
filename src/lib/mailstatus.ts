@@ -198,6 +198,7 @@ export function ruling(
   }> = [],
   interviewAt: string | null = null,
   self: string | null = null,
+  strong = true,
 ): Ruling {
   if (!app) return { to: null, held: "no application" };
   const status = String(app.status ?? "");
@@ -206,6 +207,9 @@ export function ruling(
   if (status === "applied" || status === "needs_help")
     return { to: "rejected", from: status, afterInterview: false };
   if (status === "interview") {
+    // Only a strongly worded rejection closes an interview (classify.server.ts REJECT_SOFT).
+    if (!strong)
+      return { to: null, held: "a softer wording against an interview: left for the person" };
     const when = t(at);
     const later = [
       ...history

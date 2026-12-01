@@ -175,6 +175,23 @@ const REJECT = re(
   "\\bno longer (?:under|being|in) consider(?:ed|ation)\\b",
   "\\byour application (?:was|has been|is) (?:unsuccessful|declined|rejected|not successful|not selected)\\b",
   "\\bapplication (?:was|has been) declined\\b",
+  "\\bfound other candidates\\b",
+  // A decision about the person, said outright.
+  "\\b(?:decided|chosen|going|opted|elected|need) to (?:go|move|head) (?:in )?(?:a different|another) (?:direction|way)\\b",
+  "\\b(?:decided|chosen|chose|going|plans?|planning|opted) to (?:keep|continue) (?:looking|searching|interviewing|our search|the search)\\b",
+  "\\b(?:decided|determined|concluded) that (?:you|your (?:\\w+ )?(?:profile|application|background|experience|qualifications|skills))\\b[^.!?]{0,40}\\bnot\\b|\\b(?:decided|determined|concluded) that other (?:candidates|applicants)\\b",
+  "\\b(?:will not be|won['’]?t be|not) (?:inviting|invite) you\\b",
+);
+
+/**
+ * Softer ways of saying no: regret, "unfortunately", "not the right fit",
+ * "keep looking", "does not meet the requirements". They are rejections, but
+ * the review sets showed them to be the ones that misfire (an interview that
+ * cannot go ahead on its day, an applicant who will not get a personal
+ * answer). An application at interview is closed only by the stronger
+ * phrasings above (rejectionOf's `strong`; mailstatus.ts).
+ */
+const REJECT_SOFT = re(
   // Said of the person or their application ("it is not the right fit"), not a job board's "Not the right fit?".
   "\\b(?:you|it|this|that|your (?:\\w+ )?(?:profile|background|experience|skills|qualifications|application))(?:['’]re|['’]s| are| is| was| were| would)? not (?:be )?(?:a |the )?(?:right|best|good|strong|close|suitable) (?:fit|match)\\b",
   "\\byou (?:are|were|['’]re) not (?:the |a )?(?:right|best) (?:candidate|person)\\b",
@@ -184,14 +201,11 @@ const REJECT = re(
   "\\bunfortunately\\b[^.!?]{0,100}\\b(?:not (?:be )?(?:moving|proceeding|progressing|selected|successful|shortlisted|advancing|offer(?:ing)? you)|won['’]?t be (?:moving|progressing|proceeding|offering|inviting)|another candidate|other (?:candidates|applicants)|someone else|been filled|(?:going|decided) to pass|declined|unsuccessful|decided)",
   "\\b(?:going|decided|have|need|will) to pass\\b|\\bpass (?:on your|at this time)\\b",
   "\\b(?:go|going|move|moving|went) (?:in )?(?:a different|another) (?:direction|way)\\b|\\bgo another way\\b",
-  "\\b(?:decided|chosen|chose|going|plans?|planning|opted) to (?:keep|continue) (?:looking|searching|interviewing|our search|the search)\\b",
   "\\b(?:does|do|did) not (?:meet|match) (?:the |our )?(?:minimum |basic )?(?:qualifications|requirements|criteria)\\b",
   "\\bnot (?:closely )?(?:enough|sufficiently)\\b[^.!?]{0,40}\\b(?:match|aligned?|suited)\\b|\\bdoes not match the requirements\\b|\\bclosely enough to proceed\\b",
   // "candidates whose experience more closely matches", only where someone chose them: "we will contact candidates who better match" is a receipt.
   "\\b(?:decided|chosen|chose|selected|identified|found|moving forward|move forward|proceed(?:ing)?|pursu(?:e|ing)|continu(?:e|ing)|go(?:ing)? with|went with|filled)\\b[^.!?]{0,60}\\b(?:candidates?|applicants?|others|profiles?)\\b[^.!?]{0,40}\\b(?:more closely|better|closer|more directly) (?:match|align|suit|fit|meet|suited|aligned|qualified)",
   "\\b(?:better|more) (?:suited|qualified) for the (?:role|position)\\b",
-  "\\bfound other candidates\\b",
-  "\\b(?:will not be|won['’]?t be|not) (?:inviting|invite) you\\b",
 );
 
 /** The job filled: a no to the person only when it is written to them about their application. */
@@ -294,6 +308,8 @@ export type Rejection = {
   why: string;
   /** Its words speak of an interview or meeting already held (for counting; the status rules go by time). */
   afterInterview: boolean;
+  /** Said in one of the stronger phrasings: only such a rejection closes an application at interview. */
+  strong: boolean;
 };
 
 /**
@@ -309,10 +325,11 @@ export function rejectionOf(subject?: string | null, body?: string | null): Reje
   const afterInterview =
     /\b(?:thank(?:s| you) for (?:taking the time to )?(?:interviewing|meeting|speaking|coming in|the conversation|your time with)|(?:after|following) (?:our|your) (?:interview|conversation|meeting)s?|interview(?:ing|ed)? with (?:us|our team|the team)|(?:final|second|third|last) round)\b/i.test(words);
   const hiring = RECRUITING.test(words) || /\b(?:opening|vacancy|role|hire)\b/i.test(words);
-  if (CLOSED.test(deciding) && hiring) return { kind: "position_closed", why: "the position was withdrawn", afterInterview };
-  if (REJECT.test(deciding) && (hiring || ABOUT_YOU.test(words))) return { kind: "rejection", why: "rejection phrasing", afterInterview };
+  if (CLOSED.test(deciding) && hiring) return { kind: "position_closed", why: "the position was withdrawn", afterInterview, strong: true };
+  if (REJECT.test(deciding) && (hiring || ABOUT_YOU.test(words))) return { kind: "rejection", why: "rejection phrasing", afterInterview, strong: true };
   // "The position has been filled" is news about the job; a no only when it is written to the applicant.
-  if (FILLED.test(deciding) && ABOUT_YOU.test(words)) return { kind: "rejection", why: "the position was filled", afterInterview };
+  if (FILLED.test(deciding) && ABOUT_YOU.test(words)) return { kind: "rejection", why: "the position was filled", afterInterview, strong: true };
+  if (REJECT_SOFT.test(deciding) && (hiring || ABOUT_YOU.test(words))) return { kind: "rejection", why: "rejection phrasing (soft)", afterInterview, strong: false };
   return null;
 }
 

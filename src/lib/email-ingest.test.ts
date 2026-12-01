@@ -349,7 +349,17 @@ describe("a rejection is filed under an application only on firm evidence (mails
     expect(upserts[0]?.["job_id"]).toBe("acme-analyst");
   });
 
-  it("a recruiter's first word about a role is filed under no application", async () => {
+  it("a softly worded rejection in an interview's conversation is left for the person, the interview untouched", async () => {
+    const { supabase, upserts } = fakeSupabase({
+      jobs: twoAtAcme,
+      existing: [{ message_id: "int-1", thread_id: "rej-thread", job_id: "acme-analyst", reply_state: "none" }],
+    });
+    await ingestMessages(supabase, [no("Thanks for meeting the team. Unfortunately it is not the right fit for this particular role.")]);
+    expect(upserts[0]?.["category"]).toBe("rejection");
+    expect(upserts[0]?.["job_id"]).toBeNull();
+  });
+
+    it("a recruiter's first word about a role is filed under no application", async () => {
     const { supabase, upserts } = fakeSupabase({ jobs: twoAtAcme });
     await ingestMessages(supabase, [no("Hi Sam, I came across your profile and think you'd be a great fit for a role on our team at Acme Robotics. Would you be open to a quick conversation?", { subject: "Opportunity at Acme Robotics", message_id: "cold-1", thread_id: "cold-thread" })]);
     expect(upserts[0]?.["category"]).toBe("interview");

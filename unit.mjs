@@ -7971,11 +7971,14 @@ if (process.features?.typescript) {
     [st.placeDecisive(m("We have decided to pursue other candidates."), apps, ["a1"]).id,
      st.placeDecisive(m("Thank you for applying for Backend Engineer at Acme Robotics. We will not be moving forward."), apps).id,
      st.placeDecisive(m("Thank you for applying to Acme Robotics. We will not be moving forward."), apps).id], ["a1", "a2", null]);
-  check("ruling: never an offer; an interview only by a newer rejection of its own; a sent application closed",
+  check("ruling: never an offer; an interview only by a newer, strongly worded rejection of its own; a sent application closed",
     [st.ruling({ status: "offer" }, "2026-11-20T10:00:00Z").to,
      st.ruling({ status: "interview" }, "2026-11-20T10:00:00Z", [{ category: "interview", received_at: "2026-11-10T10:00:00Z" }]).to,
      st.ruling({ status: "interview" }, "2026-11-05T10:00:00Z", [{ category: "interview", received_at: "2026-11-10T10:00:00Z" }]).to,
-     st.ruling({ status: "applied" }, "2026-11-20T10:00:00Z").to], [null, "rejected", null, "rejected"]);
+     st.ruling({ status: "applied" }, "2026-11-20T10:00:00Z").to,
+     st.ruling({ status: "interview" }, "2026-11-20T10:00:00Z", [{ category: "interview", received_at: "2026-11-10T10:00:00Z" }], null, null, false).to,
+     cl.rejectionOf("x", "Thank you for meeting us. Unfortunately it is not the right fit for this role.")?.strong,
+     cl.rejectionOf("x", "Thank you for interviewing. We have decided to move forward with another candidate.")?.strong], [null, "rejected", null, "rejected", null, false, true]);
   const rows = [
     { message_id: "i1", thread_id: "t1", job_id: "a1", category: "interview", from_addr: "careers@acmerobotics.com", subject: "Interview", body: "We would like to schedule an interview. Are you available Tuesday?", received_at: "2026-11-10T10:00:00Z" },
     { message_id: "r1", thread_id: "t1", job_id: null, category: "other", from_addr: "careers@acmerobotics.com", subject: "Re: Interview", body: "Thank you for interviewing. Unfortunately we have decided to go with another candidate.", received_at: "2026-11-20T10:00:00Z" },

@@ -25,6 +25,7 @@ import {
   draftReply,
   DraftDeferred,
   isColdInquiry,
+  rejectionOf,
 } from "@/lib/classify.server";
 import { placeDecisive } from "@/lib/mailstatus";
 
@@ -217,9 +218,17 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       // its requisition number, its title, or the only application at that
       // employer. Several there and none named: it stays with none (shown
       // in the inbox), never on the newest by default (mailstatus.ts).
+      let softHeld = false;
       if (!selfSent && verdict.category === "rejection") {
         const inThread = m.thread_id ? threadRows.filter((r) => r.thread_id === m.thread_id && r.message_id !== m.message_id).map((r) => r.job_id) : [];
         jobId = placeDecisive({ ...m, message_id: m.message_id }, (jobs ?? []) as any[], inThread).id;
+        // An interview is closed only by a strongly worded rejection; a softer
+        // one is left for the person, with no application (mailstatus.ts).
+        if (jobId && (jobs ?? []).find((j: any) => j.id === jobId)?.status === "interview" && rejectionOf(m.subject, m.body)?.strong === false) {
+          jobId = null;
+          softHeld = true;
+          (stats as any).rejections_soft_held = ((stats as any).rejections_soft_held ?? 0) + 1;
+        }
         if (jobId) (stats as any).rejections_placed = ((stats as any).rejections_placed ?? 0) + 1;
         else (stats as any).rejections_unplaced = ((stats as any).rejections_unplaced ?? 0) + 1;
       }
@@ -243,7 +252,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
         const was = prior.get(m.message_id)?.job_id ?? null;
         // A rejection read again stays with the application it was filed
         // under when nothing firm says otherwise.
-        if (!jobId && was && verdict.category === "rejection" && !selfSent) jobId = was;
+        if (!jobId && was && verdict.category === "rejection" && !selfSent && !softHeld) jobId = was;
         if (jobId && was && was !== jobId) {
           const a = (jobs ?? []).find((j: any) => j.id === was);
           const b = (jobs ?? []).find((j: any) => j.id === jobId);
