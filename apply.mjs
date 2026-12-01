@@ -69,6 +69,7 @@ import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
 import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
 import { submissionRow, recordSubmission, docxBeside, SUBMITTED } from "./resumesubmit.mjs";
+import { keepEvidence, EVIDENCE as FORM_EVIDENCE } from "./formstate.mjs";
 import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
@@ -15522,6 +15523,10 @@ async function applyToJobOnce(context, job, profile, answers) {
     // Read before the gate, so that between the mark and the click there
     // is still the click alone.
     const pageBefore = `${await form.evaluate(() => document.body?.innerText ?? "").catch(() => "")}\n${await page.innerText("body").catch(() => "")}`.toLowerCase();
+    // What the form holds as it is about to be sent, kept with the application
+    // (formstate.mjs; never holds up the press). Read before the button is made ready and the gate asked, so that
+    // between the mark and the click there is still the click alone.
+    if (!DRY_RUN) await keepEvidence(db, { jobId: job.id, form, where: "at submit" });
     await submit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
     await submit.click({ trial: true, timeout: 4000 }).catch(() => {});
     {
@@ -18169,6 +18174,7 @@ const main = async () => {
       console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
       console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
       console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      if (FORM_EVIDENCE.kept + FORM_EVIDENCE.skipped + FORM_EVIDENCE.failed) console.log(`application evidence (formstate.mjs): ${FORM_EVIDENCE.kept} kept, ${FORM_EVIDENCE.skipped} not (no table on this database), ${FORM_EVIDENCE.failed} failed to save`);
       if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);
       if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);
       if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);

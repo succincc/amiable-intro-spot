@@ -421,7 +421,12 @@ jobs:
           APPLIED="20261203100000_work_availability.sql 20261203120000_remote_only_choice.sql 20261203120500_sensitive_facts_unknown.sql 20261204100000_dbe_fit_ranks.sql 20261204100500_dbe_indexes.sql"
           REMAINING=$(sed -n '/<!-- remaining:start -->/,/<!-- remaining:end -->/p' docs/LOVABLE-OVERDRIVE.md | grep -oE '`[0-9]{14}_[a-z_]+\.sql`' | tr -d '`')
           test "$(echo "$REMAINING" | wc -l)" -eq 12
-          # Every migration after the production line is either applied already or in the document: none forgotten.
+          # After OVERDRIVE (production has all of the above): the next ones, from docs/LOVABLE-ACTIVATION.md.
+          NEXT=$(sed -n '/<!-- next:start -->/,/<!-- next:end -->/p' docs/LOVABLE-ACTIVATION.md | grep -oE '`[0-9]{14}_[a-z_]+\.sql`' | tr -d '`')
+          REMAINING="$REMAINING
+          $NEXT"
+          REMAINING=$(echo "$REMAINING" | sed 's/^ *//' | grep .)
+          # Every migration after the production line is either applied already or in a document: none forgotten.
           for m in $(ls supabase/migrations | awk '$0 > "20261202140000_resume_modes.sql"'); do
             echo "$APPLIED $REMAINING" | tr ' ' '\n' | grep -qx "$m" || { echo "not in the rollout: $m"; exit 1; }
           done
@@ -443,8 +448,10 @@ jobs:
               for m in $REMAINING; do psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"; done
             done
           done
-          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
+          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
           psql -U postgres -d apn_part_rm -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql 2>&1 | grep -E "NOTICE|FAIL"
           awk '/create or replace function public.questionnaire_reconsider/,/^\$\$;/' supabase/migrations/20261129170000_fact_gate.sql | sed 's/public\.questionnaire_reconsider(/public.questionnaire_reconsider_old(/' | psql -U postgres -d apn_part_memo -q -v ON_ERROR_STOP=1
           psql -U postgres -d apn_part_memo -v ON_ERROR_STOP=1 -qtA -f loadtest/reconsider-memo.test.sql
+          psql -U postgres -q -c "drop database if exists apn_part_ev" -c "create database apn_part_ev template apn_part"
+          psql -U postgres -d apn_part_ev -v ON_ERROR_STOP=1 -qtA -f loadtest/evidence.test.sql

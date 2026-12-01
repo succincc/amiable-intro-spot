@@ -1,0 +1,53 @@
+# Lovable: after OVERDRIVE (2 Dec 2026)
+
+Production has every OVERDRIVE migration (the five, then 6–17, Lovable's
+`905411f`). This adds one migration and no interface change.
+
+## 1. One migration
+
+Apply as written. It can safely be applied twice.
+
+<!-- next:start -->
+| # | File | What it is |
+|---|---|---|
+| 18 | `20261205120000_application_evidence.sql` | new table `application_evidence`: what each application form held when Submit was pressed |
+<!-- next:end -->
+
+What the table holds and who can reach it:
+
+- One row per press: every visible field of the form by its label and
+  value, open-ended answers included.
+- Passwords, files, hidden fields and social security, date of birth, bank
+  or card fields are never kept.
+- Only the person can read their own rows and add to them. Nobody can change
+  or remove a row through the API.
+- Rows are removed with the posting and with the person.
+- It references `public.profile`, not the managed users table, and its
+  grants come before row level security, as Cloud requires.
+
+Then:
+
+- mirror it into `drizzle/migrations`;
+- regenerate `src/integrations/supabase/types.ts`, the whole file, and
+  keep it;
+- check that `node schemacheck.mjs` says 0 errors, 0 behind.
+
+## 2. Publish
+
+- Run `bun run build`, the application tests, `node unit.mjs`,
+  `node uiwiring.mjs` and `node schemacheck.mjs`.
+- Run the security scan. Publish only with zero findings.
+- Report the migration and its mirror, the types, the results, and the
+  live build marker.
+
+Never apply `20261201150000_urgent_notices_live.sql`.
+
+## 3. Panel environment (no code)
+
+`SEAL_UNSEAL_KEY` is a new, optional secret. Leave it unset.
+
+- With it unset, the panel refuses the one mode that turns every stored
+  secret back into plain text.
+- Every ordinary use of stored credentials is unaffected.
+- The owner sets it, in both the panel environment and GitHub's secrets,
+  only for the time a way back is actually wanted.

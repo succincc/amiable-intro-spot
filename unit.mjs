@@ -10426,5 +10426,39 @@ if (process.features?.typescript) {
       /if \(ANSWER_SAVES\.refused >= 2\) \{ ANSWER_SAVES\.skipped\+\+; return; \}/.test(src), /settled answer\(s\) the database did not keep/.test(src)],
     [true, true, false, false, true, true]);
 }
+{
+  // formstate.mjs (2 Dec 2026): what the form held at Submit, kept with the application; never a secret; never holds up the press.
+  const ev = await import("./formstate.mjs");
+  const kept = ev.keepable([
+    { q: "Full name", a: "Pat Example", t: "input" },
+    { q: "Social Security Number", a: "123-45-6789", t: "input" },
+    { q: "Date of birth", a: "01/01/1990", t: "input" },
+    { q: "Bank account number", a: "000", t: "input" },
+    { q: "Password", a: "x", t: "input" },
+    { q: "", a: "", t: "input" },
+    { q: "Why this role?", a: "x".repeat(5000), t: "text" },
+    { q: "Q".repeat(400), a: "Yes", t: "choice" },
+  ]);
+  check("evidence: secrets are never kept; labels and values are capped; empty fields dropped",
+    [kept.map((f) => f.q.slice(0, 20)), kept[1].a.length, kept[2].q.length, ev.keepable(Array.from({ length: 200 }, (_, n) => ({ q: `q${n}`, a: "a" }))).length, ev.keepable(null)],
+    [["Full name", "Why this role?", "QQQQQQQQQQQQQQQQQQQQ"], 4000, 300, 150, []]);
+  const calls = [];
+  const fakeForm = { evaluate: async () => [{ q: "Will you require sponsorship?", a: "No", t: "choice" }, { q: "SSN", a: "1" }] };
+  ev.resetEvidence();
+  const okDb = async (path, init) => { calls.push([path, JSON.parse(init.body)]); return null; };
+  const r1 = await ev.keepEvidence(okDb, { jobId: "j1", form: fakeForm });
+  const missing = async () => { throw new Error('DB 404: {"code":"PGRST205","message":"Could not find the table public.application_evidence in the schema cache"}'); };
+  ev.resetEvidence();
+  const r2 = await ev.keepEvidence(missing, { jobId: "j1", form: fakeForm });
+  const r3 = await ev.keepEvidence(okDb, { jobId: "j1", form: fakeForm });
+  ev.resetEvidence();
+  const r4 = await ev.keepEvidence(async () => { throw new Error("DB 500: x"); }, { jobId: "j1", form: fakeForm });
+  check("evidence: kept as one row with the fields (secrets out); a database without the table is asked once and the press goes on; a failed save never throws",
+    [r1, calls[0]?.[0], calls[0]?.[1].fields, calls[0]?.[1].field_count, r2, r3, r4, calls.length],
+    ["kept", "application_evidence", [{ q: "Will you require sponsorship?", a: "No", t: "choice" }], 1, "no-table", "no-table", "failed", 1]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
+    /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
