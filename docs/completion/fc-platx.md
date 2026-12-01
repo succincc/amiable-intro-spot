@@ -6,7 +6,7 @@ again. Status words: implemented / tested (synthetic) / rehearsed in
 production / research / not done. Production evidence is public Actions logs,
 counts only, employers as employer-xxxxx, no street address anywhere.
 
-Runs (all dispatched on fc/platx, read-only or `submit=false`; the last started 01:42 UTC, before the coordinator's production hold of ~02:10 UTC; nothing dispatched since):
+Runs (all dispatched on fc/platx, read-only or `submit=false`; the last production one started 01:42 UTC, before the coordinator's production hold of ~02:10 UTC; since then only isolated runs: a throwaway Postgres and mock employers, nothing that signs in to production):
 
 | Run | Workflow | What |
 |---|---|---|
@@ -17,6 +17,8 @@ Runs (all dispatched on fc/platx, read-only or `submit=false`; the last started 
 | 46551627621 | apply.yml `ats=paylocity max_jobs=3 submit=false quick=true` | Paylocity rehearsal 1 (enrichment on; showed production's work-history ids) |
 | 46553066423 | apply.yml, same inputs | Paylocity rehearsal 2, with production's work-history ids recognised |
 | 46554966494, 46555431299 | icims.yml `probe=ukg` | ukgprobe: UKG's candidate sign-in, sign-up and reset pages by shape (no form sent) |
+| 46565445033 | loadtest.yml (isolated) | 25e0060: **success** |
+| 46565442140 | e2e.yml `with_migrations=true` (isolated; every migration since the baseline applied first, both employer migrations among them) | 25e0060: see the checkpoint section |
 
 ## Hiring systems in the catalogue (production, 1 Dec 00:52 UTC)
 
@@ -319,9 +321,30 @@ What the card shows:
 - Accessible: radio group with a legend naming the employer, labels on every input, buttons with clear text, works on a phone (stack inputs vertically under 640px). Use the existing card, button, input, radio-group and badge components from src/components/ui, matching the look of ReviewCard.
 ```
 
+## Checkpoint, 1 Dec 03:50 UTC (owner's hard checkpoint; production hold on)
+
+Live in production: **none** of decisions 1–6 (nothing dispatched against
+production since 01:42 UTC). Per item:
+
+| # | Item | Implemented | Certified (isolated) | Unfinished / next |
+|---|---|---|---|---|
+| 1 | Migration + Lovable UI | `20261203110000_employer_addresses.sql` (identical to fc/int2's), `20261203110500_employer_places.sql`; server functions; Lovable prompt (above) | scratch Postgres 16: both applied twice, RLS (own rows; cache: members read, only the engine's login adds, nobody changes/removes, Overture attribution and "Overture alone never verified" enforced); vitest 7/7; schemacheck 0 errors; e2e with every migration (46565442140) | coordinator applies both after the hold, in order; Lovable prompt pasted; types.ts regenerated |
+| 2 | Resolve without needless confirmation | `resolveBranch`/`branchNamed`/`resolveVerified` (given address, named branch, only verified location in the role's town, single-location by two agreeing sources in the person's state); asked otherwise | unit (decision 2 checks); Paylocity selftests 9/9 (confirmed typed, exact branch typed, ambiguous never typed, never a guess, table missing) | production rehearsal with the migrations applied (needs a slot). Branch names are read from settings roles (location, title, details) and the resume's latest role by name, not from the resume's full text |
+| 3 | Overture secondary source, cross-reference, permanent cache | `employerplaces.py` (runtime read, licence checked, attribution per row), `crossReference`, `employerprep.mjs`, apply.yml prep step | unit; the reader re-run against a local GeoParquet stand-in (~03:03 UTC, Overture-shaped columns): the employer's 2 places found, a look-alike name, a PO box and an out-of-state place left out | first real Overture read happens in the first round after the migrations (needs a slot); apply.yml step to go through agent Z |
+| 4 | ADP myjobs queued with route | `ADP_MYJOBS_SAVE` default on; `myjobsRoute` by host; person's routes to apply-yourself with the reason | unit (routes, 2 checks) | first saving run is the scheduled adp.yml after shipping; platxprobe part 4 (ADP's Apply, read-only) needs a slot |
+| 5 | iCIMS research | research written (decisions table) | — (research) | owner decision 7 (partner program) |
+| 6 | Controlled UKG account test | ukg.yml `account_test=true` step, `ukgAccountsAllowed` test mode, `ukgTestRecord` | UKG selftests (below), unit (ukgflow) | run by the coordinator after the hold, in the owner's release order; check `SEAL_KEY` first |
+
+Production slots requested (none taken): (a) after the two migrations, one
+Paylocity rehearsal (`apply.yml ats=paylocity max_jobs=3 submit=false
+quick=true`, one job) to see the prep step and resolved addresses typed;
+(b) platxprobe part 4 (`icims.yml probe=platx4`, one job, read-only);
+(c) the UKG controlled test (decision 6).
+
 ## Tests (local, this branch)
 
-- `node unit.mjs`: all 861 passed (fc/int d469595 alone: 843; + P's fc/plat checks; + 18 here: employer history ×9, paylocity address kinds and work-history entries, platxprobe, adpmyjobs, ukgflow ×4, ukgprobe). One check outside my block changed: the coverage check's UKG row now counts 8 selftest forms that end with the person (was 2), because the UKG account fixtures are written as their own endings.
+- At this checkpoint (head 624a196 and later; tracker-only commits after): `node unit.mjs` all 869 passed; `SELFTEST_ONLY="paylocity: "` 9 of 9 PASS; `SELFTEST_ONLY="ukg"` see the checkpoint; eslint (engine config) clean on every touched .mjs; vitest employeraddresses 7/7; schemacheck 0 errors; loadtest.yml 46565445033 success (25e0060).
+- Earlier (X's hand-back): `node unit.mjs`: all 861 passed (fc/int d469595 alone: 843; + P's fc/plat checks; + 18 here: employer history ×9, paylocity address kinds and work-history entries, platxprobe, adpmyjobs, ukgflow ×4, ukgprobe). One check outside my block changed: the coverage check's UKG row now counts 8 selftest forms that end with the person (was 2), because the UKG account fixtures are written as their own endings.
 - `APPLY_SELFTEST=1 SELFTEST_ONLY="paylocity: "`: 10 of 10 PASS (P's 5; new: confirmed typed; exact branch typed; ambiguous asked and never typed; never a guess; table not there yet), the work-history fixture on production's ids.
 - `APPLY_SELFTEST=1 SELFTEST_ONLY="ukg account"`: 6 of 6 PASS (sign-up + emailed code + registration; sign-in; wrong code; locked; human check; switched off); with the two existing UKG cases (`SELFTEST_ONLY="ukg"`): 8 of 8 PASS.
 - The full default selftest gate, locally: 61 PASS and 0 failures before the local 45-minute limit stopped the process (the case it was on when stopped, Paylocity's "second address block", ended "browser has been closed" by the stop; it passes in the targeted Paylocity run). Not re-run to the end for time.
