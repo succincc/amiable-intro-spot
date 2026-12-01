@@ -36,6 +36,8 @@
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { probe, paced, allowed, robotsRules, readPage, addressesOf, jobPostingsIn, UA_PROBE } from "./careersprobe.mjs";
+import { seal, unseal, retryAfterMs } from "./cadence.mjs";
+import { maskOf, reconsider, FAILURES } from "./discoknow.mjs";
 
 const DAY = 86_400_000;
 
@@ -224,22 +226,55 @@ export function nextStep(prev, verdict, changed) {
 }
 
 export const dayOf = (ms) => Math.floor(ms / DAY);
-export function isDue(entry, today, opts) {
-  return !entry || today - (entry.t ?? 0) >= intervalDays(entry, opts);
+/**
+ * Whether an employer is due: never looked at; gone for good (p) only when
+ * something new can help and it may touch the site; a set day (x: a
+ * Retry-After, a circuit opened, a reconsideration); else its interval.
+ */
+export function isDue(entry, today, opts = {}) {
+  if (!entry) return true;
+  if (entry.p) { const r = reconsider(knowOf(entry), opts.caps); return r.yes && !r.offsite; }
+  if (entry.x != null) return today >= entry.x;
+  return today - (entry.t ?? 0) >= intervalDays(entry, opts);
 }
+/** A cache entry as discoknow's record (system, failure, gone for good, methods tried). */
+export function knowOf(e) {
+  return e ? { system: e.s ?? null, fail: e.f ? { cat: e.f, n: e.fn ?? 1 } : null, perm: Boolean(e.p), tried: e.mt ?? 0 } : null;
+}
+/** The failure category of a look (discoknow.FAILURES), or null (found something, or a round cut short). */
+export function failOf(verdict, look = {}) {
+  switch (verdict) {
+    case "R": return look.walls?.length ? "bot-wall" : look.rate ? "rate-limited" : "policy-refusal";
+    case "X": return "robots-no";
+    case "N": return "no-careers-page";
+    case "C": return "no-system";
+    case "O": return "unsupported-system";
+    case "A": return "adapter-pending";
+    case "b": return "board-empty";
+    case "D": {
+      const k = look.kinds ?? [];
+      if (k.includes("circuit")) return null;
+      if (k.length && k.every((x) => x === "dns")) return "domain-gone";
+      return k.some((x) => x === "timeout" || x === "connect-timeout") ? "timeout" : "unreachable";
+    }
+    default: return null;
+  }
+}
+/** The methods the network has now: the cheap pass, the browser, by name, and agent U's layers when present. */
+export const capsNow = ({ intel = false, systems = [] } = {}) => ({ mask: maskOf(["probe", "browser", "byname", ...(intel ? ["intel"] : [])]), systems });
 
 /**
  * The looks of a run: what is due, hiring first, then the priority counties,
  * the counties around them, the rest of NJ, NY/PA, the East Coast, then
  * promise; spread over the regions by the shares; at most `budget`.
  */
-export function orderLooks(rows, cache, { today, budget = Infinity, shares = SHARES, near = () => false, relookAll = false } = {}) {
+export function orderLooks(rows, cache, { today, budget = Infinity, shares = SHARES, near = () => false, relookAll = false, caps } = {}) {
   const due = [];
   for (const r of rows ?? []) {
     const e = cache.get(r.domain);
     // relookAll (the benchmark's second run only): every cached employer again, nothing new.
     // A refusal and a robots.txt "no" are never asked again early, benchmark or not.
-    if (relookAll ? Boolean(e) && e.v !== "R" && e.v !== "X" : isDue(e, today, { near: near(r) })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
+    if (relookAll ? Boolean(e) && !["R", "X", "D"].includes(e.v) && !e.p : isDue(e, today, { near: near(r), caps })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
   }
   due.sort((a, b) => b.active - a.active || a.g - b.g || b.fresh - a.fresh || b.p - a.p);
   // Hiring employers first, wherever they are (a look again at one is a conditional request or two).
@@ -361,16 +396,28 @@ export function browserRank(verdict) {
 // ---------------------------------------------------------------------------
 // The cache file: one line per domain, gzipped.
 // ---------------------------------------------------------------------------
-export function encodeCache(map) {
+// With a key (the repository's secret, never printed) the file is sealed
+// (AES-256-GCM, cadence.seal): an Actions cache of a public repository can
+// be restored by others' runs, and the cache names employers' domains.
+// Without a key nothing is kept between runs (a cold start each time).
+const sealKey = (key) => `monitor-cache:${key}`;
+export function encodeCache(map, key = "") {
   const lines = [];
   for (const [d, e] of map) lines.push(JSON.stringify({ d, ...e }));
+  if (key) return seal({ v: 1, lines }, sealKey(key));
   return zlib.gzipSync(lines.join("\n"), { level: 9 });
 }
-export function decodeCache(buf) {
+export function decodeCache(buf, key = "") {
   const map = new Map();
   if (!buf || !buf.length) return map;
   let text = "";
-  try { text = zlib.gunzipSync(buf, { maxOutputLength: 256 << 20 }).toString("utf8"); } catch { return map; }
+  const opened = key ? unseal(buf, sealKey(key)) : null;
+  if (opened && Array.isArray(opened.lines)) text = opened.lines.join("\n");
+  else {
+    // A file from before the cache was sealed (gzip's magic number) is read once and sealed when saved.
+    if (!(buf[0] === 0x1f && buf[1] === 0x8b)) return map;
+    try { text = zlib.gunzipSync(buf, { maxOutputLength: 256 << 20 }).toString("utf8"); } catch { return map; }
+  }
   for (const l of text.split("\n")) {
     if (!l) continue;
     try { const { d, ...e } = JSON.parse(l); if (d) map.set(d, e); } catch { /* a broken line is skipped */ }
@@ -387,7 +434,10 @@ export function condFetch({ timeoutMs = 12_000, maxBytes = 1_500_000 } = {}) {
     const r = await fetch(url, { headers: { "User-Agent": UA_PROBE, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5", ...headers }, redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
     const ct = r.headers.get("content-type") ?? "";
     let text = "";
-    if (r.ok && /text|html|xml|json/i.test(ct || "text")) {
+    // A refusal's first 16 kB are read too: what kind of wall it is (counted, never shown).
+    const blocked = [401, 403, 429, 503].includes(r.status);
+    if ((r.ok && /text|html|xml|json/i.test(ct || "text")) || blocked) {
+      const cap = r.ok ? maxBytes : 16_000;
       const reader = r.body?.getReader();
       let got = 0;
       const parts = [];
@@ -397,15 +447,123 @@ export function condFetch({ timeoutMs = 12_000, maxBytes = 1_500_000 } = {}) {
           if (done) break;
           got += value.length;
           parts.push(Buffer.from(value));
-          if (got > maxBytes) { reader.cancel().catch(() => {}); break; }
+          if (got > cap) { reader.cancel().catch(() => {}); break; }
         }
       }
       text = Buffer.concat(parts).toString("utf8");
     } else {
       r.body?.cancel?.().catch(() => {});
     }
-    return { status: r.status, url: r.url || url, text, etag: r.headers.get("etag"), lastModified: r.headers.get("last-modified") };
+    const h = Object.fromEntries(WALL_HEADERS.map((k) => [k, r.headers.get(k)]));
+    const wall = blocked ? wallOf(r.status, h, text) : null;
+    return { status: r.status, url: r.url || url, text: r.ok ? text : "", etag: r.headers.get("etag"), lastModified: r.headers.get("last-modified"), retryAfter: r.headers.get("retry-after"), wall };
   };
+}
+
+// ---------------------------------------------------------------------------
+// Resilient access: what a refusal is, retries, Retry-After, a circuit breaker.
+// ---------------------------------------------------------------------------
+const WALL_HEADERS = ["server", "cf-mitigated", "cf-ray", "x-iinfo", "x-cdn", "x-datadome", "x-sucuri-id", "x-amzn-waf-action", "set-cookie"];
+/**
+ * Which bot wall answered a refusal, by its headers and the first part of its
+ * page (Cloudflare, Akamai, Imperva, DataDome, PerimeterX, Sucuri, AWS WAF),
+ * or null: a refusal with no wall's signature is the site's own policy (or a
+ * wall that does not say so). Counted only.
+ */
+export function wallOf(status, h = {}, head = "") {
+  const g = (k) => String(h?.[k] ?? "").toLowerCase();
+  const b = String(head ?? "").slice(0, 16_000);
+  if (status < 400) return null;
+  if (g("cf-mitigated") === "challenge" || /cf-chl-|challenge-platform|<title>just a moment\.\.\.<\/title>/i.test(b)) return "cloudflare";
+  if (g("server").includes("cloudflare") && /attention required|cloudflare ray id|cf-error-details|error code: 10\d\d/i.test(b)) return "cloudflare";
+  if (g("x-iinfo") || /incapsula|imperva/.test(g("x-cdn")) || /incap_ses|visid_incap/.test(g("set-cookie")) || /_incapsula_resource|incapsula incident id/i.test(b)) return "imperva";
+  if (/errors\.edgesuite\.net|reference&#32;&#35;/i.test(b) || (g("server").includes("akamaighost") && /access denied/i.test(b))) return "akamai";
+  if (g("x-datadome") || g("server").includes("datadome") || /captcha-delivery\.com/i.test(b)) return "datadome";
+  if (/px-captcha|_pxhd|perimeterx/i.test(b)) return "perimeterx";
+  if (g("x-sucuri-id") || g("server").includes("sucuri")) return "sucuri";
+  if (g("x-amzn-waf-action") || /awswaf/i.test(b)) return "aws-waf";
+  return null;
+}
+
+/** What went wrong with a request that got no answer: dns, tls, connect-timeout, refused, reset, timeout, circuit, other. */
+export function errorKind(e) {
+  if (e?.code === "CIRCUIT") return "circuit";
+  const c = String(e?.cause?.code ?? e?.code ?? "");
+  const text = `${c} ${e?.cause?.message ?? ""} ${e?.message ?? ""}`;
+  if (["ENOTFOUND", "EAI_AGAIN", "EAI_NODATA", "EAI_NONAME", "EAI_FAIL"].includes(c)) return "dns";
+  if (/CERT|TLS|SSL|EPROTO|UNABLE_TO_VERIFY|SELF_SIGNED|ALTNAME|HOSTNAME_MISMATCH/i.test(text)) return "tls";
+  if (["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT"].includes(c)) return "connect-timeout";
+  if (["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"].includes(c)) return "refused";
+  if (["ECONNRESET", "UND_ERR_SOCKET", "EPIPE"].includes(c)) return "reset";
+  if (e?.name === "TimeoutError" || e?.name === "AbortError" || ["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes(c)) return "timeout";
+  return "other";
+}
+const RETRY_KINDS = new Set(["timeout", "connect-timeout"]);
+export const newNet = () => ({ requests: 0, errors: {}, status: {}, walls: {}, retries: 0, waited_retry_after: 0, deferred: 0, circuit_opened: 0, circuit_skipped: 0 });
+const bucket = (s) => (s === 304 ? "304" : [401, 403, 404, 410, 429].includes(s) ? String(s) : s >= 500 ? "5xx" : s >= 400 ? "4xx" : s >= 300 ? "3xx" : s >= 200 ? "2xx" : "other");
+
+/**
+ * Around a (paced) fetch: bounded retries with jitter for timeouts and 5xx
+ * only (never for 401/403/429 or a wall's challenge); a Retry-After of up to
+ * 120 s waited for, a longer one deferred to a later round (deferMs on the
+ * answer); a 429 ends this round for its host; a circuit per host that opens
+ * after `breakAfter` failures in a row and stays open for the round (requests
+ * to it then fail at once with code CIRCUIT). Counts go to `net`.
+ */
+export function resilient(fetchFn, { net = newNet(), retries = 2, baseMs = 1000, maxWaitMs = 120_000, breakAfter = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), random = Math.random, now = () => Date.now() } = {}) {
+  const fails = new Map();
+  const open = new Set();
+  const backoff = (attempt) => Math.round(baseMs * 2 ** attempt * (0.5 + random()));
+  const call = async (url, ...rest) => {
+    let host;
+    try { host = new URL(url).hostname.toLowerCase(); } catch { return fetchFn(url, ...rest); }
+    const failed = () => {
+      const n = (fails.get(host) ?? 0) + 1;
+      fails.set(host, n);
+      if (n >= breakAfter && !open.has(host)) { open.add(host); net.circuit_opened++; }
+    };
+    for (let attempt = 0; ; attempt++) {
+      if (open.has(host)) { net.circuit_skipped++; throw Object.assign(new Error("circuit open"), { code: "CIRCUIT" }); }
+      let r;
+      net.requests++;
+      try {
+        r = await fetchFn(url, ...rest);
+      } catch (e) {
+        const kind = errorKind(e);
+        net.errors[kind] = (net.errors[kind] ?? 0) + 1;
+        if (RETRY_KINDS.has(kind) && attempt < retries) { net.retries++; await sleep(backoff(attempt)); continue; }
+        failed();
+        throw e;
+      }
+      const s = r.status;
+      net.status[bucket(s)] = (net.status[bucket(s)] ?? 0) + 1;
+      if (r.wall) net.walls[r.wall] = (net.walls[r.wall] ?? 0) + 1;
+      if (s >= 500 && !r.wall) {
+        const ra = retryAfterMs(r.retryAfter, now());
+        if (ra != null && ra > maxWaitMs) { net.deferred++; failed(); return { ...r, deferMs: ra }; }
+        if (attempt < retries) {
+          net.retries++;
+          if (ra != null) net.waited_retry_after++;
+          await sleep(ra ?? backoff(attempt));
+          continue;
+        }
+        failed();
+        return r;
+      }
+      if (s === 429) {
+        // Honoured: nothing more is asked of this host this round; the next look waits at least as long as asked.
+        open.add(host);
+        net.circuit_opened++;
+        net.deferred++;
+        return { ...r, deferMs: retryAfterMs(r.retryAfter, now()) ?? 86_400_000 };
+      }
+      fails.set(host, 0);
+      return r;
+    }
+  };
+  call.net = net;
+  call.isOpen = (h) => open.has(String(h).toLowerCase());
+  return call;
 }
 
 /**
@@ -489,12 +647,12 @@ export function jsonFetch({ timeoutMs = 12_000 } = {}) {
  * (with the plain look's answer, so the resolver does not ask again).
  *   listCount(feed) -> openings on the board's own list, or null
  */
-export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0, gapMs = 1500 } = {}) {
+export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0, gapMs = 1500, caps = capsNow(), net = newNet(), sleep, random } = {}) {
   const started = now();
   const today = dayOf(started);
-  const order = orderLooks(rows, cache, { today, budget: maxLooks, near, relookAll });
-  const pf = paced(fetchCond, { gapMs });
-  const stats = { listed: rows.length, due: order.length, looked: 0, relooks: 0, full: 0, requests: 0, unchanged: 0, changed: 0, fresh: 0, refused: 0, robots_no: 0, verdicts: {}, handed_on: 0, browser_wanted: 0, board_lists: 0, by_region: {} };
+  const order = orderLooks(rows, cache, { today, budget: maxLooks, near, relookAll, caps });
+  const pf = resilient(paced(fetchCond, { gapMs }), { net, ...(sleep ? { sleep } : {}), ...(random ? { random } : {}), now });
+  const stats = { listed: rows.length, due: order.length, looked: 0, relooks: 0, full: 0, requests: 0, unchanged: 0, changed: 0, fresh: 0, refused: 0, robots_no: 0, verdicts: {}, failures: {}, gone_for_good: 0, handed_on: 0, browser_wanted: 0, board_lists: 0, by_region: {}, blocked: { bot_wall: 0, policy: 0, robots: 0, rate_limited: 0, network: 0 } };
   const found = [];
   let i = 0;
   const worker = async () => {
@@ -508,9 +666,26 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       let entry = { ...(prev ?? {}) };
       let res = null;
       let fullPass = false;
+      // What this employer's requests met: errors by kind, walls, a deferral, a 429.
+      const look = { kinds: [], walls: [], deferMs: 0, rate: false, answered: 0 };
+      const pages = new Map();
+      const rec = async (u, h) => {
+        try {
+          const x = await pf(u, h);
+          look.answered++;
+          if (x.wall) look.walls.push(x.wall);
+          if (x.status === 429) look.rate = true;
+          if (x.deferMs) look.deferMs = Math.max(look.deferMs, x.deferMs);
+          if (x.status >= 200 && x.status < 300 && x.text) pages.set(x.url, { e: x.etag || null, m: x.lastModified || null, h: pageHash(x.text, x.url) });
+          return x;
+        } catch (e) {
+          look.kinds.push(errorKind(e));
+          throw e;
+        }
+      };
       try {
         // A look again: the known page, conditionally.
-        const again = prev?.u && !["R", "X", "D", "N"].includes(prev.v) ? await relook(prev, { fetchCond: pf, atsFrom, today }) : null;
+        const again = prev?.u && !["R", "X", "D", "N"].includes(prev.v) ? await relook(prev, { fetchCond: rec, atsFrom, today }) : null;
         if (again) {
           stats.relooks++;
           stats.requests += again.requests;
@@ -521,27 +696,19 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
           else {
             change = "changed";
             const pg = again.page;
-            res = { feeds: pg.feeds, others: pg.others, hosts: pg.hosts, postings: pg.postings, careersUrl: prev.u, requests: again.requests, refused: null, robotsNo: false };
+            res = { feeds: pg.feeds, others: pg.others, hosts: pg.hosts, postings: pg.postings, careersUrl: prev.u, requests: again.requests, refused: null, robotsNo: false, answered: look.answered };
           }
         } else {
           // The full plain pass (careersprobe.probe), the validators of the page that answered kept.
           stats.full++;
           fullPass = true;
-          const pages = new Map();
-          let answered = 0;
-          const rec = async (u) => {
-            const x = await pf(u);
-            answered++;
-            if (x && x.status >= 200 && x.status < 300 && x.text) pages.set(x.url, { e: x.etag || null, m: x.lastModified || null, h: pageHash(x.text, x.url) });
-            return x;
-          };
           res = await probe({ careers_url: r.careers_url ?? `https://${r.domain}/careers` }, { fetchText: rec, atsFrom });
-          res.answered = answered;
+          res.answered = look.answered;
           stats.requests += res.requests;
           const pg = res.careersUrl ? pages.get(res.careersUrl) : null;
-          entry = { u: res.careersUrl ?? null, e: pg?.e ?? null, m: pg?.m ?? null, rd: today, ra: res.robotsNo && !res.careersUrl ? 0 : 1, re: null };
+          entry = { u: res.careersUrl ?? null, e: pg?.e ?? null, m: pg?.m ?? null, rd: today, ra: res.robotsNo && !res.careersUrl ? 0 : 1, re: null, f: prev?.f, fn: prev?.fn, mt: prev?.mt };
           entry.h = pg?.h ?? null;
-          if (prev?.hb != null && prev.v === "C" && entry.h === prev.h) entry.hb = prev.hb;
+          if (prev?.hb != null && entry.h === prev.h) entry.hb = prev.hb;
         }
         if (res) {
           let count = null;
@@ -582,31 +749,84 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       stats.by_region[reg] = (stats.by_region[reg] ?? 0) + 1;
       // A page that changed may be offered to the browser again.
       if (change === "changed") delete entry.hb;
-      cache.set(r.domain, { ...entry, v: verdict, t: today, k: nextStep(prev, verdict, change === "changed") });
+      // What discovery now knows: the failure (counted when repeated), gone for good past its limit, the methods it was judged with, a set day where one is owed.
+      const fail = failOf(verdict, look);
+      const known = { ...entry, v: verdict, t: today, k: nextStep(prev, verdict, change === "changed"), mt: (prev?.mt ?? 0) | caps.mask };
+      delete known.x;
+      if (fail) {
+        known.f = fail;
+        known.fn = prev?.f === fail ? (prev.fn ?? 1) + 1 : 1;
+        const limit = FAILURES[fail]?.perm ?? 0;
+        if (limit > 0 && known.fn >= limit) known.p = 1;
+        else delete known.p;
+        stats.failures[fail] = (stats.failures[fail] ?? 0) + 1;
+      } else {
+        delete known.f;
+        delete known.fn;
+        delete known.p;
+      }
+      if (known.p) stats.gone_for_good++;
+      if (look.deferMs) known.x = today + Math.max(1, Math.ceil(look.deferMs / DAY));
+      if (verdict === "D" && look.kinds.includes("circuit")) known.x = today + 1;
+      // Of what was refused, how much is a wall (the runner's network reputation or a bot score) and how much the site's own say.
+      if (fail === "bot-wall") stats.blocked.bot_wall++;
+      else if (fail === "policy-refusal") stats.blocked.policy++;
+      else if (fail === "robots-no") stats.blocked.robots++;
+      else if (fail === "rate-limited") stats.blocked.rate_limited++;
+      else if (verdict === "D") stats.blocked.network++;
+      cache.set(r.domain, known);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
-  // The browser's share: careers pages the plain look could not read, never
-  // offered before, the priority counties and the most promising first; the
-  // rest wait for a later run (the resolver takes about 9 a minute).
-  const offer = pickForBrowser(rows, cache, browserRoom);
+  // The resolver's share: careers pages the plain look could not read (for
+  // the browser), and sites that refused or said no in robots.txt (for the
+  // ways that never touch the site: the hiring systems' public APIs asked by
+  // name, agent U's layers), each offered once, the priority counties and
+  // the most promising first; the rest wait for a later run.
+  const offer = pickForResolver(rows, cache, browserRoom, caps);
   for (const r of offer) {
-    found.push({ name: r.name, domain: r.domain, state: r.state, zip3: r.zip3 ?? null, promise: r.promise ?? 0, careers_url: cache.get(r.domain).u ?? r.careers_url ?? `https://${r.domain}/careers`, v: "C", probe: null });
-    cache.set(r.domain, { ...cache.get(r.domain), hb: today });
+    const e = cache.get(r.domain);
+    const v = e.v === "C" ? "C" : e.v === "X" ? "X" : "R";
+    found.push({ name: r.name, domain: r.domain, state: r.state, zip3: r.zip3 ?? null, promise: r.promise ?? 0, careers_url: e.u ?? r.careers_url ?? `https://${r.domain}/careers`, v, probe: null });
+    cache.set(r.domain, { ...e, hb: today, mt: (e.mt ?? 0) | caps.mask });
   }
-  stats.to_browser = offer.length;
+  stats.to_browser = offer.filter((r) => cache.get(r.domain).v === "C").length;
+  stats.offsite = offer.length - stats.to_browser;
+  stats.net = net;
   stats.seconds = Math.round((now() - started) / 1000);
   stats.left_due = Math.max(0, order.length - stats.looked);
   return { stats, found, cache };
 }
 
-/** Careers pages the plain look left undecided (C), never offered to the browser, best first; at most `room`. */
-export function pickForBrowser(rows, cache, room) {
+/**
+ * What goes to the resolver beyond what was found: careers pages the plain
+ * look left undecided (C), up to `room`; and sites that refused (not a 429)
+ * or said no in robots.txt, or are gone for good but now have a new way in
+ * that never touches the site, up to `room` more, for the off-site ways.
+ * Each offered once (hb) until its page changes; best first.
+ */
+export function pickForResolver(rows, cache, room, caps = capsNow()) {
   if (!(room > 0)) return [];
-  return (rows ?? [])
-    .filter((r) => { const e = cache.get(r.domain); return e && e.v === "C" && e.hb == null; })
-    .sort((a, b) => geoRank(a) - geoRank(b) || (Number(b.promise) || 0) - (Number(a.promise) || 0))
-    .slice(0, room);
+  const best = (a, b) => geoRank(a) - geoRank(b) || (Number(b.promise) || 0) - (Number(a.promise) || 0);
+  const browser = [];
+  const offsite = [];
+  for (const r of rows ?? []) {
+    const e = cache.get(r.domain);
+    if (!e) continue;
+    if (e.p) {
+      const why = reconsider(knowOf(e), caps);
+      if (why.yes && why.offsite) offsite.push(r);
+      continue;
+    }
+    if (e.hb != null) continue;
+    if (e.v === "C") browser.push(r);
+    else if ((e.v === "R" && e.f !== "rate-limited") || e.v === "X") offsite.push(r);
+  }
+  return [...browser.sort(best).slice(0, room), ...offsite.sort(best).slice(0, room)];
+}
+/** Back-compatible name: the browser's part of pickForResolver. */
+export function pickForBrowser(rows, cache, room) {
+  return pickForResolver(rows, cache, room).filter((r) => cache.get(r.domain)?.v === "C");
 }
 
 /**
@@ -614,20 +834,27 @@ export function pickForBrowser(rows, cache, room) {
  * plain look's answer in the shape careersprobe.probe gives it (null where the
  * browser is to look). Reads every found-*.ndjson in a directory.
  */
-export function readFound(dir, fs) {
+const foundKey = (key) => `monitor-found:${key}`;
+/** The shard's hand-on, sealed (an artifact of a public repository is public): null without a key. */
+export function sealFound(rows, key) {
+  return key ? seal({ v: 1, rows }, foundKey(key)) : null;
+}
+export function readFound(dir, fs, key = "") {
   const out = [];
   const seen = new Set();
   let files = [];
-  try { files = fs.readdirSync(dir).filter((f) => /^found-.*\.ndjson$/.test(f)); } catch { return out; }
+  try { files = fs.readdirSync(dir).filter((f) => /^found-.*\.(bin|ndjson)$/.test(f)); } catch { return out; }
   for (const f of files.sort()) {
-    for (const l of fs.readFileSync(`${dir}/${f}`, "utf8").split("\n")) {
-      if (!l) continue;
-      let r;
-      try { r = JSON.parse(l); } catch { continue; }
+    let rows = [];
+    if (f.endsWith(".bin")) rows = (key ? unseal(fs.readFileSync(`${dir}/${f}`), foundKey(key))?.rows : null) ?? [];
+    else for (const l of fs.readFileSync(`${dir}/${f}`, "utf8").split("\n")) { try { if (l) rows.push(JSON.parse(l)); } catch { /* a broken line */ } }
+    for (const r of rows) {
       if (!r?.name || !r?.careers_url || seen.has(r.domain)) continue;
       seen.add(r.domain);
       // A careers page for the browser: an empty look, so the resolver does not ask the site again before opening it.
-      out.push({ ...r, probe: seedOf(r.probe) ?? (r.v === "C" ? seedOf({ careersUrl: r.careers_url }) : null) });
+      // A site that refused or said no: the same, marked, so the resolver tries only the ways that never touch it.
+      const empty = r.v === "C" ? seedOf({ careersUrl: r.careers_url }) : r.v === "R" ? { ...seedOf({}), refused: "refused before (monitor)" } : r.v === "X" ? { ...seedOf({}), robotsNo: true } : null;
+      out.push({ ...r, probe: seedOf(r.probe) ?? empty });
     }
   }
   return out;
@@ -639,7 +866,7 @@ export function seedOf(p) {
 }
 /** The resolver's order for handed-on employers: settled without a browser first, then hiring signs, then careers pages. */
 export function handedRank(v) {
-  return { B: 0, S: 0, A: 0, J: 1, b: 2, C: 3 }[v] ?? 4;
+  return { B: 0, S: 0, A: 0, J: 1, b: 2, R: 2, X: 2, C: 3 }[v] ?? 4;
 }
 
 /** An employer's public label in logs: employer- and five letters of a hash, never its name or domain. */
@@ -758,10 +985,13 @@ async function main() {
     const all = [];
     for (const f of fs.readdirSync(dir, { recursive: true })) if (String(f).endsWith("stats.json")) all.push(JSON.parse(fs.readFileSync(`${dir}/${f}`, "utf8")));
     const sum = {};
-    for (const s of all) for (const [k, v] of Object.entries(s)) {
-      if (typeof v === "number") sum[k] = (sum[k] ?? 0) + v;
-      else if (v && typeof v === "object") { sum[k] ??= {}; for (const [a, b] of Object.entries(v)) if (typeof b === "number") sum[k][a] = (sum[k][a] ?? 0) + b; }
-    }
+    const add = (into, from) => {
+      for (const [k, v] of Object.entries(from)) {
+        if (typeof v === "number") into[k] = (into[k] ?? 0) + v;
+        else if (v && typeof v === "object") add((into[k] ??= {}), v);
+      }
+    };
+    for (const s of all) add(sum, s);
     const secs = Math.max(...all.map((s) => s.seconds || 0), 1);
     console.log(`monitor: ${all.length} shard(s); ${sum.looked ?? 0} domain(s) looked at in ${secs} s wall (${Math.round(((sum.looked ?? 0) / secs) * 3600)} an hour all shards), ${sum.requests ?? 0} request(s) (${((sum.requests ?? 0) / Math.max(1, sum.looked ?? 0)).toFixed(2)} a domain)`);
     console.log(`  ${JSON.stringify(sum)}`);
@@ -772,10 +1002,14 @@ async function main() {
   const plan = JSON.parse(fs.readFileSync(arg("--plan"), "utf8"));
   const mine = rows.filter((r) => shardOf(r, plan) === shard);
   const cacheFile = arg("--cache");
-  const cache = decodeCache(cacheFile && fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile) : null);
+  // The repository's secret (never printed): seals the cache and the hand-on. Without it, nothing is kept or handed on.
+  const KEY = process.env.MONITOR_STATE_KEY || "";
+  const cache = KEY ? decodeCache(cacheFile && fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile) : null, KEY) : new Map();
   const before = cache.size;
   process.env.RESOLVE_IMPORT_ONLY = "1";
-  const { atsFrom } = await import("./resolve.mjs");
+  const { atsFrom, READ_SYSTEMS } = await import("./resolve.mjs");
+  const intel = fs.existsSync(new URL("./employerintel.mjs", import.meta.url));
+  const caps = capsNow({ intel, systems: [...READ_SYSTEMS, "workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable"] });
   const shards = Math.max(1, (plan.shards ?? []).length);
   const boardFetch = paced(jsonFetch(), { gapMs: 1500 * shards });
   const nearStates = new Set(String(process.env.MONITOR_NEAR || "NJ").toUpperCase().split(/[,\s]+/).filter(Boolean));
@@ -785,16 +1019,20 @@ async function main() {
     listCount: (f) => boardCount(f, boardFetch),
     concurrency: Number(arg("--concurrency", 24)), budgetMs: Number(arg("--minutes", 40)) * 60_000,
     maxLooks: Number(arg("--max", Infinity)), near: (r) => nearStates.has(String(r.state).toUpperCase()),
-    relookAll: process.argv.includes("--relook-all"),
+    relookAll: process.argv.includes("--relook-all"), caps,
     browserRoom: Number(arg("--browser-room", 0)),
   });
   stats.shard = shard;
   stats.cache_before = before;
   stats.cache_after = cache.size;
   stats.wall_seconds = Math.round((Date.now() - t0) / 1000);
-  if (cacheFile) fs.writeFileSync(cacheFile, encodeCache(cache));
-  stats.cache_bytes = cacheFile && fs.existsSync(cacheFile) ? fs.statSync(cacheFile).size : 0;
-  if (arg("--found")) fs.writeFileSync(arg("--found"), found.map((f) => JSON.stringify(f)).join("\n") + (found.length ? "\n" : ""));
+  if (cacheFile && KEY) fs.writeFileSync(cacheFile, encodeCache(cache, KEY));
+  stats.cache_bytes = cacheFile && KEY && fs.existsSync(cacheFile) ? fs.statSync(cacheFile).size : 0;
+  stats.sealed = KEY ? 1 : 0;
+  // The hand-on names employers: sealed, or not written at all.
+  const sealed = sealFound(found, KEY);
+  if (arg("--found") && sealed) fs.writeFileSync(arg("--found"), sealed);
+  stats.handed_on_rows = sealed ? found.length : 0;
   if (arg("--stats")) fs.writeFileSync(arg("--stats"), JSON.stringify(stats));
   const { shard: _s, ...rest } = stats;
   console.log(`shard ${shard}: ${mine.length} domain(s) in it, ${stats.due} due, ${stats.looked} looked at in ${stats.seconds} s (${Math.round((stats.looked / Math.max(1, stats.seconds)) * 3600)} an hour), ${stats.requests} request(s)`);

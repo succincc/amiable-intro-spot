@@ -7858,7 +7858,7 @@ if (process.features?.typescript) {
   ];
   const run1 = await mo.runShard(rowsM, { fetchCond, atsFrom: atsFromM, listCount: async () => 4, concurrency: 3, now, browserRoom: 5, gapMs: 0 });
   const v1 = Object.fromEntries([...run1.cache].map(([d, x]) => [d, x.v]).sort());
-  check("monitor: first run — the board is handed on with its plain look (no second ask), the careers page offered to the browser, the refusal honoured (one request)", [v1, run1.found.map((f) => [f.domain, f.v, Boolean(f.probe)]), asked.filter(([u]) => u.startsWith("https://gamma.test/")).length, run1.stats.handed_on, run1.stats.to_browser], [{ "acme.test": "B", "beta.test": "C", "gamma.test": "R" }, [["acme.test", "B", true], ["beta.test", "C", false]], 1, 1, 1]);
+  check("monitor: first run — the board is handed on with its plain look (no second ask), the careers page offered to the browser, the refusal honoured (one request) and handed on only for the ways that never touch the site", [v1, run1.found.map((f) => [f.domain, f.v, Boolean(f.probe)]), asked.filter(([u]) => u.startsWith("https://gamma.test/")).length, run1.stats.handed_on, run1.stats.to_browser, run1.stats.offsite, run1.cache.get("gamma.test").f], [{ "acme.test": "B", "beta.test": "C", "gamma.test": "R" }, [["acme.test", "B", true], ["beta.test", "C", false], ["gamma.test", "R", false]], 1, 1, 1, 1, "policy-refusal"]);
   asked.length = 0;
   const run2 = await mo.runShard(rowsM, { cache: run1.cache, fetchCond, atsFrom: atsFromM, listCount: async () => 4, concurrency: 3, now, relookAll: true, browserRoom: 5, gapMs: 0 });
   check("monitor: a look again the same day costs one conditional request when nothing changed (304), hands nothing on twice, and never asks a refusing site early", [run2.stats.looked, run2.stats.unchanged, run2.stats.requests, asked.every(([, cond]) => cond), run2.found.length, asked.some(([u]) => u.startsWith("https://gamma.test/"))], [2, 2, 2, true, 0, false]);
@@ -7877,13 +7877,13 @@ if (process.features?.typescript) {
   fs.writeFileSync(`${tmp}/found-s0.ndjson`, run1.found.map((f) => JSON.stringify(f)).join("\n") + "\n");
   fs.writeFileSync(`${tmp}/found-s1.ndjson`, JSON.stringify(run1.found[0]) + "\n");
   const back = mo.readFound(tmp, fs);
-  check("monitor: the resolver reads what the shards handed on — once per domain, the plain look back in the probe's shape, a careers page with an empty look (not asked again before the browser)", [back.length, back[0].probe.feeds, back[0].probe.others instanceof Map, back[1].probe.careersUrl, back[1].probe.feeds.length], [2, [{ ats: "greenhouse", token: "acmeco" }], true, "https://beta.test/careers", 0]);
+  check("monitor: the resolver reads what the shards handed on — once per domain, the plain look back in the probe's shape, a careers page with an empty look (not asked again before the browser), a refusing site marked so it is never opened", [back.length, back[0].probe.feeds, back[0].probe.others instanceof Map, back[1].probe.careersUrl, back[1].probe.feeds.length, Boolean(back[2].probe.refused)], [3, [{ ats: "greenhouse", token: "acmeco" }], true, "https://beta.test/careers", 0, true]);
   // A site with nothing on it, looked at in full again and again: unchanged each time, so it backs off.
   const bare = [{ name: "Delta", domain: "delta.test", careers_url: "https://delta.test/careers", state: "NJ", zip3: "077", promise: 5 }];
   let dc = new Map();
   const ks = [];
-  for (let n = 0; n < 3; n++) { dc = (await mo.runShard(bare, { cache: dc, fetchCond, atsFrom: atsFromM, concurrency: 1, now, gapMs: 0 })).cache; ks.push([dc.get("delta.test").v, dc.get("delta.test").k]); clock += 70 * 86_400_000; }
-  check("monitor: nothing found again is unchanged and backs off (not reset)", ks, [["N", 0], ["N", 1], ["N", 2]]);
+  for (let n = 0; n < 3; n++) { dc = (await mo.runShard(bare, { cache: dc, fetchCond, atsFrom: atsFromM, concurrency: 1, now, gapMs: 0 })).cache; ks.push([dc.get("delta.test").v, dc.get("delta.test").k, dc.get("delta.test").p ?? 0]); clock += 70 * 86_400_000; }
+  check("monitor: no careers page twice is gone for good (not looked at again), not reset each time", [ks, mo.isDue(dc.get("delta.test"), 99999, { caps: mo.capsNow() }), mo.isDue(dc.get("delta.test"), 99999, { caps: mo.capsNow({ intel: true }) })], [[["N", 0, 0], ["N", 1, 1], ["N", 1, 1]], false, true]);
   check("monitor: an employer in logs is employer-xxxxx", /^employer-[0-9a-f]{5}$/.test(mo.label("acme.test")), true);
   check("monitor: a published sitemap's shape (an index of sitemaps or a list of pages) counted, nothing in it named", [mo.sitemapShape("<sitemapindex><sitemap><loc>https://x.test/a.xml</loc></sitemap><sitemap><loc>https://x.test/b.xml</loc></sitemap></sitemapindex>"), mo.sitemapShape("<urlset><url><loc>https://x.test/j/1</loc></url></urlset>"), Object.keys(mo.PLATFORM_HOSTS).length], [{ index: true, locs: 2 }, { index: false, locs: 1 }, 11]);
 }
