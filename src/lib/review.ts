@@ -326,7 +326,9 @@ export function provenanceOf(a: ReviewAnswerRow): Provenance | null {
 
 /** The total years of work the person gave, as a plain number ("20", "20+", "18.5 years"), or NaN. Same rule as factgate.mjs yearsSaid. */
 export function yearsSaid(v: unknown): number {
-  const m = String(v ?? "").trim().match(/^(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)?$/i);
+  const m = String(v ?? "")
+    .trim()
+    .match(/^(\d{1,2}(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)?$/i);
   return m ? Number(m[1]) : NaN;
 }
 
@@ -553,6 +555,22 @@ export type Review = {
   unverifiedFacts: { asserting: string[]; declining: string[] };
   /** Saved answers resting on those facts. */
   answersOnUnverifiedFacts: number;
+  /**
+   * What each item settles and what each parked posting waits on, by the
+   * questionnaire's keys only (no words): for the smallest set of one-time
+   * confirmations that frees the most postings (reviewplan.ts).
+   */
+  plan?: {
+    blocking: Array<{ keys: string[]; account: boolean }>;
+    covers: Array<{
+      key: string;
+      keys: string[];
+      source: ReviewItem["source"];
+      reason: ReviewItem["reason"];
+      sensitive: boolean;
+      cut: boolean;
+    }>;
+  };
 };
 
 /** The profile columns that hold a self-identification (selfid.ts), and the review's items for them as a note names them. */
@@ -1055,6 +1073,17 @@ export function buildReview(input: {
       declining: unverified.filter((f) => !FACTS[f]?.asserts),
     },
     answersOnUnverifiedFacts: [...restingOn.values()].reduce((t, n) => t + n, 0),
+    plan: {
+      blocking: q.blocking.map((b) => ({ keys: [...b.keys], account: Boolean(b.account) })),
+      covers: entries.map((e) => ({
+        key: e.key,
+        keys: coveredBy(e),
+        source: e.source,
+        reason: e.reason,
+        sensitive: Boolean(e.sensitive),
+        cut: Boolean(e.cut),
+      })),
+    },
   };
 }
 

@@ -41,6 +41,7 @@
  * (loadtest/answer-path.json).
  */
 import { commutableAnswer } from "./commutable.mjs";
+import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
@@ -569,6 +570,7 @@ export function writtenSound(text, { resume = "", job = null, maxLength = null }
 
 const PERSON_ONLY = /^(statement:|fact:|selfid:|profile:)/;
 const SPONSOR_WORDS = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/;
+const WORK_AUTH_WORDS = /\b(authori[sz]ed to work|legally authori[sz]ed|work authori[sz]ation|eligible to work|right to work|legally (able|permitted|entitled) to work|authori[sz]ation to work)\b/;
 const FACT_KEYS = new Map(Object.entries(FACT_ITEM).map(([f, q]) => [questionKey(q), f]));
 
 /**
@@ -598,6 +600,24 @@ export function planAnswer(question, options = [], ctx = {}) {
     const c = commutableAnswer(question, ctx.posting ?? null, ctx.search?.radius_miles);
     if (c && (!lines.length || fits(c))) return { source: "derived", answer: lines.length ? fits(c) : c, ask: null, modelCalls: 0, why: "the posting is measured inside the person's own radius" };
   }
+  // When the person can work (days, shifts, hours, overtime, travel,
+  // full or part time): from their own confirmed availability only
+  // (availprofile.mjs, decision 1 of 1 Dec); not confirmed, theirs to say.
+  {
+    const av = workAvailability(p);
+    if (av && asksAvailability(question)) {
+      if (lines.length) {
+        const picks = availabilityPicks(question, lines, av);
+        if (picks?.length) return { source: "verified", answer: picks.join(", "), ask: null, modelCalls: 0, why: "the person's confirmed availability" };
+        // A yes or no list ("Are you available to work weekends?"): the answer, in the list's own words.
+        const yn = availabilityAnswer(question, av);
+        if (yn && fits(yn)) return { source: "verified", answer: fits(yn), ask: null, modelCalls: 0, why: "the person's confirmed availability" };
+      } else {
+        const v = availabilityAnswer(question, av);
+        if (v) return { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed availability" };
+      }
+    }
+  }
   // A held default fact, named on a parked posting as its own question
   // (factgate.mjs FACT_ITEM): answered from the fact once the person has
   // confirmed it (it is then on file as theirs).
@@ -613,8 +633,21 @@ export function planAnswer(question, options = [], ctx = {}) {
   if (said && !isCompound(question) && aboutUS(question, p)) {
     const v = String(p[said] ?? "").trim();
     if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: null };
-    if (lines.length && !fits(v)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
-    if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
+    const fk = questionKey(question);
+    let fv = v;
+    // fc/answers: the fact turned round where the question is ("are you under
+    // 18?"), and "authorized to work without sponsorship" as the two facts it
+    // is (as apply.mjs answerQuestion reads both); never the fact as it stands.
+    if (said === "over_18" && /\b(under|younger than|below|less than)\b/.test(fk)) fv = /^(y|true)/i.test(v) ? "No" : /^(n|false)/i.test(v) ? "Yes" : null;
+    if (said === "needs_sponsorship" && WORK_AUTH_WORDS.test(fk)) {
+      const auth = /^(y|true)/i.test(String(p.work_authorized ?? "").trim()) ? "Yes" : /^(n|false)/i.test(String(p.work_authorized ?? "").trim()) ? "No" : null;
+      let free = null;
+      try { free = sponsorshipNowOrLater(question, p); } catch { free = null; }
+      fv = auth === "No" ? "No" : auth === "Yes" && free ? free : null;
+    }
+    if (!fv) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the facts on file do not settle this wording" };
+    if (lines.length && !fits(fv)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
+    if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(fv) : fv, ask: null, modelCalls: 0, why: "the person's profile fact" };
   }
   // Sponsorship and work rights for the United States, asking nothing else:
   // the applier's rules answer them from the facts on file (apply.mjs

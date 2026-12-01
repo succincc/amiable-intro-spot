@@ -103,12 +103,57 @@ export const MEASURED = {
   // production way, rates measured live), a year on, archival policy on.
   dbYears: 1,
   connectionsPerWorker: 1, // PostgREST pools; each applier is one client at a time
-  // Models (src/lib/provision.ts, production lane records):
-  requestsPerApplication: 16.5,
+  // Models: shared free-model requests per application tried, by consumer
+  // (MODEL_USE below; agent A1's measurement of 1 Dec). The figure before it
+  // was 16.5 (src/lib/provision.ts, 29 Nov lane records).
+  requestsPerApplication: null,
   // Mail (tick.ts, watch.yml): every mailbox read every 25 min.
   mailReadsPerDay: (24 * 60) / 25,
   messagesPerRead: 3,
 };
+
+/**
+ * Shared free-model requests per application tried, by consumer (fc/answers,
+ * 1 Dec 2026). PRODUCTION: the applier's own tally ("parts of the engine
+ * reached this run") in the public logs of 24 apply rounds on main, 30 Nov
+ * 23:07 to 1 Dec 01:11 UTC: 59 lanes, 102 applications tried, 250 model
+ * requests (108 of them refused at a free limit): resume 141, letter 60,
+ * answer 32, pick 17. tailor.yml (pretailor.mjs), 8 runs: 56 resumes tried,
+ * about 1.0 to 2.6 requests each with the fallbacks (1.0 taken here, per
+ * application tried). ESTIMATE: scoring (src/lib/score.server.ts, one
+ * request per 20 postings scored), not measurable during the 1 Dec
+ * production hold; 0.5 assumes ten postings scored per application tried.
+ *
+ * `after`: each consumer once in-house first, with a model only to enhance
+ * and nothing waiting on it: factual answers (resolveall.mjs, standing.mjs,
+ * knowledge.mjs: 0 model calls on the benchmark), open-ended answers and
+ * cover letters (agent A2's prose.mjs, in-house draft first), resume
+ * tailoring (resumecraft.mjs: in-house first is the owner's stated design,
+ * but the lanes still ask the model first and fall back on RATE_LIMIT; 0
+ * here only once that order is turned round). Scoring is then the one
+ * consumer left.
+ */
+export const MODEL_USE = {
+  before: { tailoring: 141 / 102 + 1.0, coverLetters: 60 / 102, openEndedAnswers: 32 / 102, factualAnswers: 17 / 102, scoring: 0.5, other: 0 },
+  after: { tailoring: 0, coverLetters: 0, openEndedAnswers: 0, factualAnswers: 0, scoring: 0.5, other: 0 },
+  afterIfTailoringStays: { tailoring: 141 / 102 + 1.0, coverLetters: 0, openEndedAnswers: 0, factualAnswers: 0, scoring: 0.5, other: 0 },
+  previousEstimate: 16.5,
+};
+export const perApplication = (use) => Object.values(use).reduce((t, v) => t + v, 0);
+const USE = String(process.env.MODEL_USE ?? "before");
+MEASURED.requestsPerApplication = USE === "previous" ? MODEL_USE.previousEstimate : perApplication(MODEL_USE[USE] ?? MODEL_USE.before);
+
+/** Where the free model pool is crossed, and how many people it serves at zero cost, for each case. */
+export function modelPoolPoints(cfg = configFromEnv({}), m = MEASURED) {
+  const out = {};
+  for (const [name, per] of [["previous estimate", MODEL_USE.previousEstimate], ["measured before", perApplication(MODEL_USE.before)], ["after, tailoring still model first", perApplication(MODEL_USE.afterIfTailoringStays)], ["after, every consumer in-house first", perApplication(MODEL_USE.after)]]) {
+    const usable = cfg.modelPoolPerDay * (1 - FREE.models.reserve);
+    const each = m.appsPerPersonDay * per;
+    const people = each > 0 ? Math.floor(usable / each) : Infinity;
+    out[name] = { requestsPerApplication: Number(per.toFixed(2)), servedAtZeroCost: people, crossedAt: people === Infinity ? null : people + 1 };
+  }
+  return out;
+}
 
 /** A configuration: what the owner has switched on. Every field optional. */
 export function configFromEnv(env = process.env) {
@@ -216,7 +261,9 @@ export function firstCrossing(cfg = configFromEnv({}), m = MEASURED, most = 5000
 if (import.meta.url === `file://${process.argv[1]}`) {
   const cfg = configFromEnv(process.env);
   const [a, b] = process.argv.slice(2);
-  if (a === "servable") {
+  if (a === "models") {
+    console.log(JSON.stringify(modelPoolPoints(cfg)));
+  } else if (a === "servable") {
     console.log(JSON.stringify({ config: cfg, ...servable(cfg) }));
   } else if (a === "check") {
     const s = servable(cfg);

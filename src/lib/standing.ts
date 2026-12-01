@@ -1,0 +1,120 @@
+// ============================================================================
+// standing.ts: the panel's copy of the standing answers' keys, questions and
+// kinds (standing.mjs is the engine's; unit.mjs holds the two to the same
+// keys, labels and kinds). A standing answer is the person's own one-time
+// answer to a screening question every employer asks in its own words; it
+// exists only once they give it, with the time they authorized it.
+// ============================================================================
+
+export type StandingKind = "yesno" | "ack" | "number" | "text";
+export type StandingKey =
+  | "drug_screen"
+  | "background_check"
+  | "reliable_transportation"
+  | "drivers_license"
+  | "essential_functions"
+  | "lift_pounds"
+  | "english"
+  | "text_messages"
+  | "contact_employer"
+  | "accuracy_attestation"
+  | "how_heard";
+
+export type StandingEntry = { value: string; at: string };
+export type StandingAnswers = Partial<Record<StandingKey, StandingEntry>>;
+
+export const STANDING: Record<StandingKey, { label: string; kind: StandingKind }> = {
+  drug_screen: {
+    label: "If an employer offers you a job, will you take its pre-employment drug screen?",
+    kind: "yesno",
+  },
+  background_check: {
+    label:
+      "If an employer offers you a job, do you consent to its pre-employment background check?",
+    kind: "yesno",
+  },
+  reliable_transportation: {
+    label: "Do you have reliable transportation to and from work?",
+    kind: "yesno",
+  },
+  drivers_license: { label: "Do you hold a valid driver's license?", kind: "yesno" },
+  essential_functions: {
+    label:
+      "Can you perform the essential functions of the jobs you apply for, with or without reasonable accommodation?",
+    kind: "yesno",
+  },
+  lift_pounds: {
+    label: "The heaviest weight, in pounds, you can lift and carry at work",
+    kind: "number",
+  },
+  english: { label: "Can you read, write and speak English fluently?", kind: "yesno" },
+  text_messages: {
+    label:
+      "May employers text you about your applications (recruiting messages only, never marketing)?",
+    kind: "yesno",
+  },
+  contact_employer: {
+    label: "May an employer contact your current employer before an offer?",
+    kind: "yesno",
+  },
+  accuracy_attestation: {
+    label:
+      "On each application, may ApplyNow certify for you that the information you gave is true and complete?",
+    kind: "ack",
+  },
+  how_heard: {
+    label:
+      'How do you want "How did you hear about this job?" answered (for example: Company website, Job board)?',
+    kind: "text",
+  },
+};
+
+export const STANDING_KEYS = Object.keys(STANDING) as StandingKey[];
+
+const yesNo = (v: unknown): string | null =>
+  /^(y|yes|true)$/i.test(String(v ?? "").trim())
+    ? "Yes"
+    : /^(n|no|false)$/i.test(String(v ?? "").trim())
+      ? "No"
+      : null;
+
+/** One value as saved for its kind, or null where it is not an answer of that kind. */
+export function standingValue(key: StandingKey, v: unknown): string | null {
+  const kind = STANDING[key].kind;
+  if (kind === "yesno" || kind === "ack") return yesNo(v);
+  if (kind === "number") {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= 500 ? String(Math.round(n)) : null;
+  }
+  const t = String(v ?? "")
+    .trim()
+    .slice(0, 80);
+  return t || null;
+}
+
+/**
+ * The person's standing answers with `given` applied (null removes one),
+ * each set now: { ok, answers } or { ok: false, error }. Pure.
+ */
+export function withStanding(
+  current: unknown,
+  given: Record<string, unknown>,
+  now = new Date(),
+): { ok: true; answers: StandingAnswers } | { ok: false; error: string } {
+  const out: StandingAnswers =
+    current && typeof current === "object" && !Array.isArray(current)
+      ? { ...(current as StandingAnswers) }
+      : {};
+  for (const [k, v] of Object.entries(given ?? {})) {
+    if (!(k in STANDING)) return { ok: false, error: `Not a standing question: ${k}` };
+    const key = k as StandingKey;
+    if (v === null) {
+      delete out[key];
+      continue;
+    }
+    const value = standingValue(key, v);
+    if (value === null) return { ok: false, error: `Not an answer to: ${STANDING[key].label}` };
+    out[key] = { value, at: now.toISOString() };
+  }
+  return { ok: true, answers: out };
+}
