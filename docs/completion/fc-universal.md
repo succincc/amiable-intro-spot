@@ -6,11 +6,11 @@ Status words: **implemented** (code on the branch), **tested (synthetic)** (unit
 
 | # | Item | Status | Evidence |
 |---|------|--------|----------|
-| 1 | Root-cause intelligence per failed employer (`rootcause.mjs`) | implemented; tested (synthetic); run on GitHub (report only) | RESULTS_RUN. Evidence per employer: DNS (careers host and its registrable domain), TLS/timeout/connect by error code, HTTP status, Retry-After, bot-wall vendor by signature (Cloudflare, Imperva, Akamai, PerimeterX, DataDome, Sucuri, AWS WAF), robots.txt, parked/for-sale page, redirect to another company's domain, whether the page names the employer, careers page found (and how: link, path, sitemap, archive), script-drawn page, JSON-LD JobPosting count and newest date, RSS/Atom job feed, supported system misclassified, unsupported system recognised, board confirmed empty, "no openings" stated, sign-in wall, alternative sources (archive careers address, sitemap careers address, a hiring system by name). Per employer: exact stage, class, confidence, recovery methods, next action. Public log: counts and employer-xxxxx only |
+| 1 | Root-cause intelligence per failed employer (`rootcause.mjs`) | implemented; tested (synthetic); run on GitHub (report only) | universal run 46555657584 (fc/universal b37b69f, 01:44-02:16 UTC, report only): all 352 failed employers of resolver run 46538551295 classified, 0 left unexplained (2 inconclusive: per-employer budget). Evidence per employer: DNS (careers host and its registrable domain), TLS/timeout/connect by error code, HTTP status, Retry-After, bot-wall vendor by signature (Cloudflare, Imperva, Akamai, PerimeterX, DataDome, Sucuri, AWS WAF), robots.txt, parked/for-sale page, redirect to another company's domain, whether the page names the employer, careers page found (and how: link, path, sitemap, archive), script-drawn page, JSON-LD JobPosting count and newest date, RSS/Atom job feed, supported system misclassified, unsupported system recognised, board confirmed empty, "no openings" stated, sign-in wall, alternative sources (archive careers address, sitemap careers address, a hiring system by name). Per employer: exact stage, class, confidence, recovery methods, next action. Public log: counts and employer-xxxxx only |
 | 1b | Private per-employer detail | implemented; tested (synthetic); not written (column not yet applied) | `company_candidates.rootcause jsonb` + `rootcause_at`, migration 20261202151500 (additive, idempotent, no function, no dynamic SQL, size-checked). `rootcause.mjs` feature-detects the column and writes only with `ROOTCAUSE_WRITE=1`; statuses and notes are never touched. Writes go through the existing `catalogue_owner` policy (owner only); reads through `catalogue_read` (active members), like the rest of the row. No page text is kept |
 | 2 | Universal employer intelligence (`discoverEmployer`) | implemented; tested (synthetic); run on GitHub (report only) | layers below; `resolverSeen()` hands a result to the resolver in its own shape |
 | 2b | Licence, access, security, accuracy of the references | done | table below; endpoint knowledge re-implemented with attribution, no code vendored |
-| 3 | Acceptance (part 9): the same employers again, cheap pass + discoverEmployer, no statuses written | run on GitHub (report only) | RESULTS_ACCEPT |
+| 3 | Acceptance (part 9): the same employers again, cheap pass + discoverEmployer, no statuses written | run on GitHub (report only) | universal run 46555657584: 5 resolved (board verified against its own list), 56 openings on 5 new boards, 5 postings for an approved person; numbers below |
 | 4 | Tests | tested (synthetic) | `node unit.mjs`: all pass (850 on this branch; the new block adds 24 checks: every layer's parser on fixtures, the polite client, the walk with a fake web, ownership, classification, the hand-over shape, no names in public lines, the migration's shape). Lint: `eslint --no-config-lookup -c eslint.engine.config.mjs "*.mjs"` clean; `ats-apis/endpoints.mjs` clean under the same rules |
 | 5 | Actual successful applications | none from this work | the coordinator activates writing after integration |
 
@@ -44,11 +44,67 @@ Security: every page is data (no execution, nothing evaluated); the model layer 
 
 ## Root cause: old class against new evidence class
 
-RESULTS_TABLE
+Production, universal run 46555657584 (fc/universal b37b69f, 01:44-02:16 UTC, 31.9 runner minutes, report only, nothing written). The resolver run's window (23:39:55-00:30:05 UTC) holds 400 employers: 48 placed (26 verified boards, 22 on systems read by their own job) and 352 failed. The owner's 406 counts the 6 "jobs posted elsewhere" twice (they are inside the other classes). Old class = the resolver's own note (its run tally): "nothing recognised" 199, "refused" 56, "other" 91 (the 113 minus the 22 read by their own job, which the resolver marks found), "board found, list unconfirmed" 6.
+
+| new evidence class | was nothing | was blocked | was other | was unverified | total |
+|---|---|---|---|---|---|
+| own_site_no_system | 95 | 5 | 0 | 1 | 101 |
+| unsupported_ats | 6 | 0 | 82 | 0 | 88 |
+| no_careers_page | 37 | 2 | 0 | 0 | 39 |
+| access_denied | 11 | 23 | 0 | 1 | 35 |
+| redirects_to_another_company | 5 | 2 | 7 | 0 | 14 |
+| tls_failure | 1 | 12 | 0 | 0 | 13 |
+| timeout | 9 | 2 | 1 | 0 | 12 |
+| auth_required | 11 | 0 | 0 | 0 | 11 |
+| site_mismatch | 8 | 2 | 0 | 0 | 10 |
+| robots_disallow | 5 | 0 | 0 | 1 | 6 |
+| resolved_now | 3 | 0 | 1 | 1 | 5 |
+| connection_failed | 0 | 4 | 0 | 0 | 4 |
+| js_rendered_careers | 3 | 0 | 0 | 0 | 3 |
+| inconclusive | 0 | 2 | 0 | 0 | 2 |
+| rate_limited | 2 | 0 | 0 | 0 | 2 |
+| dns_unresolved | 0 | 2 | 0 | 0 | 2 |
+| careers_link_missed | 1 | 0 | 0 | 0 | 1 |
+| parked_or_for_sale | 1 | 0 | 0 | 0 | 1 |
+| job_feed | 1 | 0 | 0 | 0 | 1 |
+| board_unconfirmed | 0 | 0 | 0 | 1 | 1 |
+| no_vacancies_board | 0 | 0 | 0 | 1 | 1 |
+
+What the main classes are, by their evidence:
+-  (101): the employer's careers page answers with a page about work (careers words in its visible text, not a front page served at any path), and neither its links, frames, scripts, forms, JSON-LD, feeds, sitemap, the archive's copy nor any hiring system asked by name shows a hiring system or a posting. Small employers that take applications by email, phone or their own form.
+-  (88): a system with no application adapter, seen by the resolver's browser (its note) or now: ADP 17, NEOGOV 9, AppliTrack 8, Radancy 7, Paylocity 6, Paycom 6, UKG 6, Jibe 4, Dayforce 3, and 19 others at 1-2. Recognition only.
+-  (39): the site answers and is the employer's; no careers link, path, sitemap entry or archived careers address was found.
+-  (35),  (11),  (6),  (2): genuine restrictions, honoured (HTTP 403 without a recognised wall signature in this sample; 401 or a sign-in page; robots.txt; 429 with Retry-After).
+-  (14),  (10),  (1): the address on record is not (or no longer) the employer's site.
+-  (13),  (12),  (4),  (2): infrastructure; 12 of the 13 TLS failures were "refused" in the resolver's words.
+-  (5): a board verified against its own list (3 by a hiring system's public API asked by the employer's name, 2 by the cheap pass's page read with the stricter ownership check).
+-  (3),  (1),  (1),  (1),  (1),  (2).
+
+Failure stage: recognition 190, http 48, navigation 40, identity 25, connect 16, tls 13, verification 7, robots 6, render 3, dns 2, budget 2. Confidence: high 118, medium 183, low 51. Next action: owner decision on own-site applications 101, adapter queue 88, browser visit then 30 days 39, defer 30 days after a refusal 37, re-link or drop 14, re-check 14 days 14, re-check 7 days with a longer wait 12, sign-in walls not entered 11, check the address on record 10, robots.txt honoured 6, save after integration 5, and smaller.
+
+Synthetic versus production: the classes above are production measurements; the rules that produce them are tested on made-up fixtures in unit.mjs. Run 2 (46550762238, same employers) reported 60 "boards with no openings": SmartRecruiters answers 200 with nothing for any name, so a guessed name looked like an empty board. Fixed (an empty answer counts only for a board named on the employer's own pages or one that states its company; unit-checked) and run again; 1 remains.
 
 ## Acceptance (part 9), report only
 
-RESULTS_NUMBERS
+Production, universal run 46555657584 (report only; no status, note or row written):
+
+| Measure | Value |
+|---|---|
+| Employers re-evaluated (the run's failed or pending) | 352 of 400 in the window |
+| Resolved now: a board verified against its own list | 5 (3 by a public job API asked by name, 2 by the cheap pass) |
+| Previously unrecognised ("nothing recognised") now resolved | 3 |
+| Newly verified careers boards (not already read under any name) | 5 |
+| Newly recognised hiring systems, recognition only (were "nothing"/"refused") | 6: NEOGOV, Radancy, UKG, PageUp, AppliTrack, Interview Exchange, one each; with a reader here: 0 |
+| Systems recognised in all (recognition, not a working adapter) | 88 employers on 28 systems without an adapter |
+| Openings on the new boards (their own count) | 56 (42 postings read) |
+| Of those read, for an approved person (title and place; jobposting.mjs , near.mjs ) | 5 postings for anyone; 3 for each of the two people with a search |
+| Boards confirmed with no openings now | 1 |
+| Genuine access restrictions remaining | access denied (403) 35, sign-in required 11, robots.txt 6, rate limited (429) 2 |
+| Processing time | cheap pass 346 s, discovery 1,549 s, all 1,898 s; 31.9 runner minutes (job 01:44:14-02:16:06) |
+| Requests | cheap pass 2,053; discovery 5,751 to 3,165 hosts (1 refusal deferred, 1 Retry-After waited); archive index look-ups 181 |
+| Actual successful applications | none from this work |
+
+So the universal layers place 5 of the 352 (1.4%) beyond the resolver's browser, all small boards. The rest of the gap is not recognition: 101 employers have a careers page and no system (a policy question), 88 sit on systems without an adapter (an engineering queue), 52 are genuinely restricted, and 54 are infrastructure or a wrong address on record.
 
 ## For W / the coordinator: the call point in resolve.mjs
 
