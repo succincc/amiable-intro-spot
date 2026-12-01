@@ -56,6 +56,16 @@ describe("application evidence, as the application's detail shows it", () => {
         message: "PGRST205: Could not find the table public.application_evidence",
       }),
     ).toEqual({ ok: true, recorded: false, presses: [] });
+    // A missing column is not a missing table: it is a failed read, not "nothing kept".
+    expect(
+      shapeEvidence(null, { message: "column application_evidence.field_count does not exist" }).ok,
+    ).toBe(false);
+    expect(
+      shapeEvidence(null, { message: 'relation "public.application_evidence" does not exist' }),
+    ).toEqual({ ok: true, recorded: false, presses: [] });
+    expect(
+      shapePress({ at: "x", fields: [{ q: "Q", a: "A", t: "constructor" }] }).fields[0]?.kind,
+    ).toBe("typed");
     const failed = shapeEvidence(null, { message: "connection reset; secret=abc" });
     expect(failed).toEqual({ ok: false, message: "The submission evidence could not be read." });
     const one = shapeEvidence(

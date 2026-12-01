@@ -65,7 +65,11 @@ export function shapePress(row: Row): EvidencePress {
       withheld++;
       continue;
     }
-    fields.push({ label: label || "(no label on the form)", value, kind: KINDS[t] ?? "typed" });
+    fields.push({
+      label: label || "(no label on the form)",
+      value,
+      kind: Object.hasOwn(KINDS, t) ? (KINDS[t] as string) : "typed",
+    });
   }
   return {
     at: String(row?.at ?? ""),
@@ -76,7 +80,8 @@ export function shapePress(row: Row): EvidencePress {
   };
 }
 
-const MISSING = /PGRST205|42P01|does not exist|Could not find the table/i;
+const MISSING =
+  /PGRST205|42P01|Could not find the table|relation "?[\w.]*application_evidence"? does not exist/i;
 
 /** The result of the read, as the drawer shows it. Pure. */
 export function shapeEvidence(

@@ -107,7 +107,12 @@ function view(row: PassRow | null | undefined): ResolvePassView | null {
   };
 }
 
-/** apx/ux: how long a requested pass may take before the request is called stalled (answers.yml resolve runs in minutes). */
+/**
+ * apx/ux: how long a requested pass may take before the request is called
+ * stalled (answers.yml resolve runs in minutes). A second press after that
+ * cannot run alongside a late first pass: answers.yml has one concurrency
+ * group with cancel-in-progress false, so the second waits for the first.
+ */
 export const STALE_MS = 30 * 60 * 1000;
 
 export async function readResolve(db: Db, now: Date = new Date()): Promise<ResolveState> {

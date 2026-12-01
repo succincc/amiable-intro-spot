@@ -29,7 +29,8 @@ export const applicationEvidence = createServerFn({ method: "POST" })
       .from("application_evidence")
       .select("at, stage, fields, field_count")
       .eq("job_id", data.jobId)
-      .order("at", { ascending: true })
+      .order("at", { ascending: false })
       .limit(10);
-    return shapeEvidence(rows, error);
+    // The newest ten presses (the one that went is among them), shown oldest first.
+    return shapeEvidence(Array.isArray(rows) ? [...rows].reverse() : rows, error);
   });
