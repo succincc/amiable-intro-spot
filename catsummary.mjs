@@ -136,7 +136,8 @@ if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
       const repo = env.GITHUB_REPOSITORY || "succincc/amiable-intro-spot";
       const rel = await (await fetch(`https://api.github.com/repos/${repo}/releases/tags/catalogue-cold`, { headers: gh })).json();
       const asset = (rel?.assets ?? []).find((a) => a.name === "manifest.json");
-      if (asset) cold = coldFrom(await (await fetch(asset.url, { headers: { ...gh, Accept: "application/octet-stream" } })).json());
+      // The key goes to GitHub's own API only (the download then redirects without it).
+      if (asset && String(asset.url ?? "").startsWith("https://api.github.com/")) cold = coldFrom(await (await fetch(asset.url, { headers: { ...gh, Accept: "application/octet-stream" } })).json());
     } catch { cold = null; }
     if (!cold) {
       // Keep the last one read, if any: the release changes rarely.

@@ -8184,7 +8184,7 @@ if (process.features?.typescript) {
   const refreshed = await sign({ refresh_token: a.refresh_token }, "refresh_token");
   const after = await sign({ email: "owner@example.test", password: "pw" });
   check("dbeff: sign-ins answered from the handed session (no parent refresh token in the child); refresh with the stand-in = one own sign-in, kept; other addresses untouched",
-    [a.access_token, b.access_token, "parent-secret-rt" in handed || JSON.stringify(handed).includes("parent-secret-rt"), a.refresh_token, other.access_token, refreshed.access_token, after.access_token, made, counts.handed, a.expires_in > 2900 && a.expires_in <= 3000],
+    [a.access_token, b.access_token, "AP_SESSION" in env || "parent-secret-rt" in handed || JSON.stringify(handed).includes("parent-secret-rt"), a.refresh_token, other.access_token, refreshed.access_token, after.access_token, made, counts.handed, a.expires_in > 2900 && a.expires_in <= 3000],
     ["handed-token", "handed-token", false, ss.HANDOFF_REFRESH, "own-1", "own-2", "own-2", ["password", "password"], 2, true]);
   const target2 = { fetch: real };
   made.length = 0;

@@ -65,6 +65,9 @@ export function installSession({ env = process.env, target = globalThis } = {}) 
   const counts = { handed: 0, kept: 0, signIns: 0, refreshes: 0 };
   let kept = handedSession(env);
   if (kept) secret(kept.access_token);
+  // Read once, then gone from this process's environment: nothing it starts
+  // (a browser, a helper) inherits the token.
+  delete env.AP_SESSION;
   const tokenUrl = `${base}/auth/v1/token?grant_type=`;
   const usable = () => kept && secondsLeft(kept) > SESSION_MARGIN_S;
   const asResponse = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
