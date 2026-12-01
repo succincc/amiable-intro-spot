@@ -596,6 +596,16 @@ def main():
     states = [s.strip().upper() for s in a.states.split(",") if re.match(r"^\s*[A-Za-z]{2}\s*$", s)]
     want = [s.strip() for s in a.sources.split(",") if s.strip() in BASE_SOURCES]
     nj_want = [s.strip() for s in a.nj_sources.split(",") if s.strip() in NEW_SOURCES]
+    if "probe" in a.nj_sources.split(","):
+        # Research only: data.nj.gov's catalogue and robots.txt answers, into the manifest and the log (counts and names of datasets).
+        try:
+            pr = NJS.probe(get)
+        except Exception as e:
+            pr = {"error": str(e)[:120]}
+        print("probe: " + json.dumps(pr), flush=True)
+        os.makedirs(a.out, exist_ok=True)
+        with open(os.path.join(a.out, "probe.json"), "w") as f:
+            json.dump(pr, f, indent=1)
     nj_states = [s.strip().upper() for s in a.nj_states.split(",") if s.strip().upper() in states]
     if a.synthetic:
         want, nj_want = [], []

@@ -461,6 +461,33 @@ def read(source, states, get, rec, con=None, seconds=1200, work="/tmp", ua=None,
     raise RuntimeError("unknown source")
 
 
+def probe(get):
+    """Research only (counts and licences, no records kept): data.nj.gov's catalogue for business, licence and employer
+    datasets with each one's licence, and whether the state's health-facility and business-search pages allow robots."""
+    out = {"data_nj_gov": [], "robots": {}}
+    seen = set()
+    for q in ("business", "license", "licensed", "employer", "registration", "health facilities", "insurance", "bank", "manufactur", "school"):
+        try:
+            j = json.loads(get(f"https://api.us.socrata.com/api/catalog/v1?domains=data.nj.gov&q={q.replace(' ', '%20')}&limit=40", tries=2))
+        except Exception as e:
+            out["data_nj_gov"].append({"query": q, "error": str(e)[:60]})
+            continue
+        for x in j.get("results", []):
+            r, m = x.get("resource", {}), x.get("metadata", {})
+            if r.get("id") in seen:
+                continue
+            seen.add(r.get("id"))
+            out["data_nj_gov"].append({"query": q, "id": r.get("id"), "name": str(r.get("name"))[:90], "type": r.get("type"), "updated": str(r.get("data_updated_at") or r.get("updatedAt"))[:10],
+                                       "licence": m.get("license"), "columns": len(r.get("columns_name") or []), "personal_columns": [c for c in (r.get("columns_name") or []) if re.search(r"owner|officer|agent|first|last|phone|email|contact|person", str(c), re.I)][:6]})
+    for host in ("https://healthapps.nj.gov/robots.txt", "https://www.njportal.com/robots.txt", "https://data.nj.gov/robots.txt"):
+        try:
+            t = get(host, tries=1, max_bytes=1 << 16).decode("utf-8", "replace")
+            out["robots"][host] = [l.strip() for l in t.splitlines() if re.match(r"^(user-agent|disallow|allow)", l.strip(), re.I)][:12]
+        except Exception as e:
+            out["robots"][host] = f"not read ({str(e)[:40]})"
+    return out
+
+
 def download(url, path, ua, chunk=1 << 22):
     import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": ua or "ApplyNow/1.0", "Accept": "*/*"})
