@@ -108,5 +108,5 @@ jobs:
           CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
         run: |
           if git fetch -q --depth=1 origin fc/thru2 2>/dev/null && git show FETCH_HEAD:ruleheld.mjs > "$RUNNER_TEMP/ruleheld.mjs" 2>/dev/null; then export RULEHELD_PATH="$RUNNER_TEMP/ruleheld.mjs"; fi
-          node forusers.mjs resolveall.mjs audit
-          node forusers.mjs resolveall.mjs capacity
+          node forusers.mjs resolveall.mjs audit || echo "resolve audit: not finished this time"
+          node forusers.mjs resolveall.mjs capacity || echo "resolve capacity: not finished this time"

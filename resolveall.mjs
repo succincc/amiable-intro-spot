@@ -400,10 +400,10 @@ export async function resolvePass(o) {
 /** The pass's own record for the panel (migration 20261203130000): counts and the consolidated items; feature-detected. */
 export async function keepPass(db, r, source = "round") {
   const remaining = r.remaining.slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, job_ids: e.jobIds.slice(0, 200) }));
-  return db("resolve_passes", {
+  return db("resolve_passes?on_conflict=user_id,source", {
     method: "POST",
-    headers: { Prefer: "return=minimal" },
-    body: JSON.stringify([{ source, resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { postings: r.postings, items: r.items, byCategory: r.byCategory, byClass: r.byClass } }]),
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass } }]),
   }).then(() => true, () => false);
 }
 
@@ -422,8 +422,14 @@ export function unlockTable(plans) {
 async function signedIn() {
   const URL0 = process.env.SUPABASE_URL;
   const KEY = process.env.SUPABASE_ANON_KEY;
-  const sign = await fetch(`${URL0}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
-  if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
+  let sign = null;
+  // The sign-in is asked again on a gateway's timeout (5xx), waiting longer each time.
+  for (let i = 0; i < 5; i++) {
+    sign = await fetch(`${URL0}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }), signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    if (sign?.ok || (sign && sign.status < 500)) break;
+    await new Promise((r) => setTimeout(r, 5000 * 2 ** i));
+  }
+  if (!sign?.ok) throw new Error(`Sign-in failed ${sign?.status ?? "no answer"}`);
   const headers = { apikey: KEY, ...(process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {}), Authorization: `Bearer ${(await sign.json()).access_token}` };
   return async (path, init = {}) => {
     const res = await fetch(`${URL0}/rest/v1/${path}`, { ...init, headers: { ...headers, "Content-Type": "application/json", ...(init.headers ?? {}) } });

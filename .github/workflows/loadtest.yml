@@ -259,6 +259,18 @@ jobs:
             psql -U postgres -d apn_know -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_know -v ON_ERROR_STOP=1 -qtA -f loadtest/knowledge.test.sql
+      - name: Standing answers take an object only; each person's Resolve All record is their own, one a source, removed with them (migration applied twice)
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-standing.sql"
+          psql -U postgres -q -c "drop database if exists apn_standing" -c "create database apn_standing"
+          psql -U postgres -d apn_standing -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_standing -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-standing.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_standing -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_standing -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261203130000_standing_answers.sql
+          psql -U postgres -d apn_standing -v ON_ERROR_STOP=1 -qtA -f loadtest/standing.test.sql
       # The security rules every database function is held to (corrective
       # migration 20261130160000), on the whole structure with every
       # migration: no statement put together at run time, no temporary
