@@ -185,32 +185,44 @@ export function dedupe(list) {
  *   branches, never the person's home address.
  */
 export function resolveBranch(role, published) {
-  if (role?.given?.street) return { status: "resolved", address: role.given, how: "the person's own address for the role" };
+  if (role?.given?.street) return { status: "resolved", rule: "given", address: role.given, how: "the person's own address for the role" };
   const list = dedupe(published ?? []);
   const inState = role?.state ? list.filter((a) => a.state === role.state) : list;
-  const named = branchNamed(role?.text, role?.employer, inState.length ? inState : list);
-  if (named.length === 1) return { status: "resolved", address: named[0], how: "the branch the person's role names" };
+  // A branch the person's words name, among the locations in their state where they gave one (never one in another state).
+  const named = branchNamed(role?.text, role?.employer, role?.state ? inState : list, role?.city);
+  if (named.length === 1) return { status: "resolved", rule: "named", address: named[0], how: "the branch the person's role names" };
   if (role?.city && role?.state) {
     const here = inState.filter((a) => flat(a.city) === flat(role.city));
-    if (here.length === 1) return { status: "resolved", address: here[0], how: "the only published location in the role's town" };
+    if (here.length === 1) return { status: "resolved", rule: "town", address: here[0], how: "the only published location in the role's town" };
     if (here.length > 1) return { status: "ask", reason: `${here.length} published locations in the town on the person's history`, options: here.slice(0, 12) };
     return { status: "ask", reason: list.length ? "no published location in the town on the person's history" : "no published address found", options: inState.slice(0, 12) };
   }
-  if (list.length === 1 && (!role?.state || list[0].state === role.state)) return { status: "resolved", address: list[0], how: "the employer's only published location" };
+  if (list.length === 1 && (!role?.state || list[0].state === role.state)) return { status: "resolved", rule: "single", address: list[0], how: "the employer's only published location" };
   return { status: "ask", reason: list.length ? "the person's history gives no town for this role" : "no published address found and no town on the person's history", options: inState.slice(0, 12) };
 }
 
-/** The published locations a role's own words name: by the location's distinctive name, or by its street. */
-export function branchNamed(text, employer, list) {
+/**
+ * The published locations a role's own words name: by the location's
+ * distinctive name, or by its street. The town alone names no branch (the
+ * town rule settles that), and a name inside another location's longer name
+ * ("Toms River" in "Toms River Route 37") names neither for certain: the more
+ * specific one counts only where the person's words carry it.
+ */
+export function branchNamed(text, employer, list, town = "") {
   const t = ` ${flat(text)} `;
   if (t.trim().length < 3) return [];
   const own = new Set(flat(employerKey(employer)).split(" "));
-  return (list ?? []).filter((a) => {
-    const street = flat(a.street);
-    if (street.length >= 6 && t.includes(` ${street} `)) return true;
-    const distinct = flat(a.name).split(" ").filter((w) => w && !own.has(w) && !/^(inc|llc|co|the|of|and|store|location|branch|office)$/.test(w)).join(" ");
-    return distinct.length >= 4 && t.includes(` ${distinct} `);
-  });
+  const townWords = new Set(flat(town).split(" ").filter(Boolean));
+  const distinctOf = (a) => flat(a.name).split(" ").filter((w) => w && !own.has(w) && !/^(inc|llc|co|the|of|and|store|location|branch|office)$/.test(w)).join(" ");
+  const all = (list ?? []).map((a) => ({ a, d: distinctOf(a) }));
+  const byStreet = all.filter(({ a }) => { const street = flat(a.street); return street.length >= 6 && t.includes(` ${street} `); });
+  let byName = all.filter(({ d }) => d.length >= 4 && !d.split(" ").every((w) => townWords.has(w)) && t.includes(` ${d} `));
+  // The more specific of two names the words carry wins; a name inside another's longer one the words do not carry is not settled.
+  byName = byName.filter(({ a, d }) => !byName.some((o) => o.a !== a && o.d !== d && ` ${o.d} `.includes(` ${d} `)));
+  byName = byName.filter(({ a, d }) => !all.some((o) => o.a !== a && o.d !== d && ` ${o.d} `.includes(` ${d} `) && !t.includes(` ${o.d} `)));
+  const out = [];
+  for (const { a } of [...byStreet, ...byName]) if (!out.includes(a)) out.push(a);
+  return out;
 }
 
 /**
@@ -238,16 +250,23 @@ export function crossReference(site = [], overture = [], { siteCurrent = true } 
   return out;
 }
 
-/** The branch from cross-referenced addresses: resolved only from verified ones; a conflict, or Overture alone, is asked. */
+/**
+ * The branch from cross-referenced addresses: resolved only to a verified
+ * address; a conflict, or Overture alone, is asked. "The employer's only
+ * location" counts only where both sources agree on it and neither knows
+ * another (an employer's site often publishes its head office alone, so one
+ * address on the site is no proof there is one workplace).
+ */
 export function resolveVerified(role, places) {
   const verified = (places ?? []).filter((a) => a.verified);
-  const res = resolveBranch(role, verified);
-  if (res.status === "resolved") return res;
-  // Everything there is to offer, the verified first.
   const all = dedupe([...verified, ...(places ?? []).filter((a) => !a.verified)]);
+  const res = resolveBranch(role, verified);
+  const agreed = (a) => (a?.sources ?? []).includes("employer_site") && (a?.sources ?? []).includes("overture");
+  if (res.status === "resolved" && (res.rule !== "single" || (all.length === 1 && agreed(res.address)))) return res;
   const inState = role?.state ? all.filter((a) => a.state === role.state) : all;
   const here = role?.city ? inState.filter((a) => flat(a.city) === flat(role.city)) : [];
-  return { status: "ask", reason: res.reason, options: (here.length ? here : inState).slice(0, 12) };
+  const reason = res.status === "resolved" ? "one address published, not confirmed as the employer's only workplace" : res.reason;
+  return { status: "ask", reason, options: (here.length ? here : inState).slice(0, 12) };
 }
 
 /** A stored row may be typed: confirmed by the person, or resolved from their own town. */

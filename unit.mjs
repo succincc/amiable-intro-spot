@@ -8001,6 +8001,26 @@ if (process.features?.typescript) {
     eh.resolveVerified(plainRole, xrStale).status, eh.resolveVerified(plainRole, xrStale).options.length, eh.resolveVerified(plainRole, xrOld).status,
     eh.resolveVerified(plainRole, eh.crossReference(siteA, [{ street: "5 Other St", city: "Toms River", state: "NJ", zip: "08753" }])).address?.street,
   ], [2, ["employer_site", "overture"], true, false, "resolved", "12 Harbor Rd", "ask", 1, "ask", 2, "ask", "12 Harbor Rd"]);
+  // Never a guess between branches: the town alone names no branch; a name inside a longer one is not settled; never a branch in another state than the person's.
+  const townNamed = [
+    { street: "1 Bay Ave", city: "Toms River", state: "NJ", zip: "08753", name: "Fixture Goods Toms River" },
+    { street: "400 Route 37 W", city: "Toms River", state: "NJ", zip: "08755", name: "Fixture Goods Toms River Route 37" },
+  ];
+  const r37 = eh.rolesFrom([{ company: "Fixture Goods LLC", title: "Clerk", location: "Toms River, NJ", details: "Front desk at the Toms River Route 37 store." }])[0];
+  const harborPA = eh.rolesFrom([{ company: "Fixture Goods LLC", title: "Clerk", location: "Erie, PA", details: "Worked at the Harbor Office." }])[0];
+  check("employerhistory (decision 2): the town alone names no branch (two in the person's town: asked); the longer name named in their words is that branch; a branch named in another state than the person's is not resolved", [
+    eh.resolveBranch(plainRole, townNamed).status, eh.resolveBranch(plainRole, townNamed).options.length, eh.resolveBranch(r37, townNamed).address?.street,
+    eh.resolveBranch(harborPA, branches).status,
+  ], ["ask", 2, "400 Route 37 W", "ask"]);
+  const noTown = { ...plainRole, city: "", state: "" };
+  const hq = [{ street: "1 Head Office Pl", city: "Newark", state: "NJ", zip: "07102", source: "employer_site" }];
+  check("employerhistory (decisions 2 and 3): \"the employer's only location\" only where its own site and Overture agree on it and neither knows another; the site's one address alone (often its head office), or Overture knowing more, is asked", [
+    eh.resolveVerified(noTown, eh.crossReference(hq, [], { siteCurrent: true })).status,
+    eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }])).status,
+    eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }])).address?.street,
+    eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }, { street: "7 Bay Ave", city: "Brick", state: "NJ", zip: "08723", source: "business_record" }])).status,
+    eh.resolveVerified(noTown, eh.crossReference(hq, [{ ...hq[0], source: "business_record" }, { street: "7 Bay Ave", city: "Brick", state: "NJ", zip: "08723", source: "business_record" }])).options.length,
+  ], ["ask", "resolved", "1 Head Office Pl", "ask", 2]);
   const roles = eh.rolesFrom([{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025" }], [{ name: "Fixture Goods, LLC", position: "Owner" }, { name: "Other Works Inc", position: "Clerk", location: "Trenton, NJ" }, { name: "", position: "Ghost" }]);
   check("employerhistory: the person's roles from settings and the resume, once each, with the town only where they gave one; a role with no employer left out", roles.map((r) => `${r.key}|${r.city}|${r.state}|${r.source}`), ["fixture goods|Toms River|NJ|settings", "other works|Trenton|NJ|resume"]);
   const confirmed = { employer_key: "fixture goods", branch_key: "toms river|NJ", status: "confirmed", street: "200 Fixture Way", city: "Toms River", region: "NJ", postal_code: "08753" };
@@ -8083,6 +8103,13 @@ if (process.features?.typescript) {
     mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://acme.wd1.myworkdayjobs.com/en-US/External/job/X_1" }).route, mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://myjobs.adp.com/acme/cx/apply" }).route,
     mj.myjobsRoute({ reqId: "1", externalApplyUrl: "http://acme.wd1.myworkdayjobs.com/x" }).route, mr.route.route, /apply yourself/.test(mj.myjobsHandoffNote(mj.myjobsRoute({}).reason)),
   ], ["person", "person", "auto", "person", "person", "person", true]);
+  check("adpmyjobs (decision 4): actionable only by the apply address's own host — an iCIMS portal (a human check for a runner) is the person's; a look-alike host or a system's name in the query is not actionable", [
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://careers-acme.icims.com/jobs/1/job" }).route,
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://evil.test/?x=acme.wd1.myworkdayjobs.com/" }).route,
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://myworkdayjobs.com.evil.test/x" }).route,
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://job-boards.greenhouse.io/acme/jobs/1" }).route,
+    mj.myjobsRoute({ reqId: "1", externalApplyUrl: "https://workforcenow.adp.com/x" }).route,
+  ], ["person", "person", "person", "auto", "person"]);
   process.env.PLATXPROBE_IMPORT_ONLY = "1";
   const px = await import("./platxprobe.mjs");
   const sc = px.systemCounts(["browser: runs on adp at myjobs.adp.com, read by its own job", "runs on paylocity at recruiting.paylocity.com", "runs on adp at workforcenow.adp.com", "runs on icims at careers-acme.icims.com", "no system"]);

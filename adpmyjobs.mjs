@@ -78,17 +78,25 @@ export function myjobsRow(r, site) {
 /**
  * A requisition's route (owner's decision 4):
  *   { route: "auto" }    the engine can apply without the person: an
- *                        application off ADP at a hiring system it applies on
- *                        (the requisition's own external apply address);
+ *                        application off ADP, on a hiring system the engine
+ *                        applies on, by the address's own host (the
+ *                        requisition's external apply address);
  *   { route: "person", reason }  everything else: ADP's own Apply is the
  *                        person's ADP sign-in (a one-time code by email), or
- *                        the posting takes no application online.
- * Nothing here signs in or presses anything.
+ *                        the posting takes no application online. iCIMS is
+ *                        not "auto": its portals answer a runner with a human
+ *                        check, which the engine never passes.
+ * The requisition is ADP's data about the employer's page: only its address
+ * is read, never followed as an instruction. Nothing here signs in or
+ * presses anything.
  */
-export function myjobsRoute(r, { known = /(myworkdayjobs|greenhouse|lever\.co|ashbyhq|smartrecruiters|icims|successfactors|oraclecloud|paylocity)\./i } = {}) {
+export const MYJOBS_AUTO_HOSTS = /(^|\.)(myworkdayjobs\.com|greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|successfactors\.(com|eu)|oraclecloud\.com|paylocity\.com)$/i;
+export function myjobsRoute(r, { known = MYJOBS_AUTO_HOSTS } = {}) {
   if (r?.canApply === false) return { route: "person", reason: "this posting takes no application online on the employer's ADP site" };
   const ext = [r?.externalApplyUrl, r?.applyUrl, r?.links?.find?.((l) => /apply/i.test(String(l?.rel ?? "")))?.href].find((u) => typeof u === "string" && /^https:\/\//i.test(u));
-  if (ext && !/\.adp\.com\//i.test(ext) && known.test(ext)) return { route: "auto", url: ext };
+  let host = "";
+  try { host = ext ? new URL(ext).hostname : ""; } catch { host = ""; }
+  if (host && !/(^|\.)adp\.com$/i.test(host) && known.test(host)) return { route: "auto", url: ext };
   return { route: "person", reason: "ADP's Apply on this site asks for the person's own ADP sign-in (a one-time code sent by email)" };
 }
 

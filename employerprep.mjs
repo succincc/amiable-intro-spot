@@ -10,7 +10,10 @@
 // resolved where the person's own role information establishes the workplace,
 // and otherwise asked of the person once (employer_addresses).
 //
-// Nothing runs until the migration is applied (the tables are felt for).
+// Nothing runs until the migrations are applied (20261203110000
+// employer_addresses, 20261203110500 employer_places; the tables are felt
+// for). The shared cache is written only by the engine's own login (the
+// owner's, which every runner signs in with); members read it.
 // Logs: counts only; employers as employer-xxxxx; no address ever printed.
 
 import { spawnSync } from "node:child_process";
