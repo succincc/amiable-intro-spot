@@ -35,6 +35,9 @@ type Job = {
 // helpers
 // --------------------------------------------------------------------------
 
+/** A board token, tenant, pod or site: letters, digits, dot, dash, underscore only (fc/sec). */
+export const safeAddressPart = (v: unknown): boolean => typeof v === "string" && /^[A-Za-z0-9._-]{1,120}$/.test(v);
+
 async function getJSON(url: string, headers: Record<string, string> = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -547,6 +550,13 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
     // BlackRock, Walmart and several thousand others run Workday under their
     // own branding rather than building anything of their own.
     const pullOne = (c: any): Promise<Job[]> => {
+      // A board token, Workday tenant, pod or site goes into the address
+      // itself: one that could end the host or the path ("/", "#", "?",
+      // "@", spaces) would send this server's request to another site
+      // (fc/sec). A person's own company rows are theirs to write.
+      if (![c.token, c.pod, c.site].every((v) => v == null || safeAddressPart(v))) {
+        return Promise.reject(new Error("this company's board token is not one a job board uses"));
+      }
       if (c.ats === "workday") {
         if (!c.site) {
           return Promise.reject(

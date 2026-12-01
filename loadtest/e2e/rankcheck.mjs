@@ -10,6 +10,7 @@
 // Prints one JSON line.
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +30,10 @@ const asPerson = (uid, q) => psql(`begin; set local role authenticated; set loca
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const ANON = (() => { const b = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ role: "anon", iat: 1, exp: 4102444800 })}`; return `${b}.${crypto.createHmac("sha256", process.env.M2_SECRET).update(b).digest("base64url")}`; })();
 
-sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", path.join(ROOT, "docs/completion/20261202130000_fit_rank_order.sql")]);
+// The fit order was held in docs/completion until it shipped; it is now among supabase/migrations (applied with
+// the others, and idempotent): applied again from wherever it is.
+const FIT_ORDER = ["supabase/migrations/20261202130000_fit_rank_order.sql", "docs/completion/20261202130000_fit_rank_order.sql"].map((f) => path.join(ROOT, f)).find((f) => fs.existsSync(f));
+sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", FIT_ORDER]);
 
 const people = [];
 for (const [i, uid] of UIDS.entries()) {

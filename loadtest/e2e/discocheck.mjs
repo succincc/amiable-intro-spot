@@ -100,8 +100,12 @@ for (const [i, c] of CANDIDATES.entries()) {
   const mine = [...served.values()].filter((e) => e.i === i);
   const expectKeep = mine.flatMap((e) => e.postings.filter((p) => p.expect === "keep").map((p) => `${e.name}|${p.title}|${p.where}`));
   const got = rows.map((r) => `${r.company}|${r.title}|${r.where}`);
+  // A person whose START was refused (no home and not remote only: the owner's rule of 1 Dec) is not
+  // read for; nothing is expected of them but that nothing of anybody's is kept for them.
+  const running = psql(`select coalesce(autopilot, false) from public.profile where user_id = ${lit(uid)}`) === "t";
   people.push({
     who: c.key,
+    running,
     served: mine.reduce((a, e) => a + e.postings.length, 0),
     kept: rows.length,
     keptExpected: expectKeep.filter((k) => got.includes(k)).length,
@@ -115,7 +119,7 @@ for (const [i, c] of CANDIDATES.entries()) {
 }
 const lines = run.out.split("\n").filter((l) => /^quick|person \d|kept|saved|boards|autopilot/i.test(l)).slice(0, 14);
 const out = { exit: run.code, seconds: Math.round((Date.now() - t0) / 1000), requestsByHost: asked.reduce((a, k) => ((a[k] = (a[k] ?? 0) + 1), a), {}), people, lines };
-out.ok = process.env.M2_EXPECT === "report" || (people.length > 0 && people.every((p) => p.keptExpected === p.of && !p.othersEmployers && !p.otherTitleKept));
+out.ok = process.env.M2_EXPECT === "report" || (people.length > 0 && people.some((p) => p.running) && people.every((p) => (p.running ? p.keptExpected === p.of : p.kept === 0) && !p.othersEmployers && !p.otherTitleKept));
 console.log(JSON.stringify(out));
 if (process.env.M2_OUT) (await import("node:fs")).writeFileSync(`${process.env.M2_OUT}/disco-${process.env.M2_EXPECT || "all"}.json`, JSON.stringify(out, null, 2));
 process.exit(0);
