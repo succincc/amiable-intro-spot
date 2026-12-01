@@ -2,13 +2,15 @@
 
 One prompt, for the publish after release C is healthy. Release D is the
 branch `fc/int2`; the coordinator merges it to main before this is pasted.
-Do the four parts in order.
+Release E's three migrations (`docs/LOVABLE-RELEASE-E.md`) are applied
+before this one's last two. Do the four parts in order.
 
 ## 1. Eight migrations: apply, mirror, regenerate the types
 
 Apply exactly these eight files, as written, in this order. Each one can
 safely be applied twice (certified on a copy of the production structure:
-every migration through 20261204151000 applied in order, then these eight
+every migration through 20261204151000 applied in order, release E's three
+included, then these eight
 again; `schemacheck` 0 errors, 0 behind).
 
 1. `supabase/migrations/20261202150000_mail_outcomes.sql`

@@ -14,11 +14,12 @@ release until the owner asks for it separately.
 
 ## Summary
 
-| Release | Branch / commit | Status (1 Dec, 12:30 AM ET) | Migrations it needs | Lovable prompt |
+| Release | Branch / commit | Status (2 Dec, 1:45 AM ET) | Migrations it needs | Lovable prompt |
 |---|---|---|---|---|
 | B | `fc/relb` a19985c (main + fc/hot), on main with marker 871a653 and hotfix cf45230 | released (engine); migration and card not yet published | 20261203100000 | `docs/LOVABLE-RELEASE-B.md` |
 | C | `fc/relc2` (main + `fc/relc` 66cb371) = main 4527777, marker 1d0891e | released (engine); migrations and interface not yet published | 20261203120000, 20261203120500 | `docs/LOVABLE-RELEASE-C.md` |
-| D | `fc/int2` (this branch; integration base for RSM, COV, MAIL; fc/mail2 folded in) | being certified (see D) | 20261202150000, 20261202151500, 20261202160000, 20261203110000, 20261203110500, 20261203130000, 20261204150000, 20261204151000 | `docs/LOVABLE-RELEASE-D.md` |
+| E | `fc/rele` (main + `fc/dbeff`) = main fa04cbe, marker 910844a, holdfail.yml 74cb4b1 | released (engine); migrations and panel not yet published | 20261204100000, 20261204100500, 20261204101000 | `docs/LOVABLE-RELEASE-E.md` |
+| D | `fc/int2` (this branch; main through 74cb4b1 merged; fc/mail2 359b6ef and fc/cov 297d8c7 folded in) | being certified (see D) | 20261202150000, 20261202151500, 20261202160000, 20261203110000, 20261203110500, 20261203130000, 20261204150000, 20261204151000 | `docs/LOVABLE-RELEASE-D.md` |
 
 Production had, before B: every migration through 20261202140000 (ranking
 `jobs.fit_rank`, resume modes), except the held 20261201150000.
@@ -93,6 +94,29 @@ Production had, before B: every migration through 20261202140000 (ranking
   without home city lists "your home city and state (or choose remote
   only)".
 
+## Release E
+
+- **Contents:** database efficiency (fc/dbeff): one protected batch write
+  for fit ranks (`set_fit_ranks`, INVOKER) with fallback, kept-text stamps
+  (`text_stamps`, DEFINER, own rows), three measured indexes, a description
+  cache (descache.mjs), one round session handed to every child
+  (session.mjs, forusers.mjs `roundSession` / `withSession`), the cached
+  Companies panel summary (`panel_summary`, `getCompanySummary`,
+  `listCompanies`, `listFailedEmployers`); holdfail.yml (read-only audits of
+  human-check holds and failed employers, from fc/cov).
+- **Commits:** fa04cbe (merge of fc/dbeff into fc/rele), 910844a (marker),
+  74cb4b1 (holdfail.yml), on main.
+- **Migrations:** 20261204100000_dbe_fit_ranks, 20261204100500_dbe_indexes,
+  20261204101000_dbe_panel_summary; each feature-detected by the engine.
+- **Certification:** the coordinator's (fc/rele). On fc/int2 after the merge:
+  every migration replayed in order on a fresh cmp_tpl2 copy, 0 failures;
+  schemacheck 0 errors, 0 behind (`panel_summary` types generated).
+- **Rollback:** revert on main; the migrations are additive (set
+  `FIT_RANK_BATCH=0` forces the old single updates without a deploy).
+- **Post-deploy checks:** one apply round's `dbuse` lines show one sign-in
+  per round and batch fit writes; the Companies title equals
+  `panel_summary` counts.
+
 ## Release D
 
 - **Contents:** answers A1 (Resolve All & Resume Applying, standing
@@ -108,11 +132,18 @@ Production had, before B: every migration through 20261202140000 (ranking
   forms, time zone and contact method from the record, fallbackaudit.mjs;
   and fc/mail2 359b6ef (mail refile and reconciliation, mailtransition,
   verification codes for the engine's own account steps, the lifecycle
-  stage, recruiter visibility OFF by default).
+  stage, recruiter visibility OFF by default); and fc/cov 297d8c7 (humangate
+  drawn-challenge rule, SYSTEM_WALLS off by default, failclass.mjs and
+  discovery.fail, holdaudit/failaudit, resolver notes).
 - **Commits (fc/int2):** 44a1bf3 (base agents branched from), b7da818
   (merge of release B), ccb7f2a (Workday second-pass fix), c0048be (form
   intelligence), 7354125 (merge of main cf45230), the types commit,
-  b5321af (canary fixes, cleaner), e7b187d (slots), and the docs commit.
+  b5321af (canary fixes, cleaner), e7b187d (slots), 9d7acf3 (case 13 in the
+  panel), 515368f (claimed postings' source; e2e terms authorization),
+  9ae6034 (self-ID fixtures), e4166c8 (never silent acceptance everywhere),
+  0d16e62 (interview recording and AI screening consents), 70ec1d4 (main:
+  release C), 0aa533f (fc/mail2), 9289a07 (main: release E), efb14d9
+  (fc/cov), and the docs commits.
 - **Migrations and schema dependencies (in order):**
   1. `20261202150000_mail_outcomes`: SECURITY DEFINER functions
      `sync_job_from_email`, `mail_reconcile` (empty search_path, caller's
