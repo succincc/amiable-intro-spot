@@ -163,4 +163,24 @@ jobs:
           # apx/ans: every item the person is asked by class, and "a required answer missing or not taken" split into
           # the person's (a), an answer on record not taken (b) and wording cut short (c) (answeraudit.mjs, stopsplit.mjs). Reads only.
           node forusers.mjs answeraudit.mjs || echo "answer audit: not finished this time"
-    timeout-minutes: ${{ github.event.inputs.only == 'answers' && 30 || github.event.inputs.only == 'holds' && 20 || 5 }}
+          # Operation Zero Blockers (agent 1): every blocking question classified (settled now by how; on record not taken;
+          # faulty parsing; outdated pathway; personal fact; written; standing; one-offs by hash), unique questions and
+          # facts, what each one-time fact frees (estimate) (backlogclass.mjs). Reads only; counts and hashes only.
+          node forusers.mjs backlogclass.mjs || echo "backlog classes: not finished this time"
+      # fin/run: every internal hold, posting by posting, for the owner and each member (holdreport.mjs): each
+      # "programming defect" with its system, normalised note, attempts and last try, and the recovery the code
+      # takes; each claimable posting with the claim's lane-side reasons; the employers resting after human checks
+      # with the checks behind each; the rule holds against the settings below. Reads only; counts and
+      # employer-xxxxx tags only. The settings are apply.yml's (keep them the same).
+      - name: Every internal hold, posting by posting (counts and tags only)
+        if: github.event.inputs.only == 'holds'
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
+          HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
+          HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"
+        run: node forusers.mjs holdreport.mjs
