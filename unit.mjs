@@ -10581,5 +10581,18 @@ if (process.features?.typescript) {
     [/outcome = frameGoneOutcome\(e, \{ pressed: submitPressed\(job\), job \}\) \?\?/.test(src), /outcome = settleAfterPress\(outcome, pressed\);\n.*\n\s+if \(outcome\?\.status === "needs_help" && outcome\.help_reason === "error"\) \{ const fg = frameGoneOutcome\(\{ message: outcome\.note \}, \{ pressed, job \}\); if \(fg\) outcome = fg; \}/.test(src)],
     [true, true]);
 }
+{
+  // apx/ats: QA-D4 and QA-D5 (agent QA's repro cases, loadtest/heldout/defects.mjs on apx/qa), copied here.
+  const g = await import("./submitgate.mjs");
+  const finals = ["Submit ›", "Submit →", "Submit.", "Submit and Continue", "Continue and Submit", "Review and Submit", "Agree and Submit"];
+  check("submitgate (QA-D4): a final button worded a little differently is final, pressed only through the gate; ordinary steps stay steps",
+    [finals.map(g.finalWords), ["Next", "Next ›", "Save and Continue", "Continue", "Review", "Back"].map(g.finalWords)],
+    [finals.map(() => true), [false, false, false, false, false, false]]);
+  const said = ["Application submitted successfully", "Thank you for applying", "Your application has been received"];
+  check("submitgate (QA-D5): an employer's words that the application went are press evidence (never offered again); negations and pre-form words are not",
+    [said.map((n) => { const row = { help_reason: "captcha", last_error: n }; return g.pressEvidence(row) && !g.mayOfferAgain(row); }),
+      ["Nothing was submitted", "Thank you for your interest in this role", "The application has not been submitted"].map((n) => g.pressEvidence({ help_reason: "captcha", last_error: n }))],
+    [[true, true, true], [false, false, false]]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

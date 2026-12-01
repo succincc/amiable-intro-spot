@@ -148,7 +148,11 @@ export function leftInHand(row, { markKept = false } = {}) {
  * there: only through the Submit gate.
  */
 export function finalWords(words) {
-  return /^(submit|submit (my |your |the )?application|send (my |your )?application|finish( application)?|complete (my |your )?application|apply)$/i.test(String(words ?? "").replace(/\s+/g, " ").trim());
+  // apx/ats (QA-D4): the words as a person reads them, punctuation and arrows aside ("Submit ›", "Submit."), and any
+  // button whose words include "submit" ("Submit and Continue", "Review and Submit") is final: pressed only through
+  // the Submit gate. A gated press that was only a step costs a mark; an ungated final press costs the safeguards.
+  const w = String(words ?? "").replace(/[\u2190-\u21ff\u2039\u203a\u00ab\u00bb\u25b6\u25ba>.,!?:;()[\]"'*]+/g, " ").replace(/\s+/g, " ").trim();
+  return /^(submit|submit (my |your |the )?application|send (my |your )?application|finish( application)?|complete (my |your )?application|apply)$/i.test(w) || /\bsubmit\b/i.test(w);
 }
 
 /**
@@ -179,7 +183,9 @@ export const NOT_PRESSED = "[Submit not pressed]";
 /** Words of a stop that came before any Submit: no form reached, no button found, the page never opened. */
 const PRE_PRESS = /no submit button found|never reached an application form|no next or submit button|net::err_|page\.goto|nothing was submitted|did not submit|stopped before clicking/i;
 /** Words that say a Submit was, or may have been, pressed. */
-const PRESS_WORDS = /pressed submit|clicked submit|submit was pressed|resubmit|(was|been|and) submitted|page (is |has )?(now )?(loaded|loading)|gave up after/i;
+// apx/ats (QA-D5): an employer's words that an application went ("Application submitted successfully", "Thank you
+// for applying", "Your application has been received") are evidence it may have been sent, mark or no mark.
+const PRESS_WORDS = /pressed submit|clicked submit|submit was pressed|resubmit|(was|been|and) submitted|page (is |has )?(now )?(loaded|loading)|gave up after|application (was |has been )?(successfully )?(submitted|received|sent)|submitted successfully|successfully submitted|thank you for (applying|your application|submitting)/i;
 /** Negations that contain "submitted" without a press. */
 const NOT_SUBMITTED = /nothing (was|has been) submitted|not (been )?submitted|did not submit/i;
 
