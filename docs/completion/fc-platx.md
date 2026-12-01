@@ -55,7 +55,7 @@ public run on real sites; "synthetic" means selftest/unit only.
 | 2b | Overture places (CDLA-Permissive) read at runtime on the runner as a second source | not done | owner decision below |
 | 3 | Exact branch only when the person's own town settles it (one published location in that town) → `resolved` | implemented, tested (synthetic) | `resolveBranch`; unit; selftest "exact branch … is typed" PASS |
 | 4 | Otherwise asked once, the candidate locations offered (review item like listReview's) | implemented, tested (synthetic) | `rowFor`/`reviewItem`; selftest "ambiguous branch … never typed … waits with the reason" PASS; server functions + vitest |
-| 5 | Saved privately per person (RLS own rows, active members, cascades from auth.users) and reused | implemented (migration written, not applied) | `supabase/migrations/20261203100000_employer_addresses.sql` |
+| 5 | Saved privately per person (RLS own rows, active members, cascades from auth.users) and reused | implemented (migration written, not applied) | `supabase/migrations/20261203110000_employer_addresses.sql` |
 | 5a | Feature detection: table missing → every previous-employer address stays the person's | implemented, tested (synthetic) | selftest "address table not there yet" PASS; rehearsals 46551627621, 46553066423 (logged "the private address table is not there yet") |
 | 5b | Paylocity work-history address blocks filled only from confirmed/resolved rows; never the home address; never a guess; Country left as drawn; State chosen only by its exact line | implemented, tested (synthetic), rehearsed in production (see below) | paylocity.mjs `historyBlockOf`/`addressKind`/`fillBox`, apply.mjs hook; selftests 5 of 5 PASS |
 | 5c | Workday, Oracle, SuccessFactors, iCIMS work-history address fields | not done: no production form of theirs seen asking it; `addressFor` is the shared lookup a hook there would call | — |
@@ -237,9 +237,50 @@ What production certification would need (owner to approve first; not done):
 3. Only if all of that holds: the coordinator asks the owner before
    `UKG_ACCOUNTS` is turned on for anyone.
 
+## The owner's decisions after the first hand-back (02:33 UTC), built under the production hold
+
+Nothing below has touched production: the hold (522 from the database since
+02:02 UTC) is in force; everything is code and synthetic certification.
+
+| # | Decision | Status | Evidence |
+|---|---|---|---|
+| 1 | Migration and Lovable UI approved | migration renumbered **20261203110000** (as on fc/int2); the prompt's intro and "resolved" note updated for decision 2 (two lines; see the prompt) | — |
+| 2 | Resolve automatically wherever the person's verified role information establishes the workplace; ask only when ambiguous | implemented, tested (synthetic): resolved from (1) an address the person gave for the role, (2) a branch their role text names (the location's own schema.org name, or its street), (3) the only published location in the role's town, (4) a single-location employer (no town given, or the same town); asked for two branches with nothing naming one, a single location in another town, nothing published. Never a guess between branches, never the home address, never an employer missing from the history | unit (decision 2 check) |
+| 3 | Overture as a secondary source, cross-referenced, cached permanently | implemented, tested (synthetic): `employerplaces.py` reads Overture places at runtime on the runner (DuckDB httpfs, latest release, CDLA-Permissive-2.0 checked against Overture's attribution page as natcold.py does; attribution stored with every Overture-sourced row); `crossReference`: both agree → verified; employer's site alone → verified only when complete (street, town, state, ZIP) and read now; Overture alone → offered, never resolved; a conflict in the role's town → the site wins only complete and current, else asked. Cached permanently in **`employer_places`** (same migration: employer facts, no person's id; members read and insert, nobody but the service changes or removes; Overture rows must carry licence and attribution). `employerprep.mjs` runs before the "other"/Paylocity lane (apply.yml step, 8 minutes at most, continue-on-error, nothing until the migration exists); in a round, the cache is read first, then the employer's own site | unit (cross-reference, prep helpers); the reader against a local GeoParquet stand-in (OVERTURE_SRC): the employer's two places found, a look-alike name, a PO box and an out-of-state place left out; migration re-applied twice on scratch Postgres 16 (insert allowed, update/delete refused, Overture row without attribution refused, anon and non-members refused) |
+| 4 | Queue eligible ADP myjobs postings with their route; keep researching | implemented, tested (unit): `ADP_MYJOBS_SAVE` on unless "0" (takes effect when it ships, with APPLY=true); each posting's route (`myjobsRoute`): an application off ADP at a hiring system the engine applies on → queued as actionable; ADP's own Apply (the person's ADP sign-in, emailed code) or no online application → straight to the person's apply-yourself list (needs_help / apply_yourself, boardroute.mjs's hand-off) with the reason. Research prepared, not run (hold): platxprobe part 4 (`icims.yml probe=platx4`) opens one posting's ADP Apply with every non-GET request refused, records what it asks (a sign-in, a code, a guest form) | unit |
+| 5 | iCIMS: official feeds and authorised routes, research only | iCIMS publishes a Standard XML Feed of its customers' jobs to **approved job boards** through its Job Feed Service (vendor onboarding and OAuth approval; each customer may opt out) — developer-community.icims.com/platform/services/standard-xml-feed-job-boards. No self-service public jobs API. Portal pages and sitemap.xml answer a runner with a human check (our probes: 405). Authorised routes, in order: (a) employers' own career pages carrying JobPosting JSON-LD that link to iCIMS (already read by jobposting.mjs); (b) iCIMS's partner feed, which needs the owner to apply as an approved job-board/partner (a business step); (c) nothing that passes the portal's human check. Job boards' syndication stays out | research (web) |
+| 6 | One controlled UKG account test, prepared, not run | implemented, tested (synthetic); the exact run below | selftest "the owner's controlled test" |
+
+**The controlled UKG test, exactly** (run only after "production hold
+lifted" and when the coordinator says the release order has reached it):
+
+- Dispatch `ukg.yml` on the shipping branch with `account_test=true` (its
+  other inputs left as they are). Not apply.yml: its ten inputs are GitHub's
+  limit for a dispatch.
+- The step runs `apply.mjs` for the owner alone (no forusers, so no member
+  is ever run; `ukgflow.mjs` also refuses any round with `AP_ACT_AS`), with
+  `ATS_ONLY=ukg`, `MAX_JOBS=1`, `DRY_RUN=true`, `UKG_ACCOUNTS=1`,
+  `UKG_ACCOUNT_TEST=1`, the owner's `APP_URL`/`ENGINE_API_KEY` (mailbox) and
+  `SEAL_KEY`.
+- On the one UKG posting it reaches: Sign In → (a human check: stop) → Sign
+  up with the owner's email and a 20-character password generated for UKG
+  alone (never the owner's own), saved sealed before it is sent → the code
+  UKG emails, read from the owner's own connected mailbox, typed once (a
+  refused or missing code: stop) → the board's registration (first and last
+  name, terms) → a **fresh browser** signs in again with the saved account
+  only (no reset, no new sign-up) → the stored password read back raw and
+  checked sealed. One account a run at most. No application is filled or
+  sent; the posting goes back as a rehearsal's does.
+- It prints one line: `ukg account test: {"account_created", "stopped",
+  "emailed_code_read", "signed_in_again_on_a_second_visit",
+  "password_sealed_in_site_accounts", "human_check_met", "submitted": false}`
+  (booleans and a reason only).
+- Prerequisite to check first: `SEAL_KEY` set in the repository's secrets;
+  without it the password is stored unsealed and the record says so.
+
 ## Migration
 
-`supabase/migrations/20261203100000_employer_addresses.sql` — one table,
+`supabase/migrations/20261203110000_employer_addresses.sql` — one table,
 additive and idempotent (`create table if not exists`, policies dropped and
 re-created), `set lock_timeout`. `user_id` defaults to `public.app_uid()` and
 references `auth.users` on delete cascade (the member purge removes the login,
@@ -263,13 +304,13 @@ Data (server functions that already exist; import them, do not rewrite them):
 Load with TanStack Query (queryKey ["employer-addresses"]); after a successful answer, invalidate that key. Show the returned error text inline under the item when ok is false.
 
 What the card shows:
-- Title "Employer addresses". One line under it: "Some applications ask for each previous employer's street address. ApplyNow only types an address you confirm here, or the employer's only published location in the town your history names. Nothing is guessed."
+- Title "Employer addresses". One line under it: "Some applications ask for each previous employer's street address. ApplyNow types only an address you confirm here, or one your own work history establishes: an address you gave for the role, a branch you named, the employer's only location in your town, or the employer's only location. Nothing is guessed."
 - If available is false: show "This turns on once the owner enables employer addresses." and nothing else.
 - If items is empty: "Nothing to confirm yet. Employers from your work history appear here when an application asks for their address."
 - If waiting > 0, a small badge "N waiting" next to the title.
 - One row per item, waiting ("asked") ones first, as the server already orders them. Row header: employer name, then role_title and "role_city, role_state" in muted text when present.
   - status "asked": show reason in muted text. Show options as a radio list, each line "street, city, state zip" with a small muted tag "from the employer's website" when source is "employer_site" or "public business record" when source is "business_record". Below the options, an "Enter it myself" choice that reveals five inputs: Street (required), Suite/unit (optional), City (required), State (2-letter select of US states, required), ZIP (required, 5 digits). Buttons: "Confirm" (disabled until a choice is made or the own-address fields are filled) and a quiet text button "Don't give an address" (sends decline). If there are no options, show only the own-address inputs and the two buttons.
-  - status "resolved": show the current address with the muted note "Found on the employer's website for the town in your history." and two buttons: "Looks right" (sends own with the same values, so it becomes confirmed) and "Change" (reveals the own-address inputs prefilled).
+  - status "resolved": show the current address with the muted note "Established from your work history and the employer's published addresses." and two buttons: "Looks right" (sends own with the same values, so it becomes confirmed) and "Change" (reveals the own-address inputs prefilled).
   - status "confirmed": show the current address with a check icon and "Confirmed"; a "Change" text button reveals the prefilled own-address inputs.
   - status "declined": muted "You chose not to give one; applications that require it wait for you." with a "Give an address" text button revealing the inputs and options.
 - Never prefill a street from anything except the item's own options or current address. Never auto-select an option.
@@ -290,7 +331,7 @@ What the card shows:
 
 ## Owner decisions
 
-1. Apply the migration `20261203100000_employer_addresses.sql` and give Lovable the prompt above. Until then every previous employer's address on Paylocity stays the person's and those postings wait (rehearsal 2).
+1. Apply the migration `20261203110000_employer_addresses.sql` and give Lovable the prompt above. Until then every previous employer's address on Paylocity stays the person's and those postings wait (rehearsal 2).
 2. Whether an address `resolved` from the person's own town (the employer's only published location there) may be typed without the person's tap, as built, or should also wait for a one-time confirmation.
 3. Whether to add Overture places (read at runtime on the runner) as a second public source for employers whose own site publishes no schema.org address.
 4. Whether to queue ADP myjobs postings (`ADP_MYJOBS_SAVE=1`): 1,256 read, 36 fresh and in reach; the application is ADP's sign-in, which stays the person's.
