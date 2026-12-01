@@ -7,7 +7,13 @@ name: natcold
 # attribution on every record; one employer, many locations. Cold records
 # are CANDIDATES: never "verified" and never "actively hiring". natcat.yml
 # (cold_in=true) hands the most promising to the resolver, a budgeted few
-# hundred a run.
+# hundred a run. NJ sources (njsources.py): IRS exempt organisations, SBA
+# PPP borrowers with jobs reported, NPPES organisations (type 2 only), SEC
+# operating companies, CMS nursing homes/home health/dialysis, Census NJ
+# local governments; with the CBP/NES yardstick in the manifest.
+#
+# Publish only a run over every East Coast state (the default): publish
+# removes the release files of states a run did not write.
 #
 # Writes nothing to the database and uses no secret. Each run keeps its
 # files as an artifact (90 days). The permanent home is the release
@@ -26,6 +32,14 @@ on:
         description: "overture, fdic, ipeds, ncua, cms; comma-separated"
         required: false
         default: "overture,fdic,ipeds,ncua,cms"
+      nj_sources:
+        description: "NJ sources (njsources.py): irs_eo, sba_ppp, nppes, sec, cms_more, census_gov; comma-separated; empty: none"
+        required: false
+        default: "irs_eo,sba_ppp,nppes,sec,cms_more,census_gov"
+      nj_states:
+        description: "States the NJ sources are read for"
+        required: false
+        default: "NJ"
       seconds:
         description: "Time budget for the Overture read, seconds"
         required: false
@@ -39,7 +53,7 @@ on:
         required: false
         default: "false"
       restore:
-        description: "Only the restore test: download the release (else the last artifact), check every file and rebuild the counts (no read, no write)"
+        description: "Only the restore test: true = the release (else the last artifact); artifact:<run id> = that run's artifact. Checks every file and rebuilds the counts (no read, no write)"
         required: false
         default: "false"
       bench:
@@ -56,9 +70,9 @@ permissions:
 
 jobs:
   cold:
-    if: github.event.inputs.restore != 'true' && (github.event.inputs.bench || '0') == '0'
+    if: github.event.inputs.restore != 'true' && !startsWith(github.event.inputs.restore, 'artifact') && (github.event.inputs.bench || '0') == '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120
     permissions:
       contents: read
       actions: read
@@ -86,10 +100,14 @@ jobs:
           SOURCES: ${{ github.event.inputs.sources }}
           SECONDS_BUDGET: ${{ github.event.inputs.seconds }}
           SHORTLIST: ${{ github.event.inputs.shortlist }}
+          NJ_SOURCES: ${{ github.event.inputs.nj_sources }}
+          NJ_STATES: ${{ github.event.inputs.nj_states }}
         run: |
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          # The NJ sources' parsers, dedup key, signal and county rules first (no network), then the whole pipeline on synthetic rows.
+          python3 -I njsources.py --selftest > /dev/null && python3 -I natcold.py --out "$RUNNER_TEMP/synthetic" --states NJ,NY,PA,GA --synthetic --shortlist 10 | grep -E '^(minimised|dedup|NJ|restore)' && rm -rf "$RUNNER_TEMP/synthetic"
           start=$(date +%s)
-          python3 -I natcold.py --out "$RUNNER_TEMP/cold" --prev "$RUNNER_TEMP/prev" --states "$STATES" --sources "$SOURCES" --seconds "$SECONDS_BUDGET" --shortlist "$SHORTLIST"
+          python3 -I natcold.py --out "$RUNNER_TEMP/cold" --prev "$RUNNER_TEMP/prev" --states "$STATES" --sources "$SOURCES" --seconds "$SECONDS_BUDGET" --shortlist "$SHORTLIST" --nj-sources "$NJ_SOURCES" --nj-states "$NJ_STATES"
           echo "elapsed $(( $(date +%s) - start )) s"
           du -sh "$RUNNER_TEMP/cold"
           ls -la "$RUNNER_TEMP/cold" | awk '{print $5, $9}' | sort -k2 | head -80
@@ -130,6 +148,8 @@ jobs:
           R="$GITHUB_REPOSITORY"
           # Never publish files that were not minimised (no NOTICE, or a personal column): stop here.
           test -s cold/NOTICE.txt && test -s cold/SHA256SUMS || { echo "not minimised by this natcold.py: not published"; exit 1; }
+          # A run over fewer states would remove the other states' files from the release: every East Coast state, or nothing.
+          n=$(jq '.states | length' cold/manifest.json); [ "$n" -ge 18 ] || { echo "a run over $n state(s): publish needs every East Coast state; not published"; exit 1; }
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
           python3 -I natcold.py --verify cold
           if ! gh release view catalogue-cold -R "$R" >/dev/null 2>&1; then
@@ -173,7 +193,7 @@ jobs:
 
   # The restore test alone: what a rebuild would start from.
   restore:
-    if: github.event.inputs.restore == 'true'
+    if: github.event.inputs.restore == 'true' || startsWith(github.event.inputs.restore, 'artifact')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -187,10 +207,18 @@ jobs:
       - name: Download and check
         env:
           GH_TOKEN: ${{ github.token }}
+          RESTORE: ${{ github.event.inputs.restore }}
         run: |
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
           mkdir -p back
-          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
+          run="${RESTORE#artifact:}"
+          if [ "$RESTORE" != "true" ] && [ "$run" != "$RESTORE" ]; then
+            # One run's artifact (a report-only run checked before anything is published).
+            case "$run" in (*[!0-9]*|"") echo "artifact:<run id> expected"; exit 1 ;; esac
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "catalogue-coldtier" and .expired == false)] | .[0].id // empty')
+            [ -n "$id" ] || { echo "no artifact on run $run"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > back.zip && (cd back && unzip -q -o ../back.zip) && echo "from artifact $id (run $run)"
+          elif gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
           else
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
             [ -n "$id" ] || { echo "nothing to restore from"; exit 1; }

@@ -23,6 +23,11 @@ import os from "node:os";
 // script that forgot to ask for them has them all the same.
 import "./quiet.mjs";
 import { isTestEmail } from "./testfence.mjs";
+// Scale (docs/SCALE.md): each off unless its switch is set.
+import { inPartition, parsePartition } from "./partition.mjs";
+import { decide, sayStop, LIMITS } from "./backpressure.mjs";
+import { fairOrder } from "./fairshare.mjs";
+import { servable, configFromEnv } from "./capacity.mjs";
 /** People whose sign-in address is a test address: their rounds carry AP_TEST_ACCOUNT=1. */
 export const TEST_IDS = new Set();
 const QUIET = new URL("./quiet.mjs", import.meta.url).href;
@@ -130,6 +135,99 @@ export async function pool(items, limit, fn) {
   return out;
 }
 
+/**
+ * Every approved member, a page at a time ({ user_id, email } rows, in
+ * approval order), or null when the first page cannot be read. A later page
+ * that cannot be read ends the list there.
+ */
+export async function approvedMembers(fetchImpl, headers, { page = 100, most = 10_000 } = {}) {
+  const out = [];
+  for (let from = 0; from < most; from += page) {
+    const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id,email&order=created_at.asc&limit=${page}${from ? `&offset=${from}` : ""}`, { headers });
+    if (!res.ok) return from ? out : null;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return from ? out : null;
+    out.push(...rows);
+    if (rows.length < page) break;
+  }
+  return out;
+}
+
+/**
+ * How many approved people (not counting the owner) this run serves:
+ * FORUSERS_CAPACITY unset, everybody; a number, that many people in all
+ * (the owner is one of them); "auto", what capacity.mjs works out for this
+ * configuration. { served, over, by }.
+ */
+export function capacityRoom(env, approved) {
+  const asked = String(env.FORUSERS_CAPACITY ?? "").trim();
+  if (!asked) return { served: approved, over: 0, by: "no capacity limit set" };
+  let total = Number(asked);
+  let by = `FORUSERS_CAPACITY=${asked}`;
+  if (asked === "auto") {
+    total = servable(configFromEnv(env)).people;
+    by = "capacity.mjs for this configuration";
+  }
+  if (!Number.isFinite(total) || total < 1) return { served: approved, over: 0, by: "capacity not understood; no limit applied" };
+  const served = Math.max(0, Math.min(approved, Math.floor(total) - 1));
+  return { served, over: approved - served, by };
+}
+
+/** Today's applications and own daily cap for each person (null: the owner), for the fair order. */
+export async function servedToday(ids, fetchImpl = fetch) {
+  const out = new Map();
+  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return out;
+  try {
+    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    });
+    if (!sign.ok) return out;
+    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
+    for (const id of ids) {
+      const as = id ? { ...headers, "x-act-as": id } : headers;
+      const n = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/applications_today`, { method: "POST", headers: as, body: "{}" });
+      const c = await fetchImpl(`${SUPABASE_URL}/rest/v1/search_config?select=daily_cap&limit=1`, { headers: as });
+      const done = n.ok ? Number(await n.json()) : 0;
+      const rows = c.ok ? await c.json() : [];
+      out.set(id, { id, servedToday: Number.isFinite(done) ? done : 0, cap: rows?.[0]?.daily_cap ?? null });
+    }
+  } catch {
+    /* the line stays in the hour's turn */
+  }
+  return out;
+}
+
+/**
+ * The database lines for backpressure when the plan is not the free 500 MB
+ * (SCALE_DB_BYTES: a larger plan the owner has chosen): stop at 85% of it,
+ * say so from 70%. Unset: backpressure.mjs's free-plan lines.
+ */
+export function dbLines(bytes) {
+  const b = Number(bytes);
+  return Number.isFinite(b) && b > 0 ? { dbLimitBytes: b, dbStopBytes: Math.floor(b * 0.85), dbWarnBytes: Math.floor(b * 0.7) } : {};
+}
+
+/** The database's size (storage_report, the owner's, read only), or null. */
+export async function databaseBytes(fetchImpl = fetch) {
+  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return null;
+  try {
+    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    });
+    if (!sign.ok) return null;
+    const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/storage_report`, { method: "POST", headers: { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" }, body: "{}" });
+    if (!res.ok) return null;
+    const n = Number((await res.json())?.database_bytes);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Who to run for, after the owner: approved people whose workspace exists. */
 /**
  * provision.mjs: how many of the people in the line have START on (autopilot):
@@ -151,10 +249,24 @@ export async function others(fetchImpl = fetch) {
     const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
     const ready = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/workspaces_ready`, { method: "POST", headers, body: "{}" });
     if (!ready.ok || (await ready.json()) !== true) return [];
-    const list = await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id,email&order=created_at.asc&limit=100`, { headers });
-    if (!list.ok) return [];
+    // Every approved person, a page of 100 at a time, in the order they were
+    // approved (a single page of 100 used to be the whole line, so a 101st
+    // person was never reached; with 100 or fewer this is the same one read).
+    const members = await approvedMembers(fetchImpl, headers);
+    if (!members) return [];
+    // Capacity (FORUSERS_CAPACITY, off when unset): the people this
+    // configuration can serve, in the order they were approved; the rest
+    // are counted and not started (docs/SCALE.md). The cut comes before the
+    // partition, so every part makes the same cut.
+    const room = capacityRoom(process.env, members.length);
+    if (room.over > 0) console.log(`capacity: ${room.served} of ${members.length} approved people served by this configuration (${room.by}); ${room.over} not started until capacity is raised (docs/SCALE.md)`);
+    // Partition (FORUSERS_SHARD=i/n, off when unset): only this part's
+    // people, by a stable hash of their id (partition.mjs). The owner is in part 0.
+    const shard = process.env.FORUSERS_SHARD || "";
+    const mine = members.slice(0, room.served).filter((m) => inPartition(String(m?.user_id ?? ""), shard));
+    if (parsePartition(shard)?.n > 1) console.log(`partition ${shard}: ${mine.length} of ${room.served} people in this part${inPartition(null, shard) ? ", and the owner" : "; the owner is served by part 0"}`);
     const out = [];
-    for (const m of await list.json()) {
+    for (const m of mine) {
       const id = String(m?.user_id ?? "");
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) continue;
       // Only someone who has come in at least once has a workspace to work in.
@@ -184,12 +296,51 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // Whoever was last in the line an hour ago is first after the owner now.
   // In a fixed order the same people would always be reached last, and on a
   // day with full queues not reached at all.
-  const rest = turnOrder(line, Date.now());
+  let rest = turnOrder(line, Date.now());
+  // Fair order (FORUSERS_FAIR=1, off when unset): after the owner, whoever
+  // has been served least today goes first, and a person already at their
+  // own daily cap is not started (they would claim nothing). fairshare.mjs.
+  if (process.env.FORUSERS_FAIR === "1" && script === "apply.mjs" && rest.length) {
+    const seen = await servedToday(rest);
+    if (seen.size === rest.length) {
+      const ordered = fairOrder(rest.map((id) => seen.get(id)));
+      const atCap = rest.length - ordered.length;
+      rest = ordered.map((p) => p.id);
+      console.log(`fair order: ${rest.length} people, least served today first${atCap ? `; ${atCap} already at their own daily cap, not started` : ""}`);
+    } else console.log("fair order: today's counts could not be read; the hour's turn as before");
+  }
+  // The owner's round is part 0's (partition.mjs); every part when unpartitioned.
+  const ownerHere = inPartition(null, process.env.FORUSERS_SHARD || "");
+  // Backpressure (FORUSERS_BACKPRESSURE=1, off when unset): before each
+  // person's turn, whether the job's time, the database's size and (when
+  // told) the shared model pool leave room for it; if not, no more turns
+  // are started and the reason is said once. backpressure.mjs.
+  const T0 = Number(process.env.ROUND_STARTED_AT) > 0 ? Number(process.env.ROUND_STARTED_AT) * 1000 : Date.now();
+  const pressure = { on: process.env.FORUSERS_BACKPRESSURE === "1", db: null, stopped: 0, said: false, noted: false };
+  if (pressure.on) pressure.db = await databaseBytes();
+  const roomFor = (turnMin, served, lineLength) => {
+    if (!pressure.on) return true;
+    const d = decide({
+      elapsedMin: (Date.now() - T0) / 60_000,
+      budgetMin: Number(process.env.FORUSERS_JOB_MIN || process.env.RUN_BUDGET_MIN || 300),
+      turnMin,
+      modelLeft: process.env.MODEL_POOL_LEFT,
+      modelPolicy: process.env.BACKPRESSURE_MODEL,
+      dbBytes: pressure.db,
+    }, { ...LIMITS, minTurnMin: script === "apply.mjs" ? LIMITS.minTurnMin : 1, ...dbLines(process.env.SCALE_DB_BYTES) });
+    if (!pressure.noted && d.notes.length) console.log(`backpressure: ${d.notes.join("; ")}`);
+    pressure.noted = pressure.noted || d.notes.length > 0;
+    if (d.claim) return true;
+    pressure.stopped++;
+    if (!pressure.said) console.log(sayStop(d, served, lineLength));
+    pressure.said = true;
+    return false;
+  };
   // The time one job has, shared out. Applying is the one script that can
   // fill hours; with a line of people each gets an even part of the job's
   // time, the owner included, so that nobody's full queue is the reason
   // somebody else's is not touched.
-  const share = shareOfTime(rest.length + 1, Number(process.env.RUN_BUDGET_MIN || 300));
+  const share = shareOfTime(rest.length + (ownerHere ? 1 : 0), Number(process.env.RUN_BUDGET_MIN || 300));
   const run = (actAs) => {
     const env = { ...process.env };
     if (actAs) env.AP_ACT_AS = actAs;
@@ -219,7 +370,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     ? parallelLimit(process.env, os.freemem(), {
       load1: os.loadavg()[0],
       cores: os.availableParallelism?.() ?? os.cpus().length,
-      people: rest.length + 1,
+      people: rest.length + (ownerHere ? 1 : 0),
       // Only where there is a shared key to spend.
       ownKeys: Number(process.env.FORUSERS_PARALLEL || 1) > 3 && process.env.GEMINI_API_KEY ? await ownKeyCount([null, ...rest]) : undefined,
     })
@@ -227,10 +378,13 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   const PARALLEL = decided.n;
   if (rest.length && script === "apply.mjs") console.log(`side by side: ${PARALLEL} (set by ${decided.by})`);
   if (PARALLEL > 1 && rest.length) {
-    const each = parallelShare(rest.length + 1, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
-    const people = [null, ...rest];
+    const people = ownerHere ? [null, ...rest] : [...rest];
+    const each = parallelShare(people.length, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
     console.log(`${people.length} people, ${PARALLEL} at a time, ${each} min each`);
+    let begun = 0;
     const codes = await pool(people, PARALLEL, (actAs, i) => new Promise((resolve) => {
+      if (!roomFor(each, begun, people.length)) return resolve(0);
+      begun++;
       const env = { ...process.env, RUN_BUDGET_MIN: String(each) };
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
@@ -247,17 +401,22 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       });
     }));
     const bad = codes.filter((c) => c !== 0).length;
-    console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.`);
-    process.exit(codes[0] !== 0 ? codes[0] : bad ? 1 : 0);
+    console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.${pressure.stopped ? ` ${pressure.stopped} not started (backpressure).` : ""}`);
+    process.exit(ownerHere && codes[0] !== 0 ? codes[0] : bad ? 1 : 0);
   }
 
   // The owner's round first, as it has always run.
-  const first = run(null);
+  // (In a part other than 0 the owner's round is another part's.)
+  const first = ownerHere ? run(null) : 0;
+  const before = ownerHere ? 1 : 0;
   let failed = 0;
   for (let i = 0; i < rest.length; i++) {
-    console.log(`\n==== person ${i + 2} of ${rest.length + 1} ====`);
+    // A turn of applying is the person's share of the job's time; any other
+    // script's turn is short (FORUSERS_TURN_MIN, a minute unless said).
+    if (!roomFor(script === "apply.mjs" ? share : Number(process.env.FORUSERS_TURN_MIN || 1), i + before, rest.length + before)) continue;
+    console.log(`\n==== person ${i + 1 + before} of ${rest.length + before} ====`);
     if (run(rest[i]) !== 0) failed++;
   }
-  if (rest.length) console.log(`\n${rest.length + 1} people's rounds done; ${failed + (first !== 0 ? 1 : 0)} ended in an error.`);
+  if (rest.length) console.log(`\n${rest.length + before} people's rounds done; ${failed + (first !== 0 ? 1 : 0)} ended in an error.${pressure.stopped ? ` ${pressure.stopped} not started (backpressure).` : ""}`);
   process.exit(first !== 0 ? first : failed ? 1 : 0);
 }

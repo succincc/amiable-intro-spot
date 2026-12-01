@@ -64,6 +64,15 @@ export function readRoundLog(log) {
 }
 
 const isMain = import.meta.url === `file://${process.argv[1]}`;
+// "scale:30,100,500,1000" (e2e.yml's bench input): the SYNTHETIC scale
+// benchmark instead (scale.mjs: the claim functions, fair share, caps,
+// growth, shared discovery and isolation at those sizes; the second
+// argument is its workers). docs/SCALE.md.
+if (isMain && /^scale:/.test(process.argv[2] || "")) {
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(process.execPath, [new URL("./scale.mjs", import.meta.url).pathname, process.argv[2].slice(6), process.argv[3] || "8"], { stdio: "inherit", env: process.env });
+  process.exit(r.status ?? 1);
+}
 if (isMain) {
   const results = [];
   for (const n of SIZES) {

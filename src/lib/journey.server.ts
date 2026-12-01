@@ -14,6 +14,8 @@ import {
   BY_HAND,
   BY_HAND_REASONS,
   canStart,
+  placeOnFile,
+  stillToAdd,
   FOUND_APPLIED,
   HANDOFF_REASONS,
   journeySteps,
@@ -68,7 +70,8 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
     db.from("email_sync").select("last_run_at").eq("id", 1).maybeSingle(),
     db
       .from("search_config")
-      .select("titles,remote_ok,include_remote,employment_types,radius_miles,daily_cap")
+      // Every column, so remote_only is read where migration 20261203120000 made it and nothing fails where not.
+      .select("*")
       .eq("id", 1)
       .maybeSingle(),
     db.from("user_keys").select("gemini_key").limit(1).maybeSingle(),
@@ -112,7 +115,7 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
       hasPhone: has(p?.["phone"]),
       resumeChars: String(p?.["resume_text"] ?? "").trim().length,
       hasResumeFile: has(p?.["resume_file_path"]),
-      hasPlace: has(p?.["home_city"]) || (has(p?.["city"]) && has(p?.["state"])),
+      hasPlace: placeOnFile(p as Record<string, unknown> | null),
       autopilot: p?.["autopilot"] === true,
       autoReply: p?.["auto_reply"] === true,
     },
@@ -128,6 +131,8 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
       exists: Boolean(cfg),
       titles: Array.isArray(cfg?.["titles"]) ? (cfg["titles"] as unknown[]).filter(has).length : 0,
       remoteOk: cfg?.["remote_ok"] === true,
+      // Absent before migration 20261203120000: no such choice, so not remote only.
+      remoteOnly: cfg?.["remote_only"] === true,
       employmentTypes: Array.isArray(cfg?.["employment_types"])
         ? (cfg["employment_types"] as string[])
         : null,
@@ -156,6 +161,8 @@ export type JourneyResult = {
   preconditions: Precondition[];
   canStart: boolean;
   running: boolean;
+  /** For somebody already running: what to add, without stopping them (journey.ts stillToAdd). */
+  stillToAdd: string[];
   startSays: string;
   stopSays: string;
 };
@@ -170,6 +177,7 @@ export async function readJourney(db: JourneyDb): Promise<JourneyResult> {
     preconditions: pre,
     canStart: canStart(pre),
     running: steps.find((s) => s.key === "start")?.done === true,
+    stillToAdd: stillToAdd(facts),
     startSays: START_SAYS,
     stopSays: STOP_SAYS,
   };

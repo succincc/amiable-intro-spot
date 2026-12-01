@@ -15,6 +15,18 @@
 #   ipeds     NCES IPEDS HD directory (U.S. government work).
 #   ncua      NCUA quarterly call report: credit unions and their branches.
 #   cms       CMS Hospital General Information (U.S. government work).
+#   NJ sources (njsources.py, --nj-sources; --nj-states, NJ by default):
+#             irs_eo (IRS exempt organisations with revenue), sba_ppp (PPP
+#             borrowers reporting 2+ jobs), nppes (NPI organisation records,
+#             type 2 only, facilities and groups), sec (EDGAR operating
+#             companies), cms_more (nursing homes, home health, dialysis),
+#             census_gov (NJ counties and municipalities). All U.S.
+#             government work. Each record carries a genuine-employer
+#             signal (emp_signal, signal_kind); records that name the same
+#             business in the same city as one already held are folded into
+#             it (counted as corroboration, never as a new employer).
+#             county_area: an NJ record's county, from its city and ZIP3
+#             (Census 2020 codes), never from a street address.
 # OpenStreetMap is not read here: ODbL share-alike would bind a published
 # derived database (release assets are published). It would go in its own
 # file with attribution, never mixed in.
@@ -47,7 +59,12 @@
 #   python3 -I natcold.py --verify DIR     the restore test: every file's
 #        checksum and record hash against the manifest, counts, no personal column
 # Counts only are printed.
-import argparse, csv, gzip, hashlib, io, json, os, re, sys, threading, time, urllib.error, urllib.request, zipfile
+import argparse, csv, gzip, hashlib, importlib.util, io, json, os, re, sys, threading, time, urllib.error, urllib.request, zipfile
+
+# njsources.py beside this file (loaded by path: python3 -I does not add the script's folder to the path).
+_spec = importlib.util.spec_from_file_location("njsources", os.path.join(os.path.dirname(os.path.abspath(__file__)), "njsources.py"))
+NJS = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(NJS)
 
 EAST = "NJ NY PA CT MA RI NH VT ME DE MD DC VA WV NC SC GA FL".split()
 UA = "ApplyNow/1.0 (job search tool; reads public employer lists)"
@@ -57,7 +74,12 @@ LIC = {
     "ipeds": ("pd", "U.S. government work", "NCES IPEDS"),
     "ncua": ("pd", "U.S. government work", "NCUA call report data"),
     "cms": ("pd", "U.S. government work", "CMS Provider Data Catalog"),
+    **NJS.LIC,
 }
+BASE_SOURCES = ("overture", "fdic", "ipeds", "ncua", "cms")
+NEW_SOURCES = tuple(NJS.LIC)
+# What each base source says about being an employer (a regulated institution with staff; a listing alone says less).
+BASE_SIGNAL = {"fdic": (0.9, "FDIC-insured bank office"), "ipeds": (0.9, "college or university"), "ncua": (0.85, "credit union office"), "cms": (0.9, "Medicare-certified hospital")}
 # ZIP3 to state, for a record whose region is missing or spelled out.
 Z3 = [(5, 5, "NY"), (10, 27, "MA"), (28, 29, "RI"), (30, 38, "NH"), (39, 49, "ME"), (50, 54, "VT"), (55, 55, "MA"), (56, 59, "VT"), (60, 69, "CT"), (70, 89, "NJ"), (100, 149, "NY"), (150, 196, "PA"), (197, 199, "DE"), (200, 200, "DC"), (201, 201, "VA"), (202, 205, "DC"), (206, 219, "MD"), (220, 246, "VA"), (247, 268, "WV"), (270, 289, "NC"), (290, 299, "SC"), (300, 319, "GA"), (320, 339, "FL"), (341, 349, "FL"), (350, 369, "AL"), (370, 385, "TN"), (386, 397, "MS"), (398, 399, "GA"), (400, 427, "KY"), (430, 458, "OH"), (460, 479, "IN"), (480, 499, "MI"), (500, 528, "IA"), (530, 549, "WI"), (550, 567, "MN"), (569, 569, "DC"), (570, 577, "SD"), (580, 588, "ND"), (590, 599, "MT"), (600, 629, "IL"), (630, 658, "MO"), (660, 679, "KS"), (680, 693, "NE"), (700, 714, "LA"), (716, 729, "AR"), (730, 749, "OK"), (750, 799, "TX"), (800, 816, "CO"), (820, 831, "WY"), (832, 838, "ID"), (840, 847, "UT"), (850, 865, "AZ"), (870, 884, "NM"), (885, 885, "TX"), (889, 898, "NV"), (900, 961, "CA"), (967, 968, "HI"), (970, 979, "OR"), (980, 994, "WA"), (995, 999, "AK")]
 # Each East Coast state's box (lon/lat, rounded outward): a run for a few states reads only their row groups.
@@ -124,7 +146,7 @@ def drop_people(con, table="loc"):
       select location_id, state, case when has_cred then 'credential or honorific' else 'given name' end as reason from (
         select location_id, state, {cred_any} as has_cred, {n3} as n3
         from {table}
-        where source = 'overture' and domain is null and not regexp_matches(coalesce(name, ''), '[0-9&@+/#]')) t
+        where source in ({','.join(repr(x) for x in NJS.PERSONISH)}) and domain is null and not regexp_matches(coalesce(name, ''), '[0-9&@+/#]')) t
       where regexp_matches(n3, '^[a-z''-]+( [a-z''-]+){{1,3}}$')
         and not regexp_matches(' ' || n3 || ' ', ' ({BIZ}) ')
         and (has_cred or split_part(n3, ' ', 1) in (select n from given_names))""")
@@ -137,7 +159,7 @@ def drop_people(con, table="loc"):
 
 
 # Never written: what would say where a person is or how to reach them.
-PERSONAL_COLUMNS = ["website", "address", "zip", "lat", "lon", "county", "phones", "phone", "emails", "email", "socials", "social"]
+PERSONAL_COLUMNS = ["website", "address", "zip", "lat", "lon", "county", "phones", "phone", "emails", "email", "socials", "social", "ico", "street", "authorized_official", "officer", "agent", "race", "ethnicity", "gender", "veteran", "borroweraddress"]
 CDLA_URL = "https://cdla.dev/permissive-2-0/"
 
 
@@ -158,6 +180,14 @@ def notices(out, man):
         "FDIC BankFind Suite (institutions and branches), NCES IPEDS directory (HD), NCUA call report data, CMS Provider Data Catalog:",
         "  works of the U.S. federal government, not subject to copyright in the United States (17 U.S.C. 105); public domain.",
         "  Source and dataset recorded on each record. No endorsement by these agencies is implied.",
+        "",
+        "IRS Exempt Organizations Business Master File (irs_eo), SBA Paycheck Protection Program loan data (sba_ppp, FOIA, 2020-21),",
+        "CMS NPPES NPI registry organisation records (nppes, entity type 2 only), SEC EDGAR submissions (sec), CMS Provider Data",
+        "Catalog nursing homes, home health and dialysis (cms_more), U.S. Census Bureau 2020 geographic codes (census_gov; also the",
+        "county_area field) and County Business Patterns / Nonemployer Statistics (counts in manifest.json 'yardstick' only):",
+        "  works of the U.S. federal government, public domain (17 U.S.C. 105). No endorsement by these agencies is implied.",
+        "  Kept from them: business name, city, state, ZIP3, category, size where given, an employer signal. Never kept: persons",
+        "  'in care of', authorized officials, NPI individuals (type 1), demographic or loan fields, addresses, phones.",
         "",
         "No OpenStreetMap-derived data is included (its ODbL share-alike terms would bind this database).",
         "",
@@ -244,7 +274,7 @@ def verify(d):
     if rep["locations"] and not rep["hash_bad"]:
         # Rebuilt from the files alone: per region, as natcat reads them.
         for g, sts in (("NJ", ["NJ"]), ("NY", ["NY"]), ("PA", ["PA"]), ("east_coast", EAST)):
-            r = con.execute(f"select count(*), count(distinct employer_key) from read_parquet('{lg}') where state in ({','.join(repr(x) for x in sts)})").fetchone()
+            r = con.execute(f"select count(*), count(distinct employer_key) from read_parquet('{lg}', union_by_name=true) where state in ({','.join(repr(x) for x in sts)})").fetchone()
             rep.setdefault("regions", {})[g] = {"locations": r[0], "employers": r[1]}
     tot = man.get("totals", {})
     rep["counts_match"] = rep["locations"] == tot.get("locations") and rep["employers"] == tot.get("employers")
@@ -501,6 +531,45 @@ def read_overture(con, states, seconds, out_path):
     return release
 
 
+def synthetic(ov_path, con):
+    """The selftest's rows (no network): Overture-like listings and NJ-source records through the whole pipeline.
+    Returns (small records, NJ county table)."""
+    rows = [
+        ("o1", "Shore Health", "https://www.shorehealth.test/about", "hospital", "NJ", "07701", "Red Bank"),
+        ("o2", "Mary Smith", None, "beauty_salon", "NJ", "07728", "Freehold"),
+        ("o3", "Dr. John Roe DDS", "https://facebook.com/x", "dentist", "NJ", "08753", "Toms River"),
+        ("o4", "Acme Tool Corp", "https://acmetool.test", "manufacturing", "NJ", "08817", "Edison"),
+        ("o5", "Corner Deli", None, "deli", "NJ", "08901", "New Brunswick"),
+        ("o6", "Empire Widgets", "https://empirewidgets.test", "manufacturing", "NY", "10001", "New York"),
+        ("o7", "Keystone Freight", "https://keystonefreight.test", "trucking", "PA", "19103", "Philadelphia"),
+        ("o8", "Peach Logistics", "https://peachlog.test", "logistics", "GA", "30301", "Atlanta"),
+    ]
+    import duckdb as _d
+    t = _d.connect()
+    t.execute("create table o (id varchar, name varchar, website varchar, category varchar, region varchar, postcode varchar, city varchar, address varchar, lat double, lon double, brand varchar, confidence double, dataset varchar)")
+    t.executemany("insert into o values (?, ?, ?, ?, ?, ?, ?, '1 Main St', 40.0, -74.0, null, 0.9, 'meta')", rows)
+    t.execute(f"copy o to '{ov_path}' (format parquet)")
+    t.close()
+    NJS.DROPS.clear()
+    small = []
+    small += NJS.parse_irs([{"EIN": "1", "NAME": "SHORE HEALTH INC", "CITY": "RED BANK", "STATE": "NJ", "ZIP": "07701", "STATUS": "01", "REVENUE_AMT": "25000000", "NTEE_CD": "E22"},
+                            {"EIN": "2", "NAME": "TINY GARDEN CLUB", "CITY": "TRENTON", "STATE": "NJ", "ZIP": "08601", "STATUS": "01", "REVENUE_AMT": "0", "NTEE_CD": "C"},
+                            {"EIN": "3", "NAME": "MERCER FOOD BANK", "CITY": "HAMILTON", "STATE": "NJ", "ZIP": "08610", "STATUS": "01", "REVENUE_AMT": "3000000", "NTEE_CD": "K31"}], {"NJ"}, rec)
+    small += NJS.parse_ppp([{"LoanNumber": "a", "BorrowerName": "ACME TOOL CORPORATION", "BorrowerCity": "EDISON", "BorrowerState": "NJ", "BorrowerZip": "08817", "JobsReported": "45", "NAICSCode": "332710", "BusinessType": "Corporation"},
+                            {"LoanNumber": "b", "BorrowerName": "Jane Roe", "BorrowerCity": "Howell", "BorrowerState": "NJ", "BorrowerZip": "07731", "JobsReported": "1", "NAICSCode": "812111", "BusinessType": "Sole Proprietorship"},
+                            {"LoanNumber": "c", "BorrowerName": "Michael Brown", "BorrowerCity": "Howell", "BorrowerState": "NJ", "BorrowerZip": "07731", "JobsReported": "3", "NAICSCode": "238220", "BusinessType": "Corporation"},
+                            {"LoanNumber": "d", "BorrowerName": "Union Plumbing Supply Inc", "BorrowerCity": "Union", "BorrowerState": "NJ", "BorrowerZip": "07083", "JobsReported": "12", "NAICSCode": "423720", "BusinessType": "Corporation"}], {"NJ"}, rec)
+    header = ["NPI", "Entity Type Code", "Provider Organization Name (Legal Business Name)", "Provider Business Practice Location Address City Name", "Provider Business Practice Location Address State Name",
+              "Provider Business Practice Location Address Postal Code", "Healthcare Provider Taxonomy Code_1", "NPI Deactivation Date", "NPI Reactivation Date"]
+    small += NJS.parse_nppes([b'"1000000001","1","","FREEHOLD","NJ","07728","207Q00000X","",""\n', b'"1000000002","2","SHORE HEALTH INC","RED BANK","NJ","077011234","282N00000X","",""\n',
+                              b'"1000000003","2","JOHN ROE DDS PC","TOMS RIVER","NJ","08753","1223G0001X","",""\n', b'"1000000005","2","OCEAN HOME CARE LLC","TOMS RIVER","NJ","08753","251E00000X","",""\n'], header, {"NJ"}, rec)
+    cs = "STATE|STATEFP|COUNTYFP|COUNTYNAME|COUSUBFP|COUSUBNS|COUSUBNAME|CLASSFP|FUNCSTAT\nNJ|34|015|Gloucester County|77210|1|Washington township|T1|A\nNJ|34|003|Bergen County|77180|1|Washington township|T1|A\nNJ|34|025|Monmouth County|62430|1|Red Bank borough|T1|A\nNJ|34|029|Ocean County|73125|1|Toms River township|T1|A\nNJ|34|023|Middlesex County|20230|1|Edison township|T1|A\nNJ|34|021|Mercer County|29310|1|Hamilton township|T1|A\nNJ|34|039|Union County|74630|1|Union township|T1|A"
+    small += NJS.parse_census_gov(cs, rec)
+    for r in small:
+        r.setdefault("county_area", None)
+    return small, NJS.county_table(cs, "")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="")
@@ -510,6 +579,11 @@ def main():
     ap.add_argument("--sources", default="overture,fdic,ipeds,ncua,cms")
     ap.add_argument("--seconds", type=int, default=2400)
     ap.add_argument("--shortlist", type=int, default=25000)
+    ap.add_argument("--nj-sources", default="", help="njsources.py sources: irs_eo,sba_ppp,nppes,sec,cms_more,census_gov")
+    ap.add_argument("--nj-states", default="NJ", help="states the NJ sources are read for")
+    ap.add_argument("--nj-seconds", type=int, default=1500, help="time budget for each large NJ source")
+    ap.add_argument("--nppes-practices", action="store_true", help="also keep single practitioners' organisations (off: dropped, counted)")
+    ap.add_argument("--synthetic", action="store_true", help="no network: synthetic rows through the whole pipeline (the selftest)")
     a = ap.parse_args()
     if a.verify:
         ok, r = verify(a.verify)
@@ -520,7 +594,21 @@ def main():
         ap.error("--out is required")
     import duckdb
     states = [s.strip().upper() for s in a.states.split(",") if re.match(r"^\s*[A-Za-z]{2}\s*$", s)]
-    want = [s.strip() for s in a.sources.split(",") if s.strip() in LIC]
+    want = [s.strip() for s in a.sources.split(",") if s.strip() in BASE_SOURCES]
+    nj_want = [s.strip() for s in a.nj_sources.split(",") if s.strip() in NEW_SOURCES]
+    if "probe" in a.nj_sources.split(","):
+        # Research only: data.nj.gov's catalogue and robots.txt answers, into the manifest and the log (counts and names of datasets).
+        try:
+            pr = NJS.probe(get)
+        except Exception as e:
+            pr = {"error": str(e)[:120]}
+        print("probe: " + json.dumps(pr), flush=True)
+        os.makedirs(a.out, exist_ok=True)
+        with open(os.path.join(a.out, "probe.json"), "w") as f:
+            json.dump(pr, f, indent=1)
+    nj_states = [s.strip().upper() for s in a.nj_states.split(",") if s.strip().upper() in states]
+    if a.synthetic:
+        want, nj_want = [], []
     os.makedirs(a.out, exist_ok=True)
     work = os.path.join(a.out, ".work")
     os.makedirs(work, exist_ok=True)
@@ -530,8 +618,21 @@ def main():
     con.execute("set memory_limit='8GB'")
     con.execute(f"set temp_directory='{os.path.join(work, 'spill')}'")
     con.execute("set preserve_insertion_order=false")
-    man = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "states": states, "sources": {}, "licences": {k: {"licence": v[1], "attribution": v[2]} for k, v in LIC.items() if k in want}}
+    man = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "states": states, "sources": {}, "licences": {k: {"licence": v[1], "attribution": v[2]} for k, v in LIC.items() if k in want or k in nj_want}}
     small = []
+    county_tab, county_names = {}, {}
+    if a.synthetic:
+        small, county_tab = synthetic(os.path.join(work, "overture.parquet"), con)
+        man["sources"]["overture"] = {"ok": True, "synthetic": True}
+        man["licences"] = {k: {"licence": v[1], "attribution": v[2]} for k, v in LIC.items()}
+    elif "NJ" in states:
+        try:
+            county_tab, county_names = NJS.nj_county_map(get)
+            man["county_area"] = {"source": "Census 2020 codes (county subdivisions, places by county)", "names": len(county_tab)}
+            man["yardstick"] = NJS.yardstick(get, county_names)
+            print(f"yardstick read: CBP {man['yardstick'].get('cbp_year', 'not read')} ({len(man['yardstick'].get('cbp_nj_by_county') or {})} counties), NES {man['yardstick'].get('nes_year', 'not read')}; tried {json.dumps((man['yardstick'].get('cbp_tried') or []) + (man['yardstick'].get('nes_tried') or []))}", flush=True)
+        except Exception as e:
+            man["county_area"] = {"error": str(e)[:120]}
     for s in want:
         t0, b0, r0 = time.time(), rx_bytes(), BYTES["requests"]
         info = {}
@@ -558,6 +659,24 @@ def main():
         info.update(seconds=round(time.time() - t0, 1), bytes_in=rx_bytes() - b0, requests=BYTES["requests"] - r0)
         man["sources"][s] = info
         print(f"{s}: {'read' if info.get('ok') else 'not read (' + info.get('error', '') + ')'} in {info['seconds']} s, {round(info['bytes_in'] / 1048576, 1)} MB in, {info['requests']} request(s)", flush=True)
+    for r in small:
+        if r.get("emp_signal") is None and r["source"] in BASE_SIGNAL:
+            r["emp_signal"], r["signal_kind"] = BASE_SIGNAL[r["source"]]
+    # The NJ sources: each read alone, a failure reported and the rest kept.
+    for s in nj_want:
+        t0, b0, n0 = time.time(), rx_bytes(), len(small)
+        info = {}
+        try:
+            if s == "sba_ppp":
+                con.execute("install httpfs; load httpfs")
+            got, extra = NJS.read(s, nj_states, get, rec, con=con, seconds=a.nj_seconds, work=work, ua=UA, practices=a.nppes_practices)
+            small += got
+            info.update(ok=True, records=len(got), **{k: v for k, v in (extra or {}).items()})
+        except Exception as e:
+            info.update(ok=False, error=f"{type(e).__name__}: {str(e)[:120]}")
+        info.update(seconds=round(time.time() - t0, 1), bytes_in=rx_bytes() - b0, dropped=NJS.DROPS.get(s, {}))
+        man["sources"][s] = info
+        print(f"{s}: {'read ' + str(len(small) - n0) + ' record(s)' if info.get('ok') else 'not read (' + info.get('error', '') + ')'} in {info['seconds']} s, {round(info['bytes_in'] / 1048576, 1)} MB in; not kept {json.dumps(NJS.DROPS.get(s, {}))}; {json.dumps({k: v for k, v in info.items() if k not in ('ok', 'error', 'records', 'seconds', 'bytes_in', 'dropped')})}", flush=True)
     t1 = time.time()
     # Every record in one table, the same columns whatever the source.
     small_path = os.path.join(work, "small.ndjson")
@@ -566,7 +685,7 @@ def main():
             f.write(json.dumps(r) + "\n")
     parts = []
     if small:
-        parts.append(f"select * from read_json('{small_path}', columns={{location_id:'varchar',source:'varchar',source_id:'varchar',lic:'varchar',licence:'varchar',attribution:'varchar',dataset:'varchar',name:'varchar',website:'varchar',domain:'varchar',category:'varchar',state:'varchar',zip:'varchar',zip3:'varchar',county:'varchar',city:'varchar',address:'varchar',lat:'double',lon:'double',size_hint:'bigint',brand:'varchar',confidence:'double'}})")
+        parts.append(f"select * from read_json('{small_path}', columns={{location_id:'varchar',source:'varchar',source_id:'varchar',lic:'varchar',licence:'varchar',attribution:'varchar',dataset:'varchar',name:'varchar',website:'varchar',domain:'varchar',category:'varchar',state:'varchar',zip:'varchar',zip3:'varchar',county:'varchar',city:'varchar',address:'varchar',lat:'double',lon:'double',size_hint:'bigint',brand:'varchar',confidence:'double',emp_signal:'double',signal_kind:'varchar',county_area:'varchar'}})")
     ov = os.path.join(work, "overture.parquet")
     if os.path.exists(ov) and not man["sources"].get("overture", {}).get("ok"):
         # Stopped at the time budget or failed part-way: a half-written file is never read.
@@ -583,12 +702,13 @@ def main():
         z = "regexp_replace(coalesce(postcode, ''), '[^0-9]', '', 'g')"
         parts.append(f"""select 'overture:' || o.id, 'overture', o.id, '{lic[0]}', '{lic[1]}', '{lic[2]}', o.dataset, o.name, o.website, {own}, o.category,
           coalesce(case when regexp_matches(upper(coalesce(o.region, '')), '^(US-)?[A-Z]{{2}}$') then right(upper(o.region), 2) end, (select st from stn where stn.n = lower(o.region)), (select st from z3 where try_cast(substr({z}, 1, 3) as int) between z3.a and z3.b)),
-          nullif(substr({z}, 1, 5), ''), nullif(substr({z}, 1, 3), ''), null, o.city, o.address, o.lat, o.lon, 0, o.brand, o.confidence from read_parquet('{ov}') o""")
+          nullif(substr({z}, 1, 5), ''), nullif(substr({z}, 1, 3), ''), null, o.city, o.address, o.lat, o.lon, 0, o.brand, o.confidence,
+          round(0.25 + case when {own} is not null then 0.15 else 0 end + case when o.brand is not null then 0.1 else 0 end + 0.1 * coalesce(o.confidence, 0.5), 3), 'business listing', null::varchar from read_parquet('{ov}') o""")
     if not parts:
         print("nothing read")
         sys.exit(1)
     st_list = ",".join(f"'{s}'" for s in states)
-    con.execute(f"create table loc as select * from ({' union all '.join(parts)}) t(location_id, source, source_id, lic, licence, attribution, dataset, name, website, domain, category, state, zip, zip3, county, city, address, lat, lon, size_hint, brand, confidence) where state in ({st_list}) and coalesce(name, '') <> ''")
+    con.execute(f"create table loc as select * from ({' union all '.join(parts)}) t(location_id, source, source_id, lic, licence, attribution, dataset, name, website, domain, category, state, zip, zip3, county, city, address, lat, lon, size_hint, brand, confidence, emp_signal, signal_kind, county_area) where state in ({st_list}) and coalesce(name, '') <> ''")
     con.execute("update loc set zip = nullif(zip, ''), zip3 = nullif(zip3, '')")
     # Minimised before anything is written: person-like listings dropped, then
     # every column that would say where a person is or how to reach them.
@@ -599,15 +719,26 @@ def main():
         con.execute(f"alter table loc drop column {c}")
     dropped = sum(sum(v.values()) for v in people.values())
     man["minimised"] = {
-        "rule": "PERSON_RULE in natcold.py: no own business domain; name of 2-4 words of letters only, no business word, no digit or '&'; with a credential/honorific or a common given name first. Overture records only.",
-        "kept_columns": "name, domain, category, state, zip3, city, size_hint, brand, confidence, source, source_id, location_id, licence, attribution, dataset, rec_hash, employer_key",
+        "rule": "PERSON_RULE in natcold.py: no own business domain; name of 2-4 words of letters only, no business word, no digit or '&'; with a credential/honorific or a common given name first. Overture records and the NJ sources that can name a person (irs_eo, sba_ppp, nppes, sec).",
+        "kept_columns": "name, domain, category, state, zip3, city, size_hint, brand, confidence, source, source_id, location_id, licence, attribution, dataset, rec_hash, employer_key, emp_signal, signal_kind, county_area (NJ county from city and ZIP3)",
         "dropped_columns": "website (full address; the domain is kept), address, zip (5-digit; ZIP3 kept), lat, lon, county; phones, emails and socials are never read",
         "person_like_dropped": dropped, "person_like_by_state": people, "records_before": sum(before.values()),
         "share_dropped": round(dropped / max(1, sum(before.values())), 5), "seconds": round(time.time() - t_min, 1),
     }
     print(f"minimised: {dropped} person-like record(s) dropped of {sum(before.values())} ({round(100 * dropped / max(1, sum(before.values())), 2)}%); NJ {sum(people.get('NJ', {}).values())}, NY {sum(people.get('NY', {}).values())}, PA {sum(people.get('PA', {}).values())}; street address, 5-digit ZIP, coordinates, county and full web address not kept", flush=True)
+    # county_area (NJ): the one county a record's city and ZIP3 point to (Census 2020 codes), else none; never from an address.
+    if county_tab:
+        cpath = os.path.join(work, "cty.ndjson")
+        with open(cpath, "w") as f:
+            for c, z in con.execute("select distinct city, zip3 from loc where state = 'NJ' and county_area is null").fetchall():
+                f.write(json.dumps({"city": c, "zip3": z, "county": NJS.county_of(c, z, county_tab)}) + "\n")
+        con.execute(f"create table cty as select * from read_json('{cpath}', columns={{city:'varchar',zip3:'varchar',county:'varchar'}})")
+        con.execute("update loc set county_area = cty.county from cty where loc.state = 'NJ' and loc.county_area is null and loc.city is not distinct from cty.city and loc.zip3 is not distinct from cty.zip3")
+        r = con.execute("select count(*), count(county_area) from loc where state = 'NJ'").fetchone()
+        man.setdefault("county_area", {}).update(nj_records=r[0], nj_with_county=r[1])
+        man["nj_city_county"] = {c: next(iter(v)) for c, v in sorted(county_tab.items()) if len(v) == 1}
     con.execute("alter table loc add column rec_hash varchar")
-    con.execute("update loc set rec_hash = md5(concat_ws('|', name, domain, category, zip3, city, size_hint::varchar, brand))")
+    con.execute("update loc set rec_hash = md5(concat_ws('|', name, domain, category, zip3, city, size_hint::varchar, brand, emp_signal::varchar, county_area))")
     # A source's id held once (a place read twice where boxes or files overlap): the same row chosen every run.
     dup_ids = con.execute("select count(*) - count(distinct location_id) from loc").fetchone()[0]
     if dup_ids:
@@ -615,7 +746,36 @@ def main():
     man["duplicate_ids_dropped"] = dup_ids
     # One employer, many locations: its own domain, else its name in its state.
     con.execute(r"""alter table loc add column employer_key varchar""")
-    con.execute(r"""update loc set employer_key = case when domain is not null then 'd:' || domain else 'n:' || regexp_replace(lower(name), '[^a-z0-9]+', ' ', 'g') || '|' || state end""")
+    newl = ",".join(repr(x) for x in NEW_SOURCES)
+    basel = ",".join(repr(x) for x in BASE_SOURCES)
+    con.execute(f"""update loc set employer_key = case when domain is not null then 'd:' || domain
+      when source = 'census_gov' then 'g:' || source_id
+      when source in ({newl}) then 'n:' || {NJS.norm_name_sql('name')} || '|' || state
+      else 'n:' || regexp_replace(lower(name), '[^a-z0-9]+', ' ', 'g') || '|' || state end""")
+    # Dedup of the NJ sources against what is held: the same business (normalised name in the same city and state, or the
+    # same own domain in the same city) is one location; the new record's evidence is kept on that employer (corroboration).
+    t_d = time.time()
+    ck = "trim(regexp_replace(regexp_replace(regexp_replace(lower(coalesce(city, '')), '[^a-z0-9]+', ' ', 'g'), '^ *(the )?(township|borough|city|town|village) of ', ''), ' (township|twp|borough|boro|city|town|village|cdp) *$', ''))"
+    con.execute("alter table loc add column nn varchar")
+    con.execute("alter table loc add column ck varchar")
+    con.execute(f"update loc set nn = {NJS.norm_name_sql('name')}, ck = {ck}")
+    con.execute("create table corrob (employer_key varchar, source varchar, emp_signal double, signal_kind varchar, state varchar, reason varchar)")
+    con.execute(f"""create table m as select n.location_id, min(b.employer_key) as to_key from loc n join loc b on n.nn = b.nn and n.ck = b.ck and n.state = b.state
+      where n.source in ({newl}) and b.source in ({basel}) and length(n.nn) >= 3 and n.ck <> '' group by 1""")
+    con.execute(f"""insert into m select n.location_id, min(b.employer_key) from loc n join loc b on n.domain = b.domain and n.ck = b.ck and n.state = b.state
+      where n.source in ({newl}) and b.source in ({basel}) and n.location_id not in (select location_id from m) group by 1""")
+    dedup = {"same business as a record already held": dict(con.execute("select n.source, count(*) from m join loc n using (location_id) group by 1").fetchall())}
+    con.execute("insert into corrob select m.to_key, n.source, n.emp_signal, n.signal_kind, n.state, 'held' from m join loc n using (location_id)")
+    con.execute("delete from loc where location_id in (select location_id from m)")
+    con.execute(f"""create table k as select location_id, row_number() over w as rn, first(employer_key) over w as keep_key from loc
+      where source in ({newl}) and length(nn) >= 3 and ck <> '' window w as (partition by nn, ck, state, coalesce(county_area, '') order by emp_signal desc nulls last, location_id)""")
+    dedup["same business in another NJ source record"] = dict(con.execute("select l.source, count(*) from k join loc l using (location_id) where k.rn > 1 group by 1").fetchall())
+    con.execute("insert into corrob select k.keep_key, l.source, l.emp_signal, l.signal_kind, l.state, 'new' from k join loc l using (location_id) where k.rn > 1")
+    con.execute("delete from loc where location_id in (select location_id from k where rn > 1)")
+    con.execute("alter table loc drop column nn")
+    con.execute("alter table loc drop column ck")
+    man["dedup"] = {"rule": "an NJ-source record with the same normalised name (legal suffixes, case and punctuation removed) in the same city and state as a record already held, or the same own domain in the same city, is folded into that employer; its evidence is kept (corroborated_by, emp_signal); among the NJ sources, one record per name, city and state", "removed": dedup, "seconds": round(time.time() - t_d, 1)}
+    print(f"dedup of the NJ sources: {json.dumps(dedup)}", flush=True)
     classes = " ".join(f"when regexp_matches(lower(coalesce(category,'')), '{p}') then '{c}'" for p, c, _ in CLASS)
     weights = " ".join(f"when regexp_matches(lower(coalesce(category,'')), '{p}') then {w}" for p, _, w in CLASS)
     # The employer's state: where most of its locations are (two small steps, not a mode per employer: memory stays flat).
@@ -626,19 +786,31 @@ def main():
         select employer_key, min(name) as name, min(domain) as domain,
           count(*) as locations, list(distinct source) as sources, list(distinct lic) as lics,
           min(category) as category, arg_max(case {classes} else 'other' end, case {weights} else 0.4 end) as class, max(case {weights} else 0.4 end) as class_weight,
-          max(size_hint) as size_hint, max(confidence) as confidence, min(brand) as brand
+          max(size_hint) as size_hint, max(confidence) as confidence, min(brand) as brand,
+          max(emp_signal) as loc_signal, list(distinct signal_kind) as signal_kinds, mode(county_area) as county_area
         from loc group by employer_key) g join est using (employer_key)""")
+    # The genuine-employer signal: the strongest evidence held for it, a little more for each further independent source.
+    con.execute("create table cor as select employer_key, max(emp_signal) as sig, list(distinct source) as srcs, list(distinct signal_kind) as kinds from corrob group by 1")
+    con.execute("alter table emp add column corroborated_by varchar[]")
+    con.execute("alter table emp add column emp_signal double")
+    con.execute("update emp set corroborated_by = cor.srcs, signal_kinds = list_distinct(list_concat(emp.signal_kinds, cor.kinds)), loc_signal = greatest(coalesce(emp.loc_signal, 0), cor.sig) from cor where emp.employer_key = cor.employer_key")
+    con.execute("update emp set emp_signal = round(least(1, coalesce(loc_signal, 0.3) + 0.1 * (len(list_distinct(list_concat(sources, coalesce(corroborated_by, [])))) - 1)), 3)")
+    con.execute("alter table emp drop column loc_signal")
     con.execute("drop table es")
     con.execute("drop table est")
     # The careers-page check is tried first where it is most likely to find one: a website,
     # the owner's regions (NJ, then NY/PA, then the rest of the East Coast), size and kind.
     con.execute("""alter table emp add column promise double""")
-    con.execute("""update emp set promise = round(100 * (case when domain is null then 0 else 1 end) * (
-        0.35 * case when state = 'NJ' then 1 when state in ('NY','PA') then 0.8 else 0.5 end
-      + 0.25 * least(1, ln(1 + locations) / ln(50))
-      + 0.15 * least(1, ln(1 + coalesce(size_hint, 0)) / ln(5000))
-      + 0.15 * class_weight
-      + 0.10 * coalesce(confidence, 0.5)), 1)""")
+    # NJ: the owner's priority counties first, then the counties around them (allocation in natcat.mjs adapts to demand).
+    prio = ",".join(repr(c) for c in NJS.NJ_PRIORITY)
+    around = ",".join(repr(c) for c in NJS.NJ_AROUND)
+    con.execute(f"""update emp set promise = round(100 * (case when domain is null then 0 else 1 end) * (
+        0.30 * case when state = 'NJ' then case when county_area in ({prio}) then 1 when county_area in ({around}) then 0.95 else 0.9 end when state in ('NY','PA') then 0.75 else 0.5 end
+      + 0.20 * least(1, ln(1 + locations) / ln(50))
+      + 0.10 * least(1, ln(1 + coalesce(size_hint, 0)) / ln(5000))
+      + 0.10 * class_weight
+      + 0.10 * coalesce(confidence, 0.5)
+      + 0.20 * coalesce(emp_signal, 0.3)), 1)""")
     ingest_s = round(time.time() - t1, 1)
     # Files: one per licence class and state (only what changed is replaced when published).
     t2 = time.time()
@@ -651,13 +823,28 @@ def main():
         p = os.path.join(a.out, f"emp-{st}.parquet")
         con.execute(f"copy (select * from emp where state = '{st}' order by promise desc) to '{p}' (format parquet, compression zstd, row_group_size 20000)")
         files[os.path.basename(p)] = con.execute(f"select md5(string_agg(employer_key || ':' || locations::varchar || ':' || coalesce(domain, ''), '' order by employer_key)) from emp where state = '{st}'").fetchone()[0]
-    sl = con.execute(f"select name, domain, state, sources[1] as source, category, class, locations, size_hint, promise from emp where domain is not null order by promise desc limit {int(a.shortlist)}").fetchall()
-    with gzip.open(os.path.join(a.out, "shortlist.ndjson.gz"), "wt") as f:
-        for n, d, st, so, ca, cl, lo, sz, pr in sl:
-            f.write(json.dumps({"name": n, "domain": d, "state": st, "source": so, "category": ca, "class": cl, "locations": lo, "size": sz, "promise": pr}) + "\n")
+    # The shortlist by the owner's split (NJ 60%, NY+PA 20%, the rest of the East Coast 15%, elsewhere 5%), each part
+    # its own most promising; room a part cannot fill goes to the most promising left.
+    cols = "employer_key, name, domain, state, sources[1] as source, category, class, locations, size_hint, promise, county_area, emp_signal"
+    rest_east = ",".join(repr(x) for x in EAST if x not in ("NJ", "NY", "PA"))
+    sl, taken = [], set()
+    for cond, share in (("state = 'NJ'", 0.60), ("state in ('NY','PA')", 0.20), (f"state in ({rest_east})", 0.15), (f"state not in ({','.join(repr(x) for x in EAST)})", 0.05)):
+        for r in con.execute(f"select {cols} from emp where domain is not null and {cond} order by promise desc, employer_key limit {int(a.shortlist * share)}").fetchall():
+            sl.append(r)
+            taken.add(r[0])
+    if len(sl) < a.shortlist:
+        for r in con.execute(f"select {cols} from emp where domain is not null order by promise desc, employer_key limit {int(a.shortlist) + len(taken)}").fetchall():
+            if len(sl) >= a.shortlist:
+                break
+            if r[0] not in taken:
+                sl.append(r)
+                taken.add(r[0])
+    sl.sort(key=lambda r: (-(r[9] or 0), r[0]))
     short_by = {}
-    for st, so, n in con.execute(f"select state, sources[1], count(*) from (select * from emp where domain is not null order by promise desc limit {int(a.shortlist)}) group by 1, 2 order by 1, 2").fetchall():
-        short_by.setdefault(st, {})[so] = n
+    with gzip.open(os.path.join(a.out, "shortlist.ndjson.gz"), "wt") as f:
+        for _, n, d, st, so, ca, cl, lo, sz, pr, cty, sig in sl:
+            f.write(json.dumps({"name": n, "domain": d, "state": st, "source": so, "category": ca, "class": cl, "locations": lo, "size": sz, "promise": pr, "county": cty, "signal": sig}) + "\n")
+            short_by.setdefault(st, {})[so] = short_by.setdefault(st, {}).get(so, 0) + 1
     classes_by = {}
     for st, cl, n in con.execute("select state, class, count(*) from emp group by 1, 2 order by 1, 3 desc").fetchall():
         classes_by.setdefault(st, {})[cl] = n
@@ -690,15 +877,47 @@ def main():
     for name, sts in (("NJ", ["NJ"]), ("NY", ["NY"]), ("PA", ["PA"]), ("east_coast", states)):
         r = con.execute(f"select count(*), count(distinct employer_key), count(distinct employer_key) filter (where domain is not null) from loc where state in ({','.join(repr(s) for s in sts)})").fetchone()
         region[name] = {"locations": r[0], "employers": r[1], "employers_with_website": r[2]}
+    # NJ apart: by county (from city and ZIP3), what the NJ sources added after dedup, and the genuine-employer share
+    # (employers with strong evidence: emp_signal 0.6 or more, i.e. a regulated institution, a filer with revenue or
+    # jobs reported, a licensed facility, a government, or two independent sources). Counts only.
+    nj = {}
+    if "NJ" in states:
+        newl = ",".join(repr(x) for x in NEW_SOURCES)
+        for cty, locs, emps, web, strong in con.execute("select coalesce(county_area, '(county not settled)'), count(*), count(distinct employer_key), count(distinct employer_key) filter (where domain is not null), count(distinct employer_key) filter (where emp_signal >= 0.6) from loc where state = 'NJ' group by 1 order by 1").fetchall():
+            nj.setdefault("by_county_locations", {})[cty] = {"locations": locs, "employers_seen": emps, "with_website": web, "strong_location_evidence": strong}
+        for cty, emps, web, strong, added in con.execute(f"select coalesce(county_area, '(county not settled)'), count(*), count(*) filter (where domain is not null), count(*) filter (where emp_signal >= 0.6), count(*) filter (where list_has_all([{newl}], sources)) from emp where state = 'NJ' group by 1 order by 1").fetchall():
+            nj.setdefault("by_county", {})[cty] = {"employers": emps, "with_website": web, "genuine_employer_evidence": strong, "added_by_nj_sources": added}
+        for so, added, web, strong in con.execute(f"select sources[1], count(*), count(*) filter (where domain is not null), count(*) filter (where emp_signal >= 0.6) from emp where state = 'NJ' and list_has_all([{newl}], sources) group by 1 order by 1").fetchall():
+            nj.setdefault("added_by_source", {})[so] = {"employers_added": added, "with_website": web, "genuine_employer_evidence": strong}
+        for so, n in con.execute("select source, count(*) from (select unnest(corroborated_by) as source from emp where state = 'NJ') group by 1 order by 1").fetchall():
+            nj.setdefault("corroborated_by_source", {})[so] = n
+        for so, n, strong in con.execute("select source, count(*), count(*) filter (where emp_signal >= 0.6) from loc where state = 'NJ' group by 1 order by 1").fetchall():
+            nj.setdefault("locations_by_source", {})[so] = {"locations": n, "strong_evidence": strong}
+        r = con.execute("select count(*), count(*) filter (where emp_signal >= 0.6), count(*) filter (where domain is not null), count(*) filter (where domain is not null and emp_signal >= 0.6), count(*) filter (where corroborated_by is not null) from emp where state = 'NJ'").fetchone()
+        nj["employers"] = {"all": r[0], "genuine_employer_evidence": r[1], "share_genuine": round(r[1] / max(1, r[0]), 4), "with_website": r[2], "with_website_and_evidence": r[3], "corroborated": r[4]}
+        nj["shortlist"] = {"NJ": sum(short_by.get("NJ", {}).values()), "NJ_priority_counties": sum(1 for x in sl if x[3] == "NJ" and x[10] in NJS.NJ_PRIORITY)}
+        print(f"NJ: {json.dumps(nj['employers'])}; shortlist {json.dumps(nj['shortlist'])}", flush=True)
+        print(f"NJ added by the NJ sources (after dedup): {json.dumps(nj.get('added_by_source', {}))}; corroborated (folded into a held employer) {json.dumps(nj.get('corroborated_by_source', {}))}", flush=True)
+        for cty, v in nj.get("by_county", {}).items():
+            print(f"NJ county {cty}: {json.dumps(v)}", flush=True)
+    yard = man.get("yardstick") or {}
+    if yard.get("cbp_nj_by_county"):
+        est = sum(v["establishments"] for v in yard["cbp_nj_by_county"].values()) + int((yard.get("cbp_nj_statewide_unallocated") or {}).get("establishments", 0))
+        nes = sum(v["nonemployer_firms"] for v in (yard.get("nes_nj_by_county") or {}).values())
+        print(f"yardstick: CBP {yard.get('cbp_year')} NJ employer establishments {est}; nonemployer firms (NES {yard.get('nes_year', 'n/a')}) {nes or 'n/a'}", flush=True)
+        for cty, v in yard["cbp_nj_by_county"].items():
+            print(f"yardstick county {cty}: CBP establishments {v['establishments']}, employees {v['employees']}, by size {json.dumps(v['by_size'])}; nonemployer firms {(yard.get('nes_nj_by_county') or {}).get(cty, {}).get('nonemployer_firms', 'n/a')}", flush=True)
+    man["nj"] = nj
+    man["nj_sources_dropped"] = NJS.DROPS
     # Query speed on the files as written.
     glob = os.path.join(a.out, "loc-*.parquet")
     eglob = os.path.join(a.out, "emp-*.parquet")
     qs = {
-        "count by state": f"select state, count(*) from read_parquet('{glob}') group by 1",
-        "NJ zip3 070 locations": f"select count(*) from read_parquet('{glob}') where state = 'NJ' and zip3 = '070'",
-        "NJ top 500 by promise": f"select name, domain from read_parquet('{eglob}') where state = 'NJ' and domain is not null order by promise desc limit 500",
-        "one domain (dedup)": f"select count(*) from read_parquet('{eglob}') where domain = 'example.com'",
-        "east coast employers with website": f"select count(*) from read_parquet('{eglob}') where domain is not null",
+        "count by state": f"select state, count(*) from read_parquet('{glob}', union_by_name=true) group by 1",
+        "NJ zip3 070 locations": f"select count(*) from read_parquet('{glob}', union_by_name=true) where state = 'NJ' and zip3 = '070'",
+        "NJ top 500 by promise": f"select name, domain from read_parquet('{eglob}', union_by_name=true) where state = 'NJ' and domain is not null order by promise desc limit 500",
+        "one domain (dedup)": f"select count(*) from read_parquet('{eglob}', union_by_name=true) where domain = 'example.com'",
+        "east coast employers with website": f"select count(*) from read_parquet('{eglob}', union_by_name=true) where domain is not null",
     }
     qms = {}
     for k, sql in qs.items():
