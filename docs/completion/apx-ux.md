@@ -19,6 +19,7 @@ Status words:
 | U7 | Queue watch note shows no environment variable name | Plain wording | built, tested | src/lib/opswatch.ts:43; opswatch.test.ts |
 | U8 | Competitive matrix | 10 named products plus 1 more; cited; marketing (M) kept apart from review (R); our evidence and how to improve; free or not | done, research | docs/COMPETITIVE-MATRIX.md. Vendor sites could not be fetched from this session (network); figures come from search results, marked M or R. |
 | U9 | One consolidated Lovable prompt | Ordered, exact, short; migrations named (none) | done | docs/LOVABLE-APEX.md Part 1 (11 steps) |
+| U10 | Privacy control: a person downloads their own data | Own rows only (RLS), secret columns and secret-only tables never included, read-only | built, tested | src/lib/myexport{,.functions,.test}.ts (4 tests); LOVABLE-APEX step 12 |
 | H1 | OVERDRIVE interface on main | uiwiring and schemacheck clean | 0 dangling (uiwiring); the build passes | this branch |
 | H8 | Readiness re-check on the published panel | The mock journey runs against the published panel. | open | The journeys here ran against a local panel, not the published one. Re-run after Lovable applies LOVABLE-APEX. |
 

@@ -718,6 +718,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `getQueueWatch` | `@/lib/opswatch.functions` | none | `{ ready, owner, watchdog, daily, maintenance, note }`: why the person's eligible postings are not progressing (the queue watchdog's counts by class and reason, switches, what an existing path would recover, answer loops by kind), the day's figures, and the maintenance registry for the owner only; one `panel_summary` row (`@/lib/opswatch`, docs/MAINTENANCE.md) |
 | `resumeSent` | `@/lib/resumesent.functions` | `{ jobId }` | `{ ok: true, recorded, versions: [{ at, fileKind, bytes, mode, generator, modelRequests, textSha256, fileSha256, readBackOk, claimsFound, essentialShown }], text }` (the exact resume sent with one application, the last version; `recorded: false` before migration 20261204130000) or `{ ok: false, message }`; the application's detail (docs/completion/fc-resume3.md) |
 | `applicationEvidence` | `@/lib/appevidence.functions` | `{ jobId }` | `{ ok: true, recorded, presses: [{ at, stage, fieldCount, fields: [{ label, value, kind }], withheld }] }` (what the application form held when Submit was pressed, oldest press first, the person's own rows only; secrets dropped again by `@/lib/appevidence`; `recorded: false` before migration 20261205120000 or when nothing was kept) or `{ ok: false, message }`; read-only, in the application's detail under "Resume sent" (docs/LOVABLE-APEX.md step 1) |
+| `exportMyData` | `@/lib/myexport.functions` | none | `{ made_at, note, tables: { <table>: rows }, cut_short, not_read }`: the person's own records (row-level security, their own session) with every column that may hold a secret taken out and the secret-only tables never read (`@/lib/myexport`); for a "Download my data" button on the privacy card (docs/LOVABLE-APEX.md step 12) |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
 
@@ -900,7 +901,7 @@ Added by `docs/LOVABLE-OVERDRIVE.md` Part 4: `AvailabilityCard` (`availability-c
 
 The control-by-control audit, the journeys driven on an isolated stack and
 the ordered prompt are in docs/LOVABLE-APEX.md; the competitive comparison is
-in docs/COMPETITIVE-MATRIX.md. New server function: `applicationEvidence`
+in docs/COMPETITIVE-MATRIX.md. New server functions: `applicationEvidence` and `exportMyData`
 (section 15.1). Server changes the interface relies on: STOP says "stopped"
 only when a row was written (`setAutopilotRunning`); a Resolve All request
 whose result never lands stops being pending after 30 minutes and reads

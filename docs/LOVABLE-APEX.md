@@ -107,6 +107,16 @@ PostgREST + the stand-in sign-in, fictional people), *on main*, *published*,
 >     passwords. Each person's data is visible only to them and the owner."
 >     Keep the Lovable analytics and contact sections.
 >
+> 12. **Download my data.** On `/advanced`, in the "Recruiter visibility"
+>     area's section (or a new "Your data" block right after it), add a button
+>     "Download my data" that calls `exportMyData` from
+>     `@/lib/myexport.functions` and saves the result as
+>     `applynow-my-data-YYYY-MM-DD.json` (a Blob download; nothing is shown on
+>     screen). Under it, in muted text: "Your own records as one file.
+>     Passwords, tokens, keys and sign-in sessions are never included." If
+>     `cut_short` or `not_read` is not empty, say which tables after the
+>     download. Disable the button while it runs.
+>
 > After the change: run the type check and the build, and tell me the files
 > changed and any step you could not do as written.
 
@@ -151,8 +161,8 @@ sealed passwords), Companies paging and add by URL, sign out.
 
 Not covered by a person-facing control (backend capability without UI,
 APEX-INVENTORY area H): `authorizeIntroduction` (owner decision I4, kept
-off); a person's own data export or deletion request (no server function
-exists; the owner's `removeMember` removes a person). Both are listed in
+off); a person's own data export (now `exportMyData`, step 12) and a
+deletion request (none; the owner's `removeMember` removes a person). Both are listed in
 docs/COMPETITIVE-MATRIX.md with how to build them.
 
 ## Part 3. Journeys driven (isolated, fictional)
