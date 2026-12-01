@@ -8513,5 +8513,55 @@ if (process.features?.typescript) {
     check("TypeScript blocks: every guarded block ran on this Node", guards >= 3, true);
   }
 }
+{
+  // fc-resilience (docs/CI-AUDIT.md): a pinned download from the cache or with bounded retries, always checked against its sha256.
+  const FP = await import("./fetchpin.mjs");
+  const fsx = await import("node:fs");
+  const dir = fsx.mkdtempSync(`${(await import("node:os")).tmpdir()}/fetchpin-`);
+  const body = Buffer.from("postgrest stand-in");
+  const want = FP.sha256Of(body);
+  const answers = (list) => { const seen = []; return { seen, fetchImpl: async () => { const a = list.shift(); seen.push(a); if (a === "throw") throw new TypeError("fetch failed"); return { ok: a === 200, status: a, arrayBuffer: async () => (a === 200 ? body : Buffer.from("not it")) }; } }; };
+  const slept = [];
+  const sleep = async (ms) => { slept.push(ms); };
+  const a = answers([618, "throw", 503, 200]);
+  const r1 = await FP.fetchPinned({ url: "https://x.test/p", sha256: want, out: `${dir}/p`, fetchImpl: a.fetchImpl, sleep, rnd: () => 0.5 });
+  const r2 = await FP.fetchPinned({ url: "https://x.test/p", sha256: want, out: `${dir}/p`, fetchImpl: async () => { throw new Error("must not be asked"); }, sleep });
+  const b = answers([404, 200]);
+  const r3 = await FP.fetchPinned({ url: "https://x.test/q", sha256: want, out: `${dir}/q`, fetchImpl: b.fetchImpl, sleep });
+  fsx.writeFileSync(`${dir}/r`, "a stale copy");
+  const c = answers([200, 200, 200]);
+  const r4 = await FP.fetchPinned({ url: "https://x.test/r", sha256: "0".repeat(64), out: `${dir}/r`, fetchImpl: c.fetchImpl, sleep, tries: 3 });
+  const r5 = await FP.fetchPinned({ url: "https://x.test/s", sha256: "not-a-hash", out: `${dir}/s`, fetchImpl: c.fetchImpl, sleep });
+  check("fetchpin: HTTP 618, no answer and a 5xx are retried with backoff and the verified copy kept; the cache is used without a request; a 404 stops at once; a body that does not hash right is never kept (nor a stale copy); no hash, no download",
+    [r1.ok, r1.source, r1.tries, slept.length >= 3, fsx.readFileSync(`${dir}/p`, "utf8"), r2.source, r3.ok, b.seen.length, r4.ok, r4.statuses, fsx.existsSync(`${dir}/r`), fsx.existsSync(`${dir}/r.part`), r5.ok, r5.tries,
+      [0, 408, 429, 500, 522, 618, 400, 403, 404].map(FP.retryable), FP.delays(5, () => 0.999).every((ms, i) => ms <= Math.min(60_000, 2000 * 2 ** i)), FP.delays(1).length],
+    [true, "download", 4, true, "postgrest stand-in", "cache", false, 1, false, ["hash", "hash", "hash"], false, false, false, 0,
+      [true, true, true, true, true, true, false, false, false], true, 0]);
+  fsx.rmSync(dir, { recursive: true, force: true });
+  // Every e2e step that needs PostgREST takes it from fetchpin (cache + hash + retries), and none runs on when it could not be had.
+  const e2e = fsx.readFileSync(new URL("./.github/workflows/e2e.yml", import.meta.url), "utf8");
+  check("fetchpin: e2e.yml restores PostgREST from the cache, fetches it through fetchpin with its sha256, never with a bare curl, and the steps that need it wait on it",
+    [/uses: actions\/cache@v4\n\s+with:\n\s+path: ~\/pgrst-cache/.test(e2e), /node fetchpin\.mjs \S+postgrest-v12\.2\.3-linux-static-x64\.tar\.xz [0-9a-f]{64} /.test(e2e), /curl[^\n]*postgrest/i.test(e2e), (e2e.match(/steps\.pgrst\.outcome == 'success'/g) ?? []).length >= 4],
+    [true, true, false, true]);
+}
+{
+  // fc-resilience (docs/CERTIFY.md): the certification record refuses "certified" over any skip, failure or missing suite.
+  const CF = await import("./certify.mjs");
+  const ok = (name, steps = []) => ({ name, conclusion: "success", steps: steps.map((n) => ({ name: n, conclusion: "success" })) });
+  const good = { checks: { run: { id: 1, conclusion: "success" }, jobs: [ok("applier"), ok("applier-node22")] }, e2e: { run: { id: 2, conclusion: "success" }, jobs: [{ name: "e2e", conclusion: "success", steps: [{ name: "The database unreachable mid-round, then back", conclusion: "success" }, { name: "Certification scenarios", conclusion: "skipped" }, { name: "Post Restore PostgREST", conclusion: "skipped" }] }] }, loadtest: { run: { id: 3, conclusion: "success" }, jobs: [ok("loadtest")] } };
+  const v1 = CF.verdict({ suites: good, node22: { ran: true, allTs: true } });
+  const v2 = CF.verdict({ suites: good, node22: { ran: true, allTs: true }, accept: ["Certification scenarios"] });
+  const v3 = CF.verdict({ suites: { ...good, loadtest: { run: null } }, node22: { ran: true, allTs: true }, accept: ["Certification scenarios"] });
+  const v4 = CF.verdict({ suites: good, node22: { ran: true, allTs: false }, accept: ["Certification scenarios"] });
+  const v5 = CF.verdict({ suites: { ...good, checks: { run: { id: 1, conclusion: "success" }, jobs: [ok("applier"), { name: "window", conclusion: "skipped", steps: [] }] } }, node22: { ran: false }, accept: ["Certification scenarios"] });
+  const plan = CF.migrationPlan([{ name: "20261204110500_b.sql", sql: "create index if not exists x on public.thing (a); -- public.ignored\nselect public.make_thing();" }, { name: "20261204110000_a.sql", sql: "create table if not exists public.thing (a int); create or replace function public.make_thing() returns void language sql as $$ select 1 $$; alter table public.email_sync add column if not exists cur timestamptz;" }, { name: "20261101000000_old.sql", sql: "select 1" }], "20261203120500_x.sql");
+  check("certify: certified only when every suite ran and passed, the Node 22 job ran every TypeScript block, and every skipped step is accepted by name; migrations in order with their dependencies",
+    [v1.certified, v1.reasons, v2.certified, v2.accepted, v3.certified, v3.reasons, v4.certified, v5.certified, v5.reasons.length,
+      plan.map((m) => [m.name, m.outOfOrder, m.deps.map((d) => [d.on, d.objects])]), plan[1].creates,
+      CF.nodePerJob("on: push\njobs:\n  a:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: \"22\"\n  b:\n    runs-on: x\n")],
+    [false, ["not run: e2e/e2e: Certification scenarios"], true, ["e2e/e2e: Certification scenarios"], false, ["loadtest: no completed run for this commit"], false, false, 2,
+      [["20261101000000_old.sql", true, []], ["20261204110000_a.sql", false, []], ["20261204110500_b.sql", false, [["20261204110000_a.sql", ["make_thing", "thing"]]]]], ["email_sync.cur", "make_thing", "thing"],
+      { a: "22", b: "runner default" }]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -99,7 +99,7 @@ jobs:
             ~/.cache/ms-playwright
             ~/pw/node_modules
           key: pw-1.63.0-${{ runner.os }}
-      - name: Install Playwright + Chromium, and PostgREST (checked against a known hash)
+      - name: Install Playwright + Chromium
         run: |
           set -euo pipefail
           mkdir -p "$HOME/pw" && cd "$HOME/pw"
@@ -108,10 +108,22 @@ jobs:
           command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
           # Beside the app's own packages, not in place of them.
           for p in playwright playwright-core; do ln -sfn "$HOME/pw/node_modules/$p" "$GITHUB_WORKSPACE/node_modules/$p"; done
+      # PostgREST, pinned: from the cache when it is there, otherwise
+      # downloaded with bounded retries; checked against its known sha256
+      # either way (fetchpin.mjs). One HTTP 618 from the release download
+      # failed three e2e runs on 1 Dec (docs/CI-AUDIT.md).
+      - name: Restore PostgREST
+        uses: actions/cache@v4
+        with:
+          path: ~/pgrst-cache
+          key: postgrest-v12.2.3-linux-static-x64-9f71269e61ac3a94
+      - name: PostgREST (cached or downloaded with retries, checked against a known hash)
+        id: pgrst
+        run: |
+          set -euo pipefail
+          node fetchpin.mjs https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x64.tar.xz 9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c "$HOME/pgrst-cache/pgrst.tar.xz"
           cd "$GITHUB_WORKSPACE/.."
-          curl -fsSL -o pgrst.tar.xz https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x64.tar.xz
-          echo "9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c  pgrst.tar.xz" | sha256sum -c -
-          tar -xJf pgrst.tar.xz && ./postgrest --version
+          tar -xJf "$HOME/pgrst-cache/pgrst.tar.xz" && ./postgrest --version
       - name: People at once through the real engine
         if: github.event.inputs.sizes != 'none'
         env:
@@ -122,12 +134,12 @@ jobs:
           set -o pipefail
           node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
       - name: Job board postings, routed and applied with no board page opened (docs/BOARDS.md)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' }}
         run: |
           set -o pipefail
           node loadtest/e2e/boards.mjs | tee "$RUNNER_TEMP/boards.txt"
       - name: Certification scenarios
-        if: ${{ !cancelled() && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
         env:
           SCENARIOS: ${{ github.event.inputs.scenarios }}
           SCENARIO_PEOPLE: ${{ github.event.inputs.scenario_people }}
@@ -144,7 +156,7 @@ jobs:
       # in-hand ones by the interrupted rule, the round non-success, the
       # breaker's canary first. Off unless asked.
       - name: The database unreachable mid-round, then back
-        if: ${{ !cancelled() && github.event.inputs.outage == 'true' }}
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && github.event.inputs.outage == 'true' }}
         run: |
           set -o pipefail
           node loadtest/e2e/outage.mjs 3 | tee "$RUNNER_TEMP/outage.txt"
@@ -154,7 +166,7 @@ jobs:
       # own session, the applier's round, the feed, the hand-off, the health
       # check and the mail pipeline; no heartbeat but the cloud applier's.
       - name: A whole round with no extension heartbeat (onboarding, START, apply, feed, hand-off, health, mail)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' }}
         run: |
           set -o pipefail
           node loadtest/e2e/noextension.mjs 3 4 | tee "$RUNNER_TEMP/noextension.txt"
