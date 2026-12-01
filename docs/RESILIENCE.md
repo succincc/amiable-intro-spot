@@ -237,3 +237,96 @@ full page, and requests a minute. Each could also read less:
 
 These are code changes in modules that are not mine. They are listed for
 their owners.
+
+## Database load: the heaviest readers, and what to change (1 Dec, after the 03:30 UTC high-load notice)
+
+Measured numbers come from public run logs. Everything else is read from the
+code and marked as an estimate. Nothing here was run against production.
+
+### The top five readers
+
+**1. A timed apply round.**
+
+- **Measured.** Run 46564997711: 66 to 188 database calls per lane, about
+  25 s of database time in the busiest lane. The most frequent calls were
+  `GET jobs` (28 to 50), `POST answers` (7 to 51), `PATCH jobs` (8 to 25),
+  `GET archive_stubs` (4 to 11), `GET profile` and
+  `rpc/applications_today` (5 to 9 each).
+- **Estimate.** 14 lanes, each repeated per person, so about 1.5k to 2.6k
+  calls an hour for the owner alone. The "standing" lines at the end of every
+  lane and every person's run read up to 4,000 queued and 4,000 held job
+  rows, plus a day of sent rows. That is the largest row reader, repeated
+  14 × people times a round.
+- **Fixes.**
+  - Print the standing lines only in the lane that leads the round
+    (`LEADS_THE_ROUND`), and count with `Prefer: count=exact` and `limit=1`.
+  - Read `profile`, `search_config` and `archive_stubs` once per person per
+    lane, cached in the process.
+  - Batch `POST answers` into one array per application.
+  - Ask `applications_today` once per claim, not per check.
+
+**2. verify (03:03 to 03:20 UTC).**
+
+- **What it does.** `unsent`, `stuck`, `platforms` and `outcomes` read job
+  rows by status in pages of 1,000 for every person (forusers). The natcat
+  report reads a 30-day window.
+- **Fixes.**
+  - Counts as `HEAD` with `count=exact`.
+  - `select=` only the columns printed, never `description`, whose TOAST
+    reads are the disk I/O.
+  - Filters on indexed columns (below).
+  - Done tonight: audits run in the shared `prod-audit` group, one at a time,
+    and never start beside an apply, measure, quick or heavy-reader run
+    (verify.yml, audit.yml).
+
+**3. measure.**
+
+- **What it does.** `allRows(jobs?status=in.(queued,review,new)&distance_miles=is.null)`,
+  plus `allRows(jobs?distance_miles=not.is.null&select=company,location…)`.
+  The second reads every measured row each run, to reuse places already
+  measured.
+- **Fix.** Keep the place-to-distance map as a sealed Actions cache entry,
+  as quick.yml keeps its state, and read only the unmeasured rows.
+
+**4. natcat.**
+
+- **What it does.** Four `allRows` reads of `jobs?found_at=gte.<30 days>`
+  per run.
+- **Fixes.** One read with the needed columns, shared by the four reports.
+  An index on `found_at` per person.
+
+**5. sweep and resolve (held on main since 9ff56e8).**
+
+- **What they do.** Read whole employer lists to find the ones due.
+- **Fixes.** Filter on the checked-at column with an index, in pages of
+  1,000 under the guard's pause and rows-a-minute budget, so each pass reads
+  only rows that are due.
+
+### Indexes proposed (text only: no migration added or applied tonight)
+
+Row-level security adds `user_id = app_uid()` to every person's query. The
+existing single-column indexes (`jobs_status_idx`, `jobs_updated_idx`) then
+return every person's matching rows, which are filtered by user afterwards,
+with a heap visit for each. Composite indexes led by `user_id` serve the
+policy and the filter in one range scan. Partial indexes keep them small.
+EXPLAIN could not be run against production (the hold), so this is reasoning
+from the schema and the query shapes. Run EXPLAIN (ANALYZE, BUFFERS) on the
+isolated rebuild (`rebuild.mjs sql`) with seeded volume before proposing any
+of them.
+
+```sql
+-- The interrupted rule, unsent/stuck, the claim's status checks:
+--   status=eq.applying&updated_at=lt.X ; status=in.(queued,needs_help)
+create index if not exists jobs_user_status_updated_idx on public.jobs (user_id, status, updated_at);
+-- Reports over a window: natcat, platforms (found_at=gte.X)
+create index if not exists jobs_user_found_idx on public.jobs (user_id, found_at);
+-- Sent in a window and the day's cap (applied_at=gte.X)
+create index if not exists jobs_user_applied_idx on public.jobs (user_id, applied_at) where applied_at is not null;
+-- Set-out postings by reason (stuck, the SmartRecruiters wall, reconcile)
+create index if not exists jobs_user_help_idx on public.jobs (user_id, help_reason) where status = 'needs_help';
+-- Measuring: only the unmeasured
+create index if not exists jobs_user_unmeasured_idx on public.jobs (user_id, status) where distance_miles is null;
+```
+
+All of these are additive and idempotent. The code would not need to
+feature-detect them, because an index changes no answer.

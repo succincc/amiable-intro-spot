@@ -30,7 +30,7 @@ Legend:
 | 11 | Gmail reconciliation for messages received during downtime | Verified, U | There is no cursor, so nothing can advance on a failed run (fc/mail certified this in `src/lib/mail-downtime.test.ts`, e929be8). Gap: the 6 h / 30-message window. Fix designed in RESILIENCE.md, not built. This 55-minute outage is covered. |
 | 12 | Protection against false successful-round reporting | I, C (unit; e2e outage) | `mail.yml`; every forusers round ends degraded (75) if a write could not be persisted. **U**: summary.yml, quick.yml (not run through forusers) and sweep.yml would need `jq` checks like mail.yml's. |
 | 13 | Gradual workload restoration after recovery | I, C (unit; e2e outage checks the breaker's steps and a small canary) | `restore.mjs`, `breaker.mjs`. **U**: wiring into watch.yml. Until then, use the manual runbook below. |
-| 14 | Development and certification cannot overwhelm production | I | `dev-prod` concurrency group for every production workflow run from a branch. Branch fence on production sign-in. `gate` holds development runs until the breaker is closed. |
+| 14 | Development and certification cannot overwhelm production | I (also: verify and audit share the `prod-audit` group on main and never start beside a production round, 1 Dec 03:35) | `dev-prod` concurrency group for every production workflow run from a branch. Branch fence on production sign-in. `gate` holds development runs until the breaker is closed. |
 | + | Disk-I/O pressure (owner, 1 Dec) | I, C (unit) | Rows-a-minute budget and page pause in the guard. Latency as a proxy. A table of what the engine can and cannot see is in RESILIENCE.md. Heavy-reader recommendations are listed for their owners. |
 
 ## Test evidence
@@ -40,7 +40,7 @@ Legend:
 | `node unit.mjs` (local, Node 22) | all 887 passed, 18 of them in the resilience block |
 | checks.yml on GitHub, run 46566529006 (1cd462f), Node 20 | one failure, `provenance: ... the panel copy could not be read here`. The same failure is on fc/relc's own checks (run 46564085529, 8199d75), so it is not from this branch. |
 | e2e.yml on GitHub, run 46566513007 (1cd462f; sizes 2, outage true) | The ordinary round of 2 people, with every job under the new guard: passed. Board postings: passed. The outage scenario passed 14 of 15 checks. It was cut mid-round, and that round ended exit 1 with "suspended" and "round degraded" said. The round during the outage ended exit 75 at once, with 3 sign-in tries (no storm) and 0 sent. The probe said down (3 requests), then up. The breaker went open, then canary. In-hand postings were left alone by the canary. After 91 minutes, 5 unpressed in-hand postings were each sent exactly once. Nothing was sent twice and none were lost (15 received, 9 applied, 6 sent and unconfirmed). The recovery rounds were green. The one failure was the test's own canary limit, which counted 2 for the whole round when MAX_JOBS is per person (6 sent = 2 × 3 people). That is fixed in c040be1. The run was cancelled after the outage step to read its log. Pressed-and-in-hand happened 0 times in this cut; that case stays certified by the existing killed-mid-submit scenario. |
-| e2e.yml on GitHub, run 46568094571 (c040be1; outage only) | see the hand-back |
+| e2e.yml on GitHub, run 46568094571 (c040be1; outage only) | **every check passed (15 of 15)**: cut mid-round (round exit 1, suspended and degraded said); outage round exit 75 at once, 3 sign-in tries, 0 sent; probe down (3 requests), then up; breaker open, then canary; canary 6 sent (2 per person) and in-hand left alone; 2 unpressed in-hand postings sent once after 91 min; 15 received, none twice, none lost (12 applied, 3 sent and unconfirmed); recovery rounds green. Cancelled after this step to read the log. |
 | loadtest.yml on GitHub, run 46566517419 (sizes 2,5) | success |
 | checks.yml on GitHub, run 46566529006 | window, fixtures and panel: success. applier: only the provenance check above failed, which is pre-existing. |
 | Every changed workflow | parsed as YAML: e2e, mail, and the 43 given the dev-prod group |
@@ -89,3 +89,19 @@ stage, wait for the previous run to finish green before going on.
 5. **Uncertain postings.** Postings left `applying` from the outage are set
    out by the interrupted rule 90 minutes after they were last touched. They
    are never resent. The mailbox reading after recovery matches receipts.
+
+## After the checkpoint (03:50 UTC)
+
+Main's temporary hold (9ff56e8, the `held_for_db_load` list in watch.yml) is
+merged and kept as it is. Breaker step 1 must keep that list: a held
+workflow stays held whatever the stage.
+
+The load findings, the top five readers with a fix each, and the proposed
+indexes (text only) are in RESILIENCE.md, "Database load". These are
+buildable next, in this order:
+
+1. The apply lane's standing lines in the leading lane only.
+2. Counts by HEAD in unsent, stuck, platforms and outcomes.
+3. The measure place cache.
+4. One shared read in natcat.
+5. Next steps 1 to 5 above.
