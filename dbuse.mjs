@@ -66,11 +66,12 @@ export function installUse({ env = process.env, target = globalThis, print = (l)
     if (typeof init?.body === "string") u.bytesOut += Buffer.byteLength(init.body);
     const res = await real(input, init);
     try {
-      const len = Number(res.headers.get("content-length"));
+      const cl = res.headers.get("content-length");
       const rows = rowsOf(res.headers.get("content-range"));
       if (rows !== null) u.rows += rows;
-      if (Number.isFinite(len) && len > 0) u.bytesIn += len;
-      else if (rows === null || !Number.isFinite(len)) {
+      if (cl !== null && Number(cl) >= 0) u.bytesIn += Number(cl);
+      else {
+        // No length given (a chunked reply): read a copy to count it.
         const body = await res.clone().arrayBuffer();
         u.bytesIn += body.byteLength;
         if (rows === null && body.byteLength && new Uint8Array(body)[0] === 0x5b) {
