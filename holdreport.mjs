@@ -34,6 +34,7 @@
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { aliasFor, hideNames } from "./quiet.mjs";
+import { signInBody } from "./enginecreds.mjs";
 process.env.LANES_IMPORT_ONLY = "1";
 process.env.CLAIMTRACE_IMPORT_ONLY = "1";
 process.env.STUCK_IMPORT_ONLY = "1";
@@ -211,7 +212,7 @@ export async function main() {
   const env = process.env;
   const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
   const ACT_AS = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
   const db = async (p) => {
