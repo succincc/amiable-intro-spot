@@ -16,7 +16,7 @@
 //
 // People are counted, never named: this log is public.
 
-import { hasLogin, loginKind, signInBody } from "./enginecreds.mjs";
+import { actAsFor, hasLogin, loginKind, signInBody } from "./enginecreds.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 // What this prints, and what every job it starts prints, goes through the
@@ -152,7 +152,7 @@ export async function ownKeyCount(ids, fetchImpl = fetch) {
     const headers = { apikey: ANON_KEY, Authorization: `Bearer ${sign.access_token}` };
     let n = 0;
     for (const id of ids) {
-      const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/user_keys?select=user_id&gemini_key=not.is.null&limit=1`, { headers: id ? { ...headers, "x-act-as": id } : headers });
+      const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/user_keys?select=user_id&gemini_key=not.is.null&limit=1`, { headers: actAsFor(id) ? { ...headers, "x-act-as": actAsFor(id) } : headers });
       if (res.ok && (await res.json()).length) n++;
     }
     return n;
@@ -228,7 +228,7 @@ export async function servedToday(ids, fetchImpl = fetch) {
     if (!sign.ok) return out;
     const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
     for (const id of ids) {
-      const as = id ? { ...headers, "x-act-as": id } : headers;
+      const as = actAsFor(id) ? { ...headers, "x-act-as": actAsFor(id) } : headers;
       const n = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/applications_today`, { method: "POST", headers: as, body: "{}" });
       const c = await fetchImpl(`${SUPABASE_URL}/rest/v1/search_config?select=daily_cap&limit=1`, { headers: as });
       const done = n.ok ? Number(await n.json()) : 0;

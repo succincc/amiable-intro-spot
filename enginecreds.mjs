@@ -72,6 +72,16 @@ export function memberActAs(env = process.env) {
 }
 
 /**
+ * The x-act-as a request for `who` carries: `who` itself, or, for the owner
+ * (null: how multi-person jobs name the owner) on the engine login, the
+ * owner's id; "" (no header) on the owner's own login, as before.
+ */
+export function actAsFor(who, env = process.env, script = scriptName()) {
+  if (who) return String(who);
+  return loginKind(env, script) === "engine" && env.AP_OWNER_ID ? String(env.AP_OWNER_ID) : "";
+}
+
+/**
  * Which login this process signs in with: "engine" when the engine is
  * configured and the database accepted it (AP_ENGINE=1), except an
  * OWNER_RIGHTS job in the owner's round; otherwise "owner".

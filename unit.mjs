@@ -11252,6 +11252,8 @@ if (process.features?.typescript) {
     [ok.AP_ENGINE, ok.AP_OWNER_ID, ok.AP_ACT_AS, EC.login(ok, "apply.mjs").kind, EC.signInBody(ok, "apply.mjs"), EC.signInEmail(ok, "apply.mjs"), EC.ownerRound(ok), EC.memberActAs(ok), again, spawned, lines.length, /engine login/.test(lines[0]), /pw|owner@|engine@/.test(lines.join(" "))],
     ["1", owner, owner, "engine", JSON.stringify({ email: "engine@example.test", password: "engine-pw" }), "engine@example.test", true, "", null, 1, 1, true, false]);
   const asMember = { ...ok, AP_ACT_AS: member };
+  check("engine login: a multi-person job's owner (null) is named by id on the engine login, by no header on the owner's",
+    [EC.actAsFor(null, ok, "maintreg.mjs"), EC.actAsFor(member, ok, "maintreg.mjs"), EC.actAsFor(null, unset, "maintreg.mjs"), EC.actAsFor(null, ok, "storage.mjs")], [owner, member, "", ""]);
   check("engine login: a member's round is the member's by id; the owner's id in any case is still the owner's round",
     [EC.ownerRound(asMember), EC.memberActAs(asMember), EC.ownerRound({ ...ok, AP_ACT_AS: owner.toUpperCase() }), EC.memberActAs({ ...unset, AP_ACT_AS: member }), EC.ownerRound({ ...unset, AP_ACT_AS: owner })],
     [false, member, true, member, false]);
