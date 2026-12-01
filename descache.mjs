@@ -29,6 +29,8 @@ import { seal, unseal } from "./cadence.mjs";
 export const TEXT_CHUNK = 100;
 /** Postings kept per person at most (the oldest go first). */
 export const MAX_ENTRIES = 20000;
+/** A posting not asked about for this long is let go at the next save. */
+export const KEEP_DAYS = 14;
 
 /** The file for this person, or null where nothing is to be written. */
 export function cacheFile(env = process.env) {
@@ -83,7 +85,7 @@ export class DescCache {
   get(id, stamp, company) {
     const x = this.e[id];
     if (!stamp) { this.misses++; return null; }
-    if (x && x.s === stamp && x.c === String(company ?? "")) { this.hits++; return x; }
+    if (x && x.s === stamp && x.c === String(company ?? "")) { this.hits++; x.t = Date.now(); this.dirty = true; return x; }
     if (x) { delete this.e[id]; this.dirty = true; }
     this.misses++;
     return null;
@@ -103,6 +105,8 @@ export class DescCache {
 
   save() {
     if (!this.file || !this.dirty) return false;
+    const old = Date.now() - KEEP_DAYS * 86_400_000;
+    for (const [id, x] of Object.entries(this.e)) if (!(x.t > old)) delete this.e[id];
     let ids = Object.keys(this.e);
     if (ids.length > MAX_ENTRIES) {
       ids.sort((a, b) => (this.e[b].t ?? 0) - (this.e[a].t ?? 0));

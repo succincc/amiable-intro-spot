@@ -8148,6 +8148,14 @@ if (process.features?.typescript) {
   const asked = [];
   const ids = Array.from({ length: 250 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
   const texts = await dc.readTexts(async (p) => { asked.push(p); const got = p.match(/in\.\(([^)]*)\)/)[1].split(","); return got.map((id) => ({ id, description: `t${id.slice(-3)}` })); }, ids, "&status=eq.queued");
+  const ev = dc.DescCache.open({});
+  ev.e = { fresh: { s: "a", c: "", t: Date.now() }, stale: { s: "b", c: "", t: Date.now() - 20 * 86_400_000 } };
+  ev.file = pathx.join(os.tmpdir(), `dbe-unit-evict-${process.pid}.bin`);
+  ev.key = "k";
+  ev.dirty = true;
+  ev.save();
+  check("dbeff: a posting not asked about for 14 days is let go at the next save", Object.keys(dc.DescCache.open({}) && ev.e).sort(), ["fresh"]);
+  fsx.rmSync(ev.file, { force: true });
   check("dbeff: texts are read by id in chunks of 100 (short URLs, small IN lists), with the caller's filter", [asked.length, asked.every((p) => p.includes("&status=eq.queued&select=id,description:full_description")), texts.size, texts.get(ids[249])], [3, true, 250, "t249"]);
   const stampsAsked = [];
   const stamps = await dc.readStamps(async (p, init) => { stampsAsked.push(JSON.parse(init.body)); const b = JSON.parse(init.body); return b.p_after ? [{ id: "z", stamp: "s" }] : Array.from({ length: 1000 }, (_, i) => ({ id: `i${String(i).padStart(4, "0")}`, stamp: "s" })); }, ["queued"]);
