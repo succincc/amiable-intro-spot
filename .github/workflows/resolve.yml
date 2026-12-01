@@ -87,9 +87,9 @@ on:
 # fc-resilience: AP_DB_LIMITS, the database guard's degraded and failed
 # thresholds (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
   # The cold catalogue release read (2 Dec: the East Coast one with the NJ sources); every file's sha256 is checked against its SHA256SUMS.
   CATALOGUE_RELEASE: ${{ vars.CATALOGUE_RELEASE || 'catalogue-cold-east-20261201' }}
-  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
   MONITOR_SCHEDULE_WRITES: "false"
 
 # fc-resilience (docs/RESILIENCE.md): a run from a branch (a benchmark included) never waits on, or

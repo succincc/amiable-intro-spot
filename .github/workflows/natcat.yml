@@ -73,9 +73,9 @@ concurrency:
 # fc-resilience: the database guard's degraded and failed thresholds, one
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
   # The cold catalogue release read (2 Dec: the East Coast one with the NJ sources); every file's sha256 is checked against its SHA256SUMS.
   CATALOGUE_RELEASE: ${{ vars.CATALOGUE_RELEASE || 'catalogue-cold-east-20261201' }}
-  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
 
 jobs:
   natcat:
