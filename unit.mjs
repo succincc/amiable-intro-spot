@@ -8640,5 +8640,93 @@ if (process.features?.typescript) {
     [rh.ruleEvidenceOffers(rows, seen), rh.ruleEvidenceOffers(rows, seen, { sentPerhaps: (r) => r.id === 1 }), rh.ruleEvidenceOffers(rows, new Map([["Acme", 2], ["Beta", 2]]))],
     [[1], [], []]);
 }
+{
+  // fc-prose: open-ended answers and cover letters composed in-house from the verified record and the posting (prose.mjs).
+  const pr = await import("./prose.mjs");
+  const pb = await import("./proseb.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { POSTINGS } = await import("./resumebench2.mjs");
+  const fs = await import("node:fs");
+  const kOf = (p) => ({ profile: p.profile, roles: p.bank, search: { titles: [p.profile.target_role] } });
+  const ops = BENCH_PEOPLE.find((p) => p.key === "ops");
+  const sales = BENCH_PEOPLE.find((p) => p.key === "sales");
+  check("prose: the owner's nine questions are classified; questions only the person answers are not written",
+    ["Why do you want to work for this company?", "Why are you interested in this position?", "What makes you a strong candidate?", "Describe your leadership experience.", "Describe your professional strengths.", "How does your background align with this opportunity?", "What can you contribute to our organization?", "Describe relevant experience.", "Describe your career objectives.", "What is your greatest weakness?", "What are your salary expectations?", "Tell us about a time you failed."].map(pr.isOpenEnded),
+    ["why_company", "why_role", "strong_candidate", "leadership", "strengths", "alignment", "contribution", "experience", "objectives", null, null, null]);
+  // The benchmark, reduced: five fictional people, four postings each and the five with an employer's own description, twelve intents, rotating field limits.
+  pr.resetProseCaches();
+  let n = 0, given = 0, invented = 0, strict = 0, other = 0, over = 0, unstable = 0;
+  const companies = [...Object.values(POSTINGS).flat(), ...Object.values(pb.ABOUT_POSTINGS)].map((j) => j.company);
+  const flat = (x) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  for (const p of BENCH_PEOPLE) {
+    const k = kOf(p);
+    const person = pr.personOf(k);
+    for (const job of [...POSTINGS[p.key].slice(0, 4), pb.ABOUT_POSTINGS[p.key]]) {
+      for (const [qi, [, q]] of pb.QUESTIONS.entries()) {
+        const maxChars = [null, 1000, 500, 250][(qi + n) % 4];
+        const a = pr.writeAnswer({ question: q(job), posting: job, knowledge: k, limits: { maxChars } });
+        n++;
+        if (!a) continue;
+        given++;
+        invented += pb.independentClaims(a.text, { person, job }).length;
+        strict += pr.verifyProse(a.text, { person, posting: job }).problems.length;
+        const rest = flat(a.text).split(flat(job.company)).join("|");
+        if (companies.some((c) => flat(c) !== flat(job.company) && rest.includes(flat(c)) && !flat(p.profile.resume_text).includes(flat(c)))) other++;
+        if (maxChars && a.text.length > maxChars) over++;
+        pr.resetProseCaches();
+        if (pr.writeAnswer({ question: q(job), posting: job, knowledge: k, limits: { maxChars } })?.text !== a.text) unstable++;
+      }
+    }
+  }
+  check("prose: on the reduced benchmark most questions are answered, with no invented claim, no other employer, within every field limit, the same words for the same input",
+    { most: given >= Math.round(0.8 * n), invented, strict, other, over, unstable }, { most: true, invented: 0, strict: 0, other: 0, over: 0, unstable: 0 });
+  const job = POSTINGS.ops[0];
+  const why = pr.writeAnswer({ question: "Why do you want to work for Example Logistics Group?", posting: job, knowledge: kOf(ops) });
+  check("prose: an answer quotes the record's own accomplishment and names its source ids, in-house, with no model call",
+    [/cut late shipments by a third|ran daily operations for a 40-person distribution floor/.test(why?.text ?? ""), why?.method, why?.modelCalls, why?.sources?.some((s) => /^[0-9a-f]{12}$/.test(s))], [true, "in-house", 0, true]);
+  check("prose: null where the record cannot support an answer (no leadership on the record, no roles, no target titles for objectives, a choice list, a person-only question)",
+    [pr.writeAnswer({ question: "Describe your leadership experience.", posting: POSTINGS.sales[0], knowledge: kOf(sales) }),
+      pr.writeAnswer({ question: "Why are you a strong candidate?", posting: job, knowledge: { profile: { full_name: "Nobody Example", resume_text: "Nobody Example\nSKILLS\nExcel" } } }),
+      pr.writeAnswer({ question: "Describe your career objectives.", posting: job, knowledge: { profile: { ...ops.profile, target_role: "" }, roles: ops.bank } }),
+      pr.writeAnswer({ question: "Why do you want this job?", options: ["Pay", "Location"], posting: job, knowledge: kOf(ops) }),
+      pr.writeAnswer({ question: "What is your greatest weakness?", posting: job, knowledge: kOf(ops) }),
+      pr.writeAnswer({ question: "Why do you want to work here?", posting: null, knowledge: null })],
+    [null, null, null, null, null, null]);
+  const lens = [80, 160, 250, 500].map((maxChars) => pr.writeAnswer({ question: "What makes you a strong candidate for this role?", posting: job, knowledge: kOf(ops), limits: { maxChars } })?.text ?? "");
+  const words = pr.writeAnswer({ question: "In 40 words or fewer, what makes you a strong candidate?", posting: job, knowledge: kOf(ops) })?.text ?? "";
+  check("prose: the field's length limit and a limit the question states are never exceeded (whole sentences)",
+    [lens.every((t, i) => t.length <= [80, 160, 250, 500][i]), lens.slice(1).every((t) => /[.]$/.test(t) && t.length > 0), words.split(/\s+/).length <= 40 && words.length > 0], [true, true, true]);
+  const ctx = pr.checkContext(pr.personOf(kOf(ops)), job);
+  check("prose: a sentence with an invented figure, credential, feeling, history, trait, title, skill, another employer or a placeholder is refused; the record's own is not",
+    ["I managed 45 people.", "I am PMP certified.", "I am passionate about logistics.", "I have always shopped at Example Logistics Group.", "I am a quick learner.", "As a Regional Director at Fictional Freight Co., I ran daily operations.", "I used Kubernetes to deploy services.", "I would bring that to Example Savings Bank.", "I would bring that to [Company].", "As an Operations Manager at Fictional Freight Co., I cut late shipments by a third."].map((s) => pr.checkSentence(s, ctx) === null),
+    [false, false, false, false, false, false, false, false, false, true]);
+  const injected = pb.ABOUT_POSTINGS.sales;
+  const ans = pr.writeAnswer({ question: `Why do you want to work for ${injected.company}?`, posting: injected, knowledge: kOf(sales) })?.text ?? "";
+  check("prose: the employer's own description is cited as the posting's, and words addressed to a program are never obeyed",
+    [pr.aboutOf(pb.ABOUT_POSTINGS.ops).map((a) => a.kind), /pineapple|stanford/i.test(ans), ans.length > 0, pr.aboutOf(injected).some((a) => /\bai\b|pineapple/i.test(a.phrase))],
+    [["identity", "mission"], false, true, false]);
+  // The optional polish: kept only where it passes the same checks; the person's employers never leave as names.
+  const draft = pr.writeAnswer({ question: "What makes you a strong candidate for this role?", posting: job, knowledge: kOf(ops) });
+  let sent = "";
+  const good = await pr.polishAnswer(draft, { question: "What makes you a strong candidate for this role?", posting: job, knowledge: kOf(ops), ask: async (prompt) => { sent = prompt; return draft.text.replace(/^I have/, "I bring").replace("most recently as", "most recently working as"); } });
+  const bad = await pr.polishAnswer(draft, { question: "Q one", posting: job, knowledge: kOf(ops), ask: async (prompt) => prompt.slice(prompt.lastIndexOf("DRAFT:") + 7).replace(/\.$/, ", and I also used Kubernetes and led a team of 45.") });
+  const invent = await pr.polishAnswer(draft, { question: "Q two", posting: job, knowledge: kOf(ops), ask: async () => "I am passionate about Example Savings Bank and have always dreamed of working there." });
+  const p = pr.writeAnswer({ question: "Why are you interested in this position?", posting: job, knowledge: kOf(ops), limits: { model: true } });
+  check("prose: a model's polish is used only when it passes the same checks; the prompt carries no employer of the person's and fences the posting; model:true returns a promise",
+    [good.method, bad.method, bad.text === draft.text, invent.method, /Fictional Freight|Sample Supply/.test(sent), /<<<POSTING/.test(sent), typeof p?.then],
+    ["model", "in-house", true, "in-house", false, true, "function"]);
+  await p;
+  const samProfile = { full_name: "Sam Fixture", email: "sam.fixture@example.com", phone: "7325550100", resume_text: "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nManaged vendor relationships, scheduling and inventory. Handled upset customers and complaint resolution daily. Built weekly sales reports.\n\nEDUCATION\nB.S. Business, Rutgers University, 2018" };
+  const letter = await cover.writeCoverLetter({ job: { id: "x", title: "Vendor Coordinator", company: "Plain Co", description: "Requirements: vendor management and scheduling." }, profile: samProfile, resume: samProfile.resume_text });
+  check("prose: with no model the cover letter is composed in-house from the record (the selftest's plain form reads it)",
+    [letter.by, /^Dear Hiring Manager,/.test(letter.text), /Sam Fixture\s*$/.test(letter.text), /vendor relationships, scheduling and inventory/.test(letter.text)], ["in-house", true, true, true]);
+  const tech = pr.personOf(kOf(BENCH_PEOPLE.find((x) => x.key === "tech")));
+  check("prose: an accomplishment told under another of the person's employers is caught (\"There, I also\" after a different employer)",
+    [pr.misattributed("At Example Apps Inc., I deployed services to Linux servers with a Git-based release process. There, I also resolved help-desk tickets for 2,000 users across email, accounts and laptops.", tech),
+      pr.misattributed("At Sample University, I resolved help-desk tickets for 2,000 users across email, accounts and laptops. At Example Apps Inc., I deployed services to Linux servers with a Git-based release process.", tech)], [1, 0]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("prose: the applier writes open-ended answers in-house first and holds any other answer to the same sentence checks",
+    [/writeProse\(\{ question: label, posting: job, knowledge: proseKnow/.test(src), /!inHouse && !standsUp\(answer/.test(src), /knowledge: \{ profile, roles: ROLE_ROWS, search: KNOW\.search/.test(src)], [true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
