@@ -8577,5 +8577,32 @@ if (process.features?.typescript) {
     [set.sort(), env.AP_DB_STOP_P95_MS, env.AP_DB_IN_FLIGHT, env.PATH, env.AP_DB_TRIP, BGm.limitsFrom(env).stopP95, BGm.limitsFrom(env).stopErr, BGm.limitsFrom({}).stopP95, DL.expandLimits({}), missing, /^expandLimits\(process\.env\);$/m.test(fu)],
     [["AP_DB_STOP_ERR", "AP_DB_STOP_P95_MS", "AP_RETRY_CAP"], "6000", "8", undefined, undefined, 6000, 0.2, 8000, [], [], true]);
 }
+{
+  // fc-resilience (Workstream 24): the queue watchdog's classes, read only.
+  const QW = await import("./queuewatch.mjs");
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  const base = { status: "queued", ats: "workday", attempts: 0, updated_at: ago(1), found_at: ago(1), posted_at: ago(48), distance_miles: 5, remote: false, has_resume: true };
+  const recent = [1, 2, 3].map((h) => ({ status: "needs_help", help_reason: "captcha", company: "Zeta", updated_at: ago(h) })).concat([{ status: "applied", company: "Eta", applied_at: ago(2) }, ...[1, 2, 3].map((h) => ({ status: "needs_help", help_reason: "captcha", company: "Eta", updated_at: ago(h) }))]);
+  const ctx = QW.contextOf(recent, { now, radius: 28, freshDays: 30 });
+  const c = (o) => QW.progressOf({ ...base, ...o }, ctx).cls;
+  const r = (o) => QW.progressOf({ ...base, ...o }, ctx).recover;
+  check("queuewatch: each unsent posting's class, and the mechanism that moves it (never a resend)",
+    [c({ submitted_at: ago(5) }), c({ status: "applying", send_hold: "uncertain" }), c({ status: "needs_help", help_reason: "unconfirmed" }), c({ status: "applying", updated_at: ago(0.5) }), c({ status: "applying", updated_at: ago(2) }), /^overdue/.test(r({ status: "applying", updated_at: ago(4) })),
+      c({ attempts: 3 }), c({ distance_miles: null }), c({ distance_miles: null, remote: true }), c({ distance_miles: 40 }), c({ posted_at: ago(24 * 40) }), c({ posted_at: null }), c({ posted_at: null, ats: "lever" }),
+      c({ company: "Zeta" }), c({ company: "Zeta", reoffered_for: "x" }), c({ company: "Eta" }), c({ attempts: 2 }), c({ has_resume: false }), c({}), /^unprocessed/.test(r({ updated_at: ago(30) })),
+      c({ status: "needs_help", help_reason: "incomplete", last_error: `${QW.AI_SPENT}; left`, updated_at: ago(9) }), c({ status: "needs_help", help_reason: "incomplete", last_error: `${QW.AI_SPENT}; left`, updated_at: ago(7) }),
+      c({ status: "needs_help", help_reason: "incomplete", last_error: "stopped on: x [the same again after a retry]" }), c({ status: "needs_help", help_reason: "captcha" }), c({ status: "applied" })],
+    ["held_uncertain", "held_uncertain", "held_uncertain", "in_hand", "stale_claim", true,
+      "out_of_attempts", "not_measured", "eligible_waiting", "outside_radius", "outside_window", "eligible_waiting", "outside_window",
+      "employer_paused", "eligible_waiting", "eligible_waiting", "repeatedly_requeued", "resume_pending", "eligible_waiting", true,
+      "ai_spent_overdue", "needs_person", "repeated_answer_failure", "needs_person", "not_waiting"]);
+  const s = QW.summarize([{ ...base, updated_at: ago(30) }, { ...base, ats: "greenhouse" }, { ...base, ats: null }, { ...base, status: "applying", updated_at: ago(4) }, { ...base, status: "applied" }], ctx);
+  check("queuewatch: counts per class (overdue apart), claimable per lane with the oldest wait, and the starved lanes",
+    [s.byClass, s.lanes, s.starved, QW.laneOf("icims"), QW.laneOf(null)],
+    [{ "eligible_waiting (overdue)": 1, eligible_waiting: 2, "stale_claim (overdue)": 1 }, { workday: { claimable: 1, oldestH: 30 }, greenhouse: { claimable: 1, oldestH: 1 }, none: { claimable: 1, oldestH: 1 } }, ["workday"], "other", "none"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./queuewatch.mjs", import.meta.url), "utf8");
+  check("queuewatch: reads only (no PATCH, POST to the data API, DELETE or rpc)", [/method:\s*"(PATCH|DELETE)"|rest\/v1\/rpc|Prefer:/.test(src.replace(/auth\/v1\/token[^\n]*/g, ""))], [false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

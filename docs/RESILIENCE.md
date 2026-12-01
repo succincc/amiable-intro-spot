@@ -378,3 +378,38 @@ create index if not exists jobs_user_unmeasured_idx on public.jobs (user_id, sta
 
 All of these are additive and idempotent. The code would not need to
 feature-detect them, because an index changes no answer.
+
+## Queue watchdog (Workstream 24)
+
+`queuewatch.mjs` (verify.yml, after reconcile; `node forusers.mjs
+queuewatch.mjs`) says, for each posting a person has that is neither sent
+nor finished, why it is not moving and which existing, validated mechanism
+moves it on. It reads only. It never re-queues, presses, or resends; a
+posting whose Submit was or may have been pressed is classed
+`held_uncertain` and nothing here touches it.
+
+| Class | Meaning | What moves it (existing) |
+|---|---|---|
+| `held_uncertain` | pressed or may have been | never resent; the person's `reconsiderPosting` only |
+| `stale_claim` | in hand past 90 min, not pressed | the next apply round's interrupted rule; **overdue** past 3 h |
+| `in_hand` | in hand inside 90 min | the round holding it |
+| `out_of_attempts` | queued with 3 attempts | nothing (claim_next_job needs attempts < 3); a person decides |
+| `repeatedly_requeued` | queued after 2 attempts | one more attempt |
+| `not_measured` | not remote, no distance | measure.yml |
+| `outside_radius` | farther than the radius (+3) | never |
+| `outside_window` | posted before the freshness window (30 days), or undated outside Workday | never claimed by the lanes |
+| `employer_paused` | 3 human checks at its employer in 3 days, nothing sent there in 24 h | clears itself |
+| `resume_pending` | claimable, no resume of its own yet | pretailor (tailor.yml) |
+| `eligible_waiting` | claimable | the next apply round; **overdue** ("unprocessed") past 24 h |
+| `ai_spent_overdue` | parked while the free models were spent, past 6 h + 2 h | the applier's six-hourly re-offer did not run |
+| `repeated_answer_failure` | set out for an answer, the same again after a retry | the person's answer, or a defect (unsent.mjs kinds) |
+| `needs_person` | any other wait on the person | stuck.mjs / unsent.mjs |
+
+Per lane (hiring system): the claimable postings and the oldest wait; a
+lane is **starved** when it has claimable postings and the oldest has waited
+more than 6 hours. For one posting: `QUEUEWATCH_WHY=<id>`.
+
+Tested on the isolated stack (res_x, PostgREST on 3102, a synthetic person
+with one posting per class): every class came out as seeded, the workday
+lane starved (30 h), overdue 2; nothing written. Interrupted workflows are
+in docs/CI-AUDIT.md and the clock's own summary (watch.yml).

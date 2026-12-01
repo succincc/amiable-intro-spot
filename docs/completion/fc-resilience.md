@@ -7,7 +7,7 @@ only. Nothing was dispatched against production.
 
 Design: `docs/RESILIENCE.md`.
 
-## Status per requirement (updated 1 Dec, 05:50 UTC, after the resume)
+## Status per requirement (updated 1 Dec, 05:05 UTC, after the resume)
 
 Legend: **built** (on the branch), **tested-isolated** (unit checks, e2e,
 loadtest on the isolated stack), **production-verified** (none yet: nothing

@@ -46,7 +46,7 @@ Exit 0 and **CERTIFIED** only when all of these hold. Otherwise exit 1 and
   candidate), and the Playwright, PostgREST and Postgres pins.
 - **Suites**: run id, each job, its Node, its conclusion.
 
-## First use (1 Dec 2026, 05:25 UTC)
+## First use (1 Dec 2026, about 05:00 UTC)
 
 `node certify.mjs origin/fc/relc` (66cb371): NOT certified. checks passed
 on Node 20 only (the commit predates the Node 22 job), and e2e and loadtest

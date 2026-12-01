@@ -107,6 +107,19 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs reconcile.mjs
+      # fc-resilience (Workstream 24): why each unsent posting is not moving
+      # and which existing mechanism moves it on (queuewatch.mjs): stale
+      # claims, postings out of attempts, outside the lanes' window, paused
+      # employers, overdue re-offers, starved lanes. Reads only; re-queues
+      # nothing, resends nothing; counts, classes and lanes only.
+      - name: Why unsent postings are not moving (queue watchdog, counts only)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs queuewatch.mjs
       - name: How long each step takes, posted to receipt, fresh apart from the backlog
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
