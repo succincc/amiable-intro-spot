@@ -10512,7 +10512,14 @@ if (process.features?.typescript) {
   });
   check("quick back-read: in a run, the new board is read first with its postings marked as a back-read, and one whose postings did not all fit is read back again next run", [
     run.planned, seenBack, st.e["workday|acme|Ext"].back, Number.isFinite(st.e["workday|acme|Ext"].last),
-  ], [1, [true], 1, true]);
+  ], [1, [true], 2, true]);
+  // Back-reads spend at most their share of a run; the rest wait, first in line.
+  const pst = { e: { "workday|n1|E": { back: 1, cost: 25 }, "workday|n2|E": { back: 1, cost: 25 }, "greenhouse|n3": { back: 1, cost: 1 }, hot: { first: now - 20 * D, last: now - 2 * H, hits: Array.from({ length: 30 }, (_, i) => now - i * 15 * H) } } };
+  const pl = (await import("./cadence.mjs")).plan(Object.keys(pst.e), pst, now, { night: false, budget: 100, backBudget: 40 });
+  check("quick back-read: back-reads spend at most their share of the run (the rest wait for the next), and the hour's due boards are still read; a posting's share is the back-read's only when it is older than a cold start takes", [
+    pl.keys.sort(), pl.deferred,
+    qk.shareOf({ posted: now - D }, true, now), qk.shareOf({ posted: now - 5 * D }, true, now), qk.shareOf({ posted: null }, true, now), qk.shareOf({ posted: now - 5 * D }, false, now),
+  ], [["greenhouse|n3", "hot", "workday|n1|E"], 1, "fresh", "back", "back", "fresh"]);
 }
 {
   // apx-cov: the cheap pass (careersprobe.mjs) reads a hiring system's address
@@ -10552,7 +10559,10 @@ if (process.features?.typescript) {
   check("careers probe: systems written in a page's JSON, data-href and data-link, every system the resolver names, and JobPosting microdata are recognised; organisation markup, plain mentions, look-alike hosts and other microdata are not", [
     POS.filter(([, h, want]) => what(h).includes(want)).length, NEG.filter(([, h]) => what(h).length).length,
     cp.jobPostingsIn(POS[8][1]), cp.jobPostingsIn(POS[9][1]),
-  ], [10, 0, { count: 1, newest: "2026-11-24" }, { count: 1, newest: "2026-11-27" }]);
+    // A date is read only from within its JobPosting (not a blog post's), as text in <time>, and among several types.
+    cp.jobPostingsIn(`<div itemscope itemtype="https://schema.org/JobPosting"><meta itemprop="datePosted" content="2026-10-01"></div><article itemscope itemtype="https://schema.org/BlogPosting"><meta itemprop="datePosted" content="2026-11-30"></article>`),
+    cp.jobPostingsIn(`<li itemscope itemtype="https://schema.org/JobPosting https://schema.org/Thing"><time itemprop="datePosted">2026-11-24</time></li>`),
+  ], [10, 0, { count: 1, newest: "2026-11-24" }, { count: 1, newest: "2026-11-27" }, { count: 1, newest: "2026-10-01" }, { count: 1, newest: "2026-11-24" }]);
 }
 {
   // apx-cov: the resolver's browser does not look weekly at a failure that

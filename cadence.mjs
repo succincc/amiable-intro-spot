@@ -98,20 +98,25 @@ export function dueness(e, now, opts = {}) {
  * `budget` the requests the run may spend. What does not fit waits for the
  * next run and is first in line then, being more overdue.
  */
-export function plan(keys, state, now, { budget = Infinity, night, k } = {}) {
+export function plan(keys, state, now, { budget = Infinity, night, k, backBudget = Infinity } = {}) {
   const rows = [];
   for (const key of keys) {
     const e = state.e?.[key];
     const d = dueness(e, now, { night, k });
     if (!d.due) continue;
-    rows.push({ key, over: d.over, rate: e ? rateOf(e, now) : Infinity, cost: Math.max(1, Math.round(e?.cost ?? 2)) });
+    rows.push({ key, over: d.over, rate: e ? rateOf(e, now) : Infinity, cost: Math.max(1, Math.round(e?.cost ?? 2)), back: !!e?.back });
   }
   rows.sort((a, b) => b.over - a.over || b.rate - a.rate || (a.key < b.key ? -1 : 1));
   const out = [];
   let spent = 0;
+  // A back-read (a board new to the catalogue, quick.mjs) spends at most
+  // backBudget of the run; the rest wait, first in line, for the next run.
+  let backSpent = 0;
   for (const r of rows) {
     if (spent + r.cost > budget) continue;
+    if (r.back && backSpent + r.cost > backBudget) continue;
     spent += r.cost;
+    if (r.back) backSpent += r.cost;
     out.push(r.key);
   }
   return { keys: out, due: rows.length, deferred: rows.length - out.length, spent };

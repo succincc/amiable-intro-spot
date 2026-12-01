@@ -73,6 +73,12 @@ const DETAILS_PER_EMPLOYER = 5;
  */
 export const BACKFILL_MAX = Number(process.env.QUICK_BACKFILL_MAX || 400);
 const BACKFILL_PAGES = Number(process.env.QUICK_BACKFILL_PAGES || 25);
+/** Reads of one new board that go back the whole window, at most (when its postings did not all fit). */
+const BACKFILL_TRIES = 3;
+/** The share of a run's requests back-reads may spend; the rest wait for the next run. */
+const BACKFILL_SHARE = Number(process.env.QUICK_BACKFILL_SHARE || 0.4);
+/** Days a board is remembered as part of the catalogue after it was last listed. */
+const CATALOGUE_MEMORY_DAYS = 30;
 
 /**
  * Which of the boards just listed are new to the catalogue and should be
@@ -92,6 +98,11 @@ export function newBoards(known, listed, e, cold, max = BACKFILL_MAX) {
   const keys = [...new Set(listed)].filter((k) => !known.has(k) && !e?.[k]);
   if (keys.length > max) return { keys: [], skipped: keys.length };
   return { keys, skipped: 0 };
+}
+
+/** Which saving share a posting is in: "back" for one a back-read found older than a cold start takes, else "fresh". */
+export function shareOf(p, back, now) {
+  return back && !(Number.isFinite(p?.posted) && now - p.posted <= COLD_DAYS * DAY) ? "back" : "fresh";
 }
 
 /** Postings saved for one person in one run, at most: a cold start of a new board is spread over runs. */
@@ -279,7 +290,7 @@ export function afterRead(e, result, now, relevant = () => true, provider = "wor
     fresh.push(p);
     const rel = relevant(p);
     if (rel && !(back && (age === null || age > COLD_DAYS * DAY))) next.hits.push(cold ? Math.max(now - COLD_DAYS * DAY, p.posted ?? now) : now);
-    if (!cold && !back && samples.length < SAMPLES) {
+    if (!cold && !(back && (age === null || age > COLD_DAYS * DAY)) && samples.length < SAMPLES) {
       const s = splitLatency({ posted: p.posted, found: now, before: was.last, precision: p.precision });
       samples.push([provider, p.precision, s.wait, s.late, s.gap, p.days ?? null, rel ? 1 : 0]);
     }
@@ -335,9 +346,9 @@ const tallyOf = () => ({ employers: 0, requests: 0, conditional: 0, not_modified
  *              the number saved, or { saved, retry: [ids not saved] }
  *   budget     requests this run may spend; parallel: employers at once
  */
-export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, budget = 1500, parallel = 6, deadline = Infinity, night, k }) {
+export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity }) {
   const byKey = new Map(employers.map((c) => [c.key, c]));
-  const planned = plan([...byKey.keys()], state, now, { budget, night, k });
+  const planned = plan([...byKey.keys()], state, now, { budget, night, k, backBudget });
   const by = {};
   const samples = [];
   let i = 0;
@@ -365,8 +376,8 @@ export async function sweepDue({ employers, state, client, now = Date.now(), rel
         for (const id of got?.retry ?? []) delete state.e[c.key].seen[id];
         if (got?.retry?.length) delete state.e[c.key].val;
         // A back-read whose postings did not all fit is read back again next
-        // run (what was saved is known, and skipped).
-        if (got?.retry?.length && e?.back) state.e[c.key].back = 1;
+        // run (what was saved is known, and skipped), three times at most.
+        if (got?.retry?.length && e?.back && e.back < BACKFILL_TRIES) state.e[c.key].back = e.back + 1;
       }
       // The read's requests, the texts asked for what was kept among them.
       t.requests += mine.requests ?? 0;
@@ -433,7 +444,12 @@ async function main() {
   const coldStart = !state;
   if (!state) state = emptyState();
   state.c ??= {};
-  const knownBoards = new Set(Object.keys(state.c));
+  // The catalogue's boards as this reader has known them (last listed),
+  // kept apart from who reads them, so a board is "new" only when the
+  // catalogue gained it, not when the state let go of a person's boards.
+  const hadMemory = !!state.k;
+  state.k ??= {};
+  const knownBoards = new Set([...Object.keys(state.k), ...Object.keys(state.c)]);
   const listedNow = [];
   console.log(coldStart ? `quick: no state from the last run (${STATE_KEY ? "none kept, or not readable" : "no key to keep it with"}); starting cold.` : `quick: state from the last run, ${Object.keys(state.e).length} employers known.`);
 
@@ -473,6 +489,7 @@ async function main() {
         state.c[key] = { name: c.name, ats: c.ats, token: c.token, pod: c.pod ?? null, site: c.site ?? null };
         boards.push(key);
         listedNow.push(key);
+        state.k[key] = started;
       }
       state.people[tag] = { at: started, last: started, count: Number.isFinite(count) ? count : rows.length, sources: sources.join(","), boards };
     }
@@ -491,8 +508,11 @@ async function main() {
   // Boards new to the catalogue since the last run: read back over the
   // freshness window on their first read (newBoards), first in line as any
   // board never read is.
-  const added = newBoards(knownBoards, listedNow, state.e, coldStart);
-  for (const k of added.keys) state.e[k] = { back: 1, cost: k.startsWith("workday|") ? Math.ceil(BACKFILL_PAGES / 2) : 1 };
+  // (A state from before this memory was kept knows only the boards it read:
+  // nothing is taken as new from it on its first run.)
+  const added = newBoards(knownBoards, listedNow, state.e, coldStart || !hadMemory);
+  for (const k of added.keys) state.e[k] = { back: 1, cost: k.startsWith("workday|") ? BACKFILL_PAGES : 1 };
+  for (const [k, at] of Object.entries(state.k)) if (!(started - at < CATALOGUE_MEMORY_DAYS * DAY)) delete state.k[k];
   if (added.keys.length || added.skipped) console.log(`quick: ${added.keys.length} board(s) new to the catalogue, read back ${FRESH_DAYS} days${added.skipped ? `; ${added.skipped} new at once is more than ${BACKFILL_MAX}, read as a cold start` : ""}.`);
 
   const keep = new Set(Object.values(state.people).flatMap((p) => p.boards ?? []));
@@ -537,8 +557,10 @@ async function main() {
     const retry = new Set();
     for (const person of people) {
       if (!person.boards.has(c.key)) continue;
-      const keep = [];
-      const ids = [];
+      // Each posting's share: one a back-read found that is older than a
+      // cold start would take is the back-read's; anything newer is the
+      // hour's own, wherever it was found.
+      const groups = { fresh: { keep: [], ids: [] }, back: { keep: [], ids: [] } };
       for (const p of postings) {
         if (judgeFor(person, p) === null) continue;
         const held = await heldAt(person, c);
@@ -548,24 +570,29 @@ async function main() {
           details++;
           p.description = await greenhouseText(c, p.ref, view).catch(() => null);
         }
-        keep.push({
+        const g = groups[shareOf(p, back, started)];
+        g.keep.push({
           url: p.url, apply_url: p.apply_url ?? p.url, title: p.title, company: c.name, location: p.where || null, remote: !!p.remote,
           description: p.description ?? null, source: c.ats, ats: c.ats, posted_at: Number.isFinite(p.posted) ? new Date(p.posted).toISOString() : null, status: "new",
         });
-        ids.push({ id: p.id, k });
+        g.ids.push({ id: p.id, k });
       }
-      person.kept += keep.length;
-      if (!APPLY || !keep.length) continue;
-      const room = back ? Math.max(0, BACKFILL_SAVE_PER_PERSON - person.backSaved) : Math.max(0, SAVE_PER_PERSON - (person.saved - person.backSaved));
-      for (const x of ids.slice(room)) retry.add(x.id);
-      if (!room) continue;
-      const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep.slice(0, room)) }).catch(() => null);
-      if (rows === null) { for (const x of ids.slice(0, room)) retry.add(x.id); continue; }
-      const held = await heldAt(person, c);
-      for (const x of ids.slice(0, room)) if (x.k) held.add(x.k);
-      person.saved += rows.length;
-      if (back) person.backSaved += rows.length;
-      saved += rows.length;
+      person.kept += groups.fresh.keep.length + groups.back.keep.length;
+      if (!APPLY) continue;
+      for (const which of ["fresh", "back"]) {
+        const { keep, ids } = groups[which];
+        if (!keep.length) continue;
+        const room = which === "back" ? Math.max(0, BACKFILL_SAVE_PER_PERSON - person.backSaved) : Math.max(0, SAVE_PER_PERSON - (person.saved - person.backSaved));
+        for (const x of ids.slice(room)) retry.add(x.id);
+        if (!room) continue;
+        const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep.slice(0, room)) }).catch(() => null);
+        if (rows === null) { for (const x of ids.slice(0, room)) retry.add(x.id); continue; }
+        const held = await heldAt(person, c);
+        for (const x of ids.slice(0, room)) if (x.k) held.add(x.k);
+        person.saved += rows.length;
+        if (which === "back") person.backSaved += rows.length;
+        saved += rows.length;
+      }
     }
     return { saved, retry: [...retry] };
   };
@@ -573,6 +600,7 @@ async function main() {
   const run = await sweepDue({
     employers, state, client, now: started, relevant, onFresh,
     budget: Number(process.env.QUICK_REQUESTS || 1500), parallel: 6, deadline: started + BUDGET_MS,
+    backBudget: Math.round(Number(process.env.QUICK_REQUESTS || 1500) * BACKFILL_SHARE),
     // Hours at one relevant posting a week (cadence.mjs intervalFor): 2 as
     // first shipped; quick.yml sets 1.4 since 30 Nov, so an employer with a
     // relevant posting every week or two is read every two hours, not three

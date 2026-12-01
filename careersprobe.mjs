@@ -60,7 +60,6 @@ export function allowed(rules, path) {
   return !best || best.allow;
 }
 
-/** Every address a page names (links, frames, scripts, forms), absolute. */
 /**
  * A hiring system's address written anywhere in a page (a careers widget's
  * script, a page's own JSON): every system resolve.mjs atsFrom reads or
@@ -69,6 +68,7 @@ export function allowed(rules, path) {
  */
 export const SYSTEM_ADDRESS = /https?:\/\/[a-z0-9.-]+\.(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|myworkdaysite\.com|smartrecruiters\.com|workable\.com|icims\.com|adp\.com|paylocity\.com|ultipro\.com|ukg\.com|bamboohr\.com|applytojob\.com|dayforcehcm\.com|paycomonline\.net|oraclecloud\.com|successfactors\.(?:com|eu)|sapsf\.(?:com|eu)|jobs2web\.com|taleo\.net|jobvite\.com|eightfold\.ai|brassring\.com|avature\.net|teamtailor\.com|recruitee\.com|pinpointhq\.com|csod\.com|hirebridge\.com|breezy\.hr|rippling\.com|recruitingbypaycor\.com|paycor\.com|isolvedhire\.com|applicantpro\.com|hireology\.com|clearcompany\.com|zohorecruit\.(?:com|eu|in)|personio\.(?:com|de)|harri\.com|fountain\.com|paradox\.ai|governmentjobs\.com)(?![a-z0-9-])[^\s"'<>\\)]*/gi;
 
+/** Every address a page names (links, frames, scripts, forms), absolute. */
 export function addressesOf(html, base) {
   const out = new Set();
   const re = /<(?:a|form|iframe|script|link|meta|div|button|span)\b[^>]*?\s(?:href|action|src|content|data-src|data-url|data-href|data-link)\s*=\s*["']([^"']+)["']/gi;
@@ -113,17 +113,21 @@ export function jobPostingsIn(html) {
   for (const m of String(html ?? "").matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try { visit(JSON.parse(m[1].trim())); } catch { /* a broken block is skipped */ }
   }
-  // Microdata (itemtype="https://schema.org/JobPosting"), where the page has
-  // no JSON-LD of its own: each one counted, its datePosted read.
+  // Microdata (itemtype="https://schema.org/JobPosting", alone or among other
+  // types), where the page has no JSON-LD of its own: each one counted, and
+  // the datePosted read only from within it (up to the next item's type).
   if (!count) {
     const text = String(html ?? "");
-    count = Math.min(500, (text.match(/\sitemtype\s*=\s*["']https?:\/\/schema\.org\/JobPosting["']/gi) ?? []).length);
-    if (count) {
-      for (const m of text.matchAll(/<[a-z]+\b[^>]*\sitemprop\s*=\s*["']datePosted["'][^>]*>/gi)) {
-        const v = m[0].match(/\s(?:content|datetime)\s*=\s*["']([^"']+)["']/i);
-        const d = Date.parse(String(v?.[1] ?? ""));
-        if (Number.isFinite(d) && (!newest || d > newest)) newest = d;
-      }
+    const types = [...text.matchAll(/\sitemtype\s*=\s*["']([^"']*)["']/gi)];
+    for (let i = 0; i < types.length && count < 500; i++) {
+      if (!/(^|\s)https?:\/\/schema\.org\/JobPosting(\s|$)/i.test(types[i][1].trim())) continue;
+      count++;
+      const part = text.slice(types[i].index, types[i + 1]?.index ?? text.length).slice(0, 200_000);
+      const m = part.match(/<([a-z]+)\b([^>]*\sitemprop\s*=\s*["']datePosted["'][^>]*)>([^<]{0,40})/i);
+      if (!m) continue;
+      const v = m[2].match(/\s(?:content|datetime)\s*=\s*["']([^"']+)["']/i)?.[1] ?? m[3];
+      const d = Date.parse(String(v ?? "").trim());
+      if (Number.isFinite(d) && (!newest || d > newest)) newest = d;
     }
   }
   return { count, newest: newest ? new Date(newest).toISOString().slice(0, 10) : null };
