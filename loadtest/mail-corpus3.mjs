@@ -252,3 +252,34 @@ export function heldOut3Corpus() {
     return { id: 3001 + i, label, subject: fill(subject), body: fill(body), company: co, role };
   });
 }
+
+// FOURTH REVIEW SET (18): look-alikes written after H3's first reading to
+// attack the phrases its fixes added (and two older ones: "book a slot" and
+// "would you be interested" outside hiring). Measured before narrowing: the
+// reader with H3's fixes read 13 of 18 right, the reader before them 10.
+// Tuned on, so not held out.
+const REVIEW4 = [
+  ["other", "Your account manager", "Thank you for your patience. We're moving forward with someone else as your account manager starting Monday."],
+  ["other", "Team lunch", "I'll send over a calendar invite for Friday's team lunch. Would Monday work for the retro instead?"],
+  ["other", "Workshop", "You're invited to an interview skills workshop this Thursday at the library. Free for all job seekers."],
+  ["other", "Table booking", "Reserve a time for your table at Luigi's this weekend. Book a slot now!"],
+  ["other", "Investment opportunity", "I have an exclusive opportunity for you to grow your savings. Would you be interested in a quick call?"],
+  ["other", "Meeting with a client", "I'm meeting with a client on Thursday; can we push our coffee to Friday?"],
+  ["other", "Your profile", "We noticed your profile is incomplete. Add a photo to get 3x more views from recruiters."],
+  ["other", "Proposal", "Thanks for your proposal to the city beautification grant. The committee will review all proposals in March."],
+  ["receipt", "Application received", "Thank you for applying for the Line Cook role. We will review your application within 10 days. No action is required."],
+  ["status_update", "Interview date", "Hi Sam, the panel interview for the Analyst role has been pushed back to next week; I'll confirm the exact time once the panel confirms."],
+  ["interview", "Interview invitation", "We would like to invite you for an interview for the Analyst position on Tuesday at 10am. Please confirm."],
+  ["receipt", "Thanks", "Thanks for sending your resume for the Analyst role. If we would like to move forward, we will invite you for an interview."],
+  ["rejection", "Analyst", "Thanks for applying. We won't be moving it forward - the team went with an internal candidate."],
+  ["status_update", "On hold", "Hi Sam, we won't be moving it forward until the budget is approved in January; your application remains active."],
+  ["assessment", "Next step", "Thank you for applying for the Analyst position. Please complete the attached cognitive ability and situational judgement test within 3 days."],
+  ["other", "Typing club", "Take the free 3-minute typing speed test and share your score with friends!"],
+  ["recruiter_inquiry", "Role", "Hi Sam, I thought you might be interested in a Senior Analyst position I'm recruiting for. Open to a chat?"],
+  ["other", "Newsletter", "We thought you might be interested in our new podcast about leadership."],
+];
+
+/** The fourth review set, as written (no employer or role slots). */
+export function review4Corpus() {
+  return REVIEW4.map(([label, subject, body], i) => ({ id: 3501 + i, label, subject, body, company: "", role: "" }));
+}

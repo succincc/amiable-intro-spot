@@ -4,6 +4,8 @@ import { classifyEmail, emailKind, rejectionOf } from "./classify.server";
 import { mailCorpus, heldOutCorpus, heldOut2Corpus, LABELS } from "../../loadtest/mail-corpus.mjs";
 // @ts-expect-error plain JavaScript modules, no declarations
 import { corpusScore, readClass } from "../../mailaudit.mjs";
+// @ts-expect-error plain JavaScript modules, no declarations
+import { heldOut3Corpus, review4Corpus } from "../../loadtest/mail-corpus3.mjs";
 
 // The labelled fictional corpus (loadtest/mail-corpus.mjs): 248 messages the
 // rules were tuned on, 43 written apart, and a second set of 125 written
@@ -12,12 +14,13 @@ import { corpusScore, readClass } from "../../mailaudit.mjs";
 // errors that matter most are held to none at all.
 type Entry = { id: number; label: string; subject: string; body: string };
 const lib = { classifyEmail, emailKind };
-const all: Entry[] = [...mailCorpus(), ...heldOutCorpus(), ...heldOut2Corpus()];
+const all: Entry[] = [...mailCorpus(), ...heldOutCorpus(), ...heldOut2Corpus(), ...heldOut3Corpus(), ...review4Corpus()];
 
 describe("the mail reader on the labelled corpus", () => {
   it("has 200 or more messages, every class among them, and a second held-out set of 100 or more", () => {
     expect(mailCorpus().length).toBeGreaterThanOrEqual(200);
     expect(heldOut2Corpus().length).toBeGreaterThanOrEqual(100);
+    expect(heldOut3Corpus().length).toBeGreaterThanOrEqual(200);
     for (const l of LABELS as string[]) expect(all.some((e) => e.label === l)).toBe(true);
   });
 
@@ -26,6 +29,9 @@ describe("the mail reader on the labelled corpus", () => {
     2083: "a reply in a thread with no hiring word of its own ('could you do Wednesday at 4 instead?')",
     2094: "an assessment reminder naming no hiring word: a bare 'assessment' is also a tax or a property's",
     2099: "a one-time passcode with nothing to say it is a candidate account's: a bank's code is not stored",
+    3110: "a thread reply naming only the role ('would 10am on Monday work for a call with our operations manager?'): no hiring word; its conversation files it",
+    3113: "a call moved in a thread reply ('could we move our call for QA Tester to Friday?'): no hiring word, as 2083",
+    3147: "an assessment reminder naming only the role and the employer, no hiring word: as 2094",
   };
 
   it("misreads only the known messages, each for its stated reason", () => {
