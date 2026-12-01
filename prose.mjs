@@ -130,6 +130,12 @@ export function statedLimits(question) {
 // 2. The posting (untrusted data: read, never obeyed)
 // ---------------------------------------------------------------------------
 
+/** An employer's page as plain text: tags become line breaks or spaces, the common entities their characters. */
+export const plainText = (html) => String(html ?? "")
+  .replace(/<\s*(br|\/p|\/li|\/div|\/h[1-6]|\/tr)\s*\/?>/gi, "\n").replace(/<\s*li[^>]*>/gi, "\n- ").replace(/<[^>]{0,400}>/g, " ")
+  .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;|&rsquo;/gi, "'")
+  .replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n");
+
 const roleName = (title) => {
   const t = String(title ?? "").split(/\s[-–—|]\s|\s*\(|\s*,\s/)[0].replace(/\s+/g, " ").trim();
   return /^[A-Za-z][A-Za-z &/.'-]{1,58}$/.test(t) && t.split(/\s+/).length <= 6 ? t : "";
@@ -150,7 +156,7 @@ const ABOUT_VERBS = "serve|serves|provide|provides|build|builds|help|helps|offer
  */
 export function aboutOf(posting) {
   const company = plainCompany(posting?.company);
-  const text = asInformation(String(posting?.description ?? ""), 6000);
+  const text = asInformation(plainText(posting?.description ?? ""), 6000);
   const prose = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[-•*·]\s/.test(l) && l.split(/\s+/).length >= 5);
   const sentences = prose.flatMap((l) => l.split(/(?<=[.!?])\s+/)).map(clean).filter((s) => s.length >= 25 && s.length <= 240);
   const out = [];
@@ -304,6 +310,24 @@ function caseOf(label, ...texts) {
     if (mid.length && mid.every((o) => /^[A-Z]/.test(o.x))) return mid[0].x;
     return w.toLowerCase();
   }).join("");
+}
+
+/** The role whose employer a text names last, if any. */
+function roleNamed(t, person) {
+  let at = -1;
+  let who;
+  for (const r of person.roles) { const k = String(t).lastIndexOf(r.employer); if (k > at) { at = k; who = r; } }
+  return who;
+}
+
+/** After sizing: a sentence that continues a role ("There, I also ...") whose lead-in was cut says its employer again. */
+function reanchor(kept, person) {
+  let prev;
+  return kept.map((x) => {
+    const y = x.continues && prev !== x.role && x.explicit ? { ...x, text: x.explicit } : x;
+    prev = y.kind === "evidence" ? y.role : (roleNamed(y.text, person) ?? (y.kind === "open" ? undefined : prev));
+    return y;
+  });
 }
 
 /** A concept's label in words the record itself carries; null if none. */
@@ -468,7 +492,7 @@ export function misattributed(text, person) {
 export function standsUp(text, { posting = {}, knowledge = {} } = {}) {
   try {
     const person = personOf(knowledge);
-    const job = { title: clean(posting?.title), company: clean(posting?.company), description: asInformation(String(posting?.description ?? posting?.full_description ?? ""), 8000) };
+    const job = { title: clean(posting?.title), company: clean(posting?.company), description: asInformation(plainText(posting?.description ?? posting?.full_description ?? ""), 8000) };
     return Boolean(String(text ?? "").trim()) && verifyProse(text, { person, posting: job }).ok;
   } catch { return false; }
 }
@@ -516,6 +540,8 @@ function matchUp(person, posting) {
   const flatSrc = lc(person.source).replace(/[-_/]+/g, " ");
   const byName = (t) => (isNamedTerm(t) ? new RegExp(`(^|[^a-z0-9])${escRe(lc(t).replace(/[-_/]+/g, " "))}([^a-z0-9]|$)`).test(flatSrc) : sourceCarries(person.source, t));
   const evidenced = new Set(lines.flatMap((l) => shows(l.text)));
+  // Being cross-trained is training received, not training given.
+  if (!lines.some((l) => /\b(trained (new|staff|them|employees|hires|the|a |two|three|\d)|training (new|staff|for)|onboard\w*|mentored|coached|taught)\b/i.test(l.text))) evidenced.delete("training");
   const labels = [];
   const add = (label, q, qi) => {
     if (!label) return;
@@ -593,7 +619,8 @@ function compose(intent, also, person, posting, pick, seed = "") {
   const Ls = listed(L);
   const labelSrc = L.map((l) => `skill:${l}`);
   const out = [];
-  const push = (kind, text, prio, sources = [], short = null) => { if (text) out.push({ kind, text: tidyEnd(text), prio, sources, ...(short ? { short: tidyEnd(short) } : {}) }); };
+  // A sentence that names one of the person's employers last is "about" that role: the next evidence from it may say "There".
+  const push = (kind, text, prio, sources = [], short = null) => { if (text) out.push({ kind, text: tidyEnd(text), prio, sources, role: roleNamed(text, person), ...(short ? { short: tidyEnd(short) } : {}) }); };
   const L2s = listed(L.slice(0, 2));
   const roleSrc = (r) => `title:${person.roles.indexOf(r)}`;
   // A template once per answer: the seeded choice, or the next one not yet used.
@@ -620,10 +647,11 @@ function compose(intent, also, person, posting, pick, seed = "") {
     const plain = clauseOf(l.text);
     if (!clause) return null;
     let text;
-    if (prevSame) text = fresh(`ev-same-${slot}`, [`In the same role, ${clause}.`, `There, ${clause}.`, `${cap1(plain)} as well.`, `${cap1(clause)}.`]);
+    if (prevSame && n === 0) text = fresh(`ev-first-${slot}`, [`There, ${clause}.`, `${cap1(clause)}.`, `At ${r.employer}, ${clause}.`]);
+    else if (prevSame) text = fresh(`ev-same-${slot}`, [`In the same role, ${clause}.`, `There, ${clause}.`, `${cap1(plain)} as well.`, `${cap1(clause)}.`]);
     else if (r.current) text = fresh(`ev-cur-${slot}`, [`As ${aOf(r.title)} at ${r.employer}, ${clause}.`, `In my current role at ${r.employer}, ${clause}.`, `At ${r.employer}, ${clause}.`, `In my current role as ${r.title} at ${r.employer}, ${clause}.`]);
     else text = fresh(`ev-past-${slot}`, [`As ${aOf(r.title)} at ${r.employer}, ${clause}.`, `In my earlier role at ${r.employer}, ${clause}.`, `At ${r.employer}, ${clause}.`, ...(n > 0 ? [`Before that, at ${r.employer}, ${clause}.`] : [])]);
-    return { kind: "evidence", text: tidyEnd(text), prio: n === 0 ? 1 : 3 + n, sources: [l.id, roleSrc(r)], role: r };
+    return { kind: "evidence", text: tidyEnd(text), prio: n === 0 ? 1 : 3 + n, sources: [l.id, roleSrc(r)], role: r, continues: prevSame, explicit: tidyEnd(`At ${r.employer}, ${plain}.`) };
   };
   // Lines of one role together, in the order the roles come (most recent first), so each sentence reads after its own employer.
   const addEvidence = (lines, slot) => [...lines].sort((a, b) => a.ri - b.ri).forEach((l, n) => { const e = evSentence(l, n, `${slot}${n}`); if (e) out.push(e); });
@@ -734,7 +762,8 @@ function compose(intent, also, person, posting, pick, seed = "") {
     addEvidence(evidence(m, 3, null, new Set(), (l) => (l.ri === 0 ? 0.8 : 0.4)), "exp");
     if (L.length) push("close", pick("exp-close", [`Together, that covers ${Ls}, which ${theRole} asks for.`, `That experience covers the ${Ls} this role calls for.`]), 2, labelSrc);
   } else if (intent === "achievement") {
-    const best = evidence(m, 2, RESULTS, new Set(), (l) => (RESULT_WORDS.test(l.text) ? 2.5 : 0));
+    const stated = evidence(m, 2, (l) => RESULT_WORDS.test(l.text));
+    const best = stated.length ? [...stated, ...evidence(m, 2 - stated.length, RESULTS, new Set(stated.map((l) => l.id)))].slice(0, 2) : evidence(m, 2, RESULTS);
     if (!best.length) return null;
     const c0 = clauseOf(best[0].text);
     push("open", pick("ach-open", [`One result I would point to is from my time as ${aOf(best[0].role.title)} at ${best[0].role.employer}: ${c0}.`, `As ${aOf(best[0].role.title)} at ${best[0].role.employer}, ${c0}.`]), 0, [best[0].id, roleSrc(best[0].role)], `At ${best[0].role.employer}, ${c0}.`);
@@ -781,14 +810,14 @@ function compose(intent, also, person, posting, pick, seed = "") {
 const DEFAULT_WORDS = { why_company: 120, why_role: 100, strong_candidate: 110, strengths: 110, leadership: 110, alignment: 110, contribution: 110, experience: 130, objectives: 90, about_you: 110, achievement: 100, customer: 100, teamwork: 100, problem_solving: 100, generic: 100 };
 
 /** The sentences that fit: the opening always, then by importance; whole sentences only; reading order kept. */
-function fit(sents, { maxChars = null, words = null, sentences = null, minChars = null } = {}, intent) {
+function fit(sents, { maxChars = null, words = null, sentences = null, minChars = null } = {}, intent, finish = (xs) => xs) {
   const wc = (s) => (s.match(/\S+/g) ?? []).length;
   const join = (xs) => xs.map((x) => x.text).join(" ");
   const maxW = Math.min(words ?? Infinity, DEFAULT_WORDS[intent] ?? 110);
   let keep = [...sents];
   const tooLong = (x) => (maxChars && x.text.length > maxChars) || wc(x.text) > maxW || (sentences && x.text.split(/(?<=[.!?])\s+/).length > sentences);
   keep = keep.map((x) => (x.kind === "open" && x.short && (tooLong(x) || (maxChars && maxChars < 320) || (sentences && sentences <= 2) || (words && words < 60)) ? { ...x, text: x.short } : x));
-  const over = () => (maxChars && join(keep).length > maxChars) || wc(join(keep)) > maxW || (sentences && keep.length > sentences);
+  const over = () => { keep = finish(keep); return (maxChars && join(keep).length > maxChars) || wc(join(keep)) > maxW || (sentences && keep.length > sentences); };
   while (keep.length > 1 && over()) {
     let worst = -1;
     keep.forEach((x, i) => { if (x.kind !== "open" && (worst < 0 || x.prio > keep[worst].prio)) worst = i; });
@@ -820,7 +849,7 @@ function writeInHouse({ question, options = [], posting = {}, knowledge = {}, li
   if (!cls || cls.intent === "cover_letter") return null;
   const person = personOf(knowledge);
   if (!person.roles.length || !person.roles.some((r) => r.lines.length)) return null;
-  const job = { title: clean(posting?.title), company: clean(posting?.company), description: asInformation(String(posting?.description ?? posting?.full_description ?? ""), 8000) };
+  const job = { title: clean(posting?.title), company: clean(posting?.company), description: asInformation(plainText(posting?.description ?? posting?.full_description ?? ""), 8000) };
   const stated = statedLimits(question);
   const lim = {
     maxChars: Math.min(...[limits?.maxChars, limits?.maxLength, stated.maxChars].map(Number).filter((n) => n > 0)) || null,
@@ -840,7 +869,7 @@ function writeInHouse({ question, options = [], posting = {}, knowledge = {}, li
     const ctx = checkContext(person, job);
     const passed = sents.filter((x) => !checkSentence(x.text, ctx));
     if (passed.some((x) => x.kind === "open")) {
-      const kept = fit(passed, lim, cls.intent);
+      const kept = fit(passed, lim, cls.intent, (xs) => reanchor(xs, person));
       // A short field takes the opening alone; any other answer has its evidence or closing too.
       if (kept && kept.length >= (lim.sentences === 1 || (lim.maxChars && lim.maxChars < 320) || (lim.words && lim.words < 60) ? 1 : 2)) {
         const text = kept.map((x) => x.text).join(" ");
@@ -898,7 +927,7 @@ DRAFT:
 export async function polishAnswer(draft, { question, posting, knowledge, limits = {}, ask = null } = {}) {
   if (!draft?.text) return draft;
   const person = personOf(knowledge);
-  const job = { title: clean(posting?.title), company: clean(posting?.company), description: asInformation(String(posting?.description ?? ""), 8000) };
+  const job = { title: clean(posting?.title), company: clean(posting?.company), description: asInformation(plainText(posting?.description ?? posting?.full_description ?? ""), 8000) };
   const key = `${person.version}|${analyzePosting(job).key}|${hash(question)}|${hash(draft.text)}`;
   if (POLISHED.has(key)) return POLISHED.get(key);
   let call = ask;
@@ -955,7 +984,7 @@ export async function writeAnswerAsync(args = {}) {
 export function composeLetter({ job, profile = {}, knowledge = null }) {
   const person = personOf(knowledge ?? { profile });
   if (!person.roles.length || !person.roles.some((r) => r.lines.length)) return null;
-  const posting = { title: clean(job?.title), company: clean(job?.company), description: asInformation(String(job?.description ?? ""), 8000) };
+  const posting = { title: clean(job?.title), company: clean(job?.company), description: asInformation(plainText(job?.description ?? job?.full_description ?? ""), 8000) };
   const pick = pickerOf(`${person.version}|${analyzePosting(posting).key}|letter`);
   const ctx = checkContext(person, posting);
   const ok = (x) => x && !checkSentence(x.text, ctx);
@@ -974,18 +1003,27 @@ export function composeLetter({ job, profile = {}, knowledge = null }) {
     const prev = evs.length && evs[evs.length - 1].role === r;
     const clause = clauseOf(l.text, { also: prev });
     if (!clause) return;
-    const text = tidyEnd(prev ? `${cap1(clause)}.` : r.current ? `As ${aOf(r.title)} at ${r.employer}, ${clause}.` : `${evs.length ? "Before that, as" : "As"} ${aOf(r.title)} at ${r.employer}, ${clause}.`);
-    const e = { text, role: r, sources: [l.id] };
+    const plain = clauseOf(l.text);
+    const same = [`${cap1(clause)}.`, `There, ${plain}.`, `${cap1(plain)} as well.`, `In the same role, ${clause}.`];
+    const start3 = (t) => t.split(/\s+/).slice(0, 3).join(" ");
+    const usedStarts = new Set(evs.map((x) => start3(x.text)));
+    let sameNext = same[evs.length % same.length];
+    for (let k = 0; k < same.length; k++) { const t = same[(k + evs.length) % same.length]; if (!usedStarts.has(start3(t))) { sameNext = t; break; } }
+    const text = tidyEnd(prev ? sameNext : r.current ? `As ${aOf(r.title)} at ${r.employer}, ${clause}.` : `${evs.length ? "Before that, as" : "As"} ${aOf(r.title)} at ${r.employer}, ${clause}.`);
+    const e = { kind: "evidence", text, role: r, sources: [l.id], continues: Boolean(prev), explicit: tidyEnd(`At ${r.employer}, ${plain}.`) };
     if (ok(e)) evs.push(e);
   });
-  const p2 = evs;
+  // Each "There, I ..." re-read against the sentence actually before it in the letter.
+  const anchored = reanchor([...p1, ...evs], person);
+  p1.splice(0, p1.length, ...anchored.slice(0, p1.length));
+  const p2 = anchored.slice(p1.length);
   const close = strong.find((x) => x.kind === "close") ?? why.find((x) => x.kind === "close");
   const start = clean(profile?.earliest_start);
   const reach = [profile?.phone, profile?.email].map(clean).filter(Boolean).join(" or ");
   const p3 = [close?.text, start ? `I am available to start ${/^immediately$/i.test(start) ? "immediately" : start.toLowerCase()}.` : "", `${reach ? `I can be reached at ${reach}, and I` : "I"} would welcome the chance to talk.`].filter(Boolean).join(" ");
   const name = person.name || clean(profile?.full_name);
   const text = ["Dear Hiring Manager,", "", p1.map((x) => x.text).join(" "), "", p2.map((x) => x.text).join(" "), "", p3, "", "Thank you for your time.", "", "Sincerely,", name].join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  if (PLACEHOLDER.test(text.replace(/^Dear Hiring Manager,/, ""))) return null;
+  if (PLACEHOLDER.test(text.replace(/^Dear Hiring Manager,/, "")) || misattributed(text, person)) return null;
   return { text, sources: [...new Set([...p1, ...p2].flatMap((x) => x.sources ?? []))] };
 }
 
