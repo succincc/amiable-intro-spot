@@ -147,8 +147,21 @@ These counts are too few to say what causes any outcome.
     left alone.
   - **Throughput:** one shard covers NJ in about 17 hours; the six allowed
     shards in about 3 hours.
-  - The resolver's browser part was still running at 11:05 AM ET. Read its
-    log for careers pages and postings found (section 7).
+- **Resolver** (same run, 10:51–11:29 AM ET, finished after the handover):
+  - The monitor handed on 330 employers: 143 already listed, 187 new, all
+    added.
+  - The quick first pass looked at all 400 employers in 186 s: a hiring
+    system at 49, another system at 164, a refusal at 54.
+  - The browser pass confirmed careers pages for **51 employers listing
+    25,817 openings** across every location: 32 Workday, 7 Greenhouse,
+    4 Workable, 3 Lever, 3 SmartRecruiters, 2 Ashby.
+  - Not confirmed: 50 refused the visit, 68 showed nothing recognised, and
+    the rest timed out or had a broken secure connection.
+  - Openings are not eligible postings. The quick reader and the scoring
+    decide eligibility in the next hours. Continue: rerun the natcat report
+    tomorrow and compare "eligible per 1,000 added" for the catalogue.
+  - Database: 524 calls, p50 139 ms, p95 296 ms, 0 5xx, 0 timeouts,
+    0 writes lost, the breaker closed throughout.
 
 ## 4. Retained submission evidence (implemented, not a design)
 
@@ -225,12 +238,11 @@ Nothing here is guessed or filled in for you. Answer on the Questions page
 
 ## 7. Continuation instructions for Operation Apex
 
-1. **Resolver run 46675280583:**
-   - read its log for "careers pages found", postings found and NJ counts,
-     and its database lines;
-   - if healthy, restore `discover` next, then `crawl`, `indexes` and
-     `nearby`, one per measured run, by editing `held_for_db_load` in
-     watch.yml.
+1. **Next held jobs:** resolve ran healthy (section 3.4). Restore
+   `discover` next, then `crawl`, `indexes` and `nearby`, one per measured
+   run, by editing `held_for_db_load` in watch.yml. Put `natcat` and
+   `resolve` back on the clock only after a day of measured catalogue
+   yield.
 2. **Migration 18:**
    - after Lovable reports it applied, check `node schemacheck.mjs` on main
      (0 behind);
