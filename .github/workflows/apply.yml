@@ -362,6 +362,27 @@ jobs:
         continue-on-error: true
         run: npm install --prefix "$HOME/pdfjs" --no-audit --no-fund --omit=optional pdfjs-dist@6.5.438 >/dev/null 2>&1 || echo "pdfjs not installed; pdftotext reads the resume back"
 
+      # Previous employers' addresses (employerprep.mjs, owner's decisions 2
+      # and 3), before the lane that meets Paylocity's work history: the
+      # employer's own site and Overture places (CDLA-Permissive-2.0, read
+      # here at runtime), cross-referenced and cached; each role resolved
+      # where the person's own information establishes it, else asked once.
+      # Does nothing until the employer_addresses migration is applied.
+      # Counts only in the log.
+      - name: Previous employers' addresses (before the round)
+        if: matrix.lane == 'other' || github.event.inputs.ats == 'paylocity'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          OVERTURE_SECONDS: "200"
+        run: |
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3 || true
+          node forusers.mjs employerprep.mjs
+
       - name: Apply
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co

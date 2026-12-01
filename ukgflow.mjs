@@ -23,12 +23,39 @@
 
 export const HUMAN_CHECK = /recaptcha|hcaptcha|turnstile|arkoselabs|funcaptcha|friendlycaptcha|frc-captcha|datadome|perimeterx|px-captcha|captcha/i;
 
-/** Whether the account flow may run at all: { go, why }. */
+/**
+ * Whether the account flow may run at all: { go, why, test }.
+ *
+ * The owner's decision 6 authorises ONE controlled test: an account made on
+ * one legitimate board for the owner, in a hand-started rehearsal (nothing
+ * submitted). UKG_ACCOUNT_TEST=1 (with UKG_ACCOUNTS=1) allows exactly that:
+ * in a rehearsal, for the owner's own round only (never a member's: no
+ * AP_ACT_AS), the owner's authorisation standing in for the create-accounts
+ * switch. Everything else is as before: never in a rehearsal otherwise.
+ */
 export function ukgAccountsAllowed({ env = process.env, dryRun = false, createAccounts = false } = {}) {
   if (env.UKG_ACCOUNTS !== "1") return { go: false, why: "off" };
+  if (env.UKG_ACCOUNT_TEST === "1") {
+    if (env.AP_ACT_AS) return { go: false, why: "the controlled test is the owner's only" };
+    if (!dryRun) return { go: false, why: "the controlled test runs only as a rehearsal" };
+    return { go: true, why: "the owner's controlled test", test: true };
+  }
   if (dryRun) return { go: false, why: "rehearsal" };
   if (createAccounts !== true) return { go: false, why: "the person has not allowed accounts" };
   return { go: true, why: "on" };
+}
+
+/** The controlled test's record: booleans and kinds only, never a value. */
+export function ukgTestRecord({ account = null, codeRead = false, reuse = null, sealed = null, humanCheck = false } = {}) {
+  return {
+    account_created: !!account?.ok,
+    stopped: account?.ok ? null : (account?.reason ?? null),
+    emailed_code_read: !!codeRead,
+    signed_in_again_on_a_second_visit: reuse === null ? "not tried" : !!reuse,
+    password_sealed_in_site_accounts: sealed === null ? "not checked" : !!sealed,
+    human_check_met: !!humanCheck,
+    submitted: false,
+  };
 }
 
 /**

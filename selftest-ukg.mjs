@@ -108,7 +108,7 @@ export function serveUkg(req, res, url, { code = () => null } = {}) {
     body((f) => {
       SEEN.logins++;
       if (mode === "UKGLOCKED") return html(login(mode, "Your account has been blocked after multiple consecutive login attempts. We've sent you an email with instructions on how to unblock it."));
-      if (f.password === UKG_SAVED_PASSWORD && mode === "UKGSIGNIN") { SEEN.loginOk++; return go(back, cookie); }
+      if ((f.password === UKG_SAVED_PASSWORD && mode === "UKGSIGNIN") || (SEEN.registered && SEEN.signupPassword && f.password === SEEN.signupPassword)) { SEEN.loginOk++; return go(back, cookie); }
       return html(login(mode, "Wrong email or password"));
     });
     return true;

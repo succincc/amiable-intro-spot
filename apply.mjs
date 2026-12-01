@@ -77,7 +77,8 @@ import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
-import { ukgStep, ukgAccountsAllowed, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
+import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
+import { isSealed } from "./sealed.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
@@ -182,6 +183,8 @@ const LEADS_THE_ROUND = !FRESH_ONLY && (!process.env.ATS_ONLY || process.env.ATS
 // scheduled run. applyToJob reads this binding, so there must not be a
 // second copy of the decision floating around.
 let DRY_RUN = process.env.DRY_RUN === "true";
+/** The self-test only: a case that runs as a rehearsal (the owner's controlled UKG test). */
+export function setDryRunForTests(on) { if (process.env.APPLY_SELFTEST === "1") DRY_RUN = !!on; }
 /**
  * Contained on 30 Nov 2026: the engine's own browser has no outbound
  * control yet, and on synthetic hostile pages it let typed values reach
@@ -8677,7 +8680,10 @@ export function adpAlias(email) {
 const UKG_SIGNED = new Set();
 // The host a UKG board's sign-in lives on, which is where its mail links point.
 const LOGIN_HOST = { at: null };
-async function ukgAccount(page, form, profile, job) {
+// The owner's controlled test (ukgflow.mjs, decision 6): at most one account a run, and what it saw.
+const UKG_TEST = { made: false, codeRead: false, humanCheck: false };
+const UKG_ACCOUNT_RULE = () => ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: true });
+async function ukgAccount(page, form, profile, job, { signInOnly = false } = {}) {
   const startUrl = page.url();
   const where = [page.url(), ...page.frames().map((f) => f.url())].find((u) => /ultipro\.com|ukg\.(com|net)/i.test(u)) ?? page.url();
   const m = where.match(/https?:\/\/([^/]+)\/([^/]+)\/JobBoard\//i);
@@ -8737,6 +8743,7 @@ async function ukgAccount(page, form, profile, job) {
   const codeStep = async (since) => {
     const code = await waitForVerificationCode(LOGIN_HOST.at ?? hostOf(where) ?? "ukg", job.company, 4, 8000, since);
     if (!code) { STOP.why = "no_code"; return false; }
+    UKG_TEST.codeRead = true;
     const box = await inAny('input[name*=code i], input[id*=code i], input[autocomplete=one-time-code], input[inputmode=numeric]');
     if (!box) { STOP.why = "no_code"; return false; }
     await box.fill(code, { timeout: 4000 }).catch(() => {});
@@ -8754,7 +8761,7 @@ async function ukgAccount(page, form, profile, job) {
   let pass = await inAny('input[type=password]');
   if (!pass) return { ok: false, reason: "its sign-in showed no password box" };
   // A human check on the sign-in: stopped before anything is typed.
-  if ((await screenStep()) === "human_check") { console.log("    its sign-in carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
+  if ((await screenStep()) === "human_check") { UKG_TEST.humanCheck = true; console.log("    its sign-in carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
   {
     const loginAt = page.frames().map((f) => f.url()).find((u) => /\/u\/(login|signup|reset)/i.test(u));
     if (loginAt) LOGIN_HOST.at = hostOf(loginAt);
@@ -8845,7 +8852,9 @@ async function ukgAccount(page, form, profile, job) {
       return { ok: true, key };
     }
     // Locked, a human check, or a refused code: stopped here, nothing reset, nothing made again.
-    if (STOP.why) { console.log(`    this board's sign-in stopped: ${STOP.why}`); return { ok: false, reason: STOP.why }; }
+    if (STOP.why) { if (STOP.why === "human_check") UKG_TEST.humanCheck = true; console.log(`    this board's sign-in stopped: ${STOP.why}`); return { ok: false, reason: STOP.why }; }
+    // A second visit with the saved account (the controlled test): signed in or not, nothing else tried.
+    if (signInOnly) return { ok: false, reason: "the saved account did not sign in" };
     const why = (await said()).match(/(wrong|incorrect|invalid)[^.]{0,60}/)?.[0] ?? "the sign-in did not go through";
     console.log(`    this board's saved account did not sign in: ${why}`);
     // An account made and never confirmed: its activation mail, if one came.
@@ -8920,13 +8929,18 @@ async function ukgAccount(page, form, profile, job) {
     await page.waitForTimeout(3500);
   }
 
-  // No account yet: its sign-up, an email and a password.
+  // No account yet: its sign-up, an email and a password. In the owner's controlled test, one a run.
+  if (signInOnly) return { ok: false, reason: "no saved account to sign in with" };
+  if (UKG_ACCOUNT_RULE().test) {
+    if (UKG_TEST.made) return { ok: false, reason: "the controlled test makes one account a run" };
+    UKG_TEST.made = true;
+  }
   if (!(await press(/^\s*sign up\s*$/i))) return { ok: false, reason: "no way to sign up was shown" };
   await page.waitForTimeout(3500);
   const mail = await inAny('input[name=email], input[type=email], input[type=text]');
   pass = await inAny('input[type=password]');
   if (!mail || !pass) return { ok: false, reason: "its sign-up showed no email and password boxes" };
-  if ((await screenStep()) === "human_check") { console.log("    its sign-up carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
+  if ((await screenStep()) === "human_check") { UKG_TEST.humanCheck = true; console.log("    its sign-up carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
   await mail.fill(email, { timeout: 4000 }).catch(() => {});
   await pass.fill(password, { timeout: 4000 }).catch(() => {});
   // Saved before it is sent: an account made and not remembered is one
@@ -8939,6 +8953,7 @@ async function ukgAccount(page, form, profile, job) {
     // A human check, a lock, or a code it has emailed (ukgflow.mjs).
     const step = await screenStep();
     if (step === "human_check" || step === "locked") {
+      if (step === "human_check") UKG_TEST.humanCheck = true;
       console.log(`    after its sign-up: ${step}; stopped`);
       await saveAccount(key, email, password, "pending_verification", job.id, `sign-up stopped: ${step === "human_check" ? "a human check" : "the board says the account is locked"}`);
       return { ok: false, reason: step };
@@ -9191,8 +9206,9 @@ async function historyAddresses(profile, job, employerName = "") {
   if (key && !HISTORY.enriched.has(key) && HISTORY.roles.some((r) => r.key === key)) {
     HISTORY.enriched.add(key);
     const save = (row) => db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) });
-    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, only: key, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
-    if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own town, ${c.asked} asked of the person, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
+    const cacheOf = async (k) => (await db(`employer_places?employer_key=eq.${encodeURIComponent(k)}&select=street,city,region,postal_code,name,sources,verified&limit=60`).catch(() => [])) ?? [];
+    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, cacheOf, only: key, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
+    if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own role information, ${c.asked} asked of the person, ${c.fromCache} from the shared cache, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
     HISTORY.rows = (await loadStored(db).catch(() => HISTORY.rows)) ?? HISTORY.rows;
   }
   return HISTORY;
@@ -14965,10 +14981,33 @@ async function applyToJobOnce(context, job, profile, answers) {
           // one; UKG_ACCOUNTS=1 turns the attempt back on.
           // UKG_ACCOUNTS=1 is the only switch (owner decision 5: certified first),
           // never in a rehearsal, and only where the person allowed accounts (ukgflow.mjs).
-          if (wall && ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: profile.create_accounts }).go && !UKG_SIGNED.has(job.id)) {
+          const rule = ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: profile.create_accounts });
+          if (wall && rule.go && !UKG_SIGNED.has(job.id)) {
             UKG_SIGNED.add(job.id);
             const account = await ukgAccount(page, form, profile, job).catch((e) => ({ ok: false, reason: String(e?.message ?? e).slice(0, 120) }));
             console.log(`    UKG account: ${account.ok ? "in" : account.reason}`);
+            if (rule.test) {
+              // The owner's controlled test (decision 6): a second visit in a fresh browser signs in with the saved
+              // account (nothing else tried), and the stored password is checked sealed. Booleans only are printed.
+              let reuse = null;
+              let sealed = null;
+              if (account.ok) {
+                const fresh = await context.browser().newContext(CONTEXT_OPTIONS).catch(() => null);
+                if (fresh) {
+                  const p2 = await fresh.newPage();
+                  await p2.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+                  await p2.waitForTimeout(5000);
+                  const again = await ukgAccount(p2, p2, profile, job, { signInOnly: true }).catch(() => ({ ok: false }));
+                  reuse = !!again.ok;
+                  await fresh.close().catch(() => {});
+                }
+                const raw = await fetch(`${SUPABASE_URL}/rest/v1/site_accounts?host=eq.${encodeURIComponent(account.key)}&select=password`, { headers: { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${await token()}` } }).then((r) => r.json()).catch(() => null);
+                sealed = Array.isArray(raw) && raw.length ? isSealed(raw[0].password) : false;
+              }
+              console.log(`    ukg account test: ${JSON.stringify(ukgTestRecord({ account, codeRead: UKG_TEST.codeRead, reuse, sealed, humanCheck: UKG_TEST.humanCheck }))}`);
+              // A rehearsal: the posting is not applied to; it goes back as it was.
+              return { status: "needs_help", help_reason: "dry_run", note: "The owner's controlled UKG account test (a rehearsal): nothing was submitted." };
+            }
             if (account.ok) {
               // Signed in, in this same browser: the posting is taken up
               // again from the top, where it now offers its application.
