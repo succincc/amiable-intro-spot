@@ -1,0 +1,677 @@
+// The catalogue as a monitored network: every employer with a website in the
+// cold tier (natcold.py's public records) is looked at by plain requests,
+// re-looked at on a schedule that follows what was found, and what is worth
+// acting on is handed to the existing path (resolve.mjs: the board's own list
+// is checked, then `companies`, then the quick reader, scoring, the queue and
+// the applier, each with its own rules).
+//
+// What this adds to the cheap pass (careersprobe.mjs), and why:
+//   - geographic partitions: the list is cut by state and ZIP3 (NJ's ZIP3s
+//     stand in for its counties; the cold tier keeps no county), and the
+//     partitions are packed into a bounded number of shards, the priority
+//     counties first, so several runners can share one pass (resolve.yml);
+//   - one look per registrable domain: every location and employer that
+//     shares a domain shares the answer;
+//   - a careers-page cache (ETag, Last-Modified, a hash of what the page
+//     names): a re-look sends the validators back and stops at "not
+//     modified" or an unchanged page, so it costs the robots.txt check and
+//     one page, both conditional;
+//   - back-off: an employer hiring near somebody is looked at daily, one with
+//     nothing 7, 14, 30, then 60 days apart; a change starts it over;
+//   - the owner's shares (60% NJ, 20% NY+PA, 15% the rest of the East Coast,
+//     5% remote) over each run's looks, with a share no region can use
+//     passed to the others;
+//   - the browser only for what the plain pass leaves undecided, the
+//     employers showing signs of hiring first.
+//
+// The rules of the cheap pass are kept: robots.txt is obeyed, a 401/403/429
+// ends the visit to that site (and backs it off a month), one request at a
+// time per host at least 1.5 s apart, an honest User-Agent, no search engine
+// is asked anything. Page content is data: only addresses and JobPosting
+// markup are read from it.
+//
+// The cache is a small gzipped file per shard (an Actions cache, not
+// database rows): see docs/completion/fc-monitor.md for the sizes.
+// Counts only are printed; an employer appears as employer-xxxxx.
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { probe, paced, allowed, robotsRules, readPage, addressesOf, jobPostingsIn, UA_PROBE } from "./careersprobe.mjs";
+
+const DAY = 86_400_000;
+
+// ---------------------------------------------------------------------------
+// Domains: one look per registrable domain.
+// ---------------------------------------------------------------------------
+// Second-level suffixes under which a name is registered one label further in
+// (a short list: the cold tier is US records, so the US locality names matter).
+const MULTI = new Set(["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br", "com.mx", "co.in", "co.za", "com.cn", "co.il", "com.sg"]);
+const US_INNER = new Set(["k12", "cc", "lib", "tec", "state", "dst", "cog", "mus", "gen"]);
+
+/** The registrable domain of a host or address ("careers.acme.com" -> "acme.com"; "twp.x.nj.us" -> "x.nj.us"). */
+export function registrableDomain(raw) {
+  let h = String(raw ?? "").trim().toLowerCase();
+  if (!h) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//.test(h)) {
+    try { h = new URL(h).hostname; } catch { return null; }
+  }
+  h = h.split("/")[0].split(":")[0].replace(/\.$/, "").replace(/^www\d*\./, "");
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(h)) return null;
+  const p = h.split(".");
+  if (p.length <= 2) return h;
+  if (p.at(-1) === "us" && /^[a-z]{2}$/.test(p.at(-2))) {
+    // city.nj.us, and k12/cc/lib.nj.us one further in.
+    if (US_INNER.has(p.at(-3)) && p.length >= 4) return p.slice(-4).join(".");
+    return p.slice(-3).join(".");
+  }
+  if (MULTI.has(p.slice(-2).join("."))) return p.slice(-3).join(".");
+  return p.slice(-2).join(".");
+}
+
+/**
+ * The list cut to one row per registrable domain: the most promising row
+ * stands for the domain, the others ride along (`members`), so one look
+ * answers for every location and employer on it.
+ */
+export function dedupByDomain(rows) {
+  const by = new Map();
+  let dropped = 0;
+  for (const r of rows ?? []) {
+    const d = registrableDomain(r?.domain ?? r?.careers_url);
+    if (!d) { dropped++; continue; }
+    const have = by.get(d);
+    if (!have) { by.set(d, { ...r, domain: d, members: 1 }); continue; }
+    have.members++;
+    if ((Number(r.promise) || 0) > (Number(have.promise) || 0)) by.set(d, { ...r, domain: d, members: have.members });
+  }
+  return { rows: [...by.values()], shared: [...by.values()].reduce((n, r) => n + r.members - 1, 0), dropped };
+}
+
+// ---------------------------------------------------------------------------
+// Geography: partitions, priority, the owner's shares.
+// ---------------------------------------------------------------------------
+// NJ's ZIP3s for its counties (the cold tier keeps ZIP3, not the county).
+// tier 0: the priority counties (Monmouth, Middlesex, Ocean, Mercer, Somerset,
+// Union); tier 1: the counties around them; tier 2: the rest of NJ.
+// A ZIP3 spans county lines; each is put where most of it lies.
+export const NJ_ZIP3 = {
+  "077": 0, "087": 0, "088": 0, "089": 0, "085": 0, "086": 0, "070": 0, "072": 0,
+  "079": 1, "071": 1, "073": 1, "080": 1, "078": 1,
+  "074": 2, "075": 2, "076": 2, "081": 2, "082": 2, "083": 2, "084": 2,
+};
+const EAST = ["CT", "MA", "RI", "NH", "VT", "ME", "DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL"];
+
+/** The owner's region for a state: nj, ny_pa, east (the rest of the East Coast), remote (anything else). */
+export function regionOf(state) {
+  const s = String(state ?? "").toUpperCase();
+  if (s === "NJ") return "nj";
+  if (s === "NY" || s === "PA") return "ny_pa";
+  if (EAST.includes(s)) return "east";
+  return "remote";
+}
+
+/** 0 NJ priority counties, 1 NJ around them, 2 rest of NJ, 3 NY/PA, 4 East Coast, 5 elsewhere. */
+export function geoRank(row) {
+  const s = String(row?.state ?? "").toUpperCase();
+  if (s === "NJ") return NJ_ZIP3[String(row?.zip3 ?? "")] ?? 2;
+  const r = regionOf(s);
+  return r === "ny_pa" ? 3 : r === "east" ? 4 : 5;
+}
+
+/** A row's partition: state and ZIP3. */
+export function partitionKey(row) {
+  return `${String(row?.state ?? "XX").toUpperCase()}-${/^\d{3}$/.test(String(row?.zip3 ?? "")) ? row.zip3 : "xxx"}`;
+}
+
+export const MAX_SHARDS = 8;
+/**
+ * Partitions packed into at most n shards (never more than MAX_SHARDS), whole
+ * partitions only, in priority order, each shard about the same size.
+ * Returns { shards: [{ id, partitions, employers }], of: { partition: shard id } }.
+ */
+export function planShards(rows, n) {
+  const k = Math.max(1, Math.min(MAX_SHARDS, Math.floor(Number(n) || 1)));
+  const count = new Map();
+  const rank = new Map();
+  for (const r of rows ?? []) {
+    const p = partitionKey(r);
+    count.set(p, (count.get(p) ?? 0) + 1);
+    rank.set(p, Math.min(rank.get(p) ?? 9, geoRank(r)));
+  }
+  const parts = [...count.keys()].sort((a, b) => rank.get(a) - rank.get(b) || (a < b ? -1 : a > b ? 1 : 0));
+  const total = [...count.values()].reduce((a, b) => a + b, 0);
+  const shards = Array.from({ length: k }, (_, i) => ({ id: `s${i}`, partitions: [], employers: 0 }));
+  let i = 0;
+  let done = 0;
+  for (const p of parts) {
+    // Move on once this shard holds its share of what is left to place.
+    const left = shards.length - i;
+    if (i < k - 1 && shards[i].employers > 0 && shards[i].employers >= (total - done + shards[i].employers) / left) i++;
+    shards[i].partitions.push(p);
+    shards[i].employers += count.get(p);
+    done += count.get(p);
+  }
+  const used = shards.filter((s) => s.partitions.length);
+  const of = {};
+  for (const s of used) for (const p of s.partitions) of[p] = s.id;
+  return { shards: used, of };
+}
+
+/** The shard a row belongs to under a plan (null: a partition the plan never saw). */
+export function shardOf(row, plan) {
+  return plan?.of?.[partitionKey(row)] ?? null;
+}
+
+/** The owner's shares of each run's looks. */
+export const SHARES = { nj: 0.6, ny_pa: 0.2, east: 0.15, remote: 0.05 };
+
+/**
+ * How many looks each region gets out of `budget`: the shares, with what a
+ * region cannot use (fewer due than its share) passed to the others in
+ * proportion to their shares, so no look is wasted and none is taken from
+ * a region that has work.
+ *   due  { region: employers due }
+ */
+export function allocateLooks(budget, due, shares = SHARES) {
+  const out = Object.fromEntries(Object.keys(shares).map((r) => [r, 0]));
+  let left = Math.max(0, Math.floor(budget));
+  let open = Object.keys(shares).filter((r) => (due[r] ?? 0) > 0);
+  while (left > 0 && open.length) {
+    const w = open.reduce((s, r) => s + shares[r], 0) || open.length;
+    let given = 0;
+    for (const r of open) {
+      const want = Math.max(1, Math.floor((left * (shares[r] || 1 / open.length)) / w));
+      const g = Math.min(want, (due[r] ?? 0) - out[r], left - given);
+      out[r] += g;
+      given += g;
+    }
+    left -= given;
+    open = open.filter((r) => out[r] < (due[r] ?? 0));
+    if (!given) break;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Back-off and the order of looks.
+// ---------------------------------------------------------------------------
+// Verdicts, one letter each (the cache stays small):
+//   B a hiring system the applier reads, its own list answered with openings
+//   b such a system seen, its list empty or not confirmed
+//   S a system with a reader of its own (READ_SYSTEMS)
+//   A a system an adapter is being built for (ADP, Paylocity, UKG)
+//   O another system (named, not applied through)
+//   J JobPosting markup on the employer's own pages within 30 days
+//   C a careers page, nothing recognised on it
+//   N nothing found
+//   R refused (401/403/429)       X robots.txt says no       D no answer
+export const ACTIVE = new Set(["B", "S", "J"]);
+export const BACKOFF_DAYS = [7, 14, 30, 60];
+
+/** Days until an employer is looked at again. */
+export function intervalDays(entry, { near = false } = {}) {
+  if (!entry) return 0;
+  if (ACTIVE.has(entry.v)) return near ? 1 : 3;
+  if (entry.v === "R") return entry.k > 0 ? 60 : 30; // a refusal is honoured: a month, then two
+  if (entry.v === "X") return 60;
+  return BACKOFF_DAYS[Math.min(BACKOFF_DAYS.length - 1, Math.max(0, entry.k ?? 0))];
+}
+
+/** The back-off step after a look: back to the start when hiring or changed, else one step further. */
+export function nextStep(prev, verdict, changed) {
+  if (ACTIVE.has(verdict) || changed || !prev) return 0;
+  if (verdict === "R") return prev.v === "R" ? 1 : 0;
+  return Math.min(BACKOFF_DAYS.length - 1, (prev.k ?? 0) + 1);
+}
+
+export const dayOf = (ms) => Math.floor(ms / DAY);
+export function isDue(entry, today, opts) {
+  return !entry || today - (entry.t ?? 0) >= intervalDays(entry, opts);
+}
+
+/**
+ * The looks of a run: what is due, hiring first, then the priority counties,
+ * the counties around them, the rest of NJ, NY/PA, the East Coast, then
+ * promise; spread over the regions by the shares; at most `budget`.
+ */
+export function orderLooks(rows, cache, { today, budget = Infinity, shares = SHARES, near = () => false, relookAll = false } = {}) {
+  const due = [];
+  for (const r of rows ?? []) {
+    const e = cache.get(r.domain);
+    // relookAll (the benchmark's second run only): every cached employer again, nothing new.
+    if (relookAll ? Boolean(e) : isDue(e, today, { near: near(r) })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
+  }
+  due.sort((a, b) => b.active - a.active || a.g - b.g || b.fresh - a.fresh || b.p - a.p);
+  const byRegion = {};
+  for (const d of due) (byRegion[regionOf(d.r.state)] ??= []).push(d.r);
+  const cap = Number.isFinite(budget) ? budget : due.length;
+  const counts = Object.fromEntries(Object.entries(byRegion).map(([k, v]) => [k, v.length]));
+  const take = allocateLooks(cap, counts, shares);
+  // Interleaved by share, so a run cut short by its time budget still keeps the mix.
+  const queues = Object.fromEntries(Object.keys(take).map((k) => [k, (byRegion[k] ?? []).slice(0, take[k])]));
+  const out = [];
+  const used = Object.fromEntries(Object.keys(take).map((k) => [k, 0]));
+  const total = Object.values(take).reduce((a, b) => a + b, 0);
+  while (out.length < total) {
+    let best = null;
+    for (const k of Object.keys(queues)) {
+      if (used[k] >= queues[k].length) continue;
+      const lag = (out.length + 1) * (take[k] / total) - used[k];
+      if (!best || lag > best.lag) best = { k, lag };
+    }
+    if (!best) break;
+    out.push(queues[best.k][used[best.k]++]);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Change detection.
+// ---------------------------------------------------------------------------
+/**
+ * A page's fingerprint: what it names (addresses) and its JobPosting count
+ * and the visible words, with long numbers (timestamps, build ids, nonces)
+ * left out, so a page whose only change is a token reads the same.
+ */
+export function pageHash(html, url) {
+  const text = String(html ?? "");
+  const addrs = addressesOf(text, url || "https://x.invalid/").map((u) => u.replace(/[?#].*$/, "")).sort();
+  const jp = jobPostingsIn(text);
+  const words = text
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\b[0-9a-f]{8,}\b|\d{6,}/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return crypto.createHash("sha1").update(`${[...new Set(addrs)].join("\n")}\u0000${jp.count}|${jp.newest}\u0000${words}`).digest("hex").slice(0, 12);
+}
+
+/** The validators to send back for a cached page (only for the same address). */
+export function condHeaders(entry, url) {
+  if (!entry || !entry.u || entry.u !== url) return {};
+  const h = {};
+  if (entry.e) h["If-None-Match"] = entry.e;
+  if (entry.m) h["If-Modified-Since"] = entry.m;
+  return h;
+}
+
+/** What a fresh answer says against the cache: new, same (304 or same validator or same fingerprint), or changed. */
+export function changeOf(entry, resp) {
+  if (!entry || !entry.h) return "new";
+  if (resp.status === 304) return "same";
+  if (entry.e && resp.etag && entry.e === resp.etag) return "same";
+  if (resp.hash && resp.hash === entry.h) return "same";
+  return "changed";
+}
+
+// ---------------------------------------------------------------------------
+// Verdicts and routes.
+// ---------------------------------------------------------------------------
+const READ = new Set(["oracle", "successfactors", "icims", "bamboohr", "jazzhr", "recruitee", "pinpoint", "teamtailor", "eightfold"]);
+const ADAPTER = new Set(["adp", "paylocity", "ukg"]);
+
+/** One letter for what the plain look found (see ACTIVE above). boardCount: the board's own list (null: not answered). */
+export function verdictOf(res, { boardCount = null, since = Date.now() - 30 * DAY } = {}) {
+  if (res.refused) return "R";
+  if (res.answered === 0) return "D";
+  if (res.feeds?.length) return boardCount > 0 ? "B" : "b";
+  if (res.others?.size) {
+    const top = [...res.others.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    return READ.has(top) ? "S" : ADAPTER.has(top) ? "A" : "O";
+  }
+  if (res.postings?.count && res.postings.newest && Date.parse(res.postings.newest) >= since) return "J";
+  if (res.robotsNo && !res.careersUrl) return "X";
+  if (res.careersUrl || res.postings?.count) return "C";
+  if ((res.requests ?? 0) <= 1) return "D";
+  return "N";
+}
+
+/**
+ * Where each verdict goes in the existing path. Nothing here writes: the
+ * resolver (resolve.mjs, MONITOR_FOUND) takes what is handed on, checks a
+ * board against its own list and the employer's name (bestFeed), and saves
+ * through its own path; scoring, eligibility, places, caps, STOP and the
+ * human-check rules are the existing ones after that.
+ */
+export const ROUTES = {
+  B: "hand on: the resolver checks the board's own list and the name, then companies -> quick reader -> scoring -> queue -> apply",
+  b: "hand on: the browser (board seen, list empty or unconfirmed)",
+  S: "hand on: the resolver notes the system; its own reader reads it",
+  A: "hand on: the resolver notes it for its adapter's queue",
+  J: "hand on: the browser first (hiring on its own pages); else the own-site reader",
+  C: "browser when there is room (undecided), else looked at again later",
+  N: "looked at again later (backing off)",
+  O: "counted (a system the applier does not handle); looked at again later",
+  R: "left alone (refused), a month",
+  X: "left alone (robots.txt), two months",
+  D: "looked at again later (no answer)",
+};
+/** Whether a look is handed to the resolver now: a system or hiring seen, new or changed since the last look. */
+export function handOn(verdict, change) {
+  return ["B", "b", "S", "A", "J"].includes(verdict) && change !== "same";
+}
+/** The browser's order for what the plain look left open: hiring signs first, then a careers page, then the rest. */
+export function browserRank(verdict) {
+  return { J: 0, b: 1, C: 2, N: 3 }[verdict] ?? 4;
+}
+
+// ---------------------------------------------------------------------------
+// The cache file: one line per domain, gzipped.
+// ---------------------------------------------------------------------------
+export function encodeCache(map) {
+  const lines = [];
+  for (const [d, e] of map) lines.push(JSON.stringify({ d, ...e }));
+  return zlib.gzipSync(lines.join("\n"), { level: 9 });
+}
+export function decodeCache(buf) {
+  const map = new Map();
+  if (!buf || !buf.length) return map;
+  let text = "";
+  try { text = zlib.gunzipSync(buf, { maxOutputLength: 256 << 20 }).toString("utf8"); } catch { return map; }
+  for (const l of text.split("\n")) {
+    if (!l) continue;
+    try { const { d, ...e } = JSON.parse(l); if (d) map.set(d, e); } catch { /* a broken line is skipped */ }
+  }
+  return map;
+}
+
+// ---------------------------------------------------------------------------
+// The looks themselves.
+// ---------------------------------------------------------------------------
+/** A plain fetch that sends validators and returns them: { status, url, text, etag, lastModified }. */
+export function condFetch({ timeoutMs = 12_000, maxBytes = 1_500_000 } = {}) {
+  return async (url, headers = {}) => {
+    const r = await fetch(url, { headers: { "User-Agent": UA_PROBE, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5", ...headers }, redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
+    const ct = r.headers.get("content-type") ?? "";
+    let text = "";
+    if (r.ok && /text|html|xml|json/i.test(ct || "text")) {
+      const reader = r.body?.getReader();
+      let got = 0;
+      const parts = [];
+      if (reader) {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          got += value.length;
+          parts.push(Buffer.from(value));
+          if (got > maxBytes) { reader.cancel().catch(() => {}); break; }
+        }
+      }
+      text = Buffer.concat(parts).toString("utf8");
+    } else {
+      r.body?.cancel?.().catch(() => {});
+    }
+    return { status: r.status, url: r.url || url, text, etag: r.headers.get("etag"), lastModified: r.headers.get("last-modified") };
+  };
+}
+
+/**
+ * A look again at an employer whose careers page is known: robots.txt (sent
+ * back its validators) and the page (its validators); "not modified" or an
+ * unchanged fingerprint ends it. A page gone (404/410/5xx/no answer) is
+ * looked for afresh by the full pass. Returns null when the full pass is needed.
+ */
+export async function relook(entry, { fetchCond, atsFrom, today }) {
+  const out = { requests: 0, refused: null, robotsNo: false, change: "same", page: null, entry: { ...entry } };
+  let origin;
+  let path;
+  try { const u = new URL(entry.u); origin = u.origin; path = u.pathname + u.search; } catch { return null; }
+  if (entry.rd !== today) {
+    out.requests++;
+    let r;
+    try { r = await fetchCond(`${origin}/robots.txt`, entry.re ? { "If-None-Match": entry.re } : {}); } catch { r = null; }
+    if (r && [401, 403, 429].includes(r.status)) { out.refused = `HTTP ${r.status}`; return out; }
+    if (r && r.status >= 200 && r.status < 300 && !/<html/i.test(r.text.slice(0, 300))) {
+      out.entry.ra = allowed(robotsRules(r.text).rules, path) ? 1 : 0;
+      out.entry.re = r.etag || null;
+    } else if (r && r.status !== 304) {
+      out.entry.ra = 1; // no robots.txt: nothing forbidden
+      out.entry.re = null;
+    }
+    out.entry.rd = today;
+  }
+  if (out.entry.ra === 0) { out.robotsNo = true; return out; }
+  out.requests++;
+  let p;
+  try { p = await fetchCond(entry.u, condHeaders(entry, entry.u)); } catch { return null; }
+  if ([401, 403, 429].includes(p.status)) { out.refused = `HTTP ${p.status}`; return out; }
+  if (p.status === 304) return out;
+  if (p.status < 200 || p.status >= 300) return null;
+  const hash = pageHash(p.text, p.url);
+  out.change = changeOf(entry, { status: p.status, etag: p.etag, hash });
+  out.entry.e = p.etag || null;
+  out.entry.m = p.lastModified || null;
+  out.entry.h = hash;
+  if (out.change === "changed") out.page = readPage(p.text, p.url, atsFrom);
+  return out;
+}
+
+/**
+ * Openings on a board's own public list, asked with this tool's own name;
+ * `fetchJson(url, init)` is paced (the lists' hosts are shared by every
+ * shard: their gap is the per-host gap times the shards). null: no answer.
+ */
+export const BOARD_LIST = {
+  greenhouse: (t) => [`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t.token)}/jobs`, (j) => (Array.isArray(j?.jobs) ? j.jobs.length : null)],
+  lever: (t) => [`https://api.lever.co/v0/postings/${encodeURIComponent(t.token)}?mode=json&limit=50`, (j) => (Array.isArray(j) ? j.length : null)],
+  ashby: (t) => [`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(t.token)}`, (j) => (Array.isArray(j?.jobs) ? j.jobs.length : null)],
+  smartrecruiters: (t) => [`https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(t.token)}/postings?limit=1`, (j) => (typeof j?.totalFound === "number" ? j.totalFound : null)],
+  workable: (t) => [`https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(t.token)}`, (j) => (Array.isArray(j?.jobs) ? j.jobs.length : null)],
+};
+export async function boardCount(t, fetchJson) {
+  try {
+    if (t.ats === "workday") {
+      const j = await fetchJson(`https://${t.token}.${t.pod}.myworkdayjobs.com/wday/cxs/${t.token}/${t.site}/jobs`, { method: "POST", body: JSON.stringify({ appliedFacets: {}, limit: 1, offset: 0, searchText: "" }) });
+      return typeof j?.total === "number" ? j.total : null;
+    }
+    const spec = BOARD_LIST[t.ats]?.(t);
+    if (!spec) return null;
+    return spec[1](await fetchJson(spec[0], {}));
+  } catch {
+    return null;
+  }
+}
+/** The plain JSON fetch for boardCount: own User-Agent; a refusal or error answers null. */
+export function jsonFetch({ timeoutMs = 12_000 } = {}) {
+  return async (url, init = {}) => {
+    const r = await fetch(url, { ...init, headers: { "User-Agent": UA_PROBE, Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) { r.body?.cancel?.().catch(() => {}); return null; }
+    return await r.json().catch(() => null);
+  };
+}
+
+/**
+ * One shard's run: the due employers in order, `concurrency` at a time, within
+ * the time budget. Returns { stats, found, cache }; `found` is what is handed on
+ * (with the plain look's answer, so the resolver does not ask again).
+ *   listCount(feed) -> openings on the board's own list, or null
+ */
+export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false } = {}) {
+  const started = now();
+  const today = dayOf(started);
+  const order = orderLooks(rows, cache, { today, budget: maxLooks, near, relookAll });
+  const pf = paced(fetchCond);
+  const stats = { listed: rows.length, due: order.length, looked: 0, relooks: 0, full: 0, requests: 0, unchanged: 0, changed: 0, fresh: 0, refused: 0, robots_no: 0, verdicts: {}, handed_on: 0, browser_wanted: 0, board_lists: 0, by_region: {} };
+  const found = [];
+  let i = 0;
+  const worker = async () => {
+    for (;;) {
+      if (now() - started > budgetMs) return;
+      const r = order[i++];
+      if (!r) return;
+      const prev = cache.get(r.domain);
+      let verdict = prev?.v ?? null;
+      let change = "new";
+      let entry = { ...(prev ?? {}) };
+      let res = null;
+      try {
+        // A look again: the known page, conditionally.
+        const again = prev?.u && !["R", "X", "D", "N"].includes(prev.v) ? await relook(prev, { fetchCond: pf, atsFrom, today }) : null;
+        if (again) {
+          stats.relooks++;
+          stats.requests += again.requests;
+          entry = again.entry;
+          if (again.refused) { verdict = "R"; change = prev.v === "R" ? "same" : "changed"; }
+          else if (again.robotsNo) { verdict = "X"; change = prev.v === "X" ? "same" : "changed"; }
+          else if (again.change === "same") { change = "same"; }
+          else {
+            change = "changed";
+            const pg = again.page;
+            res = { feeds: pg.feeds, others: pg.others, hosts: pg.hosts, postings: pg.postings, careersUrl: prev.u, requests: again.requests, refused: null, robotsNo: false };
+          }
+        } else {
+          // The full plain pass (careersprobe.probe), the validators of the page that answered kept.
+          stats.full++;
+          const pages = new Map();
+          let answered = 0;
+          const rec = async (u) => {
+            const x = await pf(u);
+            answered++;
+            if (x && x.status >= 200 && x.status < 300 && x.text) pages.set(x.url, { e: x.etag || null, m: x.lastModified || null, h: pageHash(x.text, x.url) });
+            return x;
+          };
+          res = await probe({ careers_url: r.careers_url ?? `https://${r.domain}/careers` }, { fetchText: rec, atsFrom });
+          res.answered = answered;
+          stats.requests += res.requests;
+          const pg = res.careersUrl ? pages.get(res.careersUrl) : null;
+          entry = { u: res.careersUrl ?? null, e: pg?.e ?? null, m: pg?.m ?? null, rd: today, ra: res.robotsNo && !res.careersUrl ? 0 : 1, re: null };
+          entry.h = pg?.h ?? null;
+          change = !prev ? "new" : prev.h && entry.h === prev.h && prev.v ? "same" : "changed";
+        }
+        if (res) {
+          let count = null;
+          if (res.feeds.length) {
+            for (const f of res.feeds.slice(0, 2)) {
+              stats.board_lists++;
+              stats.requests++;
+              count = await listCount(f).catch(() => null);
+              if (count != null) break;
+            }
+          }
+          verdict = verdictOf(res, { boardCount: count, since: started - 30 * DAY });
+          if (!prev) change = "new";
+          else if (prev.v !== verdict) change = "changed";
+          entry.s = res.feeds[0] ? `${res.feeds[0].ats}` : res.others.size ? [...res.others.entries()].sort((a, b) => b[1] - a[1])[0][0] : null;
+          entry.n = count ?? res.postings?.count ?? 0;
+          if (handOn(verdict, change)) {
+            found.push({
+              name: r.name, domain: r.domain, state: r.state, zip3: r.zip3 ?? null, promise: r.promise ?? 0, careers_url: r.careers_url ?? `https://${r.domain}/careers`, v: verdict,
+              probe: { feeds: res.feeds, others: [...res.others.entries()], hosts: [...res.hosts.entries()], postings: res.postings, careersUrl: res.careersUrl, requests: res.requests },
+            });
+            stats.handed_on++;
+          } else if (["C", "N"].includes(verdict) && change !== "same") stats.browser_wanted++;
+        }
+      } catch {
+        verdict = verdict ?? "D";
+      }
+      if (change === "same") stats.unchanged++;
+      else if (change === "new") stats.fresh++;
+      else stats.changed++;
+      if (verdict === "R") stats.refused++;
+      if (verdict === "X") stats.robots_no++;
+      stats.looked++;
+      stats.verdicts[verdict] = (stats.verdicts[verdict] ?? 0) + 1;
+      const reg = regionOf(r.state);
+      stats.by_region[reg] = (stats.by_region[reg] ?? 0) + 1;
+      cache.set(r.domain, { ...entry, v: verdict, t: today, k: nextStep(prev, verdict, change === "changed") });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  stats.seconds = Math.round((now() - started) / 1000);
+  stats.left_due = Math.max(0, order.length - stats.looked);
+  return { stats, found, cache };
+}
+
+/** An employer's public label in logs: employer- and five letters of a hash, never its name or domain. */
+export function label(domain) {
+  return `employer-${crypto.createHash("sha1").update(String(domain)).digest("hex").slice(0, 5)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Command line (resolve.yml):
+//   node monitor.mjs --plan list.ndjson.gz --shards 4 --out plan.json
+//   node monitor.mjs --shard s0 --list list.ndjson.gz --plan plan.json --cache c.gz --minutes 40 --found found.ndjson --stats stats.json
+//   node monitor.mjs --report DIR      (the shards' stats, added up)
+// ---------------------------------------------------------------------------
+if (process.argv[1]?.endsWith("monitor.mjs")) {
+  main().then(() => process.exit(0), (e) => { console.error(`monitor: ${String(e?.message ?? e).slice(0, 160)}`); process.exit(1); });
+}
+
+async function readList(file) {
+  const fs = await import("node:fs");
+  process.env.NATCAT_IMPORT_ONLY = "1";
+  const { coldEmployers } = await import("./natcat.mjs");
+  const text = zlib.gunzipSync(fs.readFileSync(file), { maxOutputLength: 512 << 20 }).toString("utf8");
+  const rows = [];
+  for (const l of text.split("\n")) {
+    if (!l) continue;
+    let r;
+    try { r = JSON.parse(l); } catch { continue; }
+    // natcat's own reading of a cold record (hiring systems' and job boards' domains left out).
+    const [e] = coldEmployers([r]);
+    if (e) rows.push({ name: e.name, domain: e.domain, careers_url: e.site, state: e.state, zip3: r.zip3 ?? null, promise: e.promise });
+  }
+  return dedupByDomain(rows);
+}
+
+async function main() {
+  (await import("./quiet.mjs")).guardLogs();
+  const fs = await import("node:fs");
+  const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+  if (process.argv.includes("--plan") && !process.argv.includes("--shard")) {
+    const { rows, shared, dropped } = await readList(arg("--plan"));
+    const plan = planShards(rows, Number(arg("--shards", 4)));
+    fs.writeFileSync(arg("--out", "plan.json"), JSON.stringify(plan));
+    const tiers = [0, 0, 0, 0, 0, 0];
+    for (const r of rows) tiers[geoRank(r)]++;
+    console.log(`plan: ${rows.length} domain(s) (${shared} more record(s) share one; ${dropped} without a usable domain); by priority: nj counties ${tiers[0]}, around ${tiers[1]}, rest of nj ${tiers[2]}, ny/pa ${tiers[3]}, east ${tiers[4]}, other ${tiers[5]}`);
+    for (const s of plan.shards) console.log(`  ${s.id}: ${s.employers} domain(s) in ${s.partitions.length} partition(s)`);
+    if (arg("--matrix")) fs.writeFileSync(arg("--matrix"), JSON.stringify(plan.shards.map((s) => s.id)));
+    return;
+  }
+  if (process.argv.includes("--report")) {
+    const dir = arg("--report");
+    const all = [];
+    for (const f of fs.readdirSync(dir, { recursive: true })) if (String(f).endsWith("stats.json")) all.push(JSON.parse(fs.readFileSync(`${dir}/${f}`, "utf8")));
+    const sum = {};
+    for (const s of all) for (const [k, v] of Object.entries(s)) {
+      if (typeof v === "number") sum[k] = (sum[k] ?? 0) + v;
+      else if (v && typeof v === "object") { sum[k] ??= {}; for (const [a, b] of Object.entries(v)) if (typeof b === "number") sum[k][a] = (sum[k][a] ?? 0) + b; }
+    }
+    const secs = Math.max(...all.map((s) => s.seconds || 0), 1);
+    console.log(`monitor: ${all.length} shard(s); ${sum.looked ?? 0} domain(s) looked at in ${secs} s wall (${Math.round(((sum.looked ?? 0) / secs) * 3600)} an hour all shards), ${sum.requests ?? 0} request(s) (${((sum.requests ?? 0) / Math.max(1, sum.looked ?? 0)).toFixed(2)} a domain)`);
+    console.log(`  ${JSON.stringify(sum)}`);
+    return;
+  }
+  const shard = arg("--shard");
+  const { rows } = await readList(arg("--list"));
+  const plan = JSON.parse(fs.readFileSync(arg("--plan"), "utf8"));
+  const mine = rows.filter((r) => shardOf(r, plan) === shard);
+  const cacheFile = arg("--cache");
+  const cache = decodeCache(cacheFile && fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile) : null);
+  const before = cache.size;
+  process.env.RESOLVE_IMPORT_ONLY = "1";
+  const { atsFrom } = await import("./resolve.mjs");
+  const shards = Math.max(1, (plan.shards ?? []).length);
+  const boardFetch = paced(jsonFetch(), { gapMs: 1500 * shards });
+  const nearStates = new Set(String(process.env.MONITOR_NEAR || "NJ").toUpperCase().split(/[,\s]+/).filter(Boolean));
+  const t0 = Date.now();
+  const { stats, found } = await runShard(mine, {
+    cache, fetchCond: condFetch(), atsFrom,
+    listCount: (f) => boardCount(f, boardFetch),
+    concurrency: Number(arg("--concurrency", 24)), budgetMs: Number(arg("--minutes", 40)) * 60_000,
+    maxLooks: Number(arg("--max", Infinity)), near: (r) => nearStates.has(String(r.state).toUpperCase()),
+    relookAll: process.argv.includes("--relook-all"),
+  });
+  stats.shard = shard;
+  stats.cache_before = before;
+  stats.cache_after = cache.size;
+  stats.wall_seconds = Math.round((Date.now() - t0) / 1000);
+  if (cacheFile) fs.writeFileSync(cacheFile, encodeCache(cache));
+  stats.cache_bytes = cacheFile && fs.existsSync(cacheFile) ? fs.statSync(cacheFile).size : 0;
+  if (arg("--found")) fs.writeFileSync(arg("--found"), found.map((f) => JSON.stringify(f)).join("\n") + (found.length ? "\n" : ""));
+  if (arg("--stats")) fs.writeFileSync(arg("--stats"), JSON.stringify(stats));
+  const { shard: _s, ...rest } = stats;
+  console.log(`shard ${shard}: ${mine.length} domain(s) in it, ${stats.due} due, ${stats.looked} looked at in ${stats.seconds} s (${Math.round((stats.looked / Math.max(1, stats.seconds)) * 3600)} an hour), ${stats.requests} request(s)`);
+  console.log(`  ${JSON.stringify(rest)}`);
+}
