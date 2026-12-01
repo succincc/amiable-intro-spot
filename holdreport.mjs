@@ -238,7 +238,8 @@ export async function main() {
   const narrower = (next) => (e) => { if (/DB 400/.test(String(e?.message))) return next(); throw e; };
   const rows = (await pages(`${where}&select=${base},submitted_at,send_hold,reoffered_for`)
     .catch(narrower(() => pages(`${where}&select=${base},submitted_at,send_hold`)))
-    .catch(narrower(() => pages(`${where}&select=${base}`))))
+    .catch(narrower(() => pages(`${where}&select=${base}`)))
+    .catch(narrower(() => pages(`${where}&select=${base.replace(",source,url", "")}`))))
     .filter((r) => r.help_reason !== "apply_yourself");
   hideNames(rows.map((r) => r.company).filter(Boolean));
   const d = encodeURIComponent(new Date(new Date(now).setUTCHours(0, 0, 0, 0)).toISOString());
