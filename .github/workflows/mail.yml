@@ -17,15 +17,24 @@ name: mail
 
 on:
   workflow_dispatch:
+    inputs:
+      audit:
+        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, notices, corpus). Counts only; never writes."
+        required: false
+        default: ""
   schedule:
     - cron: "17 * * * *"
 
 concurrency:
-  group: applypilot-mail
+  group: applypilot-mail-${{ inputs.audit || 'tick' }}
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   mail:
+    if: ${{ !inputs.audit }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -53,4 +62,56 @@ jobs:
             200) exit 0 ;;
             404) echo "the panel does not have this yet: it needs a publish."; exit 0 ;;
             *) exit 1 ;;
+          esac
+
+  # The mail reader measured, by hand only, per person from their own rows
+  # (forusers.mjs signs in as the owner and names each approved person in
+  # turn; the database shows each round that person's rows and nobody
+  # else's). Reads only: the reconciler runs here in report mode, never with
+  # --apply. Counts only: never an address, a subject or a word of any mail.
+  audit:
+    if: ${{ inputs.audit }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The notices diagnosis reads the published build's own reader beside
+      # the reader as it is now: the commit whose release marker matches the
+      # live /version.json (release.mjs), checked out apart, read only.
+      - name: The published build's sources, for the notices diagnosis
+        if: ${{ inputs.audit == 'notices' }}
+        run: |
+          set -uo pipefail
+          live=$(curl -sS --max-time 20 https://applynow.lol/version.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).source||"")}catch{console.log("")}})')
+          sha=""
+          for c in $(git log --format=%H -n 200 -- public/version.json); do
+            if [ "$(git show "$c:public/version.json" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).source||"")}catch{console.log("")}})')" = "$live" ]; then sha=$c; break; fi
+          done
+          if [ -n "$live" ] && [ -n "$sha" ]; then
+            git worktree add -q "$RUNNER_TEMP/live" "$sha"
+            echo "MAILAUDIT_LIVE=$RUNNER_TEMP/live/src/lib" >> "$GITHUB_ENV"
+            echo "published build: release marker found at $(git log -1 --format='%h %cI' "$sha"); online-assessment reading fix (a6d9889) in it: $(git merge-base --is-ancestor a6d9889 "$sha" && echo yes || echo no)"
+          else
+            echo "published build: release marker not matched (live marker ${live:0:12})"
+          fi
+      - name: The audit, per person, in counts
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          AUDIT: ${{ inputs.audit }}
+        run: |
+          set -uo pipefail
+          case "$AUDIT" in
+            mailaudit) node forusers.mjs mailaudit.mjs ;;
+            rejectaudit) node forusers.mjs rejectaudit.mjs ;;
+            notices) node forusers.mjs mailaudit.mjs notices ;;
+            corpus) git show origin/main:src/lib/classify.server.ts > "$RUNNER_TEMP/classify.server.ts" && git show origin/main:src/lib/maillinks.ts > "$RUNNER_TEMP/maillinks.ts" && MAILAUDIT_BASE="$RUNNER_TEMP" node mailaudit.mjs corpus ;;
+            *) echo "unknown audit: $AUDIT"; exit 1 ;;
           esac
