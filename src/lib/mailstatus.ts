@@ -78,15 +78,27 @@ export function coreTitle(title?: string | null): string {
     .trim();
 }
 
-const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9+#&/ ]+/g, " ").replace(/\s+/g, " ");
+const flat = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9+#&/ ]+/g, " ")
+    .replace(/\s+/g, " ");
 
 /** The applications at the employer a message is from or names: by the matchers' own rules. */
 export function employerOf(mail: Mail, apps: App[]): App[] {
-  const best = matchJob(mail, apps) ?? placeReceipt(mail, apps, { byNameOnly: true, withinDays: 3650 })?.id ?? null;
+  const best =
+    matchJob(mail, apps) ??
+    placeReceipt(mail, apps, { byNameOnly: true, withinDays: 3650 })?.id ??
+    null;
   const anchor = best ? apps.find((a) => a.id === best) : null;
   if (!anchor) return [];
   const key = joinedName(anchor.company);
-  return apps.filter((a) => a.id === anchor.id || sameEmployer(a.company, anchor.company) || (key.length >= 4 && joinedName(a.company) === key));
+  return apps.filter(
+    (a) =>
+      a.id === anchor.id ||
+      sameEmployer(a.company, anchor.company) ||
+      (key.length >= 4 && joinedName(a.company) === key),
+  );
 }
 
 /**
@@ -99,17 +111,33 @@ export function placeDecisive(mail: Mail, apps: App[], threadJobs: string[] = []
   // The conversation, where it holds one application and that one is at this employer (or no employer is named).
   if (inThread.length === 1) {
     const held = apps.find((a) => a.id === inThread[0]);
-    if (held && (!group.length || group.some((g) => g.id === held.id))) return { id: held.id, basis: "thread", why: "the conversation's own application", candidates: Math.max(1, group.length) };
+    if (held && (!group.length || group.some((g) => g.id === held.id)))
+      return {
+        id: held.id,
+        basis: "thread",
+        why: "the conversation's own application",
+        candidates: Math.max(1, group.length),
+      };
   }
-  if (!group.length) return { id: null, basis: null, why: "names no employer applied to", candidates: 0 };
+  if (!group.length)
+    return { id: null, basis: null, why: "names no employer applied to", candidates: 0 };
   const words = `${mail.subject ?? ""}\n${withoutLinks(mail.body).slice(0, 6000)}`;
   // The requisition number quoted.
   {
     const said = new Set<string>();
-    for (const m of words.matchAll(/(?:^|[^a-z0-9])(?:j?r|req(?:uisition)?|job[\s_-]?id|job\s+(?:number|no\.?))[\s#:._-]{0,3}(\d{4,})(?![0-9])/gi)) said.add(String(Number(m[1])));
+    for (const m of words.matchAll(
+      /(?:^|[^a-z0-9])(?:j?r|req(?:uisition)?|job[\s_-]?id|job\s+(?:number|no\.?))[\s#:._-]{0,3}(\d{4,})(?![0-9])/gi,
+    ))
+      said.add(String(Number(m[1])));
     if (said.size) {
       const hits = group.filter((a) => requisitionIds(a).some((id) => said.has(id)));
-      if (hits.length === 1) return { id: hits[0]!.id, basis: "requisition", why: "quotes its requisition number", candidates: group.length };
+      if (hits.length === 1)
+        return {
+          id: hits[0]!.id,
+          basis: "requisition",
+          why: "quotes its requisition number",
+          candidates: group.length,
+        };
     }
   }
   // The title named, where only one application at the employer has it.
@@ -121,17 +149,38 @@ export function placeDecisive(mail: Mail, apps: App[], threadJobs: string[] = []
       return (full.length >= 8 && hay.includes(full)) || (core.length >= 8 && hay.includes(core));
     });
     const titles = new Set(named.map((a) => coreTitle(a.title)));
-    if (named.length === 1 || (named.length > 1 && titles.size === 1 && group.filter((a) => coreTitle(a.title) === [...titles][0]).length === 1))
+    if (
+      named.length === 1 ||
+      (named.length > 1 &&
+        titles.size === 1 &&
+        group.filter((a) => coreTitle(a.title) === [...titles][0]).length === 1)
+    )
       return { id: named[0]!.id, basis: "title", why: "names its title", candidates: group.length };
-    if (named.length > 1) return { id: null, basis: null, why: "names a title several applications at this employer share", candidates: group.length };
+    if (named.length > 1)
+      return {
+        id: null,
+        basis: null,
+        why: "names a title several applications at this employer share",
+        candidates: group.length,
+      };
   }
-  if (group.length === 1) return { id: group[0]!.id, basis: "only", why: "the only application at this employer", candidates: 1 };
-  return { id: null, basis: null, why: "several applications at this employer, the message names none", candidates: group.length };
+  if (group.length === 1)
+    return {
+      id: group[0]!.id,
+      basis: "only",
+      why: "the only application at this employer",
+      candidates: 1,
+    };
+  return {
+    id: null,
+    basis: null,
+    why: "several applications at this employer, the message names none",
+    candidates: group.length,
+  };
 }
 
 export type Ruling =
-  | { to: "rejected"; from: string; afterInterview: boolean }
-  | { to: null; held: string };
+  { to: "rejected"; from: string; afterInterview: boolean } | { to: null; held: string };
 
 /**
  * What a rejection received at `at` may do to an application, by the
@@ -142,7 +191,11 @@ export type Ruling =
 export function ruling(
   app: Pick<App, "status"> | null | undefined,
   at: string | null | undefined,
-  history: Array<{ category?: string | null; received_at?: string | null; message_id?: string | null }> = [],
+  history: Array<{
+    category?: string | null;
+    received_at?: string | null;
+    message_id?: string | null;
+  }> = [],
   interviewAt: string | null = null,
   self: string | null = null,
 ): Ruling {
@@ -150,11 +203,18 @@ export function ruling(
   const status = String(app.status ?? "");
   if (status === "offer") return { to: null, held: "an offer stands" };
   if (status === "rejected") return { to: null, held: "already rejected" };
-  if (status === "applied" || status === "needs_help") return { to: "rejected", from: status, afterInterview: false };
+  if (status === "applied" || status === "needs_help")
+    return { to: "rejected", from: status, afterInterview: false };
   if (status === "interview") {
     const when = t(at);
     const later = [
-      ...history.filter((h) => (h.category === "interview" || h.category === "offer") && (!self || h.message_id !== self)).map((h) => t(h.received_at)),
+      ...history
+        .filter(
+          (h) =>
+            (h.category === "interview" || h.category === "offer") &&
+            (!self || h.message_id !== self),
+        )
+        .map((h) => t(h.received_at)),
       t(interviewAt),
     ].filter((x) => Number.isFinite(x));
     if (!Number.isFinite(when)) return { to: null, held: "the rejection's time is not known" };

@@ -72,8 +72,21 @@ export function planRejections({ jobs = [], mail = [], events = [], own = "", li
     } else if (place.id) { target = place.id; how = `attached: ${place.basis}`; }
     else how = `unmatched: ${place.why}`;
 
-    const app = target ? byId.get(target) : null;
-    const r = app ? lib.ruling(app, m.received_at, historyOf.get(target) ?? [], interviewAt.get(target) ?? null, m.message_id) : null;
+    let app = target ? byId.get(target) : null;
+    // This message itself filed as the interview (or offer) that put the
+    // application there: filing it as what it is takes the status back
+    // first (the trigger's walk-back), then the rejection is judged.
+    let misread = false;
+    if (app && m.job_id === target && (m.category === "interview" || m.category === "offer") && app.status === m.category) {
+      const others = (historyOf.get(target) ?? []).filter((h) => h.message_id !== m.message_id);
+      if (!others.some((h) => h.category === m.category)) {
+        misread = true;
+        const back = m.category === "offer" && others.some((h) => h.category === "interview") ? "interview" : others.some((h) => h.category === "rejection") ? "rejected" : "applied";
+        app = { ...app, status: back };
+      }
+    }
+    const r = app ? lib.ruling(app, m.received_at, historyOf.get(target) ?? [], misread && app.status !== "interview" ? null : interviewAt.get(target) ?? null, m.message_id) : null;
+    if (r && misread && r.to === "rejected") r.from = `${m.category} (this message, misread)`;
     const refile = m.category !== "rejection" || (m.kind ?? null) !== kind;
     decisions.push({
       message_id: m.message_id,

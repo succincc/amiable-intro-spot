@@ -311,3 +311,42 @@ describe("the pass that gets what cannot wait in front of the person", () => {
     expect(await readNotices(fakeDb({ profile: [{ id: 1 }] }, { missing: ["urgent_notices"] }))).toMatchObject({ ready: false, live: false });
   });
 });
+
+describe("the daily catch-up: a message an older reader passed by (urgent.server.ts 1b)", () => {
+  // 07:30 UTC on 1 December: the catch-up's hour.
+  const T7 = new Date("2026-12-01T07:30:00Z");
+  const old = (id: string, hoursAgo: number, over: Record<string, unknown> = {}) =>
+    email(id, {
+      // The shape the build live on 30 November filed as an interview and told nobody of.
+      category: "interview",
+      from_addr: "no-reply@ats.example.test",
+      subject: "Next step: online assessment",
+      body: "Hello Sam, the next step in your application is an online assessment. Please complete our online skills assessment using the link below.\n\n[Links in this message]\nhttps://assess.example.test/x",
+      received_at: new Date(T7.getTime() - hoursAgo * 3_600_000).toISOString(),
+      ...over,
+    });
+  const deps = { live: false, send: async () => ({ ok: true }), answered: async () => false };
+
+  it("records it once, as it would have been read on arrival, and never emails it", async () => {
+    const db = fakeDb(world([old("late-1", 100), old("fresh-1", 2)]), { rules });
+    const first = await runUrgent(db, T7, deps);
+    const rows = db.tables["urgent_notices"]!;
+    expect(rows.map((r: any) => [r.message_id, r.kind, r.mode, r.email_state])).toEqual(
+      expect.arrayContaining([["late-1", "assessment", "recorded", "none"], ["fresh-1", "assessment", "recorded", "none"]]),
+    );
+    expect(first.recorded).toBe(2);
+    expect((await runUrgent(db, new Date(T7.getTime() + 600_000), deps)).recorded).toBe(0);
+    expect(db.tables["urgent_notices"]).toHaveLength(2);
+  });
+
+  it("only at its hour, only within fourteen days, and never for a message that asks nothing", async () => {
+    const db = fakeDb(
+      world([old("late-2", 100), old("too-old", 15 * 24), old("code", 100, { category: "action_needed", subject: "Your verification code", body: "Your verification code is 123456." })]),
+      { rules },
+    );
+    await runUrgent(db, new Date("2026-12-01T09:30:00Z"), deps);
+    expect(db.tables["urgent_notices"]).toHaveLength(0);
+    await runUrgent(db, T7, deps);
+    expect(db.tables["urgent_notices"]!.map((r: any) => r.message_id)).toEqual(["late-2"]);
+  });
+});

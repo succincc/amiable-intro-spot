@@ -287,6 +287,65 @@ const R = [
   ["other", "Your interview tips are here", "Download our free guide: 10 questions to ask at the end of every interview."],
 ];
 
+// HELD OUT: written after the rules above were tuned on R, and measured once
+// before any rule was changed for them (docs/completion/fc-mail.md gives
+// that first reading). New wordings only; none is a rewording of R.
+const H = [
+  ["rejection", "Regarding your {role} application", "Hi Sam, thank you for your interest in {co}. Our team has reviewed your application carefully, and we have decided to focus on candidates with more direct industry experience."],
+  ["rejection", "{co} | {role}", "Thank you for applying. This email is to inform you that the hiring team has decided against moving forward with your application."],
+  ["rejection", "Update on {role}", "Sam, I appreciate your patience. The manager has opted for a candidate who has more experience with our systems. I'll be sure to reach out if something else opens up."],
+  ["rejection", "Your application", "We have now reached a decision regarding the {role} vacancy and I am sorry to say that on this occasion you have not been successful."],
+  ["rejection", "{co} hiring decision", "Thank you for your time interviewing with us. We've concluded our search and have extended an offer to another finalist."],
+  ["rejection", "Application outcome", "Thank you for applying to {co}. Unfortunately, we are unable to progress your application at this stage."],
+  ["rejection", "About your application", "We have reviewed your submission and your application will not be moving to the next stage."],
+  ["rejection", "{role} - {co}", "Thank you for your application. Regrettably, we will not be pursuing your candidacy further at this time."],
+  ["rejection", "Thanks for your time", "Hi Sam, thanks for chatting with us last week. After discussing as a team, we don't think it's the right match right now. We'll keep you in mind for future roles."],
+  ["rejection", "Your candidacy at {co}", "Please accept our thanks for your interest. Your candidacy for the {role} position has been closed and you will not progress further in the process."],
+  ["rejection", "{co} Careers: Update", "Your application for {role} was reviewed and has not been selected for further consideration."],
+  ["rejection", "Outcome of your interview", "Thank you for attending the panel interview. The panel has recommended another applicant for appointment to the position."],
+  ["position_closed", "{role} requisition update", "Thank you for applying. Due to a shift in priorities, the {role} requisition has been cancelled and we will not be moving forward with any candidates."],
+  ["position_closed", "Position no longer open", "Hello Sam, the {role} position you applied for is no longer open because the department has been restructured. Thank you for your interest in {co}."],
+  ["position_closed", "Update on your application", "We are writing to let you know the role you applied for has been withdrawn due to internal changes. We appreciate your interest."],
+  ["receipt", "We received your application for {role}", "Hi Sam, this is an automated confirmation that your application for {role} reached us. If your profile fits what we need, someone will get in touch."],
+  ["receipt", "Application submitted", "Thanks! Your application to {co} has been submitted. Please do not reply to this message."],
+  ["receipt", "Thank you, Sam", "We appreciate your interest in {co} and confirm we have your application. If you are not selected, you may not hear back from us, but we will keep your information on file."],
+  ["receipt", "{co} - Thank you for applying", "Thank you for applying for the {role} position. Should your experience be a match, a recruiter will contact you to discuss next steps. If we do not proceed, we will notify you by email."],
+  ["receipt", "Confirmation: {role}", "Your application has been received. Our talent acquisition team will review all applications after the posting closes."],
+  ["receipt", "Thanks for applying to {co}!", "We got your application for {role}. We review applications on a rolling basis and will contact applicants whose experience matches our needs."],
+  ["status_update", "Where things stand", "Hi Sam, a quick update: we are still in the interview process for the {role} role and hope to wrap up by the end of next week. Thanks for your patience."],
+  ["status_update", "{role}: update", "Your application is currently being reviewed by the hiring committee. We will contact you once the review is complete."],
+  ["status_update", "Application in progress", "Thank you for your patience. The {role} search has been delayed due to the holidays, and we expect to resume reviewing applications in January."],
+  ["interview", "Phone interview with {co}", "Hello Sam, I'd like to set up a 30-minute phone interview to talk about the {role} role. Please let me know a few times that work for you this week."],
+  ["interview", "Interview scheduling - {role}", "We are pleased to invite you to the next round of interviews for {role}. Please use the link below to choose a time slot."],
+  ["interview", "Your video interview is booked", "Your video interview with the {co} team has been confirmed for Thursday at 1:00 PM. A calendar invitation is attached."],
+  ["interview", "{role} next steps", "Hi Sam, the team enjoyed reviewing your background and would like to bring you in for an in-person interview. What does your availability look like next week?"],
+  ["recruiter_inquiry", "Exciting opportunity", "Hi Sam, I'm a recruiter at {co} and your experience caught my eye. We're hiring a {role}; would you be open to a short call to learn more?"],
+  ["recruiter_inquiry", "Role at {co}", "Hello Sam, I found your resume online and thought you might be a fit for a {role} opening. Are you open to hearing more?"],
+  ["assessment", "{co} assessment: action needed", "Thank you for applying for {role}. Please complete the online assessment sent to you by our partner within 3 days to continue."],
+  ["assessment", "Complete your skills test", "As the next step in the hiring process, you are invited to complete a skills test. The test link will expire in 5 days."],
+  ["assessment", "One more step", "To move forward, please complete a brief situational judgment questionnaire. It takes 20 minutes."],
+  ["verification_code", "Verify your account", "Use this code to verify your {co} candidate account: 448201."],
+  ["verification_code", "Your login code", "Your career portal login code is 713550. Do not share this code."],
+  ["offer", "Offer letter for {role}", "Hi Sam, congratulations! Attached is your offer letter for the {role} position. Please sign and return it by next Friday."],
+  ["offer", "Great news from {co}", "We are delighted to extend you an offer to join {co} as {role}. Let's schedule a call to discuss the details."],
+  ["other", "Your job search, simplified", "Upload your resume once and apply to hundreds of jobs. Sign up free today."],
+  ["other", "Top companies hiring now", "See 25 companies hiring for roles like {role}, including {co}. Apply before these openings close."],
+  ["other", "Order confirmed", "Thanks for your order! We received your payment and your items will ship soon."],
+  ["other", "Re: weekend plans", "Sounds good, let's meet at 10. Are you available to grab coffee after?"],
+  ["other", "Invitation: alumni networking night", "Join fellow alumni for an evening of networking with local employers. RSVP by Friday."],
+  ["other", "Your application for a credit card", "Thank you for applying for the Rewards card. We have received your application and will make a decision within 7 days."],
+];
+
+/** The held-out set, filled the same way. */
+export function heldOutCorpus() {
+  return H.map(([label, subject, body], i) => {
+    const co = CO[(i * 4 + 3) % CO.length];
+    const role = ROLE[(i * 5 + 2) % ROLE.length];
+    const fill = (s) => s.replaceAll("{co}", co).replaceAll("{role}", role);
+    return { id: 1001 + i, label, subject: fill(subject), body: fill(body), company: co, role };
+  });
+}
+
 /** The corpus, each wording under one employer and one role, cycled. */
 export function mailCorpus() {
   return R.map(([label, subject, body], i) => {
