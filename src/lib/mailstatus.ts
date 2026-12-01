@@ -47,6 +47,7 @@ export type App = {
   applied_at?: string | null;
   submitted_at?: string | null;
   ats?: string | null;
+  location?: string | null;
 };
 export type Mail = {
   message_id: string;
@@ -156,13 +157,37 @@ export function placeDecisive(mail: Mail, apps: App[], threadJobs: string[] = []
         group.filter((a) => coreTitle(a.title) === [...titles][0]).length === 1)
     )
       return { id: named[0]!.id, basis: "title", why: "names its title", candidates: group.length };
-    if (named.length > 1)
+    if (named.length > 1) {
+      // Several applications at the employer with the title it names: one
+      // is still placed where the message also names what tells it from the
+      // others: its employer's full name as written on it (the others' not),
+      // or its place (fc/sec, R4). Two the message cannot tell apart stay
+      // with none: never a guess.
+      const padded = ` ${hay} `;
+      const says = (phrase: string) => phrase.length >= 4 && padded.includes(` ${phrase} `);
+      const fullName = (a: App) => flat(String(a.company ?? "")).trim();
+      const place = (a: App) => flat(String(a.location ?? "").split(",")[0] ?? "").trim();
+      for (const [evidence, of] of [
+        ["its employer's full name", fullName],
+        ["its location", place],
+      ] as const) {
+        const told = named.filter((a) => says(of(a)));
+        const distinct = new Set(named.map(of)).size === named.length;
+        if (told.length === 1 && distinct)
+          return {
+            id: told[0]!.id,
+            basis: "title",
+            why: `names its title and ${evidence}`,
+            candidates: group.length,
+          };
+      }
       return {
         id: null,
         basis: null,
         why: "names a title several applications at this employer share",
         candidates: group.length,
       };
+    }
   }
   if (group.length === 1)
     return {

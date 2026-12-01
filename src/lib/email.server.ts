@@ -67,7 +67,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     // applied to twice resolves to the recent one.
     const { data: jobs } = await supabase
       .from("jobs")
-      .select("id, company, title, status, applied_at, url")
+      .select("id, company, title, status, applied_at, url, location")
       .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
       .order("applied_at", { ascending: false, nullsFirst: false })
       .limit(1000);
