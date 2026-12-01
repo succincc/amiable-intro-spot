@@ -607,6 +607,13 @@ def enrich(con, a, man, work, prev_dir=""):
                     sites.append((k, d, f"declared on Form 990 ({r.get('tax_year') or '?'})"))
                 if r.get("employees"):
                     ev.append((k, r["employees"]))
+        # A declared website kept only when its name resolves (a typo on the return, a lapsed domain: dropped, counted). DNS only: nothing is fetched.
+        import concurrent.futures as _cf
+        names = sorted({d for _, d, _ in sites})
+        with _cf.ThreadPoolExecutor(48) as ex:
+            live = {d for d, ok in zip(names, ex.map(NJE.resolves, names)) if ok}
+        rep["irs_990"]["declared_not_resolving"] = sum(1 for d in names if d not in live)
+        sites = [x for x in sites if x[1] in live]
         rep["irs_990"].update(eins=len(by_ein), returns_matched=len(res), with_website=len(sites), with_employees=len(ev), employees_zero=sum(1 for r in res.values() if r.get("employees") == 0))
         # A few declared websites for the hand check (name, city, domain; sealed by the workflow).
         for k, d, h in sorted(sites, key=lambda x: hashlib.md5(x[0].encode()).hexdigest())[:40]:
@@ -748,7 +755,7 @@ def synthetic(ov_path, con):
         "edisonmachine.test": "<html><title>Edison Machine Works</title><body>Edison Machine Works, Route 1, Edison, NJ 08817. " + "z " * 60 + "</body></html>",
         "raritanvalleybakery.com": "<html><title>Raritan Valley Bakery</title><body>Raritan Valley Bakery, Portland, Oregon. " + "z " * 60 + "</body></html>",
     }
-    NJE.resolves = lambda d: d in pages
+    NJE.resolves = lambda d: d in pages or d == "mercerfoodbank.org"
     NJE.Fetcher.front = lambda self, d: (d, pages[d]) if d in pages else (None, "no page")
     NJE.read_990 = lambda get, eins, work, ua, seconds=0, years=2: ({e: {"website": "https://www.mercerfoodbank.org/", "employees": 25, "tax_year": "2024"} for e in eins if e.endswith("3")}, {"synthetic": True})
     return small, NJS.county_table(cs, "")
