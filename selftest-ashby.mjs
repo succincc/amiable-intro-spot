@@ -25,6 +25,8 @@
 //                 Ashby draws them: two plain buttons and a hidden tick box
 //                 (29 Nov: "Missing entry for required field: Do you have
 //                 experience …").
+//   "docx"      — as "pass", the resume box taking Word files only
+//                 (accept ".doc,.docx"): the resume goes as a .docx.
 //
 // Made-up employer and person. Nothing leaves the machine.
 
@@ -58,7 +60,7 @@ ${mode === "asks" ? `    <div class="ashby-application-form-field-entry"><label 
       <div class="_yesno_f1"><button type="button" class="_option_f1" data-q="auth" data-v="Yes">Yes</button><button type="button" class="_option_f1" data-q="auth" data-v="No">No</button></div>
       <input type="checkbox" name="b1d2c3e4-auth" tabindex="-1" style="display:none"></div>
 ` : ""}    <div class="ashby-application-form-field-entry"><label for="_systemfield_resume" class="ashby-application-form-question-title">Resume<span>*</span></label>
-      <input id="_systemfield_resume" name="_systemfield_resume" type="file" accept=".pdf,.doc,.docx" required></div>
+      <input id="_systemfield_resume" name="_systemfield_resume" type="file" accept="${mode === "docx" ? ".doc,.docx" : ".pdf,.doc,.docx"}" required></div>
     <div style="position:absolute;left:-9999px"><input type="checkbox" tabindex="-1" aria-hidden="true"></div>
     <div id="err" role="alert" style="display:none;color:#b00;margin:12px 16px"></div>
     <div style="margin:16px"><button type="submit" class="ashby-application-form-submit-button">Submit Application</button></div>
@@ -89,6 +91,8 @@ ${mode === "asks" ? `    <div class="ashby-application-form-field-entry"><label 
     e.preventDefault();
     const got = { mode: MODE, name: v("_systemfield_name"), email: v("_systemfield_email"), linkedin: v("69b84b61-6c7b-4e2d-9a1f-0c1d2e3f4a5b"),
       resume: document.getElementById("_systemfield_resume").files[0]?.name ?? null, autofill: document.getElementById("autofill-resume").files[0]?.name ?? null };
+    const rf = document.getElementById("_systemfield_resume").files[0];
+    if (rf) { const head = new Uint8Array(await rf.slice(0, 4).arrayBuffer()); got.resumeZip = head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4; got.resumeBytes = rf.size; }
     got.auth = yesno.auth ?? null;
     got.lead = yesno.lead ?? null;
     const empty = [["Name", got.name], ["Email", got.email], ["Resume", got.resume], ...(MODE === "questions" ? [["Are you legally authorized to work in the United States?", got.auth]] : []), ...(MODE === "asks" ? [["Do you have experience leading distributed compliance teams across time zones?", got.lead]] : [])].filter(([, x]) => !x).map(([k]) => k);
