@@ -8108,5 +8108,111 @@ if (process.features?.typescript) {
       /\} finally \{\n\s+SECOND_PASS\.delete\(job\?\.id\);/.test(src)],
     [true, true, true]);
 }
+{
+  // fc/dbeff: the database-efficiency pieces (descache.mjs, session.mjs, fitwrite batch write, fitrank text parts).
+  const fr = await import("./fitrank.mjs");
+  const dc = await import("./descache.mjs");
+  const fw = await import("./fitwrite.mjs");
+  const os = await import("node:os");
+  const fsx = await import("node:fs");
+  const pathx = await import("node:path");
+  const person = { profile: { resume_text: "EXPERIENCE\nAnalyst - Example (2016 - present)\n- SQL and Excel reports\nSKILLS\nExcel, SQL, Python", years_experience: 8, state: "NJ" }, roles: [{ company: "Example", title: "Analyst", start_date: "2016-06", end_date: null, details: "SQL, Excel" }], search: { titles: ["Analyst"] } };
+  const now = Date.parse("2026-12-01T05:00:00Z");
+  const ctx = fr.personContext(person, now);
+  const jobs = [
+    { id: "a", company: "Acme", title: "Senior Data Analyst", score: 8, posted_at: "2026-11-30T05:00:00Z", description: "Requirements:\n- 5+ years of experience with SQL required\n- Must have Tableau\nPreferred:\n- Power BI is a plus\n- Python preferred" },
+    { id: "b", company: "Beta", title: "Clerk", score: 7, posted_at: "2026-10-01T05:00:00Z", salary_min: 30000, salary_max: 40000, description: "<p>Minimum qualifications</p><ul><li>High school diploma</li><li>Forklift certification required</li></ul>" },
+    { id: "c", company: "Gamma", title: "Analyst", score: 9, posted_at: null, description: "" },
+  ];
+  const same = jobs.map((j) => {
+    const plain = fr.fitOf(j, ctx, now);
+    const kept = JSON.parse(JSON.stringify(fr.textInfo(j)));
+    const fromKept = fr.fitOf({ ...j, description: undefined, textInfo: kept }, ctx, now);
+    return JSON.stringify(plain) === JSON.stringify(fromKept);
+  });
+  check("dbeff: the fit from the text read before (kept as JSON) is exactly the fit from reading the text again", same, [true, true, true]);
+  const dir = fsx.mkdtempSync(pathx.join(os.tmpdir(), "dbe-unit-"));
+  const env = { DESC_CACHE_DIR: dir, DESC_CACHE_KEY: "unit-key", AP_ACT_AS: "00000000-0000-4000-8000-000000000002" };
+  const c1 = dc.DescCache.open(env);
+  c1.put("j1", "s1", "Acme", { fit: { main: ["sql"] } });
+  c1.put("j1", "s1", "Acme", { res: { l: "Remote", o: ["NJ"] } });
+  const saved = c1.save();
+  const raw = fsx.readFileSync(dc.cacheFile(env));
+  const c2 = dc.DescCache.open(env);
+  const other = dc.DescCache.open({ ...env, AP_ACT_AS: "" });
+  const wrongKey = dc.DescCache.open({ ...env, DESC_CACHE_KEY: "another" });
+  check("dbeff: the description cache is sealed (no text readable on disk), per person, kept per stamp and employer, let go when either changes",
+    [saved, raw.includes("sql"), JSON.stringify(c2.get("j1", "s1", "Acme")?.fit), c2.get("j1", "s1", "Acme")?.res?.o?.[0], other.size(), wrongKey.size(), c2.get("j1", "s2", "Acme"), c2.size(), dc.DescCache.open({ DESC_CACHE_KEY: "k" }).file, c2.get("j9", null, "x")],
+    [true, false, '{"main":["sql"]}', "NJ", 0, 0, null, 0, null, null]);
+  fsx.rmSync(dir, { recursive: true, force: true });
+  const asked = [];
+  const ids = Array.from({ length: 250 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  const texts = await dc.readTexts(async (p) => { asked.push(p); const got = p.match(/in\.\(([^)]*)\)/)[1].split(","); return got.map((id) => ({ id, description: `t${id.slice(-3)}` })); }, ids, "&status=eq.queued");
+  check("dbeff: texts are read by id in chunks of 100 (short URLs, small IN lists), with the caller's filter", [asked.length, asked.every((p) => p.includes("&status=eq.queued&select=id,description:full_description")), texts.size, texts.get(ids[249])], [3, true, 250, "t249"]);
+  const stampsAsked = [];
+  const stamps = await dc.readStamps(async (p, init) => { stampsAsked.push(JSON.parse(init.body)); const b = JSON.parse(init.body); return b.p_after ? [{ id: "z", stamp: "s" }] : Array.from({ length: 1000 }, (_, i) => ({ id: `i${String(i).padStart(4, "0")}`, stamp: "s" })); }, ["queued"]);
+  check("dbeff: stamps are read in keyset pages of 1,000; no function on the database: nothing kept", [stamps.size, stampsAsked[1]?.p_after, await dc.readStamps(async () => { throw new Error("DB 404"); }, ["queued"])], [1001, "i0999", null]);
+  const calls = [];
+  const batchDb = async (p, init) => { calls.push([p, init?.method]); return JSON.parse(init.body).p_ranks.length; };
+  const many = Array.from({ length: 250 }, (_, i) => ({ id: `q${i}`, fit_rank: 0.5 }));
+  const viaBatch = await fw.writeRanks(batchDb, many);
+  const old = [];
+  const oldDb = async (p, init) => { old.push([p, init?.method]); if (p.startsWith("rpc/")) throw new Error("DB 404"); return [{ id: 1 }]; };
+  const viaPatch = await fw.writeRanks(oldDb, many.slice(0, 3));
+  let thrown = null;
+  try { await fw.writeRanks(async () => { throw new Error("DB 500"); }, many.slice(0, 2)); } catch (e) { thrown = e.message; }
+  check("dbeff: fit ranks written in calls of 50 through set_fit_ranks; without it, one PATCH a posting as before (queued, unpressed); a failure is not taken for an old database",
+    [viaBatch.written, calls.length, calls.every(([p, m]) => p === "rpc/set_fit_ranks" && m === "POST"), viaPatch.written, old.filter(([p]) => p.startsWith("jobs?id=eq.q") && p.endsWith("&status=eq.queued&submitted_at=is.null")).length, thrown, (await fw.writeRanks(batchDb, [])).written],
+    [250, 5, true, 3, 3, "DB 500", 0]);
+}
+{
+  // fc/dbeff: one sign-in per round (session.mjs): a script's password sign-in is answered from the session
+  // forusers handed it; the refresh token never leaves forusers; a child that must refresh signs in for itself once.
+  const ss = await import("./session.mjs");
+  const now = Date.now();
+  const made = [];
+  const real = async (url, init) => { made.push(String(url).split("grant_type=")[1]); return new Response(JSON.stringify({ access_token: `own-${made.length}`, refresh_token: `rt-${made.length}`, expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: "u" } }), { status: 200 }); };
+  const target = { fetch: real };
+  const handed = ss.handoffOf({ access_token: "handed-token", refresh_token: "parent-secret-rt", expires_in: 3600, expires_at: Math.floor(now / 1000) + 3000, user: { id: "u" } });
+  const env = { SUPABASE_URL: "https://db.example.test", APPLYPILOT_EMAIL: "owner@example.test", APPLYPILOT_PASSWORD: "pw", AP_SESSION: JSON.stringify(handed) };
+  const counts = ss.installSession({ env, target });
+  const sign = (body, grant = "password") => target.fetch(`https://db.example.test/auth/v1/token?grant_type=${grant}`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
+  const a = await sign({ email: "owner@example.test", password: "pw" });
+  const b = await sign({ email: "owner@example.test", password: "pw" });
+  const other = await sign({ email: "someone@example.test", password: "x" });
+  const refreshed = await sign({ refresh_token: a.refresh_token }, "refresh_token");
+  const after = await sign({ email: "owner@example.test", password: "pw" });
+  check("dbeff: sign-ins answered from the handed session (no parent refresh token in the child); refresh with the stand-in = one own sign-in, kept; other addresses untouched",
+    [a.access_token, b.access_token, "parent-secret-rt" in handed || JSON.stringify(handed).includes("parent-secret-rt"), a.refresh_token, other.access_token, refreshed.access_token, after.access_token, made, counts.handed, a.expires_in > 2900 && a.expires_in <= 3000],
+    ["handed-token", "handed-token", false, ss.HANDOFF_REFRESH, "own-1", "own-2", "own-2", ["password", "password"], 2, true]);
+  const target2 = { fetch: real };
+  made.length = 0;
+  ss.installSession({ env: { ...env, AP_SESSION: JSON.stringify({ ...handed, expires_at: Math.floor(now / 1000) + 300 }) }, target: target2 });
+  const short = await target2.fetch("https://db.example.test/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email: "owner@example.test", password: "pw" }) }).then((r) => r.json());
+  check("dbeff: a handed session with under ten minutes left is not used: the script signs in itself", [short.access_token, made], ["own-1", ["password"]]);
+  const src = (await import("node:fs")).readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
+  check("dbeff: forusers starts every script with the session preload and hands it the session without the refresh token",
+    [(src.match(/"--import", QUIET, "--import", DBUSE, "--import", SESSION_MOD, script/g) ?? []).length, /env\.AP_SESSION = JSON\.stringify\(handoffOf\(s\)\)/.test(src), /secret\(j\.access_token, j\.refresh_token\)/.test(src)],
+    [2, true, true]);
+}
+{
+  // fc/dbeff: each process's database use counted, one line of counts at exit, and a whole-run ceiling (dbuse.mjs).
+  const du = await import("./dbuse.mjs");
+  const real = async (url) => new Response(String(url).includes("/rest/v1/jobs") ? "[1,2,3]" : "{}", { status: 200, headers: { "content-range": String(url).includes("ranged") ? "0-9/*" : "" } });
+  const target = { fetch: real };
+  const lines = [];
+  const u = du.installUse({ env: { SUPABASE_URL: "https://db.example.test", AP_DB_MAX_REQUESTS: "3" }, target, print: (l) => lines.push(l) });
+  await target.fetch("https://db.example.test/auth/v1/token?grant_type=password", { method: "POST", body: "{}" });
+  await target.fetch("https://db.example.test/rest/v1/jobs?select=id");
+  await target.fetch("https://db.example.test/rest/v1/jobs?ranged=1");
+  await target.fetch("https://db.example.test/rest/v1/rpc/x", { method: "POST", body: "{\"a\":1}" });
+  let refused = null;
+  try { await target.fetch("https://db.example.test/rest/v1/jobs?select=id"); } catch (e) { refused = e?.cause?.code; }
+  await target.fetch("https://elsewhere.example.test/rest/v1/jobs");
+  const line = du.useLine(u);
+  check("dbeff: database use counted per process (requests by method, rows, sign-ins), the ceiling refuses further requests as an unreachable database is met, other hosts untouched, counts only in the line",
+    [u.requests, u.byMethod.GET, u.byMethod.POST, u.rows, u.signIns, refused, u.refused, /ceiling of 3 reached: 1 further/.test(line), /select|jobs|example/.test(line), du.ceilingFrom({}), du.ceilingFrom({ AP_DB_MAX_REQUESTS: "250" })],
+    [3, 2, 1, 13, 1, "DB_BUDGET", 1, true, false, Infinity, 250]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

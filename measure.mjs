@@ -17,6 +17,7 @@
 // Nothing here costs anything, and nothing leaves but place names.
 
 import { allRows } from "./pages.mjs";
+import { DescCache, readStamps, readTexts } from "./descache.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { readLocation, nearest, placesKnown, residency } from "./geo.mjs";
 import { providerPlaces, betterLocation, employerTowns, withEmployerState, vague } from "./placing.mjs";
@@ -387,7 +388,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   // Once — the panel no longer sets these aside, so there are no more.
   if (APPLY) {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    const back = await db(`jobs?status=eq.skipped&skip_reason=like.location%20could%20not%20be%20placed:*&found_at=gte.${encodeURIComponent(since)}`, {
+    const back = await db(`jobs?status=eq.skipped&skip_reason=like.location%20could%20not%20be%20placed:*&found_at=gte.${encodeURIComponent(since)}&select=id`, {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({ status: "new", score: null, score_reason: null, skip_reason: null, distance_miles: null }),
@@ -701,10 +702,32 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   // of them the person's: remote, and still not open to them.
   if (profile?.state) {
     const mine = String(profile.state).trim().toUpperCase();
-    const rows = await allRows(db, "jobs?status=in.(queued,review,new)&remote=is.true&select=id,location,description:full_description", 6000).catch(() => []);
+    // The states each posting keeps itself to depend on its place and its
+    // text alone: worked out once per change of text (descache.mjs), and the
+    // text read only for postings new or changed since.
+    const rows = await allRows(db, "jobs?status=in.(queued,review,new)&remote=is.true&select=id,location,company", 6000).catch(() => []);
+    const stamps = rows.length ? await readStamps(db, ["queued", "review", "new"], true) : null;
+    const stamped = Boolean(stamps);
+    for (const job of rows) job.stamp = stamps?.get(job.id) ?? null;
+    const cache = DescCache.open(process.env);
+    const onlyOf = new Map();
+    for (const job of rows) {
+      const kept = stamped ? cache.get(job.id, job.stamp, job.company) : null;
+      if (kept?.res && kept.res.l === (job.location ?? null)) onlyOf.set(job.id, kept.res.o);
+    }
+    const toRead = rows.filter((j) => !onlyOf.has(j.id)).map((j) => j.id);
+    const texts = await readTexts(db, toRead, "&status=in.(queued,review,new)");
+    for (const job of rows) {
+      if (onlyOf.has(job.id)) continue;
+      const only = residency(job.location, String(texts.get(job.id) ?? "").replace(/<[^>]+>/g, " ").slice(0, 8000));
+      onlyOf.set(job.id, only);
+      if (stamped && texts.has(job.id)) cache.put(job.id, job.stamp, job.company, { res: { l: job.location ?? null, o: only } });
+    }
+    if (APPLY) cache.save();
+    console.log(`remote postings' texts read: ${toRead.length} of ${rows.length}${stamped ? "" : " (no text stamp on this database: every text read)"}`);
     let shut = 0, open = 0, silent = 0;
     for (const job of rows) {
-      const only = residency(job.location, String(job.description ?? "").replace(/<[^>]+>/g, " ").slice(0, 8000));
+      const only = onlyOf.get(job.id);
       if (!only.length) { silent++; continue; }
       const home2 = readLocation(mine).states[0] ?? mine;
       if (only.includes(home2)) { open++; continue; }
