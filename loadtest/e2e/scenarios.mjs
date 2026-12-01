@@ -256,7 +256,9 @@ SCENARIOS["ai-quota"] = async (n) => {
   await stack(n, 4, { extraSql: `update public.profile set tailor_resumes = true;\nupdate public.jobs set description = ${q(longer)};\n${await secretsSql(n, KEY_A, { accounts: false, ownKeys: own })}` });
   const log = `${TMP}/net-ai.jsonl`;
   fs.rmSync(log, { force: true });
-  const r = await round(guarded(log, { GEMINI_API_KEY: SHARED_GEMINI, GROQ_API_KEY: SHARED_GROQ, SEAL_KEY: KEY_A }));
+  // In-house resumes come first by default (inhousefirst.mjs, fc/resume3): with them the model is never
+  // reached and this scenario's spent-quota path would not run. It is the model-first path under test here.
+  const r = await round(guarded(log, { GEMINI_API_KEY: SHARED_GEMINI, GROQ_API_KEY: SHARED_GROQ, SEAL_KEY: KEY_A, RESUME_INHOUSE_FIRST: "off" }));
   const c = await check(n);
   const calls = netLog(log);
   const model = calls.filter((x) => x.kind === "model");

@@ -85,7 +85,7 @@ export function nodePerJob(yamlText) {
  * suites: { checks: { run, jobs: [{ name, conclusion, steps: [{ name, conclusion }] }] }, ... }
  * node22: { ran: bool, allTs: bool }   accept: step names whose skip is accepted
  */
-export function verdict({ suites, node22, accept = [], plan = [] }) {
+export function verdict({ suites, node22, accept = [], plan = [], acceptOrder = [] }) {
   const reasons = [];
   const notRun = [];
   const accepted = [];
@@ -106,7 +106,7 @@ export function verdict({ suites, node22, accept = [], plan = [] }) {
   for (const n of notRun) reasons.push(`not run: ${n}`);
   if (!node22?.ran) reasons.push("checks: the Node 22 job (every TypeScript block) did not run");
   else if (!node22.allTs) reasons.push("checks: the Node 22 job did not run every TypeScript block");
-  for (const m of plan) if (m.outOfOrder) reasons.push(`migration ${m.name} sorts before the base's newest`);
+  for (const m of plan) if (m.outOfOrder && !acceptOrder.includes(m.name)) reasons.push(`migration ${m.name} sorts before the base's newest`);
   return { certified: reasons.length === 0, reasons, accepted };
 }
 
@@ -117,11 +117,13 @@ const git = (...a) => sh("git", a);
 const ghJson = (path) => JSON.parse(sh("gh", ["api", path]));
 
 function argList(argv) {
-  const o = { ref: null, base: "origin/main", accept: [], out: null };
+  const o = { ref: null, base: "origin/main", accept: [], acceptOrder: [], out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--base") o.base = argv[++i];
     else if (a === "--accept-not-run") o.accept.push(argv[++i]);
+    // A migration the base overtook, accepted by name once shown to apply after the base's newer ones (recorded).
+    else if (a === "--accept-out-of-order") o.acceptOrder.push(argv[++i]);
     else if (a === "--out") o.out = argv[++i];
     else if (!o.ref) o.ref = a;
   }
@@ -159,10 +161,28 @@ async function main() {
   const suites = {};
   let node22 = { ran: false, allTs: false };
   for (const s of SUITES) {
-    const run = runs.filter((r) => r.path === `.github/workflows/${s}.yml` && r.status === "completed").sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-    if (!run) { suites[s] = { run: null }; continue; }
-    const jobs = (ghJson(`repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`).jobs ?? []).map((j) => ({ id: j.id, name: j.name, conclusion: j.conclusion, steps: (j.steps ?? []).map((st) => ({ name: st.name, conclusion: st.conclusion })) }));
-    suites[s] = { run: { id: run.id, conclusion: run.conclusion, created: run.created_at }, jobs };
+    // Every completed run of the suite on this commit counts (a scenarios-only e2e beside a sizes one):
+    // any run that did not succeed refuses; a step counts as run when it succeeded in any of them,
+    // failed when it failed in any, and not run only when every run skipped it.
+    const all = runs.filter((r) => r.path === `.github/workflows/${s}.yml` && r.status === "completed").sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (!all.length) { suites[s] = { run: null }; continue; }
+    const byName = new Map();
+    for (const r of all) {
+      for (const j of ghJson(`repos/${REPO}/actions/runs/${r.id}/jobs?per_page=100`).jobs ?? []) {
+        const cur = byName.get(j.name) ?? { id: j.id, name: j.name, conclusion: "success", steps: new Map() };
+        if (j.conclusion !== "success") cur.conclusion = j.conclusion ?? "not finished";
+        for (const st of j.steps ?? []) {
+          const was = cur.steps.get(st.name);
+          const rank = (c) => (c === "failure" || c === "cancelled" ? 3 : c === "success" ? 2 : 1);
+          if (!was || rank(st.conclusion) > rank(was)) cur.steps.set(st.name, st.conclusion);
+        }
+        byName.set(j.name, cur);
+      }
+    }
+    const jobs = [...byName.values()].map((j) => ({ ...j, steps: [...j.steps].map(([name, conclusion]) => ({ name, conclusion })) }));
+    const bad = all.find((r) => r.conclusion !== "success");
+    const run = { id: all.map((r) => r.id).join("+"), conclusion: bad ? bad.conclusion : "success", created: all[0].created_at };
+    suites[s] = { run, jobs };
     if (s === "checks") {
       const j22 = jobs.find((j) => j.name === "applier-node22");
       if (j22?.conclusion === "success") {
@@ -171,7 +191,7 @@ async function main() {
       }
     }
   }
-  const v = verdict({ suites, node22, accept: o.accept, plan });
+  const v = verdict({ suites, node22, accept: o.accept, plan, acceptOrder: o.acceptOrder });
   const L = [];
   L.push(`# Integration certification: ${o.ref} (${sha.slice(0, 7)})`, "");
   L.push(`**${v.certified ? "CERTIFIED" : "NOT certified"}**${v.certified ? "" : `: ${v.reasons.length} reason(s)`}`, "");
@@ -183,7 +203,7 @@ async function main() {
   for (const m of merges.length ? merges : ["(none)"]) L.push(`- ${m}`);
   L.push("", "## Migrations added (in the order they apply)", "");
   if (!plan.length) L.push("- none");
-  for (const m of plan) L.push(`- ${m.name}${m.outOfOrder ? " (OUT OF ORDER)" : ""}${m.deps.length ? `; needs ${m.deps.map((d) => `${d.on} (${d.objects.join(", ")})`).join("; ")}` : ""}`);
+  for (const m of plan) L.push(`- ${m.name}${m.outOfOrder ? (o.acceptOrder.includes(m.name) ? " (out of order: accepted by name, applies after the base's newer migrations)" : " (OUT OF ORDER)") : ""}${m.deps.length ? `; needs ${m.deps.map((d) => `${d.on} (${d.objects.join(", ")})`).join("; ")}` : ""}`);
   L.push("", `Base's newest migration: ${baseMigs.at(-1) ?? "?"}.`, "", "## Runtimes", "");
   L.push(`Playwright ${pins.playwright}, PostgREST ${pins.postgrest}, Postgres ${pins.postgres}.`, "");
   L.push("| Suite | Run | Job | Node | Conclusion |", "|---|---|---|---|---|");
