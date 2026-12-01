@@ -8757,7 +8757,8 @@ if (process.features?.typescript) {
   check("rootcause: the private record keeps evidence, never page text", [rec.cls, rec.evidence.statuses, Object.keys(rec).includes("text"), JSON.stringify(rec).length < 8192], ["bot_wall_akamai", [403], false, true]);
   check("migration: the private record's column is additive and idempotent, no function, no dynamic SQL", (() => { const m = fs.readFileSync(new URL("./supabase/migrations/20261202151500_employer_rootcause.sql", import.meta.url), "utf8"); return [/add column if not exists rootcause jsonb/.test(m), /execute\b/i.test(m), /create (or replace )?function/i.test(m), /drop (table|column)/i.test(m)]; })(), [true, false, false, false]);
 }
-{
+// (Node 22+ only: it imports the panel's TypeScript, which checks.yml's Node 20 cannot; vitest covers it there.)
+if (process.features?.typescript) {
   // fc-mail: the mail reader on the labelled fictional corpus; rejections read on the sentences that decide something; firm placement, the status precedence and the reconciler's plan; the migration's rules; the audit workflow never writes.
   const cl = await import("./src/lib/classify.server.ts");
   const st = await import("./src/lib/mailstatus.ts");
