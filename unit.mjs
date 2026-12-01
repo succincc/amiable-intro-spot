@@ -7879,6 +7879,7 @@ if (process.features?.typescript) {
   const back = mo.readFound(tmp, fs);
   check("monitor: the resolver reads what the shards handed on — once per domain, the plain look back in the probe's shape, a careers page with an empty look (not asked again before the browser)", [back.length, back[0].probe.feeds, back[0].probe.others instanceof Map, back[1].probe.careersUrl, back[1].probe.feeds.length], [2, [{ ats: "greenhouse", token: "acmeco" }], true, "https://beta.test/careers", 0]);
   check("monitor: an employer in logs is employer-xxxxx", /^employer-[0-9a-f]{5}$/.test(mo.label("acme.test")), true);
+  check("monitor: a published sitemap's shape (an index of sitemaps or a list of pages) counted, nothing in it named", [mo.sitemapShape("<sitemapindex><sitemap><loc>https://x.test/a.xml</loc></sitemap><sitemap><loc>https://x.test/b.xml</loc></sitemap></sitemapindex>"), mo.sitemapShape("<urlset><url><loc>https://x.test/j/1</loc></url></urlset>"), Object.keys(mo.PLATFORM_HOSTS).length], [{ index: true, locs: 2 }, { index: false, locs: 1 }, 11]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

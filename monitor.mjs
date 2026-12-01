@@ -653,6 +653,66 @@ if (process.argv[1]?.endsWith("monitor.mjs")) {
   main().then(() => process.exit(0), (e) => { console.error(`monitor: ${String(e?.message ?? e).slice(0, 160)}`); process.exit(1); });
 }
 
+// The hiring systems' own public hosts: does robots.txt let this tool read
+// them, and does any name a sitemap (a published list of boards or jobs)?
+// Counts only; nothing a sitemap lists is printed. Whether the terms allow
+// bulk use is a reading of each system's terms (docs/completion/fc-monitor.md).
+export const PLATFORM_HOSTS = {
+  greenhouse: ["boards.greenhouse.io", "job-boards.greenhouse.io"],
+  lever: ["jobs.lever.co"],
+  ashby: ["jobs.ashbyhq.com"],
+  smartrecruiters: ["jobs.smartrecruiters.com", "careers.smartrecruiters.com"],
+  workday: ["www.myworkdayjobs.com"],
+  icims: ["jobs.icims.com"],
+  recruitee: ["recruitee.com"],
+  workable: ["apply.workable.com", "jobs.workable.com"],
+  bamboohr: ["www.bamboohr.com"],
+  jazzhr: ["www.applytojob.com"],
+  breezy: ["breezy.hr"],
+};
+/** A sitemap's shape: an index of sitemaps or a list of pages, and how many. */
+export function sitemapShape(xml) {
+  const t = String(xml ?? "");
+  return { index: /<sitemapindex\b/i.test(t), locs: (t.match(/<loc>/gi) ?? []).length };
+}
+async function platformsCheck() {
+  const get = paced(condFetch({ maxBytes: 8_000_000 }));
+  for (const [sys, hosts] of Object.entries(PLATFORM_HOSTS)) {
+    for (const h of hosts) {
+      const row = { system: sys, host_n: hosts.indexOf(h) + 1 };
+      try {
+        const r = await get(`https://${h}/robots.txt`);
+        row.robots = r.status;
+        const rules = r.status === 200 ? robotsRules(r.text) : { rules: [], sitemaps: [] };
+        row.root_allowed = allowed(rules.rules, "/");
+        row.sitemaps = rules.sitemaps.length;
+        const sm = rules.sitemaps[0] ?? (r.status === 200 ? null : `https://${h}/sitemap.xml`);
+        if (sm) {
+          let x = await get(sm);
+          row.sitemap = x.status;
+          let shape = sitemapShape(x.text);
+          row.sitemap_index = shape.index;
+          row.sitemap_entries = shape.locs;
+          if (shape.index && x.status === 200) {
+            const first = String(x.text).match(/<loc>\s*([^<\s]+)\s*<\/loc>/i)?.[1];
+            let path = "/";
+            try { path = new URL(first).pathname; } catch { /* not an address */ }
+            if (first && allowed(rules.rules, path)) {
+              x = await get(first);
+              shape = sitemapShape(x.text);
+              row.first_child = x.status;
+              row.first_child_entries = shape.locs;
+            }
+          }
+        }
+      } catch (e) {
+        row.error = String(e?.name ?? "error");
+      }
+      console.log(`platform ${JSON.stringify(row)}`);
+    }
+  }
+}
+
 async function readList(file) {
   const fs = await import("node:fs");
   process.env.NATCAT_IMPORT_ONLY = "1";
@@ -683,6 +743,10 @@ async function main() {
     console.log(`plan: ${rows.length} domain(s) (${shared} more record(s) share one; ${dropped} without a usable domain); by priority: nj counties ${tiers[0]}, around ${tiers[1]}, rest of nj ${tiers[2]}, ny/pa ${tiers[3]}, east ${tiers[4]}, other ${tiers[5]}`);
     for (const s of plan.shards) console.log(`  ${s.id}: ${s.employers} domain(s) in ${s.partitions.length} partition(s)`);
     if (arg("--matrix")) fs.writeFileSync(arg("--matrix"), JSON.stringify(plan.shards.map((s) => s.id)));
+    return;
+  }
+  if (process.argv.includes("--platforms")) {
+    await platformsCheck();
     return;
   }
   if (process.argv.includes("--report")) {

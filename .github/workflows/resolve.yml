@@ -218,6 +218,11 @@ jobs:
           path: shards
       - name: The shards added up
         run: node monitor.mjs --report shards | tee -a "$GITHUB_STEP_SUMMARY"
+      # The hiring systems' public hosts: robots.txt and any published sitemap (counts only).
+      - name: Shared platform lists (robots.txt and sitemaps)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: timeout 600 node monitor.mjs --platforms
 
   resolve:
     needs: [plan, monitor]
