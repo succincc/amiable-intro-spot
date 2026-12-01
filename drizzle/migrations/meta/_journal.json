@@ -820,6 +820,13 @@
       "when": 1796162181338,
       "tag": "0116_20261207100000_advisor_search_paths",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1796168157973,
+      "tag": "0117_20261208120000_booking_transitions",
+      "breakpoints": true
     }
   ]
 }
