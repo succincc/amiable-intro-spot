@@ -26,6 +26,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { prodFence, PROD_HOST } from "./signinretry.mjs";
+import { expandLimits } from "./dblimits.mjs";
 
 export const LIMITS = {
   perMinute: 600,
@@ -332,4 +333,5 @@ export async function claimGate({ sleep = (ms) => new Promise((r) => setTimeout(
   return { stop: false };
 }
 
-if (process.env.AP_DB_GUARD === "1") installGuard();
+// Preloaded on its own (not through forusers.mjs): the thresholds from AP_DB_LIMITS first (dblimits.mjs).
+if (process.env.AP_DB_GUARD === "1") { expandLimits(process.env); installGuard(); }

@@ -31,7 +31,7 @@ concurrency:
 jobs:
   summary:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       # For quiet.mjs, which makes the panel's answers safe to print.
       - uses: actions/checkout@v4
@@ -100,3 +100,28 @@ jobs:
             exit 1
           fi
           exit "${first}"
+      # The day's operations report and the maintenance registry (maintreg.mjs,
+      # fc/ops), in counts, in this run's summary: built from GitHub's record
+      # of production's runs, exact counts and the per-person summaries other
+      # steps keep. Changes nothing unless the repository variable MAINT_SAVE
+      # is 1 (then it keeps the registry and the day's figures in panel_summary).
+      - uses: actions/setup-node@v4
+        if: always()
+        continue-on-error: true
+        with:
+          node-version: "20"
+      - name: The day's operations report and the maintenance registry (counts only)
+        if: always()
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name == 'schedule' }}
+          MAINT_SAVE: ${{ vars.MAINT_SAVE || '0' }}
+          AP_DB_MAX_REQUESTS: "600"
+          # fc-resilience: the database guard too (branch fence, read-only path, breaker, pacing; AP_DB_LIMITS).
+          AP_DB_GUARD: "1"
+        run: node --import ./quiet.mjs --import ./budget.mjs --import ./dbuse.mjs maintreg.mjs --daily || echo "the day's operations report not written this time"

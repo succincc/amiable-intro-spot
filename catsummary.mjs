@@ -25,6 +25,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 guardLogs();
 
+/** The parts of a person's panel_summary row other engine steps keep (fc/ops): kept as they are when this one saves. */
+export const KEPT_PARTS = ["watchdog", "maintenance", "daily"];
+
 export const SOURCES = { measured: "production measurement", manifest: "published-release manifest", estimate: "estimate" };
 
 /** The count in a Content-Range header ("0-0/123" or "*\/123"), or null. */
@@ -149,8 +152,16 @@ if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
   const body = summaryBody({ asOf, mine, catalogue });
   let saved = "counts only (APPLY=true saves)";
   if (APPLY) {
-    try { saved = (await db("rpc/save_panel_summary", { method: "POST", body: JSON.stringify({ p_body: body }) })) === true ? "saved" : "not saved (refused)"; }
-    catch (e) { saved = /DB 404/.test(String(e?.message)) ? "not saved (panel_summary not on this database: migration 20261204101000)" : "not saved (the database refused)"; }
+    // fc/ops: the parts other engine steps keep in the same row (watchdog.mjs, maintreg.mjs, dailyops.mjs) are kept as they were.
+    // A row that could not be read first is not overwritten: its other parts would be lost.
+    let read = true;
+    const [prev] = (await db("panel_summary?select=body").catch((e) => { read = /DB 404/.test(String(e?.message)) ? "missing" : false; return null; })) ?? [];
+    const others = Object.fromEntries(Object.entries(prev?.body ?? {}).filter(([k]) => KEPT_PARTS.includes(k)));
+    if (read === false) saved = "not saved (the row could not be read first; kept as it was)";
+    else {
+      try { saved = (await db("rpc/save_panel_summary", { method: "POST", body: JSON.stringify({ p_body: { ...others, ...body } }) })) === true ? "saved" : "not saved (refused)"; }
+      catch (e) { saved = /DB 404/.test(String(e?.message)) ? "not saved (panel_summary not on this database: migration 20261204101000)" : "not saved (the database refused)"; }
+    }
   }
   console.log(`panel summary: ${JSON.stringify(mine)}`);
   if (catalogue) {
