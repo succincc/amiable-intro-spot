@@ -21,11 +21,12 @@ import os from "node:os";
 // What this prints, and what every job it starts prints, goes through the
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
-import "./quiet.mjs";
+import { secret } from "./quiet.mjs";
+import { handoffOf } from "./session.mjs";
 import { isTestEmail } from "./testfence.mjs";
 // fc-resilience: the database breaker, budgets and timing (docs/RESILIENCE.md).
 import fs from "node:fs";
-import { signInWithRetry, Unreachable, SUSPENDED_EXIT, suspendedLine } from "./signinretry.mjs";
+import { signInWithRetry, Unreachable, SUSPENDED_EXIT, suspendedLine, prodFence, breakerOpen } from "./signinretry.mjs";
 import { readLedgers, mergeLedgers, timingLine, roundVerdict } from "./budget.mjs";
 import { expandLimits } from "./dblimits.mjs";
 // fc-resilience: the guard's thresholds from the one repository variable AP_DB_LIMITS, inherited by every job below.
@@ -33,13 +34,19 @@ expandLimits(process.env);
 /** People whose sign-in address is a test address: their rounds carry AP_TEST_ACCOUNT=1. */
 export const TEST_IDS = new Set();
 const QUIET = new URL("./quiet.mjs", import.meta.url).href;
+// One sign-in per round, handed to each script in memory (session.mjs).
+const SESSION_MOD = new URL("./session.mjs", import.meta.url).href;
+// What each script asks of the database, counted, under AP_DB_MAX_REQUESTS (dbuse.mjs); before session.mjs, so it counts only real sign-ins.
+const DBUSE = new URL("./dbuse.mjs", import.meta.url).href;
 // fc-resilience: every job runs under the database guard (budget.mjs), its
 // numbers kept in one folder for the round's line, its retries in one file.
 const BUDGET = new URL("./budget.mjs", import.meta.url).href;
 const RUN_DIR = process.env.FORUSERS_IMPORT_ONLY === "1" ? "" : fs.mkdtempSync(`${process.env.RUNNER_TEMP || "/tmp"}/forusers-`);
 const GUARD_ENV = RUN_DIR ? { AP_DB_GUARD: process.env.AP_DB_GUARD ?? "1", AP_DB_LEDGER: `${RUN_DIR}/db`, AP_RETRY_LEDGER: process.env.AP_RETRY_LEDGER || `${RUN_DIR}/retries` } : {};
-/** Node's arguments for a job: the nets, the guard, the script. */
-const NODE_ARGS = (script, args) => ["--import", QUIET, ...(GUARD_ENV.AP_DB_GUARD === "1" ? ["--import", BUDGET] : []), script, ...args];
+/** Node's arguments for a job: the nets, the guard, the request count, the session, the script. */
+// fc/dbeff and fc-resilience composed: the guard wraps fetch first (fence, read-only, breaker, pacing), dbuse.mjs
+// counts and caps what passes it, session.mjs (outermost) answers the script's sign-in from the round's session.
+const NODE_ARGS = (script, args) => ["--import", QUIET, ...(GUARD_ENV.AP_DB_GUARD === "1" ? ["--import", BUDGET] : []), "--import", DBUSE, "--import", SESSION_MOD, script, ...args];
 /**
  * The round's end (fc-resilience): its database numbers in one line, and a
  * round whose writes could not be persisted, or that found the database
@@ -131,13 +138,9 @@ export function parallelFor(env, freeBytes, signals = {}) {
 export async function ownKeyCount(ids, fetchImpl = fetch) {
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return 0;
   try {
-    const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
-    });
-    if (!sign.ok) return 0;
-    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}` };
+    const sign = await roundSession(fetchImpl);
+    if (!sign) return 0;
+    const headers = { apikey: ANON_KEY, Authorization: `Bearer ${sign.access_token}` };
     let n = 0;
     for (const id of ids) {
       const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/user_keys?select=user_id&gemini_key=not.is.null&limit=1`, { headers: id ? { ...headers, "x-act-as": id } : headers });
@@ -162,6 +165,58 @@ export async function pool(items, limit, fn) {
   return out;
 }
 
+/**
+ * The round's one session (session.mjs): signed in once, refreshed here
+ * (and only here: the refresh token never leaves this process) when it has
+ * under REFRESH_BEFORE_S left. Null where signing in is not possible.
+ */
+export const SESSION = { reply: null, signIns: 0, refreshes: 0 };
+export const REFRESH_BEFORE_S = 1800;
+/** Keeps a session signed in elsewhere (others(): the resilient first sign-in) as the round's. */
+export function keepSession(j, now = Date.now()) {
+  if (!j?.access_token) return;
+  if (!j.expires_at) j.expires_at = Math.floor(now / 1000) + Number(j.expires_in || 3600);
+  secret(j.access_token, j.refresh_token);
+  SESSION.reply = j;
+  SESSION.signIns++;
+}
+export async function roundSession(fetchImpl = fetch, now = Date.now()) {
+  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return null;
+  const left = SESSION.reply ? Number(SESSION.reply.expires_at) - Math.floor(now / 1000) : -1;
+  if (SESSION.reply && left > REFRESH_BEFORE_S) return SESSION.reply;
+  const grant = SESSION.reply?.refresh_token && left > 60 ? "refresh_token" : "password";
+  const body = grant === "password" ? { email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD } : { refresh_token: SESSION.reply.refresh_token };
+  try {
+    // fc-resilience: a password sign-in goes through signInWithRetry (the branch fence, the breaker, bounded
+    // jittered retries); a refresh is refused from a branch or while the breaker is open, as a sign-in is.
+    let j;
+    if (grant === "password") {
+      j = await signInWithRetry({ fetchImpl, url: `${SUPABASE_URL}/auth/v1/token?grant_type=password`, headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } else {
+      if (prodFence(SUPABASE_URL, process.env) || breakerOpen(process.env)) { SESSION.reply = null; return null; }
+      const res = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) { SESSION.reply = null; return null; }
+      j = await res.json();
+    }
+    if (!j?.access_token) return null;
+    if (!j.expires_at) j.expires_at = Math.floor(now / 1000) + Number(j.expires_in || 3600);
+    secret(j.access_token, j.refresh_token);
+    SESSION.reply = j;
+    SESSION[grant === "password" ? "signIns" : "refreshes"]++;
+    return j;
+  } catch {
+    return null;
+  }
+}
+
+/** The child's environment with the round's session handed to it (session.mjs), or without when there is none. */
+export async function withSession(env) {
+  const s = process.env.AP_SESSION_REUSE === "0" ? null : await roundSession();
+  if (s) env.AP_SESSION = JSON.stringify(handoffOf(s));
+  else delete env.AP_SESSION;
+  return env;
+}
+
 /** Who to run for, after the owner: approved people whose workspace exists. */
 /**
  * provision.mjs: how many of the people in the line have START on (autopilot):
@@ -182,6 +237,8 @@ export async function others(fetchImpl = fetch) {
       if (e?.unreachable || /^refused: a run from a branch/.test(String(e?.message))) throw e;
       return [];
     }
+    // The round's session (session.mjs) is this one: kept, handed to every script, refreshed by roundSession.
+    keepSession(signed);
     const headers = { apikey: ANON_KEY, Authorization: `Bearer ${signed.access_token}`, "Content-Type": "application/json" };
     const ready = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/workspaces_ready`, { method: "POST", headers, body: "{}" });
     if (!ready.ok || (await ready.json()) !== true) return [];
@@ -237,8 +294,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   // time, the owner included, so that nobody's full queue is the reason
   // somebody else's is not touched.
   const share = shareOfTime(rest.length + 1, Number(process.env.RUN_BUDGET_MIN || 300));
-  const run = (actAs) => {
-    const env = { ...process.env, ...GUARD_ENV };
+  const run = async (actAs) => {
+    const env = await withSession({ ...process.env, ...GUARD_ENV });
     if (actAs) env.AP_ACT_AS = actAs;
     else delete env.AP_ACT_AS;
     if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
@@ -277,8 +334,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     const each = parallelShare(rest.length + 1, PARALLEL, Number(process.env.RUN_BUDGET_MIN || 300));
     const people = [null, ...rest];
     console.log(`${people.length} people, ${PARALLEL} at a time, ${each} min each`);
-    const codes = await pool(people, PARALLEL, (actAs, i) => new Promise((resolve) => {
-      const env = { ...process.env, ...GUARD_ENV, RUN_BUDGET_MIN: String(each) };
+    const codes = await pool(people, PARALLEL, async (actAs, i) => { const env = await withSession({ ...process.env, ...GUARD_ENV, RUN_BUDGET_MIN: String(each) }); return new Promise((resolve) => {
       if (actAs) env.AP_ACT_AS = actAs;
       else delete env.AP_ACT_AS;
       if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
@@ -292,18 +348,18 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
         process.stdout.write(Buffer.concat(held));
         resolve(code ?? 1);
       });
-    }));
+    }); });
     const bad = codes.filter((c) => c !== 0).length;
     console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.`);
     process.exit(roundEnd(codes[0] !== 0 ? codes[0] : bad ? 1 : 0));
   }
 
   // The owner's round first, as it has always run.
-  const first = run(null);
+  const first = await run(null);
   let failed = 0;
   for (let i = 0; i < rest.length; i++) {
     console.log(`\n==== person ${i + 2} of ${rest.length + 1} ====`);
-    if (run(rest[i]) !== 0) failed++;
+    if ((await run(rest[i])) !== 0) failed++;
   }
   if (rest.length) console.log(`\n${rest.length + 1} people's rounds done; ${failed + (first !== 0 ? 1 : 0)} ended in an error.`);
   process.exit(roundEnd(first !== 0 ? first : failed ? 1 : 0));

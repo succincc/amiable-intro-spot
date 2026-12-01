@@ -101,6 +101,16 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs wdplaces.mjs || echo "postings in several places not placed this time; measure.mjs tries them as before"
+      # What earlier runs read of postings' public text (descache.mjs): kept in
+      # this repository's cache, sealed with a key from its secrets (nothing
+      # in it can be read without the key), so measure, fitwrite and cohorts
+      # read a posting's text once per change instead of every run.
+      - name: What earlier runs read of postings' text (sealed)
+        uses: actions/cache/restore@v4
+        with:
+          path: .descache
+          key: descache-${{ github.run_id }}
+          restore-keys: descache-
       - name: Measure
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -110,6 +120,10 @@ jobs:
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           # Off unless asked for by name (measure.mjs: "done when asked for by name").
           REVISIT_STATE_RULE: ${{ github.event.inputs.revisit_state_rule == 'true' && '1' || '0' }}
+          DESC_CACHE_DIR: .descache
+          DESC_CACHE_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}
+          # Each person's process at most this many database requests (dbuse.mjs); about 1,100 on the benchmark's first run.
+          AP_DB_MAX_REQUESTS: "5000"
         run: node forusers.mjs measure.mjs
       # Each open posting's employment type recorded, and what a person did
       # not choose set aside, before any model reads it (employment.mjs).
@@ -178,7 +192,40 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           FIT_RANK_WRITE: ${{ vars.FIT_RANK_WRITE || '1' }}
+          DESC_CACHE_DIR: .descache
+          DESC_CACHE_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}
+          # Each person's process at most this many database requests (dbuse.mjs); about 140 on the benchmark's first fill.
+          AP_DB_MAX_REQUESTS: "800"
         run: node forusers.mjs fitwrite.mjs || echo "fit order not written this time; the claim orders by the rating as before"
+      - name: Keep what this run read of postings' text for the next (sealed)
+        if: always() && hashFiles('.descache/*.bin') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .descache
+          key: descache-${{ github.run_id }}-${{ github.run_attempt }}
+      # Only the newest few are kept: each run's is a new entry.
+      - name: Let go of older kept texts
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "${{ github.repository }}" --key descache- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' 2>/dev/null \
+            | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" >/dev/null 2>&1 || true
+          echo "older kept texts let go"
+      # The Companies panel's numbers, worked out once and kept as one small row per
+      # person (catsummary.mjs, panel_summary): the panel asks one query, not every row.
+      - name: The Companies panel's numbers, kept
+        if: always()
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          GH_TOKEN: ${{ github.token }}
+          AP_DB_MAX_REQUESTS: "200"
+        run: node forusers.mjs catsummary.mjs || echo "the panel's numbers not kept this time; it counts them itself"
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:

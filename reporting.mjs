@@ -238,7 +238,7 @@ export async function signedIn(env = process.env, fetchImpl = fetch) {
     }
     return null;
   };
-  return { rows, all, first };
+  return { rows, all, first, headers };
 }
 
 /** An ISO time a number of days back, as a query writes it. */

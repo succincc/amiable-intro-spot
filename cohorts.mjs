@@ -29,6 +29,8 @@ import { DAY, ours, since, signedIn } from "./reporting.mjs";
 import { payPreference, postingPay } from "./pay.mjs";
 import { GENERIC, fitOrder, orderChange, personContext, postingLevel } from "./fitrank.mjs";
 import { requirementTerms } from "./ats.mjs";
+import { textInfo } from "./fitrank.mjs";
+import { DescCache, readStamps, readTexts } from "./descache.mjs";
 import { arrangeForPosting, renderResume, sourceCarries, structureResume, supportedBy } from "./tailor.mjs";
 
 /** The fewest applications old enough to judge before a cohort's rate is printed. */
@@ -309,7 +311,7 @@ export function coverageLines({ queued = [], profile = {}, roles = [] }) {
 
 async function main() {
   const days = Math.max(30, Math.min(730, Number(process.env.COHORT_DAYS || 365) || 365));
-  const { all, rows, first } = await signedIn();
+  const { all, rows, first, headers: dbHeaders } = await signedIn();
   const from = since(days);
   const base = "id,status,company,title,ats,source,score,posted_at,applied_at,confirmed_at,tailored_at,apply_mode,salary_text,salary_min,salary_max";
   const jobs = (await first(
@@ -331,13 +333,42 @@ async function main() {
   const resumes = resumeRecordsFrom(runs, usage);
   for (const line of cohortReport({ jobs, events, emails, bar: search?.auto_apply_score ?? null, floor, days, resumes })) console.log(line);
 
-  // The posting's text is on the row or in the catalogue (full_description, migration 20261128140000).
+  // The posting's own fields first; its text (on the row or in the catalogue,
+  // full_description) only where what was read of it before no longer holds
+  // (descache.mjs), and for the postings the coverage measurement arranges.
+  const light = "id,title,company,score,posted_at,found_at,salary_text,salary_min,salary_max";
   const queued = (await first(
-    "jobs?status=eq.queued&select=id,title,company,description:full_description,score,posted_at,found_at,salary_text,salary_min,salary_max,employment_type&order=id.asc",
-    "jobs?status=eq.queued&select=id,title,company,description,score,posted_at,found_at,salary_text,salary_min,salary_max,employment_type&order=id.asc",
-    "jobs?status=eq.queued&select=id,title,company,description,score,posted_at,found_at,salary_text,salary_min,salary_max&order=id.asc",
+    `jobs?status=eq.queued&select=${light},employment_type&order=id.asc`,
+    `jobs?status=eq.queued&select=${light}&order=id.asc`,
   )) ?? [];
-  console.log(`queued postings read ${queued.length}, with text ${queued.filter((j) => String(j.description ?? "").trim().length > 200).length}`);
+  const reader = async (p, init) => {
+    const r = init ? await fetch(`${process.env.SUPABASE_URL}/rest/v1/${p}`, { ...init, headers: { ...dbHeaders, "Content-Type": "application/json" } }).then((x) => (x.ok ? x.json() : null)) : await rows(p);
+    if (r === null) throw new Error("unread");
+    return r;
+  };
+  const stamps = queued.length ? await readStamps(reader, ["queued"]) : null;
+  const stamped = Boolean(stamps);
+  for (const j of queued) j.stamp = stamps?.get(j.id) ?? null;
+  const cache = DescCache.open(process.env);
+  const COVERED = 400;
+  const need = queued.filter((j, i) => {
+    const kept = stamped ? cache.get(j.id, j.stamp, j.company) : null;
+    if (kept?.fit && kept.w !== undefined) { j.textInfo = kept.fit; j.textLength = kept.w; }
+    return i < COVERED || !j.textInfo;
+  });
+  const texts = await readTexts(reader, need.map((j) => j.id));
+  for (const j of need) {
+    if (!texts.has(j.id)) continue;
+    j.description = texts.get(j.id);
+    j.textLength = String(j.description ?? "").trim().length;
+    if (!j.textInfo) {
+      j.textInfo = textInfo(j);
+      if (stamped) cache.put(j.id, j.stamp, j.company, { fit: j.textInfo, w: j.textLength });
+    }
+  }
+  if (process.env.APPLY === "true") cache.save();
+  console.log(`queued postings read ${queued.length}, with text ${queued.filter((j) => (j.textLength ?? 0) > 200).length}`);
+  console.log(`  texts read this time: ${texts.size} of ${queued.length}${stamped ? "" : " (no text stamp on this database: every text read)"}`);
   const roles = (await rows("experience?select=company,title,start_date,end_date,details&order=created_at.desc&limit=40")) ?? [];
   for (const line of rankingLines({ queued, person: { profile: profile ?? {}, roles, search: search ?? null } })) console.log(line);
   for (const line of coverageLines({ queued: queued.slice(0, 400), profile: profile ?? {}, roles })) console.log(line);
