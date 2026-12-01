@@ -12525,6 +12525,10 @@ async function applyToJobOnce(context, job, profile, answers) {
           // typed; the home address never is, and nothing is guessed.
           if (isPaylocityHost(hostOf(page.url())) && addressKind(await el.getAttribute("id").catch(() => null), label)) {
             const block = await historyBlockOf(el);
+            const boxId = String((await el.getAttribute("id").catch(() => null)) ?? "");
+            // The shape of the form's other address boxes, for the tracker: ids with digits as #.
+            if (!block && !homeBox(boxId)) console.log(`    paylocity: an address box outside the home block, no employer's name box beside it (${boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id"})`);
+            else if (block) console.log(`    paylocity: a previous employer's address block (${boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id"}), its employer ${block.employer ? "named" : "not yet named"}`);
             if (block) {
               if (existing && existing.trim()) { skips.prefilled++; continue; }
               const got = await fillHistoryBox(page, el, block, label, profile, job);
