@@ -76,11 +76,22 @@ if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
     let buttons = [];
     let checks = new Set();
     let text = "";
+    const where = [];
     for (const f of page.frames()) {
       if (CHECKS.test(f.url())) checks.add(f.url().match(CHECKS)[0].toLowerCase());
       const one = await f.evaluate(() => {
         const on = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        const CHK = /recaptcha|hcaptcha|turnstile|arkoselabs|funcaptcha|friendlycaptcha|frc-captcha|captcha/i;
+        // Where the marks come from: a widget drawn on the page, a box to type a challenge into, a script's address, or only code text.
+        const where = {
+          widgetShown: [...document.querySelectorAll("iframe")].filter((x) => CHK.test(x.src) && on(x)).length + [...document.querySelectorAll("[class*=captcha i], [id*=captcha i], [data-sitekey], [data-captcha-provider], [data-captcha-sitekey]")].filter(on).length,
+          widgetHidden: [...document.querySelectorAll("[class*=captcha i], [id*=captcha i], [data-sitekey], [data-captcha-provider], [data-captcha-sitekey]")].filter((x) => !on(x)).length,
+          challengeBox: [...document.querySelectorAll("input[name*=captcha i], input[id*=captcha i]")].length,
+          scriptSrc: [...document.scripts].filter((x) => CHK.test(x.src)).length,
+          inlineCode: [...document.scripts].filter((x) => !x.src && CHK.test(x.textContent ?? "")).length,
+        };
         return {
+          where,
           inputs: [...document.querySelectorAll("input")].filter(on).filter((i) => i.type !== "hidden").map((i) => `${i.type}:${(i.name || i.id || "").replace(/[^a-z_-]/gi, "").slice(0, 16)}`),
           buttons: [...document.querySelectorAll("button, a, input[type=submit], [role=button]")].filter(on).map((b) => (b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()).filter((t) => t && t.length < 50),
           scripts: [...document.scripts].map((s) => `${s.src} ${s.src ? "" : (s.textContent ?? "").slice(0, 20000)}`).join(" "),
@@ -89,12 +100,15 @@ if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
         };
       }).catch(() => null);
       if (!one) continue;
+      where.push(one.where);
       inputs = inputs.concat(one.inputs);
       buttons = buttons.concat(one.buttons);
       text += ` ${one.text}`;
       for (const m of `${one.scripts} ${one.html}`.matchAll(new RegExp(CHECKS.source, "gi"))) checks.add(m[0].toLowerCase());
     }
-    return { shape: boxShape(inputs, buttons), checks: [...checks], text: text.toLowerCase() };
+    const sum = {};
+    for (const w of where) for (const [k, v] of Object.entries(w)) sum[k] = (sum[k] ?? 0) + v;
+    return { shape: boxShape(inputs, buttons), checks: [...checks], text: text.toLowerCase(), where: sum };
   };
   const words = (t) => ({
     passwordRule: (t.match(/(at least \d+ characters|\d+ characters|lower case|upper case|special character|numbers? \(0-9\))/g) ?? []).slice(0, 6),
@@ -107,7 +121,7 @@ if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
       await page.goto(u, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
       await pause(6000);
       const post = await read(page);
-      console.log(`  posting: ${JSON.stringify(post.shape)} checks ${JSON.stringify(post.checks)}`);
+      console.log(`  posting: ${JSON.stringify(post.shape)} checks ${JSON.stringify(post.checks)} from ${JSON.stringify(post.where)}`);
       // "Sign In" followed as a link: the page it leads to is read, nothing typed.
       let clicked = false;
       for (const f of page.frames()) {
@@ -121,7 +135,7 @@ if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
       if (host) loginHosts.add(host);
       const login = await read(page);
       const html = await page.content().catch(() => "");
-      console.log(`  sign-in (${clicked ? "followed" : "no Sign In shown"}): identity ${identityKind(loginUrl, html)}, on the board's host ${host === new URL(u).hostname ? "yes" : "no"}, path ${(() => { try { return new URL(loginUrl).pathname.split("/").filter(Boolean).map((x) => (x.length > 20 ? "#" : x)).slice(0, 3).join("/"); } catch { return ""; } })()}; ${JSON.stringify(login.shape)} checks ${JSON.stringify(login.checks)} ${JSON.stringify(words(login.text))}`);
+      console.log(`  sign-in (${clicked ? "followed" : "no Sign In shown"}): identity ${identityKind(loginUrl, html)}, on the board's host ${host === new URL(u).hostname ? "yes" : "no"}, path ${(() => { try { return new URL(loginUrl).pathname.split("/").filter(Boolean).map((x) => (x.length > 20 ? "#" : x)).slice(0, 3).join("/"); } catch { return ""; } })()}; ${JSON.stringify(login.shape)} checks ${JSON.stringify(login.checks)} from ${JSON.stringify(login.where)} ${JSON.stringify(words(login.text))}`);
       if (host && identityKind(loginUrl, html) === "auth0") {
         const oc = await fetch(`https://${host}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
         const j = oc && oc.ok ? await oc.json().catch(() => null) : null;
@@ -139,7 +153,7 @@ if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
         await p2.goto(link, { waitUntil: "domcontentloaded", timeout: 40_000 }).catch(() => {});
         await pause(5000);
         const s = await read(p2);
-        console.log(`    ${name}: ${JSON.stringify(s.shape)} checks ${JSON.stringify(s.checks)} ${JSON.stringify(words(s.text))}`);
+        console.log(`    ${name}: ${JSON.stringify(s.shape)} checks ${JSON.stringify(s.checks)} from ${JSON.stringify(s.where)} ${JSON.stringify(words(s.text))}`);
         await p2.close().catch(() => {});
         await pause(2000);
       }
