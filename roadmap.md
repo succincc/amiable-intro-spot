@@ -73,3 +73,11 @@
 - [x] Part 3 Prompt D: Questions (/review), Inbox (/inbox), Settings (/settings) section 8, defects 13.5 & 13.8
 - [x] Part 3 Prompt E: Advanced (/advanced) section 9 collapsible sections, defects 13.2, 13.3, 13.4, 13.6, section 12 wording
 - [x] Part 3 Prompt F: Final verification of LOVABLE-COMMS.md prompts 1-6 in final layout + section 16 checks
+
+# Booking transition activation #22
+- [x] Sync GitHub main at a691456 and confirm only 20261208120000_booking_transitions.sql is requested.
+- [x] Apply booking migration #22 verbatim as Drizzle 0117 and regenerate full database types; #23 and urgent-notices-live were not applied.
+- [ ] Run build, application tests, unit, wiring, schema, and booking authorization checks (build OK; booking exploit refused and legitimate path passed; basic scan 0 findings; remaining checks running).
+- [ ] Publish with zero basic-scan findings and verify the exact live build marker.
+- [ ] Run the full deep security scan against the exact published release and report every finding, advisory, failure, and discrepancy.
+- [ ] Keep OUTREACH_SEND_KEY and SEAL_UNSEAL_KEY unset.
