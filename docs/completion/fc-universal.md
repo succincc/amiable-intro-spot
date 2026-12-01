@@ -79,4 +79,10 @@ Lint: `checks.yml` lints `"*.mjs"` at the root only; add `"ats-apis/*.mjs"` to t
 
 ## Owner decisions
 
-OWNER_DECISIONS
+1. **Apply migration 20261202151500** (two columns on `company_candidates`, additive) so the per-employer evidence can be kept privately; then run `universal.yml` (or rootcause.mjs) with `ROOTCAUSE_WRITE=1`. Until then nothing is written.
+2. **Common Crawl index**: confirm its Terms of Use for this use (index look-ups only, about 150 a run, paced). It is on in the report-only run and off in the resolver hook until confirmed.
+3. **Employers with a careers page but no hiring system** (class `own_site_no_system`): apply through their own page's form with the general form-filler, list them for the person, or leave them. A policy choice, not a code gap.
+4. **Parked/for-sale and redirected domains** (`parked_or_for_sale`, `redirects_to_another_company`, `site_mismatch`): drop them, or re-link to the acquiring company. Nothing is dropped by this work.
+5. **Adapters**: Breezy, Personio and Rippling lists can be read (verified here), but no application adapter exists; the `unsupported_ats` counts above say which systems would place the most employers (ADP, NEOGOV, AppliTrack lead). Recognition is not counted as an adapter anywhere.
+6. **Model recognition (layer 7)**: off; turning it on sends only a de-identified page shape to a free model. Optional.
+7. **Re-check cadence**: each employer's `next` (defer 30 days after a refusal, 14 days for an empty board, 7 days after a timeout) is for W's scheduler; adopting it is W's and the owner's call.
