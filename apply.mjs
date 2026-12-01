@@ -535,7 +535,7 @@ async function beforeFinalSubmit(job, where = "form") {
         const sent = Number(await rpc("applications_today"));
         const unconfirmed = ((await db(`jobs?help_reason=eq.unconfirmed&applied_at=is.null&updated_at=gte.${encodeURIComponent(day)}&select=id&limit=1000`)) ?? []).length;
         const pressing = ((await db(`jobs?status=eq.applying&help_reason=eq.${PRESSING}&id=neq.${id}&select=id&limit=1000`)) ?? []).length;
-        const pre = fallbackVerdict({ watched: SUBMIT.watched, autopilot, cap: Number(cfg?.daily_cap ?? 50), pressedToday: sent + unconfirmed + pressing, marked: true });
+        const pre = fallbackVerdict({ watched: SUBMIT.watched, autopilot, cap: Number(cfg?.daily_cap ?? 300), pressedToday: sent + unconfirmed + pressing, marked: true });
         if (pre !== "go") verdict = pre;
         else {
           const marked = (await db(`jobs?id=eq.${id}&status=eq.applying`, {
@@ -17077,7 +17077,7 @@ const main = async () => {
   }
   const withinReach = (j) =>
     !(RADIUS > 0) || j?.remote === true || (j?.distance_miles != null && Number(j.distance_miles) <= RADIUS);
-  const dailyCap = Number(cfgRow?.daily_cap ?? 50);
+  const dailyCap = Number(cfgRow?.daily_cap ?? 300);
   let sentToday = Number(await rpc("applications_today")) || 0;
   const remainingToday = Math.max(0, dailyCap - sentToday);
 

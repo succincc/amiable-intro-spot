@@ -8014,7 +8014,7 @@ if (process.features?.typescript) {
   const a1 = fs2.allot(crowd, 12, { now: 0 });
   check("fair share: slots go round-robin to the least served, never past a cap", [[...a1.given.entries()].map(([k, v]) => `${k}${v}`).join(" "), a1.used, a1.unused], ["a2 b6 c0 d4", 12, 0]);
   const a2 = fs2.allot([{ id: "o", servedToday: 0, cap: 1000 }, { id: "n", servedToday: 49, cap: null }], 1000);
-  check("fair share: the owner's 300 is the ceiling for anybody; a cap never set is 50; a slot nobody can take is left unused", [a2.given.get("o"), a2.given.get("n"), a2.unused], [300, 1, 699]);
+  check("fair share: 300 is the ceiling for anybody; a cap never set is the same 300 as the owner's (apx/perf, owner 1 Dec: equal capability; was 50); a slot nobody can take is left unused", [a2.given.get("o"), a2.given.get("n"), a2.unused, fs2.DEFAULT_CAP], [300, 251, 449, 300]);
   check("fair share: Jain's index (1 even, lower uneven)", [fs2.jain([5, 5, 5]), fs2.jain([10, 0]) ], [1, 0.5]);
   const cap = await import("./capacity.mjs");
   process.env.FORUSERS_IMPORT_ONLY = "1";
@@ -10459,6 +10459,46 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
+}
+// apx/perf: the peek before a lane installs a browser (peek.mjs).
+{
+  const pk = await import("./peek.mjs");
+  // apply.mjs needs a browser to load (the check above): its shardFor is compared as text.
+  const fsP = await import("node:fs");
+  const body = (f) => (fsP.readFileSync(new URL(f, import.meta.url), "utf8").match(/export function shardFor\(company, n\) \{[\s\S]*?\n\}/) ?? [""])[0];
+  check("peek: lane names and shards read as the applier reads them; the same employer hash as apply.mjs",
+    [pk.laneOfName("workday@1of3"), pk.laneOfName("lever"), pk.laneOfName(""), body("./apply.mjs").length > 50 && body("./apply.mjs") === body("./peek.mjs"), [pk.shardFor("Acme", 3), pk.shardFor("acme", 3) === pk.shardFor(" ACME ", 3)]],
+    [{ lane: "workday", i: 1, n: 3 }, { lane: "lever", i: 0, n: 1 }, { lane: "", i: 0, n: 1 }, true, [pk.shardFor("acme", 3), true]]);
+  check("peek: only the round's leading lane (workday, shard 0, not fresh-only) always runs",
+    [pk.leadsTheRound("workday@0of3"), pk.leadsTheRound("workday"), pk.leadsTheRound("workday@1of3"), pk.leadsTheRound("greenhouse"), pk.leadsTheRound("workday@0of3", true)],
+    [true, true, false, false, false]);
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const q = pk.peekQuery({ lane: "lever", radius: 28, bar: 7, now });
+  const qw = pk.peekQuery({ lane: "workday", radius: 0, bar: null, submitColumn: false, now });
+  check("peek: the claim's own query (queued, the lane's systems, radius, window, never pressed, under 3 attempts), widened to every tier",
+    [q.startsWith("jobs?status=eq.queued&ats=eq.lever&and=(or(remote.is.true,distance_miles.lte.28))&posted_at=gte."), /&submitted_at=is\.null&attempts=lt\.3&/.test(q),
+      /or=\(posted_at\.gte\.[^,]+,posted_at\.is\.null\)/.test(qw), qw.includes("submitted_at"),
+      pk.systemsFilter("other"), pk.systemsFilter("none"), pk.peekQuery({ lane: "lever", bar: null, freshOnly: true, now }), /score=gte\.7/.test(pk.peekQuery({ lane: "lever", bar: 7, freshOnly: true, now }))],
+    [true, true, true, false, "ats=not.in.(workday,greenhouse,oracle,successfactors,ashby,lever,linkedin,indeed,ziprecruiter)&ats=not.is.null", "ats=is.null", null, true]);
+  const held = new Set(["ashby"]);
+  const own = { id: 1, ats: null, company: "A", url: "https://careers.acme-own.test/1" };
+  const sys = { id: 2, ats: "lever", company: "B", url: "https://jobs.lever.co/b/1" };
+  const ash = { id: 3, ats: "ashby", company: "C", url: "https://jobs.ashbyhq.com/c/1" };
+  const other = ["Acme", "Beta", "Gamma", "Delta"].find((c) => pk.shardFor(c.toLowerCase(), 3) !== 1);
+  check("peek: passes over exactly what the claim always passes over (held system, own site under the hold, another shard)",
+    [pk.passedOver(own, { ownSiteHold: true }), pk.passedOver(own, { ownSiteHold: false }), pk.passedOver(sys, { holdSystems: held, ownSiteHold: true }), pk.passedOver(ash, { holdSystems: held }),
+      pk.passedOver({ ...sys, company: other }, { shard: { i: 1, n: 3 } })],
+    [true, false, false, true, true]);
+  check("peek: a verdict errs towards running: a full page passed over is unsure; a failed read is unsure; every person must say none to skip",
+    [pk.verdict([sys], { holdSystems: held }), pk.verdict([ash], { holdSystems: held }), pk.verdict(Array(3).fill(ash), { holdSystems: held }, 3), pk.verdict(null, {}),
+      pk.decide(["none", "none"]), pk.decide(["none", "work"]), pk.decide(["none", "unsure"]), pk.decide([]), pk.decide(["", " "])],
+    ["work", "none", "unsure", "unsure", false, true, true, true, true]);
+  const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const lane = yml.slice(yml.indexOf("  apply:\n    needs: gate"));
+  const gated = ["Restore Playwright + Chromium", "Install Playwright + Chromium", "This lane's browser starts", "Apply"].map((n) => new RegExp(`- name: ${n.replace(/[+]/g, "\\+")}\\n(\\s+id: [^\\n]+\\n)?\\s+if: \\$\\{\\{ steps\\.peek\\.outputs\\.run != 'false'`).test(lane));
+  check("apply.yml: the peek comes before the browser install, only on a timed round's lanes, and gates the install and the applier",
+    [lane.indexOf("id: peek") > 0 && lane.indexOf("id: peek") < lane.indexOf("- name: Restore Playwright + Chromium"), /if: \$\{\{ matrix\.lane != '' && vars\.PEEK_LANES != '0' \}\}/.test(lane), gated, /- name: In short\n\s+if: always\(\)/.test(lane)],
+    [true, true, [true, true, true, true], true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

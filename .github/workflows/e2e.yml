@@ -138,6 +138,17 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/boards.mjs | tee "$RUNNER_TEMP/boards.txt"
+      # apx/perf: an empty lane's cost, the peek (peek.mjs) against the
+      # applier's start-up, and the peek never calling a lane empty where the
+      # applier would claim. SYNTHETIC; a few minutes; its own database.
+      - name: SYNTHETIC empty-lane peek against the applier
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' }}
+        env:
+          E2E_DB: apn_e2e_peek
+        run: |
+          set -o pipefail
+          node loadtest/e2e/peekbench.mjs 3 | tee "$RUNNER_TEMP/peekbench.txt"
+
       - name: Certification scenarios
         if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
         env:
