@@ -153,6 +153,59 @@ export type Database = {
         }
         Relationships: []
       }
+      application_evidence: {
+        Row: {
+          at: string
+          field_count: number
+          fields: NonNullable<Json>
+          id: number
+          job_id: string
+          stage: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          at?: string
+          field_count?: number
+          fields?: NonNullable<Json>
+          id?: never
+          job_id: string
+          stage?: string
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          field_count?: number
+          fields?: NonNullable<Json>
+          id?: never
+          job_id?: string
+          stage?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_evidence_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "application_evidence_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "application_evidence_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       archive_ledger: {
         Row: {
           bytes: number
