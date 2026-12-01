@@ -96,6 +96,7 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
 
   // 1. ---------------------------------------------------------------------
   const rows = [];
+  const PART2 = process.env.PLATXPROBE_PART === "2";
   for (let from = 0; from < 60_000; from += 1000) {
     const got = await (await fetch(`${SUPABASE_URL}/rest/v1/company_candidates?note=ilike.*runs%20on*&select=name,note&order=id&offset=${from}&limit=1000`, { headers })).json().catch(() => []);
     if (!Array.isArray(got) || !got.length) break;
@@ -105,9 +106,11 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
   hideNames(rows.map((r) => r.name));
   const c = systemCounts(rows.map((r) => r.note));
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]));
-  console.log(`platxprobe: ${rows.length} employer(s) with a "runs on" note`);
-  console.log(`platxprobe: per system ${JSON.stringify(sorted(c.bySystem))}`);
-  console.log(`platxprobe: per platform domain (2+ employers) ${JSON.stringify(sorted(c.domains))}; at a domain seen once: ${c.single}`);
+  if (!PART2) {
+    console.log(`platxprobe: ${rows.length} employer(s) with a "runs on" note`);
+    console.log(`platxprobe: per system ${JSON.stringify(sorted(c.bySystem))}`);
+    console.log(`platxprobe: per platform domain (2+ employers) ${JSON.stringify(sorted(c.domains))}; at a domain seen once: ${c.single}`);
+  }
 
   const hosts = (re) => [...new Set(rows.map((r) => runsOn(r.note)).filter((r) => r && re.test(r.host)).map((r) => r.host))];
   const adpNotes = rows.map((r) => String(r.note ?? "").match(/https?:\/\/myjobs\.adp\.com\/[^\s"'<>]+/i)?.[0]).filter(Boolean);
@@ -141,8 +144,31 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
       } catch { /* a response gone before it was read */ }
     });
     try {
+      const listReq = page.waitForResponse((r) => /job-requisitions\/apply-custom-filters/.test(r.url()), { timeout: 45_000 }).catch(() => null);
       await page.goto(u, { waitUntil: "networkidle", timeout: 45_000 }).catch(() => {});
       await pause(4000);
+      // The page's own list request, asked again with its own headers and the
+      // next page's $skip: whether a reader can page through it.
+      const first = await listReq;
+      if (first) {
+        const req = first.request();
+        const h = req.headers();
+        console.log(`  adp myjobs list: header names ${JSON.stringify(Object.keys(h).filter((k) => !/^(cookie|authorization)$/i.test(k)).sort())}; cookie sent ${"cookie" in h ? "yes" : "no"}`);
+        const j = await first.json().catch(() => null);
+        const items = j?.jobRequisitions ?? [];
+        const one = items[0] ?? {};
+        const loc = one.requisitionLocations?.[0] ?? {};
+        console.log(`    first answer: count ${j?.count ?? "?"}, ${items.length} item(s); item keys ${JSON.stringify(Object.keys(one))}; a location's keys ${JSON.stringify(Object.keys(loc))}; address keys ${JSON.stringify(Object.keys(loc.address ?? {}))}; canApply ${items.filter((x) => x.canApply).length}; reqId ${one.reqId ? "set" : "none"}; postingDate ${one.postingDate ? "set" : "none"}`);
+        const url = new URL(req.url());
+        const top = Number(url.searchParams.get("$top") || items.length || 20);
+        console.log(`    query names ${JSON.stringify([...url.searchParams.keys()])}; $top ${top}; $skip ${url.searchParams.get("$skip") ?? "none"}`);
+        url.searchParams.set("$skip", String(top));
+        const again = await context.request.get(url.toString(), { headers: Object.fromEntries(Object.entries(h).filter(([k]) => !/^(cookie|host|content-length)$/i.test(k))), timeout: 30_000 }).catch((e) => ({ status: () => 0, json: async () => null, err: String(e?.message ?? e).slice(0, 60) }));
+        const j2 = await again.json().catch(() => null);
+        console.log(`    asked again for the next page: ${again.status()} ${again.err ?? ""}, ${j2?.jobRequisitions?.length ?? 0} item(s), same first item ${j2?.jobRequisitions?.[0]?.reqId === one.reqId ? "yes" : "no"}`);
+        const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")).filter((x) => /job|req/i.test(x)).slice(0, 3)).catch(() => []);
+        for (const l of links) console.log(`    a posting's link: ${JSON.stringify(pathMask(new URL(l, location.href).toString()))}`);
+      }
       const text = await page.evaluate(() => (document.body?.innerText ?? "").length).catch(() => 0);
       const links = await page.evaluate(() => document.querySelectorAll("a[href]").length).catch(() => 0);
       console.log(`  adp myjobs: page text ${text} chars, ${links} link(s), ${seen.length} ADP request(s) by script`);
@@ -158,6 +184,13 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
   for (const h of icimsHosts) {
     const page = await context.newPage();
     try {
+      // Its sitemap and search page by plain request: is either served without the human check?
+      for (const path of ["/sitemap.xml", "/jobs/search?ss=1&in_iframe=1", "/jobs/intro"]) {
+        const r = await fetch(`https://${h}${path}`, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Accept: "text/html,application/xml" }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+        const t = r ? await r.text().catch(() => "") : "";
+        console.log(`  icims ${path.split("?")[0]} by plain request: ${r?.status ?? 0}, ${t.length}b, human check ${CHECK.test(t) ? "shown" : "none"}, posting addresses ${(t.match(/\/jobs\/\d+\//g) ?? []).length}, JobPosting ${/"@type"\s*:\s*"JobPosting"/.test(t) ? "yes" : "no"}`);
+        await pause(1500);
+      }
       await page.goto(`https://${h}/jobs/search?ss=1&in_iframe=1`, { waitUntil: "domcontentloaded", timeout: 40_000 }).catch(() => {});
       await pause(3500);
       const html = await page.content().catch(() => "");
@@ -192,6 +225,18 @@ if (process.env.PLATXPROBE_IMPORT_ONLY !== "1") {
     } catch (e) { console.log(`  icims: not read (${String(e?.message ?? e).slice(0, 50)})`); }
     await page.close().catch(() => {});
     await pause(2000);
+  }
+  // 4. The next most frequent systems with no reader: a few of each by plain request, by shape.
+  process.env.SYSPROBE_IMPORT_ONLY = "1";
+  const { pageShape } = await import("./sysprobe.mjs");
+  for (const sys of ["dayforce", "paycom", "avature", "cornerstone"]) {
+    const ways = rows.filter((r) => runsOn(r.note)?.system === sys).map((r) => String(r.note).match(/way in (https?:\/\/\S+)/i)?.[1]).filter(Boolean).slice(0, 2);
+    for (const w of ways) {
+      const r = await fetch(w, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+      const t = r ? await r.text().catch(() => "") : "";
+      console.log(`  ${sys}: /${pathMask(r?.url ?? w).path} ${JSON.stringify(pageShape(t, r?.status ?? 0))} JobPosting ${/"@type"\s*:\s*"JobPosting"/.test(t) ? "yes" : "no"}, posting links ${(t.match(/href="[^"]*(job|requisition|posting)[^"]*"/gi) ?? []).length}`);
+      await pause(1500);
+    }
   }
   await browser.close().catch(() => {});
   console.log("platxprobe: done (read-only; nothing typed, pressed or signed in to)");
