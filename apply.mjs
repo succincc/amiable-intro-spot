@@ -85,7 +85,8 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
-import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes } from "./paylocity.mjs";
+import { drawnOptions } from "./drawnpick.mjs";
+import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { isSealed } from "./sealed.mjs";
@@ -8442,9 +8443,17 @@ function bestOption(offered, want, label) {
   // not want to answer") has no single right answer, and guessing between
   // them would put an answer nobody chose on a real application. Returning
   // null there is what happens today anyway, so this only ever adds matches.
+  // An answer on file that declines ("I do not wish to answer") carries a
+  // "not" and is no polarity at all: against a list worded "I don't wish to
+  // answer" beside "I am not a veteran" it was read as a negative and the
+  // person was said not to be a veteran (selftest: pinpoint). A declining
+  // answer goes to the declining block below, and a declining line is never
+  // counted as a negative one.
+  const DECLINING = /prefer not|decline|don'?t wish|do not wish|choose not|not to answer|rather not|not (to )?disclose|not to say|not (want|wish) to/i;
   for (const [polarity, re] of [["negative", NEGATIVE], ["positive", POSITIVE]]) {
+    if (DECLINING.test(String(want))) break;
     if (!re.test(target)) continue;
-    const hits = offered.filter((o) => re.test(o.text));
+    const hits = offered.filter((o) => re.test(o.text) && !DECLINING.test(o.text));
     if (hits.length === 1) {
       console.log(`      matched on ${polarity} wording: "${hits[0].text.slice(0, 48)}"`);
       return hits[0];
@@ -12957,6 +12966,16 @@ async function applyToJobOnce(context, job, profile, answers) {
               continue;
             }
           }
+          // Paylocity's "how did you hear" box, named only by its machine
+          // name (paylocity.mjs; production 1 Dec: "Next Step" refused over
+          // it): the posting's actual discovery source, or the person's.
+          if ((await onPaylocity(page)) && (isHowHeardBox(await el.getAttribute("id").catch(() => null)) || isHowHeardBox(await el.getAttribute("name").catch(() => null)))) {
+            const hh = await fillHowHeard(page, form, DISCOVERY.now, sourcePrefs()).catch(() => null);
+            if (hh?.already) { skips.prefilled++; continue; }
+            console.log(`    paylocity: how the posting was heard of — ${hh?.how ?? "could not be read"}`);
+            if (hh?.ok) filled++; else skips.no_answer++;
+            continue;
+          }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
           // fc-thru3: a date box of one work-experience block (workblock.mjs) is
           // answered only from the role that block is, never from the latest
@@ -13405,6 +13424,12 @@ async function applyToJobOnce(context, job, profile, answers) {
                     `    "${label.slice(0, 28)}" shows ${offered.length} option(s) with the box cleared`,
                   );
                 }
+              }
+
+              // A list drawn with no roles at all (drawnpick.mjs): Pinpoint's
+              // pick-one boxes, production 1 Dec, each "offered no options".
+              if (!offered.length && !clickedText) {
+                offered = await drawnOptions(page, form, node, (n) => console.log(`    "${label.slice(0, 28)}" is a drawn list with no roles: ${n} line(s) read`));
               }
 
               // Then by the toggle beside the box.
@@ -14479,6 +14504,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (!/myworkdayjobs\.com|myworkdaysite\.com|oraclecloud\.com|greenhouse\.io/i.test(hostOf(page.url()) ?? "")) {
       filled += await selfIdGroups(form, profile, lookupSaved).catch(() => 0);
       filled += await listsBehindDrawnOnes(form, profile, lookupSaved).catch(() => 0);
+      // Paylocity's "how did you hear" box, named only by its machine name
+      // (paylocity.mjs): the posting's actual discovery source, or the person's.
+      if (await onPaylocity(page)) {
+        const hh = await fillHowHeard(page, form, DISCOVERY.now, sourcePrefs()).catch(() => null);
+        if (hh?.found && !hh.already) console.log(`    paylocity: how the posting was heard of — ${hh.how}`);
+        if (hh?.ok && !hh.already) filled++;
+      }
       filled += await phoneCodeBoxes(page, form).catch(() => 0);
       filled += await veteranBoxes(page, form, profile, lookupSaved).catch(() => 0);
       filled += await placeGroups(form, profile).catch(() => 0);
