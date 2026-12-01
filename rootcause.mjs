@@ -89,6 +89,8 @@ export function classify(e) {
   if (e.net === "timeout" && !e.pagesRead) return r("timeout", "connect", "medium", alt, "re-check in 7 days with a longer wait");
   if ((e.net === "refused" || e.net === "reset") && !e.pagesRead) return r("connection_failed", "connect", "medium", alt, "re-check in 7 days");
   if (e.parked) return r("parked_or_for_sale", "identity", "high", ["none: not a working employer site"], "owner decision: drop from the list");
+  // The resolver's browser saw the system (its note), and nothing now says otherwise: no adapter is the cause.
+  if (e.noteSystem && !e.otherCompany) return SUPPORTED.has(e.noteSystem) ? r("system_with_reader", "recognition", "high", [`reader for ${e.noteSystem}`], "read by its own job") : r("unsupported_ats", "recognition", "high", [`adapter for ${e.noteSystem}`], "adapter queue");
   if (e.otherCompany) return r("redirects_to_another_company", "identity", "medium", ["the new owner's site, if the employer was acquired"], "owner decision: re-link or drop");
   if (e.refused) {
     const s = e.refused.status;
@@ -307,6 +309,8 @@ async function main() {
         e.otherCompany = finals.every((f) => f && f !== baseDomain(host)) && e.namesEmployer === false;
       }
       const otherNames = Object.keys(ev.others ?? {}).concat([...(pr?.others?.keys?.() ?? [])]);
+      // What the resolver's own browser saw, from its note ("runs on adp at …").
+      e.noteSystem = String(row.note ?? "").match(/runs on ([a-z0-9.]+(?: \(sign-in only\))?)/i)?.[1]?.toLowerCase() ?? null;
       const supported = otherNames.find((s) => SUPPORTED.has(s));
       e.other = otherNames.find((s) => !SUPPORTED.has(s)) ?? null;
       // A system with a reader here that the resolver's class did not name: misclassified.
@@ -334,9 +338,10 @@ async function main() {
           people.forEach((p, i) => { if (eligibleFor(j, p, wanted, nearPattern)) { out.eligible[i]++; hit = true; } });
           if (hit) out.eligible_any++;
         }
-      } else if (c.cls === "unsupported_ats" && e.other) {
-        if (old === "nothing" || old === "blocked" || old === "pending") out.recognised_new[e.other] = (out.recognised_new[e.other] ?? 0) + 1;
-        if (SUPPORTED.has(e.other)) out.recognised_readable[e.other] = (out.recognised_readable[e.other] ?? 0) + 1;
+      } else if ((c.cls === "unsupported_ats" || c.cls === "system_with_reader" || c.cls === "supported_ats_misclassified") && (e.other || e.supportedSeen) && !e.noteSystem) {
+        const sys = e.supportedSeen ?? e.other;
+        out.recognised_new[sys] = (out.recognised_new[sys] ?? 0) + 1;
+        if (SUPPORTED.has(sys)) out.recognised_readable[sys] = (out.recognised_readable[sys] ?? 0) + 1;
       }
       if (e.emptyBoard) out.empty_boards++;
       if (/^(bot_wall|access_denied|rate_limited|auth_required|robots_disallow)/.test(c.cls)) out.restrictions[c.cls] = (out.restrictions[c.cls] ?? 0) + 1;
@@ -365,7 +370,7 @@ async function main() {
   console.log(`confidence: ${JSON.stringify(byConf)}`);
   console.log(`next action: ${JSON.stringify(byNext)}`);
   const unsupported = {};
-  for (const { c, e } of items) if (c.cls === "unsupported_ats" && e.other) unsupported[e.other] = (unsupported[e.other] ?? 0) + 1;
+  for (const { c, e } of items) if (c.cls === "unsupported_ats") { const sys = e.noteSystem ?? e.other; unsupported[sys] = (unsupported[sys] ?? 0) + 1; }
   console.log(`hiring systems recognised (recognition only; not a working adapter): ${JSON.stringify(unsupported)}`);
   console.log("");
   console.log("acceptance (report only; no status written):");

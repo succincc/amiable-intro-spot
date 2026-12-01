@@ -1,1 +1,1 @@
-run 3: root cause of resolver run 46538551295, report only (an empty answer to a guessed name is no empty board; a soft front page is no careers page; misclassified supported systems)
+run 4: root cause of resolver run 46538551295, report only (run 3 plus the resolver's own sighting as evidence)
