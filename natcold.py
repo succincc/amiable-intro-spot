@@ -65,6 +65,9 @@ import argparse, csv, gzip, hashlib, importlib.util, io, json, os, re, sys, thre
 _spec = importlib.util.spec_from_file_location("njsources", os.path.join(os.path.dirname(os.path.abspath(__file__)), "njsources.py"))
 NJS = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(NJS)
+_spec = importlib.util.spec_from_file_location("njenrich", os.path.join(os.path.dirname(os.path.abspath(__file__)), "njenrich.py"))
+NJE = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(NJE)
 
 EAST = "NJ NY PA CT MA RI NH VT ME DE MD DC VA WV NC SC GA FL".split()
 UA = "ApplyNow/1.0 (job search tool; reads public employer lists)"
@@ -531,6 +534,155 @@ def read_overture(con, states, seconds, out_path):
     return release
 
 
+def enrich(con, a, man, work, prev_dir=""):
+    """Websites for NJ employers with evidence of employees and none (njenrich.py), and employee evidence from Form 990.
+    Every website is the organisation's own declaration (Form 990, NCES) or verified on its own front page; a domain already
+    held by another employer is never given twice (counted as a duplicate). Counts only are printed."""
+    con.execute("alter table emp add column website_source varchar")
+    con.execute("alter table emp add column website_how varchar")
+    con.execute("update emp set website_source = 'source record' where domain is not null")
+    spec = [x.strip() for x in str(a.enrich or "").split(";") if x.strip()]
+    if not spec or "NJ" not in [r[0] for r in con.execute("select distinct state from emp").fetchall()]:
+        return
+    kinds = set(spec[0].split(","))
+    opts = dict(x.split("=", 1) for x in spec[1:] if "=" in x and not x.startswith("key="))
+    mx, secs, s990 = int(opts.get("max", 6000)), int(opts.get("seconds", 1500)), int(opts.get("s990", 1200))
+    t0 = time.time()
+    rep = {"kinds": sorted(kinds), "max": mx, "seconds_budget": secs, "found": {}, "merged": {}}
+    nn = NJS.norm_name_sql("e.name")
+
+    def apply(rows, source):
+        if not rows:
+            rep["found"][source] = 0
+            return 0
+        path = os.path.join(work, f"en-{source}.ndjson")
+        with open(path, "w") as f:
+            for k, d, h in rows:
+                f.write(json.dumps({"k": k, "d": d, "h": h}) + "\n")
+        con.execute(f"create or replace table en as select * from read_json('{path}', columns={{k:'varchar',d:'varchar',h:'varchar'}}) qualify row_number() over (partition by d order by k) = 1")
+        # A website already held by another employer: the same business. Merged into that employer, its evidence kept.
+        con.execute("""create or replace table mg as select en.k as src, min(h.employer_key) as dst from en join emp h on h.domain = en.d and h.employer_key <> en.k
+          join emp t on t.employer_key = en.k and t.domain is null group by 1""")
+        merged = con.execute("select count(*) from mg").fetchone()[0]
+        if merged:
+            con.execute("""update emp set locations = emp.locations + s.locations, emp_signal = round(least(1, greatest(emp.emp_signal, s.emp_signal) + 0.1), 3),
+                corroborated_by = list_distinct(list_concat(coalesce(emp.corroborated_by, []), s.sources)), signal_kinds = list_distinct(list_concat(emp.signal_kinds, s.signal_kinds)),
+                size_hint = greatest(emp.size_hint, s.size_hint)
+              from (select mg.dst, sum(e.locations) as locations, max(e.emp_signal) as emp_signal, flatten(list(e.sources)) as sources, flatten(list(e.signal_kinds)) as signal_kinds,
+                max(e.size_hint) as size_hint from mg join emp e on e.employer_key = mg.src group by 1) s where emp.employer_key = s.dst""")
+            con.execute("update loc set employer_key = mg.dst from mg where loc.employer_key = mg.src")
+            con.execute("delete from emp where employer_key in (select src from mg)")
+        rep["merged"][source] = rep["merged"].get(source, 0) + merged
+        con.execute("create or replace table en_held as select distinct domain as d from emp where domain is not null")
+        before = con.execute(f"select count(*) from emp where website_source = '{source}'").fetchone()[0]
+        con.execute(f"update emp set domain = en.d, website_source = '{source}', website_how = en.h from en where emp.employer_key = en.k and emp.domain is null and en.d not in (select d from en_held)")
+        n = con.execute(f"select count(*) from emp where website_source = '{source}'").fetchone()[0] - before
+        rep["found"][source] = rep["found"].get(source, 0) + n
+        return n + merged
+
+    # The employers this is for: NJ, evidence of employees, no website.
+    con.execute(f"""create or replace table tgt as select e.employer_key as k, e.name, {nn} as nn, e.emp_signal, e.county_area, e.signal_kinds, l.city, l.zip3
+      from emp e join (select employer_key, min(city) as city, min(zip3) as zip3 from loc where state = 'NJ' group by 1) l using (employer_key)
+      where e.state = 'NJ' and e.domain is null and e.emp_signal >= 0.6""")
+    rep["employers_without_website_with_evidence"] = con.execute("select count(*) from tgt").fetchone()[0]
+    # 1. Form 990: the website the organisation declared, and the employees it reported (by EIN).
+    if "irs_990" in kinds:
+        by_ein = {}
+        for e, k in con.execute("select source_id, employer_key from loc where source = 'irs_eo' and state = 'NJ' union select source_id, employer_key from corrob where source = 'irs_eo' and state = 'NJ' and source_id is not null").fetchall():
+            by_ein.setdefault(str(e).zfill(9), set()).add(k)
+        try:
+            res, info = NJE.read_990(get, set(by_ein), work, UA, seconds=s990)
+        except Exception as e:
+            res, info = {}, {"error": str(e)[:120]}
+        rep["irs_990"] = info
+        sites, ev = [], []
+        for ein, r in res.items():
+            d = NJE.domain_from_site(r.get("website"))
+            for k in by_ein.get(ein, ()):
+                if d:
+                    sites.append((k, d, f"declared on Form 990 ({r.get('tax_year') or '?'})"))
+                if r.get("employees"):
+                    ev.append((k, r["employees"]))
+        rep["irs_990"].update(eins=len(by_ein), returns_matched=len(res), with_website=len(sites), with_employees=len(ev), employees_zero=sum(1 for r in res.values() if r.get("employees") == 0))
+        apply(sites, "irs_990")
+        if ev:
+            path = os.path.join(work, "ev990.ndjson")
+            with open(path, "w") as f:
+                for k, n in ev:
+                    f.write(json.dumps({"k": k, "n": n, "s": NJE.signal_990(n)}) + "\n")
+            con.execute(f"create or replace table ev as select k, max(n) as n, max(s) as s from read_json('{path}', columns={{k:'varchar',n:'bigint',s:'double'}}) group by 1")
+            con.execute("update emp set size_hint = greatest(coalesce(emp.size_hint, 0), ev.n), emp_signal = round(least(1, greatest(emp.emp_signal, ev.s)), 3), signal_kinds = list_distinct(list_append(emp.signal_kinds, 'Form 990, employees reported')) from ev where emp.employer_key = ev.k")
+            rep["irs_990"]["employee_evidence_applied"] = con.execute("select count(*) from ev").fetchone()[0]
+    # 2. What an earlier run found or tried (the last snapshot's employer files): not fetched again.
+    cached, tried_recently = 0, set()
+    pe = os.path.join(prev_dir or "", "emp-NJ.parquet")
+    if prev_dir and os.path.exists(pe):
+        try:
+            q = pe.replace("'", "''")
+            rows = con.execute(f"select employer_key, domain, website_source, website_how from read_parquet('{q}', union_by_name=true) where website_source in ('name_candidate', 'overture_other_name', 'tried')").fetchall()
+            cut = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 30 * 86400))
+            for src in ("name_candidate", "overture_other_name"):
+                cached += apply([(k, d, h) for k, d, s_, h in rows if s_ == src and d], src)
+            tried_recently = {k for k, d, s_, h in rows if s_ == "tried" and str(h or "")[-10:] >= cut}
+        except Exception as e:
+            rep["cache_error"] = str(e)[:80]
+    rep["cached"] = cached
+    # 3. The same business under another name or postal city in Overture (same ZIP3), with a website; then names as domains. Verified on the front page.
+    if kinds & {"overture_other_name", "name_candidate"}:
+        onn = NJS.norm_name_sql("name")
+        con.execute(f"create or replace table ov as select {onn} as onn, lower(trim(city)) as city, zip3, domain from loc where source = 'overture' and state = 'NJ' and domain is not null")
+        hints = {}
+        if "overture_other_name" in kinds:
+            for k, d in con.execute("""select t.k, o.domain from tgt t join ov o on o.zip3 = t.zip3 and (o.onn = t.nn
+                  or (o.city = lower(trim(t.city)) and length(t.nn) >= 6 and o.onn like '% %' and (starts_with(o.onn, t.nn || ' ') or starts_with(t.nn, o.onn || ' '))))
+                where t.k in (select k from tgt where k in (select employer_key from emp where domain is null))""").fetchall():
+                if len(hints.setdefault(k, [])) < 3 and d not in hints[k]:
+                    hints[k].append(d)
+        rep["overture_other_name_hints"] = sum(len(v) for v in hints.values())
+        prio = {c: 0 for c in NJS.NJ_PRIORITY} | {c: 1 for c in NJS.NJ_AROUND}
+        rows = []
+        for k, name, n_, sig, cty, kinds_, city, z3 in con.execute("select t.k, t.name, t.nn, t.emp_signal, t.county_area, t.signal_kinds, t.city, t.zip3 from tgt t join emp e on e.employer_key = t.k where e.domain is null").fetchall():
+            if k in tried_recently:
+                continue
+            rows.append({"key": k, "name": name, "nn": n_, "city": city, "zip3": z3, "nonprofit": any("nonprofit" in str(x) for x in (kinds_ or [])),
+                         "hints": [(d, "overture_other_name") for d in hints.get(k, [])] if "overture_other_name" in kinds else [], "rank": (prio.get(cty, 2 if cty else 3), -(sig or 0), name or "")})
+        if "name_candidate" not in kinds:
+            rows = [r for r in rows if r["hints"]]
+        rows.sort(key=lambda r: r["rank"])
+        rows = rows[:mx]
+        rep["rows_tried_limit"] = len(rows)
+        if True:
+            NJE.STATS.clear()
+            found, samp, tried = NJE.find_sites(rows, UA, seconds=secs, sample=120 if a.enrich_sample else 0)
+            rep["fetch"] = dict(NJE.STATS)
+            for src in ("overture_other_name", "name_candidate"):
+                apply([(k, d, why) for k, (d, s_, why) in found.items() if s_ == src], src)
+            today = time.strftime("%Y-%m-%d", time.gmtime())
+            if tried:
+                path = os.path.join(work, "tried.ndjson")
+                with open(path, "w") as f:
+                    for k in tried:
+                        f.write(json.dumps({"k": k}) + "\n")
+                con.execute(f"create or replace table tr as select * from read_json('{path}', columns={{k:'varchar'}})")
+                con.execute(f"update emp set website_source = 'tried', website_how = 'none found {today}' from tr where emp.employer_key = tr.k and emp.domain is null")
+            if a.enrich_sample and samp:
+                os.makedirs(os.path.dirname(os.path.abspath(a.enrich_sample)), exist_ok=True)
+                with open(a.enrich_sample, "w") as f:
+                    json.dump(samp, f, indent=0)
+            rep["sample_written"] = len(samp)
+    for src, cty, n in con.execute("select website_source, coalesce(county_area, '(county not settled)'), count(*) from emp where state = 'NJ' and website_source not in ('source record', 'tried') group by 1, 2 order by 1, 2").fetchall():
+        rep.setdefault("by_source_county", {}).setdefault(src, {})[cty] = n
+    rep["seconds"] = round(time.time() - t0, 1)
+    man["enrich"] = rep
+    print(f"enrich: NJ employers with evidence and no website {rep['employers_without_website_with_evidence']}; website found {json.dumps(rep['found'])}; the same website already held, merged into that employer {json.dumps(rep['merged'])}; from the last snapshot {cached}; {rep['seconds']} s", flush=True)
+    if rep.get("irs_990"):
+        print(f"enrich irs_990: {json.dumps({k: v for k, v in rep['irs_990'].items() if k != 'errors'})}; errors {len(rep['irs_990'].get('errors', []))}", flush=True)
+    if rep.get("fetch"):
+        print(f"enrich fetch: {json.dumps(rep['fetch'])}", flush=True)
+    for src, by in (rep.get("by_source_county") or {}).items():
+        print(f"enrich {src} by county: {json.dumps(by)}", flush=True)
+
+
 def synthetic(ov_path, con):
     """The selftest's rows (no network): Overture-like listings and NJ-source records through the whole pipeline.
     Returns (small records, NJ county table)."""
@@ -543,6 +695,7 @@ def synthetic(ov_path, con):
         ("o6", "Empire Widgets", "https://empirewidgets.test", "manufacturing", "NY", "10001", "New York"),
         ("o7", "Keystone Freight", "https://keystonefreight.test", "trucking", "PA", "19103", "Philadelphia"),
         ("o8", "Peach Logistics", "https://peachlog.test", "logistics", "GA", "30301", "Atlanta"),
+        ("o9", "Edison Machine Works", "https://edisonmachine.test", "manufacturing", "NJ", "08830", "Iselin"),
     ]
     import duckdb as _d
     t = _d.connect()
@@ -565,8 +718,20 @@ def synthetic(ov_path, con):
                               b'"1000000003","2","JOHN ROE DDS PC","TOMS RIVER","NJ","08753","1223G0001X","",""\n', b'"1000000005","2","OCEAN HOME CARE LLC","TOMS RIVER","NJ","08753","251E00000X","",""\n'], header, {"NJ"}, rec)
     cs = "STATE|STATEFP|COUNTYFP|COUNTYNAME|COUSUBFP|COUSUBNS|COUSUBNAME|CLASSFP|FUNCSTAT\nNJ|34|015|Gloucester County|77210|1|Washington township|T1|A\nNJ|34|003|Bergen County|77180|1|Washington township|T1|A\nNJ|34|025|Monmouth County|62430|1|Red Bank borough|T1|A\nNJ|34|029|Ocean County|73125|1|Toms River township|T1|A\nNJ|34|023|Middlesex County|20230|1|Edison township|T1|A\nNJ|34|021|Mercer County|29310|1|Hamilton township|T1|A\nNJ|34|039|Union County|74630|1|Union township|T1|A"
     small += NJS.parse_census_gov(cs, rec)
+    small += NJS.parse_ppp([{"LoanNumber": "e", "BorrowerName": "Edison Machine Works LLC", "BorrowerCity": "Edison", "BorrowerState": "NJ", "BorrowerZip": "08817", "JobsReported": "20", "NAICSCode": "333", "BusinessType": "Corporation"},
+                            {"LoanNumber": "f", "BorrowerName": "Raritan Valley Bakery Inc", "BorrowerCity": "Somerville", "BorrowerState": "NJ", "BorrowerZip": "08876", "JobsReported": "9", "NAICSCode": "311", "BusinessType": "Corporation"}], {"NJ"}, rec)
     for r in small:
         r.setdefault("county_area", None)
+    # Enrichment without the network: Form 990 for one EIN, front pages from a fixed table (one found, one other-name match, one parked, one elsewhere).
+    pages = {
+        "unionplumbingsupply.com": "<html><title>Union Plumbing Supply</title><body>Union Plumbing Supply, 5 Morris Ave, Union, NJ 07083. Pipes, valves and fittings since 1950. " + "z " * 60 + "</body></html>",
+        "oceanhomecare.org": "<html><title>oceanhomecare.org</title><body>This domain is for sale. Buy this domain. " + "z " * 60 + "</body></html>",
+        "edisonmachine.test": "<html><title>Edison Machine Works</title><body>Edison Machine Works, Route 1, Edison, NJ 08817. " + "z " * 60 + "</body></html>",
+        "raritanvalleybakery.com": "<html><title>Raritan Valley Bakery</title><body>Raritan Valley Bakery, Portland, Oregon. " + "z " * 60 + "</body></html>",
+    }
+    NJE.resolves = lambda d: d in pages
+    NJE.Fetcher.front = lambda self, d: (d, pages[d]) if d in pages else (None, "no page")
+    NJE.read_990 = lambda get, eins, work, ua, seconds=0, years=2: ({e: {"website": "https://www.mercerfoodbank.org/", "employees": 25, "tax_year": "2024"} for e in eins if e.endswith("3")}, {"synthetic": True})
     return small, NJS.county_table(cs, "")
 
 
@@ -584,6 +749,8 @@ def main():
     ap.add_argument("--nj-seconds", type=int, default=1500, help="time budget for each large NJ source")
     ap.add_argument("--nppes-practices", action="store_true", help="also keep single practitioners' organisations (off: dropped, counted)")
     ap.add_argument("--synthetic", action="store_true", help="no network: synthetic rows through the whole pipeline (the selftest)")
+    ap.add_argument("--enrich", default="", help="website enrichment for NJ employers with evidence and no website: 'irs_990,overture_other_name,name_candidate;max=N;seconds=S'")
+    ap.add_argument("--enrich-sample", default="", help="a private file for a sample of found websites (for a hand check; sealed by the workflow, never in --out)")
     a = ap.parse_args()
     if a.verify:
         ok, r = verify(a.verify)
@@ -669,7 +836,12 @@ def main():
         try:
             if s == "sba_ppp":
                 con.execute("install httpfs; load httpfs")
-            got, extra = NJS.read(s, nj_states, get, rec, con=con, seconds=a.nj_seconds, work=work, ua=UA, practices=a.nppes_practices)
+            if s == "nces_ccd":
+                # School districts with their own website (NCES CCD LEA directory).
+                rows, extra = NJE.read_ccd(get, set(nj_states), work, UA)
+                got = [dict(rec("nces_ccd", r["id"], r["name"], r["website"], "school_district", r["state"], r["zip"], (r["city"] or "").title() or None, None, dataset=extra.get("file")), emp_signal=0.95, signal_kind="public school district") for r in rows if r.get("name")]
+            else:
+                got, extra = NJS.read(s, nj_states, get, rec, con=con, seconds=a.nj_seconds, work=work, ua=UA, practices=a.nppes_practices)
             small += got
             info.update(ok=True, records=len(got), **{k: v for k, v in (extra or {}).items()})
         except Exception as e:
@@ -759,18 +931,18 @@ def main():
     con.execute("alter table loc add column nn varchar")
     con.execute("alter table loc add column ck varchar")
     con.execute(f"update loc set nn = {NJS.norm_name_sql('name')}, ck = {ck}")
-    con.execute("create table corrob (employer_key varchar, source varchar, emp_signal double, signal_kind varchar, state varchar, reason varchar)")
+    con.execute("create table corrob (employer_key varchar, source varchar, emp_signal double, signal_kind varchar, state varchar, reason varchar, source_id varchar)")
     con.execute(f"""create table m as select n.location_id, min(b.employer_key) as to_key from loc n join loc b on n.nn = b.nn and n.ck = b.ck and n.state = b.state
       where n.source in ({newl}) and b.source in ({basel}) and length(n.nn) >= 3 and n.ck <> '' group by 1""")
     con.execute(f"""insert into m select n.location_id, min(b.employer_key) from loc n join loc b on n.domain = b.domain and n.ck = b.ck and n.state = b.state
       where n.source in ({newl}) and b.source in ({basel}) and n.location_id not in (select location_id from m) group by 1""")
     dedup = {"same business as a record already held": dict(con.execute("select n.source, count(*) from m join loc n using (location_id) group by 1").fetchall())}
-    con.execute("insert into corrob select m.to_key, n.source, n.emp_signal, n.signal_kind, n.state, 'held' from m join loc n using (location_id)")
+    con.execute("insert into corrob select m.to_key, n.source, n.emp_signal, n.signal_kind, n.state, 'held', n.source_id from m join loc n using (location_id)")
     con.execute("delete from loc where location_id in (select location_id from m)")
     con.execute(f"""create table k as select location_id, row_number() over w as rn, first(employer_key) over w as keep_key from loc
       where source in ({newl}) and length(nn) >= 3 and ck <> '' window w as (partition by nn, ck, state, coalesce(county_area, '') order by emp_signal desc nulls last, location_id)""")
     dedup["same business in another NJ source record"] = dict(con.execute("select l.source, count(*) from k join loc l using (location_id) where k.rn > 1 group by 1").fetchall())
-    con.execute("insert into corrob select k.keep_key, l.source, l.emp_signal, l.signal_kind, l.state, 'new' from k join loc l using (location_id) where k.rn > 1")
+    con.execute("insert into corrob select k.keep_key, l.source, l.emp_signal, l.signal_kind, l.state, 'new', l.source_id from k join loc l using (location_id) where k.rn > 1")
     con.execute("delete from loc where location_id in (select location_id from k where rn > 1)")
     con.execute("alter table loc drop column nn")
     con.execute("alter table loc drop column ck")
@@ -796,6 +968,7 @@ def main():
     con.execute("update emp set corroborated_by = cor.srcs, signal_kinds = list_distinct(list_concat(emp.signal_kinds, cor.kinds)), loc_signal = greatest(coalesce(emp.loc_signal, 0), cor.sig) from cor where emp.employer_key = cor.employer_key")
     con.execute("update emp set emp_signal = round(least(1, coalesce(loc_signal, 0.3) + 0.1 * (len(list_distinct(list_concat(sources, coalesce(corroborated_by, [])))) - 1)), 3)")
     con.execute("alter table emp drop column loc_signal")
+    enrich(con, a, man, work, prev_dir=a.prev)
     con.execute("drop table es")
     con.execute("drop table est")
     # The careers-page check is tried first where it is most likely to find one: a website,
@@ -885,8 +1058,8 @@ def main():
         newl = ",".join(repr(x) for x in NEW_SOURCES)
         for cty, locs, emps, web, strong in con.execute("select coalesce(county_area, '(county not settled)'), count(*), count(distinct employer_key), count(distinct employer_key) filter (where domain is not null), count(distinct employer_key) filter (where emp_signal >= 0.6) from loc where state = 'NJ' group by 1 order by 1").fetchall():
             nj.setdefault("by_county_locations", {})[cty] = {"locations": locs, "employers_seen": emps, "with_website": web, "strong_location_evidence": strong}
-        for cty, emps, web, strong, added in con.execute(f"select coalesce(county_area, '(county not settled)'), count(*), count(*) filter (where domain is not null), count(*) filter (where emp_signal >= 0.6), count(*) filter (where list_has_all([{newl}], sources)) from emp where state = 'NJ' group by 1 order by 1").fetchall():
-            nj.setdefault("by_county", {})[cty] = {"employers": emps, "with_website": web, "genuine_employer_evidence": strong, "added_by_nj_sources": added}
+        for cty, emps, web, strong, added, evw in con.execute(f"select coalesce(county_area, '(county not settled)'), count(*), count(*) filter (where domain is not null), count(*) filter (where emp_signal >= 0.6), count(*) filter (where list_has_all([{newl}], sources)), count(*) filter (where emp_signal >= 0.6 and domain is not null) from emp where state = 'NJ' group by 1 order by 1").fetchall():
+            nj.setdefault("by_county", {})[cty] = {"employers": emps, "with_website": web, "genuine_employer_evidence": strong, "added_by_nj_sources": added, "evidence_with_website": evw}
         for so, added, web, strong in con.execute(f"select sources[1], count(*), count(*) filter (where domain is not null), count(*) filter (where emp_signal >= 0.6) from emp where state = 'NJ' and list_has_all([{newl}], sources) group by 1 order by 1").fetchall():
             nj.setdefault("added_by_source", {})[so] = {"employers_added": added, "with_website": web, "genuine_employer_evidence": strong}
         for so, n in con.execute("select source, count(*) from (select unnest(corroborated_by) as source from emp where state = 'NJ') group by 1 order by 1").fetchall():

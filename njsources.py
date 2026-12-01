@@ -51,6 +51,7 @@ LIC = {
     "sec": ("pd", "U.S. government work", "SEC EDGAR company submissions"),
     "cms_more": ("pd", "U.S. government work", "CMS Provider Data Catalog (nursing homes, home health, dialysis)"),
     "census_gov": ("pd", "U.S. government work", "U.S. Census Bureau, 2020 geographic codes"),
+    "nces_ccd": ("pd", "U.S. government work", "NCES Common Core of Data, LEA directory"),
 }
 # Sources whose records may name a person (PERSON_RULE applies to them as to Overture).
 PERSONISH = ("overture", "irs_eo", "sba_ppp", "nppes", "sec")
