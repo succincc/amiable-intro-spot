@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
@@ -103,23 +104,31 @@ function JobsPage() {
   async function act(job: Job, next: string) {
     try {
       await setJobStatus(job.id, next);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update job.");
     } finally {
       void qc.invalidateQueries({ queryKey: ["jobs"] });
     }
   }
 
   async function block(job: Job) {
-    const { data } = await supabase.from("search_config").select("exclude_companies").eq("id", 1).single();
-    const list = new Set(data?.exclude_companies ?? []);
-    if (job.company) list.add(job.company);
-    await supabase.from("search_config").update({ exclude_companies: [...list] }).eq("id", 1);
-    const protectedJob =
-      ["applied", "interview", "offer", "rejected"].includes(job.status) ||
-      Boolean(job.send_hold) ||
-      job.help_reason === "unconfirmed" ||
-      job.help_reason === "interrupted";
-    if (!protectedJob) await act(job, "skipped");
-    else void qc.invalidateQueries({ queryKey: ["jobs"] });
+    try {
+      const { data, error: loadErr } = await supabase.from("search_config").select("exclude_companies").eq("id", 1).single();
+      if (loadErr) throw loadErr;
+      const list = new Set(data?.exclude_companies ?? []);
+      if (job.company) list.add(job.company);
+      const { error: updateErr } = await supabase.from("search_config").update({ exclude_companies: [...list] }).eq("id", 1);
+      if (updateErr) throw updateErr;
+      const protectedJob =
+        ["applied", "interview", "offer", "rejected"].includes(job.status) ||
+        Boolean(job.send_hold) ||
+        job.help_reason === "unconfirmed" ||
+        job.help_reason === "interrupted";
+      if (!protectedJob) await act(job, "skipped");
+      else void qc.invalidateQueries({ queryKey: ["jobs"] });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not block company.");
+    }
   }
 
   return (
@@ -140,7 +149,7 @@ function JobsPage() {
       </div>
 
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : !q.data?.rows.length ? (
-        <Empty>no jobs match. run discovery from the dashboard.</Empty>
+        <Empty>No jobs match these filters. ApplyNow looks for new postings every round.</Empty>
       ) : (
         <div className="border border-border text-xs">
           {q.data.rows.map((j) => {

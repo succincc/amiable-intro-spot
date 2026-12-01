@@ -17,6 +17,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
   const [pollUntil, setPollUntil] = useState<number>(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notStarted, setNotStarted] = useState(false);
   const startedPolling = useRef(false);
 
   const q = useQuery({
@@ -52,12 +53,15 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
   async function onResolve() {
     setBusy(true);
     setErr(null);
+    setNotStarted(false);
     try {
       const res = await run();
       qc.setQueryData(["resolve-status"], res);
       if (res.pending) {
         startedPolling.current = true;
         setPollUntil(Date.now() + POLL_LIMIT_MS);
+      } else if (res.started === false) {
+        setNotStarted(true);
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start Resolve All.");
@@ -101,6 +105,14 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
 
       {!data.ready ? <p className="text-xs text-warning">Not switched on yet</p> : null}
       {data.pending ? <p role="status" className="text-xs text-primary">Working through your questions...</p> : null}
+      {notStarted && !data.pending ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          Could not start a pass just now. The same pass runs at the start of every round; your saved answers are used there.
+        </p>
+      ) : null}
+      {data.stalled === true ? (
+        <p className="text-xs text-warning">The last pass you asked for did not finish. You can ask again.</p>
+      ) : null}
       {err ? <p role="alert" className="text-xs text-destructive">{err}</p> : null}
 
       {last ? (
@@ -131,8 +143,15 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
                 <li key={item.ask} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-0.5">
                     <div className="break-words text-sm">{item.label}</div>
+                    {item.cut ? (
+                      <p className="text-xs text-muted-foreground">
+                        Only the start of this question was recorded; it will be read in full on the next visit.
+                      </p>
+                    ) : null}
                     <div className="text-xs text-muted-foreground">
-                      Answering this frees {item.freesAlone} application{item.freesAlone === 1 ? "" : "s"} (on {item.postings})
+                      {typeof item.freedSoFar === "number"
+                        ? `Answer in this order: this frees ${item.freesInOrder} application${item.freesInOrder === 1 ? "" : "s"}; ${item.freedSoFar} freed once this and the ones above are answered`
+                        : `Answering this frees ${item.freesAlone} application${item.freesAlone === 1 ? "" : "s"} (on ${item.postings})`}
                     </div>
                   </div>
                   <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0" onClick={() => onOpenItem(item)}>

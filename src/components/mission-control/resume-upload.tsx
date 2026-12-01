@@ -9,6 +9,8 @@ import { Btn, inputCls } from "./async-state";
 import { Block, SaveLine } from "./settings-primitives";
 export function ResumeUpload({ initial, open = false, onUploaded }: { initial: Profile; open?: boolean; onUploaded?: () => void }) {
   const [text, setText] = useState(initial.resume_text ?? "");
+  const [filePath, setFilePath] = useState<string | null>(initial.resume_file_path ?? null);
+  const [fileText, setFileText] = useState<string | null>(initial.resume_file_path ? (initial.resume_text ?? "") : null);
   const [file, setFile] = useState<{ k: "ok" | "err" | "busy"; t: string } | null>(
     initial.resume_file_name ? { k: "ok", t: `on file: ${initial.resume_file_name}` } : null,
   );
@@ -59,6 +61,8 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
       }).eq("id", 1);
       if (error) throw error;
       setText(extracted);
+      setFilePath(path);
+      setFileText(extracted);
       setFile({ k: "ok", t: `saved ${f.name} · ${wc} words` });
       onUploaded?.();
       void learn();
@@ -105,9 +109,18 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
       <SaveLine onSave={async () => {
         // Pasted text is tidied the same way an uploaded file's is.
         const tidy = cleanResumeText(text);
-        const { error } = await supabase.from("profile").update({ resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length }).eq("id", 1);
+        const replacesFile = Boolean(filePath) && tidy !== cleanResumeText(fileText ?? "");
+        const patch = replacesFile
+          ? { resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length, resume_file_path: null, resume_file_name: null }
+          : { resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length };
+        const { error } = await supabase.from("profile").update(patch).eq("id", 1);
         if (error) throw error;
         setText(tidy);
+        if (replacesFile) {
+          setFilePath(null);
+          setFileText(null);
+          setFile({ k: "ok", t: "Your pasted text now replaces the uploaded file." });
+        }
         onUploaded?.();
         void learn();
       }} />

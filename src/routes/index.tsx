@@ -41,6 +41,7 @@ function LoginPage() {
   const [fullName, setFullName] = useState("");
   const [confirm, setConfirm] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [reference, setReference] = useState<string | null>(null);
   const [canRetry, setCanRetry] = useState(false);
 
   // A login is let through only as the owner or once approved; anyone else
@@ -80,6 +81,7 @@ function LoginPage() {
     event.preventDefault();
     setBusy(true);
     setNotice(null);
+    setReference(null);
     setCanRetry(false);
     if (mode === "up") {
       const problem = signupProblem({ fullName, email, password, confirm });
@@ -91,7 +93,7 @@ function LoginPage() {
       // The request is made by the panel's server: signing up on one's own
       // is switched off, so a login only ever exists as a request the owner
       // has yet to answer.
-      let answer: { ok?: boolean; message?: string } = {};
+      let answer: { ok?: boolean; message?: string; reference?: string } = {};
       try {
         const res = await fetch("/api/public/access/request", {
           method: "POST",
@@ -107,7 +109,8 @@ function LoginPage() {
         toast.error(answer.message ?? "The request could not be made.");
         return;
       }
-      setNotice("Sign-up request sent. Approval is decided by the owner.");
+      setNotice(answer.message ?? "Sign-up request sent. Approval is decided by the owner.");
+      setReference(typeof answer.reference === "string" && answer.reference.trim() ? answer.reference.trim() : null);
       setBusy(false);
       setMode("in");
       setPassword("");
@@ -159,9 +162,15 @@ function LoginPage() {
           {notice ? (
             <div className="space-y-2 rounded-md border border-border bg-background p-3 text-sm">
               <p>{notice}</p>
+              {reference ? (
+                <div className="space-y-1">
+                  <p className="font-mono text-sm">Your reference: {reference}</p>
+                  <p className="text-xs text-muted-foreground">Keep this; the owner may ask you to read it back.</p>
+                </div>
+              ) : null}
               {canRetry ? (
                 <Button type="button" variant="outline" size="sm" disabled={busy}
-                  onClick={() => { setBusy(true); setNotice(null); void enter().finally(() => setBusy(false)); }}>
+                  onClick={() => { setBusy(true); setNotice(null); setReference(null); void enter().finally(() => setBusy(false)); }}>
                   Try again
                 </Button>
               ) : null}
@@ -206,7 +215,7 @@ function LoginPage() {
           </Button>
           <p className="text-center text-xs text-muted-foreground">
             {mode === "up" ? "Already approved? " : "No account? "}
-            <button type="button" className="underline" onClick={() => { setMode(mode === "up" ? "in" : "up"); setNotice(null); setCanRetry(false); }}>
+            <button type="button" className="underline" onClick={() => { setMode(mode === "up" ? "in" : "up"); setNotice(null); setReference(null); setCanRetry(false); }}>
               {mode === "up" ? "Sign in" : "Request access"}
             </button>
             {mode === "up" ? " Access is by the owner's approval." : ""}

@@ -40,8 +40,11 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
   const [eligibleNote, setEligible] = useState<string | null>(null);
   const [clearedResumeTitles, setClearedResumeTitles] = useState(false);
   const [addingTitle, setAddingTitle] = useState<string | null>(null);
+  const [titleErr, setTitleErr] = useState<string | null>(null);
   const qc = useQueryClient();
   const [s, setS] = useState<SearchConfig>(initial);
+  const [capMode, setCapMode] = useState<"unlimited" | "limited">(initial.daily_cap == null ? "unlimited" : "limited");
+  const [capInput, setCapInput] = useState(initial.daily_cap == null ? "" : String(initial.daily_cap));
   const [homeCity, setHomeCity] = useState(profile.home_city ?? "");
   const stats = useStats();
   const suggestionsQ = useQuery({
@@ -81,7 +84,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
         label="home city"
         note={
           remoteOnly
-            ? "Only remote jobs will be searched; add a home city to see on-site jobs too."
+            ? "Only remote postings are applied to while this is on. Turn it off to include on-site jobs near your home city."
             : "On-site jobs are only found near where you live."
         }
       >
@@ -123,6 +126,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
                 disabled={addingTitle === t}
                 onClick={async () => {
                   setAddingTitle(t);
+                  setTitleErr(null);
                   try {
                     const res = await addOneTitle({ data: { title: t } });
                     if (res.ok) {
@@ -132,7 +136,11 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
                         qc.invalidateQueries({ queryKey: ["settings"] }),
                         qc.invalidateQueries({ queryKey: ["journey"] }),
                       ]);
+                    } else {
+                      setTitleErr(res.message || "Could not add that title.");
                     }
+                  } catch (e) {
+                    setTitleErr(e instanceof Error ? e.message : "Could not add that title.");
                   } finally {
                     setAddingTitle(null);
                   }
@@ -143,6 +151,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
               </button>
             ))}
           </div>
+          {titleErr ? <p role="alert" className="text-xs text-destructive">{titleErr}</p> : null}
         </div>
       ) : null}
     </Field>
@@ -196,7 +205,52 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
       />
       {technical ? <><div className="grid gap-3 sm:grid-cols-2">
         <Field label={`salary floor${Number(s.salary_floor) > 0 ? ` (about $${(Number(s.salary_floor) / 2080).toFixed(2)} an hour)` : ""}`}><input type="number" className={inputCls} value={s.salary_floor ?? 0} onChange={(e) => set("salary_floor", Number(e.target.value))} /></Field>
-        <Field label="daily cap"><input type="number" min={1} max={1000} className={inputCls} value={s.daily_cap ?? 50} onChange={(e) => set("daily_cap", Number(e.target.value))} /></Field>
+        <div className="space-y-1.5 text-xs">
+          <span className="text-muted-foreground">daily cap</span>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="search-daily-cap-mode"
+                checked={capMode === "unlimited"}
+                onChange={() => {
+                  setCapMode("unlimited");
+                  set("daily_cap", null);
+                }}
+              />
+              <span>Unlimited (recommended)</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="search-daily-cap-mode"
+                checked={capMode === "limited"}
+                onChange={() => {
+                  setCapMode("limited");
+                }}
+              />
+              <span>Set a daily limit</span>
+            </label>
+          </div>
+          {capMode === "limited" ? (
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              placeholder="1–1000"
+              className={inputCls}
+              value={capInput}
+              onChange={(e) => {
+                setCapInput(e.target.value);
+                const parsed = parseDailyCap(e.target.value);
+                if (parsed !== null) set("daily_cap", parsed);
+              }}
+            />
+          ) : null}
+          <span className="block text-muted-foreground">
+            Unlimited means no personal limit. How many applications go out each day still depends on how many relevant openings there are, the accuracy checks every application passes, and a fair share of the engine among everyone.
+          </span>
+        </div>
         <Field label={`apply automatically at this match or better: ${autoPct}% match`}>
           <input type="range" min={10} max={100} step={10} className="w-full accent-primary" value={autoPct} onChange={(e) => set("auto_apply_score", percentToScore(Number(e.target.value)))} />
         </Field>
@@ -223,8 +277,14 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
       <SaveLine onSave={async () => {
         const effectiveLocs = locs.length ? locs : (!technical ? [(s.include_remote ?? true) ? "Remote" : (homeCity.trim() || "Remote")] : []);
         if (!effectiveLocs.length) throw new Error("add at least one location");
-        const cap = parseDailyCap(s.daily_cap);
-        if (cap == null) throw new Error("daily cap must be between 1 and 1000");
+        let cap: number | null = null;
+        if (technical && capMode === "limited") {
+          cap = parseDailyCap(capInput);
+          if (cap == null) throw new Error("daily cap must be between 1 and 1000");
+        } else if (!technical && s.daily_cap != null) {
+          cap = parseDailyCap(s.daily_cap);
+          if (cap == null) throw new Error("daily cap must be between 1 and 1000");
+        }
         const { id: _id, updated_at: _u, ...rest } = s;
         const { error } = await supabase.from("search_config").update({
           ...rest,

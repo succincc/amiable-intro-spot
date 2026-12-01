@@ -121,11 +121,34 @@ function Admin() {
       return (data ?? []) as Person[];
     },
   });
+  const pendingRefsQ = useQuery({
+    queryKey: ["admin-pending-refs"],
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      // request_ref may not exist on older databases; if missing, show nothing.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase.from("members" as never) as any)
+        .select("user_id, request_ref")
+        .eq("status", "pending");
+      if (error || !Array.isArray(data)) return {} as Record<string, string>;
+      const out: Record<string, string> = {};
+      for (const row of data as Array<{ user_id?: unknown; request_ref?: unknown }>) {
+        if (typeof row.user_id === "string" && typeof row.request_ref === "string" && row.request_ref.trim()) {
+          out[row.user_id] = row.request_ref.trim();
+        }
+      }
+      return out;
+    },
+  });
+  const pendingRefs = pendingRefsQ.data ?? {};
   const now = Date.now();
   const people = q.data ?? [];
   const sum = useMemo(() => totals(people, now), [people, now]);
   const shown = useMemo(() => narrow(people, { filter, words, sort, now }), [people, filter, words, sort, now]);
-  const again = () => void qc.invalidateQueries({ queryKey: ["admin-overview"] });
+  const again = () => {
+    void qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    void qc.invalidateQueries({ queryKey: ["admin-pending-refs"] });
+  };
 
   async function act(id: string, what: () => Promise<{ error?: { message: string } | null } | void>) {
     setErr(null);
@@ -193,16 +216,25 @@ function Admin() {
         {shown.map((p) => {
           const left = missing(p);
           const isOpen = open === p.user_id;
+          const pendingRef = p.status === "pending" ? pendingRefs[p.user_id] : undefined;
           return (
             <div key={p.user_id} className="border-b border-border py-2">
               <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" onClick={() => setOpen(isOpen ? null : p.user_id)}>
                 <span className="w-44 truncate font-semibold">{p.full_name || "(no name)"}{p.is_owner ? " · you" : ""}</span>
+                {pendingRef ? (
+                  <span className="font-mono text-xs text-foreground" title="Ask the person to read this back before approving.">
+                    {pendingRef}
+                  </span>
+                ) : null}
                 <span className="w-56 truncate text-muted-foreground">{p.email}</span>
                 <span className={p.status === "approved" ? "text-success" : p.status === "denied" ? "text-destructive" : "text-warning"}>{p.is_owner ? "owner" : p.status}</span>
                 {p.status === "approved" ? <span>{p.applied} sent · {p.applied_24h} in 24h · {p.queued} queued</span> : <span className="text-muted-foreground">asked {ago(p.created_at, now)}</span>}
                 {left.length ? <span className="text-warning">needs: {left.join(", ")}</span> : null}
                 <span className="ml-auto text-muted-foreground">{isOpen ? "▾" : "▸"}</span>
               </button>
+              {pendingRef ? (
+                <p className="mt-1 text-muted-foreground">Ask the person to read this back before approving.</p>
+              ) : null}
 
               {isOpen ? (
                 <div className="mt-2 space-y-2 pl-1">

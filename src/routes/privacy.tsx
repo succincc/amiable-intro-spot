@@ -7,13 +7,13 @@ export const Route = createFileRoute("/privacy")({
       {
         name: "description",
         content:
-          "How ApplyNow, a private single-user job application tool, handles the owner's data.",
+          "How ApplyNow, a private job application service for a small group of approved people, handles each person's data.",
       },
       { property: "og:title", content: "Privacy Policy · ApplyNow" },
       {
         property: "og:description",
         content:
-          "How ApplyNow, a private single-user job application tool, handles the owner's data.",
+          "How ApplyNow, a private job application service for a small group of approved people, handles each person's data.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -34,17 +34,24 @@ function PrivacyPage() {
         </header>
 
         <p>
-          ApplyNow is a private, single-user job application tool. It stores
-          the owner's resume, profile and job applications.
+          ApplyNow is a private job application service for a small group of
+          approved people. It stores each person's resume, profile and job
+          applications.
         </p>
 
         <p>
-          With Gmail access connected it reads the owner's email to detect
+          With Gmail access connected it reads each person's email to detect
           application confirmations and account verification codes, and sends
           replies on their behalf.
         </p>
 
-        <p>No data is shared with third parties and nothing is sold.</p>
+        <p>
+          Nothing is sold. Your application details go only to the employers
+          you apply to. Resume text and questions may be processed by the free
+          AI providers ApplyNow uses (such as Google Gemini and Groq) to write
+          answers; they are not given your passwords. Each person's data is
+          visible only to them and the owner.
+        </p>
 
         <section className="space-y-3">
           <h2 className="text-base font-semibold">Site visitor data</h2>

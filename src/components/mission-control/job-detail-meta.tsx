@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
+import { applicationEvidence } from "@/lib/appevidence.functions";
 import { getApplicationStage } from "@/lib/lifecycle-stage.functions";
 import { resumeSent } from "@/lib/resumesent.functions";
 import type { StageName } from "@/lib/mailstage";
@@ -29,6 +30,7 @@ const HANDOFF_WHAT: Record<string, string> = {
 export function JobDetailMeta({ jobId }: { jobId: string }) {
   const loadStage = useServerFn(getApplicationStage);
   const loadResume = useServerFn(resumeSent);
+  const loadEvidence = useServerFn(applicationEvidence);
   const [showText, setShowText] = useState(false);
 
   const stageQ = useQuery({
@@ -43,20 +45,31 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
     refetchOnWindowFocus: false,
   });
 
+  const evidenceQ = useQuery({
+    queryKey: ["app-evidence", jobId],
+    queryFn: () => loadEvidence({ data: { jobId } }),
+    refetchOnWindowFocus: false,
+  });
+
   const stage = stageQ.data?.ok ? stageQ.data.stage : null;
   const resumeData = resumeQ.data && resumeQ.data.ok && resumeQ.data.recorded ? resumeQ.data : null;
   const lastVersion = resumeData ? resumeData.versions[resumeData.versions.length - 1] : null;
+  const evidence = evidenceQ.data && (!evidenceQ.data.ok || evidenceQ.data.recorded) ? evidenceQ.data : null;
+  const presses = evidence && evidence.ok && evidence.recorded ? [...evidence.presses].reverse() : [];
 
   const resumeParts: string[] = [];
   if (lastVersion) {
     resumeParts.push(lastVersion.fileKind.toUpperCase());
     if (lastVersion.mode === "smart-inhouse") resumeParts.push("made in-house");
     else if (lastVersion.mode === "smart-written") resumeParts.push("written by AI");
+    else if (lastVersion.mode === "smart-arranged") resumeParts.push("arranged from your resume");
+    else if (lastVersion.mode === "smart-pretailored") resumeParts.push("prepared ahead");
+    else if (lastVersion.mode?.startsWith("premium")) resumeParts.push("written by your connected AI");
     else if (lastVersion.mode === "original" || lastVersion.fileKind === "own") resumeParts.push("your own resume");
     if (lastVersion.readBackOk === true) resumeParts.push("read back: passed");
   }
 
-  if (!stage && !lastVersion) return null;
+  if (!stage && !lastVersion && !evidence) return null;
 
   return (
     <div className="space-y-1.5 border-y border-border py-2 text-xs">
@@ -90,7 +103,15 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Resume sent:</span>
-            <span>{resumeParts.join(" · ")}</span>
+            <span>
+              {resumeParts.join(" · ")}
+              {lastVersion.readBackOk === false ? (
+                <>
+                  {resumeParts.length ? " · " : ""}
+                  <span className="text-warning">read back: failed</span>
+                </>
+              ) : null}
+            </span>
             {resumeData?.text != null ? (
               <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setShowText((v) => !v)}>
                 {showText ? "Hide" : "View"}
@@ -103,6 +124,45 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
             </pre>
           ) : null}
         </div>
+      ) : null}
+
+      {evidence && !evidence.ok ? (
+        <p className="text-muted-foreground">The submission evidence could not be read.</p>
+      ) : evidence && evidence.ok && evidence.recorded ? (
+        <details className="space-y-2">
+          <summary className="cursor-pointer font-medium text-foreground">
+            What the form held when Submit was pressed
+          </summary>
+          <div className="mt-2 space-y-3 border border-border bg-background p-2">
+            {presses.map((press, idx) => (
+              <div key={`${press.at}-${idx}`} className="space-y-2 border-b border-border pb-2 last:border-b-0 last:pb-0">
+                {press.at ? (
+                  <div className="text-muted-foreground">{new Date(press.at).toLocaleString()}</div>
+                ) : null}
+                <dl className="space-y-2">
+                  {press.fields.map((field, fIdx) => (
+                    <div key={`${field.label}-${fIdx}`} className="space-y-0.5">
+                      <dt className="flex flex-wrap items-center gap-1.5 font-medium">
+                        <span className="break-words">{field.label}</span>
+                        <span className="border border-border px-1 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          {field.kind}
+                        </span>
+                      </dt>
+                      <dd className="whitespace-pre-wrap break-words text-muted-foreground">
+                        {field.value ? field.value : "(left empty)"}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {press.withheld > 0 ? (
+                  <p className="text-muted-foreground">
+                    {press.withheld} field(s) not kept: passwords, files and identity or bank numbers are never stored.
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </details>
       ) : null}
     </div>
   );

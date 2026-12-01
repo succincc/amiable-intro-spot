@@ -248,7 +248,7 @@ export function distanceLabel(j: { remote: boolean | null; distance_miles: numbe
 
 export type AutopilotState = {
   autopilot: boolean;
-  daily_cap: number;
+  daily_cap: number | null;
   applications_today: number;
 };
 
@@ -267,7 +267,7 @@ export function useAutopilot() {
       if (c.error) throw c.error;
       return {
         autopilot: Boolean(p.data.autopilot),
-        daily_cap: Number(s.data.daily_cap ?? 50),
+        daily_cap: s.data.daily_cap == null ? null : Number(s.data.daily_cap),
         applications_today: Number(c.data ?? 0),
       };
     },

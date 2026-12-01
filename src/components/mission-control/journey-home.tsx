@@ -213,7 +213,16 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
   const [limit, setLimit] = useState(20); const [confirmStop, setConfirmStop] = useState(false); const [busy, setBusy] = useState(false); const [applyYourselfOpen, setApplyYourselfOpen] = useState(false);
   async function stopNow() {
     setBusy(true);
-    try { const result = await stop({ data: { on: false } }); toast(result.said); setConfirmStop(false); await Promise.all(["journey", "activity", "autopilot"].map((key) => qc.invalidateQueries({ queryKey: [key] }))); }
+    try {
+      const result = await stop({ data: { on: false } });
+      if (!result.ok) {
+        toast.error(result.said);
+        return;
+      }
+      toast(result.said);
+      setConfirmStop(false);
+      await Promise.all(["journey", "activity", "autopilot"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+    }
     catch (error) { toast.error(error instanceof Error ? error.message : "Could not stop."); }
     finally { setBusy(false); }
   }
@@ -255,23 +264,41 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
   const needsItems = (q.data?.items ?? []).filter((item) => item.needsYou && !(showAssessments && item.kind === "assessment"));
   const activityItems = (q.data?.items ?? []).filter((item) => !item.needsYou);
   const offerItems = needsItems.filter((item) => item.kind === "offer");
+  const unmetPreconditions = journey.preconditions.filter((p) => !p.met);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between border-y border-border py-3">
-        {journey.running ? (
-          <>
-            <span className="text-sm font-medium text-success">● Running</span>
-            <Button type="button" variant="outline" className="min-h-14 px-6" onClick={() => setConfirmStop(true)}>STOP</Button>
-          </>
-        ) : (
-          <>
-            <span className="text-sm font-medium text-muted-foreground">Stopped</span>
-            <Button type="button" className="min-h-14 px-6" disabled={busy || !journey.canStart} onClick={() => void startAgain()}>
-              {busy ? "starting…" : "START"}
-            </Button>
-          </>
-        )}
+      <div className="space-y-3 border-y border-border py-3">
+        <div className="flex items-center justify-between">
+          {journey.running ? (
+            <>
+              <span className="text-sm font-medium text-success">● Running</span>
+              <Button type="button" variant="outline" className="min-h-14 px-6" onClick={() => setConfirmStop(true)}>STOP</Button>
+            </>
+          ) : (
+            <>
+              <span className="text-sm font-medium text-muted-foreground">Stopped</span>
+              <Button type="button" className="min-h-14 px-6" disabled={busy || !journey.canStart} onClick={() => void startAgain()}>
+                {busy ? "starting…" : "START"}
+              </Button>
+            </>
+          )}
+        </div>
+        {!journey.running && !journey.canStart && unmetPreconditions.length > 0 ? (
+          <div className="space-y-2">
+            <ul className="space-y-2 text-sm">
+              {unmetPreconditions.map((p) => (
+                <li key={p.key} className="flex items-start gap-2">
+                  <X aria-label="not ready" className="mt-0.5 size-4 shrink-0 text-warning" />
+                  <span className="break-words">{p.why}</span>
+                </li>
+              ))}
+            </ul>
+            <Link to="/settings" className="inline-block text-sm text-primary underline">
+              Open Settings
+            </Link>
+          </div>
+        ) : null}
       </div>
       <Dialog open={confirmStop} onOpenChange={setConfirmStop}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -482,7 +509,11 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
           <section className="space-y-3">
             <h2 className="text-sm font-medium">Activity</h2>
             {activityItems.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing sent yet. The first round runs within the hour.</p>
+              <p className="text-sm text-muted-foreground">
+                {journey.running
+                  ? "Nothing sent in the last 14 days yet. Rounds run every hour."
+                  : "Nothing sent in the last 14 days. Autopilot is stopped."}
+              </p>
             ) : (
               <>
                 <div className="divide-y divide-border">

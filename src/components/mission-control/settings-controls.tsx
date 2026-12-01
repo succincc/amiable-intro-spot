@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 
@@ -19,6 +20,7 @@ import {
 } from "@/hooks/use-mission-control";
 import { addCompanyByUrl, syncAnswers } from "@/lib/engine.functions";
 import { getCompanySummary, listCompanies } from "@/lib/companies.functions";
+import { exportMyData } from "@/lib/myexport.functions";
 import { PAGE_SIZE, showingLine, type CompanyFilter, type Cursor as PageCursor, type Json } from "@/lib/companylist";
 import { sensitiveProvenance } from "@/lib/workauth.functions";
 import { listSiteAccounts, removeSiteAccount, saveSiteAccount } from "@/lib/site-accounts.functions";
@@ -62,6 +64,7 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <Block title="Calling (optional, paid by the person)"><CallingExtra initial={q.data.profile as unknown as Record<string, unknown>} /></Block>
       <AgentBlock />
       <VisibilityCard />
+      <YourDataBlock />
       <Block title="My archive"><ArchiveCard /></Block>
     </> : <>
       <ResumeUpload initial={q.data.profile} />
@@ -510,16 +513,26 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
             {q.data?.rows.map((c) => (
               <div key={c.id} className="flex items-center gap-2 px-2 py-1.5">
                 <input type="checkbox" checked={c.enabled ?? true} onChange={async (e) => {
-                  await supabase.from("companies").update({ enabled: e.target.checked }).eq("id", c.id); refresh();
+                  const { error } = await supabase.from("companies").update({ enabled: e.target.checked }).eq("id", c.id);
+                  if (error) {
+                    toast.error(error.message);
+                    return;
+                  }
+                  refresh();
                 }} />
                 <span className="min-w-0 flex-1 truncate">{c.name}{c.last_error ? <span className="block truncate text-destructive">{c.last_error}</span> : null}</span>
                 <span className="text-cyan">{c.ats}</span>
                 <span className="hidden max-w-48 truncate text-muted-foreground sm:block">{c.careers_url ?? ATS_URL[c.ats]?.(c.token) ?? c.token}</span>
                 <span className="w-10 text-right text-muted-foreground">{c.job_count ?? 0}</span>
                 <span className="w-8 text-right text-muted-foreground" title="last pulled">{relTime(c.last_pulled)}</span>
-                <button className="text-destructive" onClick={async () => {
+                <button type="button" aria-label={`Remove ${c.name}`} className="text-destructive" onClick={async () => {
                   if (!confirm(`Remove ${c.name}?`)) return;
-                  await supabase.from("companies").delete().eq("id", c.id); refresh();
+                  const { error } = await supabase.from("companies").delete().eq("id", c.id);
+                  if (error) {
+                    toast.error(error.message);
+                    return;
+                  }
+                  refresh();
                 }}>x</button>
               </div>
             ))}
@@ -571,6 +584,54 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
         </p>
       </form>
     </Block>
+  );
+}
+
+function YourDataBlock() {
+  const runExport = useServerFn(exportMyData);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function download() {
+    setBusy(true);
+    setErr(null);
+    setNote(null);
+    try {
+      const data = await runExport();
+      const today = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = `applynow-my-data-${today}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+      const parts: string[] = [];
+      if (data.cut_short.length > 0) parts.push(`Cut short at row cap: ${data.cut_short.join(", ")}.`);
+      if (data.not_read.length > 0) parts.push(`Could not be read: ${data.not_read.join(", ")}.`);
+      if (parts.length > 0) setNote(parts.join(" "));
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Could not download your data.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="space-y-2 border border-border bg-card p-4">
+      <h3 className="text-sm font-medium">Your data</h3>
+      <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={busy} onClick={() => void download()}>
+        {busy ? "Preparing…" : "Download my data"}
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        Your own records as one file. Passwords, tokens, keys and sign-in sessions are never included.
+      </p>
+      {note ? <p role="status" className="text-xs text-warning">{note}</p> : null}
+      {err ? <p role="alert" className="text-xs text-destructive">{err}</p> : null}
+    </section>
   );
 }
 

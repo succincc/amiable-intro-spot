@@ -335,6 +335,7 @@ function AutopilotCard() {
   const qc = useQueryClient();
   const switchRunning = useServerFn(setAutopilotRunning);
   const q = useAutopilot();
+  const [capMode, setCapMode] = useState<"unlimited" | "limited">("unlimited");
   const [capInput, setCapInput] = useState("");
   const [savingAuto, setSavingAuto] = useState(false);
   const [capState, setCapState] = useState<{ k: "ok" | "err"; t: string } | null>(null);
@@ -342,7 +343,14 @@ function AutopilotCard() {
   const [refusal, setRefusal] = useState<{ said: string; unmet: string[] } | null>(null);
 
   useEffect(() => {
-    if (q.data) setCapInput(String(q.data.daily_cap));
+    if (!q.data) return;
+    if (q.data.daily_cap == null) {
+      setCapMode("unlimited");
+      setCapInput("");
+    } else {
+      setCapMode("limited");
+      setCapInput(String(q.data.daily_cap));
+    }
   }, [q.data?.daily_cap]);
 
   async function toggleAutopilot(next: boolean) {
@@ -365,19 +373,14 @@ function AutopilotCard() {
     }
   }
 
-  async function commitCap() {
+  async function saveCap(nextCap: number | null) {
     if (!q.data) return;
-    const parsed = parseDailyCap(capInput);
-    if (parsed == null) {
-      setCapState({ k: "err", t: "must be a whole number from 1 to 1000" });
-      return;
-    }
-    if (parsed === q.data.daily_cap) {
+    if (nextCap === q.data.daily_cap) {
       setCapState(null);
       return;
     }
     setCapState(null);
-    const { error } = await supabase.from("search_config").update({ daily_cap: parsed }).eq("id", 1);
+    const { error } = await supabase.from("search_config").update({ daily_cap: nextCap }).eq("id", 1);
     if (error) {
       setCapState({ k: "err", t: error.message });
       return;
@@ -387,8 +390,23 @@ function AutopilotCard() {
     void qc.invalidateQueries({ queryKey: ["settings"] });
   }
 
+  async function commitCap() {
+    if (!q.data) return;
+    if (capMode === "unlimited") {
+      await saveCap(null);
+      return;
+    }
+    const parsed = parseDailyCap(capInput);
+    if (parsed == null) {
+      setCapState({ k: "err", t: "must be a whole number from 1 to 1000" });
+      return;
+    }
+    await saveCap(parsed);
+  }
+
   const on = q.data?.autopilot ?? false;
-  const cap = q.data?.daily_cap ?? 50;
+  const cap = q.data?.daily_cap ?? null;
+  const capLabel = cap == null ? "Unlimited" : String(cap);
   const sentToday = q.data?.applications_today ?? 0;
 
   return (
@@ -408,11 +426,11 @@ function AutopilotCard() {
             </label>
             {on ? (
               <p className="text-xs text-warning">
-                Applications are being submitted without review. {sentToday} of {cap} sent by ApplyNow today.
+                Applications are being submitted without review. {sentToday} of {capLabel} sent by ApplyNow today.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Nothing is submitted unless you press RUN APPLY. {sentToday} of {cap} sent by ApplyNow today.
+                Nothing is submitted unless you press RUN APPLY. {sentToday} of {capLabel} sent by ApplyNow today.
               </p>
             )}
             {refusal ? (
@@ -424,24 +442,56 @@ function AutopilotCard() {
             {autoErr ? <ErrorLine error={autoErr} /> : null}
           </div>
 
-          <label className="block space-y-1 text-xs">
+          <div className="block space-y-1.5 text-xs">
             <span className="text-muted-foreground">daily cap</span>
-            <input
-              type="number"
-              min={1}
-              max={1000}
-              step={1}
-              className={inputCls}
-              value={capInput}
-              onChange={(e) => { setCapInput(e.target.value); setCapState(null); }}
-              onBlur={() => void commitCap()}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void commitCap(); } }}
-            />
-            <span className="block text-muted-foreground">hard limit — the applier stops when it's reached.</span>
+            <div className="space-y-1">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="diag-daily-cap-mode"
+                  checked={capMode === "unlimited"}
+                  onChange={() => {
+                    setCapMode("unlimited");
+                    setCapState(null);
+                    void saveCap(null);
+                  }}
+                />
+                <span>Unlimited (recommended)</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="diag-daily-cap-mode"
+                  checked={capMode === "limited"}
+                  onChange={() => {
+                    setCapMode("limited");
+                    setCapState(null);
+                  }}
+                />
+                <span>Set a daily limit</span>
+              </label>
+            </div>
+            {capMode === "limited" ? (
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                step={1}
+                placeholder="1–1000"
+                className={inputCls}
+                value={capInput}
+                onChange={(e) => { setCapInput(e.target.value); setCapState(null); }}
+                onBlur={() => void commitCap()}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void commitCap(); } }}
+              />
+            ) : null}
+            <span className="block text-muted-foreground">
+              Unlimited means no personal limit. How many applications go out each day still depends on how many relevant openings there are, the accuracy checks every application passes, and a fair share of the engine among everyone.
+            </span>
             {capState ? (
               <span className={`block ${capState.k === "ok" ? "text-success" : "text-destructive"}`}>{capState.t}</span>
             ) : null}
-          </label>
+          </div>
         </div>
       )}
     </div>
