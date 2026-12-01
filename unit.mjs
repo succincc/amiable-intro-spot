@@ -11292,5 +11292,46 @@ if (process.features?.typescript) {
       no("Have you previously been employed or contracted by Globex Inc.?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")), ap.askOf("Are you a former Globex team member?", C)],
     ["Yes", null, "Yes", null, null, "No", "statement:resume_complete"]);
 }
+{
+  // Operation Zero Blockers (agent 1): profile fields asked as questions (fieldanswer.mjs), answer side only.
+  const { fieldAnswer } = await import("./fieldanswer.mjs");
+  const p = { full_name: "Pat Q Example", email: "pat@example.org", phone: "555-010-0000", city: "Edison", state: "New Jersey", postal_code: "08817", country: "United States" };
+  const a = (q, o = [], pp = p, f = {}) => fieldAnswer(q, o, pp, f)?.answer ?? null;
+  check("fieldanswer: the profile's own value for a field read as a question; a state list only when every item is a state; EU residence from the country; eligibility only from the confirmed fact; nothing else",
+    [a("first name first_name"), a("Last Name *"), a("Email"), a("State", ["NY", "NJ", "PA"]), a("State", ["New York", "New Jersey"]), a("Country", ["Canada", "United States of America"]), a("Where do you currently reside?"),
+      a("Are you located in New Jersey, New York, or Pennsylvania?", ["Yes", "No"]), a("Are you located in Ohio or Texas?", ["Yes", "No"]), a("Are you located in New York?", ["Yes", "No"]), a("Are you located in the Bay Area?", ["Yes", "No"]),
+      a("Are you an EU resident?", ["Yes", "No"]), a("Are you an EU resident?", ["Yes", "No"], { ...p, country: "" }), a("Are you a citizen of the European Union?", ["Yes", "No"]),
+      a("Are you legally eligible for employment in the United States?", ["Yes", "No"]), a("Are you legally eligible for employment in the United States?", ["Yes", "No"], p, { work_authorized: "Yes" }),
+      a("Are you legally eligible for employment in the United States?", ["Yes", "No"], { ...p, work_authorized: "Yes" }), a("Will you require sponsorship?", ["Yes", "No"], p, { work_authorized: "Yes" }), a("First Name", [], { full_name: "Pat" }), a("Middle Name")],
+    ["Pat", "Example", "pat@example.org", "NJ", "New Jersey", "United States of America", "Edison, NJ", "Yes", "No", null, null, "No", null, null, null, "Yes", null, null, null, null]);
+}
+{
+  // Operation Zero Blockers (agent 1): a previous employer's address box settles only where every block is typeable from the person's own rows.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const { employerKey } = await import("./employerhistory.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "", location: "Edison, NJ" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01", location: "Newark, NJ" }];
+  const row = (c, city, status = "confirmed", street = "1 Main St") => ({ employer_key: employerKey(c), employer: c, status, street, city, region: "NJ", postal_code: "08817" });
+  const q = "address line n address line n public-candidate-work-history-address-n-";
+  const base = { profile: { resume_text: "", posting_company: "Globex", city: "Edison", street: "9 Home Rd", postal_code: "08817" }, roles, answers: [], selfid: {}, at: {} };
+  const src = (st) => ra.resolveQuestion(q, [], { ...base, employerAddresses: st }).source;
+  check("work-history address: settled only when every previous employer's block is typeable (confirmed or resolved), never the person's home, never with the table missing",
+    [src(null), src([row("Northwind Traders", "Edison")]), src([row("Northwind Traders", "Edison"), row("Contoso Ltd", "Newark")]), src([row("Northwind Traders", "Edison"), row("Contoso Ltd", "Newark", "asked")]), src([row("Northwind Traders", "Edison", "confirmed", "9 Home Rd"), row("Contoso Ltd", "Newark")])],
+    ["person", "person", "verified", "person", "person"]);
+}
+{
+  // Operation Zero Blockers: the held-out sets, apart from the code. heldout-aud.mjs is agent ENG's (independent;
+  // 17/18 before the legal-topic fix: "lawfully accept employment ... without restriction" was read as an
+  // acknowledgement); zeroblockers.mjs is agent 1's, written after the code: no wrong answer, none legally significant.
+  const { spawnSync } = await import("node:child_process");
+  const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, RESOLVEALL_IMPORT_ONLY: "1" } });
+  const eng = run("./loadtest/heldout/heldout-aud.mjs");
+  let fails = null;
+  try { fails = JSON.parse(eng.stdout.slice(eng.stdout.indexOf("{"))).fails; } catch { fails = ["unreadable"]; }
+  const own = run("./loadtest/heldout/zeroblockers.mjs");
+  const m = own.stdout.match(/wrong (\d+) \(legally significant (\d+)\)/);
+  check("held-out: agent ENG's set all pass (legally significant never guessed, no unsupported claims, list lines only); agent 1's set: no wrong answer, none legally significant",
+    [fails, eng.status, m ? [Number(m[1]), Number(m[2])] : null, own.status], [[], 0, [0, 0], 0]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

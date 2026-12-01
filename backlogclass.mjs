@@ -42,6 +42,7 @@ import { questionKey } from "./normalize.mjs";
 import { notApplicationField } from "./formintel.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { allRows } from "./pages.mjs";
+import { legalTopic } from "./legaltopic.mjs";
 
 export const SETTLED = {
   "already answered": "settled now: on record",
@@ -91,6 +92,8 @@ export function personalFact(question, company = "") {
   if (PERSONAL_TOPICS.has(t)) return t === "selfid" ? "voluntary self-identification (no decline line)" : t === "compound" ? "several conditions in one (one of them personal)" : t;
   const k = questionKey(question, company);
   if (/\b(have|had|were|are|did) you\b.*\b(employed|worked|work|employee|contractor|intern)\b.*\b(this employer|our (company|organization|firm)|us)\b/.test(k)) return "prior employment at this employer";
+  const lt = legalTopic(question, company);
+  if (lt) return { workauth: "work authorization", sponsorship: "U.S. visa sponsorship", citizenship: "citizenship or export-control status (U.S. person)", selfid: "voluntary self-identification (no decline line)" }[lt] ?? lt;
   if (/\b(security clearance|clearance)\b/.test(k)) return "clearance";
   if (/\b(convicted|felony|misdemeanou?r|criminal)\b/.test(k)) return "criminal";
   if (/\b(export control\w*|u ?s person|itar|ear)\b/.test(k)) return "export-control status (U.S. person)";

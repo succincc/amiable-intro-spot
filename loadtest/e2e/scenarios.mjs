@@ -875,6 +875,8 @@ SCENARIOS["resolve-all"] = async (n) => {
       passRows, releasedRows, roundExit: r.code, parkedSubmissions: parkedSubs.length,
       answers: { drug: [...new Set(parkedSubs.filter((x) => kindOf(x) === "drug").map((x) => x.drug))], weekend: [...new Set(parkedSubs.filter((x) => kindOf(x) === "weekend").map((x) => x.weekend))], sponsor: [...new Set(parkedSubs.filter((x) => kindOf(x) === "sponsor").map((x) => x.sponsor))], prior: [...new Set(parkedSubs.filter((x) => kindOf(x) === "prior").map((x) => x.prior))] },
       sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+      // Synthetic rows only: what became of the released prior-employment postings (a diagnosis when one is not sent).
+      priorAfterRound: psql(`select status || '/' || coalesce(help_reason, '') || ': ' || left(coalesce(last_error, ''), 220) from jobs where url like '%?prior' and status <> 'applied' order by url limit 3`).split("\n").filter(Boolean),
     },
     checks: {
       passRan: pass.status === 0 && passRows === n,
