@@ -16,9 +16,9 @@ to an employer.
 | 3 | Labelled fictional corpus: 231 tuned (18 of them review cases) + 43 held out; accuracy per class before and after | implemented | `loadtest/mail-corpus.mjs`; `node mailaudit.mjs corpus`; `src/lib/mail-corpus.test.ts` |
 | 4 | Employer and application matching for decisive mail: conversation (thread), requisition number, title (as the employer writes it), only application at the employer; otherwise none | implemented, certified (synthetic) | `src/lib/mailstatus.ts` `placeDecisive`; used by `email.server.ts` ingest and the reconciler |
 | 5 | A recruiter's first word about a role is filed under no application (it used to move a matched application to interview) | implemented, certified (synthetic) | `email.server.ts`, `isColdInquiry` |
-| 6 | Status precedence offer > interview > rejected > applied, kept by the database; a rejection after interview counts only for the same application and only when newer | implemented, certified (local Postgres, every migration) | migration `20261202150000_mail_outcomes.sql` (`sync_job_from_email`); `mailstatus.ts` `ruling`; `loadtest/mail-outcomes.test.sql` |
+| 6 | Status precedence offer > interview > rejected > applied, kept by the database; a rejection after interview counts only for the same application, only when newer, and only in a stronger wording | implemented, certified (local Postgres, every migration) | migration `20261202150000_mail_outcomes.sql` (`sync_job_from_email`); `mailstatus.ts` `ruling`; `loadtest/mail-outcomes.test.sql` |
 | 7 | Duplicate prevention: one status move per application; re-reading a rejection writes no second event; the reconciler never moves a message from one application to another | implemented, certified (SQL test, vitest) | same |
-| 8 | Retrospective reconciliation, report by default, `--apply` through `public.mail_reconcile` with provenance on `job_events.detail`, idempotent | implemented, certified (SQL test, vitest, unit) | `rejectaudit.mjs`; migration `20261202150000` |
+| 8 | Retrospective reconciliation, report by default, `--apply` through `public.mail_reconcile` with provenance on `job_events.detail`, idempotent | implemented, certified (SQL test, vitest, unit, end to end on the local stack) | `rejectaudit.mjs`; migration `20261202150000` |
 | 9 | Rejection timestamps and analytics for the panel | implemented (server function); interface needs the Lovable prompt below | `src/lib/rejections.ts`, `rejections.functions.ts` `getRejections` |
 | 10 | Production audit (counts only) | built; NOT RUN: production hold (Supabase 522) since 02:06 UTC | `mailaudit.mjs`, `rejectaudit.mjs`, `mail.yml` input `audit` |
 | 11 | Notices gate diagnosis | diagnosed from code and public logs; production confirmation step built, not run (hold) | below; `mailaudit.mjs notices` |
@@ -31,8 +31,9 @@ to an employer.
 
 The old reader had one rejection rule of 14 phrases, tested on the whole
 message. On the corpus (`node mailaudit.mjs corpus` with main's reader as
-the baseline) it read 43% of rejections as rejections, and 8 of 31 receipts
-as rejections. Two causes:
+the baseline) it read 43% of rejections as rejections; of the 152
+messages that are not rejections it read 14 as rejections, 9 of them
+receipts (of 37). Two causes:
 
 - **Too few wordings.** "We have chosen to move ahead with another
   candidate", "the role has been offered to another candidate", "your
