@@ -185,9 +185,11 @@ const QUALS_FORM = `<!doctype html><html><head><title>Receiving Associate</title
 </body></html>`;
 
 // A posting behind a human check a person must operate: never got round,
-// set out for the person with what was seen written down.
+// set out for the person with what was seen written down. The widget draws
+// its frame, as hCaptcha's does: an empty widget box is not a challenge
+// (humangate.mjs, the owner's rule of 1 Dec: rendered, or none).
 const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><body>
-<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc">I am human</div>
+<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc"><iframe src="/hcaptcha/checkbox.html#frame=checkbox&id=x" title="Widget containing checkbox for hCaptcha security challenge" width="303" height="78" frameborder="0"></iframe></div>
 <form id="f"><p><label for="fn">First Name *</label><input id="fn" required></p><p><button type="submit">Submit</button></p></form>
 <script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/check/pressed", { method: "POST" }); });</script>
 </body></html>`;
