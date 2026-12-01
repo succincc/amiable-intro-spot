@@ -1,0 +1,66 @@
+name: holdfail
+
+# Two read-only reports of the record, counts only (fc/cov, 1 Dec):
+#   holds     the human-check holds, benchmarked (holdaudit.mjs): what rests
+#             on a challenge rendered on the posting, what on nothing
+#             rendered or a rule's unopened set-out, what was offered once
+#             more and what then went.
+#   failures  the employers on the shared list that failed, reclassified
+#             from what is stored (failaudit.mjs): no employer contacted,
+#             nothing written.
+#   failures-recheck  the same, then the DNS and temporary classes only
+#             re-checked politely (a DNS lookup; one robots.txt GET a host),
+#             within FAILAUDIT_BUDGET; nothing written.
+#   failures-write    the same report, then the class and its evidence
+#             stored beside company_candidates.discovery.fail (only where
+#             migration 20261202160000 is applied); statuses and notes kept.
+# Started by hand only: each is a production slot the coordinator grants.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "holds | failures | failures-recheck | failures-write"
+        type: choice
+        required: true
+        default: "failures"
+        options: ["holds", "failures", "failures-recheck", "failures-write"]
+      budget:
+        description: "failures-recheck: at most this many hosts (default 300, at most 2000)"
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: holdfail
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Human-check holds, benchmarked (counts only)
+        if: github.event.inputs.mode == 'holds'
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs holdaudit.mjs
+      - name: Failed employers by class (counts only)
+        if: startsWith(github.event.inputs.mode, 'failures')
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          FAILAUDIT_BUDGET: ${{ github.event.inputs.budget }}
+          FAILAUDIT_WRITE: ${{ github.event.inputs.mode == 'failures-write' && '1' || '' }}
+        run: node failaudit.mjs ${{ github.event.inputs.mode == 'failures-recheck' && 'recheck' || 'report' }}
