@@ -15,6 +15,10 @@ on:
         description: "Optional: one portal only, e.g. careers-acme.icims.com"
         required: false
         default: ""
+      probe:
+        description: "Research only (fc-platx): platx, myjobs or ukg; blank for none"
+        required: false
+        default: ""
   # No schedule. Every iCIMS portal answers a runner with "Let's confirm you
   # are human" before it shows a single posting, and getting past a challenge
   # like that is not something this project does. Kept for running by hand
@@ -57,7 +61,7 @@ jobs:
       # request by shape; what an iCIMS portal and its Apply show a visitor.
       # Nothing typed, pressed or signed in to; counts and shapes only.
       - name: Hiring systems in the catalogue, ADP myjobs and iCIMS by shape (research)
-        if: github.event.inputs.apply != 'true'
+        if: github.event.inputs.apply != 'true' && github.event.inputs.probe == 'platx'
         continue-on-error: true
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -67,7 +71,7 @@ jobs:
           PLATXPROBE_PART: "3"
         run: node platxprobe.mjs
       - name: ADP myjobs career sites read, report only (research)
-        if: github.event.inputs.apply != 'true'
+        if: github.event.inputs.apply != 'true' && github.event.inputs.probe == 'myjobs'
         continue-on-error: true
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -76,6 +80,17 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           APPLY: "false"
         run: node adpmyjobs.mjs
+      # UKG's candidate sign-in, sign-up and reset pages by shape (ukgprobe.mjs):
+      # links followed, nothing typed, no form sent, no account made.
+      - name: UKG's candidate account pages by shape (research)
+        if: github.event.inputs.apply != 'true' && github.event.inputs.probe == 'ukg'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node ukgprobe.mjs
       - name: Read iCIMS portals
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
