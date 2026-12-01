@@ -275,7 +275,7 @@ export function dailyMarkdown(d) {
     `| Mail accuracy | not measured (no labelled sample in this report's sources) | not measured |`,
     `| Employer records (discovery) | ${fmt(employers)}${d.prev?.employers != null && employers != null ? ` (${employers - d.prev.employers >= 0 ? "+" : ""}${employers - d.prev.employers} since the last report)` : ""} | ${employers == null ? "not measured" : "production"} |`,
     d.github === false ? "| Database health (health.yml probes passed) | not measured (GitHub's record not read this time) | not measured |" : `| Database health (health.yml probes passed) | ${h ? `${hOk} of ${hDone}` : "no probes in the window"} | production |`,
-    `| Uptime (estimate: probes passed / probes) | ${hDone ? `${Math.round((hOk / hDone) * 1000) / 10}%` : "not measured"} | ${hDone ? "estimate" : "not measured"} |`,
+    `| Database answering, share of probes (estimate: probes passed / probes) | ${hDone ? `${Math.round((hOk / hDone) * 1000) / 10}%` : "not measured"} | ${hDone ? "estimate" : "not measured"} |`,
     `| AI use and cost | $0 (free providers; premium resume calls ${fmt(d.premiumCalls)}) | ${d.premiumCalls == null ? "estimate" : "production"} |`,
     `| Security incidents | not measured (no incident source wired into this report) | not measured |`,
     "",

@@ -18,7 +18,7 @@ Branch `fc/ops` from `fc/rele` (main + fc/dbeff). Statuses: built / tested-isola
 | Recovery only through existing paths, `--apply` default off, never past begin_submit | five paths, the applier's own PATCH and guards; workflows never pass `--apply` | tested-isolated | harness: moved exactly 01, 07, 13, 16, 18; 02/04/05/06 untouched |
 | Per-person summary for O(1) dashboard | `panel_summary.body.watchdog`, no migration; catsummary keeps it | tested-isolated | harness: kept for both people, Companies numbers kept, survives catsummary, no ids |
 | Request-budgeted, counts only in public logs | `AP_DB_MAX_REQUESTS` 60; ~5 requests a person on fixtures | tested-isolated | harness dbuse lines |
-| Wired as a cheap read-only step | `stuck.yml` (`part`), `measure.yml` (saving off until `WATCHDOG_SAVE=1`) | built | workflow diff |
+| Wired as a cheap read-only step | `stuck.yml` (`part`), `measure.yml` (step runs only while `WATCHDOG_SAVE=1`) | built | workflow diff |
 | First production pass, report only | slot request | awaiting coordinator | hand-back |
 
 ## Workstream 16: maintenance registry (`maintreg.mjs`)

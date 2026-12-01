@@ -205,12 +205,13 @@ jobs:
           AP_DB_MAX_REQUESTS: "200"
         run: node forusers.mjs catsummary.mjs || echo "the panel's numbers not kept this time; it counts them itself"
       # The queue watchdog (watchdog.mjs, fc/ops): why each eligible posting is
-      # not progressing, per person, in counts. Report only; the per-person
-      # summary is kept in panel_summary (beside the Companies numbers) only
-      # while the repository variable WATCHDOG_SAVE is 1. Never recovers
-      # anything from here (--apply is by hand only).
-      - name: Queue watchdog, per person (counts; the summary kept only with WATCHDOG_SAVE=1)
-        if: always()
+      # not progressing, per person, in counts, and the per-person summary kept
+      # in panel_summary (beside the Companies numbers) for the panel. Runs only
+      # while the repository variable WATCHDOG_SAVE is 1 (off until the first
+      # report-only pass, stuck.yml part=watchdog, has been read). Never
+      # recovers anything from here (--apply is by hand only).
+      - name: Queue watchdog, per person (counts; the summary kept)
+        if: always() && vars.WATCHDOG_SAVE == '1'
         continue-on-error: true
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co

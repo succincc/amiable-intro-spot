@@ -4,7 +4,7 @@ Built on fc/ops (Operation Overdrive, 1-2 Dec 2026). Three read-first tools; non
 
 | Tool | Module | Where it runs | Writes |
 |---|---|---|---|
-| Queue watchdog (Workstream 24) | `watchdog.mjs` | `stuck.yml` (by hand, `part: watchdog`), `measure.yml` (after the Companies numbers) | nothing; with `WATCHDOG_SAVE=1` and `APPLY=true`, the person's `panel_summary.body.watchdog`; with `--apply` (by hand only, never from a workflow), the existing recovery paths below |
+| Queue watchdog (Workstream 24) | `watchdog.mjs` | `stuck.yml` (by hand, `part: watchdog`), `measure.yml` (after the Companies numbers, only while the variable `WATCHDOG_SAVE` is 1) | nothing; with `WATCHDOG_SAVE=1` and `APPLY=true`, the person's `panel_summary.body.watchdog`; with `--apply` (by hand only, never from a workflow), the existing recovery paths below |
 | Maintenance registry (Workstream 16) | `maintreg.mjs` | `stuck.yml` (by hand, `part: maintenance`), `summary.yml` (once a day) | the run's summary (JSON); with `MAINT_SAVE=1` and `APPLY=true`, the owner's `panel_summary.body.maintenance` |
 | The day's operations report (Workstream 27) | `maintreg.mjs --daily` | the same steps | the run's summary (Markdown); with `MAINT_SAVE=1` and `APPLY=true`, each person's `panel_summary.body.daily` |
 

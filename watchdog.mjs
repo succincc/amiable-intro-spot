@@ -368,14 +368,16 @@ async function main() {
     return r.ok ? Number(String(r.headers.get("content-range") ?? "").split("/")[1]) : null;
   };
   // Keyset pages by id: a page of 1,000 at most, ten pages at most.
-  const pages = async (q, max = 10) => {
+  let capped = false;
+  const pages = async (q, max = Math.max(1, Math.min(20, Number(env.WATCHDOG_MAX_PAGES || 10)))) => {
     const rows = [];
     let after = null;
     for (let i = 0; i < max; i++) {
       const page = (await db(`${q}${after ? `&id=gt.${after}` : ""}&order=id.asc&limit=1000`)) ?? [];
       rows.push(...page);
-      if (page.length < 1000) break;
+      if (page.length < 1000) { capped = false; break; }
       after = page[page.length - 1].id;
+      capped = true;
     }
     return rows;
   };
@@ -400,6 +402,7 @@ async function main() {
   const resumePending = profile?.tailor_resumes === true ? await count("jobs?status=eq.queued&tailored_resume=is.null&select=id").catch(() => null) : null;
   const s = summarize(rows, ctx, { resume_pending: resumePending });
   for (const l of reportLines(s)) console.log(l);
+  console.log(`  rows read: ${rows.length} eligible (${cols}${capped ? "; the page limit was reached: the rest not read this time, WATCHDOG_MAX_PAGES raises it" : ""}), ${sent.length} pressed or sent today`);
 
   if (APPLY_RECOVERY && cols === "no press columns") {
     console.log("  recovery refused: this database does not say whether Submit was pressed (jobs.submitted_at, send_hold); nothing moved");
