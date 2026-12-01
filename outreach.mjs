@@ -50,9 +50,10 @@ const APP_URL = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, 
 const ENGINE_KEY = process.env.ENGINE_API_KEY;
 // SUSPENDED (1 Dec 2026, security finding lov_finding_78e9fe5431274fd8): nothing is sent to an
 // employer until the panel's send route binds the recipient, the posting and the file on its own
-// side and that is certified. "send" runs as "report" unless OUTREACH_SEND=certified is set.
+// side (outreachgate.ts) and holds its own send key. "send" runs as "report" until the owner sets
+// OUTREACH_SEND_KEY here and in the panel; the panel refuses a send without it whatever this does.
 const ASKED = ["report", "preview", "send"].includes(process.env.MODE) ? process.env.MODE : "report";
-const MODE = ASKED === "send" && process.env.OUTREACH_SEND !== "certified" ? "report" : ASKED;
+const MODE = ASKED === "send" && !process.env.OUTREACH_SEND_KEY ? "report" : ASKED;
 if (ASKED !== MODE) console.log("follow-up notes to employers are suspended pending a security fix; this run reports only.");
 const MAX = Number(process.env.MAX || 12);
 const DAYS = Number(process.env.DAYS || 4);
@@ -594,7 +595,7 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
       const res = await fetch(`${APP_URL}/api/public/email/outreach`, {
         method: "POST",
         signal: AbortSignal.timeout(40_000),
-        headers: { "Content-Type": "application/json", "x-engine-key": ENGINE_KEY, ...ACT_AS },
+        headers: { "Content-Type": "application/json", "x-engine-key": ENGINE_KEY, "x-outreach-key": process.env.OUTREACH_SEND_KEY ?? "", ...ACT_AS },
         body: JSON.stringify({
           job_id: job.id,
           company: job.company,

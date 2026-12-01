@@ -43,9 +43,11 @@ export const Route = createFileRoute("/api/public/email/outreach")({
         } catch {
           /* handled below */
         }
-        const company = String(b?.company ?? "").trim().slice(0, 200);
+        // The employer's name and the subject are taken from the person's own application below,
+        // never from the caller (outreachgate.ts).
+        let company = String(b?.company ?? "").trim().slice(0, 200);
         const to = String(b?.to ?? "").trim().toLowerCase();
-        const subject = String(b?.subject ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
+        let subject = String(b?.subject ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
         const body = String(b?.body ?? "").trim().slice(0, 6000);
         const dry = b?.dry === true;
         // At most one address copied, held to the same rules as the first.
@@ -55,8 +57,8 @@ export const Route = createFileRoute("/api/public/email/outreach")({
             ? ccRaw
             : null;
         const file = b?.attachment;
-        if (!company || !subject || !body) {
-          return Response.json({ ok: false, error: "company, subject and body required" }, { status: 400 });
+        if (!body) {
+          return Response.json({ ok: false, error: "a note is required" }, { status: 400 });
         }
         if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(to) || NEVER.test(to)) {
           return Response.json({ ok: false, error: "not an address this is sent to" }, { status: 400 });
@@ -83,6 +85,54 @@ export const Route = createFileRoute("/api/public/email/outreach")({
           const record = async (state: string, reason: string | null) => {
             await supabaseAdmin.from("outreach").insert(fields(state, reason));
           };
+
+          // The panel's own decision (outreachgate.ts): the application, the employer, the
+          // address, the text and the file, each checked here against this person's records.
+          const { authorizeOutreach } = await import("@/lib/outreachgate");
+          const jobId = typeof b?.job_id === "string" && /^[0-9a-f-]{36}$/i.test(b.job_id) ? b.job_id : null;
+          const { data: job } = jobId
+            ? await supabaseAdmin.from("jobs").select("id, company, title, status, url, apply_url").eq("id", jobId).maybeSingle()
+            : { data: null };
+          const named = String(job?.company ?? "").replace(/[\\%_]/g, (c: string) => `\\${c}`);
+          const [{ data: boards }, { data: found }, { data: mine }, { data: before }] = await Promise.all([
+            named ? supabaseAdmin.from("companies").select("careers_url").ilike("name", named).limit(5) : Promise.resolve({ data: [] }),
+            named ? supabaseAdmin.from("company_candidates").select("careers_url").ilike("name", named).limit(5) : Promise.resolve({ data: [] }),
+            supabaseAdmin.from("profile").select("*").eq("id", 1).maybeSingle(),
+            jobId ? supabaseAdmin.from("outreach").select("id").eq("job_id", jobId).in("state", ["sent", "sending"]).limit(1) : Promise.resolve({ data: [] }),
+          ]);
+          const { ownAddress: whoAmI } = await import("@/lib/gmail.server");
+          const myAddress = await whoAmI(supabaseAdmin).catch(() => null);
+          const p: Record<string, unknown> = (mine as Record<string, unknown> | null) ?? {};
+          let head = "";
+          let bytes = 0;
+          try {
+            const raw = String(file?.base64 ?? "");
+            bytes = Math.floor((raw.length * 3) / 4);
+            head = atob(raw.slice(0, 16)).slice(0, 8);
+          } catch {
+            /* not a file */
+          }
+          const verdict = authorizeOutreach({
+            job: (job as never) ?? null,
+            to,
+            cc,
+            foundOn: String(b?.found_on ?? "") || null,
+            body,
+            fileHead: head,
+            fileBytes: bytes,
+            knownSites: [...(boards ?? []), ...(found ?? [])].map((r: { careers_url?: string | null }) => r.careers_url ?? null),
+            ownAddresses: [myAddress, p["email"]].filter((x): x is string => typeof x === "string"),
+            ownLinks: Object.entries(p)
+              .filter(([k, v]) => typeof v === "string" && /linkedin|portfolio|website|github|url|link/i.test(k))
+              .map(([, v]) => String(v)),
+            alreadyForJob: (before ?? []).length > 0,
+          });
+          if (!verdict.ok) {
+            await record("skipped", `refused by the panel: ${verdict.why}`.slice(0, 200));
+            return Response.json({ ok: false, state: "skipped", error: verdict.why }, { status: 403 });
+          }
+          company = verdict.company;
+          subject = verdict.subjectFor(String(p["full_name"] ?? ""));
 
           if (dry) {
             await record("dry", "written, not sent");
@@ -114,6 +164,13 @@ export const Route = createFileRoute("/api/public/email/outreach")({
             return Response.json({ ok: sent.ok, state: sent.ok ? "preview" : "failed", error: sent.error });
           }
 
+          // Sending to an employer needs its own key (OUTREACH_SEND_KEY), not the engine's alone:
+          // unset, nothing is sent to anybody but the person themselves.
+          const { unsealAllowed: keyMatches } = await import("@/lib/sealscope.server");
+          if (!keyMatches(request.headers.get("x-outreach-key"), process.env["OUTREACH_SEND_KEY"])) {
+            await record("skipped", "refused by the panel: sending is not switched on for this caller");
+            return Response.json({ ok: false, state: "off", error: "sending follow-up notes is not switched on" }, { status: 403 });
+          }
           const { data: profile } = await supabaseAdmin
             .from("profile").select("follow_up, autopilot").eq("id", 1).maybeSingle();
           if (profile?.follow_up !== true) {
