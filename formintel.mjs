@@ -449,6 +449,8 @@ export function termsKind(label, text = "") {
   if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
   if (/\b(at ?will|background (check|screen\w*|investigation)|consumer report|credit (check|report)|fcra)\b|\b(drug|alcohol|background)\b.{0,30}\b(test|tests|testing|screen|screening|check|checks)\b/.test(ownWords)) return "personal";
   if (/\b(share|sharing|shared|sell|sold|disclose|transfer)\b.*\b(third[- ]part(y|ies)|partners|marketers)\b|\b(bank|banking|credit card|payment|fee|fees|financial|direct deposit)\b/.test(ownWords)) return "personal";
+  // fin/run: keeping the person's information for other or future roles is not applying for this one: theirs to decide.
+  if (/\b(future|other) (job )?(opportunit(y|ies)|roles?|positions?|vacanc(y|ies)|openings?|jobs?)\b|\bretain(ed|ing)? (my |your )?(data|information|details|cv|resume)\b|\b(data|information) retention\b/.test(ownWords)) return "personal";
   if (/\binterviews?\b.*\brecord(ed|ing|ings)?\b|\brecord(ed|ing|ings)?\b.*\binterviews?\b|\b(transcri(be|bed|ption)|ai notetaker|notetaker|how we interview)\b/.test(k)) return "interview_recording";
   if (/\b(hiredscore|ai[- ]enabled|ai[- ]powered|artificial intelligence|use of ai|automated (tool|screening|decision|decisions|processing|assessment|review))\b/.test(k)) return "ai_screening";
   if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";

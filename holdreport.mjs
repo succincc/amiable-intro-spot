@@ -151,7 +151,7 @@ export function restLines(queued, caps, ctx, tag = aliasFor) {
  * carries: { rule, ats, n, setting } where setting names what keeps it, or
  * "stale: no setting names it". Pure.
  */
-export function ruleAudit(rows, { hold = new Set(), handoff = new Set(), srDays = null } = {}) {
+export function ruleAudit(rows, { hold = new Set(), handoff = new Set(), srDays = null, systemWalls = false } = {}) {
   const out = new Map();
   for (const j of rows ?? []) {
     if (j?.status !== "needs_help" || j?.applied_at) continue;
@@ -160,6 +160,7 @@ export function ruleAudit(rows, { hold = new Set(), handoff = new Set(), srDays 
     const ats = String(j.ats || "none").toLowerCase();
     let setting;
     if (rule === "handed over at Submit") setting = handoff.has(ats) ? (hold.has(ats) ? "HANDOFF_SYSTEMS and HOLD_SYSTEMS name it (owner setting)" : "HANDOFF_SYSTEMS names it (owner setting)") : hold.has(ats) ? "stale: HOLD_SYSTEMS only (the next round offers it again)" : "stale: no setting names it (the next round offers it again)";
+    else if (rule.startsWith("system-wide") && !systemWalls) setting = "stale: SYSTEM_WALLS is off (owner decision I6); offered once more by humangate.mjs hc2-rules";
     else if (rule.startsWith("system-wide")) setting = srDays != null && srDays <= 7 ? `SmartRecruiters evidence rule: a challenge seen ${srDays} day(s) ago (within 7)` : "stale: evidence older than 7 days (the next round opens one as a probe)";
     else setting = "employer-wide rule (two or more challenges seen in 14 days; ruleEvidenceOffers re-offers below that)";
     const k = `${rule} | ${ats} | ${setting}`;
@@ -294,7 +295,7 @@ export async function main() {
 
   // 4. Rule holds against the settings.
   const list = (v, dflt) => new Set(String(v ?? dflt).toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
-  const audit = ruleAudit(rows, { hold: list(env.HOLD_SYSTEMS, ""), handoff: list(env.HANDOFF_SYSTEMS, ""), srDays: ctx.srLatestDays });
+  const audit = ruleAudit(rows, { hold: list(env.HOLD_SYSTEMS, ""), handoff: list(env.HANDOFF_SYSTEMS, ""), srDays: ctx.srLatestDays, systemWalls: env.SYSTEM_WALLS === "1" });
   console.log(`4. set out unopened by a rule: ${audit.reduce((a, x) => a + x.n, 0)}; settings this run carries HOLD_SYSTEMS=${env.HOLD_SYSTEMS ?? "(unset)"} HANDOFF_SYSTEMS=${env.HANDOFF_SYSTEMS ?? "(unset)"}`);
   for (const x of audit) console.log(`    ${String(x.n).padStart(3)} ${x.rule} / ${x.ats}: ${x.setting}`);
 

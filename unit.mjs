@@ -11279,9 +11279,10 @@ if (process.features?.typescript) {
   const T = (t) => { const r = fi.termsAuthorized({}, L, t); return `${r.ok} ${r.kind}`; };
   check("terms: a machine-named box is classed by the words read beside it, never ticked on its name for marketing, a check, sharing, AI or recording",
     [T("I agree to the processing of my personal information in accordance with the privacy policy"), T("I agree to receive marketing emails and SMS"), T("I consent to a background check"),
-      T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"),
+      T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"), T("I agree to Fixture Mutual retaining my data for other roles"),
+      fi.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok,
       fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
-    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", true]);
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false personal", false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: a box about processing the application's information reaches the terms rule (termsOk), never answered on its own",
     [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n[\s\S]{0,400}?return termsOk\(p, label\) \? "Yes" : null;/.test(src)], [true]);
