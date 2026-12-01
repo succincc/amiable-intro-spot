@@ -39,7 +39,7 @@ results are never counted as production results.
 
 | Requirement | State | Evidence |
 |---|---|---|
-| Live build on applynow.lol | published (reported by Lovable at `905411f`); not independently re-read from here | Lovable's report: all 17 migrations and the interface. The site is blocked by this machine's proxy (403); `public/version.json` on main records release `2026-12-01-e9c671fcf0d7`. Continue: open applynow.lol/version.json in a browser and compare. |
+| Live build on applynow.lol | proven | verify 46692452587 (11:32 AM ET): "release marker: live 2026-12-01-2630c383c903; main 2026-12-01-2630c383c903; main's sources match its marker; published". This includes migration 18 (Lovable 5119d19: applied, mirrored identically, types regenerated, schemacheck 0 behind, unit 1,176/1,176, panel tests 1,066 passed, basic security scan 0 findings; a deep scan was not run). |
 | Main reconciled with Lovable `905411f` | on main | 905411f, then 84537e7, baf39c9 … b231be1, then the evidence release |
 | Full certification on the final commit | tested | checks 46672385484, all 5 jobs incl. Node 22, success (one job re-run after an Ubuntu package-server timeout); loadtest 46672409151 success; e2e 46672414775 success; all 15 certification scenarios 46673278506 success (cap-at-submit included), all on `ec76aac`. |
 | Every migration and interface piece against production | proven for 1–17 | schemacheck 0 errors / 0 behind; the engine read every migrated column in today's rounds; the answer audit ran fully migrated (46663625085) |
@@ -190,9 +190,10 @@ These counts are too few to say what causes any outcome.
   - `loadtest/evidence.test.sql` on the partly migrated production schema:
     "own rows only, unchangeable, gone with the posting and the person";
   - checks, loadtest, e2e and all 15 scenarios green on `ec76aac`.
-- **To prove in production:** Lovable applies migration 18, then the first
-  pressed application shows "application evidence (formstate.mjs): 1 kept"
-  in its lane.
+- **In production:** migration 18 is applied and published (Lovable
+  5119d19; live marker confirmed). What remains is the first pressed
+  application, whose lane log will show "application evidence
+  (formstate.mjs): 1 kept".
 
 ## 5. One-time confirmation checklist (owner only, about 5 minutes)
 
@@ -243,10 +244,8 @@ Nothing here is guessed or filled in for you. Answer on the Questions page
    run, by editing `held_for_db_load` in watch.yml. Put `natcat` and
    `resolve` back on the clock only after a day of measured catalogue
    yield.
-2. **Migration 18:**
-   - after Lovable reports it applied, check `node schemacheck.mjs` on main
-     (0 behind);
-   - after the next pressed application, look for its evidence line.
+2. **Migration 18:** applied, published and confirmed live. After the next
+   pressed application, look for its evidence line in the lane log.
 3. **Unsealing key:** after the next Lovable publish, seal.yml's unseal mode
    answers 403 without the key. That is intended; report, seal and reseal
    are unchanged.
@@ -258,8 +257,9 @@ Nothing here is guessed or filled in for you. Answer on the Questions page
      headroom;
    - hiring systems not supported: 389 NJ employers (ADP, UKG, Paylocity
      first by count).
-6. **Interface check:** open the live site's version.json and the Questions,
-   Companies and Queue-watch pages, signed in.
+6. **Interface check:** the live build is confirmed. Still to do: open the
+   Questions, Companies and Queue-watch pages signed in, and ask Lovable for
+   a deep security scan.
 
 The complete inventory of open items across every tracker follows in
 section 8.
