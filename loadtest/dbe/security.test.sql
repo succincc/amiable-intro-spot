@@ -156,4 +156,47 @@ reset role;
 select pg_temp.check((select a.stamp <> b.stamp from after_stamp a join before_stamp b using (id) join public.jobs j on j.id = a.id where j.url = 'https://example.test/o/q1'), 'a change of text moves its stamp');
 select pg_temp.check((select a.stamp = b.stamp from after_stamp a join before_stamp b using (id) join public.jobs j on j.id = a.id where j.url = 'https://example.test/o/q2'), 'a write that is not to the text leaves the stamp');
 rollback;
+
+-- 6. panel_summary (migration 20261204101000): only the owner's engine writes, for the person it acts for;
+--    a person reads only their own row; a member cannot write, not even their own; anonymous reads nothing.
+begin;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000a1');
+create temporary table p1 as select public.save_panel_summary('{"mine":{"employer_records":3}}'::jsonb) as ok;
+reset role;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2');
+create temporary table p2 as select public.save_panel_summary('{"mine":{"employer_records":1}}'::jsonb) as ok;
+reset role;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000a2');
+create temporary table p3 as select public.save_panel_summary('{"mine":{"employer_records":999}}'::jsonb) as ok;
+create temporary table p4 as select user_id, body from public.panel_summary;
+reset role;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a3');
+create temporary table p5 as select public.save_panel_summary('{"mine":{"employer_records":5}}'::jsonb) as ok;
+reset role;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000a1');
+create temporary table p6 as select user_id from public.panel_summary;
+reset role;
+select pg_temp.check((select ok from p1) and (select ok from p2), 'the owner''s engine keeps the owner''s row and, acting for the member, the member''s');
+select pg_temp.check(not (select ok from p3) and (select (body->'mine'->>'employer_records')::int from public.panel_summary where user_id = '00000000-0000-4000-8000-0000000000a2') = 1, 'a member cannot write a summary, not even their own');
+select pg_temp.check((select count(*) from p4) = 1 and (select user_id from p4) = '00000000-0000-4000-8000-0000000000a2', 'a member reads their own row only');
+select pg_temp.check(not (select ok from p5) and not exists (select 1 from public.panel_summary where user_id = '00000000-0000-4000-8000-0000000000a3'), 'no row is kept for a person not approved');
+select pg_temp.check((select count(*) from p6) = 1, 'the owner reads only their own row too (the member''s is theirs)');
+delete from auth.users where id = '00000000-0000-4000-8000-0000000000a2';
+select pg_temp.check(not exists (select 1 from public.panel_summary where user_id = '00000000-0000-4000-8000-0000000000a2'), 'a person''s row goes with their login');
+rollback;
+do $$
+begin
+  set local role anon;
+  begin
+    perform 1 from public.panel_summary limit 1;
+    raise exception 'FAILED: anon could read panel_summary';
+  exception when insufficient_privilege then raise notice 'ok: anon cannot read panel_summary';
+  end;
+  begin
+    perform public.save_panel_summary('{}'::jsonb);
+    raise exception 'FAILED: anon could call save_panel_summary';
+  exception when insufficient_privilege then raise notice 'ok: anon cannot call save_panel_summary';
+  end;
+  reset role;
+end $$;
 select 'dbe security: all checks passed';

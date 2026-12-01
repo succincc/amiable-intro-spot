@@ -8162,8 +8162,9 @@ if (process.features?.typescript) {
   let thrown = null;
   try { await fw.writeRanks(async () => { throw new Error("DB 500"); }, many.slice(0, 2)); } catch (e) { thrown = e.message; }
   check("dbeff: fit ranks written in calls of 50 through set_fit_ranks; without it, one PATCH a posting as before (queued, unpressed); a failure is not taken for an old database",
-    [viaBatch.written, calls.length, calls.every(([p, m]) => p === "rpc/set_fit_ranks" && m === "POST"), viaPatch.written, old.filter(([p]) => p.startsWith("jobs?id=eq.q") && p.endsWith("&status=eq.queued&submitted_at=is.null")).length, thrown, (await fw.writeRanks(batchDb, [])).written],
-    [250, 5, true, 3, 3, "DB 500", 0]);
+    [viaBatch.written, calls.length, calls.every(([p, m]) => p === "rpc/set_fit_ranks" && m === "POST"), viaPatch.written, old.filter(([p]) => p.startsWith("jobs?id=eq.q") && p.endsWith("&status=eq.queued&submitted_at=is.null")).length, thrown, (await fw.writeRanks(batchDb, [])).written,
+      fw.rankBatch({}), fw.rankBatch({ FIT_RANK_BATCH: "0" }), fw.rankBatch({ FIT_RANK_BATCH: "99999" }), fw.rankBatch({ FIT_RANK_BATCH: "x" }), (await fw.writeRanks(oldDb, many.slice(0, 2), 0)).how],
+    [250, 5, true, 3, 3, "DB 500", 0, 50, 0, 5000, 50, "one at a time (FIT_RANK_BATCH=0)"]);
 }
 {
   // fc/dbeff: one sign-in per round (session.mjs): a script's password sign-in is answered from the session
@@ -8213,6 +8214,19 @@ if (process.features?.typescript) {
   check("dbeff: database use counted per process (requests by method, rows, sign-ins), the ceiling refuses further requests as an unreachable database is met, other hosts untouched, counts only in the line",
     [u.requests, u.byMethod.GET, u.byMethod.POST, u.rows, u.signIns, refused, u.refused, /ceiling of 3 reached: 1 further/.test(line), /select|jobs|example/.test(line), du.ceilingFrom({}), du.ceilingFrom({ AP_DB_MAX_REQUESTS: "250" })],
     [3, 2, 1, 13, 1, "DB_BUDGET", 1, true, false, Infinity, 250]);
+}
+{
+  // fc/dbeff: the Companies panel's numbers (catsummary.mjs): exact counts from Content-Range, the cold tier from its
+  // release manifest (never the tier itself), failure classes stored first, then estimated from the note, never guessed.
+  process.env.CATSUMMARY_IMPORT_ONLY = "1";
+  const cs = await import("./catsummary.mjs");
+  const manifest = { started: "2026-11-30T23:52:56Z", finished: "2026-11-30T23:58:54Z", states: ["NJ", "NY"], totals: { locations: 5165053, employers: 3305552, employers_with_website: 2166919, shortlist: 25000 }, regions: { NJ: { locations: 357311, employers: 244108, employers_with_website: 165223 } } };
+  const cold = cs.coldFrom(manifest);
+  const tally = cs.classTally([{ cls: "dns_failure" }, { note: "x" }, { note: "y" }], (r) => (r.note === "x" ? { cls: "access_denied" } : null));
+  const body = cs.summaryBody({ asOf: "t", mine: { employer_records: 2400 } });
+  check("dbeff: panel numbers: exact counts read from Content-Range; the cold tier's figures and as-of from its manifest, labelled; failure classes stored, estimated or unclassified; a member's row has no catalogue",
+    [cs.countIn("0-0/3763"), cs.countIn("*/2400"), cs.countIn(""), cold.source, cold.as_of, cold.all.employers, cold.nj.employers_with_website, cs.coldFrom({}), tally.stored, tally.estimated, tally.unclassified, /estimate/.test(tally.source), cs.classTally([], null).source, body.mine.source, body.catalogue],
+    [3763, 2400, null, "published-release manifest", "2026-11-30T23:58:54Z", 3305552, 165223, null, { dns_failure: 1 }, { access_denied: 1 }, 1, true, null, "production measurement", null]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

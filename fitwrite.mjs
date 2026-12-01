@@ -48,6 +48,12 @@ export function fitPatches(queued, person, now = Date.now()) {
  */
 export const RANK_BATCH = 50;
 
+/** The batch size from FIT_RANK_BATCH (1..5000; default RANK_BATCH); 0: one PATCH a posting, as before. */
+export function rankBatch(env = process.env) {
+  const n = Number(env.FIT_RANK_BATCH ?? RANK_BATCH);
+  return Number.isFinite(n) && n >= 0 ? Math.min(5000, Math.floor(n)) : RANK_BATCH;
+}
+
 /**
  * Writes the patches: one call of set_fit_ranks (migration 20261204100000)
  * per RANK_BATCH, which writes only a changed value on the caller's own
@@ -55,13 +61,13 @@ export const RANK_BATCH = 50;
  * function, one PATCH a posting as before, with the same conditions.
  * Returns { written, how }.
  */
-export async function writeRanks(db, patches) {
+export async function writeRanks(db, patches, size = rankBatch()) {
   if (!patches.length) return { written: 0, how: "nothing to write" };
   let written = 0;
-  let batch = true;
-  for (let i = 0; i < patches.length && batch; i += RANK_BATCH) {
+  let batch = size > 0;
+  for (let i = 0; i < patches.length && batch; i += size) {
     try {
-      const n = await db("rpc/set_fit_ranks", { method: "POST", body: JSON.stringify({ p_ranks: patches.slice(i, i + RANK_BATCH) }) });
+      const n = await db("rpc/set_fit_ranks", { method: "POST", body: JSON.stringify({ p_ranks: patches.slice(i, i + size) }) });
       written += Number(n) || 0;
     } catch (e) {
       if (i === 0 && /DB 404/.test(String(e?.message))) batch = false;
@@ -73,7 +79,7 @@ export async function writeRanks(db, patches) {
     const r = await db(`jobs?id=eq.${p.id}&status=eq.queued&submitted_at=is.null`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ fit_rank: p.fit_rank }) }).catch(() => null);
     if (Array.isArray(r) && r.length) written++;
   }
-  return { written, how: "one at a time (set_fit_ranks not on this database)" };
+  return { written, how: size > 0 ? "one at a time (set_fit_ranks not on this database)" : "one at a time (FIT_RANK_BATCH=0)" };
 }
 
 /** Whether the database has the column: a one-row select of it answers. */

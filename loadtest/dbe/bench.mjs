@@ -81,7 +81,7 @@ if (MIGRATE) {
 psql("alter table public.jobs set (autovacuum_enabled = false, toast.autovacuum_enabled = false); alter table public.posting_texts set (autovacuum_enabled = false, toast.autovacuum_enabled = false)");
 psql("create extension if not exists pg_stat_statements with schema extensions");
 const X = psql("select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_stat_statements'");
-fs.writeFileSync(path.join(OUT, "pgrst.conf"), `db-uri = "postgres://authenticator:x@127.0.0.1:${PGP}/${DB}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${SECRET}"\nserver-port = ${PGRST_PORT}\ndb-pool = 10\n`);
+fs.writeFileSync(path.join(OUT, "pgrst.conf"), `db-uri = "postgres://authenticator:x@127.0.0.1:${PGP}/${DB}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${SECRET}"\nserver-port = ${PGRST_PORT}\ndb-pool = 10\n${process.env.DBE_PANEL === "1" ? "db-max-rows = 1000\n" : ""}`);
 start(PGRST_BIN, [path.join(OUT, "pgrst.conf")]);
 start(process.execPath, [path.join(HERE, "gate.mjs")], { JWT_SECRET: SECRET, GATEWAY_USERS: path.join(OUT, "users.json"), GATEWAY_PORT: String(GATE_PORT), PGRST_URL: `http://127.0.0.1:${PGRST_PORT}` });
 const GATE = `http://127.0.0.1:${GATE_PORT}`;
@@ -118,6 +118,16 @@ const STEPS = [
   { name: "cohorts", script: "cohorts.mjs", env: {} },
   { name: "fitwrite (again, nothing changed)", script: "fitwrite.mjs", env: { APPLY: "true", FIT_RANK_WRITE: "1" } },
 ];
+// DBE_PANEL=1: the Companies panel instead (companies.sql at the live panel's size, then
+// catsummary.mjs; panel.mjs then reads it the old way and the new way through the gate).
+if (process.env.DBE_PANEL === "1") {
+  STEPS.length = 0;
+  STEPS.push(
+    { name: "companies at the live panel's size", sql: path.join(HERE, "companies.sql") },
+    { name: "catsummary (the panel's numbers kept)", script: "catsummary.mjs", env: { APPLY: "true" } },
+    { name: "the panel read the old way and the new way", node: path.join(HERE, "panel.mjs") },
+  );
+}
 const only = process.env.DBE_ONLY ? new Set(process.env.DBE_ONLY.split(",")) : null;
 
 const snap = () => {
@@ -134,7 +144,9 @@ for (const [i, step] of STEPS.entries()) {
   await sleep(1200);
   const a = snap();
   const t0 = Date.now();
-  const run = spawnSync(process.execPath, [path.join(ENGINE, "forusers.mjs"), step.script], { cwd: ENGINE, env: { ...ENV, ...step.env }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const run = step.node
+    ? spawnSync(process.execPath, [step.node], { cwd: ENGINE, env: { ...ENV, GATE }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+    : spawnSync(process.execPath, [path.join(ENGINE, "forusers.mjs"), step.script], { cwd: ENGINE, env: { ...ENV, ...step.env }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const wall = Date.now() - t0;
   await sleep(1500);
   const b = snap();

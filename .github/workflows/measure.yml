@@ -191,6 +191,19 @@ jobs:
           gh cache list --repo "${{ github.repository }}" --key descache- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' 2>/dev/null \
             | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" >/dev/null 2>&1 || true
           echo "older kept texts let go"
+      # The Companies panel's numbers, worked out once and kept as one small row per
+      # person (catsummary.mjs, panel_summary): the panel asks one query, not every row.
+      - name: The Companies panel's numbers, kept
+        if: always()
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          GH_TOKEN: ${{ github.token }}
+          AP_DB_MAX_REQUESTS: "200"
+        run: node forusers.mjs catsummary.mjs || echo "the panel's numbers not kept this time; it counts them itself"
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:
