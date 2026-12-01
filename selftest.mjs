@@ -2584,6 +2584,16 @@ const cases = [
       : null,
   },
   {
+    name: "pinpoint: a country on file that is none of the list's lines — the opened list is closed again and no key pressed at it: no line nobody chose is taken, the required box stays empty, nothing sent",
+    profile: { country: "Narnia" },
+    job: { id: "selftest-pinpoint-nomatch", url: `${base}${PINPOINT_PATH}/job3`, apply_url: `${base}${PINPOINT_PATH}/job3`, title: "Claims Team Lead", company: "Fixture Mutual", ats: "pinpoint", location: "Princeton, NJ", description: "Requirements: claims handling and team leadership." },
+    before: () => { resetPinpointSeen(); },
+    expect: (o) =>
+      o.status === "applied" || PINPOINT_SEEN.submits !== 0 ? `sent ${PINPOINT_SEEN.submits} time(s) with a country nobody chose (${JSON.stringify(PINPOINT_SEEN.got?.country)})`
+      : o.status !== "needs_help" ? `ended ${o.status}, not as the person's`
+      : null,
+  },
+  {
     name: "paylocity: a posting's page and its Apply, the application a visitor sends without an account — resume, name, address and state, the employer's question, an electronic signature — filled and sent once; Apply with Indeed never pressed",
     job: { id: "selftest-paylocity", url: `${base}${PAYLOCITY_PATH}/Details/4411`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4411`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },

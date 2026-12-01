@@ -13285,6 +13285,8 @@ async function applyToJobOnce(context, job, profile, answers) {
               await page.waitForTimeout(1500);
 
               let clickedText = null;
+              // A roleless drawn list this code opened itself, every line showing (drawnpick.mjs).
+              let drawnOpen = false;
 
               // Look at the list before pressing anything at it.
               //
@@ -13430,6 +13432,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // pick-one boxes, production 1 Dec, each "offered no options".
               if (!offered.length && !clickedText) {
                 offered = await drawnOptions(page, form, node, (n) => console.log(`    "${label.slice(0, 28)}" is a drawn list with no roles: ${n} line(s) read`));
+                drawnOpen = offered.length > 0;
               }
 
               // Then by the toggle beside the box.
@@ -13771,9 +13774,19 @@ async function applyToJobOnce(context, job, profile, answers) {
                 }
               }
 
+              // A drawn list opened here with every line showing, and none of
+              // them the answer: closed again, and no key pressed at it. Down
+              // and Enter on such a list take a line nobody chose (a country,
+              // a gender), and the box would then read as answered.
+              const drawnUnmatched = drawnOpen && !clickedText;
+              if (drawnUnmatched) {
+                await page.keyboard.press("Escape").catch(() => {});
+                console.log(`    "${label.slice(0, 28)}" none of its lines is the answer on file; the list was closed and nothing chosen`);
+              }
+
               // Re-read between keystrokes too: the list rendering is itself
               // a re-render, so the handle typed into may already be gone.
-              if (!settled) {
+              if (!settled && !drawnUnmatched) {
                 const t1 = (await freshEl()) ?? node;
                 await t1.press("ArrowDown").catch(() => {});
                 await page.waitForTimeout(300);
@@ -13809,6 +13822,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // there can be an agency or a referral nobody made.
               if (
                 !settled &&
+                !drawnUnmatched &&
                 (chosen === 0 || (chosen === null && stillTyped)) &&
                 !/hear about|learn about|find (out )?about|source|referr/i.test(label)
               ) {

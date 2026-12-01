@@ -25,13 +25,10 @@ function readDrawn(input) {
     return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
   };
   document.querySelectorAll("[data-ap-drawn]").forEach((e) => e.removeAttribute("data-ap-drawn"));
-  // The widget: the nearest frame around the box that holds a "control".
-  let root = null;
-  for (let b = input.parentElement, d = 0; b && d < 6 && b.tagName !== "FORM"; d++, b = b.parentElement) {
-    if (b.querySelector('[class*="control" i]') || /(^|[-_ ])control\b/i.test(typeof b.className === "string" ? b.className : "")) root = b;
-    if (root && b.querySelectorAll('input:not([type=hidden]), textarea').length > 1) { root = root === b ? null : root; break; }
-    if (root && /container/i.test(typeof b.className === "string" ? b.className : "")) { root = b; break; }
-  }
+  // The widget: the frame around the box's own "control" (the box itself is never one: an
+  // ordinary text box classed form-control is no pick-one).
+  const control = input.parentElement?.closest('[class*="control" i]:not(input):not(form):not(body)') ?? null;
+  const root = control && control.querySelectorAll("input:not([type=hidden]), textarea").length === 1 ? (control.parentElement ?? control) : null;
   const owns = input.getAttribute("aria-controls") || input.getAttribute("aria-owns");
   const list = owns ? document.getElementById(owns) : null;
   const isLine = (e) => !/no-?options|message|placeholder|loading|group-?heading/i.test(typeof e.className === "string" ? e.className : "");

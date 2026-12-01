@@ -11171,8 +11171,10 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const dp = await import("./drawnpick.mjs");
   check("apply: a roleless drawn list is read (drawnpick.mjs) before a box is called empty; a declining answer on file is never read as a negative one, nor a declining line counted as one",
-    [typeof dp.drawnOptions, /offered = await drawnOptions\(page, form, node/.test(src), /if \(DECLINING\.test\(String\(want\)\)\) break;/.test(src), /re\.test\(o\.text\) && !DECLINING\.test\(o\.text\)/.test(src)],
-    ["function", true, true, true]);
+    [typeof dp.drawnOptions, /offered = await drawnOptions\(page, form, node/.test(src), /if \(DECLINING\.test\(String\(want\)\)\) break;/.test(src), /re\.test\(o\.text\) && !DECLINING\.test\(o\.text\)/.test(src),
+      // an opened list none of whose lines is the answer is closed, and neither keyboard fall-back runs at it
+      /if \(!settled && !drawnUnmatched\) \{/.test(src), /!settled &&\n\s+!drawnUnmatched &&/.test(src)],
+    ["function", true, true, true, true, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
