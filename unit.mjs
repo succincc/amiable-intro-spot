@@ -10460,5 +10460,16 @@ if (process.features?.typescript) {
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
 }
+{
+  // Apex QA: the held-out safeguard cases (loadtest/heldout/heldout.mjs: answers never guessed,
+  // nothing pressed offered again, STOP/cap/unreadable hold at the gate, evidence drops secrets),
+  // written from the rules and not from the code's own cases. loadtest/heldout/defects.mjs (known
+  // defects, expected to fail) is deliberately NOT run here.
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(process.execPath, ["loadtest/heldout/heldout.mjs"], { cwd: new URL(".", import.meta.url), encoding: "utf8" });
+  const said = String(r.stdout ?? "");
+  check("held-out safeguards (Apex QA): every case passes", [r.status, /heldout: \d+ passed, 0 failed/.test(said)], [0, true]);
+  if (r.status !== 0) console.log(said.split("\n").filter((l) => /FAIL/.test(l)).slice(0, 10).join("\n"));
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

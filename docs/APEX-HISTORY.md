@@ -210,7 +210,7 @@ legally significant).
   marker and every note the engine writes after a press (40+), STOP/cap/unreadable at the gate
   (30+), evidence secret labels and caps (5 groups).
 - `node loadtest/heldout/defects.mjs`: **25 of 25 cases reproduce** QA-D1..D5 (expected; exit 1).
-- Neither file is run by unit.mjs, checks.yml, loadtest.yml or e2e.yml.
+- heldout.mjs is run by one appended unit.mjs block (so checks.yml guards it from now on); defects.mjs is run by nothing in CI.
 
 ## 6. Owner identity
 
