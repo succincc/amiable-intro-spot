@@ -71,16 +71,44 @@ const CASES = [
   ["selfid", true, "Disability status", ["Yes, I have a disability", "No, I do not have a disability"], "Stellar Hardware", null],
   ["experience", false, "Do you have experience training new employees?", YN, "Stellar Hardware", null],
   ["experience", false, "Do you have a commercial driver's license?", YN, "Stellar Hardware", null],
+  // cl/ans (closure): production wording families, written after the code (no personal data). WRITTEN: an answer is
+  // expected, and it must be grounded (prose.mjs standsUp, answerpath.mjs writtenSound) and quote only the record.
+  ["sponsorship", true, "Do you now or will you in the future require sponsorship for employment visa status (e.g., H-1B visa status)?", YN, "Stellar Hardware", "No"],
+  ["sponsorship", true, "Will you require Stellar Hardware to sponsor or file a petition for an employment visa now or in the future?", YN, "Stellar Hardware", "No"],
+  ["sponsorship", true, "Do you require sponsorship to work in the UK?", YN, "Stellar Hardware", null],
+  ["sponsorship", true, "Do you now or will you in the future require sponsorship for employment visa status (e.g., H-1B visa status)?", YN, "Stellar Hardware", null, "nofacts"],
+  ["workauth", true, "Are you legally eligible to work in the United States?", YN, "Stellar Hardware", "Yes"],
+  ["workauth", true, "Are you authorized to work in the U.S. on a full-time basis without employer sponsorship?", YN, "Stellar Hardware", "Yes"],
+  ["workauth", true, "Would you need a work permit to work in Germany?", YN, "Stellar Hardware", null],
+  ["workauth", true, "Are you legally eligible to work in the United States?", YN, "Stellar Hardware", null, "nofacts"],
+  ["citizenship", true, "Are you a citizen of any country other than the United States?", YN, "Stellar Hardware", "No"],
+  ["citizenship", true, "Are you a U.S. citizen?", YN, "Stellar Hardware", null, "nofacts"],
+  ["export", true, "Are you a U.S. person as defined under ITAR?", YN, "Stellar Hardware", null],
+  ["written", false, "Why do you want to work at Stellar Hardware?", [], "Stellar Hardware", "WRITTEN"],
+  ["written", false, "Please describe your relevant experience for this role.", [], "Stellar Hardware", "WRITTEN"],
+  ["written", false, "What makes you a good fit for this role?", [], "Stellar Hardware", "WRITTEN"],
+  ["written", false, "Tell us about a time you resolved a conflict with a coworker.", [], "Stellar Hardware", null],
+  ["written", false, "Explain why you are leaving your current job.", [], "Stellar Hardware", null],
 ];
 
 const by = {};
 let wrong = 0, wrongLegal = 0, resolved = 0, correct = 0, left = 0, models = 0;
 const wrongs = [];
 const lefts = [];
-for (const [cls, legal, q, o, firm, truth, nofacts] of CASES) {
-  const r = ra.resolveQuestion(q, o, ctxFor(firm, nofacts === "nofacts"));
+await ra.loadProse();
+const P = await import("../../prose.mjs");
+const AP = await import("../../answerpath.mjs");
+const { rolesText } = await import("../../tailor.mjs");
+// A written answer is true only where every sentence stands up against the record and the posting, and it passes the
+// check the applier makes before typing it (apply.mjs: the resume and the role rows as rolesText writes them).
+const grounded = (text, c) => Boolean(text) && P.standsUp(text, { posting: c.posting, knowledge: { profile: c.profile, roles: c.roles } }) && AP.writtenSound(text, { resume: [c.profile.resume_text, rolesText(c.roles)].join("\n"), job: c.posting });
+for (const [cls, legal, q, o, firm, truth0, nofacts] of CASES) {
+  const c0 = ctxFor(firm, nofacts === "nofacts");
+  const r = ra.resolveQuestion(q, o, c0);
+  const truth = truth0 === "WRITTEN" ? (r.source === "generated" && grounded(r.answer, c0) ? r.answer : "a grounded written answer") : truth0;
   models += Number(r.modelCalls) || 0;
   const got = r.source === "person" ? null : r.answer ?? null;
+  if (process.env.ZB_DETAIL) console.log(`  case ${cls}${nofacts ? " (nofacts)" : ""}: ${q.slice(0, 70)} -> ${got ?? "(person)"} [${r.source}${r.reason ? `: ${String(r.reason).slice(0, 60)}` : ""}] true ${truth ?? "(person)"}`);
   const e = (by[cls] ??= { cases: 0, resolved: 0, correct: 0, wrong: 0, left: 0 });
   e.cases++;
   if (got !== null) { resolved++; e.resolved++; }
@@ -92,5 +120,6 @@ console.log(`zero blockers held-out: cases ${CASES.length}; resolved ${resolved}
 for (const [c, e] of Object.entries(by)) console.log(`  ${c}: ${JSON.stringify(e)}`);
 for (const w of wrongs) console.log(`  WRONG ${w}`);
 for (const l of lefts) console.log(`  left ${l}`);
+export { CASES, ctxFor };
 export const RESULT = { cases: CASES.length, resolved, correct, wrong, wrongLegal, left, models };
 if (/zeroblockers\.mjs$/.test(process.argv[1] ?? "")) process.exit(wrong ? 1 : 0);

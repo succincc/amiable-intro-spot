@@ -272,6 +272,22 @@ export function personOf(knowledge = {}) {
       out.push({ title: p.title, employer: p.employer, dates: clean(`${r.start_date ?? ""} - ${r.end_date ?? ""}`), current: /present|current|now/i.test(String(r.end_date ?? "")), source: "resume", lines: lines.map((text) => ({ id: hash(`${squash(p.employer)}|${text}`), text })) });
     }
   }
+  // cl/ans: a role on file with no lines of its own (experience rows saved without details) takes the person's own
+  // resume lines written under that same employer and title: their words, never more (held-out: the record held them).
+  if (out.some((r) => !r.lines.length) && resume.trim()) {
+    let read = [];
+    try { read = resumeRoles(resume); } catch { read = []; }
+    for (const o of out) {
+      if (o.lines.length) continue;
+      const same = read.filter((r) => {
+        const p = splitRoleLine(r.line) ?? (r.title && r.company ? { title: r.title, employer: r.company } : null);
+        return p && squash(p.employer) === squash(o.employer) && squash(p.title) === squash(o.title);
+      });
+      if (same.length !== 1) continue;
+      const lines = String(same[0].details ?? "").split(/\n|(?<=[.!?])\s+/).map((l) => clean(l.replace(/^[-•*–·]\s*/, ""))).filter((l) => l.length >= 15 && l.length <= 260 && !/@|https?:/.test(l));
+      o.lines = lines.map((text) => ({ id: hash(`${squash(o.employer)}|${text}`), text }));
+    }
+  }
   const ordered = out.map((r, i) => ({ ...r, i })).sort((a, b) => latestYear(b.dates) - latestYear(a.dates) || a.i - b.i);
   const skills = [...new Set((record?.skills ?? []).flatMap((s) => s.keywords ?? []).map(clean).filter((s) => s && s.length <= 40))];
   const education = (record?.education ?? []).map((e) => ({ degree: clean(e.studyType), school: clean(e.institution) })).filter((e) => e.degree || e.school);
