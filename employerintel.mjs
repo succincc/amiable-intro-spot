@@ -356,6 +356,9 @@ export async function verifyFeeds(client, employer, feeds, { how = "page", spend
  *   opts.cc       Common Crawl: { index: "https://index.commoncrawl.org/CC-MAIN-…-index" } or false
  *   opts.ai       async (prompt) -> text; optional, never required
  *   opts.byName   ask the systems by the employer's name (default true)
+ *   employer.offsite / opts.offsite   the site refused or its robots.txt said no: only the ways that never
+ *                 touch the employer's own site are used (hiring systems by name, the Common Crawl index); its
+ *                 pages, robots.txt and sitemaps are not requested at all
  * result: { status: verified | empty_board | recognised | refused | none, layer, feed, count,
  *           jobs, system, careersUrl, evidence, requests, ms, handBack }
  */
@@ -374,6 +377,7 @@ export async function discoverEmployer(employer, opts = {}) {
   const spent = () => mine.n;
   const spend = () => spent() < budget.requests && Date.now() - started < budget.ms;
   const atsFrom = opts.atsFrom ?? null;
+  const offsite = Boolean(employer?.offsite || opts.offsite);
   const ev = { layers: [], statuses: [], refused: null, robotsNo: false, net: null, jsShell: false, jsonld: 0, jsonldNewest: null, feedItems: 0, sitemapCareers: 0, ccCareers: 0, ccBoards: 0, others: {}, emptyBoard: false, tried: [], careersFound: false, finalHost: null, aiSystem: null };
   const out = (status, extra = {}) => ({ status, layer: extra.layer ?? null, feed: extra.feed ?? null, count: extra.count ?? null, jobs: extra.jobs ?? [], system: extra.system ?? null, careersUrl: extra.careersUrl ?? ev.careersUrl ?? null, evidence: ev, requests: spent(), ms: Date.now() - started, handBack: status === "verified" ? null : "browser" });
   let start;
@@ -384,7 +388,7 @@ export async function discoverEmployer(employer, opts = {}) {
   const addFeeds = (fs) => { for (const f of fs) if (!feedsSeen.some((x) => x.ats === f.ats && x.token === f.token && (x.site ?? "") === (f.site ?? ""))) feedsSeen.push(f); };
   const addOthers = (m) => { for (const [k, h] of m) if (!ev.others[k]) ev.others[k] = h ?? true; };
   const readOwn = async (url) => {
-    if (!spend()) return null;
+    if (offsite || !spend()) return null;
     const r = await client.page(url);
     if (r.status) ev.statuses.push(r.status);
     if (r.robotsNo) { ev.robotsNo = true; return null; }
@@ -439,7 +443,7 @@ export async function discoverEmployer(employer, opts = {}) {
 
   // 2. Sitemaps (robots.txt Sitemap lines).
   ev.layers.push("sitemap");
-  const rb = spend() ? await client.robotsFor(origin) : { all: true, sitemaps: [] };
+  const rb = spend() && !offsite ? await client.robotsFor(origin) : { all: true, sitemaps: [] };
   if (rb.refused) ev.refused ??= { status: rb.refused, retryAfter: null, wall: null };
   if (rb.error) ev.net ??= rb.error;
   const careersCandidates = [];
@@ -508,6 +512,7 @@ export async function discoverEmployer(employer, opts = {}) {
   // 6. The Common Crawl index: the employer's careers addresses it has seen,
   // when the site refused, hid them, or named no board.
   ev.layers.push("commoncrawl");
+  if (offsite) ev.offsite = true;
   if (opts.cc && opts.cc.index && spend() && (ev.refused || !ev.careersFound || !feedsSeen.length)) {
     const domain = baseDomain(start.hostname);
     const q = `${opts.cc.index}?url=${encodeURIComponent(domain)}&matchType=domain&output=json&fl=url,status&filter=status:200&filter=${encodeURIComponent("url:.*(careers?|jobs?|employment|join-?us|opportunities|vacancies).*")}&limit=60`;
@@ -516,6 +521,8 @@ export async function discoverEmployer(employer, opts = {}) {
       const urls = [];
       for (const line of r.text.split("\n")) { try { const u = JSON.parse(line)?.url; if (u) urls.push(u); } catch { /* skip */ } }
       const careers = [...new Set(urls.map((u) => u.split("?")[0]).filter((u) => CAREERISH.test(u)))].sort((a, b) => a.length - b.length);
+      // Boards the archived addresses name (a careers address that is a hiring system's own): asked of the system, never the site.
+      addFeeds(boardsIn(urls.slice(0, 60), atsFrom).feeds);
       ev.ccCareers = careers.length;
       ev.ccStatus = "answered";
       if (careers.length) ev.ccCareersUrl = careers[0];

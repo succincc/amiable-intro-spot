@@ -64,6 +64,7 @@ export function oldClass(row) {
   const n = String(row?.note ?? "");
   if (row?.status === "ok") return /runs on/i.test(n) ? "other_read" : "verified";
   if (/runs on [a-z0-9]/i.test(n)) return "other";
+  if (/name does not resolve|could not be reached|secure connection failed/i.test(n)) return "unreachable";
   if (/refused the visit/i.test(n)) return "blocked";
   if (/saw [a-z]+ .*but/i.test(n)) return "unverified";
   if (/no application system recognised|did not finish loading/i.test(n)) return "nothing";

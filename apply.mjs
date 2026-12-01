@@ -25,7 +25,7 @@ import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
-import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit } from "./humancheck.mjs";
+import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit, blockingCaptcha } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -92,6 +92,7 @@ import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWa
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
 import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_MARK, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
+import { screenSnapshot, challengeFrom, capabilityOffer, capMarked } from "./humangate.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
@@ -469,7 +470,7 @@ async function beforeFinalSubmit(job, where = "form") {
     if (!seen) continue;
     used("application stopped before Submit: a human check is shown at Submit");
     console.log(`    not pressed: a human check is shown at Submit (${seen}); set out for the person`);
-    return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed; apply yourself: the portal asks for a person here, and the form and the resume for this posting are ready.` } };
+    return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed. Everything else is filled: open ${job?.apply_url || job?.url || "the posting"}, complete the check and press Submit (the answers and the resume for this posting are ready).` } };
   }
   const hold = (verdict, why = "", keep = false) => {
     if (!keep) SUBMIT.pressedAt.delete(id);
@@ -813,6 +814,27 @@ async function requeueStaleParked() {
       }
       if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("marked postings offered once more after a fix for their stop", back); }
     }
+  }
+  // Held under a capability that has since changed (humangate.mjs CAPABILITIES): a "human check" with no
+  // challenge rendered on the posting, a rule's unopened set-out, a UKG sign-in stopped by a check's script.
+  // Offered once per capability version; never one sent, pressed, uncertain or held for sending.
+  if (!DRY_RUN) {
+    const held = ((await db(
+      `jobs?status=eq.needs_help&help_reason=in.(captcha,login)&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+        `&select=id,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&order=score.desc.nullslast&limit=300`,
+    ).catch(() => null)) ?? []).map((r) => [r, capabilityOffer(r, undefined, { sentPerhaps, mayOfferAgain })]).filter(([, c]) => c);
+    let back = 0;
+    const by = {};
+    for (const [r, c] of held) {
+      const now = new Date().toISOString();
+      const ok = await db(`jobs?id=eq.${r.id}&status=eq.needs_help&help_reason=eq.${r.help_reason}${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: now, ...(REOFFER_COLUMN.on ? { reoffered_for: c.key, reoffered_at: now } : {}) }),
+      }).then(() => true).catch(() => false);
+      if (ok) { back++; by[c.key] = (by[c.key] ?? 0) + 1; }
+    }
+    if (back) { console.log(`offered once more, held under a capability that has since changed: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("held postings offered once more after a capability change", back); }
   }
   // Filed as a human check nobody saw, where a later fix was for a cause of
   // this program's that looks the same (refixed.mjs UNPROVEN): offered once
@@ -2675,11 +2697,11 @@ async function icimsDoor(page, profile) {
     // stops in the week to 30 Nov read that way).
     for (let waited = 0; waited < 10_000; waited += 500) {
       await page.waitForTimeout(500);
-      if (waited >= 2500 && (await visibleCaptcha(page))) break;
+      if (waited >= 2500 && (await blockingCaptcha(page))) break;
       const box = await frame.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
       if (waited >= 2500 && (!box || !(await box.isVisible().catch(() => false)))) break;
     }
-    if (await visibleCaptcha(page)) {
+    if (await blockingCaptcha(page)) {
       console.log("    icims: after the email step the portal asks for a human check; this application waits for the owner");
       return { stop: { status: "needs_help", help_reason: "captcha", note: `Entered the email on the portal's first step; it then asked for a human check (${(await captchaSeen(page).catch(() => null)) ?? "a check frame"}, seen). Open it to finish — the resume for this posting is ready.` } };
     }
@@ -2704,7 +2726,8 @@ async function icimsDoor(page, profile) {
       // that tells a check's refusal from a box left unticked or a defect.
       const said = ((await f.evaluate(() => (Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140))).catch(() => "")) || "").trim();
       console.log("    icims: the email step carries a human check that runs unseen and it did not pass this visit; this application waits for the owner");
-      return { stop: { status: "needs_help", help_reason: "captcha", note: `The portal's first step ran its own invisible human check (${vendor}, its answer field present, the email refused twice; the page said: ${said ? `"${said}"` : "nothing"}) and did not let the email through. Open it to finish — the resume for this posting is ready.` } };
+      // Not a human check (humangate.mjs): nothing was shown to solve. Said as the refusal it is.
+      return { stop: { status: "needs_help", help_reason: "error", note: `The portal's first step refused the email twice and showed no human check (an invisible ${vendor} check's answer field was on the page, nothing to solve; the page said: ${said ? `"${said}"` : "nothing"}). Open it to finish — the resume for this posting is ready.` } };
     }
   }
   return { passed: false };
@@ -6107,7 +6130,7 @@ async function oracleStart(page, profile, job) {
     }
   }
 
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
+  if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
 
   const press = async (re) => {
     for (const b of await page.$$("button, [role=button], input[type=submit]").catch(() => [])) {
@@ -6130,7 +6153,7 @@ async function oracleStart(page, profile, job) {
     went = (await press(/^(next|continue)$/i)) ?? went;
     await page.waitForTimeout(4000);
   }
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
+  if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
 
   const codeBox = async () => {
     for (const el of await page.$$('input[autocomplete="one-time-code"], input[id*="pin" i], input[id*="code" i], input[maxlength="1"]').catch(() => [])) {
@@ -6181,7 +6204,8 @@ async function oracleStart(page, profile, job) {
     const facts = `the notice box ${ticked === null ? "absent" : ticked ? "ticked" : "not ticked"}; the page said: ${said ? `"${said}"` : "nothing"}`;
     console.log(`    oracle: still on the email step after "${went ?? "no next button"}" (${hidden.length ? `an invisible ${[...new Set(hidden)].join("/")} check's field present; ` : ""}${facts.replace(/: ".*"$/, ": a message")})`);
     if (hidden.length) {
-      return { stop: { status: "needs_help", help_reason: "captcha", note: `Oracle's first step did not move past the email after Next; its own invisible human check (${[...new Set(hidden)].join("/")}, its answer field present; ${facts}). Open it to finish.` } };
+      // Not a human check (humangate.mjs): an invisible check's field, nothing shown to solve.
+      return { stop: { status: "needs_help", help_reason: "error", note: `Oracle's first step did not move past the email after Next and showed no human check (an invisible ${[...new Set(hidden)].join("/")} check's answer field on the page, nothing to solve; ${facts}). Open it to finish.` } };
     }
     return { stop: { status: "needs_help", help_reason: "error", note: `Oracle's first step did not move past the email after Next (${facts}); this program's to look into. Nothing was sent.` } };
   }
@@ -8830,16 +8854,14 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     for (const f of page.frames()) t += " " + ((await f.evaluate(() => (document.body?.innerText ?? "").slice(0, 2500)).catch(() => "")) || "");
     return t.replace(/\s+/g, " ").toLowerCase();
   };
-  // The human checks loaded on the screen: frames, scripts and widgets (ukgflow.mjs HUMAN_CHECK).
+  // The human checks shown on the screen (humangate.mjs): a challenge frame or widget actually rendered, never a
+  // check's script loaded, an invisible widget or a vendor's name in the page's code (those are recorded, not stops).
   const humanChecks = async () => {
-    const seen = new Set();
-    for (const f of page.frames()) {
-      if (HUMAN_CHECK.test(f.url())) seen.add(f.url().match(HUMAN_CHECK)[0].toLowerCase());
-      const inPage = await f.evaluate(() => [...Array.from(document.scripts).map((x) => x.src), ...Array.from(document.querySelectorAll("[class*=captcha i], [id*=captcha i], [data-sitekey], [data-captcha-provider]")).map((e) => `captcha ${e.className}`)].join(" ")).catch(() => "");
-      for (const m of String(inPage).matchAll(new RegExp(HUMAN_CHECK.source, "gi"))) seen.add(m[0].toLowerCase());
-    }
-    return [...seen];
+    const c = challengeFrom(await screenSnapshot(page).catch(() => ({})));
+    if (!c.challenge && c.signals.some((x) => /check script|invisible|unrendered/.test(x))) used("UKG: a check's script or invisible widget on the screen, not shown: not a human check");
+    return c.challenge ? [c.vendor] : [];
   };
+  void HUMAN_CHECK;
   // What the screen is (ukgflow.mjs ukgStep): a human check, a lock, a refused code, a code asked for…
   const screenStep = async () => {
     const inputs = [];
@@ -9347,7 +9369,7 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
     return { ok: false, how: `left for the person (${why})` };
   };
   if (h.rows === null) return wait("no confirmed address on file yet");
-  const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city);
+  const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city, { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
   if (!got.address) return wait(got.why);
   const a = got.address;
   const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state }[kind];
@@ -11722,7 +11744,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // were abandoned before a single field was looked at. Only a widget a
     // person would actually have to operate counts; if one appears later, the
     // submit path reports it then.
-    if (await visibleCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
+    if (await blockingCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
     // The form is usually behind an Apply button, and often inside an iframe.
     // Everything below works against the frame that actually holds it.
     // The posting, then the resume written to it, before anything reads the
@@ -14830,11 +14852,13 @@ async function applyToJobOnce(context, job, profile, answers) {
           // not got around; it is said, so the posting can be applied to by
           // hand and the employer's other postings are not sent to the same
           // wall in this run.
-          if (here && here.checks.length && here.inputs === 0 && here.text < 400) {
+          const shown = here && here.checks.length && here.inputs === 0 && here.text < 400 ? challengeFrom(await screenSnapshot(page).catch(() => ({}))) : null;
+          if (shown && !shown.challenge) used("a check's frame on an empty page, not shown (invisible or unrendered): not a human check");
+          if (shown?.challenge) {
             return {
               status: "needs_help",
               help_reason: "captcha",
-              note: `This portal asks an automated visitor to prove it is a person before it shows the application (a ${here.checks.slice(0, 2).join(", ")} frame on an otherwise empty page, seen). Open the posting and apply by hand.`,
+              note: `This portal asks an automated visitor to prove it is a person before it shows the application (a ${here.checks.slice(0, 2).join(", ")} frame on an otherwise empty page, seen: ${shown.evidence}). Open the posting and apply by hand.`,
             };
           }
         }
@@ -16599,7 +16623,10 @@ const main = async () => {
       }
       console.log(`rehearsal on SmartRecruiters (submit off): ${sampled} of the postings set out unopened are opened to see what they meet now; nothing is sent`);
     }
-    const rule = sampled ? "rehearsal" : systemWall({ seenAt, wentAt });
+    // Owner (1 Dec, Overdrive): no platform-wide assumption from earlier failures. Each SmartRecruiters posting is opened
+    // and held only for a challenge rendered on its own page; the system rule applies only with SYSTEM_WALLS=1. "open"
+    // offers the postings it set out unopened once more (none was ever opened or sent).
+    const rule = sampled ? "rehearsal" : process.env.SYSTEM_WALLS === "1" ? systemWall({ seenAt, wentAt }) : "open";
     if (rule === "rehearsal") {
       used("postings set out unopened, opened in a rehearsal to see what they meet now", sampled);
     } else if (rule === "set out") {
@@ -16738,7 +16765,10 @@ const main = async () => {
   // same check. They are real openings, and they are kept: set out for the
   // person, with the reason, and not opened by a browser again. The owner's
   // instruction of 28 Nov: keep finding them, stop the repeated attempts.
-  if (LEADS_THE_ROUND && !DRY_RUN) {
+  // Owner (1 Dec, Overdrive): a hold needs a challenge rendered on THAT posting; an employer's other postings are
+  // not set out unopened on its earlier ones (humangate.mjs). The rule runs only with SYSTEM_WALLS=1, and the
+  // postings it set out before are offered once more (humangate.mjs CAPABILITIES "hc2-rules").
+  if (LEADS_THE_ROUND && !DRY_RUN && process.env.SYSTEM_WALLS === "1") {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
       // fc-thru2: counted on challenges seen on opened postings only (ruleheld.mjs isSeen): the rule's own
@@ -17704,6 +17734,8 @@ const main = async () => {
       // The note is kept either way: on a dry run it is the only record of
       // what the applier saw on that form.
       if (outcome.note) patch.last_error = outcome.note;
+      // A human-check stop written by this code carries its capability mark (humangate.mjs), so it is never re-assessed for a change it already has.
+      if (!DRY_RUN && patch.last_error) patch.last_error = capMarked(patch.last_error, outcome);
       // A posting that showed no form a second time, after being offered
       // again: said so on its record, and it is not offered again by a
       // change to the code (requeueStaleParked). Four of one employer's

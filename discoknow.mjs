@@ -23,6 +23,8 @@
 //
 // Pure: unit.mjs tests it; resolve.mjs and monitor.mjs use it.
 
+import { failureClass, storedFailure, retryDays } from "./failclass.mjs";
+
 /** Discovery methods, one bit each. `offsite`: never touches the employer's own site. */
 export const METHODS = {
   probe: { bit: 1, offsite: false },
@@ -75,6 +77,12 @@ export function knowledgeFromNote({ status, note, ats, token, resolved_url, chec
   const fail = (cat, conf) => { k.fail = { cat, stage: FAILURES[cat].stage, conf, n: 1 }; };
   if (/queued for its adapter/.test(n)) { k.submit = "queued-adapter"; fail("adapter-pending", "high"); }
   else if (/does not handle yet/.test(n)) { k.submit = "unsupported"; fail("unsupported-system", "high"); }
+  // fc/cov (failclass.mjs): a name that does not resolve is a dead or wrong address, a refused/reset/timed-out
+  // connection, a TLS error or a 5xx is temporary, a 404/410 is a careers address gone: none is a refusal,
+  // whatever word the resolver used for it ("refused the visit (net::ERR_NAME_NOT_RESOLVED ...)").
+  else if (failureClass({ status: "failed", note: n })?.cls === "dns_failure") fail("domain-gone", "high");
+  else if (["connection_temporary", "server_error", "tls_error"].includes(failureClass({ status: "failed", note: n })?.cls)) fail("unreachable", "medium");
+  else if (failureClass({ status: "failed", note: n })?.cls === "careers_not_found") fail("no-careers-page", "high");
   else if (/refused the visit \(HTTP 429\)/.test(n)) fail("rate-limited", "high");
   else if (/robots\.txt (says|said) no|disallow/i.test(n)) fail("robots-no", "high");
   else if (/refused the visit/.test(n)) fail("policy-refusal", "high");
@@ -83,6 +91,8 @@ export function knowledgeFromNote({ status, note, ats, token, resolved_url, chec
   else if (/did not finish loading in time/.test(n)) fail("timeout", "low");
   else if (/HTTP 40[04]|HTTP 410|no such page|not found/i.test(n)) fail("no-careers-page", "medium");
   else if (/no application system recognised/.test(n)) fail("no-system", "medium");
+  // The structured class and its evidence beside the category (failclass.mjs): what the panel counts by.
+  if (k.fail && status === "failed") { const sf = storedFailure({ status, note: n, ats }); if (sf) Object.assign(k.fail, { cls: sf.cls, group: sf.group, ev: sf.ev }); }
   if (resolved_url) k.page = resolved_url;
   void token;
   return k;
@@ -106,7 +116,7 @@ export function nextKnowledge(prev, now, { caps, today, nextDays = null } = {}) 
     k.perm = false;
   }
   if (k.perm) k.next = { action: "none (gone for good; a new off-site method may reconsider it)", at: null };
-  else if (nextDays != null && today) k.next = { action: k.fail ? "look again" : "read its list", at: addDays(today, nextDays) };
+  else if (nextDays != null && today) k.next = { action: k.fail ? "look again" : "read its list", at: addDays(today, (k.fail?.cls && retryDays(k.fail.cls, k.fail.n)) || nextDays) };
   return k;
 }
 

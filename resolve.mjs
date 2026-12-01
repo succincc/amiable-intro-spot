@@ -28,6 +28,7 @@ import { guardLogs, hideNames } from "./quiet.mjs";
 import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue, robotsRules, allowed, UA_PROBE } from "./careersprobe.mjs";
 import { readFound, handedRank } from "./monitor.mjs";
 import { knowledgeFromNote, nextKnowledge, worthALook, maskOf } from "./discoknow.mjs";
+import { visitFailedNote, failureClass, netCode } from "./failclass.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 import { chromium } from "playwright";
@@ -57,6 +58,21 @@ let MONITOR_SEEDS = new Map();
 let HAS_DISCOVERY = false;
 // Agent U's layered discovery (employerintel.mjs), when it is there: see the CALL POINT in the worker.
 const INTEL = process.env.RESOLVE_IMPORT_ONLY !== "1" && fs.existsSync(new URL("./employerintel.mjs", import.meta.url)) ? await import("./employerintel.mjs").catch(() => null) : null;
+// One client a run (pacing per host across employers), and the Common Crawl index (owner: allowed within its terms;
+// index look-ups only, never a WARC; at most CC_MAX a run; COMMONCRAWL=off turns it off).
+const INTEL_CLIENT = INTEL?.makeClient ? INTEL.makeClient(fetch) : null;
+const CC_MAX = Number(process.env.CC_MAX || 150);
+let ccIndex;
+let ccUsed = 0;
+async function ccFor() {
+  if (process.env.COMMONCRAWL === "off" || !INTEL_CLIENT || ccUsed >= CC_MAX) return false;
+  if (ccIndex === undefined) {
+    ccIndex = false;
+    try { const api = JSON.parse((await INTEL_CLIENT.get("https://index.commoncrawl.org/collinfo.json", { accept: "application/json" })).text)?.[0]?.["cdx-api"]; if (/^https:\/\/index\.commoncrawl\.org\//.test(String(api))) ccIndex = { index: api }; } catch { /* without the archive */ }
+  }
+  if (ccIndex) ccUsed++;
+  return ccIndex;
+}
 // The ways this run can look (for reconsideration: an employer judged before one of these existed is looked at again).
 const CAPS = { mask: maskOf(["browser", "byname", ...(process.env.PROBE !== "off" ? ["probe"] : []), ...(INTEL?.discoverEmployer ? ["intel"] : [])]), systems: [] };
 
@@ -557,6 +573,7 @@ export function census(rows) {
     else if (r.status === "ok") add(out.found, r.ats ?? on ?? "other");
     else if (r.status === "pending") out.waiting++;
     else if (on) add(out.not_found, `on ${on}, no reader`);
+    else if (/name does not resolve|could not be reached|secure connection failed/i.test(note)) add(out.not_found, `${failureClass({ status: "failed", note })?.cls ?? "unreachable"} (${netCode(note) ?? "other"})`);
     else if (/refused the visit/i.test(note)) add(out.not_found, `refused (${(note.match(/HTTP (\d{3})/) ?? note.match(/(ERR_[A-Z0-9_]+)/) ?? note.match(/(timeout)/i) ?? [])[1] ?? "other"})`);
     else if (/no application system recognised/i.test(note)) add(out.not_found, "site read, no system recognised");
     else if (/did not finish loading/i.test(note)) add(out.not_found, "site too slow");
@@ -1030,16 +1047,22 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
       // never touch the site may be used for it.
       // ---------------------------------------------------------------------
       if (!seen && INTEL?.discoverEmployer) {
-        const ev = await INTEL.discoverEmployer({ id: c.id, name: c.name, careers_url: c.careers_url, offsite: Boolean(keepOff) }, { fetch: plainFetch(), budget: { requests: 12, ms: 30_000 } }).catch(() => null);
-        const feeds = Array.isArray(ev?.feeds) ? ev.feeds.filter((f) => f && f.ats && f.token && FEED_NAMES.has(f.ats)) : [];
+        // discoverEmployer answers { status, feed, system, careersUrl }; resolverSeen puts it in the worker's shape.
+        const ev = await INTEL.discoverEmployer({ id: c.id, name: c.name, careers_url: c.careers_url, offsite: Boolean(keepOff) }, { fetch: INTEL_CLIENT ?? plainFetch(), atsFrom, cc: await ccFor(), offsite: Boolean(keepOff), budget: { requests: 12, ms: 30_000 } }).catch(() => null);
+        const got = ev && INTEL.resolverSeen ? INTEL.resolverSeen(ev, c.careers_url) : null;
+        const feeds = (got?.feeds ?? (Array.isArray(ev?.feeds) ? ev.feeds : [])).filter((f) => f && f.ats && f.token && FEED_NAMES.has(f.ats));
         const ok = feeds.length ? await bestFeed(feeds, c.name).catch(() => null) : null;
         if (ok) {
           tally.intel = (tally.intel ?? 0) + 1;
           seen = { feeds: [ok.feed], others: new Map(), hosts: new Map(), pages: 0, final: ev.careersUrl ?? c.careers_url, blocked: null, via: "intel" };
+        } else if (got?.others?.size && [...got.others.keys()].every((k) => /^[a-z0-9 _-]{2,30}$/i.test(k))) {
+          tally.intel = (tally.intel ?? 0) + 1;
+          seen = { ...got, feeds: [], blocked: null, via: "intel" };
         } else if (typeof ev?.system === "string" && /^[a-z0-9 _-]{2,30}$/i.test(ev.system)) {
           tally.intel = (tally.intel ?? 0) + 1;
           seen = { feeds: [], others: new Map([[ev.system.toLowerCase(), 1]]), hosts: new Map([[ev.system.toLowerCase(), String(ev.host ?? "")]]), pages: 0, final: ev.careersUrl ?? c.careers_url, blocked: null, via: "intel" };
         }
+        if (ev?.evidence?.ccStatus) tally.commoncrawl = (tally.commoncrawl ?? 0) + 1;
       }
       if (!seen && keepOff) seen = { feeds: [], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: keepOff };
       // robots.txt is obeyed by the browser too.
@@ -1189,11 +1212,13 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
 
       if (seen.blocked) tally.blocked++;
       else tally.nothing++;
-      lines.push(`  ?  ${c.name} — ${seen.blocked ? `refused (${seen.blocked})` : `nothing recognised on ${seen.pages} page(s)`}`);
+      lines.push(`  ?  ${c.name} — ${seen.blocked ? visitFailedNote(seen.blocked).replace(/^browser: /, "") : `nothing recognised on ${seen.pages} page(s)`}`);
       await save(c, {
         status: "failed", resolved_url: seen.final,
+        // A refusal only where the site answered (failclass.mjs): a dead name, a dropped connection or a
+        // certificate is said as what it is, its code only (never the address the browser's message carried).
         note: seen.blocked
-          ? `browser: the careers site refused the visit (${seen.blocked})`
+          ? visitFailedNote(seen.blocked)
           : `browser: no application system recognised after ${seen.pages} page(s)${seen.unfamiliar?.length ? `; unfamiliar: ${seen.unfamiliar.slice(0, 2).join(", ")}` : ""}${pr?.postings?.count ? `; own careers page with ${pr.postings.count} JobPosting(s), newest ${pr.postings.newest ?? "undated"}` : ""}`,
       });
     }

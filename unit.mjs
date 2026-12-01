@@ -1444,8 +1444,10 @@ quiet.hideJob({ company: "ZQ" });
     // The fourth: human-check stops nobody saw, offered once after a fix
     // for a cause that looks the same (refixed.mjs unprovenOffer, which
     // asks sentPerhaps and mayOfferAgain too). The fifth: those offered for
-    // such a fix and set straight back out unopened (setOutAfterOffer).
-  ], [5, true, true, true, true, true, true]);
+    // such a fix and set straight back out unopened (setOutAfterOffer). The
+    // sixth (fc/cov): holds offered once after a capability change
+    // (humangate.mjs capabilityOffer, which asks sentPerhaps and mayOfferAgain too).
+  ], [6, true, true, true, true, true, true]);
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
@@ -4070,7 +4072,7 @@ quiet.hideJob({ company: "ZQ" });
     C.ownFunctions("function leverage() {}\nasync function leverBoard() {}\nfunction geminiAsk() {}\nfunction gemBoard() {}", "lever"), C.ownFunctions("function geminiAsk() {}\nfunction gemBoard() {}", "gem"),
     written === C.embed(written, C.coverageMarkdown(cov.rows, cov.evidence)), written.includes("<!-- coverage:begin"),
     C.tiersFromJobs(cov.rows, [{ ats: "workday", attempts: 1, applied_at: "x", confirmed_at: "y" }, { ats: "taleo" }, { ats: "smartrecruiters", attempts: 2, applied_at: "x" }, { ats: null }, { ats: "peoplesoft" }]).tiers,
-  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 9], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
+  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 10], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
       [1, "its list is a form posted back inside a session"], 1, "enterprise: a career section's list answers only inside the session its page opens", [], [],
       ["leverBoard"], ["gemBoard"], true, true,
       { 1: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 2: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 3: { systems: 3, found: 3, tried: 2, sent: 2, confirmed: 1 } }]);
@@ -9106,6 +9108,199 @@ if (process.features?.typescript) {
     const s = fx.score((m, a, n) => judge.judgeCodeMail(m, a, n));
     check("vcode: fixtures (Workday, UKG, Paylocity, SuccessFactors, iCIMS, Greenhouse codes and links; look-alike, stale, late, expired, human-check, phishing-like, other-portal, bank, other-mailbox, not-the-engine's refused)", [s.precision, s.recall, s.wrong], [1, 1, []]);
   }
+}
+{
+  // convert.mjs (fc/cov): catalogue record -> eligible opportunity, losses in four classes, effort shared and split by demand.
+  const cv = await import("./convert.mjs");
+  const st = (e) => { const r = cv.stageOf(e); return `${r.stage}/${r.loss}`; };
+  check("convert: each stage reached in order, and why it stopped there (missing website, unsupported platform, parsing defect, genuine restriction; or not a loss)", [
+    st({ signal: 0.3 }), st({ signal: 0.8 }), st({ signal: 0.8, domain: "a.test", verdict: "N" }), st({ signal: 0.8, domain: "a.test", verdict: "R" }), st({ signal: 0.8, domain: "a.test", verdict: "X" }),
+    st({ signal: 0.8, domain: "a.test", verdict: "C" }), st({ signal: 0.8, domain: "a.test", verdict: "O", system: "neogov" }), st({ signal: 0.8, domain: "a.test", verdict: "b", system: "greenhouse", openings: 0 }),
+    st({ signal: 0.8, domain: "a.test", verdict: "B", system: "greenhouse", openings: 4, postings: 0 }), st({ signal: 0.8, domain: "a.test", verdict: "B", system: "greenhouse", openings: 4, postings: 4, monitored: true }),
+    st({ signal: 0.8, domain: "a.test", verdict: "B", system: "greenhouse", openings: 4, postings: 4, monitored: true, eligible: 2 }), st({ signal: 0.8, domain: "a.test", verdict: "D" }),
+    st({ signal: 0.8, domain: "a.test", rootcause: "js_rendered_careers", verdict: "C" }), st({ signal: 0.8, domain: "a.test", rootcause: "bot_wall_cloudflare" }), st({ signal: 0.8, domain: "a.test", fail: "domain-gone" }),
+  ], ["catalogue/no_evidence", "identity/missing_website", "website/missing_website", "website/genuine_restriction", "website/genuine_restriction",
+    "careers/unsupported_platform", "system/unsupported_platform", "system/no_openings_now",
+    "vacancies/parsing_defect", "monitored/no_openings_now",
+    "eligible/null", "website/transient",
+    "careers/parsing_defect", "website/genuine_restriction", "website/missing_website"]);
+  const f = cv.funnel([{ state: "NJ", signal: 0.8, domain: "a.test", verdict: "B", system: "lever", openings: 2, postings: 2, monitored: true, eligible: 1 }, { state: "NJ", signal: 0.9 }, { state: "PA", signal: 0.7, domain: "b.test", verdict: "R" }]);
+  check("convert: the funnel counts each employer at every stage it passed, losses apart, by region; the lines carry counts only", [f.nj.reached, f.nj.losses, f.ny_pa.reached.website, f.ny_pa.losses, cv.funnelLines(f).some((l) => /a\.test|b\.test/.test(l))],
+    [{ catalogue: 2, identity: 2, website: 1, careers: 1, system: 1, vacancies: 1, monitored: 1, eligible: 1 }, { missing_website: 1 }, 1, { genuine_restriction: 1 }, false]);
+  check("convert: no active demand keeps the owner's 60/20/15/5; demand moves the split halfway toward the people, NJ never under 60% while anyone active is in NJ", [
+    cv.sharesFor({}), cv.sharesFor(cv.demandOf([{ state: "NJ" }, { state: "NJ", remote: "also" }])), cv.sharesFor(cv.demandOf([{ state: "PA" }, { state: "PA" }])).ny_pa > 0.2, cv.sharesFor(cv.demandOf([{ state: "NJ" }, { state: "NY" }, { state: "NY" }, { state: "NY" }])).nj,
+    cv.demandOf([{ state: "NJ", remote: "only" }, { state: "NJ", active: false }])],
+    [{ nj: 0.6, ny_pa: 0.2, east: 0.15, remote: 0.05 }, { nj: 0.7, ny_pa: 0.1, east: 0.075, remote: 0.125 }, true, 0.6, { nj: 0, ny_pa: 0, east: 0, remote: 1 }]);
+  const al = cv.allocate(100, { nj: 1000, ny_pa: 1000, east: 1000, remote: 0 }, []);
+  check("convert: a region with nothing due passes its share on (no look wasted)", [al.looks.remote, al.looks.nj + al.looks.ny_pa + al.looks.east], [0, 100]);
+  const emps = [{ domain: "a.test", state: "NJ" }, { domain: "A.test", state: "NJ" }, { domain: "b.test", state: "NY" }];
+  const one = cv.sharedPlan(emps, [{ state: "NJ" }]), thirty = cv.sharedPlan(emps, Array.from({ length: 30 }, () => ({ state: "NJ" })));
+  check("convert: shared monitoring — one look per employer domain whoever it serves: 1 person or 30, the same looks; only matching fans out", [one.looks, thirty.looks, thirty.perPerson], [2, 2, 30]);
+  {
+    const { knowledgeFromNote } = await import("./discoknow.mjs");
+    const key = (n) => String(n ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const rows = cv.rowsFromRecords({
+      candidates: [{ name: "Hire Co", status: "ok", ats: "lever", note: "list: cold-overture NJ", careers_url: "https://x.test/careers" }, { name: "Walled Inc", status: "failed", note: "list: cold-overture NJ; refused the visit (HTTP 403)", careers_url: "https://y.test" },
+        { name: "Adp Shop", status: "failed", note: "list: cold-overture PA; runs on adp at z.test, queued for its adapter", careers_url: "https://z.test" }],
+      companies: [{ name: "Hire Co", ats: "lever", token: "hireco", enabled: true }], jobs: [{ company: "Hire Co", location: "Red Bank, NJ", score: 9 }, { company: "Hire Co", location: "Red Bank, NJ", score: 2 }], bar: 7,
+    }, { employerKey: key, originState: (n) => String(n ?? "").match(/ ([A-Z]{2})(;|$)/)?.[1] ?? null, eligible: (j, bar) => bar != null && j.score >= bar, knowledgeFromNote });
+    const ff = cv.funnel(rows);
+    check("convert: the funnel from the shared list's own records (natcat's reads): a verified board with an eligible posting reaches eligible; a refusal is a genuine restriction; an ADP site waits on its adapter (unsupported platform)", [ff.nj.reached.eligible, ff.nj.losses, ff.ny_pa.losses], [1, { genuine_restriction: 1 }, { unsupported_platform: 1 }]);
+  }
+  check("convert: the activation steps are ordered, each budgeted, and production steps are marked as slots", [cv.ACTIVATION.map((s) => s.n).join(","), cv.ACTIVATION.every((s) => s.budget && Number.isFinite(s.budget.minutes) && Number.isFinite(s.budget.rows_written) && s.gate), cv.activationLines().filter((l) => l.includes("[production slot]")).length],
+    ["1,2,3,4,5,6,7,8,9,10", true, 9]);
+}
+{
+  // employerintel off-site mode (fc/cov): a site that refused or said no in robots.txt is never asked again; only the
+  // hiring systems by name and the Common Crawl index (never the site) are used, and a board the archive names is checked with its own list.
+  const ei = await import("./employerintel.mjs");
+  const J = (x) => JSON.stringify(x);
+  const web = new Map();
+  const asked = [];
+  const f = async (url) => { asked.push(url); const v = web.get(url); return { status: v ? v[0] : 404, url, headers: {}, text: async () => (v ? v[1] : "not found") }; };
+  const atsFromT = (raw) => { const u = new URL(raw); if (u.hostname === "boards.greenhouse.io") return { ats: "greenhouse", token: u.pathname.split("/")[1] }; return null; };
+  web.set("https://cc.test/idx?url=offsite.test&matchType=domain&output=json&fl=url,status&filter=status:200&filter=url%3A.*(careers%3F%7Cjobs%3F%7Cemployment%7Cjoin-%3Fus%7Copportunities%7Cvacancies).*&limit=60", [200, '{"url":"https://offsite.test/careers","status":"200"}\n{"url":"https://boards.greenhouse.io/offsitewidgets/jobs/1","status":"200"}\n']);
+  web.set("https://boards-api.greenhouse.io/v1/boards/offsitewidgets/jobs", [200, J({ jobs: [{ title: "Clerk", location: { name: "Somewhere, NJ" } }] })]);
+  web.set("https://boards-api.greenhouse.io/v1/boards/offsitewidgets", [200, J({ name: "Offsite Widgets" })]);
+  const r = await ei.discoverEmployer({ name: "Offsite Widgets", careers_url: "https://offsite.test/careers", offsite: true }, { fetch: ei.makeClient(f, { gapMs: 0 }), atsFrom: atsFromT, byName: false, cc: { index: "https://cc.test/idx" } });
+  check("employerintel: off-site mode never requests the employer's own host (not even robots.txt); the archive index is asked and the board it names is verified against its own list", [
+    asked.filter((u) => new URL(u).hostname === "offsite.test").length, r.status, r.layer, r.feed?.token, r.evidence.offsite === true || r.status === "verified", ei.resolverSeen(r, "https://offsite.test/careers")?.feeds?.[0]?.ats,
+  ], [0, "verified", "commoncrawl", "offsitewidgets", true, "greenhouse"]);
+  asked.length = 0;
+  const r2 = await ei.discoverEmployer({ name: "Offsite Widgets", careers_url: "https://offsite.test/careers" }, { fetch: ei.makeClient(f, { gapMs: 0 }), atsFrom: atsFromT, byName: false, offsite: true });
+  check("employerintel: off-site with no archive: nothing on the site asked, handed back", [asked.filter((u) => new URL(u).hostname === "offsite.test").length, r2.status], [0, "none"]);
+}
+{
+  // employerhistory (fc/cov): the person's home address is never typed into a previous employer's block, whatever a stored row says.
+  const eh = await import("./employerhistory.mjs");
+  const roles = eh.rolesFrom([{ company: "Shore Widgets", title: "Clerk", location: "Red Bank, NJ" }], []);
+  const key = roles[0]?.key;
+  const row = (street, city, zip, status = "confirmed") => ({ employer_key: key, status, street, city, region: "NJ", postal_code: zip });
+  const home = { street: "12 Elm Street", city: "Red Bank", zip: "07701" };
+  check("employerhistory: a stored previous-employer address that is the person's home (same street line, same town or ZIP, abbreviations folded) is never returned to type; the employer's own address is", [
+    eh.addressFor([row("12 Elm St.", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).address, /home address/.test(eh.addressFor([row("12 Elm St.", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).why),
+    eh.addressFor([row("12 ELM STREET", "Shrewsbury", "07701", "resolved")], roles, "Shore Widgets", "", { home }).address, eh.addressFor([row("400 Broad Street", "Red Bank", "07701")], roles, "Shore Widgets", "", { home }).address?.street,
+    eh.isHome({ street: "12 Elm Street", city: "Toms River", zip: "08753" }, home), eh.isHome({ street: "12 Elm Street", city: "Red Bank" }, null),
+  ], [null, true, null, "400 Broad Street", false, false]);
+}
+{
+  // humangate.mjs (fc/cov, owner's human-check intelligence): a hold needs a rendered, blocking challenge on the posting.
+  const hg = await import("./humangate.mjs");
+  const signIn = { text: "Log in Email address Password Sign in Create or reset your password Sign up", inputs: ["text:username", "password:password"], buttons: ["Sign in", "Continue with Google", "Sign up", "Create or reset your password"] };
+  const not = (s) => { const c = hg.challengeFrom(s); return [c.challenge, c.signals]; };
+  check("humangate: NOT a human check — an ordinary sign-in, a password box, a cookie banner, a check's script tag that drew nothing, an invisible widget, the reCAPTCHA badge, a solved widget, a 'verify your email' page, an emailed-code box, a widget box with nothing drawn in it, a check frame parked off-screen, the words alone", [
+    not(signIn)[0], not(signIn)[1].includes("sign-in form") && not(signIn)[1].includes("password box"),
+    not({ text: "We use cookies to improve this site. Accept all Manage preferences", buttons: ["Accept all", "Manage preferences"] })[1].includes("cookie banner"),
+    not({ scripts: ["https://www.google.com/recaptcha/api.js"], widgets: [] }), not({ widgets: [{ cls: "g-recaptcha", size: "invisible", visible: false, w: 0, h: 0 }] })[0],
+    not({ frames: [{ src: "https://www.google.com/recaptcha/api2/anchor?k=x&size=invisible", w: 256, h: 60, visible: true }] })[0], not({ widgets: [{ cls: "grecaptcha-badge", badge: true, visible: true, w: 256, h: 60, inner: 1 }] })[0],
+    not({ widgets: [{ cls: "cf-turnstile", visible: true, w: 300, h: 65, inner: 1, solved: true }] })[0],
+    not({ text: "Verify Your Email. We've sent an email with your code to your inbox. Enter the code to continue.", inputs: ["text:code"] })[1].filter((x) => /code|verify/.test(x)).length,
+    not({ widgets: [{ cls: "g-recaptcha", visible: true, w: 304, h: 78, inner: 0 }] }), not({ frames: [{ src: "/hcaptcha/challenge#frame=challenge", title: "Main content of the hCaptcha challenge", w: 400, h: 600, visible: false }] })[0],
+    not({ text: "Please verify you are human" })[1].includes("human-check words without a rendered challenge"),
+  ], [false, true, true, [false, ["check script loaded"]], false, false, false, false, 2, [false, ["unrendered check box"]], false, true]);
+  const yes = (s) => { const c = hg.challengeFrom(s); return c.challenge ? `${c.vendor} ${c.kind}` : null; };
+  check("humangate: a human check — a rendered reCAPTCHA checkbox or picture challenge, an hCaptcha challenge shown, an unsolved Turnstile widget that drew its frame, DataDome's challenge frame, a server's challenge response (Cloudflare cf-mitigated, a captcha-delivery redirect)", [
+    yes({ frames: [{ src: "https://www.google.com/recaptcha/api2/anchor?k=x&size=normal", w: 304, h: 78, visible: true }] }), yes({ frames: [{ src: "https://www.google.com/recaptcha/api2/bframe?k=x", w: 400, h: 580, visible: true }] }),
+    yes({ frames: [{ src: "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html#frame=challenge", w: 400, h: 600, visible: true }] }), yes({ widgets: [{ cls: "cf-turnstile", visible: true, w: 300, h: 65, inner: 1 }] }),
+    yes({ frames: [{ src: "https://geo.captcha-delivery.com/captcha/?initialCid=x", w: 500, h: 500, visible: true }] }), yes({ status: 403, headers: { "cf-mitigated": "challenge" } }), yes({ status: 403, headers: { Location: "https://geo.captcha-delivery.com/captcha/" } }),
+  ], ["recaptcha checkbox", "recaptcha picture challenge", "hcaptcha widget", "turnstile widget", "datadome widget", "turnstile challenge response", "datadome challenge response"]);
+  check("humangate: the authorised route a screen offers — guest apply first; the platform's own account with the candidate's email only where the person allows accounts; the held account's sign-in; an emailed code; never a third party's sign-in", [
+    hg.authRoute({ text: "Apply as a guest or sign in", buttons: ["Continue as guest", "Sign in"], inputs: ["email:email"] }).route, hg.authRoute(signIn, { createAccounts: true }).route, hg.authRoute(signIn, { createAccounts: false }).route,
+    hg.authRoute(signIn, { haveAccount: true }).route, hg.authRoute({ text: "Enter the code we sent you", inputs: ["text:code"] }).route, hg.authRoute({ frames: [{ src: "https://www.google.com/recaptcha/api2/anchor?k=x", w: 304, h: 78, visible: true }], ...signIn }, { createAccounts: true }).route,
+    ["Continue with Google", "Sign in with LinkedIn", "Apply with Indeed", "Sign in with Apple", "Single Sign-On", "Sign in", "Create account", "Continue"].map(hg.neverPress),
+  ], ["guest", "create_account", "person", "sign_in", "code", "person", [true, true, true, true, true, false, false, false]]);
+  const row = (help_reason, last_error, more = {}) => ({ id: 1, status: "needs_help", help_reason, last_error, ats: "icims", updated_at: "2026-11-30T12:00:00Z", ...more });
+  check("humangate: holds on record by what they rest on — rendered on the posting, false (an invisible check's field or script, nothing shown), a rule's unopened set-out, the owner's handoff setting, a rate limit", [
+    hg.holdClass(row("captcha", "human check: recaptcha checkbox, on the first screen. The portal asks for a person here; open the posting to finish it."))?.cls,
+    hg.holdClass(row("captcha", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present, the email refused twice; the page said: nothing)"))?.cls,
+    hg.holdClass(row("captcha", "This employer's portal asked for a human check on 3 applications in the last two weeks"))?.cls, hg.holdClass(row("captcha", "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 2 opened posting(s))"))?.cls,
+    hg.holdClass(row("captcha", "Ashby: handed to you unopened. Its Submit meets a human check"))?.cls, hg.holdClass(row("captcha", "Too many requests, try again later"))?.cls, hg.holdClass(row("login", "x")),
+    hg.holdAudit([row("captcha", "human check: hcaptcha widget, at Submit"), row("captcha", "ran its own human check on the visit and did not let the email through."), row("error", "x")]).rows,
+  ], ["rendered", "false", "rule", "rule", "setting", "not a check", null, 2]);
+  const guards = { sentPerhaps: (r) => /pressed/.test(r.last_error ?? ""), mayOfferAgain: () => true };
+  check("humangate: a hold is offered once more when the capability that caused it changed — never a rendered one, never one sent, pressed, uncertain or held; a stop written by this code carries the mark and is never re-assessed for it; a rule's set-out only from before the change", [
+    hg.capabilityOffer(row("captcha", "The portal's first step ran its own invisible human check (hcaptcha)"), undefined, guards)?.key, hg.capabilityOffer(row("captcha", "human check: recaptcha checkbox, on the first screen."), undefined, guards),
+    hg.capabilityOffer(row("captcha", "ran its own invisible human check", { submitted_at: "2026-11-30T12:00:00Z" }), undefined, guards), hg.capabilityOffer(row("captcha", "ran its own invisible human check", { send_hold: "uncertain" }), undefined, guards),
+    hg.capabilityOffer(row("captcha", "ran its own invisible human check", { reoffered_for: "hc2" }), undefined, guards), hg.capabilityOffer(row("captcha", `ran its own invisible human check ${hg.CAP_MARK}`), undefined, guards),
+    hg.capabilityOffer(row("captcha", "This employer's portal asked for a human check on 3 applications", { updated_at: "2026-12-03T00:00:00Z" }), undefined, guards), hg.capabilityOffer(row("captcha", "This employer's portal asked for a human check on 3 applications"), undefined, guards)?.key,
+    hg.capabilityOffer(row("login", "This employer's UKG board shows a human check at its sign-in; ApplyNow never gets past one.", { ats: "ukg" }), undefined, guards)?.key, hg.capabilityOffer(row("captcha", "Ashby: handed to you unopened.", { ats: "ashby" }), undefined, guards),
+    hg.capMarked("human check: recaptcha checkbox, on the first screen.", { help_reason: "captcha" }).endsWith(hg.CAP_MARK), hg.capMarked("Filled 9 fields", { help_reason: "incomplete" }),
+    hg.capabilityOffer(row("captcha", "Filled 14 fields and pressed submit; the portal answered with a captcha challenge (a check)."), undefined, { sentPerhaps: () => false, mayOfferAgain: () => true }),
+    hg.holdClass(row("captcha", "Filled 14 fields and pressed submit; the portal answered with a captcha challenge (a check)."))?.cls,
+  ], ["hc2", null, null, null, null, null, null, "hc2-rules", "ukg-rendered", null, true, "Filled 9 fields", null, "pressed"]);
+  check("humangate: a genuine challenge's hand-off is minimal (a link, everything else filled, complete the check and press Continue); completion is read from the next page state, never guessed", [
+    hg.handoffNote({ evidence: "recaptcha checkbox", where: "at Submit", filled: 14, resumeVersion: "v3", url: "https://jobs.example/apply/1" }),
+    hg.checkCleared({ url: "a", inputs: ["text:x"] }, { url: "a", inputs: ["text:x"] }), hg.checkCleared({ url: "a" }, { url: "b" }), hg.checkCleared({ url: "a" }, { url: "b", frames: [{ src: "https://www.google.com/recaptcha/api2/bframe?k=x", w: 400, h: 580, visible: true }] }),
+    hg.checkCleared({ url: "a", text: "x" }, { url: "a", text: "Thank you for applying" }),
+  ], ["human check: recaptcha checkbox, at Submit. Everything else is filled (14 field(s), resume v3): complete the check and press Continue. Link: https://jobs.example/apply/1", false, true, false, true]);
+  check("humangate: an emailed code is fetched only for an account step the engine started, on that board's host, after it was asked (agent MAIL recognises the message)", [
+    hg.codeAllowed({ startedByEngine: true, host: "login.board.test", since: Date.now(), kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: false, host: "login.board.test", since: Date.now(), kind: "sign_up" }).ok,
+    hg.codeAllowed({ startedByEngine: true, host: "", since: Date.now(), kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: true, host: "login.board.test", kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: true, host: "login.board.test", since: 1, kind: "password_reset" }).ok,
+  ], [true, false, false, false, false]);
+  const step = { startedByEngine: true, host: "login.board.test", since: 1_700_000_000_000, kind: "sign_up", personId: "p1" };
+  const calls = [];
+  const fake = { noteAccountStep: (x) => calls.push(["note", x.portalDomain]), awaitCode: async (x) => (calls.push(["await", x.personId, x.timeoutMs]), { ok: true, code: "482913" }) };
+  check("humangate: the emailed code comes through agent MAIL's awaitCode when the build has it (feature-detected), only for a step the engine started; without it nothing looser is tried", [
+    (await hg.awaitEmailedCode(step, { load: async () => fake, timeoutMs: 90_000 })).ok, JSON.stringify(calls),
+    (await hg.awaitEmailedCode(step, { load: async () => { throw new Error("no module"); } })).why,
+    (await hg.awaitEmailedCode({ ...step, startedByEngine: false }, { load: async () => fake })).ok, calls.length,
+    (await hg.awaitEmailedCode({ ...step, personId: "" }, { load: async () => fake })).ok,
+  ], [true, '[["note","login.board.test"],["await","p1",90000]]', "the mail interface (vcode.mjs awaitCode) is not in this build", false, 2, false]);
+}
+{
+  // failclass.mjs (fc/cov, the owner's "Failed 3,763"): a dead name is not a refusal; each failure a class with its evidence.
+  const fc = await import("./failclass.mjs");
+  const f = (note, more = {}) => fc.failureClass({ status: "failed", note, ...more });
+  const old = (code) => `browser: the careers site refused the visit (page.goto: net::${code} at https://careers.example.test/jobs)`;
+  check("failclass: ERR_NAME_NOT_RESOLVED / ENOTFOUND is a DNS failure (dead or wrong address), never a refusal; refused/timed-out/reset and 5xx are temporary; TLS its own; 404/410 a careers address gone; 401/403 a restriction only with a challenge page on record", [
+    f(old("ERR_NAME_NOT_RESOLVED")).cls, f("getaddrinfo ENOTFOUND careers.example.test").cls, f(old("ERR_CONNECTION_REFUSED")).group, f(old("ERR_CONNECTION_TIMED_OUT")).cls, f("fetch failed: ECONNRESET").cls,
+    f("browser: the careers site refused the visit (HTTP 503)").cls, f(old("ERR_CERT_DATE_INVALID")).cls, f("browser: the careers site refused the visit (HTTP 404)").cls, f("browser: the careers site refused the visit (HTTP 410)").group,
+    f("browser: the careers site refused the visit (HTTP 403)").cls, f("browser: the careers site refused the visit (HTTP 403) cloudflare just a moment").cls, f("browser: the careers site refused the visit (HTTP 429)").cls,
+    f("browser: the careers site refused the visit (robots.txt says no)").cls, f("this domain is for sale: parked").cls,
+    f("probe: runs on paycom at www.paycomonline.net, which the applier does not handle yet").evidence.system, f("browser: no application system recognised after 4 page(s)").cls,
+    f("browser: the careers site did not finish loading in time").cls, f("TypeError: Cannot read properties of undefined").group, f("something new").cls, fc.failureClass({ status: "ok", note: "x" }),
+    f("x", { rootcause: { cls: "dns_unresolved" } }).cls, f("x", { rootcause: { cls: "bot_wall_cloudflare" } }).evidence.wall,
+  ], ["dns_failure", "dns_failure", "temporary", "connection_temporary", "connection_temporary", "server_error", "tls_error", "careers_not_found", "dead", "access_denied", "restricted_challenge", "rate_limited",
+      "robots_disallow", "parked_or_for_sale", "paycom", "no_system_found", "load_timeout", "ours", "unclassified", null, "dns_failure", "cloudflare"]);
+  check("failclass: the resolver's new note says what the failure was, its code only (never the address the browser's message carried); the old word counted against the new class", [
+    fc.visitFailedNote("page.goto: net::ERR_NAME_NOT_RESOLVED at https://careers.example.test/"), fc.visitFailedNote("page.goto: net::ERR_CONNECTION_RESET at https://x.test/"), fc.visitFailedNote("HTTP 403"), fc.visitFailedNote("page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://x.test/"),
+    f(fc.visitFailedNote("page.goto: net::ERR_NAME_NOT_RESOLVED at https://careers.example.test/")).cls,
+    fc.failureCounts([{ status: "failed", note: old("ERR_NAME_NOT_RESOLVED") }, { status: "failed", note: old("ERR_NAME_NOT_RESOLVED") }, { status: "failed", note: "browser: the careers site refused the visit (HTTP 403)" }, { status: "ok" }]),
+    fc.storedFailure({ status: "failed", note: old("ERR_NAME_NOT_RESOLVED") }),
+  ], ["browser: the careers site's name does not resolve (ERR_NAME_NOT_RESOLVED)", "browser: the careers site could not be reached (ERR_CONNECTION_RESET)", "browser: the careers site refused the visit (HTTP 403)", "browser: the careers site's secure connection failed (ERR_CERT_AUTHORITY_INVALID)", "dns_failure",
+      { failed: 3, by_class: { dns_failure: 2, access_denied: 1 }, by_group: { dead: 2, restricted: 1 }, old_vs_new: { refused: { dns_failure: 2, access_denied: 1 } } },
+      { cls: "dns_failure", group: "dead", ev: { code: "ERR_NAME_NOT_RESOLVED" } }]);
+  const dk = await import("./discoknow.mjs");
+  const k = (note) => dk.knowledgeFromNote({ status: "failed", note });
+  check("failclass in discoknow: a dead name is 'domain-gone' (gone for good only after two), a dropped connection or 5xx 'unreachable' (never permanent), a 404 'no-careers-page' (not a policy refusal); the class and evidence stored beside it", [
+    k(old("ERR_NAME_NOT_RESOLVED")).fail.cat, k(old("ERR_CONNECTION_REFUSED")).fail.cat, k("browser: the careers site refused the visit (HTTP 502)").fail.cat, k("browser: the careers site refused the visit (HTTP 404)").fail.cat,
+    k("browser: the careers site refused the visit (HTTP 403)").fail.cat, k(old("ERR_NAME_NOT_RESOLVED")).fail.cls, k(old("ERR_NAME_NOT_RESOLVED")).fail.ev, k(fc.visitFailedNote("net::ERR_CONNECTION_TIMED_OUT at https://x.test/")).fail.group,
+  ], ["domain-gone", "unreachable", "unreachable", "no-careers-page", "policy-refusal", "dns_failure", { code: "ERR_NAME_NOT_RESOLVED" }, "temporary"]);
+  const caps = { mask: dk.maskOf(["probe", "browser"]), systems: ["greenhouse"] };
+  const t1 = dk.nextKnowledge(null, k(old("ERR_CONNECTION_RESET")), { caps, today: "2026-12-01", nextDays: 7 });
+  const t2 = dk.nextKnowledge(t1, k(old("ERR_CONNECTION_RESET")), { caps, today: "2026-12-02", nextDays: 7 });
+  const t3 = dk.nextKnowledge(t2, k(old("ERR_CONNECTION_RESET")), { caps, today: "2026-12-05", nextDays: 7 });
+  const d1 = dk.nextKnowledge(null, k(old("ERR_NAME_NOT_RESOLVED")), { caps, today: "2026-12-01", nextDays: 7 });
+  check("failclass: temporary failures back off 1, 3, 7 days and are never gone for good; a dead name is looked at again in 30 days, then retired after two; other classes keep the resolver's pace", [
+    [t1.next.at, t2.next.at, t3.next.at, t3.perm], [d1.next.at, d1.perm, dk.nextKnowledge(d1, k(old("ERR_NAME_NOT_RESOLVED")), { caps, today: "2026-12-31", nextDays: 7 }).perm],
+    dk.nextKnowledge(null, k("browser: no application system recognised after 2 page(s)"), { caps, today: "2026-12-01", nextDays: 7 }).next.at, [fc.retryDays("tls_error"), fc.retryDays("rate_limited", 5), fc.retryDays("access_denied")],
+  ], [["2026-12-02", "2026-12-05", "2026-12-12", false], ["2026-12-31", false, true], "2026-12-08", [14, 1, null]]);
+  const fa = await import("./failaudit.mjs");
+  const rows = [{ id: 1, status: "failed", note: old("ERR_NAME_NOT_RESOLVED"), careers_url: "https://a.test/jobs" }, { id: 2, status: "failed", note: old("ERR_CONNECTION_RESET"), careers_url: "https://b.test/" }, { id: 3, status: "failed", note: old("ERR_CONNECTION_RESET"), careers_url: "https://b.test/other" }, { id: 4, status: "failed", note: "browser: the careers site refused the visit (HTTP 403)", careers_url: "https://c.test/" }, { id: 5, status: "failed", note: "browser: no application system recognised after 2 page(s)", careers_url: "https://d.test/" }];
+  check("failaudit: the optional re-check takes only the DNS and temporary classes, one per host, within its budget; the writer is off unless FAILAUDIT_WRITE=1 and paced", [
+    fa.recheckPick(rows, 10).map((x) => [x.id, x.cls]), fa.recheckPick(rows, 1).length, fa.plan({}), fa.plan({ FAILAUDIT_BUDGET: "99999", FAILAUDIT_RATE: "50", FAILAUDIT_WRITE: "1" }),
+  ], [[[1, "dns_failure"], [2, "connection_temporary"]], 1, { budget: 300, perSecond: 5, write: false }, { budget: 2000, perSecond: 10, write: true }]);
+  const ha = await import("./holdaudit.mjs");
+  const h = (id, ats, last_error, more = {}) => ({ id, status: "needs_help", help_reason: "captcha", ats, last_error, updated_at: "2026-11-30T12:00:00Z", ...more });
+  const bench = ha.benchmark([
+    h(1, "smartrecruiters", "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 4 opened posting(s), the latest 3 day(s) ago). Open the posting and apply by hand."),
+    h(2, "smartrecruiters", "SmartRecruiters: held while one posting is opened to see whether its human check still stands. Nothing has been sent."),
+    h(3, "icims", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present, the email refused twice; the page said: nothing)"),
+    h(4, "greenhouse", "human check: recaptcha checkbox, shown at Submit and not done."), h(5, "ashby", "Ashby: handed to you unopened. Its Submit is answered by its own human check"),
+  ], [{ status: "applied", reoffered_for: "hc2", confirmed_at: "x", help_reason: null }, { status: "needs_help", help_reason: "captcha", reoffered_for: "hc2-rules", last_error: "human check: hcaptcha widget, on the first screen." }, { status: "queued", reoffered_for: "hc2" }, { status: "applied", reoffered_for: "other" }]);
+  check("holdaudit: the benchmark — (a) holds on no rendered challenge or a rule's unopened set-out offered once more, (b) of those offered, sent and confirmed or held again with a rendered challenge, (c) genuine ones by system; the owner's handoff setting kept", [
+    [bench.before.rule, bench.before.false, bench.before.rendered, bench.before.setting], bench.offer, bench.recovered, bench.genuine_by_system,
+  ], [[2, 1, 1, 1], { "hc2-rules": 2, hc2: 1 }, { offered: 3, sent: 1, confirmed: 1, held_again_rendered: 1, held_again_other: 0, waiting: 1 }, { greenhouse: 1 }]);
 }
 {
   // fc-int2: the sign-in wall met again on the second pass is never signed into in that window (signinagain.mjs secondPassOutcome; selftest "workday sign-in step").

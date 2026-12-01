@@ -255,7 +255,7 @@ export function tallySystems(rows) {
       const k = h.trim().toLowerCase();
       if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(k)) unfamiliar[k] = (unfamiliar[k] ?? 0) + 1;
     }
-    const why = /refused the visit/i.test(note) ? "refused" : /no application system recognised/i.test(note) ? "nothing recognised" : /did not finish loading/i.test(note) ? "too slow" : /returned nothing|its list empty/i.test(note) ? "board empty" : /does not look like/i.test(note) ? "not this employer's board" : sys ? "known system, no reader" : note ? "other" : "no note";
+    const why = /name does not resolve|could not be reached|secure connection failed/i.test(note) ? "unreachable" : /refused the visit/i.test(note) ? "refused" : /no application system recognised/i.test(note) ? "nothing recognised" : /did not finish loading/i.test(note) ? "too slow" : /returned nothing|its list empty/i.test(note) ? "board empty" : /does not look like/i.test(note) ? "not this employer's board" : sys ? "known system, no reader" : note ? "other" : "no note";
     reasons[why] = (reasons[why] ?? 0) + 1;
   }
   const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);

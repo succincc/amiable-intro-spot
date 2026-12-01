@@ -34,7 +34,8 @@ function page(kind) {
   if (kind === "words") slots = `<button type="button" class="slot">Thursday at 2:00 PM</button><button type="button" class="slot">Thursday at 2:30 PM</button>`;
   if (kind === "disabled") slots = [slot(iso("14:00"), "2:00 PM", "disabled"), slot(iso("16:00"), "4:00 PM")].join("\n");
   if (kind === "long") slots = `<button type="button" class="slot" data-start="${iso("14:00")}" data-duration-min="90">2:00 PM (90 minutes)</button>`;
-  if (kind === "check") top = `<div class="g-recaptcha" style="width:304px;height:78px;border:1px solid #999">I am not a robot</div>`;
+  // The checkbox draws its frame, as reCAPTCHA's does (an empty widget box is not a challenge: humangate.mjs).
+  if (kind === "check") top = `<div class="g-recaptcha" style="width:304px;height:78px;border:1px solid #999"><iframe title="reCAPTCHA" src="/recaptcha/api2/anchor?k=x&size=normal" width="304" height="78" frameborder="0"></iframe></div>`;
   if (kind === "signin") top = `<p>Please sign in to book.</p><label>Password <input type="password" name="pw"></label>`;
   if (kind === "question") extra = `<label for="why">Why do you want this job? *</label><textarea id="why" name="why" required></textarea>`;
   if (kind === "box") extra = `<label><input type="checkbox" name="agree" required> I agree to the terms *</label>`;

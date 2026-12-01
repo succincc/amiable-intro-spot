@@ -280,7 +280,25 @@ export const typeable = (row) => !!row && (row.status === "confirmed" || row.sta
  * where the history holds that employer at more than one town, only the row
  * for the town the form's own block names (never one picked for them).
  */
-export function addressFor(rows, roles, employerName, formCity = "") {
+export function addressFor(rows, roles, employerName, formCity = "", { home = null } = {}) {
+  const got = addressForRows(rows, roles, employerName, formCity);
+  // Never the person's home address in a previous employer's block, whatever a row says (a role typed with the home
+  // address, an import that copied it): the block stays the person's.
+  if (got.address && isHome(got.address, home)) return { address: null, why: "the address on file is the person's home address, never typed as a previous employer's" };
+  return got;
+}
+
+/** Whether an address is the person's home: the same street line (numbers and words, abbreviations folded) in the same town or ZIP. */
+export function isHome(a, home) {
+  if (!a || !home) return false;
+  const street = (x) => flat(x).replace(/\b(street|st|road|rd|avenue|ave|boulevard|blvd|drive|dr|lane|ln|court|ct|place|pl|highway|hwy|route|rte|apartment|apt|unit|suite|ste|north|n|south|s|east|e|west|w)\b/g, "").replace(/\s+/g, " ").trim();
+  const hs = street(home.street ?? home.address ?? "");
+  if (!hs || hs.length < 3 || street(a.street) !== hs) return false;
+  const zip5 = (z) => String(z ?? "").match(/\d{5}/)?.[0] ?? "";
+  return (!!zip5(a.zip) && zip5(a.zip) === zip5(home.zip ?? home.postal_code)) || (!!flat(a.city) && flat(a.city) === flat(home.city));
+}
+
+function addressForRows(rows, roles, employerName, formCity = "") {
   const key = employerKey(employerName);
   if (!key) return { address: null, why: "no employer named in the block" };
   const mine = (roles ?? []).filter((r) => r.key === key);

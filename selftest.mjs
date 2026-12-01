@@ -185,9 +185,11 @@ const QUALS_FORM = `<!doctype html><html><head><title>Receiving Associate</title
 </body></html>`;
 
 // A posting behind a human check a person must operate: never got round,
-// set out for the person with what was seen written down.
+// set out for the person with what was seen written down. The widget draws
+// its frame, as hCaptcha's does: an empty widget box is not a challenge
+// (humangate.mjs, the owner's rule of 1 Dec: rendered, or none).
 const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><body>
-<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc">I am human</div>
+<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc"><iframe src="/hcaptcha/checkbox.html#frame=checkbox&id=x" title="Widget containing checkbox for hCaptcha security challenge" width="303" height="78" frameborder="0"></iframe></div>
 <form id="f"><p><label for="fn">First Name *</label><input id="fn" required></p><p><button type="submit">Submit</button></p></form>
 <script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/check/pressed", { method: "POST" }); });</script>
 </body></html>`;
@@ -2071,6 +2073,20 @@ const cases = [
       : UKGX.registered !== 1 || UKGX.registeredName !== "Sam Fixture" ? "the board's registration was not the person's name, once"
       : !UKGX.signupPassword || UKGX.signupPassword === process.env.APPLYPILOT_PASSWORD || UKGX.signupPassword.length < 16 ? "the board's password was not one made for it (16+ characters, not the person's own)"
       : !UKGX_SAVED.some((r) => r.status === "active" && r.password === UKGX.signupPassword) ? "the account was not saved as active with the password the board was given"
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "ukg account: not a human check (humangate.mjs) — a check's script tag that draws nothing, an invisible widget and a cookie banner on the sign-in and sign-up, and the emailed-code step: the account is made and the application sent once",
+    job: { id: "selftest-ukgx-script", url: `${UKG}/UKGSCRIPT/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSCRIPT/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.signups !== 1 ? `signed up ${UKGX.signups} time(s)`
       : UKGX.thirdParty ? "a third party's sign-in was pressed"
       : null,
   },
