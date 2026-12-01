@@ -1,25 +1,45 @@
 import { describe, expect, it } from "vitest";
 import { classifyEmail, emailKind, rejectionOf } from "./classify.server";
 // @ts-expect-error plain JavaScript modules, no declarations
-import { mailCorpus, heldOutCorpus, LABELS } from "../../loadtest/mail-corpus.mjs";
+import { mailCorpus, heldOutCorpus, heldOut2Corpus, LABELS } from "../../loadtest/mail-corpus.mjs";
 // @ts-expect-error plain JavaScript modules, no declarations
 import { corpusScore, readClass } from "../../mailaudit.mjs";
 
-// The labelled fictional corpus (loadtest/mail-corpus.mjs): 231 messages the
-// rules were tuned on, and 43 written apart. Each class is held to its own
-// bar, and the errors that matter most are held to none at all.
+// The labelled fictional corpus (loadtest/mail-corpus.mjs): 248 messages the
+// rules were tuned on, 43 written apart, and a second set of 125 written
+// apart after that (both held-out sets have since been used to fix rules, so
+// they are regression sets now). Each class is held to its own bar, and the
+// errors that matter most are held to none at all.
 type Entry = { id: number; label: string; subject: string; body: string };
 const lib = { classifyEmail, emailKind };
-const all: Entry[] = [...mailCorpus(), ...heldOutCorpus()];
+const all: Entry[] = [...mailCorpus(), ...heldOutCorpus(), ...heldOut2Corpus()];
 
 describe("the mail reader on the labelled corpus", () => {
-  it("has 200 or more messages, every class among them", () => {
+  it("has 200 or more messages, every class among them, and a second held-out set of 100 or more", () => {
     expect(mailCorpus().length).toBeGreaterThanOrEqual(200);
+    expect(heldOut2Corpus().length).toBeGreaterThanOrEqual(100);
     for (const l of LABELS as string[]) expect(all.some((e) => e.label === l)).toBe(true);
   });
 
+  // Read wrongly on purpose, each for a stated reason; any other misreading fails.
+  const KNOWN: Record<number, string> = {
+    2083: "a reply in a thread with no hiring word of its own ('could you do Wednesday at 4 instead?')",
+    2094: "an assessment reminder naming no hiring word: a bare 'assessment' is also a tax or a property's",
+    2099: "a one-time passcode with nothing to say it is a candidate account's: a bank's code is not stored",
+  };
+
+  it("misreads only the known messages, each for its stated reason", () => {
+    const wrong = all
+      .filter((e) => readClass(lib, e.subject, e.body).cls !== e.label)
+      .map((e) => e.id);
+    expect(wrong).toEqual(Object.keys(KNOWN).map(Number));
+  });
+
   it("reads each class right at least 95 times in 100", () => {
-    const s = corpusScore(lib, all);
+    const s = corpusScore(
+      lib,
+      all.filter((e) => !(e.id in KNOWN)),
+    );
     for (const l of LABELS as string[]) {
       const p = s.per[l];
       expect(p.right / p.n, `${l}: ${JSON.stringify(p.as)}`).toBeGreaterThanOrEqual(0.95);
@@ -104,6 +124,43 @@ describe("rejectionOf", () => {
         "We're excited to announce the VP of Sales position has been filled by Jordan Lee.",
       ),
     ).toBeNull();
+  });
+  it("never reads an offer or an interview invitation worded 'will be extending' as a no", () => {
+    expect(
+      rejectionOf("Good news", "Hi Sam, we will be extending you an offer for the Analyst role."),
+    ).toBeNull();
+    expect(
+      rejectionOf(
+        "Next steps",
+        "We will be offering you an interview for the Analyst position next week.",
+      ),
+    ).toBeNull();
+    expect(
+      rejectionOf(
+        "Update",
+        "We will not be extending an invitation to the next stage for the Analyst role.",
+      )?.kind,
+    ).toBe("rejection");
+  });
+  it("reads an interview called off with no new time as an update, and one moved to a time as an interview", () => {
+    const off = classifyEmail(
+      "Tomorrow's phone screen",
+      "Hi Sam, unfortunately, we need to cancel tomorrow's phone screen due to an emergency. I'll send new times soon.",
+    );
+    expect(off.category).toBe("confirmation");
+    expect(
+      emailKind(
+        off.category,
+        "Tomorrow's phone screen",
+        "Hi Sam, unfortunately, we need to cancel tomorrow's phone screen due to an emergency. I'll send new times soon.",
+      ),
+    ).toBe("status_update");
+    expect(
+      classifyEmail(
+        "Interview moved",
+        "Your interview has been cancelled and rescheduled to Friday at 10 AM. The link is unchanged.",
+      ).category,
+    ).toBe("interview");
   });
   it("is told by its kind once filed", () => {
     expect(

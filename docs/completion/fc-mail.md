@@ -13,16 +13,18 @@ to an employer.
 |---|---|---|---|
 | 1 | Rejections read only on the sentences that decide something (conditional receipt language and quoted text set aside); 40+ rejection wordings | implemented, certified (synthetic) | `src/lib/classify.server.ts` `rejectionOf`, `REJECT`, `NOT_A_DECISION` |
 | 2 | Kinds: `position_closed` (the employer withdrew the job; category rejection), `status_update` (still reviewing, on hold, a timeline; no decision), recruiter inquiries told apart, job alerts and newsletters, codes for candidate accounts only, non-job "applications" (a card, a loan) | implemented, certified (synthetic) | `classify.server.ts` `CLOSED`, `STATUS_UPDATE`, `INQUIRY`/`COLD`, `JOB_ALERT`, rule 4c, `NOT_A_JOB`; `emailKind` |
-| 3 | Labelled fictional corpus: 231 tuned (18 of them review cases) + 43 held out; accuracy per class before and after | implemented | `loadtest/mail-corpus.mjs`; `node mailaudit.mjs corpus`; `src/lib/mail-corpus.test.ts` |
+| 3 | Labelled fictional corpus: 248 tuned (35 of them review cases) + 43 held out (spent) + 125 in a second held-out set (first reading 58.4%, after fixes 97.6%; section 1) | implemented | `loadtest/mail-corpus.mjs` (`heldOut2Corpus`); `node mailaudit.mjs corpus [tuned\|heldout\|heldout2]`; `src/lib/mail-corpus.test.ts` |
 | 4 | Employer and application matching for decisive mail: conversation (thread), requisition number, title (as the employer writes it), only application at the employer; otherwise none | implemented, certified (synthetic) | `src/lib/mailstatus.ts` `placeDecisive`; used by `email.server.ts` ingest and the reconciler |
 | 5 | A recruiter's first word about a role is filed under no application (it used to move a matched application to interview) | implemented, certified (synthetic) | `email.server.ts`, `isColdInquiry` |
 | 6 | Status precedence offer > interview > rejected > applied, kept by the database; a rejection after interview counts only for the same application, only when newer, and only in a stronger wording | implemented, certified (local Postgres, every migration) | migration `20261202150000_mail_outcomes.sql` (`sync_job_from_email`); `mailstatus.ts` `ruling`; `loadtest/mail-outcomes.test.sql` |
 | 7 | Duplicate prevention: one status move per application; re-reading a rejection writes no second event; the reconciler never moves a message from one application to another | implemented, certified (SQL test, vitest) | same |
 | 8 | Retrospective reconciliation, report by default, `--apply` through `public.mail_reconcile` with provenance on `job_events.detail`, idempotent | implemented, certified (SQL test, vitest, unit, end to end on the local stack) | `rejectaudit.mjs`; migration `20261202150000` |
 | 9 | Rejection timestamps and analytics for the panel | implemented (server function); interface needs the Lovable prompt below | `src/lib/rejections.ts`, `rejections.functions.ts` `getRejections` |
-| 10 | Production audit (counts only) | built; NOT RUN: production hold (Supabase 522) since 02:06 UTC | `mailaudit.mjs`, `rejectaudit.mjs`, `mail.yml` input `audit` |
+| 10 | Production audit (counts only) | built; NOT RUN. Production recovered at 02:57 UTC, but the hold stays until the coordinator grants a slot. Dispatches in section 4 | `mailaudit.mjs`, `rejectaudit.mjs`, `mail.yml` input `audit` |
 | 11 | Notices gate diagnosis | diagnosed from code and public logs; production confirmation step built, not run (hold) | below; `mailaudit.mjs notices` |
 | 12 | Daily catch-up: an urgent message an older reader passed by is recorded (never emailed) | implemented, certified (synthetic) | `urgent.server.ts` `catchUp`, step 1b |
+| 13 | An offer worded "we will be extending you an offer" was read as a strong rejection, which could close an application at interview. Negation is now required | implemented, certified (synthetic) | `classify.server.ts` `REJECT`; `mail-corpus.test.ts` |
+| 14 | Mail received during downtime: there is no cursor to skip mail; ingest is exactly once after recovery; the 6-hour cron window is the gap | verified, certified (vitest with a failing database); the gap is reported to fc/resilience (orchestration), not changed | `src/lib/mail-downtime.test.ts`; section 9 |
 | Live | Nothing in this branch is live until the coordinator merges, Lovable publishes, and the migration is applied | none live | |
 
 ## 1. The reader
@@ -83,8 +85,9 @@ Recall: of the messages labelled with a class, the share read as that class.
 Precision: of the messages read as a class, the share labelled with it.
 "Before" is main's reader at `1ae836b`.
 
-Tuned set, 231 messages (the rules were written against it; the last 18 are
-the review sets below):
+Tuned set, 231 messages when this table was made (the rules were written
+against it; the last 18 are the review sets below). It is 248 since the third
+review set was added (see "Second held-out set"), and all 248 still read right:
 
 | class | n | recall before | recall after | precision before | precision after |
 |---|---|---|---|---|---|
@@ -140,6 +143,113 @@ the held-out set is no longer held out. Expect real mail to sit between the
 first reading and the tuned figure until the production audit (section 4)
 measures it; precision held at 100% on both sets, which is what protects
 interviews and offers.
+
+### Second held-out set (125 messages, 1 Dec 2026)
+
+The first held-out set was spent once its misses were fixed. So a second
+set was written on 1 Dec 2026, after all tuning: 125 fictional messages.
+It was committed (`f9b9685`) before any reader read it. It was then read
+once by this branch's reader as it stood (`f08f6b6`), with main's reader as
+the baseline. It covers:
+
+- 37 rejections in uncommon wordings: British civil-service, ATS status
+  lines, after an interview, casual, quoted replies, legal footers, a "we
+  have filled this position" with job links beneath;
+- 18 receipts, conditional ones included;
+- 8 jobs cancelled or withdrawn;
+- 8 updates, including interviews called off;
+- 12 interviews, 6 recruiter inquiries, 9 assessments, 6 codes and 6 offers;
+- 15 job alerts, newsletters and look-alikes (a mortgage, a flat, a
+  scholarship turned down).
+
+| class | n | main | this branch, first reading | after the general fixes |
+|---|---|---|---|---|
+| all | 125 | 31.2% | **58.4%** | 97.6% |
+| rejection recall | 37 | 5.4% | **48.6%** | 100% |
+| rejection precision | | 28.6% | 94.7% | 100% |
+| position_closed | 8 | 0% | 62.5% | 100% |
+| receipt recall / precision | 18 | 77.8% / 41.2% | 88.9% / 59.3% | 100% / 100% |
+| status_update | 8 | 0% | 25.0% | 100% |
+| interview | 12 | 16.7% | 33.3% | 91.7% |
+| recruiter_inquiry | 6 | 16.7% | 16.7% | 100% |
+| assessment | 9 | 22.2% | 55.6% | 88.9% |
+| verification_code | 6 | 33.3% | 50.0% | 83.3% |
+| offer | 6 | 50.0% | 66.7% | 100% |
+| other (precision) | 15 | 86.7% (18.8%) | 100% (30%) | 100% (83.3%) |
+
+The honest generalisation figure is the first reading. On wordings the
+reader had not seen, it found about half the rejections (18 of 37). 10 of
+the 19 it missed were read as "other". The ingest drops "other" mail that
+has no application, so those rejections would never have reached the
+panel. 8 were read as receipts, and 1 as an interview: "we are not in a
+position to invite you to interview". None of its rejections was a receipt,
+an interview or an offer. The one rejection it gave wrongly was a job
+withdrawn, read as a plain no.
+
+What it missed, by family (each fixed as a family, not as a sentence):
+
+- "decided to close / decline your application";
+- "did not select you"; "did not progress / make it through to the next
+  round";
+- "no longer considering your application"; "not in your favour";
+- "rated ineligible"; "removed from consideration";
+- "not in a position to invite you"; "gone in another direction";
+- "an internal hire"; "move on with other folks";
+- status lines "'Rejected'" and "Not Referred"; "we have filled this
+  position";
+- jobs withdrawn as "not move forward with filling", "will not be recruited
+  to", "funding was not approved".
+
+Outside rejections, the misses were:
+
+- interviews called off, still read as interviews;
+- recruiters' first words with no hiring noun ("would you consider a move";
+  "saw your resume on Indeed");
+- interviews worded as reminders, shortlists, final rounds, screening calls
+  and "times you're free";
+- a coding exercise, a case study, a typing test;
+- a portal's "your offer is ready", "written offer to follow";
+- a Workday security code, a phone verification.
+
+The 3 still misread are deliberate (`mail-corpus.test.ts` `KNOWN`):
+
+- a thread reply with no hiring word of its own ("could you do Wednesday at
+  4 instead?");
+- an assessment reminder that names no hiring word (a bare "assessment" is
+  also a tax's);
+- a passcode with nothing to say whose it is. A bank's code is not stored.
+
+**A defect beyond the set.** `REJECT` held the alternative
+`be (offering|extending) (you )?an? (offer|interview|position)` without a
+negation. As a result, "we will be extending you an offer" and "we will be
+offering you an interview" were read as strong rejections. Against an
+application at interview, that rejection would have closed it. Negation is
+now required. 13 (above).
+
+**Self-review.** 17 look-alikes were written to attack the new phrases, as
+the earlier review sets did, and measured before narrowing. The first
+version read 4 of them right (f08f6b6 read 10, main 13). Its new phrases
+had made 6 messages rejections, among them:
+
+- "once we have filled this position we will notify";
+- "if you wish to be removed from consideration";
+- "we are not in a position to offer visa sponsorship";
+- "sorry you did not make it to our career fair";
+- "the exchange rate is not in your favor".
+
+They were narrowed, each now needing the person or their application as
+its object. Two older over-broad rules were also fixed:
+
+- the `[A-Z][a-z]+` slot in "take our ... test", which the `i` flag turns
+  into any word ("take our free typing test" was an assessment);
+- "thanks for your interest" and "pleased to offer" counting outside
+  hiring mail ("20% off" was an offer).
+
+All 17 are right now and are in the tuned set. The tuned set (248) and the
+first held-out set (43) stay at 100%, and the second set is now a
+regression set, not a held-out one. Expect real mail to sit between
+the first reading and these figures. The production audit (section 4) is the
+measure.
 
 ## 2. Which application, and what it may do
 
@@ -262,12 +372,25 @@ cancelled within 30 seconds when the coordinator's hold arrived; the audit
 step ran about 16 s and may have made one or two sign-in attempts. Nothing
 was written; no person's round completed.
 
-Once the hold is lifted, two jobs at most, counts only:
+Production recovered at 02:57 UTC. The hold stays on until the coordinator
+grants a slot. Then run two jobs at most, read-only, counts only, in this
+order:
 
 ```
 gh api repos/succincc/amiable-intro-spot/actions/workflows/mail.yml/dispatches -f ref=fc/mail -f 'inputs[audit]=mailaudit'
 gh api repos/succincc/amiable-intro-spot/actions/workflows/mail.yml/dispatches -f ref=fc/mail -f 'inputs[audit]=notices' -f 'inputs[build]=10075e8'
 ```
+
+A third, when a slot allows, gives the reconciler's plan alone:
+
+```
+gh api repos/succincc/amiable-intro-spot/actions/workflows/mail.yml/dispatches -f ref=fc/mail -f 'inputs[audit]=rejectaudit'
+```
+
+`mail.yml` never runs `--apply`. The reconciliation itself (`--apply`) waits
+for two things: the migration `20261202150000` on production, and the
+coordinator's word. Until the audit runs, there are no production counts of
+what it would change.
 
 `mailaudit` prints per person: messages on file (and with their words), the
 table of stored class against class now, status-moving readings that change,
@@ -338,10 +461,33 @@ get its row, recorded by a reader that sees it.
    reader's error, explainable from the `notices` audit output. The gate is
    not changed.
 
+**Recording latency.** From the first backfill, the median time from storing
+a message to recording its notice row was about 23 h. That figure comes from
+the backfill: rows recorded for messages stored before notices existed. It
+is not how long a live reading takes, which records within one reading of
+storing. It matters to the gate in two ways:
+
+- A message still inside its 72 h is judged again at the next reading, so a
+  gate run soon after a deploy can count as missed a message that the next
+  reading records. Judge the gate after a full reading cycle, not straight
+  after a publish.
+- A message past 72 h is recorded only by the daily catch-up (step 1b). Its
+  latency is up to a day, by design. So the gate should run after the 07:00
+  UTC reading that follows the publish.
+
+Neither changes the gate's bar.
+
 Gap seen in passing, not changed: an assessment invitation that names a
 provider but has no link and no stated deadline ("You have been invited to a
 HackerRank test ... It expires in 72 hours") produces no notice under either
 build, because `momentOf` gives it no assessment moment.
+
+This session's reader changes (section 1) read more mail as assessments: a
+coding exercise, a case study, a typing test, a reminder of an unfinished
+one. They also read an interview called off with no new time as an update,
+not an interview. The first raises what the catch-up records. The second
+stops a called-off interview from asking for a notice. Neither makes the
+gate count a miss without a row being due.
 
 ## 6. Dashboard and inbox: the Lovable prompt
 
@@ -400,21 +546,123 @@ Exact prompt:
 
 ## 8. Tests
 
-- `npx vitest run src/lib/`: 101 files (93 passed, 8 skipped), 947 tests passed, 40 skipped.
-  New: `mail-corpus.test.ts` (corpus bars, no false rejection, no missed
-  rejection, `rejectionOf`), `mailstatus.test.ts` (placement, precedence,
-  reconciler plan and idempotency, the interview margin), `rejections.test.ts`, 5 ingest cases in
-  `email-ingest.test.ts`, 2 catch-up cases in `urgent-server.test.ts`.
-  Existing classifier, receipt, moments, urgent, comms suites unchanged and
-  passing.
-- `node unit.mjs`: all 851 passed (fc-mail block: 8 checks).
+As of 1 Dec 03:12 UTC, at the head of fc/mail:
+
+- `npx vitest run src/lib/`: 102 files (94 passed, 8 skipped), 953 tests
+  passed, 40 skipped.
+  - New this session: `mail-downtime.test.ts` (3: nothing filed while the
+    database is down; exactly once after recovery; a partial outage
+    re-placed).
+  - `mail-corpus.test.ts` now covers the second held-out set and the third
+    review set. Only the 3 known messages are misread. It never reads an
+    offer or interview worded "will be extending" as a no, and reads an
+    interview called off with no new time as an update.
+  - Earlier: `mailstatus.test.ts`, `rejections.test.ts`, the ingest cases
+    in `email-ingest.test.ts`, the catch-up cases in
+    `urgent-server.test.ts`.
+- `node unit.mjs`: all 851 passed.
 - `npx tsc --noEmit`: clean.
-- Lint: the engine scripts pass `eslint --no-config-lookup -c
-  eslint.engine.config.mjs` (CI's rule); the new TypeScript files pass
-  `eslint`. `classify.server.ts` and `email.server.ts` had prettier
-  findings on main already and were not reformatted wholesale.
+- Lint:
+  - the engine scripts (`mailaudit.mjs`, `rejectaudit.mjs`,
+    `loadtest/mail-corpus.mjs`) pass CI's rule;
+  - the new test files pass `eslint`;
+  - `classify.server.ts` has no rule findings. It has prettier findings
+    only: 58, against 56 already there before this session. It was not
+    reformatted wholesale.
 - e2e on a local stack (PostgREST 12.2.3, every migration):
-  `mail-pipeline.e2e.test.ts` 7 passed, `comms.e2e.test.ts` 8 passed.
-- Reconciler end to end on the local stack: section 3.
-- SQL: `loadtest/mail-outcomes.test.sql` all passed; `loadtest/dbsec.test.sql`
-  ok with the migration; `archive`, `adaptive`, `intel` and `comms` SQL tests pass on a clean database with every migration; the migration applied twice is idempotent.
+  `mail-pipeline.e2e.test.ts` 7 passed, `comms.e2e.test.ts` 8 passed (re-run
+  after this session's reader changes).
+- Reconciler end to end on the local stack: section 3, from the earlier
+  session (the reconciler did not change).
+- SQL: `loadtest/mail-outcomes.test.sql` and the others, from the earlier
+  session (no SQL changed in this session).
+
+## 9. Mail received during downtime (owner requirement, 1 Dec)
+
+"Gmail reconciliation for messages received during downtime." The database
+was unreachable from 02:02 to 02:57 UTC.
+
+**There is no sync point that could skip mail.** No reading uses a cursor.
+Each one asks Gmail for a rolling window:
+
+- the cron tick: `in:inbox newer_than:6h`, 30 at most, newest first;
+- `/api/public/email/sync`: 2 days, 40;
+- the panel: 3 days;
+- the Google callback: 2 days, 15.
+
+Each message is filed by its message id: an upsert on `message_id`, with
+the earlier reply state kept. `email_sync.last_seen_at` is written at the
+end of `ingestMessages`, even when some rows failed, but nothing reads it.
+`gmail_history_id` is never written. So a failed ingest cannot advance
+anything that gates the next reading.
+
+Certified (`src/lib/mail-downtime.test.ts`, against a database that answers
+every call with a 522):
+
+- a reading during the outage files nothing and writes no sync record;
+- the first reading after recovery files each message once, the rejection
+  under its application;
+- an overlapping reading adds no second row and drafts nothing again;
+- in a partial outage (applications unreadable, mail writable), a rejection
+  is filed with no application, and the next good reading gives it its
+  application.
+
+**The gap: the window, not a cursor.** The cron recovers a message only if
+a reading succeeds within 6 h of its arrival, and only among the newest 30.
+That holds two ways:
+
+- an outage or a failing mailbox longer than 6 h loses mail for the cron;
+- more than 30 inbox messages in 6 h loses the older ones.
+
+This outage was 55 minutes, so each person's next successful cron reading
+covers it.
+
+Two details of `tick.ts`:
+
+- a failed `mailFor` keeps the person's place, because last_run_at is not
+  written;
+- a partial ingest sets last_run_at, so carrying-on calls pass the person
+  over for 20 minutes, inside the window.
+
+Reported to fc/resilience (agent Z, orchestration), which owns `tick.ts`,
+with a suggested fix, not built because of the no-new-features checkpoint:
+
+- keep a last-good time that moves only when a reading filed everything
+  (errors 0);
+- after a gap longer than 6 h, read `after:<last-good minus 30 min>`,
+  capped at 7 days, paging past 30.
+
+A one-off catch-up needs nothing new. Once the coordinator gives a slot,
+make one `/api/public/email/sync` call per person with
+`{"query":"in:inbox newer_than:2d","max":200}`. That route also sends
+approved replies, so it is not read-only. That is the coordinator's call.
+
+## 10. Implemented, certified, live; and what is next
+
+- **Implemented** (on fc/mail): everything in the status table.
+- **Certified (isolated):**
+  - on the fictional corpus and in vitest: the reader, placement and
+    precedence, the reconciler's plan, the catch-up, downtime ingest;
+  - on a local Postgres and PostgREST: the migration, `mail_reconcile`, the
+    reconciler end to end, the mail e2e suites.
+- **Live:** none. Nothing here is live until three things happen: the
+  coordinator merges, Lovable publishes, and the migration is applied.
+
+Next, in order:
+
+1. When the coordinator grants a slot: the two read-only audits in
+   section 4, then `rejectaudit` (report). They give the first production
+   counts:
+   - rejections missed;
+   - what the reconciler would change;
+   - the notices miss explained.
+2. Merge, publish (Lovable prompt in section 6), and apply migration
+   `20261202150000`.
+3. After the next 07:00 UTC reading: the notices gate again (section 5).
+4. `rejectaudit --apply`, with the coordinator's word. Then the report again,
+   which must say 0 to change.
+5. fc/resilience: the cron window after a gap longer than 6 h (section 9).
+6. Not done: a read-only Gmail route for mail an older reader dropped as
+   "other". Re-reading it now goes through the sync route, which also sends
+   approved replies.
+

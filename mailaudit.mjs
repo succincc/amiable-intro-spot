@@ -1,10 +1,12 @@
 // The mail reader, measured: on the labelled fictional corpus, and on each
 // person's own stored mail read again by the reader as it is now.
 //
-//   node mailaudit.mjs corpus                 per class, the reader as it is
+//   node mailaudit.mjs corpus [set]           per class, the reader as it is
 //                                             against main's (MAILAUDIT_BASE:
 //                                             a directory holding main's
-//                                             classify.server.ts, maillinks.ts)
+//                                             classify.server.ts, maillinks.ts);
+//                                             set: tuned (default), heldout,
+//                                             heldout2
 //   node forusers.mjs mailaudit.mjs           per person, from their own rows
 //                                             (MAILAUDIT_DAYS, default 120)
 //
@@ -76,8 +78,11 @@ export function corpusLines(before, after, labels) {
 }
 
 async function corpusMain() {
-  const { mailCorpus, LABELS } = await import("./loadtest/mail-corpus.mjs");
-  const corpus = mailCorpus();
+  const sets = await import("./loadtest/mail-corpus.mjs");
+  const { LABELS } = sets;
+  // node mailaudit.mjs corpus [tuned | heldout | heldout2]: the tuned set by default.
+  const which = process.argv[3] ?? "tuned";
+  const corpus = which === "heldout2" ? sets.heldOut2Corpus() : which === "heldout" ? sets.heldOutCorpus() : sets.mailCorpus();
   const after = corpusScore(await import("./src/lib/classify.server.ts"), corpus);
   let before = null;
   const base = process.env.MAILAUDIT_BASE;
