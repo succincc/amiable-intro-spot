@@ -50,6 +50,7 @@ export const FIELDS = {
 export type FieldKey = keyof typeof FIELDS;
 export const FIELD_KEYS = Object.keys(FIELDS) as FieldKey[];
 const CONTACT = new Set<FieldKey>(["email", "phone"]);
+const LINKS = new Set<FieldKey>(["linkedin_url", "github_url", "portfolio_url"]);
 
 /** Never on a page, whatever is chosen. */
 export const NEVER = [
@@ -226,7 +227,19 @@ export function publicView(
   for (const [k, v] of Object.entries(pub as Record<string, PageValue>)) {
     if (!(k in FIELDS) || !chosen[k as FieldKey]) continue;
     if (CONTACT.has(k as FieldKey) && row.contact_opt_in !== true) continue;
-    out[k] = v;
+    // The stored page is the person's own row and can be written around
+    // publishVisibility: each value is held again to what it may be (fc/sec).
+    // A link only https (never javascript: or data: on a public page), text
+    // without markup, nothing nested.
+    const safe = LINKS.has(k as FieldKey)
+      ? link(v, null)
+      : typeof v === "number" || typeof v === "boolean"
+        ? v
+        : Array.isArray(v)
+          ? v.filter((x) => typeof x === "string").map((x) => text(x)).filter((x): x is string => Boolean(x)).slice(0, 40)
+          : text(v, 300);
+    if (safe === null || (Array.isArray(safe) && !safe.length)) continue;
+    out[k] = safe;
   }
   return Object.keys(out).length ? out : null;
 }
