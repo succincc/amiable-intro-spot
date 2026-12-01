@@ -144,12 +144,12 @@ export async function clean(db, { apply = false, log = console.log } = {}) {
   const del = [...out.unnecessary, ...out.duplicate, ...out.written];
   for (let i = 0; i < del.length; i += 50) {
     const ids = del.slice(i, i + 50);
-    const ok = await db(`answers?id=in.(${ids.join(",")})&confirmed=eq.false&or=(answer.is.null,answer.eq.)${known ? "&or=(provenance.is.null,provenance.neq.person)" : ""}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).then(() => true, () => false);
+    const ok = await db(`answers?id=in.(${ids.join(",")})&confirmed=eq.false&${known ? "and=(or(answer.is.null,answer.eq.),or(provenance.is.null,provenance.neq.person))" : "or=(answer.is.null,answer.eq.)"}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).then(() => true, () => false);
     if (!ok) break;
     deleted += ids.length;
   }
   for (const a of out.answerable) {
-    const ok = await db(`answers?id=eq.${a.id}&confirmed=eq.false&or=(answer.is.null,answer.eq.)${known ? "&or=(provenance.is.null,provenance.neq.person)" : ""}`, {
+    const ok = await db(`answers?id=eq.${a.id}&confirmed=eq.false&${known ? "and=(or(answer.is.null,answer.eq.),or(provenance.is.null,provenance.neq.person))" : "or=(answer.is.null,answer.eq.)"}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ answer: a.answer, confirmed: true, ...(a.assumed ? { generated: true } : {}), ...(known ? { provenance: a.assumed ? "assumed" : "rule" } : {}) }),

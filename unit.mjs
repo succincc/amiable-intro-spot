@@ -9230,7 +9230,7 @@ if (process.features?.typescript) {
   check("question clean: report only writes nothing; --apply deletes only empty waiting rows not the person's, fills what the pass settles, releases with every guard", [
     reportWrites, rep.out.unnecessary, rep.out.duplicate, rep.out.answerable.map((a) => a.id), rep.out.required, rep.stopKinds,
     app.deleted, app.filled, app.released,
-    writes.filter(([m]) => m === "DELETE").every(([, p]) => /confirmed=eq\.false/.test(p) && /answer\.is\.null/.test(p) && /provenance\.neq\.person/.test(p)),
+    writes.filter(([m]) => m === "DELETE").every(([, p]) => /confirmed=eq\.false/.test(p) && /&and=\(or\(answer\.is\.null,answer\.eq\.\),or\(provenance\.is\.null,provenance\.neq\.person\)\)/.test(p)),
     patchedJobs.length === 1 && /id=in\.\(a,b,d\)/.test(patchedJobs[0]) && /submitted_at=is\.null/.test(patchedJobs[0]) && /send_hold=is\.null/.test(patchedJobs[0]),
     qc.classify("middle name middlename middlename").why, qc.classify("Search jobs").kind,
   ], [0, [1], [3], [2], 2, { unnecessary: 1, question: 4, misclassified: 1 }, 2, 1, 3, true, true, "label", "unnecessary"]);
