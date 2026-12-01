@@ -71,7 +71,15 @@ Owner check (no workflow needed): GitHub Settings → Actions → General → Wo
 
 ## 4. CI on this branch
 
-See the hand-back for run ids and results.
+| Run | Commit | Result |
+|---|---|---|
+| checks 46700199956 | 2db4c25 | success (panel, applier Node 20, applier Node 22, window, fixtures) |
+| loadtest 46700217408 (sizes 2) | 2db4c25 | failure in one step: "not in the rollout: 20261206150000_access_gate.sql" (the migration was not yet listed in docs/LOVABLE-ACTIVATION.md); fixed in 09d9277. sec-isolation and removal passed in that run |
+| checks 46702960656 | 27f8660 | success (all five jobs; the browser install steps now carry the retry loop) |
+| loadtest 46702965844 (sizes 2) | 27f8660 | success: claims at 2/8/16/30 workers "every posting taken exactly once", removal OK (twice), sec-isolation ok (full structure and the partly migrated one, access_gate applied twice in the rollout order) |
+| e2e 46705550096 (sizes 2; scenarios ai-quota, killed-mid-submit, signal-at-submit, cap-at-submit, start-stop; outage true) | 27f8660 | see hand-back |
+
+Local: unit 1180/1180; vitest accessgate (9), whofor (2), enginekey, sync-scripts, scope: passed; tsc clean; engine eslint clean; wfcheck 54 files, 0 problems; sec-isolation on a fresh full structure with the new migration: ok.
 
 ## 5. Lovable
 
