@@ -108,7 +108,7 @@ values are written (0.005), so a run with nothing changed writes nothing.
 | 9 | Companies panel: cached owner-only summary, source labels, members their own counts | tested-isolated | `catsummary.mjs` (measure.yml step) → `save_panel_summary` → `panel_summary` (20261204101000; owner's engine writes only; own row read; cascades with the login). `getCompanySummary` reads one row; falls back to exact HEAD counts. Cold tier from the `catalogue-cold` manifest (3,305,552 employers, NJ 244,108; with website 2,166,919 / 165,223; as of 2026-11-30T23:58:54Z), never loaded. Failure classes: COV's stored `discovery->fail->>cls` when the column exists, else COV's `failclass.mjs` on the note (labelled estimate) when that module is present, else "unclassified" |
 | 10 | Keyset-paginated lists (50/page, search, filters) | tested-isolated | `listCompanies`, `listFailedEmployers` (`companies.functions.ts`, `companylist.ts`, vitest 6). Panel bench: old "companies (1000)" / "Failed employers (1000)"; new "Showing 1–50 of 2,400", "Showing 1–50 of 3,763"; the failed list walked by cursor: 3,763 rows, 76 pages, in order, none twice |
 | 11 | Lovable prompt; UI-OVERHAUL.md | built | `docs/UI-OVERHAUL.md` 15.1 row, 15.2, section 18, Prompt G |
-| 12 | Extended: daily report, other dashboard metrics | not started | |
+| 12 | Extended: daily report, other dashboard metrics | not started | primary and Workstream 22 took the time; the `panel_summary` row is the place to add them (one row a person, one query) |
 
 ## Migrations (all in 20261204100000–20261204109999, additive, idempotent)
 
@@ -126,14 +126,27 @@ The engine works without any of them (each is feature-detected).
 
 ## Tests
 
-- `node unit.mjs`: all 876 pass (new checks: fit from kept text equals fit
+- `node unit.mjs`: all 877 pass (new checks: fit from kept text equals fit
   from text, sealed per-person cache, chunked text reads, keyset stamps,
   batch write and fallback, session hand-off, dbuse ceiling, catsummary).
 - `npx tsc --noEmit -p .`, engine eslint: clean.
 - vitest: `src/lib/companylist.test.ts` (6), `src/lib/sync-scripts.test.ts`
   (28) pass.
 - `loadtest/dbe/security.test.sql`: 29 checks pass.
-- CI: see the hand-back.
+- CI on fc/dbeff (isolated stack only):
+  - checks.yml 46584865274 at 0865ee3: applier, fixtures, panel (full
+    vitest), window: **success**. (46583446219 at 7031736: success;
+    46582053222 at 8ad0dcc failed one vitest, `scope.test.ts`: the new
+    `panel_summary` was not in `OWN_TABLES`; fixed in 7031736.)
+  - e2e.yml 46583449889 at 7031736, `with_migrations=true` (every
+    migration, these three included): **success**; 2/5/10/20/30 people, 0
+    sent twice, 0 wrong person's details, outage/stop scenarios green. The
+    only change after it (0865ee3) is the cache's 14-day eviction.
+  - loadtest.yml 46582094679 at 8ad0dcc (sizes 2,5): **success**,
+    including the new step: the 29 security checks on the rebuilt
+    production structure, and the member-removal test with `panel_summary`.
+- Final benchmark rerun on the final code (0865ee3): the same numbers, and
+  the state identical to the before run at every step.
 
 ## Not production-verified; what a production slot would show
 
