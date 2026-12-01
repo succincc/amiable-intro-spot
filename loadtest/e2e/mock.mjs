@@ -87,13 +87,12 @@ await step("all", "isolation: real-browser fence check (fencecheck.mjs)", () => 
   return JSON.parse(r.stdout.trim().split("\n").at(-1));
 });
 
-// 3b. Release D (formintel termsAuthorized): an application's privacy-notice box is ticked only on the person's
-// standing authorization. The setup steps do not ask it, so each candidate gives it once here, with their own
-// session, as the panel's standing-answers page saves it (MANUAL: an intervention the onboarding should ask).
-// MOCK_NO_STANDING=1 leaves it out, to measure what a new person meets without it.
-if (process.env.MOCK_NO_STANDING !== "1") {
+// 3b. Owner rule 7 (c057b28): an application's routine acknowledgements (a privacy notice, the terms of use for
+// applying, the accuracy of the application) are acknowledged under the person's START, as on main: nobody is
+// asked for a standing authorization first. MOCK_STANDING=1 still gives one (a privacy notice), to compare.
+if (process.env.MOCK_STANDING === "1") {
   for (const [i, c] of CANDIDATES.entries()) {
-    await step(c.key, "standing authorization: the employer's candidate privacy notice (MANUAL: the setup steps never ask it)", async () => {
+    await step(c.key, "standing authorization: the employer's candidate privacy notice (MOCK_STANDING=1 comparison only)", async () => {
       const t = await fetch(`${REST}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: emailOf(i), password: `synthetic-${i + 2}` }) });
       const token = (await t.json()).access_token;
       const h = { apikey: "e2e", Authorization: `Bearer ${token}`, "content-type": "application/json" };
