@@ -256,7 +256,9 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
     const sup = proseSupported(question, ctx.profile?.resume_text ?? "");
     if (!sup.supported && !r.sources) return { ok: false, why: sup.why };
     if (YES_NO_START.test(questionKey(question, company)) && !writtenQuestion(question)) return { ok: false, why: "prose for a yes or no" };
-    if (!writtenSound(a, { resume: ctx.profile?.resume_text ?? "", job: ctx.posting ?? { company } })) return { ok: false, why: "the prose says what the record does not" };
+    // The record is the resume and the person's own work history (titles, employers, dates, lines).
+    const record = [ctx.profile?.resume_text ?? "", ...(ctx.roles ?? []).map((x) => [x?.title, x?.company, x?.start_date, x?.end_date, x?.details].filter(Boolean).join(" "))].join("\n");
+    if (!writtenSound(a, { resume: record, job: ctx.posting ?? { company } })) return { ok: false, why: "the prose says what the record does not" };
   }
   if (r.source === "preference" && !r.compound) {
     const again = standingAnswer(question, lines, ctx.profile ?? {}, company);
