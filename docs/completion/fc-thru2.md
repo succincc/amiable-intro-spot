@@ -33,6 +33,14 @@ No Lovable prompt was written for the availability card (A1's now). The engine w
 - 21 handed over unopened at Submit (HANDOFF_SYSTEMS: ashby 15, jazzhr 6): the owner's setting. Class (b).
 - 14 employer-wide (eightfold 9, oracle 5): the rule counted its own set-outs and unproven checks as evidence. Class (c) unless the employer has two challenges seen on opened postings in two weeks; the fixed rule offers those set-outs again once.
 
+## Tests (this branch, local)
+
+- unit.mjs: 862 passed (main 843 at 9cce804; 19 added).
+- selftest SELFTEST_ONLY="workday": 8 of 8 (one new: the second pass on a portal that keeps its session); SELFTEST_ONLY="sign-in": 5 of 5.
+- vitest, full suite once: 928 passed, 40 skipped (one brief-sync failure fixed by naming the new server functions in docs/UI-OVERHAUL.md).
+- optioneval: 395 of 395 (before the availability change; A1 owns it now). tsc clean; eslint (engine) clean; schemacheck 0 errors; uiwiring 0 dangling.
+- code-review skill (low): three nits, all fixed (aacf8bd).
+
 ## Production trials for the coordinator (after "production hold lifted")
 
 1. SmartRecruiters sample, read-only: `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/apply.yml/dispatches -f ref=fc/thru2 -f 'inputs[ats]=smartrecruiters' -f 'inputs[submit]=false' -f 'inputs[max_jobs]=3' -f 'inputs[quick]=true'`
