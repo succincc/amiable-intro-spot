@@ -22,7 +22,32 @@ const { vague } = await import("./placing.mjs");
 const { statementFor, factOfQuestion, PERSON_TOPIC } = await import("./factgate.mjs");
 const { questionKey } = await import("./normalize.mjs");
 
+process.env.WATCHDOG_IMPORT_ONLY = "1";
+process.env.CLAIMTRACE_IMPORT_ONLY = "1";
+const { claimVerdict } = await import("./claimtrace.mjs");
+
 const STATES = [...new Set(Object.values(STATE_CODE))];
+
+/**
+ * apx/ats: what a queued posting the claim's rules pass over is held by,
+ * and who can move it on. "queued: claimable" counted every queued posting
+ * with a distance and attempts left, whatever the claim's own rules said:
+ * 204 for the owner on 1 Dec (verify 46692452587) of which 29 lay beyond the
+ * radius, 54 were at three employers resting after human checks seen on
+ * their opened postings, and 5 on own sites held until outbound protection.
+ * With the claim's context (watchdog.mjs contextFor), a posting is
+ * "claimable" only where claimtrace.mjs claimVerdict says so.
+ */
+export function queuedHeldBy(v) {
+  if (v === "beyond the radius") return { cls: "queued: beyond the person's radius", recover: "the person's settings (never changed here)" };
+  if (v === "outside the freshness rule") return { cls: "queued: outside the freshness rule", recover: "nobody here (the posting aged out)" };
+  if (v.startsWith("employer resting")) return { cls: `queued: ${v}`, recover: "the next round once the rest ends" };
+  if (v === "held: own site or unknown system") return { cls: "queued: held, own site or unknown system", recover: "this program (outbound protection, OWN_SITE_HOLD)" };
+  if (v === "held: hiring system held by name") return { cls: "queued: held, hiring system held by name", recover: "the owner (HOLD_SYSTEMS)" };
+  if (v === "employer at its day's limit") return { cls: "queued: employer at its day's limit", recover: "the next round" };
+  if (v === "Submit pressed on record") return { cls: "held: Submit was or may have been pressed", recover: "never resent" };
+  return { cls: `queued: ${v}`, recover: "this program" };
+}
 
 /**
  * A saved answer an apply round leaves unused because the person did not
@@ -70,12 +95,17 @@ export function placeWhy(location, title = "") {
 }
 
 /** Where one unsent posting stands: { cls, recover, kinds } (kinds: the person's question kinds, for a parked one). Pure. */
-export function unsentClass(j) {
+export function unsentClass(j, ctx = null) {
   const r = String(j?.help_reason ?? "");
   if (j?.send_hold || j?.submitted_at || r === "unconfirmed" || r === "interrupted") return { cls: "held: Submit was or may have been pressed", recover: "never resent", kinds: [] };
   if (j?.status === "queued") {
     if (j.remote !== true && j.distance_miles == null) return { cls: "queued: no distance measured yet", recover: "this program (measuring)", kinds: [] };
     if (Number(j.attempts ?? 0) >= 3) return { cls: "queued: out of attempts (3 tried)", recover: "this program", kinds: [] };
+    // apx/ats: with the claim's context, "claimable" only where the claim's own rules take it.
+    if (ctx) {
+      const v = claimVerdict(j, ctx);
+      if (v !== "claimable") return { ...queuedHeldBy(v), kinds: [] };
+    }
     return { cls: "queued: claimable", recover: "the next round", kinds: [] };
   }
   const c = waitingClass(j);
@@ -115,11 +145,11 @@ export function holdDetail(j, u) {
 }
 
 /** Counts over many postings. Pure. */
-export function summarize(rows) {
+export function summarize(rows, ctx = null) {
   const out = { total: 0, byClass: {}, byRecover: {}, byAts: {}, kindHolds: {}, combos: {}, onlyPersonKinds: 0, withAvailability: 0, availabilityAlone: 0, nested: {} };
   const add = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
   for (const j of rows ?? []) {
-    const u = unsentClass(j);
+    const u = unsentClass(j, ctx);
     out.total++;
     add(out.byClass, u.cls);
     add(out.byRecover, u.recover);
@@ -163,11 +193,26 @@ async function main() {
     }
     return rows;
   };
-  const base = "select=id,ats,company,title,location,status,help_reason,last_error,distance_miles,remote,attempts,applied_at";
-  // send_hold and submitted_at where the database has them (migrations 20261129171000, 20261129090000).
-  const rows = await get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base},send_hold,submitted_at`).catch(() => get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base}`));
+  const base = "select=id,ats,company,title,location,status,help_reason,last_error,distance_miles,remote,attempts,applied_at,posted_at,updated_at";
+  // send_hold and submitted_at where the database has them (migrations 20261129171000, 20261129090000); reoffered_for (fc-thru).
+  const rows = await get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base},send_hold,submitted_at,reoffered_for`)
+    .catch(() => get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base},send_hold,submitted_at`))
+    .catch(() => get(`jobs?status=in.(queued,needs_help)&applied_at=is.null&${base}`));
   hideNames(rows.map((r) => r.company).filter(Boolean));
-  const s = summarize(rows.filter((r) => r.help_reason !== "apply_yourself"));
+  // apx/ats: the claim's own context (watchdog.mjs contextFor, as apply.mjs reads it), so "claimable" means what the claim takes.
+  // Any read that fails leaves the classes as they were (no context).
+  let ctx = null;
+  try {
+    const { contextFor } = await import("./watchdog.mjs");
+    const one = async (q) => { const res = await fetch(`${SUPABASE_URL}/rest/v1/${q}`, { headers }); if (!res.ok) throw new Error(`DB ${res.status}`); return res.json(); };
+    const [profile] = await one("profile?id=eq.1&select=autopilot").catch(() => []);
+    const [config] = await one("search_config?id=eq.1&select=daily_cap,radius_miles");
+    const day = new Date(); day.setUTCHours(0, 0, 0, 0);
+    const sent = await one(`jobs?applied_at=gte.${encodeURIComponent(day.toISOString())}&select=company,ats,applied_at&limit=1000`).catch(() => []);
+    ctx = contextFor({ rows, sent, profile: profile ?? {}, config: config ?? {}, env: process.env });
+  } catch { ctx = null; }
+  const s = summarize(rows.filter((r) => r.help_reason !== "apply_yourself"), ctx);
+  if (!ctx) console.log("  (the claim's context could not be read: queued postings with a distance and attempts left are counted claimable without the claim's other rules)");
   const unmeasured = rows.filter((r) => r.status === "queued" && r.remote !== true && r.distance_miles == null);
   console.log(`unsent and otherwise qualified (queued or set out, never sent; job-board postings the person applies to themselves left out): ${s.total}`);
   console.log(`  by who can move them on: ${JSON.stringify(sorted(s.byRecover))}`);
