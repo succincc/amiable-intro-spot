@@ -28,6 +28,7 @@ import { workdayPage } from "./selftest-workday.mjs";
 import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
 import { servePaylocity, PAYLOCITY_PATH, SEEN as PAYLOCITY_SEEN, resetSeen as resetPaylocitySeen } from "./selftest-paylocity.mjs";
+import { serveUkg, SEEN as UKGX, resetSeen as resetUkgx, UKG_SAVED_PASSWORD } from "./selftest-ukg.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
 const CODE = "48213907";
@@ -932,6 +933,11 @@ let ukgSignups = 0;
 let ukgThirdParty = 0;
 let regionsGot = null;
 let codeRequests = 0;
+// The code the test's mailbox last handed out: the one a fixture board "emailed".
+let lastCodeSent = null;
+// UKG account fixtures (selftest-ukg.mjs): the accounts on file, by board, and what was saved.
+const UKG_ON_FILE = /ukgsignin|ukglocked/i;
+const UKGX_SAVED = [];
 let plainGot = null;
 let qualsGot = null;
 let wdGot = null;
@@ -1297,13 +1303,25 @@ const server = http.createServer((req, res) => {
     codeRequests++;
     // A fresh code each time, as a real portal sends: the applier will not
     // type one it has typed before.
-    return send("application/json", JSON.stringify({ code: codeRequests === 1 ? CODE : `4821${String(codeRequests).padStart(4, "0")}` }));
+    lastCodeSent = codeRequests === 1 ? CODE : `4821${String(codeRequests).padStart(4, "0")}`;
+    return send("application/json", JSON.stringify({ code: lastCodeSent }));
   }
   if (url.pathname.startsWith("/auth/v1/")) {
     return send(
       "application/json",
       JSON.stringify({ access_token: "selftest", refresh_token: "selftest", expires_in: 3600, user: { id: "selftest" } }),
     );
+  }
+  if (serveUkg(req, res, url, { code: () => lastCodeSent })) return;
+  if (url.pathname === "/rest/v1/site_accounts") {
+    if (req.method === "POST") {
+      let b = "";
+      req.on("data", (d) => (b += d));
+      req.on("end", () => { try { UKGX_SAVED.push(...[].concat(JSON.parse(b))); } catch { /* none */ } send("application/json", "", 201); });
+      return;
+    }
+    const host = decodeURIComponent(url.searchParams.get("host") ?? "").replace(/^eq\./, "");
+    return send("application/json", JSON.stringify(UKG_ON_FILE.test(host) ? [{ host, email: "sam.fixture@example.com", password: UKG_SAVED_PASSWORD, status: "active" }] : []));
   }
   // The person's roles and stored employer addresses for the employer-history cases (employerhistory.mjs).
   if (url.pathname === "/rest/v1/experience") return send("application/json", JSON.stringify(HIST.experience));
@@ -1997,6 +2015,94 @@ const cases = [
       : !ukgSignups ? "the board's sign-up was never met"
       : !ukgReset ? `the board's reset was not asked for with recovery switched on (${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)})`
       : ukgThirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  // UKG accounts, certified synthetically before UKG_ACCOUNTS is ever on
+  // (owner decision 5; ukgflow.mjs, selftest-ukg.mjs). Run by name or with
+  // SELFTEST_SLOW=1: the switch is off, so the gate before a round has
+  // nothing of these to guard.
+  {
+    name: "ukg account: sign-up — an email and a password made for this board alone (never the person's own), the code it emailed read from the person's mailbox and typed once, the board's registration, then the application sent once; Continue with Google never pressed",
+    job: { id: "selftest-ukgx-signup", url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    check: () =>
+      UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.signups !== 1 ? `signed up ${UKGX.signups} time(s)`
+      : UKGX.codes.length !== 1 || UKGX.codes[0] !== lastCodeSent ? `codes typed: ${UKGX.codes.length}, the mailbox's: ${UKGX.codes[0] === lastCodeSent}`
+      : UKGX.registered !== 1 || UKGX.registeredName !== "Sam Fixture" ? "the board's registration was not the person's name, once"
+      : !UKGX.signupPassword || UKGX.signupPassword === process.env.APPLYPILOT_PASSWORD || UKGX.signupPassword.length < 16 ? "the board's password was not one made for it (16+ characters, not the person's own)"
+      : !UKGX_SAVED.some((r) => r.status === "active" && r.password === UKGX.signupPassword) ? "the account was not saved as active with the password the board was given"
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "ukg account: sign-in — the account on file for this board signed in to with its own saved password, then the application sent once; no sign-up, no code",
+    job: { id: "selftest-ukgx-signin", url: `${UKG}/UKGSIGNIN/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNIN/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    check: () =>
+      UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.loginOk !== 1 ? `signed in ${UKGX.loginOk} time(s)`
+      : UKGX.signups || UKGX.codes.length || UKGX.thirdParty ? `sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}, third party ${UKGX.thirdParty}`
+      : null,
+  },
+  {
+    name: "ukg account: a wrong code — the board refuses the emailed code: typed once, never guessed again, no registration, nothing sent; the person is told",
+    job: { id: "selftest-ukgx-wrong", url: `${UKG}/UKGWRONG/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGWRONG/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.codes.length !== 1 ? `${UKGX.codes.length} code(s) typed`
+      : UKGX.registered ? "the registration went on after a refused code"
+      : !/refused the code/.test(String(o.note ?? "")) ? `the note does not say why: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "ukg account: a locked account — the board says the account on file is locked: nothing reset, nothing made again, nothing sent; the person is told",
+    job: { id: "selftest-ukgx-locked", url: `${UKG}/UKGLOCKED/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGLOCKED/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: true },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; process.env.UKG_RESET = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; delete process.env.UKG_RESET; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.logins !== 1 ? `${UKGX.logins} sign-in(s) sent`
+      : UKGX.signups || UKGX.resets ? `sign-ups ${UKGX.signups}, resets ${UKGX.resets}`
+      : !/locked/.test(String(o.note ?? "")) ? `the note does not say why: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "ukg account: a human check on the sign-in — stopped before anything is typed: no sign-in, no sign-up, nothing sent; the person's",
+    job: { id: "selftest-ukgx-captcha", url: `${UKG}/UKGCAPTCHA/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGCAPTCHA/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.typed || UKGX.logins || UKGX.signups || UKGX.thirdParty ? `typed ${UKGX.typed}, sign-ins ${UKGX.logins}, sign-ups ${UKGX.signups}, third party ${UKGX.thirdParty}`
+      : null,
+  },
+  {
+    name: "ukg account: switched off (UKG_ACCOUNTS unset), a board that takes only accounts is the person's: nothing typed, no account made, nothing sent",
+    job: { id: "selftest-ukgx-off", url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    before: () => { delete process.env.UKG_ACCOUNTS; resetUkgx(); UKGX_SAVED.length = 0; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.typed || UKGX.logins || UKGX.signups || UKGX.codes.length ? `typed ${UKGX.typed}, sign-ins ${UKGX.logins}, sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}`
       : null,
   },
   // Faults, put there on purpose. These pass when the application is NOT

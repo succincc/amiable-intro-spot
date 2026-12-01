@@ -46,14 +46,22 @@ if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}` };
-  const jobs = await (await fetch(`${SUPABASE_URL}/rest/v1/jobs?ats=eq.ukg&select=company,url,apply_url&order=created_at.desc&limit=60`, { headers })).json().catch(() => []);
-  const rows = Array.isArray(jobs) ? jobs : [];
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?ats=eq.ukg&select=company,url,apply_url&limit=60`, { headers });
+  const jobs = await res.json().catch(() => []);
+  if (!Array.isArray(jobs)) console.log(`ukgprobe: the postings could not be read (${res.status})`);
+  const rows = Array.isArray(jobs) ? [...jobs] : [];
+  // Boards the resolver named, by their way in, where no posting is on file.
+  const named = await (await fetch(`${SUPABASE_URL}/rest/v1/company_candidates?note=ilike.*runs%20on%20ukg*&select=name,note,resolved_url&limit=200`, { headers })).json().catch(() => []);
+  for (const r of Array.isArray(named) ? named : []) {
+    const way = String(r.note ?? "").match(/way in (https?:\/\/\S+)/i)?.[1] ?? r.resolved_url;
+    if (way && /\/JobBoard\//i.test(way)) rows.push({ company: r.name, url: way.replace(/[;,]$/, "") });
+  }
   hideNames(rows.map((r) => r.company));
   // One posting per board.
   const boards = new Map();
   for (const r of rows) {
     const u = r.apply_url || r.url;
-    const m = String(u).match(/https?:\/\/([^/]+)\/([^/]+)\/JobBoard\/([^/]+)\//i);
+    const m = String(u).match(/https?:\/\/([^/]+)\/([^/]+)\/JobBoard\/([^/?#]+)/i);
     if (m && !boards.has(`${m[1]}/${m[2]}`)) boards.set(`${m[1]}/${m[2]}`, u);
   }
   console.log(`ukgprobe: ${rows.length} UKG posting(s) on file, ${boards.size} board(s); looking at up to ${EACH}`);
