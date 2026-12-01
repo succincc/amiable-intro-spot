@@ -54,7 +54,8 @@ import { stretch } from "./knowledge.mjs";
 import { intelOn } from "./intel.mjs";
 import { questionKey } from "./normalize.mjs";
 import { knowledgeAnswer, resumeSkills, resumeEducation } from "./knowledge.mjs";
-import { heldFacts, asVerified, statementsFrom } from "./factgate.mjs";
+import { heldFacts, asVerified, statementsFrom, factOfQuestion } from "./factgate.mjs";
+import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 
@@ -87,6 +88,44 @@ const PROTECTED = new Set(["selfid", "citizenship", "clearance", "criminal", "pr
 const YES_NO_START = /^(have|has|had|were|was|are|is|do|does|did|will|would|can|could|may) (you|there|we)\b/;
 const DATED = /\byears?\b|\bdated\b|\bwork history\b|\bemployment\b|\bmonths?\b/i;
 const DECLINE_LINE = /\b(decline|do not wish|don ?t wish|prefer not|choose not|not to (answer|disclose|say|self identify)|i do not want to answer|rather not)\b/i;
+
+// ---------------------------------------------------------------------------
+// Sensitive facts: only where the person said them (agent M's provenance.mjs)
+// ---------------------------------------------------------------------------
+
+/**
+ * Each sensitive fact (work authorization, sponsorship, citizenship and the
+ * self-identification columns) as the person said it, and null where its
+ * provenance is unknown (nothing on file, or a former default nobody
+ * confirmed): M's `confirmedFact`, over the review's marks and the person's
+ * own answers. Never inferred from another fact. Pure.
+ */
+export function sensitiveFacts(raw = {}, marks = [], answers = []) {
+  const own = (answers ?? []).filter((a) => a?.provenance === "person");
+  return Object.fromEntries(Object.keys(SENSITIVE_FACTS).map((f) => [f, confirmedFact(f, raw ?? {}, marks ?? [], own, factOfQuestion)]));
+}
+
+/**
+ * The profile the pass answers from: the held default facts as factgate.mjs
+ * holds them, and every sensitive fact only where the person said it (a
+ * veteran status nobody chose is no answer here, not a decline). Pure.
+ */
+export function answeringProfile(raw = {}, held = [], marks = [], answers = []) {
+  return { ...asVerified(raw ?? {}, held ?? []), ...sensitiveFacts(raw, marks, answers) };
+}
+
+/**
+ * The facts a work-rights or citizenship answer stands on, by what it
+ * says: work authorization; sponsorship; both for "authorized to work
+ * without sponsorship" answered Yes; citizenship. Pure.
+ */
+export function factsUnder(topic, question, answer = "", company = "") {
+  const k = questionKey(question, company);
+  if (topic === "citizenship") return ["citizenship"];
+  if (topic === "sponsorship") return ["needs_sponsorship"];
+  if (topic === "workauth") return /sponsor/.test(k) && /^(y|true)/i.test(String(answer).trim()) ? ["work_authorized", "needs_sponsorship"] : ["work_authorized"];
+  return [];
+}
 
 /** The class and the backlog category of what the answer path returned. Pure. */
 export function classOfPlan(r) {
@@ -249,6 +288,12 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   let t = "other";
   try { t = topicOf(question, company); } catch { t = "other"; }
   if (PROTECTED.has(t) && (r.source === "preference" || r.source === "generated")) return { ok: false, why: `a protected topic (${t}) from a preference or prose` };
+  // Work rights and citizenship stand only on the person's word (M's
+  // provenance.mjs): the person's own answer to this meaning, or every fact
+  // the answer rests on said by them. ctx.facts is sensitiveFacts().
+  if (ctx.facts && ["workauth", "sponsorship", "citizenship"].includes(t) && !/own answer/i.test(String(r.why ?? ""))) {
+    if (factsUnder(t, question, a, company).some((f) => !String(ctx.facts[f] ?? "").trim())) return { ok: false, why: "a work-rights or citizenship fact the person has not said" };
+  }
   // A General Educational Development line only where the record says GED.
   if (/\bged\b/i.test(a) && !/\b(high school|diploma)\b/i.test(a) && !/\b(ged|general (educational|education) (development|diploma)|equivalency)\b/i.test(`${ctx.profile?.education_level ?? ""} ${ctx.profile?.resume_text ?? ""}`)) return { ok: false, why: "a GED line for a record that says no GED" };
   if (r.source === "generated") {
@@ -377,9 +422,39 @@ export function resolveQuestion(question, options = [], ctx0 = {}) {
 }
 
 /**
+ * The follow-up boxes a parked posting's note names ("If yes, please give
+ * the relative's name"): the answer path leaves them out of the person's
+ * questions, since a follow-up is filled or left by its parent's answer.
+ * Each { item, when: "yes" | "no" | "other" }. Pure.
+ */
+export function followUpsOf(note) {
+  const whole = String(note ?? "").replace(/\s*\[the same again after a retry[^\]]*\]\s*$/i, "");
+  const m = whole.match(/(?:stopped before clicking|refused to move past this screen over|stopped on):\s*(.*)$/is);
+  if (!m) return [];
+  return String(m[1] ?? "").split(";").map((x) => x.trim().replace(/ \[[^\][]*\]?$/, "")).filter((x) => /^if (yes|no|so|applicable)\b/i.test(x))
+    .map((item) => ({ item, when: /^if (yes|so)\b/i.test(item) ? "yes" : /^if no\b/i.test(item) ? "no" : "other" }));
+}
+
+/**
+ * Whether a follow-up the form required is left empty rightly on this
+ * reading: an "if yes" box only where no answer on the posting is a yes and
+ * one is a no (and the other way round for "if no"); "if applicable" never.
+ * Otherwise the posting waits for the person: its parent may be the yes. Pure.
+ */
+export function followUpSettled(fu, items = []) {
+  const said = items.filter((i) => i.source !== "person" && i.answer).map((i) => String(i.answer).trim());
+  const yes = said.some((a) => /^(yes|true|i (agree|consent|am|do|have|will|can))\b/i.test(a));
+  const no = said.some((a) => /^(no|false|i (do not|don't|am not|have not|will not|cannot))\b/i.test(a));
+  if (fu.when === "yes") return no && !yes;
+  if (fu.when === "no") return yes && !no;
+  return false;
+}
+
+/**
  * One parked posting through every layer: { answerable, items, asks,
  * modelCalls }. The stops and their whole wordings as the answer path reads
- * them (planPosting); every question not cut short through resolveQuestion.
+ * them (planPosting); every question not cut short through resolveQuestion;
+ * a follow-up box the form required, settled only where followUpSettled.
  */
 export function resolvePosting(job, ctx = {}) {
   const plan = planPosting(job, { ...ctx, model: false });
@@ -392,6 +467,10 @@ export function resolvePosting(job, ctx = {}) {
     const r = resolveQuestion(i.question, i.options ?? [], { ...ctx, profile: p, posting: job });
     return { ...i, source: r.source, ask: r.ask, cls: r.cls, category: r.category, answer: r.answer, why: r.why, refused: Boolean(r.refused), modelCalls: r.modelCalls ?? 0, ms: r.ms, kind: r.source === "person" ? leftKind(i.question, job?.company ?? "", false) : null };
   });
+  for (const fu of followUpsOf(job?.last_error)) {
+    if (followUpSettled(fu, items)) continue;
+    items.push({ question: fu.item, options: [], source: "person", ask: `q:${questionKey(fu.item, job?.company ?? "")}`, cls: "unknown", category: "needs the person", answer: null, why: "a follow-up the form required, and its parent may be a yes on this posting", refused: false, modelCalls: 0, kind: "follow-up" });
+  }
   const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
   return { answerable: items.length > 0 && asks.length === 0, items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
 }
@@ -507,14 +586,17 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const roles = (await db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => []))) ?? [];
   const [search] = (await db("search_config?select=*&limit=1").catch(() => [])) ?? [];
   const held = heldFacts(profileRow, marks);
+  // Sensitive facts only where the person said them (M's provenance.mjs).
+  const facts = sensitiveFacts(profileRow, marks, every);
+  const provenance = provenanceOf(profileRow, marks, every.filter((a) => a?.provenance === "person"), factOfQuestion);
   const { said: said0, at } = statementsWithTimes(marks);
   const said = { ...said0, ...statementsFrom(marks) };
   const waiting = every.filter((a) => !String(a.answer ?? "").trim());
   const confirmed = every.filter((a) => a.confirmed === true && String(a.answer ?? "").trim());
   const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
   return {
-    profileRow, marks, jobs, every, held, at, said, columns: opt,
-    ctx: { profile: { ...asVerified(profileRow, held), statements: said }, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
+    profileRow, marks, jobs, every, held, at, said, columns: opt, provenance,
+    ctx: { profile: { ...asVerified(profileRow, held), ...facts, statements: said }, facts, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
   };
 }
 
@@ -713,7 +795,7 @@ export async function audit(db0 = null) {
   }
   // Statements already answered (the review's four and three more).
   const st = Object.keys(rec.said);
-  console.log(`resolve audit: statements answered ${st.length} (${st.sort().join(", ") || "none"}); resume_complete ${rec.said.resume_complete ? `answered${rec.at.resume_complete && Date.parse(rec.at.resume_complete) >= Date.parse(GROUP_WORDING_AT) ? " in the group wording" : " before the group wording"}` : "not answered"}; availability profile ${workAvailability(rec.profileRow) ? "confirmed" : "not confirmed"}; standing answers authorized ${Object.keys(standingOf(rec.profileRow)).length}; held facts ${rec.held.length} (${rec.held.join(", ") || "none"})`);
+  console.log(`resolve audit: statements answered ${st.length} (${st.sort().join(", ") || "none"}); resume_complete ${rec.said.resume_complete ? `answered${rec.at.resume_complete && Date.parse(rec.at.resume_complete) >= Date.parse(GROUP_WORDING_AT) ? " in the group wording" : " before the group wording"}` : "not answered"}; availability profile ${workAvailability(rec.profileRow) ? "confirmed" : "not confirmed"}; standing answers authorized ${Object.keys(standingOf(rec.profileRow)).length}; held facts ${rec.held.length} (${rec.held.join(", ") || "none"}); sensitive facts by who said them (provenance.mjs) ${list(Object.values(rec.provenance ?? {}).reduce((o, v) => (bump(o, v), o), {}))}; work authorization ${rec.provenance?.work_authorized ?? "unknown"}, sponsorship ${rec.provenance?.needs_sponsorship ?? "unknown"}`);
 }
 
 /** Shared model requests per application, by consumer, from the rounds' own records (counts only). */

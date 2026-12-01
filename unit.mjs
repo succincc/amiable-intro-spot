@@ -8095,6 +8095,35 @@ if (process.features?.typescript) {
   check("answerbench: no wrong answer on the development and both held-out sets, every model unavailable, no network",
     [dev.t.wrong, h1.t.wrong, h2.t.wrong, dev.t.modelCalls + h1.t.modelCalls + h2.t.modelCalls, dev.t.correctAnswered >= 230, h1.t.correctAnswered >= 150, h2.t.correctAnswered >= 100],
     [0, 0, 0, 0, true, true, true]);
+  // M's provenance (provenance.mjs confirmedFact): work authorization, sponsorship and citizenship only where the person said them.
+  const FD = { work_authorized: "Yes", needs_sponsorship: "No", veteran_status: "I am not a protected veteran", gender: "Decline to self-identify" };
+  const markF = (f, v) => ({ item: `fact:${f}`, state: "confirmed", value: v });
+  const usQ = "Are you legally authorized to work in the United States?";
+  const caQ = "Are you legally authorized to work in Canada?";
+  check("resolveall: sensitive facts from M's provenance: a former default nobody confirmed is unknown; a mark, a value of their own, or their own answer to a U.S. question is theirs; another country's answer is not",
+    [ra.sensitiveFacts(FD, []).work_authorized, ra.sensitiveFacts(FD, [markF("work_authorized", "Yes")]).work_authorized, ra.sensitiveFacts({ ...FD, needs_sponsorship: "Yes" }, []).needs_sponsorship,
+      ra.sensitiveFacts(FD, [], [{ question: usQ, answer: "Yes", provenance: "person" }]).work_authorized, ra.sensitiveFacts(FD, [], [{ question: caQ, answer: "Yes", provenance: "person" }]).work_authorized,
+      ra.sensitiveFacts(FD, [], [{ question: usQ, answer: "Yes", provenance: "model" }]).work_authorized, ra.sensitiveFacts(FD, []).veteran_status, ra.answeringProfile(FD, ["veteran_status"], []).veteran_status],
+    ["", "Yes", "Yes", "Yes", "", "", "", null].map((v) => (v === "" ? null : v)));
+  const pv = (marks) => ({ profile: ra.answeringProfile(FD, [], marks), facts: ra.sensitiveFacts(FD, marks), roles: [], answers: [], selfid: {}, intel: true });
+  const asked = ra.resolveQuestion(usQ, ["Yes", "No"], pv([]));
+  const said = ra.resolveQuestion(usQ, ["Yes", "No"], pv([markF("work_authorized", "Yes")]));
+  const noSponsor = ra.resolveQuestion("Are you authorized to work in the United States without sponsorship?", ["Yes", "No"], pv([markF("work_authorized", "Yes")]));
+  const both = ra.resolveQuestion("Are you authorized to work in the United States without sponsorship?", ["Yes", "No"], pv([markF("work_authorized", "Yes"), markF("needs_sponsorship", "No")]));
+  const forced = ra.verifyAnswer(usQ, ["Yes", "No"], { source: "verified", answer: "Yes", why: "the person's profile fact" }, { profile: { work_authorized: "Yes" }, facts: { work_authorized: null } });
+  check("resolveall: a work-rights question waits on the fact until the person says it; answered from it after; without sponsorship needs both; an answer from an unsaid fact is refused on verification",
+    [[asked.source, asked.ask], [said.source, said.answer, said.cls], noSponsor.source, [both.answer, both.cls], forced.ok, ra.factsUnder("workauth", "Are you authorized to work without sponsorship?", "No"), ra.factsUnder("sponsorship", "Will you require sponsorship?", "No")],
+    [["person", "fact:work_authorized"], ["verified", "Yes", "confirmed"], "person", ["Yes", "confirmed"], false, ["work_authorized"], ["needs_sponsorship"]]);
+  const absrc = fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8");
+  check("resolveall: the round's pass reads sensitive facts from the stored row through provenance (apply.mjs hands it the row)",
+    [/rawProfile: profileRow/.test(src), /sensitiveFacts\(o\.rawProfile/.test(absrc), /facts = sensitiveFacts\(profileRow, marks, every\)/.test(fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8"))], [true, true, true]);
+  // A follow-up box the form required ("If yes, ..."): settled only where the posting's answers make it the other branch.
+  const fus = ra.followUpsOf("Filled 3 fields. Stopped before clicking: Do you have relatives here?; If yes, please give their name; If applicable, list licences [select]");
+  const fuAns = (...a) => a.map((x) => ({ source: "deduced", answer: x }));
+  check("resolveall: follow-ups read from the note; an if-yes box left only where no answer is a yes and one is a no; if-applicable never",
+    [fus.map((f) => f.when), ra.followUpSettled(fus[0], fuAns("No")), ra.followUpSettled(fus[0], fuAns("No", "Yes")), ra.followUpSettled(fus[0], []), ra.followUpSettled(fus[1], fuAns("No")),
+      ra.resolvePosting(job("f", "Are you willing to take a drug test?; If yes, please give the name of the relative"), ctx).answerable],
+    [["yes", "other"], true, false, false, false, false]);
 }
 {
   const part = await import("./partition.mjs");

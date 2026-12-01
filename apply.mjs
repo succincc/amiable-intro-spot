@@ -16870,7 +16870,7 @@ const main = async () => {
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
   if (!DRY_RUN && LEADS_THE_ROUND) await wallSpentBack().catch(() => 0); // fc-thru2
-  if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
+  if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, rawProfile: profileRow, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
   // into a box that wanted Yes or No.

@@ -22,18 +22,21 @@ import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
 // fc/answers: the same pass as the "Resolve All" button (resolveall.mjs):
 // standing answers the person authorized, an unchosen self-identification
 // declined where the form offers it, in-house prose, every answer checked again.
-import { resolvePosting, mayRelease, loadProse, consolidate, keepPass } from "./resolveall.mjs";
+import { resolvePosting, mayRelease, loadProse, consolidate, keepPass, sensitiveFacts } from "./resolveall.mjs";
 import { selfIdPrefs } from "./selfid.mjs";
 
 /**
- * { db, profile, roles, answers, search, marks, submitColumn, reofferColumn, model,
+ * { db, profile, rawProfile, roles, answers, search, marks, submitColumn, reofferColumn, model,
  * sentPerhaps, mayOfferAgain, used, dryRun }. Returns how many went back.
+ * `rawProfile`: the profile row as stored; with it, every sensitive fact is
+ * read only where the person said it (M's provenance.mjs confirmedFact).
  */
 export async function answerableBack(o) {
   const { db } = o;
   if (!db || o.dryRun) return 0;
   const { said, at } = statementsWithTimes(o.marks ?? []);
-  const profile = { ...(o.profile ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
+  const facts = o.rawProfile ? sensitiveFacts(o.rawProfile, o.marks ?? [], o.answers ?? []) : null;
+  const profile = { ...(o.profile ?? {}), ...(facts ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
   const select = `id,company,title,location,distance_miles,remote,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold,url,apply_url,ats${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
   const rows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&select=${select}&order=score.desc.nullslast`, 2000).catch(() => null)) ?? [];
   // The questions whole, as the applier met them, with the form's own lines.
@@ -60,7 +63,7 @@ export async function answerableBack(o) {
   }
   const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   await loadProse().catch(() => null);
-  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null };
+  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.rawProfile ?? o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null, ...(facts ? { facts } : {}) };
   const plans = [];
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))

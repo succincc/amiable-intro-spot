@@ -27,7 +27,14 @@ process.env.CANDIDATE_INTEL = "1";
 const NET = { calls: 0 };
 globalThis.fetch = async () => { NET.calls++; throw new Error("no network in the benchmark"); };
 
-const { resolveQuestion, resolvePass, loadProse, consolidate } = await import("./resolveall.mjs");
+const { resolveQuestion, resolvePass, loadProse, consolidate, answeringProfile, sensitiveFacts } = await import("./resolveall.mjs");
+const { FACT_DEFAULTS, heldFacts } = await import("./factgate.mjs");
+const { SENSITIVE_FACTS } = await import("./provenance.mjs");
+const { SELFID } = await import("./selfid.mjs");
+// A profile row as a database before migration 20261203120500 still holds it
+// for a person who never said these: every column at its former default (the
+// worst case, which must never be read as the person's word).
+const FORMER = { ...FACT_DEFAULTS, ...Object.fromEntries(Object.entries(SENSITIVE_FACTS).filter(([, s]) => s.formerDefault !== null).map(([f, s]) => [f, s.formerDefault])) };
 
 const AT = "2026-12-01T00:00:00Z";
 const POSTING = { company: "Northwind Example Traders", title: "Operations Coordinator", description: "Northwind Example Traders is hiring an Operations Coordinator to schedule shipments, manage vendors and lead a small team. Requirements: 3+ years of experience, Excel, strong communication." };
@@ -245,16 +252,31 @@ export function keyOf(q, person, state) {
 /** One candidate's record as the resolver reads it, in a state. */
 export function recordOf(c, state, now = AT) {
   const resume_text = resume(c.key, c.roles, c.education, c.skills, c.extra ?? "");
-  const p = { resume_text, ...c.profile };
   const st = state === "complete" ? c.complete : { facts: {}, statements: {}, standing: {}, availability: null, selfid: null };
-  Object.assign(p, st.facts);
+  // The stored row (former defaults under what the person said) and the
+  // review's marks: with complete onboarding each fact confirmed by the
+  // person at its value. The pass answers from what readRecord makes of
+  // them: held defaults held, sensitive facts only where the person said
+  // them (provenance.mjs confirmedFact).
+  const raw = { id: 1, resume_text, ...FORMER, ...c.profile, ...st.facts };
+  const marks = Object.entries(st.facts).map(([f, v]) => ({ item: `fact:${f}`, state: "confirmed", value: v, at: now }));
+  const p = answeringProfile(raw, heldFacts(raw, marks), marks, []);
+  delete p.id;
   p.statements = { ...st.statements };
   p.standing_answers = { ...st.standing };
   if (st.availability) { p.work_availability = st.availability; p.work_availability_at = now; }
   const at = Object.fromEntries(Object.keys(st.statements).map((k) => [k, now]));
   const cats = ["gender", "race", "veteran", "disability", "orientation"];
   const selfid = Object.fromEntries(cats.map((k) => [k, st.selfid === "decline" ? { choice: "decline", value: "Decline to self-identify" } : st.selfid && st.selfid[k] ? { choice: "own", value: st.selfid[k] } : { choice: null, value: null }]));
-  return { profile: p, roles: c.roles, answers: [], search: { radius_miles: 25, salary_floor: 0 }, at, selfid };
+  if (st.availability) { raw.work_availability = st.availability; raw.work_availability_at = now; }
+  raw.standing_answers = { ...st.standing };
+  // The same self-identification choices as the review records them (selfid.mjs), for a pass that reads the row.
+  for (const k of cats) {
+    const spec = SELFID[k];
+    if (st.selfid === "decline") { marks.push({ item: `selfid:${k}`, state: "confirmed", value: "decline", at: now }); if (spec.field) raw[spec.field] = spec.declined; }
+    else if (st.selfid?.[k]) { marks.push({ item: `selfid:${k}`, state: "confirmed", value: `own:${st.selfid[k]}`, at: now }); if (spec.field) raw[spec.field] = st.selfid[k]; }
+  }
+  return { profile: p, facts: sensitiveFacts(raw, marks.filter((m) => m.item.startsWith("fact:")), []), raw, marks, roles: c.roles, answers: [], search: { radius_miles: 25, salary_floor: 0 }, at, selfid };
 }
 
 const norm = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -356,7 +378,8 @@ async function scale() {
       const answers = jobs.flatMap((j) => j.qs.filter((q) => q.o.length).map((q) => ({ q_key: q.q.toLowerCase(), question: q.q, answer: "", options: q.o.map((text) => ({ text })) })));
       const db = async (path, init) => {
         if (init?.method) return null;
-        if (path.startsWith("profile")) return [{ id: 1, ...rec.profile }];
+        if (path.startsWith("profile")) return [rec.raw];
+        if (path.startsWith("review_marks")) return rec.marks;
         if (path.startsWith("jobs")) return jobs;
         if (path.startsWith("answers")) return answers;
         if (path.startsWith("experience")) return rec.roles;
