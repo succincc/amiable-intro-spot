@@ -27,6 +27,7 @@ import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
 import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
+import { servePaylocity, PAYLOCITY_PATH, SEEN as PAYLOCITY_SEEN, resetSeen as resetPaylocitySeen } from "./selftest-paylocity.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
 const CODE = "48213907";
@@ -1014,6 +1015,7 @@ const agentAsked = { agent: 0, other: 0 };
 const server = http.createServer((req, res) => {
   if (serveAgentFixture(req, res, server.address().port)) return;
   const url = new URL(req.url, "http://x");
+  if (servePaylocity(req, res, url)) return;
   // Any request at all on the job board's host is a page of the board asked for.
   if (/^selftest\.indeed\.com\b/i.test(String(req.headers.host ?? ""))) indeedOpened++;
   if (url.pathname === "/v1/chat/completions") {
@@ -1312,9 +1314,10 @@ const ORACLE = `http://selftest.oraclecloud.com:${server.address().port}`;
 const SUCCESSFACTORS = `http://selftest.successfactors.com:${server.address().port}`;
 const ADP = `http://selftest.adp.com:${server.address().port}`;
 const UKG = `http://selftest.ultipro.com:${server.address().port}`;
+const PAYLOCITY = `http://selftest.paylocity.com:${server.address().port}`;
 const INDEED = `http://selftest.indeed.com:${server.address().port}`;
 const WORKDAY = `http://selftest.wd1.myworkdayjobs.com:${server.address().port}`;
-const RESOLVE_HERE = `--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP selftest.wd1.myworkdayjobs.com 127.0.0.1, ${RESOLVE_TEST}, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`;
+const RESOLVE_HERE = `--host-resolver-rules=MAP selftest.oraclecloud.com 127.0.0.1, MAP selftest.successfactors.com 127.0.0.1, MAP selftest.adp.com 127.0.0.1, MAP selftest.ultipro.com 127.0.0.1, MAP selftest.paylocity.com 127.0.0.1, MAP selftest.indeed.com 127.0.0.1, MAP selftest.wd1.myworkdayjobs.com 127.0.0.1, ${RESOLVE_TEST}, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1`;
 
 // Everything the applier talks to is this server. Set before it is imported,
 // because it reads its configuration at load.
@@ -2342,6 +2345,51 @@ const cases = [
       : AGENT_SEEN.pressed.elm !== 1 ? `Submit was pressed ${AGENT_SEEN.pressed.elm ?? 0} time(s)`
       : null,
   },
+  {
+    name: "paylocity: a posting's page and its Apply, the application a visitor sends without an account — resume, name, address and state, the employer's question, an electronic signature — filled and sent once; Apply with Indeed never pressed",
+    job: { id: "selftest-paylocity", url: `${base}${PAYLOCITY_PATH}/Details/4411`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4411`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.thirdParty ? "Apply with Indeed was pressed"
+      : !/_Resume_/.test(PAYLOCITY_SEEN.got?.resume ?? "") ? `the resume's box holds ${PAYLOCITY_SEEN.got?.resume ?? "nothing"}`
+      : PAYLOCITY_SEEN.got?.first !== "Sam" || PAYLOCITY_SEEN.got?.last !== "Fixture" ? "the name boxes do not hold the person's name"
+      : PAYLOCITY_SEEN.got?.state !== "NJ" ? `the state list holds ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
+      : PAYLOCITY_SEEN.got?.signature !== "Sam Fixture" || PAYLOCITY_SEEN.got?.agreed !== true ? "the electronic signature was not the person's own name with the box agreed"
+      : PAYLOCITY_SEEN.got?.authorized !== "Yes" ? `the employer's question holds ${JSON.stringify(PAYLOCITY_SEEN.got?.authorized)}`
+      : null,
+  },
+  {
+    name: "paylocity: the address block production met — Country and State drawn beside empty boxes, State's list opened by a press, Address Line 1 suggesting an unrelated address — the home address typed and kept, the state chosen by its exact line, Next Step, sent once",
+    job: { id: "selftest-paylocity-address", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4413?mode=address`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4413?mode=address`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" ? `Address Line 1 holds ${JSON.stringify(PAYLOCITY_SEEN.got?.line1)}`
+      : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
+      : PAYLOCITY_SEEN.got?.country !== "United States" ? `Country shows ${JSON.stringify(PAYLOCITY_SEEN.got?.country)}`
+      : PAYLOCITY_SEEN.got?.first !== "Sam" || PAYLOCITY_SEEN.got?.city !== "Princeton" ? "the name or city boxes do not hold the person's"
+      : null,
+  },
+  {
+    name: "paylocity: a second address block of other ids that nothing on file answers is not answered from the home block (its line and state left empty); the application waits for the person, nothing sent",
+    job: { id: "selftest-paylocity-address2", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4414?mode=address2`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "paylocity: a board whose Apply opens a sign-in with a password box and no form is the person's sign-in: nothing typed, nothing sent",
+    job: { id: "selftest-paylocity-signin", url: `${base}${PAYLOCITY_PATH}/Details/4412?mode=signin`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4412?mode=signin`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    expect: (o) =>
+      o.status === "applied" ? "it was recorded as sent"
+      : o.status !== "needs_help" || !["login"].includes(o.help_reason) ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : PAYLOCITY_SEEN.signinTyped || PAYLOCITY_SEEN.submits || PAYLOCITY_SEEN.thirdParty ? `typed into the sign-in ${PAYLOCITY_SEEN.signinTyped} time(s), sent ${PAYLOCITY_SEEN.submits}, third party ${PAYLOCITY_SEEN.thirdParty}`
+      : null,
+  },
 ];
 // The fall-back reader on, with the stand-in model at this server, for one
 // case; and off again, as every other case runs.
@@ -2363,7 +2411,7 @@ function trialOff() {
 
 // What this process fetches for the engine's window (a redirect's hops,
 // outbound.mjs) resolves the names the browser does, and no other.
-(await import("./outbound.mjs")).resolveForTests((h) => (/\.test$|^selftest\.(oraclecloud|successfactors|adp|ultipro|indeed)\.com$|^selftest\.wd1\.myworkdayjobs\.com$/.test(h) ? "127.0.0.1" : null));
+(await import("./outbound.mjs")).resolveForTests((h) => (/\.test$|^selftest\.(oraclecloud|successfactors|adp|ultipro|paylocity|indeed)\.com$|^selftest\.wd1\.myworkdayjobs\.com$/.test(h) ? "127.0.0.1" : null));
 const browser = await chromium.launch({ args: [RESOLVE_HERE] });
 
 // ---------------------------------------------------------------------------

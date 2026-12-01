@@ -69,6 +69,7 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
+import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen } from "./paylocity.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
@@ -12503,6 +12504,15 @@ async function applyToJobOnce(context, job, profile, answers) {
               continue;
             }
 
+            // Paylocity's home address block (paylocity.mjs): its line takes
+            // what is typed; its pick-ones are chosen only by an exact line.
+            if (combo && isPaylocityHost(hostOf(page.url())) && homeBox(await el.getAttribute("id").catch(() => null))) {
+              const got = await fillHomeBox(page, el, want);
+              console.log(`    paylocity: "${label.slice(0, 20)}" ${got.how}`);
+              if (got.ok) filled++;
+              continue;
+            }
+
             // Oracle's address boxes offer suggestions but take what is
             // typed; the general chooser waits for a suggestion to pick and
             // leaves them empty.
@@ -14029,6 +14039,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           })
           .catch(() => null);
         if (drawnBeside) continue;
+        // Paylocity's pick-one draws its choice beside an empty box (paylocity.mjs).
+        if (isPaylocityHost(hostOf(page.url())) && (await paylocityChosen(el))) continue;
 
         // "unnamed field" names nothing and cannot be acted on. Fall back to
         // whatever the markup does carry before giving up on it.
