@@ -100,7 +100,7 @@ const RECRUITING = re(
 // Rejections and cancellations, read on the sentences that decide something
 // ---------------------------------------------------------------------------
 //
-// A corpus of 229 fictional messages (loadtest/mail-corpus.mjs) found the
+// A corpus of 231 fictional messages (loadtest/mail-corpus.mjs) found the
 // older single rule missing more than half of the ways employers say no ("we
 // have chosen to move ahead with another candidate", "the role has been
 // offered to another candidate", "your application was not shortlisted",
@@ -167,8 +167,8 @@ const REJECT = re(
   "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:moving|proceeding|progressing|advancing|continuing) (?:forward|ahead|further|with (?:you|your)|you|your|(?:on )?(?:to|into) the (?:next|final|interview))\\b",
   "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:taking|considering|inviting|offering|pursuing|extending|progressing|advancing) (?:you|your|it further)\\b|\\bbe (?:offering|extending) (?:you )?an? (?:offer|interview|position)\\b",
   "\\b(?:will not|won['’]?t|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be able to (?:offer you|move (?:you|your|forward)|proceed with your|progress your|advance your|invite you|consider your)\\b",
-  "\\b(?:are|were|am|['’]re|is) (?:not|unable) (?:able )?to (?:move (?:you|your|forward|ahead)|progress (?:you|your)|proceed with (?:you|your)|continue with (?:you|your)|advance (?:you|your)|offer you|invite you)\\b|\\bnot able to (?:move|progress|proceed|advance) (?:you|your|forward|with your)\\b",
-  "\\bunable to (?:offer you|move (?:you|your|forward|ahead)|proceed with (?:you|your)|progress (?:you|your)|advance (?:you|your)|invite you|extend (?:you )?an offer)\\b",
+  "\\b(?:are|were|am|['’]re|is) (?:not|unable) (?:able )?to (?:move (?:you|your|forward|ahead)|progress (?:you|your)|proceed with (?:you|your)(?! (?:interview|call|meeting|appointment|phone screen))|continue with (?:you|your)(?! (?:interview|call|meeting|appointment|phone screen))|advance (?:you|your)|offer you|invite you)\\b|\\bnot able to (?:move|progress|proceed|advance) (?:you|your|forward|with your)\\b",
+  "\\bunable to (?:offer you|move (?:you|your|forward|ahead)|proceed with (?:you|your)(?! (?:interview|call|meeting|appointment|phone screen))|progress (?:you|your)|advance (?:you|your)|invite you|extend (?:you )?an offer)\\b",
   "\\bnot (?:to )?(?:move|moving|proceed|proceeding|progress|progressing|advance|advancing|continue|continuing)(?:ing)? (?:you|your|forward|ahead|further|with your)\\b",
   "\\bnot (?:be )?(?:taking|take) (?:it|your application|this) (?:any )?further\\b",
   "\\bnot (?:be )?consider(?:ed|ing)? (?:your application |you )?(?:any )?further\\b",
@@ -179,7 +179,7 @@ const REJECT = re(
   "\\b(?:you|it|this|that|your (?:\\w+ )?(?:profile|background|experience|skills|qualifications|application))(?:['’]re|['’]s| are| is| was| were| would)? not (?:be )?(?:a |the )?(?:right|best|good|strong|close|suitable) (?:fit|match)\\b",
   "\\byou (?:are|were|['’]re) not (?:the |a )?(?:right|best) (?:candidate|person)\\b",
   // Regret or sorrow about an outcome, not about a reschedule or an unanswered applicant.
-  "\\b(?:we|i) (?:regret|are sorry|['’]re sorry|['’]m sorry|am sorry|am afraid|['’]m afraid) (?:to (?:inform|share|let you know|tell you|advise|say)|that)\\b(?![^.!?]*\\b(?:respond|reply|answer|feedback|individually|personally|every applicant|each applicant|reschedul\\w*|postpone\\w*)\\b)[^.!?]*\\b(?:not|unable|unsuccessful|another|other (?:candidates|applicants)|no longer|filled|declined|pass|withdrawn|cancell?ed|n['’]t)\\b",
+  "\\b(?:we|i) (?:regret|are sorry|['’]re sorry|['’]m sorry|am sorry|am afraid|['’]m afraid) (?:to (?:inform|share|let you know|tell you|advise|say)|that)\\b(?![^.!?]*\\b(?:respond|reply|answer|feedback|individually|personally|every applicant|each applicant|reschedul\\w*|postpone\\w*|(?:another|a new|a different) time|your (?:interview|call|meeting) (?:on|at|this|tomorrow|today))\\b)[^.!?]*\\b(?:not|unable|unsuccessful|another|other (?:candidates|applicants)|no longer|filled|declined|pass|withdrawn|cancell?ed|n['’]t)\\b",
   "\\bi wish i had better news\\b",
   "\\bunfortunately\\b[^.!?]{0,100}\\b(?:not (?:be )?(?:moving|proceeding|progressing|selected|successful|shortlisted|advancing|offer(?:ing)? you)|won['’]?t be (?:moving|progressing|proceeding|offering|inviting)|another candidate|other (?:candidates|applicants)|someone else|been filled|(?:going|decided) to pass|declined|unsuccessful|decided)",
   "\\b(?:going|decided|have|need|will) to pass\\b|\\bpass (?:on your|at this time)\\b",
@@ -371,7 +371,7 @@ const RULES: Array<{
     why: "interview or scheduling request",
     test: re(
       "\\b(?:schedule|scheduling|set up|arrange|book) (?:a |an |some )?(?:(?:brief|quick|short|\\d+[- ]minute|phone|video|virtual|introductory|initial|first) ){0,2}(?:time|call|chat|meeting|interview|conversation|screen)\\b",
-      "\\b(?:schedule|book) your interview\\b|\\b(?:select|choose|pick|book) (?:a |your )?time (?:for|to|on)\\b",
+      "\\b(?:schedule|book) your interview\\b|\\b(?:select|choose|pick|book) (?:a |your )?time (?:for|to|on)\\b|\\b(?:select|choose|pick|book) (?:another|a new|a different) time\\b",
       "\\binterview\\b[^.!?]{0,60}\\b(?:is|has been|was) (?:re)?(?:scheduled|confirmed|booked)\\b(?! shortly| soon)",
       // A new time for an interview is an interview time (moments.ts sends its brief), not an update.
       "\\b(?:re)?scheduled (?:it |your interview )?(?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\\d)",
@@ -599,7 +599,7 @@ const K_ASSESS =
 const K_RECEIPT =
   /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|(?:has|have) received your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|confirms? (?:receipt|that we (?:have )?received))\b/i;
 const K_TIME =
-  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\d)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you|confirm (?:it|this|that|the time) (?:suits|works for) you|(?:choose|select|pick|book) a (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
+  /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:mon|tue|wed|thu|fri|sat|sun|tomorrow|today|next|\d)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you|confirm (?:it|this|that|the time) (?:suits|works for) you|(?:choose|select|pick|book) (?:a|another|a new|a different) (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen)\b/i;
 
 export function emailKind(category: string | null | undefined, subject?: string | null, body?: string | null): Kind {
   const s = String(subject ?? "").slice(0, 500);

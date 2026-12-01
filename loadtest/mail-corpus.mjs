@@ -309,6 +309,8 @@ R.push(
   ["other", "Not the right fit?", "Not the right fit? Here are 10 similar jobs you might like at companies like {co}."],
   ["interview", "Interview update", "We regret to inform you that your interview has been rescheduled to Friday at 10 AM. The video link is unchanged."],
   ["receipt", "Application received - {role}", "We regret that we are not able to respond to each applicant personally. Thank you for applying; your application has been received."],
+  ["interview", "Your interview on Monday", "We regret to inform you that we are unable to proceed with your interview on Monday because the manager is ill. Please pick another time using the link below."],
+  ["offer", "Offer: {role}", "Hi Sam, we are delighted to extend an offer for the {role} position. If you decide not to accept, please let us know by Friday."],
 );
 
 // HELD OUT: written after the rules above were tuned on R, and measured once
