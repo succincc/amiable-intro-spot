@@ -11,7 +11,7 @@ import { getJourney, getActivity, setAutopilotRunning, recordHandledMyself } fro
 import { setNoticeHandled } from "@/lib/notices.functions";
 import { listAssessments, setAssessmentDone } from "@/lib/assessments.functions";
 import type { JourneyResult } from "@/lib/journey.server";
-import { relTime, useRealtimeInvalidate } from "@/hooks/use-mission-control";
+import { relTime, useRealtimeInvalidate, useStats } from "@/hooks/use-mission-control";
 import { Cursor, ErrorLine } from "./async-state";
 import { ResumeUpload } from "./resume-upload";
 import { SearchEssentials } from "./search-essentials";
@@ -24,12 +24,14 @@ import { ApplyYourselfCard } from "./apply-yourself-card";
 export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolean; text: string } | null }) {
   const load = useServerFn(getJourney);
   const q = useQuery({ queryKey: ["journey"], queryFn: () => load(), refetchInterval: 60_000, refetchOnWindowFocus: true });
-  useRealtimeInvalidate("jobs", [["jobs"], ["activity"], ["journey"]]);
+  const stats = useStats();
+  useRealtimeInvalidate("jobs", [["jobs"], ["activity"], ["journey"], ["stats"]]);
   useRealtimeInvalidate("emails", [["emails"], ["activity"]]);
   if (q.isPending) return <div aria-busy="true" className="mx-auto max-w-[28rem] space-y-3 px-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse bg-muted" />)}</div>;
   if (q.error) return <ErrorLine error={q.error} onRetry={() => void q.refetch()} />;
+  const hasSent = stats.data ? stats.data.applied + stats.data.interviews + stats.data.offers + stats.data.rejected > 0 : false;
   return <div className="space-y-6">
-    {q.data.running ? <ActivityHome journey={q.data} /> : <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />}
+    {q.data.running || hasSent ? <ActivityHome journey={q.data} /> : <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />}
   </div>;
 }
 
@@ -43,6 +45,7 @@ const SETUP_STEPS = [
 function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; gmailBanner: { ok: boolean; text: string } | null; retry: () => void }) {
   const qc = useQueryClient(); const switchRunning = useServerFn(setAutopilotRunning);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [resumeHold, setResumeHold] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ said: string; unmet: string[] } | null>(null);
   const settings = useQuery({ queryKey: ["settings"], queryFn: async () => {
@@ -118,8 +121,40 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
                 {["resume", "preferences", "confirm"].includes(key) ? (
                   settings.isPending ? <Cursor /> : settings.error ? <ErrorLine error={settings.error} onRetry={() => void settings.refetch()} /> : (
                     <>
-                      {key === "resume" ? <ResumeUpload open initial={settings.data.profile} /> : null}
-                      {key === "preferences" ? <SearchEssentials open initial={settings.data.search} profile={settings.data.profile} /> : null}
+                      {key === "resume" ? (
+                        <div className="space-y-3">
+                          <ResumeUpload
+                            open
+                            initial={settings.data.profile}
+                            onUploaded={() => {
+                              setResumeHold(true);
+                              setExpanded((prev) => ({ ...prev, resume: true }));
+                            }}
+                          />
+                          {resumeHold ? (
+                            <Button
+                              type="button"
+                              className="min-h-11"
+                              onClick={() => {
+                                setResumeHold(false);
+                                const nextKey = firstUndone && firstUndone.key !== "resume" ? firstUndone.key : "email";
+                                setExpanded((prev) => ({ ...prev, resume: false, [nextKey]: true }));
+                              }}
+                            >
+                              Continue
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {key === "preferences" ? (
+                        <SearchEssentials
+                          key={`titles-${settings.data.search.titles?.length ?? 0}`}
+                          open
+                          onboarding
+                          initial={settings.data.search}
+                          profile={settings.data.profile}
+                        />
+                      ) : null}
                       {key === "confirm" ? (
                         <div className="space-y-4">
                           <ProfileBlock contactOnly initial={settings.data.profile} />
@@ -173,6 +208,21 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
     catch (error) { toast.error(error instanceof Error ? error.message : "Could not stop."); }
     finally { setBusy(false); }
   }
+  async function startAgain() {
+    setBusy(true);
+    try {
+      const result = await stop({ data: { on: true } });
+      if (!result.ok) toast.error(result.said);
+      else {
+        toast(result.said);
+        await Promise.all(["journey", "activity", "start", "autopilot"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not start.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function done(jobId: string, outcome: "applied" | "not_applying") {
     try { const result = await handled({ data: { jobId, outcome } }); toast(result.said); await q.refetch(); void qc.invalidateQueries({ queryKey: ["jobs"] }); }
     catch (error) { toast.error(error instanceof Error ? error.message : "Could not record this."); }
@@ -200,8 +250,19 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between border-y border-border py-3">
-        <span className="text-sm font-medium text-success">● Running</span>
-        <Button type="button" variant="outline" className="min-h-14 px-6" onClick={() => setConfirmStop(true)}>STOP</Button>
+        {journey.running ? (
+          <>
+            <span className="text-sm font-medium text-success">● Running</span>
+            <Button type="button" variant="outline" className="min-h-14 px-6" onClick={() => setConfirmStop(true)}>STOP</Button>
+          </>
+        ) : (
+          <>
+            <span className="text-sm font-medium text-muted-foreground">Stopped</span>
+            <Button type="button" className="min-h-14 px-6" disabled={busy || !journey.canStart} onClick={() => void startAgain()}>
+              {busy ? "starting…" : "START"}
+            </Button>
+          </>
+        )}
       </div>
       <Dialog open={confirmStop} onOpenChange={setConfirmStop}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">

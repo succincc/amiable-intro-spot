@@ -42,7 +42,7 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
 
   async function confirmAssumedFacts(groupItems: ReviewItem[]) {
     const payload = groupItems
-      .filter((i) => (i.onFile ?? "").trim())
+      .filter((i) => i.sensitive !== true && (i.onFile ?? "").trim())
       .map((i) => ({ key: i.key, answer: i.onFile ?? "" }));
     if (!payload.length || bulkBusy) return;
     setBulkBusy(true);
@@ -114,7 +114,9 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
           const showInUse = group.key === "answer" && inUseAnswers.length > 0;
           if (!items.length && !showInUse) return null;
           const showConfirmAll = group.key === "fact" && items.length >= 2;
-          const confirmableCount = showConfirmAll ? items.filter((i) => (i.onFile ?? "").trim()).length : 0;
+          const confirmableCount = showConfirmAll
+            ? items.filter((i) => i.sensitive !== true && (i.onFile ?? "").trim()).length
+            : 0;
           return (
             <div key={group.key} className="space-y-3">
               <h3 className="text-sm font-medium">{group.title}</h3>
@@ -177,6 +179,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
   const choices = item.kind === "choice" || item.kind === "yesno";
   const disabled = reviewItemDisabled(item.source, ready);
   const isSelfId = item.reason === "selfid_preference";
+  const showOnFile = item.onFile !== null && item.sensitive !== true;
 
   async function submit(answer: string, skip = false) {
     if (draft.saving || disabled || (!skip && !answer.trim())) return;
@@ -221,7 +224,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           <h4 id={`${id}-question`} className="break-words text-sm font-medium">{item.question}</h4>
           {item.source === "statement" ? <p className="break-words text-xs text-muted-foreground">One answer for every application that asks this, at any employer.</p> : null}
           {item.sensitive === true ? <p className="break-words text-xs text-muted-foreground">Only you can answer this; ApplyNow never guesses it.</p> : null}
-          {item.onFile !== null ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
+          {showOnFile ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
           {(item.source === "fact" || item.source === "statement" || isSelfId) && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
           {item.source === "question" ? <p className="text-xs text-muted-foreground">frees {item.frees} of {item.blocks}</p> : null}
         </div>
@@ -246,15 +249,15 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           <Button type="submit" variant="outline" disabled={!draft.answer.trim()} className="min-h-11">
             {draft.saving ? "Saving…" : "Save answer"}
           </Button>
-          {item.onFile !== null ? (
+          {showOnFile ? (
             <Button type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal break-words text-left"
               onClick={() => void submit(item.onFile ?? "")}>
               Keep: {item.onFile}
             </Button>
           ) : null}
-          {item.skippable && item.source !== "statement" ? (
+          {(item.skippable || item.sensitive === true) && item.source !== "statement" ? (
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => void submit("", true)}>
-              {isSelfId ? "Skip for now" : "Skip (I prefer not to say)"}
+              {item.sensitive === true ? "Skip (I prefer not to say)" : isSelfId ? "Skip for now" : "Skip (I prefer not to say)"}
             </Button>
           ) : null}
         </div>

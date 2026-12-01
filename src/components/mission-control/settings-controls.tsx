@@ -33,6 +33,7 @@ import bridgeCode from "../../../gmail-bridge/Code.gs?raw";
 
 import { Block, Field, SaveLine } from "./settings-primitives";
 import { ResumeUpload } from "./resume-upload";
+import { ResumesCard } from "./resumes-card";
 import { SearchEssentials } from "./search-essentials";
 import { DiscoverySources } from "./discovery-sources";
 
@@ -58,6 +59,7 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <Block title="My archive"><ArchiveCard /></Block>
     </> : <>
       <ResumeUpload initial={q.data.profile} />
+      <ResumesCard />
       <Block title="Email" open><GmailSettings /></Block>
       <SearchEssentials key={`titles-${q.data.search.titles?.length ?? 0}`} initial={q.data.search} profile={q.data.profile} />
       <ProfileBlock initial={q.data.profile} />

@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Home, CircleHelp, Inbox, MoreHorizontal, Settings, SlidersHorizontal, Shield, LogOut } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
-import { useEmailStats } from "@/hooks/use-mission-control";
+import { useEmailStats, useStats } from "@/hooks/use-mission-control";
 import { getActivity, getJourney } from "@/lib/journey.functions";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
@@ -31,9 +31,15 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
   const journey = useQuery({ queryKey: ["journey"], queryFn: () => loadJourney(), refetchInterval: 60_000, refetchOnWindowFocus: true });
   const activity = useQuery({ queryKey: ["activity"], queryFn: () => loadActivity({ data: { days: 14, limit: 100 } }), refetchInterval: 60_000, refetchOnWindowFocus: true });
   const { data: emailStats } = useEmailStats();
+  const { data: stats } = useStats();
   const questionCount = activity.data?.counts.question ?? 0;
   const unread = emailStats?.unread ?? 0;
   const running = journey.data?.running === true;
+  const hasSent =
+    (activity.data?.counts.sent ?? 0) > 0 ||
+    (activity.data?.byYou.sent ?? 0) > 0 ||
+    (stats ? stats.applied + stats.interviews + stats.offers + stats.rejected > 0 : false);
+  const statusLabel = running ? "● Running" : hasSent ? "Stopped" : "○ Not started";
 
   async function signOut() {
     setMoreOpen(false);
@@ -51,7 +57,7 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
         <div className="space-y-1 border-b border-border px-4 py-4">
           <div className="text-sm font-medium">ApplyNow</div>
           <div className={`text-xs ${running ? "text-success" : "text-muted-foreground"}`}>
-            {running ? "● Running" : "○ Not started"}
+            {statusLabel}
           </div>
         </div>
         <nav aria-label="Main navigation" className="flex-1 py-2">
@@ -84,7 +90,7 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-card px-3 py-2 text-xs md:hidden">
         <span className="font-medium">ApplyNow</span>
         <span className={`text-xs ${running ? "text-success" : "text-muted-foreground"}`}>
-          {running ? "● Running" : "○ Not started"}
+          {statusLabel}
         </span>
       </header>
 
