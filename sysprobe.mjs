@@ -113,11 +113,12 @@ if (process.env.SYSPROBE_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
-  const rows = await (await fetch(`${SUPABASE_URL}/rest/v1/company_candidates?or=(note.ilike.*runs%20on%20adp*,note.ilike.*runs%20on%20paylocity*)&select=name,note,careers_url,resolved_url&limit=1000`, { headers })).json().catch(() => []);
-  hideNames((rows ?? []).map((r) => r.name));
+  const got = await (await fetch(`${SUPABASE_URL}/rest/v1/company_candidates?or=(note.ilike.*runs%20on%20adp*,note.ilike.*runs%20on%20paylocity*)&select=name,note,careers_url,resolved_url&limit=1000`, { headers })).json().catch(() => []);
+  const rows = Array.isArray(got) ? got : [];
+  hideNames(rows.map((r) => r.name));
   const adpOther = [];
   const paylocity = new Map();
-  for (const r of rows ?? []) {
+  for (const r of rows) {
     const text = `${r.note ?? ""} ${r.resolved_url ?? ""} ${r.careers_url ?? ""}`;
     const other = text.match(/https?:\/\/(?:myjobs|recruiting)\.adp\.com\/[^\s"'<>]+/i)?.[0];
     if (other && !/[?&]cid=/i.test(other)) adpOther.push(other);
