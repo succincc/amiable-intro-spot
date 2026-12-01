@@ -7,7 +7,9 @@ import {
   buildFeed,
   canStart,
   journeySteps,
+  placeOnFile,
   startPreconditions,
+  stillToAdd,
   type JourneyFacts,
 } from "./journey";
 import { readActivity, readJourney, recordHandled, setRunning } from "./journey.server";
@@ -132,6 +134,9 @@ function world(): Store {
         autopilot: false,
         auto_reply: false,
         veteran_status: null,
+        // The two U.S. questions START asks, answered (decision 4b).
+        work_authorized: "Yes",
+        needs_sponsorship: "No",
       },
       {
         id: 1,
@@ -183,14 +188,18 @@ function world(): Store {
     ],
     user_keys: [{ user_id: A, gemini_key: "sealed:synthetic" }],
     answers: [],
-    // A has answered every statement in the review; B none.
-    review_marks: Object.keys(STATEMENT_LABELS).map((id) => ({
-      user_id: A,
-      item: `statement:${id}`,
-      state: "confirmed",
-      value: "Yes",
-      at: ago(40),
-    })),
+    // A has answered every statement in the review and both U.S. questions; B none.
+    review_marks: [
+      ...Object.keys(STATEMENT_LABELS).map((id) => ({
+        user_id: A,
+        item: `statement:${id}`,
+        state: "confirmed",
+        value: "Yes",
+        at: ago(40),
+      })),
+      { user_id: A, item: "fact:work_authorized", state: "confirmed", value: "Yes", at: ago(40) },
+      { user_id: A, item: "fact:needs_sponsorship", state: "confirmed", value: "No", at: ago(40) },
+    ],
     jobs: [
       job(A, jid(1), { status: "applied", applied_at: ago(5) }),
       job(A, jid(2), {
@@ -304,11 +313,12 @@ describe("the journey, read with the person's own session", () => {
     expect(JSON.stringify(b)).not.toMatch(/Alpha|alpha@/);
   });
 
+  // Work authorization and sponsorship are START's own two questions now (decision 4b); two other defaults stand in here.
   it("a fact still at its default, never confirmed, holds step 5 (the review's own reading)", async () => {
     const store = world();
     Object.assign(
       store["profile"]!.find((p) => p["user_id"] === A)!,
-      { work_authorized: "Yes" },
+      { can_background_check: "Yes" },
     );
     const a = await readJourney(sessionOf(store, A).db);
     expect(a.steps.find((s) => s.key === "confirm")).toMatchObject({
@@ -319,7 +329,7 @@ describe("the journey, read with the person's own session", () => {
     expect(a.canStart).toBe(false);
     store["review_marks"]!.push({
       user_id: A,
-      item: "fact:work_authorized",
+      item: "fact:can_background_check",
       state: "confirmed",
       value: "Yes",
       at: ago(1),
@@ -328,16 +338,70 @@ describe("the journey, read with the person's own session", () => {
     // B confirming the same fact confirms nothing of A's.
     Object.assign(
       store["profile"]!.find((p) => p["user_id"] === A)!,
-      { needs_sponsorship: "No" },
+      { willing_to_relocate: "No" },
     );
     store["review_marks"]!.push({
       user_id: B,
-      item: "fact:needs_sponsorship",
+      item: "fact:willing_to_relocate",
       state: "confirmed",
       value: "No",
       at: ago(1),
     });
     expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(false);
+  });
+
+  it("START waits for a home city and state unless remote only was chosen; somebody already running keeps running and is asked for it", async () => {
+    const store = world();
+    const me = store["profile"]!.find((p) => p["user_id"] === A)!;
+    delete me["city"];
+    delete me["state"];
+    Object.assign(me, { home_city: "Exampleton" }); // a city with no state the geo code can place
+    const refused = await setRunning(sessionOf(store, A).db, true);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.unmet.map((u) => u.why)).toEqual([expect.stringMatching(/home city and state \(or choose remote only\)/)]);
+    expect(me["autopilot"]).toBe(false);
+    // Remote ok, everybody's default, is not remote only.
+    Object.assign(store["search_config"]!.find((c) => c["user_id"] === A)!, { remote_ok: true });
+    expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(false);
+    Object.assign(store["search_config"]!.find((c) => c["user_id"] === A)!, { remote_only: true });
+    expect((await readJourney(sessionOf(store, A).db)).canStart).toBe(true);
+    // Running already, with no home and no remote-only choice: still running, asked to add it.
+    Object.assign(store["search_config"]!.find((c) => c["user_id"] === A)!, { remote_only: false });
+    Object.assign(me, { autopilot: true });
+    const j = await readJourney(sessionOf(store, A).db);
+    expect(j.running).toBe(true);
+    expect(j.stillToAdd).toEqual([expect.stringMatching(/^Add your home city and state/)]);
+    expect(me["autopilot"]).toBe(true);
+    Object.assign(me, { home_city: "Exampleton, EX" });
+    expect((await readJourney(sessionOf(store, A).db)).stillToAdd).toEqual([]);
+  });
+
+  it("START asks the two U.S. questions apart, takes nothing for an answer that is only the former default, and a running person keeps running and is asked once", async () => {
+    const store = world();
+    const me = store["profile"]!.find((p) => p["user_id"] === A)!;
+    store["review_marks"] = store["review_marks"]!.filter((m) => !String(m["item"]).startsWith("fact:"));
+    delete me["needs_sponsorship"];
+    // work_authorized "Yes" with no confirmation is the column's former default: not the person's word.
+    const refused = await setRunning(sessionOf(store, A).db, true);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      const why = refused.unmet.map((u) => u.why).join(" | ");
+      expect(why).toMatch(/Are you currently authorized to work in the United States\?/);
+      expect(why).toMatch(/Will you now or in the future require employer sponsorship for employment authorization\?/);
+    }
+    store["review_marks"]!.push({ user_id: A, item: "fact:work_authorized", state: "confirmed", value: "Yes", at: ago(1) });
+    const one = await readJourney(sessionOf(store, A).db);
+    expect(one.canStart).toBe(false);
+    expect(one.preconditions.find((p) => p.key === "confirm")?.why).not.toMatch(/authorized to work/);
+    expect(one.preconditions.find((p) => p.key === "confirm")?.why).toMatch(/employer sponsorship/);
+    // Already running, sponsorship never said: still running, asked once, nothing stopped.
+    Object.assign(me, { autopilot: true });
+    const running = await readJourney(sessionOf(store, A).db);
+    expect(running.running).toBe(true);
+    expect(running.stillToAdd).toEqual([expect.stringMatching(/^Answer two questions once/)]);
+    Object.assign(me, { needs_sponsorship: "Yes" }); // set by the person in Settings: theirs
+    expect((await readJourney(sessionOf(store, A).db)).stillToAdd).toEqual([]);
+    expect(me["autopilot"]).toBe(true);
   });
 
   it("START is refused with the reasons until every precondition is met; STOP never is", async () => {
@@ -635,6 +699,7 @@ describe("the journey's rules", () => {
       resumeChars: 500,
       hasResumeFile: true,
       hasPlace: true,
+      workAuth: { authorized: "Yes", sponsorship: "No" },
       autopilot: false,
       autoReply: false,
     },
@@ -685,14 +750,34 @@ describe("the journey's rules", () => {
       expect(pre.map((p) => p.key)).not.toContain("aikey");
     }
   });
-  it("remote only stands in for a home place", () => {
+  it("only an explicit choice of remote work only stands in for a home place; remote ok (everybody's default) does not", () => {
     const f = { ...ready, profile: { ...ready.profile, hasPlace: false } };
-    expect(journeySteps(f).find((s) => s.key === "preferences")?.done).toBe(false);
-    expect(
-      journeySteps({ ...f, prefs: { ...f.prefs, remoteOk: true } }).find(
-        (s) => s.key === "preferences",
-      )?.done,
-    ).toBe(true);
+    const prefsDone = (x: JourneyFacts) => journeySteps(x).find((s) => s.key === "preferences")?.done;
+    expect(prefsDone(f)).toBe(false);
+    expect(prefsDone({ ...f, prefs: { ...f.prefs, remoteOk: true } })).toBe(false);
+    expect(canStart(startPreconditions({ ...f, prefs: { ...f.prefs, remoteOk: true } }))).toBe(false);
+    expect(startPreconditions(f).find((p) => p.key === "preferences")?.why).toMatch(/home city and state \(or choose remote only\)/);
+    expect(prefsDone({ ...f, prefs: { ...f.prefs, remoteOk: true, remoteOnly: true } })).toBe(true);
+    expect(canStart(startPreconditions({ ...f, prefs: { ...f.prefs, remoteOnly: true } }))).toBe(true);
+  });
+  it("a home the geo code can place is a city (or a geocoded point) with its state", () => {
+    expect(placeOnFile({ home_city: "Edison, NJ" })).toBe(true);
+    expect(placeOnFile({ home_city: "Edison", home_state: "NJ" })).toBe(true);
+    expect(placeOnFile({ city: "Edison", state: "NJ" })).toBe(true);
+    expect(placeOnFile({ home_lat: 40.52, home_lon: -74.41, home_state: "NJ" })).toBe(true);
+    expect(placeOnFile({ home_city: "Edison" })).toBe(false);
+    expect(placeOnFile({ state: "NJ" })).toBe(false);
+    expect(placeOnFile({ home_lat: null, home_lon: null, home_state: "NJ" })).toBe(false);
+    expect(placeOnFile({})).toBe(false);
+    expect(placeOnFile(null)).toBe(false);
+  });
+  it("somebody already running without a home keeps running and is asked for it; nobody else is", () => {
+    const running = { ...ready, profile: { ...ready.profile, hasPlace: false, autopilot: true } };
+    expect(journeySteps(running).find((s) => s.key === "start")?.done).toBe(true);
+    expect(stillToAdd(running)).toEqual([expect.stringMatching(/^Add your home city and state/)]);
+    expect(stillToAdd({ ...running, prefs: { ...running.prefs, remoteOnly: true } })).toEqual([]);
+    expect(stillToAdd({ ...running, profile: { ...running.profile, hasPlace: true } })).toEqual([]);
+    expect(stillToAdd({ ...running, profile: { ...running.profile, autopilot: false } })).toEqual([]);
   });
   it("a link offered in the feed is the posting's own web address, never anything else", () => {
     const feed = buildFeed({

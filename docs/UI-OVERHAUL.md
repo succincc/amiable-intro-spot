@@ -690,6 +690,8 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `reconsiderPosting` | `@/lib/reconsider.functions` | `{ jobId, confirm? }` | `{ state: "warning" \| "requeued" \| "refused" \| "gone", warning, confirmLabel, message, … }` |
 | `gmailStatus`, `gmailAuthUrl`, `gmailSync`, `gmailDisconnect` | `@/lib/engine.functions` | none; none; `{ query?, max? }`; none | section 3, step 2 |
 | `afterResume`, `addEligibleTitles` | `@/lib/setup.functions` | none | `{ titles, roles }`; `{ ok: true, titles, added }` or `{ ok: false, message }` |
+| `titleSuggestions`, `addTitle` | `@/lib/setup.functions` | none; `{ title }` | the titles offered under job titles (same or neighbouring family of work, ranked by titlerank.ts; off-family titles are never offered); `{ ok, error? }`. One press adds one title (decision 3) |
+| `confirmWorkAuthorization`, `sensitiveProvenance` | `@/lib/workauth.functions` | `{ authorized: "Yes" \| "No" }` or `{ sponsorship: "Yes" \| "No" }`; none | `{ ok, error? }` (saved and marked confirmed; postings held on it go back by themselves); for each sensitive fact `user_entered`, `user_confirmed` or `unknown`. The two U.S. questions asked once, separately (decision 4b); never inferred |
 | `syncAnswers` | `@/lib/engine.functions` | none | `{ ok, message }` |
 | `runSweep`, `runDiscovery`, `runScoring`, `runApplier` | same | `{ only? }`; none; none; `{ max_jobs?, dry_run? }` | `{ ok, message }` |
 | `addCompanyByUrl`, `verifyCandidates` | same | `{ url, name? }`; `{ limit?, retry?, retryBefore? }` | `{ ok, message }`; `{ ok, message, stats, … }` |

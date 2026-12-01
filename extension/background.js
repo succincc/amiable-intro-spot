@@ -178,7 +178,7 @@ function heldFactsOf(p, marks, now = new Date()) {
     if (!v || v !== FACT_DEFAULTS[f]) return false;
     if ((marks || []).some((m) => m && m.item === `fact:${f}` && m.state === "confirmed" && String(m.value ?? "").trim() === v)) return false;
     if (f === "over_18") { const a = ageFromDob(p.date_of_birth, now); if (a !== null && a >= 18) return false; }
-    if ((f === "work_authorized" || f === "needs_sponsorship") && /^(united states|usa?$|u\.s\.?)/i.test(String(p.citizenship ?? "").trim())) return false;
+    // Work authorization and sponsorship are never derived from a citizenship (decision 4b, 1 Dec 2026).
     if (f === "country") { const st = String(p.state ?? "").trim(); if (US_STATES.includes(st.toUpperCase()) || US_STATE_NAMES.includes(st.toLowerCase().replace(/\s+/g, " "))) return false; }
     return true;
   });
