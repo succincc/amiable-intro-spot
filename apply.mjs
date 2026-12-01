@@ -2651,6 +2651,8 @@ async function icimsDoor(page, profile) {
     for (const tick of await frame.$$("input[type=checkbox]").catch(() => [])) {
       const shown = (await tick.isVisible().catch(() => false)) || (await tick.evaluate((n) => !!(n.closest("label") || (n.id && document.querySelector(`label[for="${CSS.escape(n.id)}"]`)))).catch(() => false));
       if (!shown) continue;
+      // fc-int2: the notice is accepted only where the person authorized that kind of terms (formintel.mjs termsAuthorized).
+      if (!termsAuthorized(profile, (await tick.evaluate(readLabel).catch(() => "")) || "notice", ((await frame.innerText("body").catch(() => "")) || "").slice(0, 4000)).ok) continue;
       await tick.check({ timeout: 2000 }).catch(() => tick.check({ force: true, timeout: 2000 }).catch(() => {}));
       if (await tick.isChecked().catch(() => false)) ticked++;
     }
@@ -3497,6 +3499,8 @@ async function ensureAccount(page, profile, job) {
       try {
         if (!(await box.isVisible().catch(() => false))) continue;
         if (await box.isChecked().catch(() => false)) continue;
+        // fc-int2: a box the page insists on is still terms: ticked only where the person authorized that kind.
+        if (!termsAuthorized(profile, (await box.evaluate(readLabel).catch(() => "")) || "terms", after.slice(0, 4000)).ok) continue;
         await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000, force: true }).catch(() => {}));
         ticked++;
       } catch {
@@ -9092,6 +9096,8 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     for (const f of page.frames()) {
       for (const c of await f.$$('input[type=checkbox]').catch(() => [])) {
         if (!(await c.isVisible().catch(() => false))) continue;
+        // fc-int2: the registration's terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
+        if (!termsAuthorized(profile, (await c.evaluate(readLabel).catch(() => "")) || "terms").ok) continue;
         if (!(await c.isChecked().catch(() => false))) await c.check({ force: true, timeout: 3000 }).catch(() => c.click({ force: true }).catch(() => {}));
       }
     }
@@ -12447,7 +12453,11 @@ async function applyToJobOnce(context, job, profile, answers) {
                            "policy", "notice", "understand", "have read", "authorize",
                            "disclosure", "confirm", "how we interview", "i accept",
                            "accept", "arbitration", "disputes", "dispute resolution")) {
-              if (!(await el.isChecked())) {
+              // fc-int2 (owner, 1 Dec): never silent acceptance. Ticked only where the person's standing
+              // authorization covers this kind of terms (formintel.mjs termsAuthorized: a candidate privacy
+              // notice, a site's terms of use, the accuracy of the application); arbitration, a waiver, a
+              // consent to checks, a signature or terms of a kind nobody can tell: left for the person.
+              if (termsAuthorized(profile, String(asks ?? ""), String(label ?? "")).ok && !(await el.isChecked())) {
                 if (await checkBox(el, label)) filled++;
               }
             }

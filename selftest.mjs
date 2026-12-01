@@ -50,7 +50,7 @@ const GREENHOUSE_FORM = `<!doctype html><html><body>
   <p><label for="question_1">Tell us a bit about why you're applying to work here. What excited you about this role? *</label>
      <textarea id="question_1" name="question_1" required></textarea></p>
   <fieldset>
-    <legend>By clicking "accept," you agree that any disputes related to your application will be resolved by binding arbitration. *</legend>
+    <legend>By clicking "accept," you acknowledge that you have read the candidate privacy notice. *</legend>
     <input type="checkbox" id="q2" name="question_2[]" aria-required="true"> <label for="q2">Accept</label>
   </fieldset>
 
@@ -1415,7 +1415,7 @@ const profile = {
   create_accounts: false,
   // fc-int2 (owner, 1 Dec): terms are accepted only on the person's standing authorization of that kind; this
   // made-up person authorized a candidate privacy notice, a site's terms of use and the accuracy attestation
-  // (never arbitration, a waiver or a signature: the arbitration fixture below still waits for them).
+  // (never arbitration, a waiver or a signature: unit.mjs "int2 case 2 and 7" holds that no authorization accepts those).
   standing_answers: { privacy_notice: { value: "Yes", at: "2026-12-01T00:00:00Z" }, site_terms: { value: "Yes", at: "2026-12-01T00:00:00Z" }, accuracy_attestation: { value: "Yes", at: "2026-12-01T00:00:00Z" } },
   resume_text:
     "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\n" +
