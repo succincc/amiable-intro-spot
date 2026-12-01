@@ -8520,5 +8520,27 @@ if (process.features?.typescript) {
     [[sub("q1").cls, sub("q1").sub], sub("q2").sub, sub("q3").sub],
     [["cooldown_warranted", "employer resting: its board twice took applications only from a signed-in account"], "queue order: claimable for over 48 hours, others taken first", "one at a time: its employer's postings stop each round (one is tried a round)"]);
 }
+{
+  // fc-thru3: a work-experience block's dates from its own role only (workblock.mjs).
+  const wb = await import("./workblock.mjs");
+  const rr = await import("./resumerecord.mjs");
+  const resume = "Sam Fixture\nsam.fixture@example.com\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n";
+  const roles = wb.rolesOf(rr.buildRecord({ resume_text: resume }));
+  const past = wb.roleForBlock({ title: "Dock Associate", company: "Prior Co, Inc." }, roles);
+  const now = wb.roleForBlock({ title: "", company: "current co" }, roles);
+  check("thru3: workblock: a block is the one role its employer (or title) names; never a guess between several or none",
+    [roles.length, past?.endYear, now?.current, wb.roleForBlock({ title: "Forklift Driver", company: "Other Co" }, roles), wb.roleForBlock({ title: "", company: "" }, roles), wb.roleForBlock({ title: "Dock Associate", company: "" }, roles)?.startYear],
+    [2, 2020, true, null, null, 2016]);
+  check("thru3: workblock: each date box from its own role, as a spinbutton takes it; a current role's end, an availability date and a part not written are left",
+    [wb.blockDateValue("year enddate-datesectionyear-input", past), wb.blockDateValue("month enddate-datesectionmonth-input", past), wb.blockDateValue("month startdate-datesectionmonth-input", past),
+     wb.blockDateValue("year enddate-datesectionyear-input", now), wb.blockDateValue("month startdate-datesectionmonth-input", now), wb.blockDateValue("year enddate-datesectionyear-input", null),
+     wb.blockDateBox("month earliest start date-datesectionmonth-input"), wb.blockDateBox("year date signed"), wb.blockDateValue("month startdate-datesectionmonth-input", { ...past, startMonth: null }),
+     JSON.stringify(wb.datesOf("2016 - 12/2020")), JSON.stringify(wb.datesOf("Sept 2019 to Present"))],
+    ["2020", "12", "6", null, "3", null, null, null, null,
+     JSON.stringify({ startMonth: null, startYear: 2016, endMonth: 12, endYear: 2020, current: false }), JSON.stringify({ startMonth: 9, startYear: 2019, endMonth: null, endYear: null, current: true })]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("thru3: apply.mjs: a block's date box answered before the latest-role reader, and its 'I currently work here' by the block's own role",
+    [/const want =\s*blockWant \?\?/.test(src), /const w = wb \? roleForBlock\(wb, rolesFor\(profile\)\) : await workHistory\(profile, job\);/.test(src)], [true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

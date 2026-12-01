@@ -70,6 +70,22 @@ function date(key, label) {
     '<button type="button" data-automation-id="dateIcon" aria-label="Calendar">&#128197;</button></div>');
 }
 
+// Workday's month/year date: two spinbuttons whose ids carry the block's field ("workExperience-2--endDate-…").
+function monthYear(base, v) {
+  return '<div data-automation-id="dateInputWrapper">' +
+    '<input id="' + base + '-dateSectionMonth-input" data-automation-id="dateSectionMonth-input" role="spinbutton" aria-label="Month" aria-required="true" maxlength="2" size="2" value="' + v[0] + '">/' +
+    '<input id="' + base + '-dateSectionYear-input" data-automation-id="dateSectionYear-input" role="spinbutton" aria-label="Year" aria-required="true" maxlength="4" size="4" value="' + v[1] + '"></div>';
+}
+function wexp(n, title, company, from, to) {
+  const b = "workExperience-" + (40 + n) + "--";
+  return '<div data-automation-id="workExperience-' + n + '" role="group" aria-label="Work Experience ' + n + '"><h4>Work Experience ' + n + '</h4>' +
+    field("wx" + n + "title", "Job Title", '<input id="' + b + 'jobTitle" data-automation-id="jobTitle" aria-required="true" value="' + title + '">') +
+    field("wx" + n + "company", "Company", '<input id="' + b + 'companyName" data-automation-id="company" value="' + company + '">', false) +
+    field("wx" + n + "current", "I currently work here", '<span><input type="checkbox" id="' + b + 'currentlyWorkHere" data-automation-id="currentlyWorkHere" data-block="' + n + '"><label for="' + b + 'currentlyWorkHere">I currently work here</label></span>', false) +
+    field("wx" + n + "from", "From", monthYear(b + "startDate", from)) +
+    '<div id="to-' + n + '">' + field("wx" + n + "to", "To", monthYear(b + "endDate", to)) + '</div></div>';
+}
+
 function screen() {
   const name = STEPS[at];
   $("[data-automation-id=progressBar]").innerHTML = STEPS.map((s, i) => '<li' + (i === at ? ' data-automation-id="progressBarActiveStep"' : '') + '>' + s + '</li>').join("");
@@ -91,6 +107,9 @@ function screen() {
     h += '<div data-automation-id="formField-resume" data-key="resume" data-required="true"><label>Resume/CV<abbr title="required">*</abbr></label>' +
       '<div data-automation-id="attachments-FileUpload"><input id="in-resume" data-automation-id="file-upload-input-ref" type="file"><div data-automation-id="file-upload-successful" class="hidden">Successfully Uploaded!</div></div><div data-automation-id="inputAlert" class="hidden"></div></div>';
     if (MODE !== "no-links") h += text("linkedinQuestion", "LinkedIn", false);
+    // Two Work Experience blocks as Workday's reading of the resume leaves them: the current role with no To,
+    // a past role whose To holds a month and no year (apply 46579476108: "Error-To … Invalid Date: 12/").
+    if (MODE === "experience") h += wexp(1, "Operations Lead", "Current Co", ["3", "2021"], ["", ""]) + wexp(2, "Dock Associate", "Prior Co", ["6", "2016"], ["12", ""]);
   } else if (name === "Application Questions") {
     h += pick("q-age", "Are you at least 18 years of age?", ["Yes", "No"]);
     h += pick("q-auth", "Are you legally authorized to work in the United States?", ["Yes", "No"]);
@@ -166,6 +185,15 @@ function wire() {
     box.addEventListener("input", show);
     box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const first = document.querySelector("[role=listbox] [role=option]"); if (first) first.click(); } });
   }
+  // "I currently work here" takes the To date away, as Workday's does.
+  for (const c of document.querySelectorAll("[data-automation-id=currentlyWorkHere]")) {
+    c.addEventListener("change", () => {
+      const wrap = document.getElementById("to-" + c.dataset.block);
+      const f = wrap.querySelector("[data-key]");
+      f.dataset.required = c.checked ? "false" : "true";
+      wrap.style.display = c.checked ? "none" : "";
+    });
+  }
   const file = document.getElementById("in-resume");
   if (file) file.addEventListener("change", () => { got.resume = file.files[0]?.name ?? null; document.querySelector("[data-automation-id=file-upload-successful]").classList.remove("hidden"); });
   // Self-identification: one box of the three.
@@ -198,6 +226,21 @@ document.getElementById("next").addEventListener("click", () => {
   const empty = fields.filter((f) => !value(f));
   // What every field of the screen holds, the ones that may be left empty too.
   for (const f of document.querySelectorAll("[data-key]")) got[f.dataset.key] = value(f);
+  // Workday's own check of a role's dates: To after From.
+  const late = [];
+  for (const n of [1, 2]) {
+    const from = document.querySelector('[data-key="wx' + n + 'from"]'), to = document.querySelector('[data-key="wx' + n + 'to"]');
+    if (!from || !to || to.dataset.required !== "true") continue;
+    const [fm, fy] = value(from).split("/").map(Number), [tm, ty] = value(to).split("/").map(Number);
+    if (fy && ty && (ty * 12 + tm) < (fy * 12 + fm)) late.push(to);
+  }
+  if (late.length && !empty.length) {
+    const banner = document.getElementById("errors");
+    banner.innerHTML = '<button type="button" data-automation-id="errorHeading">Errors Found</button>' + late.map(() => '<div data-automation-id="errorMessage" role="button">Error-To Must end after start date</div>').join("");
+    banner.classList.remove("hidden");
+    fetch("/wd/refused", { method: "POST", body: JSON.stringify({ step: STEPS[at], empty: ["To (before From)"] }) }).catch(() => {});
+    return;
+  }
   if (empty.length) {
     // Refused as Workday refuses: the screen stays; each field is named "Error-<label>".
     const banner = document.getElementById("errors");

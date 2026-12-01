@@ -35,6 +35,7 @@ import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { signInRested, heldByRest, notTriedHere } from "./signinrest.mjs";
+import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workblock.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -8584,6 +8585,32 @@ async function workHistory(profile, job) {
   return WORK;
 }
 
+// fc-thru3: postings told once that a work-experience date box was left (counts only).
+const BLOCK_DATE_SAID = new Set();
+/**
+ * The work-experience block a box sits in, as its own boxes hold it:
+ * { title, company }, or null where the box is in no such block (the first
+ * ancestor holding a job-title or company box; several of either: not one
+ * block). Read from the page; nothing is typed.
+ */
+async function experienceBlockOf(el) {
+  return el
+    .evaluate((n) => {
+      const said = (x) => `${x.id || ""} ${x.getAttribute("data-automation-id") || ""} ${x.getAttribute("name") || ""}`;
+      for (let p = n.parentElement, d = 0; p && d < 10; d++, p = p.parentElement) {
+        const ins = Array.from(p.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio])"));
+        const t = ins.filter((x) => /jobtitle/i.test(said(x)));
+        const c = ins.filter((x) => /companyname|\bcompany\b|--company/i.test(said(x)) && !/website|url/i.test(said(x)));
+        if (!t.length && !c.length) continue;
+        // A block has both boxes; one alone is some other question near the date.
+        if (t.length !== 1 || c.length !== 1) return null;
+        return { title: (t[0]?.value ?? "").trim(), company: (c[0]?.value ?? "").trim() };
+      }
+      return null;
+    })
+    .catch(() => null);
+}
+
 /**
  * The work-experience boxes an ATS asks for one at a time.
  *
@@ -12041,7 +12068,9 @@ async function applyToJobOnce(context, job, profile, answers) {
             // end date that does not exist.
             if (has(asks, "currently work", "current position", "i currently",
                            "present position", "current job", "still work")) {
-              const w = await workHistory(profile, job);
+              // fc-thru3: inside a work-experience block, only the block whose role is current (workblock.mjs).
+              const wb = await experienceBlockOf(el);
+              const w = wb ? roleForBlock(wb, rolesFor(profile)) : await workHistory(profile, job);
               if (w?.current && !(await el.isChecked().catch(() => false))) {
                 if (await checkBox(el, label)) filled++;
               }
@@ -12505,7 +12534,23 @@ async function applyToJobOnce(context, job, profile, answers) {
             continue;
           }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
+          // fc-thru3: a date box of one work-experience block (workblock.mjs) is
+          // answered only from the role that block is, never from the latest
+          // role: none on the record, or a current role's end, and it is left.
+          let blockWant = null;
+          if (blockDateBox(label)) {
+            const wb = await experienceBlockOf(el);
+            if (wb) {
+              blockWant = blockDateValue(label, roleForBlock(wb, rolesFor(profile)));
+              if (blockWant == null) {
+                if (!BLOCK_DATE_SAID.has(job.id)) { BLOCK_DATE_SAID.add(job.id); console.log("    a work-experience date box left as it is: no role on the record is that block's, or the role is current (its own box says so)"); }
+                skips.no_answer++;
+                continue;
+              }
+            }
+          }
           const want =
+            blockWant ??
             answerQuestion(label, profile) ??
             fieldValue(label, profile) ??
             lookupSaved(label) ??
