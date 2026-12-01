@@ -646,11 +646,12 @@ export function jsonFetch({ timeoutMs = 12_000 } = {}) {
  * (with the plain look's answer, so the resolver does not ask again).
  *   listCount(feed) -> openings on the board's own list, or null
  */
-export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0, gapMs = 1500, caps = capsNow(), net = newNet(), sleep, random } = {}) {
+export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0, gapMs = 1500, caps = capsNow(), net = newNet(), sleep, random, retries = 1 } = {}) {
   const started = now();
   const today = dayOf(started);
   const order = orderLooks(rows, cache, { today, budget: maxLooks, near, relookAll, caps });
-  const pf = resilient(paced(fetchCond, { gapMs }), { net, ...(sleep ? { sleep } : {}), ...(random ? { random } : {}), now });
+  // One retry a request (run 3, two retries: 2,734 retries in 11,668 looks, a fifth slower than run 1 for little).
+  const pf = resilient(paced(fetchCond, { gapMs }), { net, retries, ...(sleep ? { sleep } : {}), ...(random ? { random } : {}), now });
   const stats = { listed: rows.length, due: order.length, looked: 0, relooks: 0, full: 0, requests: 0, unchanged: 0, changed: 0, fresh: 0, refused: 0, robots_no: 0, verdicts: {}, failures: {}, gone_for_good: 0, handed_on: 0, browser_wanted: 0, board_lists: 0, by_region: {}, blocked: { bot_wall: 0, policy: 0, robots: 0, rate_limited: 0, network: 0 } };
   const found = [];
   let i = 0;
