@@ -670,10 +670,13 @@ SCENARIOS["sustained"] = async (n) => {
 SCENARIOS["held-fact"] = async (n) => {
   const held = people(n).filter((i) => i % 2 === 1);
   const isHeld = (posting) => held.includes(personOfPosting(posting) - 1);
-  // Their work authorisation at the column's default, no citizenship to
-  // imply it, written before the review's record exists (so it is not
-  // taken for the person's own change).
-  const unconfirmed = `update public.profile set work_authorized = 'Yes', citizenship = null where user_id in (${ids(held)});`;
+  // Their work authorisation at the column's former default, never
+  // confirmed, no citizenship: a row as it stood before 20261203120500
+  // (which leaves no such value of its own). Written with the profile's
+  // triggers off, so it is not taken for the person's own change (since
+  // that migration the column has no default, and null -> 'Yes' would be
+  // recorded as their confirmation by questionnaire_profile_saved).
+  const unconfirmed = `set session_replication_role = replica; update public.profile set work_authorized = 'Yes', citizenship = null where user_id in (${ids(held)}); set session_replication_role = origin;`;
   await stack(n, 2, { extraSql: [unconfirmed, GUARD_SQL].join("\n") });
   const env = guarded(`${TMP}/net-heldfact.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
   const r1 = await round(env);
