@@ -494,7 +494,8 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           DESC_CACHE_DIR: .descache
-          DESC_CACHE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
+          # apx/sec: the engine key (it can seal and send mail) never reaches a branch run, read-only path or not.
+          DESC_CACHE_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}
           # Each person's process at most this many database requests (dbuse.mjs); about 30 on the benchmark.
           AP_DB_MAX_REQUESTS: "600"
         run: node forusers.mjs cohorts.mjs

@@ -37,7 +37,7 @@ export const Route = createFileRoute("/api/public/email/summary")({
           const { supabaseAdmin: everybody } = await import("@/integrations/supabase/client.server");
           const { forUser, personFor } = await import("@/lib/scope.server");
           const who = await personFor(everybody, request);
-          if (!who) return Response.json({ ok: false, error: "not a person with a workspace" }, { status: 403 });
+          if (!who) return (await import("@/lib/whofor.server")).nobodyHere(everybody);
           // daily_summary is newer than the generated types.
           const supabaseAdmin = forUser(everybody, who);
 

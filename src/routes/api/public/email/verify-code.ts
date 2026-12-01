@@ -44,11 +44,7 @@ export const Route = createFileRoute("/api/public/email/verify-code")({
             await import("@/integrations/supabase/client.server");
           const { forUser, personFor } = await import("@/lib/scope.server");
           const who = await personFor(everybody, request);
-          if (!who)
-            return Response.json(
-              { ok: false, error: "not a person with a workspace" },
-              { status: 403 },
-            );
+          if (!who) return (await import("@/lib/whofor.server")).nobodyHere(everybody);
           const supabaseAdmin = forUser(everybody, who);
           // Strict (vcode.mjs awaitCode): only the portal's own sending
           // domain, after the engine's own step and inside its window; never

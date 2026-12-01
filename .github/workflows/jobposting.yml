@@ -38,6 +38,10 @@ concurrency:
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
 
+# apx/sec (1 Dec 2026): this workflow never uses the run's token for more than reading the repository.
+permissions:
+  contents: read
+
 jobs:
   jobposting:
     runs-on: ubuntu-latest
@@ -66,7 +70,13 @@ jobs:
             npm init -y >/dev/null
             npm install --no-audit --no-fund playwright@1.63.0
           fi
-          npx playwright install --with-deps chromium
+          # Ubuntu's package servers time out now and then (1 Dec: "Could not wait for server fd"); three tries, as apply.yml.
+          for try in 1 2 3; do
+            if npx playwright install --with-deps chromium; then break; fi
+            if [ "${try}" = 3 ]; then exit 1; fi
+            echo "browser install failed (try ${try} of 3); again in $((try * 30)) s"
+            sleep $((try * 30))
+          done
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
 
       - name: Read employer sites

@@ -104,7 +104,13 @@ jobs:
           set -euo pipefail
           mkdir -p "$HOME/pw" && cd "$HOME/pw"
           if [ ! -d node_modules/playwright ]; then npm init -y >/dev/null; npm install --no-audit --no-fund playwright@1.63.0; fi
-          npx playwright install --with-deps chromium
+          # Ubuntu's package servers time out now and then (1 Dec: "Could not wait for server fd"); three tries, as apply.yml.
+          for try in 1 2 3; do
+            if npx playwright install --with-deps chromium; then break; fi
+            if [ "${try}" = 3 ]; then exit 1; fi
+            echo "browser install failed (try ${try} of 3); again in $((try * 30)) s"
+            sleep $((try * 30))
+          done
           command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
           # Beside the app's own packages, not in place of them.
           for p in playwright playwright-core; do ln -sfn "$HOME/pw/node_modules/$p" "$GITHUB_WORKSPACE/node_modules/$p"; done

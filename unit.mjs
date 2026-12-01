@@ -10941,5 +10941,63 @@ if (process.features?.typescript) {
   check("QA-D2: a resume that plainly names no form of the employer still answers No from resume_complete",
     [prior("Acme Parts", "Cashier, Example Mart, 2018-2020"), prior("Globex Logistics", "Driver, Initech Freight, 2017-2020")[0]], [["No", "No", "No", "No"], "No"]);
 }
+{
+  // apx/sec (1 Dec 2026): on the read-only path (verify.yml) only the sign-in may reach a branch run;
+  // a key that can write, seal or send mail (engine, seal, state keys) must be fenced to main there too.
+  const WF = await import("./wfcheck.mjs");
+  const y = { load: (x) => JSON.parse(x) };
+  const dev = { group: "${{ github.ref == 'refs/heads/main' && 'x' || 'dev-prod' }}", "cancel-in-progress": false };
+  const wf = (env) => JSON.stringify({ name: "x", on: { workflow_dispatch: {} }, concurrency: dev, jobs: { j: { "runs-on": "ubuntu-latest", steps: [{ run: "node x.mjs", env }] } } });
+  const fenceErr = (name, env) => WF.checkWorkflow(name, wf(env), y).some((e) => /^fence:/.test(e));
+  check("wfcheck: the read-only path may take the sign-in unfenced but never the engine, seal or state key; elsewhere every production secret is fenced",
+    [fenceErr("verify.yml", { P: "${{ secrets.APPLYPILOT_PASSWORD }}" }),
+      fenceErr("verify.yml", { K: "${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}" }),
+      fenceErr("verify.yml", { K: "${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}" }),
+      fenceErr("verify.yml", { S: "${{ secrets.SEAL_KEY }}" }),
+      fenceErr("a.yml", { K: "${{ secrets.ENGINE_API_KEY }}" }),
+      fenceErr("a.yml", { K: "${{ github.ref == 'refs/heads/main' && 'x' || secrets.ENGINE_API_KEY }}" }),
+      fenceErr("verify.yml", { K: "${{ github.ref == 'refs/heads/main' && 'x' || (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) }}" }),
+      fenceErr("a.yml", { K: "${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}" })],
+    [false, true, false, true, true, true, true, false]);
+  // apx/sec: Ubuntu's package servers time out now and then (1 Dec: two apply lanes and a checks job lost to
+  // "Could not wait for server fd"); every workflow's browser install is tried three times, as apply.yml's.
+  const fsm = await import("node:fs");
+  const single = [];
+  for (const f of fsm.readdirSync(".github/workflows").filter((x) => x.endsWith(".yml"))) {
+    const lines = fsm.readFileSync(`.github/workflows/${f}`, "utf8").split("\n");
+    lines.forEach((l, i) => {
+      if (!/npx playwright install/.test(l)) return;
+      const ctx = lines.slice(Math.max(0, i - 2), i + 1).join("\n");
+      if (!/for try in 1 2 3; do/.test(ctx) || !/^\s*if npx playwright install --with-deps chromium( >\/dev\/null)?; then break; fi$/.test(l)) single.push(`${f}:${i + 1}`);
+    });
+  }
+  check("workflows: every browser install is retried (three tries, a pause between)", single, []);
+}
+{
+  // apx/sec: the install loop itself, as the workflows carry it (read from checks.yml), with a made-up npx that
+  // fails a given number of times (Ubuntu's mirror timing out) and a sleep that returns at once.
+  const fsm = await import("node:fs"), osm = await import("node:os"), pth = await import("node:path"), cp = await import("node:child_process");
+  const text = fsm.readFileSync(".github/workflows/checks.yml", "utf8");
+  const m = /\n( *)for try in 1 2 3; do\n\1  if npx playwright install --with-deps chromium; then break; fi\n[\s\S]*?\n\1done\n/.exec(text);
+  const loop = m ? m[0].split("\n").map((l) => l.slice(m[1].length)).join("\n") : "exit 99";
+  const run = (fails) => {
+    const dir = fsm.mkdtempSync(pth.join(osm.tmpdir(), "apx-sec-install-"));
+    fsm.writeFileSync(pth.join(dir, "npx"), `#!/bin/bash\nn=$(cat "${dir}/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${dir}/n"; [ $n -gt ${fails} ]\n`, { mode: 0o755 });
+    fsm.writeFileSync(pth.join(dir, "sleep"), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+    const r = cp.spawnSync("bash", ["-euo", "pipefail", "-c", `${loop}\necho installed`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: "utf8" });
+    const tries = Number(fsm.readFileSync(pth.join(dir, "n"), "utf8"));
+    fsm.rmSync(dir, { recursive: true, force: true });
+    return [r.status, tries, /installed/.test(r.stdout)];
+  };
+  check("workflows: the browser install survives two mirror timeouts, and a third fails the step (no endless retry)",
+    [Boolean(m), run(0), run(2), run(3)], [true, [0, 1, true], [0, 3, true], [1, 3, false]]);
+}
+{
+  // apx/sec: every workflow says what its run's token may do; the four left use the token for more than
+  // reading (dispatches, run listings) and are named here until each gets its own least set.
+  const fsm = await import("node:fs");
+  const none = fsm.readdirSync(".github/workflows").filter((f) => f.endsWith(".yml") && !/^permissions:/m.test(fsm.readFileSync(`.github/workflows/${f}`, "utf8"))).sort();
+  check("workflows: a top-level permissions block everywhere but the four named", none, ["apply.yml", "resolve.yml", "summary.yml", "tailor.yml"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
