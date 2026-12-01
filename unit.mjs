@@ -9082,5 +9082,26 @@ if (process.features?.typescript) {
     [pick("Bergen").verified_careers_pages, pick("Bergen").actively_hiring, pick("Bergen").actionable_vacancies, pick("Bergen").group], nc.njCountyOf("Township of Red Bank, New Jersey", { "red bank": "Monmouth" }), nc.njCountyOf("Austin, TX", {}),
   ], [["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"], [20000, 13000, 0.65, 6000, 1, 1, 0], [1, 1, 1, "rest"], "Monmouth", null]);
 }
+// fc-mail2: emailed codes for the engine's own account steps only (vcode.mjs; the judge, src/lib/vcode.ts, where Node reads TypeScript).
+{
+  const vc = await import("./vcode.mjs");
+  vc.resetCodes();
+  const t0 = Date.UTC(2026, 11, 2, 9, 0);
+  let asked = 0;
+  let clock = t0;
+  const deps = { ask: async () => { asked++; return { strict: true, code: "739104", link: null, message_id: "m1", counts: { accepted: 1 } }; }, sleep: async (ms) => { clock += ms; }, now: () => clock };
+  const none = await vc.awaitCode({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, deps);
+  vc.noteAccountStep({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", at: t0 });
+  const other = await vc.awaitCode({ personId: "q", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, deps);
+  const got = await vc.awaitCode({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, deps);
+  const loose = await vc.awaitCode({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, { ...deps, ask: async () => ({ code: "1" }) });
+  check("vcode: no code is asked for a step the engine did not record (any person, any portal); a strict panel's code once; a panel that does not judge strictly gives nothing", [none.why, other.why, got.ok, got.code, asked, loose.ok, loose.why], ["not the engine's own step", "not the engine's own step", true, "739104", 1, false, "the panel does not judge codes strictly yet (needs a publish)"]);
+  if (process.features?.typescript) {
+    const judge = await import("./src/lib/vcode.ts");
+    const fx = await import("./loadtest/vcode-fixtures.mjs");
+    const s = fx.score((m, a, n) => judge.judgeCodeMail(m, a, n));
+    check("vcode: fixtures (Workday, UKG, Paylocity, SuccessFactors, iCIMS, Greenhouse codes and links; look-alike, stale, late, expired, human-check, phishing-like, other-portal, bank, other-mailbox, not-the-engine's refused)", [s.precision, s.recall, s.wrong], [1, 1, []]);
+  }
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
