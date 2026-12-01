@@ -372,6 +372,169 @@ export function heldOutCorpus() {
   });
 }
 
+// SECOND HELD-OUT SET (H2): 122 messages written on 1 Dec 2026 after every
+// rule above was tuned (on R, and on H once it was spent), committed before
+// it was read by any reader, and measured once before any rule was changed
+// for it (docs/completion/fc-mail.md gives that first reading). New wordings
+// only: uncommon rejections, conditional receipts, cancellations, footers and
+// quoted replies, and look-alikes from outside hiring.
+const H2 = [
+  // ---- rejections, uncommon wordings --------------------------------------
+  ["rejection", "Your application for {role}", "Hi Sam,\n\nWe've made the difficult decision to close your application for the {role} position. Thank you for the effort you put into applying.\n\nKind regards,\nPeople Team | {co}"],
+  ["rejection", "{co} - application update", "Thank you for your interest. Your profile was reviewed by the hiring manager, who has decided to explore other profiles that are a closer match for the team's needs."],
+  ["rejection", "Re: {role}", "Hi Sam, I wanted to personally let you know that we've gone in another direction for the {role} position. It was great getting to know you, and I hope our paths cross again."],
+  ["rejection", "Your application to {co}", "Dear Sam,\n\nThank you for applying. On this occasion we won't be taking your application forward.\n\nBest wishes,\nRecruitment"],
+  ["rejection", "{role} vacancy", "Dear Sam, thank you for your application. Sadly, we are unable to take your application any further. We wish you every success."],
+  ["rejection", "Application reference 48213", "Dear Sam,\nThank you for applying for the post of {role}. We regret that on this occasion your application has not been taken forward to interview.\nYours sincerely,\nHR Services"],
+  ["rejection", "{co} hiring update", "Hello Sam, the hiring team has decided you are not a match for the {role} role at this time. We appreciate your interest and encourage you to keep an eye on our careers page."],
+  ["rejection", "Application status change", "The status of your application for {role} has changed to 'Rejected'. Log in to the candidate portal to view your applications."],
+  ["rejection", "Your {role} application", "Thank you for your interest in the {role} position. After reviewing your qualifications, we have determined that your skills and experience are not the best match for the requirements of this position."],
+  ["rejection", "Thanks for Tuesday", "Hi Sam - thanks for your time on Tuesday. We're going to hold out for someone with deeper Kubernetes experience, so we won't be moving to the next round with you. Best of luck!"],
+  ["rejection", "{role} selection", "After reviewing all of the applications, the selection committee did not select you for an interview. Thank you for your interest in {co}."],
+  ["rejection", "closing the loop", "Hey Sam, just wanted to close the loop - we ended up hiring someone else for the {role} spot. Really appreciate you coming in to meet everyone."],
+  ["rejection", "Your application with {co}", "We appreciate your interest. We will not be extending an invitation to the next stage of our process for the {role} role."],
+  ["rejection", "Screening outcome", "Thank you for applying. Following the initial screening, your application did not progress to the next stage."],
+  ["rejection", "Your assessment results", "Thank you for completing the assessment for {role}. Based on your results, we are unable to continue with your application."],
+  ["rejection", "{co}: {role}", "This is to let you know we are no longer considering your application for the {role} opening. Thank you for your time."],
+  ["rejection", "News on your application", "Hi Sam, I'm afraid it's not good news this time - the team has chosen to proceed with another applicant whose experience is closer to the brief. Thanks so much for your interest."],
+  ["rejection", "{role} (Req #48213)", "Your application for {role} (Req #48213) was not successful. We thank you for considering {co}."],
+  ["rejection", "Application declined", "Dear Sam, we have decided to decline your application for the {role} position. We wish you well in your search."],
+  ["rejection", "Post of {role}", "Dear Sam,\nIt is with regret that I write to inform you that your application for the post of {role} has been unsuccessful.\nYours sincerely,\nHuman Resources"],
+  ["rejection", "Hiring decision: {role}", "Thank you for your patience. We have made a hiring decision for the {role} role, and unfortunately it was not in your favor."],
+  ["rejection", "About your interview", "Thank you for interviewing with us. The team felt that other candidates' experience was a stronger match for this role, so we will not be moving ahead with your application."],
+  ["rejection", "Minimum qualifications", "We appreciate your interest, but you do not meet the minimum qualifications for this position, and your application will not be considered further."],
+  ["rejection", "Notice of Results", "Your application status for {role}: Not Referred. You were rated ineligible for this position because you did not meet the specialized experience requirement."],
+  ["rejection", "{co} candidate update", "You have been removed from consideration for the {role} position. Thank you for your interest in joining our team."],
+  ["rejection", "Thank you, Sam", "Thank you for the time you spent with us over the last few weeks. I'm sorry to tell you that we won't be able to offer you the role. I'd be happy to share feedback if helpful."],
+  ["rejection", "{role}", "Hi Sam, thanks for chatting with the team. We've decided to move on with other folks for this one, but we really enjoyed the conversation."],
+  ["rejection", "Your application to {co}", "Dear Sam,\n\nThank you for your interest in {co} and for taking the time to apply for the {role} position.\n\nWe received a large number of applications. After careful review, the team has decided not to proceed with your application.\n\nIf you have any questions, feel free to reach out. We'd love to stay in touch and encourage you to apply for future roles.\n\nWarm regards,\nTalent Acquisition\n\nThis email and any attachments are confidential. If you are not the intended recipient, please notify the sender and delete it."],
+  ["rejection", "Update: {role}", "Thank you for applying. Your application was not chosen for this opportunity. We encourage you to explore our other openings."],
+  ["rejection", "Thank you for applying to {role}", "Thank you for applying to {role}. We have filled this position.\n\nBelow are other jobs you may be interested in:\nSenior Analyst - Remote\nOperations Lead - Denver\n\nUnsubscribe from these emails"],
+  ["rejection", "Interview outcome", "Dear Sam, thank you for attending interview. Unfortunately, you have not been successful following your interview on this occasion."],
+  ["rejection", "{co} | Interview decision", "We're sorry to say the hiring manager has chosen not to move you forward to an interview for the {role} role."],
+  ["rejection", "Your application", "Thank you for your application for {role}. Your application did not make it through to the next round. We wish you the very best."],
+  ["rejection", "{co} application", "After reviewing your application, we feel there are other candidates more suited to the role. Thank you for your interest."],
+  ["rejection", "Re: Checking in", "Hi Sam,\nThanks for following up, and sorry for the delay. The team has decided to go with an internal hire for this role.\nAll the best,\nDana\n\nOn Mon, Nov 23, Sam wrote:\n> Hi Dana, just checking in on the status of my application for the {role} position."],
+  ["rejection", "Your application to {co}", "Thank you for your application. Unfortunately, we are not in a position to invite you to interview for this vacancy."],
+  ["rejection", "{role} and another idea", "Hi Sam, while we won't be moving forward with you for {role}, we think you could be a fit for our Associate Analyst opening. Would you like us to consider you for it?"],
+
+  // ---- the job itself closed, cancelled, withdrawn --------------------------
+  ["position_closed", "{role} update", "Thank you for applying. The {role} opening has been put on permanent hold and will not be filled. We appreciate your interest in {co}."],
+  ["position_closed", "Requisition closed", "We have made the decision to close the requisition for {role} without filling it. Thank you for your time and interest."],
+  ["position_closed", "Your application to {co}", "Due to budget cuts, funding for the {role} position was not approved, so we will not be hiring for it. We are sorry for any inconvenience."],
+  ["position_closed", "Job posting cancelled", "This job posting has been cancelled by the employer. Your application will not be reviewed."],
+  ["position_closed", "{role} at {co}", "The hiring manager has decided not to move forward with filling the {role} role at this time. Thank you for applying."],
+  ["position_closed", "{role} vacancy withdrawn", "We regret to inform you that the {role} vacancy has been withdrawn. Thank you for your interest."],
+  ["position_closed", "Position update", "The position you applied for has been closed and is no longer accepting candidates; no hire was made."],
+  ["position_closed", "Post of {role}", "Following a reorganisation, the post of {role} will not be recruited to. Thank you for applying."],
+
+  // ---- receipts, conditional language included --------------------------
+  ["receipt", "Thanks for applying, Sam", "We'll be in touch if your skills and experience are a good match for the {role} role."],
+  ["receipt", "Application received: {role}", "Thank you for your application. Due to the high volume of applications, only shortlisted candidates will be contacted."],
+  ["receipt", "Your application to {co}", "Thank you for applying for {role}. If you haven't heard from us within two weeks, unfortunately your application has not been successful on this occasion."],
+  ["receipt", "We have your application", "Thanks for applying to {co}. If we feel your background is a match, a member of our team will reach out. Otherwise, we'll keep your resume on file."],
+  ["receipt", "What happens next", "Thanks for applying! Here's what happens next: our recruiters review every application. If there's a match, you'll hear from us about next steps."],
+  ["receipt", "Application submitted: {role}", "Your application has been successfully submitted for {role}. You can track its status in your candidate profile."],
+  ["receipt", "Job ID 77341", "This message confirms receipt of your application for Job ID 77341. Please do not reply to this email."],
+  ["receipt", "Thank you for your application", "Thank you for submitting your application. Please allow 2-3 weeks for review. Unsuccessful applicants will be notified by email."],
+  ["receipt", "{co}: application received", "We received your application. In the event that we decide not to proceed, we will let you know by email."],
+  ["receipt", "Your application is with us", "Thank you for your interest in {co}. Your application is now with our recruitment team. Please note that if you are not successful, we may not be able to provide individual feedback."],
+  ["receipt", "Application received!", "Application received! Want to stand out? Complete your profile to increase your chances with {co}."],
+  ["receipt", "{role} application", "Thank you for applying to {role}. Should you not be selected for an interview, we'll retain your details for future vacancies."],
+  ["receipt", "Thanks for your application to {co}", "Hi Sam, thanks for your application to {co}. We're reviewing applications now and expect to make decisions over the next few weeks. Whatever the outcome, we'll let you know."],
+  ["receipt", "Your application was sent to {co}", "Your application was sent to {co}. Good luck! The employer may contact you directly."],
+  ["receipt", "Application under review", "We have received your application and it is under review. Candidates who do not meet the minimum requirements will not be contacted."],
+  ["receipt", "Thanks for applying", "Thank you for applying. Unfortunately, due to the high number of applications, we cannot provide feedback to unsuccessful candidates. We will contact you if you are shortlisted."],
+  ["receipt", "Application complete", "Your application for {role} is complete. Note: if your application is unsuccessful, your data will be deleted after 6 months in line with our privacy policy."],
+  ["receipt", "Next: hiring manager review", "Thank you for applying; the next step is a review by the hiring manager. We aim to respond to everyone, whether or not they are selected."],
+
+  // ---- status updates, cancelled interviews ---------------------------------
+  ["status_update", "Interview cancelled", "Your interview scheduled for Wednesday has been cancelled. Our recruiter will contact you to arrange a new date."],
+  ["status_update", "{role} on hold", "The {role} role is temporarily on hold while we review headcount. We'll reach out once it reopens."],
+  ["status_update", "Your application has moved", "Your application has moved to the 'Hiring Manager Review' stage. No action is needed from you."],
+  ["status_update", "Timeline", "We're still reviewing applications and expect to make decisions by the 15th. Thank you for your patience."],
+  ["status_update", "Sorry for the silence", "Hi Sam, apologies for the radio silence - we haven't made a decision yet; the hiring manager has been out. I'll update you next week."],
+  ["status_update", "Panel postponed", "The interview panel for {role} has been postponed; no action is needed from you right now. We'll share new dates soon."],
+  ["status_update", "Status: In Review", "Your application status changed to: In Review. Thank you for your interest in {co}."],
+  ["status_update", "Tomorrow's phone screen", "Hi Sam, unfortunately, we need to cancel tomorrow's phone screen due to an emergency. I'll send new times soon."],
+
+  // ---- interviews -----------------------------------------------------------
+  ["interview", "Quick chat?", "Hi Sam, thanks for applying for {role}. Could you hop on a quick call Thursday or Friday afternoon to chat about the role?"],
+  ["interview", "Virtual onsite - {role}", "We'd like to invite you to a virtual onsite consisting of four 45-minute sessions. Please share your availability for the week of the 14th."],
+  ["interview", "Interview confirmed", "Your interview is confirmed: Monday, 10:30 AM ET. The Zoom link is below. Please join five minutes early."],
+  ["interview", "Meet the hiring manager", "The hiring manager would like to meet you. Please book a slot using the scheduling link below."],
+  ["interview", "Reminder: interview tomorrow", "Reminder: your interview with {co} is tomorrow at 2 PM. Ask for Jordan at the front desk."],
+  ["interview", "Shortlisted for interview", "Congratulations! You've been shortlisted for interview for the {role} post. Interviews will be held on 12 March; please confirm your attendance."],
+  ["interview", "Final round", "Hi Sam, great news - we'd love to have you in for a final round with our VP of Engineering. Does next Tuesday morning work?"],
+  ["interview", "Screening call", "Please reply with a few times you're free for a 20-minute screening call with our recruiter about the {role} position."],
+  ["interview", "Introductory call", "Hi Sam, thanks for applying. I'd like to schedule a brief introductory call to discuss your background and the {role} role."],
+  ["interview", "Invitation: Panel interview - {role}", "You're invited: Panel interview for {role}. When: Tue Dec 8, 11am - 12pm. Where: Google Meet."],
+  ["interview", "Technical interview", "Following your phone screen, we'd like to move you forward to a technical interview. Please choose a time that suits you."],
+  ["interview", "Re: Wednesday", "Unfortunately the time we proposed no longer works for the panel; could you do Wednesday at 4 instead?"],
+
+  // ---- recruiters writing first -----------------------------------------------
+  ["recruiter_inquiry", "{role} search", "Hi Sam, I came across your profile on LinkedIn and I'm working on a {role} search for a client in Denver. Would you be interested in learning more?"],
+  ["recruiter_inquiry", "Opportunity at {co}", "I'm reaching out from {co}'s talent team about a {role} opening that seems aligned with your background. Open to a conversation?"],
+  ["recruiter_inquiry", "Contract role", "Are you currently exploring new opportunities? I have a contract {role} role, 6 months, fully remote. Let me know if you'd like details."],
+  ["recruiter_inquiry", "Connecting", "Hi Sam, our agency places operations professionals across the Midwest. I'd love to connect and learn about your goals for your next role."],
+  ["recruiter_inquiry", "Saw your resume", "Saw your resume on Indeed - we have an immediate opening for a {role}. Interested?"],
+  ["recruiter_inquiry", "Quick question", "Quick question - would you consider a move to a {role} position at a fast-growing startup? Happy to share more."],
+
+  // ---- assessments ----------------------------------------------------------
+  ["assessment", "HackerRank challenge", "You have been invited to complete a HackerRank challenge for {role}. The challenge expires in 72 hours."],
+  ["assessment", "Video questions", "Please record your answers to the following five questions using our video interview platform by Friday."],
+  ["assessment", "Personality questionnaire", "As part of our process, we ask all applicants to complete a personality questionnaire. Click the link below to begin."],
+  ["assessment", "Your coding exercise", "Your coding exercise for {role} is ready. You'll have 90 minutes once you start."],
+  ["assessment", "Reminder: assessment incomplete", "Reminder: your assessment for {role} is still incomplete. Please finish it before the deadline on Nov 30."],
+  ["assessment", "Case study", "Please complete the take-home case study attached and send it back within one week."],
+  ["assessment", "Next step", "Next step: a cognitive ability test from our assessment partner. Please complete it within 48 hours."],
+  ["assessment", "Typing test", "We'd like you to complete a short typing test as part of your application for {role}."],
+  ["assessment", "Action required", "Action required: complete your pre-employment assessment for {co}."],
+
+  // ---- codes ------------------------------------------------------------------
+  ["verification_code", "Your one-time passcode", "Your one-time passcode is 904211. It expires in 10 minutes."],
+  ["verification_code", "Confirm your email", "Confirm your email address to finish creating your {co} careers account: click the link below."],
+  ["verification_code", "Verification code", "Here is your verification code: 338102. Enter it on the {co} careers site."],
+  ["verification_code", "Verify your phone", "Enter 6142 to verify your phone number for your candidate profile."],
+  ["verification_code", "Security code", "Security code for your Workday account at {co}: 781204."],
+  ["verification_code", "Activate your account", "Please verify your email to activate your job seeker account with {co}."],
+
+  // ---- offers -----------------------------------------------------------------
+  ["offer", "Good news!", "Hi Sam, I'm thrilled to let you know the team would like to offer you the {role} role! I'll send the formal paperwork tomorrow."],
+  ["offer", "Post of {role}", "Dear Sam, we are pleased to offer you the post of {role}. Please find your contract of employment attached."],
+  ["offer", "Conditional offer of employment", "Subject to a satisfactory background check, we are pleased to offer you employment as {role} with {co}."],
+  ["offer", "Your offer is ready", "Your offer is ready to review in our candidate portal. Please accept by Monday."],
+  ["offer", "Following our call", "As discussed on the phone, we'd love to bring you on as {role} at a base salary of $82,000. Written offer to follow."],
+  ["offer", "About the salary", "Hi Sam, unfortunately we couldn't meet your full salary ask, but we're pleased to offer you the {role} role at $90,000."],
+
+  // ---- unrelated: alerts, newsletters, look-alikes -----------------------------
+  ["other", "12 new jobs for Data Analyst", "New jobs for 'Data Analyst' in Austin: 12 new results. Senior Data Analyst at {co}, Analyst II at Harborline Shipping. View all jobs."],
+  ["other", "This week at {co}", "This week at {co}: our CEO on the future of logistics, plus a look at how we hire. Read more on our blog."],
+  ["other", "Companies like {co} are hiring", "See salaries and reviews for companies like {co} that are hiring now."],
+  ["other", "Bounce back from rejection", "Got a 'we regret to inform you' email? Here's how to bounce back and land your next interview. Read the guide."],
+  ["other", "Your weekly job digest", "5 jobs match your saved search for {role}. Apply early to stand out."],
+  ["other", "Welcome to our Talent Community", "Thanks for joining the {co} Talent Community! We'll share new roles that match your interests."],
+  ["other", "Webinar: ace your next interview", "Join our free webinar on interview skills. Register now to save your seat."],
+  ["other", "An employer viewed your resume", "Your resume was viewed by an employer. Keep your profile up to date to get noticed."],
+  ["other", "dinner friday", "Hi Sam, unfortunately I can't make dinner Friday - can we do Saturday instead?"],
+  ["other", "Your mortgage pre-approval", "Your application for a mortgage pre-approval has been declined. You may request a copy of the credit report used."],
+  ["other", "Rental application", "Thank you for applying for the apartment at 12 Elm St. Unfortunately, your rental application was not approved."],
+  ["other", "Closing soon", "The job you saved, {role} at {co}, closes in 2 days. Apply now."],
+  ["other", "Who viewed your profile", "5 people from {co} viewed your profile this week."],
+  ["other", "Scholarship decision", "Unfortunately, your scholarship application was unsuccessful this year. We encourage you to apply again next cycle."],
+  ["other", "Career fair this week", "Recruiting events near you this week: the {co} career fair on Tuesday. RSVP to reserve your spot."],
+];
+
+/** The second held-out set (H2), filled with its own cycle of employers and roles. */
+export function heldOut2Corpus() {
+  return H2.map(([label, subject, body], i) => {
+    const co = CO[(i * 2 + 5) % CO.length];
+    const role = ROLE[(i * 11 + 4) % ROLE.length];
+    const fill = (s) => s.replaceAll("{co}", co).replaceAll("{role}", role);
+    return { id: 2001 + i, label, subject: fill(subject), body: fill(body), company: co, role };
+  });
+}
+
 /** The corpus, each wording under one employer and one role, cycled. */
 export function mailCorpus() {
   return R.map(([label, subject, body], i) => {
