@@ -122,7 +122,7 @@ export function availabilityAnswer(question, a) {
   if (/\bhours\b/.test(q) && /\b(per|a|each) week\b|\bweekly\b|desired hours/.test(q) && !/^(are|can|will|would|do)\b/.test(q)) {
     const h = a.hours;
     if (h && Number.isFinite(Number(h.min)) && Number.isFinite(Number(h.max))) return Number(h.min) === Number(h.max) ? String(h.min) : `${h.min}-${h.max}`;
-    if (Number.isFinite(Number(h))) return String(h);
+    if (h != null && typeof h !== "object" && Number.isFinite(Number(h)) && Number(h) > 0) return String(h);
     return null;
   }
   if (!/^(are|can|will|would|do|is|have)\b/.test(q)) return null;
@@ -130,7 +130,7 @@ export function availabilityAnswer(question, a) {
   if (/\btravel\b/.test(q)) return a.travel === "none" ? "No" : a.travel === "some" || a.travel === "frequent" ? "Yes" : null;
   if (/\bfull[- ]?time\b/.test(q) && !/\bpart[- ]?time\b/.test(q)) return yn(a.full_time);
   if (/\bpart[- ]?time\b/.test(q) && !/\bfull[- ]?time\b/.test(q)) return yn(a.part_time);
-  if (/\brotating|varied|variable|changing\b/.test(q)) return yn(a.rotating);
+  if (/\b(rotating|varied|variable|changing)\b/.test(q)) return yn(a.rotating);
   const wantShift = SHIFTS.filter((s) => s !== "morning" && SHIFT_WORDS[s].test(q));
   const wantDays = [];
   if (/\bweekends?\b/.test(q)) wantDays.push("sat", "sun");
