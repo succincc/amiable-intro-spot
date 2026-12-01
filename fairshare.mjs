@@ -23,8 +23,8 @@
 
 /** The owner's own daily cap (search_config.daily_cap, 28 Nov): no person is scheduled past it. */
 export const CEILING = 300;
-/** What a person who never set a cap has (begin_submit: coalesce(daily_cap, 300), migration 20261206140000; was 50). */
-export const DEFAULT_CAP = 300;
+/** A cap never set is no personal limit (migration 20261206140000; was 50): bounded only by the round's allotment (ceiling), never by privilege. */
+export const DEFAULT_CAP = Infinity;
 
 /** A person's effective cap: their own (or the default), never past the ceiling, never negative. */
 export function capOf(p, ceiling = CEILING) {

@@ -8014,7 +8014,7 @@ if (process.features?.typescript) {
   const a1 = fs2.allot(crowd, 12, { now: 0 });
   check("fair share: slots go round-robin to the least served, never past a cap", [[...a1.given.entries()].map(([k, v]) => `${k}${v}`).join(" "), a1.used, a1.unused], ["a2 b6 c0 d4", 12, 0]);
   const a2 = fs2.allot([{ id: "o", servedToday: 0, cap: 1000 }, { id: "n", servedToday: 49, cap: null }], 1000);
-  check("fair share: 300 is the ceiling for anybody; a cap never set is the same 300 as the owner's (apx/perf, owner 1 Dec: equal capability; was 50); a slot nobody can take is left unused", [a2.given.get("o"), a2.given.get("n"), a2.unused, fs2.DEFAULT_CAP], [300, 251, 449, 300]);
+  check("fair share: the round ceiling (300) bounds anybody; a cap never set is no personal limit (apx/perf, owner 1 Dec; was 50), so only the ceiling bounds it; a slot nobody can take is left unused", [a2.given.get("o"), a2.given.get("n"), a2.unused, fs2.DEFAULT_CAP], [300, 251, 449, Infinity]);
   check("fair share: Jain's index (1 even, lower uneven)", [fs2.jain([5, 5, 5]), fs2.jain([10, 0]) ], [1, 0.5]);
   const cap = await import("./capacity.mjs");
   process.env.FORUSERS_IMPORT_ONLY = "1";
