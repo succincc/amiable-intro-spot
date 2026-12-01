@@ -39,6 +39,26 @@ on:
         description: "The cheap pass before the browser (careersprobe.mjs): on, or off"
         required: false
         default: "on"
+      monitor:
+        description: "The catalogue monitor (monitor.mjs): how many shards of plain-request looks over the cold tier, by state and ZIP3 (0 off, at most 6)"
+        required: false
+        default: "0"
+      monitor_states:
+        description: "The monitor's states (the cold tier's), the owner's order"
+        required: false
+        default: "NJ"
+      monitor_minutes:
+        description: "Minutes each shard may look for"
+        required: false
+        default: "40"
+      monitor_relook:
+        description: "Benchmark only: look again at every employer in the shard's cache, nothing new (measures the cache)"
+        required: false
+        default: "false"
+      resolver:
+        description: "The browser resolver after the monitor: on, or off (a monitor-only run)"
+        required: false
+        default: "on"
   # Daily, a smaller batch. It was weekly, which meant an employer the feeds
   # or a job alert found on a Tuesday could not be applied to until the next
   # Monday — by which time a two-week-old posting is most of the way to
@@ -48,19 +68,200 @@ on:
   # Twice a day, 400 each (30 Nov 2026: 150 a day left 1,200 cold-tier
   # employers eight days in the queue). The cheap pass (plain requests, one
   # at a time per host) settles part of each batch before any browser visit.
+  # The catalogue monitor (monitor.mjs, 1 Dec 2026): twice a day, between
+  # the resolver's two batches, four shards of plain-request looks over the
+  # cold tier (NJ first), then the resolver takes what they hand on. The
+  # plan job counts the runs already going and uses fewer shards (down to
+  # one) when the account is busy: applying rounds come first.
   # TEMPORARY database-load hold (1 Dec): schedule paused; restore these lines to lift it.
   # schedule:
   #   - cron: "17 9 * * *"
   #   - cron: "47 20 * * *"
+  #   - cron: "41 2 * * *"
+  #   - cron: "41 14 * * *"
 
+# The monitor's own two clock runs (02:41, 14:41) hand on to the database
+# only once this says "true": the coordinator dispatches the first applying
+# run by hand after integration, then sets it. The resolver's own clock
+# runs (09:17, 20:47) and the watch clock's dispatches save as before.
+env:
+  MONITOR_SCHEDULE_WRITES: "false"
+
+# A run on another branch (a benchmark) never waits on, or displaces, the production batch.
 concurrency:
-  group: applypilot-resolve
+  group: applypilot-resolve${{ github.ref_name != 'main' && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false
 
 jobs:
-  resolve:
+  # The monitor's list and its shards: the cold tier's employers with a website
+  # (the release catalogue-cold, else the last natcold artifact), one row per
+  # registrable domain, cut by state and ZIP3, packed into the shards.
+  plan:
+    if: (github.event_name == 'schedule' && (github.event.schedule == '41 2 * * *' || github.event.schedule == '41 14 * * *')) || (github.event.inputs.monitor || '0') != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The cold tier's employers (the release's files, else the last artifact's)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATES: ${{ github.event.inputs.monitor_states || 'NJ' }}
+        run: |
+          set -euo pipefail
+          mkdir -p cold
+          pats=""
+          for st in $(echo "$STATES" | tr ',' ' '); do
+            case "$st" in [A-Z][A-Z]) pats="$pats -p emp-$st.parquet -p loc-*-$st.parquet";; esac
+          done
+          # shellcheck disable=SC2086
+          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" $pats -D cold 2>/dev/null; then echo "from the release";
+          else
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
+            [ -n "$id" ] || { echo "no cold tier yet"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && (cd cold && unzip -q -o ../a.zip 'emp-*.parquet' 'loc-*.parquet') && echo "from artifact $id"
+          fi
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          python3 -I monitorlist.py cold "$STATES" list.ndjson.gz
+      - name: Plan (fewer shards when the account is busy)
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ github.event.inputs.monitor || '4' }}
+        run: |
+          set -euo pipefail
+          busy=$(( $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=in_progress&per_page=1" --jq '.total_count' 2>/dev/null || echo 0) + $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=queued&per_page=1" --jq '.total_count' 2>/dev/null || echo 0) ))
+          want=$(( WANT > 6 ? 6 : WANT ))
+          if [ "$busy" -ge 14 ]; then want=1; elif [ "$busy" -ge 10 ]; then want=$(( want > 2 ? 2 : want )); fi
+          echo "runs going or waiting in this repository: $busy; shards: $want"
+          node monitor.mjs --plan list.ndjson.gz --shards "$want" --out plan.json --matrix matrix.json
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "shards=$want" >> "$GITHUB_OUTPUT"
+      # Nothing of the list is kept as an artifact (an artifact of a public
+      # repository is public): each shard builds the same list and plan again.
+
+  # The looks, one shard a runner. Each shard's cache (validators and
+  # fingerprints, one line a domain) is an Actions cache, restored from the
+  # shard's last run and saved anew.
+  monitor:
+    needs: plan
+    if: needs.plan.outputs.matrix != '' && needs.plan.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The same list and plan as the plan job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATES: ${{ github.event.inputs.monitor_states || 'NJ' }}
+          SHARDS: ${{ needs.plan.outputs.shards }}
+        run: |
+          set -euo pipefail
+          mkdir -p cold
+          pats=""
+          for st in $(echo "$STATES" | tr ',' ' '); do
+            case "$st" in [A-Z][A-Z]) pats="$pats -p emp-$st.parquet -p loc-*-$st.parquet";; esac
+          done
+          # shellcheck disable=SC2086
+          if ! gh release download catalogue-cold -R "$GITHUB_REPOSITORY" $pats -D cold 2>/dev/null; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && (cd cold && unzip -q -o ../a.zip 'emp-*.parquet' 'loc-*.parquet')
+          fi
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          python3 -I monitorlist.py cold "$STATES" list.ndjson.gz
+          node monitor.mjs --plan list.ndjson.gz --shards "$SHARDS" --out plan.json
+      - name: Playwright's module only (resolve.mjs's atsFrom; no browser)
+        run: |
+          mkdir -p "$HOME/pw" && cd "$HOME/pw" && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund playwright@1.63.0 >/dev/null
+          ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: The shard's cache
+        uses: actions/cache@v4
+        with:
+          # (the name is from before the cache was sealed; kept so the last cache is found)
+          path: monitor-cache.gz
+          key: monitor-cache-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: monitor-cache-${{ matrix.shard }}-
+      - name: Look
+        env:
+          SHARD: ${{ matrix.shard }}
+          MINUTES: ${{ github.event.inputs.monitor_minutes || '40' }}
+          RELOOK: ${{ github.event.inputs.monitor_relook == 'true' && '--relook-all' || '' }}
+          MONITOR_NEAR: NJ
+          # Seals the cache and the hand-on (never printed); the same secret the quick reader seals its state with.
+          MONITOR_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
+        run: |
+          # shellcheck disable=SC2086
+          node monitor.mjs --shard "$SHARD" --list list.ndjson.gz --plan plan.json --cache monitor-cache.gz --minutes "$MINUTES" --concurrency 32 --browser-room 50 --found "found-$SHARD.bin" --stats "stats-$SHARD.json" $RELOOK
+          # Only counts and sealed bytes leave the runner.
+          rm -f list.ndjson.gz plan.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitor-${{ matrix.shard }}
+          path: |
+            found-${{ matrix.shard }}.bin
+            stats-${{ matrix.shard }}.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  monitor-report:
+    needs: monitor
+    if: ${{ !cancelled() && needs.monitor.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: monitor-s*
+          path: shards
+      - name: The shards added up
+        run: node monitor.mjs --report shards | tee -a "$GITHUB_STEP_SUMMARY"
+      # The hiring systems' public hosts: robots.txt and any published sitemap (counts only).
+      - name: Shared platform lists (robots.txt and sitemaps)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: timeout 600 node monitor.mjs --platforms
+
+  resolve:
+    needs: [plan, monitor]
+    if: ${{ !cancelled() && (github.event.inputs.resolver || 'on') != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
 
@@ -90,16 +291,29 @@ jobs:
           npx playwright install --with-deps chromium
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
 
+      # What the monitor's shards hand on (when they ran): the resolver checks
+      # each against the board's own list and the employer's name, and saves
+      # it through its own path; nothing is looked at twice.
+      - uses: actions/download-artifact@v4
+        if: needs.monitor.result == 'success' || needs.monitor.result == 'failure'
+        continue-on-error: true
+        with:
+          pattern: monitor-s*
+          path: monitor-found
+          merge-multiple: true
+
       - name: Resolve
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          APPLY: ${{ (github.event_name == 'schedule' && ((github.event.schedule != '41 2 * * *' && github.event.schedule != '41 14 * * *') || env.MONITOR_SCHEDULE_WRITES == 'true')) || github.event.inputs.apply == 'true' }}
           MAX_CANDIDATES: ${{ github.event.inputs.max || '400' }}
           PROBE: ${{ github.event.inputs.probe || 'on' }}
           ONLY_SYSTEM: ${{ github.event.inputs.system }}
+          MONITOR_FOUND: ${{ (needs.monitor.result == 'success' || needs.monitor.result == 'failure') && 'monitor-found' || '' }}
+          MONITOR_STATE_KEY: ${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}
         # The addresses asked for by hand are read here, from the request
         # itself: given above as a setting they would be printed at the top
         # of this step, and an address names an employer.

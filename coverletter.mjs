@@ -10,6 +10,7 @@
 
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import { geminiForTitles } from "./answers.mjs";
+import { composeLetter, standsUp } from "./prose.mjs";
 
 /** Is this box, or this upload, asking for a cover letter? */
 export function isCoverLetter(label) {
@@ -114,8 +115,16 @@ POSTING
 RESUME
 {RESUME}`;
 
-/** The letter: the model's where it can be stood behind, the composed one otherwise. */
-export async function writeCoverLetter({ job, profile, resume, apiKey }) {
+/**
+ * The letter: the model's where it can be stood behind (standsBehind, and
+ * every sentence held to the record and the posting: prose.mjs standsUp);
+ * otherwise the in-house letter (prose.mjs composeLetter: the posting's own
+ * requirements met with the record's own lines); otherwise the one put
+ * together here from the resume's lines. `knowledge` is the person's record
+ * ({ profile, roles, search }); without it the profile's own resume is read.
+ */
+export async function writeCoverLetter({ job, profile, resume, apiKey, knowledge = null }) {
+  const know = knowledge ?? { profile };
   if (apiKey && String(resume ?? "").trim().length > 200) {
     try {
       const raw = await geminiForTitles(
@@ -130,10 +139,14 @@ export async function writeCoverLetter({ job, profile, resume, apiKey }) {
         "letter",
       );
       const letter = String(raw ?? "").replace(/^(here'?s?|here is|sure[,!]?|certainly[,!]?)[^\n]*\n+/i, "").replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim();
-      if (standsBehind(letter, { resume, job, profile })) return { text: letter, by: "model" };
+      if (standsBehind(letter, { resume, job, profile }) && standsUp(letter.replace(/I can be reached at [^.]*\.|I am available to start [^.]*\./g, ""), { posting: job, knowledge: know })) return { text: letter, by: "model" };
     } catch {
       /* the allowance is spent, or the model is away: the composed letter stands in */
     }
   }
+  try {
+    const own = composeLetter({ job, profile, knowledge: know });
+    if (own?.text) return { text: own.text, by: "in-house", sources: own.sources };
+  } catch { /* the letter from the resume's lines, below */ }
   return { text: composeCoverLetter({ job, profile, resume }), by: "rules" };
 }

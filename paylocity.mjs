@@ -89,6 +89,16 @@ export async function fillHomeBox(page, el, want) {
   const id = await el.getAttribute("id").catch(() => null);
   const kind = homeBox(id);
   if (!kind || !String(want ?? "").trim()) return { ok: false, how: "not this block" };
+  return fillBox(page, el, kind, want, id === "public-site-address-country");
+}
+
+/**
+ * One box of an address block answered: "line" typed and kept (suggestions
+ * closed unchosen), "pick" chosen only by a line that is exactly the answer.
+ * A country pick is never chosen: what the page drew is left as it is.
+ */
+export async function fillBox(page, el, kind, want, isCountry = false) {
+  if (!String(want ?? "").trim()) return { ok: false, how: "nothing to give" };
   if (kind === "line") {
     await el.click({ timeout: 3000 }).catch(() => {});
     await el.fill("", { timeout: 3000 }).catch(() => {});
@@ -106,7 +116,7 @@ export async function fillHomeBox(page, el, want) {
   // Country: the general reading of its label ("...-address-country") asks
   // for the street, never a country. What the page itself drew is left as it
   // is, and nothing is chosen for the person.
-  if (id === "public-site-address-country") return { ok: false, how: before ? "the page's own choice left as it is" : "nothing chosen (no country asked of the record here)" };
+  if (isCountry) return { ok: false, how: before ? "the page's own choice left as it is" : "nothing chosen (no country asked of the record here)" };
   await el.click({ timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(500);
   // Only lines drawn after the press, visible, whose words are exactly the answer.
@@ -130,4 +140,94 @@ export async function fillHomeBox(page, el, want) {
   const after = drawnChoice(await drawn(el));
   const held = String(await el.inputValue().catch(() => "")).trim();
   return { ok: sameChoice(after, want) || sameChoice(held, want), how: "chosen from its list" };
+}
+
+// ---------------------------------------------------------------------------
+// A previous employer's address block (employerhistory.mjs).
+//
+// The work-history part of the application repeats the address block for
+// each employer. Its boxes are told apart from the home block's by their ids
+// (the home block's are exactly HOME_ADDRESS) and tied to an employer by the
+// employer's name box in the same part of the form. Only an address the
+// person confirmed, or one their own town for the role settled, is given;
+// nothing else is typed, and the home address never is.
+
+/** Which box of an address block an id or label is: line, line2, city, pick, zip, country, county; null otherwise. */
+export function addressKind(id, label = "") {
+  const s = `${String(id ?? "")} ${String(label ?? "")}`.toLowerCase();
+  if (!/address|street|city|state|zip|postal|country|county/.test(s)) return null;
+  if (/country/.test(s)) return "country";
+  if (/county/.test(s)) return "county";
+  if (/address[-_ ]?(line)?[-_ ]?2\b|address-2|suite|apt/.test(s)) return "line2";
+  if (/address[-_ ]?(line)?[-_ ]?1\b|address-1|street/.test(s)) return "line";
+  if (/\bcity\b|-city/.test(s)) return "city";
+  if (/zip|postal/.test(s)) return "zip";
+  if (/\bstate\b|-state|us-state|province|region/.test(s)) return "pick";
+  return null;
+}
+
+/** A work-history entry's number from a box's id or name ("public-candidate-work-history-address-1-city" -> "1"), or null. */
+export function historyEntry(idOrName) {
+  const m = String(idOrName ?? "").match(/work-?history[-_.\[]*(?:address[-_.]*)?(\d+)/i);
+  return m ? m[1] : null;
+}
+
+/**
+ * Which block an address box belongs to:
+ *   null                         the home block (public-site-address-*) or no block found;
+ *   { kind: "history", employer, city, entry }  a previous employer's block: the
+ *                                employer's name as typed in that entry (or "" where
+ *                                none is found) and that entry's own City box;
+ *   { kind: "other" }            another block (education, references): never given
+ *                                the home address; left as it is.
+ * Production ids (rehearsal 46551627621): the home block public-site-address-*,
+ * a work-history entry public-candidate-work-history-address-<n>-{country,
+ * address-1, address-2, city, county, us-state, zip}, and education blocks.
+ */
+export async function historyBlockOf(el) {
+  return el
+    .evaluate((n) => {
+      const id = n.id ?? "";
+      const name = n.getAttribute("name") ?? "";
+      if (/^public-site-address-/.test(id)) return null;
+      const labelOf = (x) => {
+        const xid = x.getAttribute("id");
+        const l = (xid && document.querySelector(`label[for="${CSS.escape(xid)}"]`)) || x.closest("label");
+        return `${l?.innerText ?? ""} ${x.getAttribute("aria-label") ?? ""} ${x.getAttribute("name") ?? ""} ${xid ?? ""}`.toLowerCase();
+      };
+      const isEmployer = (x) => /\b(employer|company|organi[sz]ation|business)( ?name)?\b|employer-?name|company-?name/.test(labelOf(x)) && !/address|phone|email|city|state|zip|country|county|website|url|supervisor|manager|contact/.test(labelOf(x));
+      const boxes = [...document.querySelectorAll("input:not([type=hidden]), select")];
+      const entry = (`${id} ${name}`.match(/work-?history[-_.[]*(?:address[-_.]*)?(\d+)/i) ?? [])[1];
+      if (entry !== undefined) {
+        const sameEntry = (x) => {
+          const t = `${x.id ?? ""} ${x.getAttribute("name") ?? ""}`;
+          return /work-?history|employment|experience/i.test(t) && new RegExp(`(^|\\D)${entry}(\\D|$)`).test(t.replace(/address-[12]\b/gi, ""));
+        };
+        const emp = boxes.find((x) => x !== n && sameEntry(x) && isEmployer(x));
+        const city = boxes.find((x) => sameEntry(x) && /(^|-)city$|\bcity\b/.test(labelOf(x)) && /address/i.test(x.id ?? ""));
+        return { kind: "history", entry, employer: String(emp?.value ?? "").trim().slice(0, 120), city: String(city?.value ?? "").trim().slice(0, 60) };
+      }
+      if (/education|school|college|reference/i.test(`${id} ${name}`)) return { kind: "other" };
+      let box = n.parentElement;
+      for (let d = 0; box && d < 10; d++, box = box.parentElement) {
+        if (box.querySelector("#public-site-address-address-1")) return null;
+        const near = [...box.querySelectorAll("input:not([type=hidden]), select")].filter((x) => x !== n);
+        const emp = near.find(isEmployer);
+        if (!emp) continue;
+        const city = near.find((x) => /\bcity\b|-city/.test(labelOf(x)));
+        return { kind: "history", entry: null, employer: String(emp.value ?? "").trim().slice(0, 120), city: String(city?.value ?? "").trim().slice(0, 60) };
+      }
+      return null;
+    })
+    .catch(() => null);
+}
+
+/** The ids of a work-history entry's boxes that are not its address, as shapes (digits as #), for the tracker. */
+export async function historyEntryShapes(page) {
+  return page
+    .evaluate(() => [...new Set([...document.querySelectorAll("input:not([type=hidden]), select, textarea")]
+      .map((x) => `${x.id || x.getAttribute("name") || ""}`)
+      .filter((t) => /work-?history|employment/i.test(t) && !/address/i.test(t))
+      .map((t) => t.replace(/\d+/g, "#").replace(/[^a-z#._-]/gi, "").slice(0, 60)))].slice(0, 30))
+    .catch(() => []);
 }

@@ -48,9 +48,23 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-latest
+    # 237 s at two people, every step a loop over the people (docs/SCALE.md
+    # says when this needs parts or more time).
     timeout-minutes: 30
+    # Scale switches (docs/SCALE.md), read by forusers.mjs; each off while
+    # its repository variable is unset: the people this configuration serves
+    # (FORUSERS_CAPACITY, a number or "auto"), and no person's turn started
+    # without the job's time or the database's room for it (FORUSERS_BACKPRESSURE=1).
+    env:
+      FORUSERS_CAPACITY: ${{ vars.FORUSERS_CAPACITY || '' }}
+      FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
+      FORUSERS_JOB_MIN: "30"
     steps:
       - uses: actions/checkout@v4
+      # When the job started, for FORUSERS_BACKPRESSURE: every step below is
+      # a turn of the same job's time.
+      - name: The job's start, for backpressure
+        run: echo "ROUND_STARTED_AT=$(date -u +%s)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: "20"

@@ -43,6 +43,10 @@ export function workAvailability(profile) {
 export function asksAvailability(question) {
   const q = String(question ?? "").toLowerCase();
   if (/\b(start|begin|join)\b/.test(q) && !/\b(shift|time|day)s? (do|would|can)\b/.test(q)) return false;
+  // fc/answers: a vehicle, a car or transportation is not when the person can work or travel.
+  if (/\b(vehicle|car|automobile|transportation|driver|drivers|licen[cs]e)\b/.test(q)) return false;
+  // fc/answers: a day by name ("able to work on Sundays?") is asked the same way.
+  if (/\bwork\b/.test(q) && /\b(mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?)\b/.test(q)) return true;
   return /\b(availab\w*|which days|what days|days (of the week )?(are|can|would)|what times?|which times?|time of day|shifts?|weekends?|overnight|nights?|evenings?|overtime|hours (per|a|each) week|weekly hours|desired hours|full[- ]?time|part[- ]?time|travel)\b/.test(q);
 }
 

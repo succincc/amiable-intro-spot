@@ -28,6 +28,7 @@ import { workdayPage } from "./selftest-workday.mjs";
 import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
 import { servePaylocity, PAYLOCITY_PATH, SEEN as PAYLOCITY_SEEN, resetSeen as resetPaylocitySeen } from "./selftest-paylocity.mjs";
+import { serveUkg, SEEN as UKGX, resetSeen as resetUkgx, UKG_SAVED_PASSWORD } from "./selftest-ukg.mjs";
 import { serveAgentFixture, SEEN as AGENT_SEEN, resetSeen as resetAgentSeen, stubModel, promptLists, OFF_CHAIN, RESOLVE_TEST } from "./agentfixtures.mjs";
 
 const CODE = "48213907";
@@ -49,7 +50,7 @@ const GREENHOUSE_FORM = `<!doctype html><html><body>
   <p><label for="question_1">Tell us a bit about why you're applying to work here. What excited you about this role? *</label>
      <textarea id="question_1" name="question_1" required></textarea></p>
   <fieldset>
-    <legend>By clicking "accept," you agree that any disputes related to your application will be resolved by binding arbitration. *</legend>
+    <legend>By clicking "accept," you acknowledge that you have read the candidate privacy notice. *</legend>
     <input type="checkbox" id="q2" name="question_2[]" aria-required="true"> <label for="q2">Accept</label>
   </fieldset>
 
@@ -184,9 +185,11 @@ const QUALS_FORM = `<!doctype html><html><head><title>Receiving Associate</title
 </body></html>`;
 
 // A posting behind a human check a person must operate: never got round,
-// set out for the person with what was seen written down.
+// set out for the person with what was seen written down. The widget draws
+// its frame, as hCaptcha's does: an empty widget box is not a challenge
+// (humangate.mjs, the owner's rule of 1 Dec: rendered, or none).
 const CHECK_PAGE = `<!doctype html><html><head><title>Stock Lead</title></head><body>
-<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc">I am human</div>
+<h1>Stock Lead</h1><div class="h-captcha" data-sitekey="x" style="width:303px;height:78px;border:1px solid #ccc"><iframe src="/hcaptcha/checkbox.html#frame=checkbox&id=x" title="Widget containing checkbox for hCaptcha security challenge" width="303" height="78" frameborder="0"></iframe></div>
 <form id="f"><p><label for="fn">First Name *</label><input id="fn" required></p><p><button type="submit">Submit</button></p></form>
 <script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); fetch("/check/pressed", { method: "POST" }); });</script>
 </body></html>`;
@@ -932,6 +935,11 @@ let ukgSignups = 0;
 let ukgThirdParty = 0;
 let regionsGot = null;
 let codeRequests = 0;
+// The code the test's mailbox last handed out: the one a fixture board "emailed".
+let lastCodeSent = null;
+// UKG account fixtures (selftest-ukg.mjs): the accounts on file, by board, and what was saved.
+const UKG_ON_FILE = /ukgsignin|ukglocked/i;
+const UKGX_SAVED = [];
 let plainGot = null;
 let qualsGot = null;
 let wdGot = null;
@@ -1014,6 +1022,12 @@ let hiddenStepsEarly = 0;
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
 let agentStub = "oracle";
 const agentAsked = { agent: 0, other: 0 };
+// Employer-history cases: the person's roles (experience rows) and their stored
+// employer addresses; null addresses = the table is not there yet. Made up.
+const HIST = { experience: [], addresses: [], saved: [] };
+const histReset = (experience = [], addresses = []) => { HIST.experience = experience; HIST.addresses = addresses; HIST.saved = []; };
+const FIXTURE_ROLE = { company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025", details: "" };
+const histRow = (over = {}) => ({ employer_key: "fixture goods", employer: "Fixture Goods LLC", branch_key: "toms river|NJ", role_city: "Toms River", role_state: "NJ", status: "confirmed", street: "200 Fixture Way", street2: null, city: "Toms River", region: "NJ", postal_code: "08753", source: "person", reason: null, options: [], ...over });
 const server = http.createServer((req, res) => {
   if (serveAgentFixture(req, res, server.address().port)) return;
   const url = new URL(req.url, "http://x");
@@ -1299,13 +1313,38 @@ const server = http.createServer((req, res) => {
     codeRequests++;
     // A fresh code each time, as a real portal sends: the applier will not
     // type one it has typed before.
-    return send("application/json", JSON.stringify({ code: codeRequests === 1 ? CODE : `4821${String(codeRequests).padStart(4, "0")}` }));
+    lastCodeSent = codeRequests === 1 ? CODE : `4821${String(codeRequests).padStart(4, "0")}`;
+    return send("application/json", JSON.stringify({ code: lastCodeSent }));
   }
   if (url.pathname.startsWith("/auth/v1/")) {
     return send(
       "application/json",
       JSON.stringify({ access_token: "selftest", refresh_token: "selftest", expires_in: 3600, user: { id: "selftest" } }),
     );
+  }
+  if (serveUkg(req, res, url, { code: () => lastCodeSent })) return;
+  if (url.pathname === "/rest/v1/site_accounts") {
+    if (req.method === "POST") {
+      let b = "";
+      req.on("data", (d) => (b += d));
+      req.on("end", () => { try { UKGX_SAVED.push(...[].concat(JSON.parse(b))); } catch { /* none */ } send("application/json", "", 201); });
+      return;
+    }
+    const host = decodeURIComponent(url.searchParams.get("host") ?? "").replace(/^eq\./, "");
+    const made = UKGX_SAVED.filter((r) => r.host === host).slice(-1);
+    return send("application/json", JSON.stringify(UKG_ON_FILE.test(host) ? [{ host, email: "sam.fixture@example.com", password: UKG_SAVED_PASSWORD, status: "active" }] : made));
+  }
+  // The person's roles and stored employer addresses for the employer-history cases (employerhistory.mjs).
+  if (url.pathname === "/rest/v1/experience") return send("application/json", JSON.stringify(HIST.experience));
+  if (url.pathname === "/rest/v1/employer_addresses") {
+    if (HIST.addresses === null) return send("application/json", JSON.stringify({ code: "PGRST205", message: "Could not find the table 'public.employer_addresses' in the schema cache" }), 404);
+    if (req.method === "POST") {
+      let b = "";
+      req.on("data", (d) => (b += d));
+      req.on("end", () => { try { HIST.saved.push(JSON.parse(b)); } catch { /* none */ } send("application/json", "", 201); });
+      return;
+    }
+    return send("application/json", JSON.stringify(HIST.addresses));
   }
   if (url.pathname.startsWith("/rest/v1/")) return send("application/json", "[]");
   if (url.pathname.startsWith("/api/")) return send("application/json", "{}");
@@ -1342,7 +1381,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory, setDryRunForTests } = await import("./apply.mjs");
 const { PAY_FLOOR_QUESTION } = await import("./pay.mjs");
 const { selfIdPrefs, maskSelfId, SELFID_ITEM } = await import("./selfid.mjs");
 const { noteWithAsks } = await import("./intel.mjs");
@@ -1529,11 +1568,13 @@ const profile = {
     ["Is the compensation for this role acceptable to you?", { ...us, salary_expectation: 36000 }, job("", { salary_text: "$45,000 - $50,000 a year" }), "Yes"],
     ["Is the compensation for this role acceptable to you?", { ...us, salary_expectation: 36000 }, job(""), null],
     ["What is your desired hourly rate?", { ...us, salary_expectation: 52000 }, job(""), "25"],
-    // Self-identification: nothing chosen for the person; their standing choice where they made one.
-    ["Gender", us, job(""), null],
-    ["Veteran Status", { ...us, veteran_status: "I do not wish to answer" }, job(""), null],
-    ["Disability Status", us, job(""), null],
-    ["What is your sexual orientation?", us, job(""), null],
+    // Self-identification: nothing substantive chosen for the person; where they made no choice, the form's own
+    // decline (the owner's decision of 1 Dec, granted: resolveall.mjs declineUnchosen); their standing choice where
+    // they made one; "ask me each time" stays theirs.
+    ["Gender", us, job(""), "Decline to self-identify"],
+    ["Veteran Status", { ...us, veteran_status: "I do not wish to answer" }, job(""), "I do not wish to answer"],
+    ["Disability Status", us, job(""), "I do not want to answer"],
+    ["What is your sexual orientation?", us, job(""), "Decline to self-identify"],
     ["Gender", { ...us, ...DECLINES_ALL }, job(""), "Decline to self-identify"],
     ["Disability Status", { ...us, ...DECLINES_ALL }, job(""), "I do not want to answer"],
     ["What is your sexual orientation?", { ...us, ...DECLINES_ALL }, job(""), "Decline to self-identify"],
@@ -1891,7 +1932,8 @@ const cases = [
     name: "workday sign-in step: a Create Account/Sign In step with the posting's title, a language picker its one control and its boxes behind Sign in with email, is taken as the wall it is; an account is made and the posting requeued, no third party pressed",
     job: { id: "selftest-wdsi", url: `${WORKDAY}/wdsi/job`, apply_url: `${WORKDAY}/wdsi/job`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { create_accounts: true },
-    before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; },
+    // No account on file for this portal at the start (the stub keeps what a case saves since 4038b12, as the database does).
+    before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; UKGX_SAVED.length = 0; },
     expect: (o) =>
       wdsiThirdParty ? "a third party's sign-in was pressed"
       : /no submit button/i.test(String(o.note ?? "")) ? `reported as before: ${String(o.note ?? "").slice(0, 100)}`
@@ -1922,7 +1964,8 @@ const cases = [
     name: "workday sign-in step, then the application in the same window: a portal that keeps the session after the account is made is applied to in that run, not requeued to meet the wall again",
     job: { id: "selftest-wdsk", url: `${WORKDAY}/wdsk/job`, apply_url: `${WORKDAY}/wdsk/job`, title: "Receiving Lead", company: "Example Freight Two", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
     profile: { create_accounts: true },
-    before: () => { acctCreated = null; acctGot = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; wdskSeen.length = 0; },
+    // No account on file for this portal at the start (the case before it made one on the same host).
+    before: () => { acctCreated = null; acctGot = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; wdskSeen.length = 0; UKGX_SAVED.length = 0; },
     check: () =>
       wdsiThirdParty ? "a third party's sign-in was pressed"
       : !acctCreated ? `no account was made (apply page served ${JSON.stringify(wdskSeen)})`
@@ -2004,6 +2047,129 @@ const cases = [
       : ukgThirdParty ? "a third party's sign-in was pressed"
       : null,
   },
+  // UKG accounts, certified synthetically before UKG_ACCOUNTS is ever on
+  // (owner decision 5; ukgflow.mjs, selftest-ukg.mjs). Run by name or with
+  // SELFTEST_SLOW=1: the switch is off, so the gate before a round has
+  // nothing of these to guard.
+  {
+    name: "ukg account: sign-up — an email and a password made for this board alone (never the person's own), the code it emailed read from the person's mailbox and typed once, the board's registration, then the application sent once; Continue with Google never pressed",
+    job: { id: "selftest-ukgx-signup", url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    // Written as its own ending (expect), not a send: the path is behind a
+    // switch that is off, so it does not make UKG a working application in
+    // the coverage table (coverage.mjs) until production shows one.
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.signups !== 1 ? `signed up ${UKGX.signups} time(s)`
+      : UKGX.codes.length !== 1 || UKGX.codes[0] !== lastCodeSent ? `codes typed: ${UKGX.codes.length}, the mailbox's: ${UKGX.codes[0] === lastCodeSent}`
+      : UKGX.registered !== 1 || UKGX.registeredName !== "Sam Fixture" ? "the board's registration was not the person's name, once"
+      : !UKGX.signupPassword || UKGX.signupPassword === process.env.APPLYPILOT_PASSWORD || UKGX.signupPassword.length < 16 ? "the board's password was not one made for it (16+ characters, not the person's own)"
+      : !UKGX_SAVED.some((r) => r.status === "active" && r.password === UKGX.signupPassword) ? "the account was not saved as active with the password the board was given"
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "ukg account: not a human check (humangate.mjs) — a check's script tag that draws nothing, an invisible widget and a cookie banner on the sign-in and sign-up, and the emailed-code step: the account is made and the application sent once",
+    job: { id: "selftest-ukgx-script", url: `${UKG}/UKGSCRIPT/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSCRIPT/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.signups !== 1 ? `signed up ${UKGX.signups} time(s)`
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "ukg account: sign-in — the account on file for this board signed in to with its own saved password, then the application sent once; no sign-up, no code",
+    job: { id: "selftest-ukgx-signin", url: `${UKG}/UKGSIGNIN/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNIN/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+      : UKGX.loginOk !== 1 ? `signed in ${UKGX.loginOk} time(s)`
+      : UKGX.signups || UKGX.codes.length || UKGX.thirdParty ? `sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}, third party ${UKGX.thirdParty}`
+      : null,
+  },
+  {
+    name: "ukg account: a wrong code — the board refuses the emailed code: typed once, never guessed again, no registration, nothing sent; the person is told",
+    job: { id: "selftest-ukgx-wrong", url: `${UKG}/UKGWRONG/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGWRONG/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.codes.length !== 1 ? `${UKGX.codes.length} code(s) typed`
+      : UKGX.registered ? "the registration went on after a refused code"
+      : !/refused the code/.test(String(o.note ?? "")) ? `the note does not say why: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "ukg account: a locked account — the board says the account on file is locked: nothing reset, nothing made again, nothing sent; the person is told",
+    job: { id: "selftest-ukgx-locked", url: `${UKG}/UKGLOCKED/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGLOCKED/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: true },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; process.env.UKG_RESET = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; delete process.env.UKG_RESET; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.logins !== 1 ? `${UKGX.logins} sign-in(s) sent`
+      : UKGX.signups || UKGX.resets ? `sign-ups ${UKGX.signups}, resets ${UKGX.resets}`
+      : !/locked/.test(String(o.note ?? "")) ? `the note does not say why: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "ukg account: a human check on the sign-in — stopped before anything is typed: no sign-in, no sign-up, nothing sent; the person's",
+    job: { id: "selftest-ukgx-captcha", url: `${UKG}/UKGCAPTCHA/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGCAPTCHA/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.typed || UKGX.logins || UKGX.signups || UKGX.thirdParty ? `typed ${UKGX.typed}, sign-ins ${UKGX.logins}, sign-ups ${UKGX.signups}, third party ${UKGX.thirdParty}`
+      : null,
+  },
+  {
+    name: "ukg account: the owner's controlled test (decision 6) — a rehearsal: one account made (code from the mailbox, registration), signed in again on a second visit in a fresh browser, the record printed; no application filled or sent",
+    job: { id: "selftest-ukgx-test", url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    // The owner's authorisation stands in for the switch: create_accounts is off here on purpose.
+    profile: { create_accounts: false, account_recovery: false },
+    slow: true,
+    before: () => { process.env.UKG_ACCOUNTS = "1"; process.env.UKG_ACCOUNT_TEST = "1"; setDryRunForTests(true); resetUkgx(); UKGX_SAVED.length = 0; },
+    after: () => { delete process.env.UKG_ACCOUNTS; delete process.env.UKG_ACCOUNT_TEST; setDryRunForTests(false); },
+    expect: (o) =>
+      o.status !== "needs_help" || o.help_reason !== "dry_run" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits ? `an application was sent (${UKGX.submits})`
+      : UKGX.signups !== 1 || UKGX.codes.length !== 1 || UKGX.registered !== 1 ? `sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}, registrations ${UKGX.registered}`
+      : UKGX.loginOk !== 1 ? `signed in again ${UKGX.loginOk} time(s) on the second visit`
+      : UKGX.thirdParty ? "a third party's sign-in was pressed"
+      : null,
+  },
+  {
+    name: "ukg account: switched off (UKG_ACCOUNTS unset), a board that takes only accounts is the person's: nothing typed, no account made, nothing sent",
+    job: { id: "selftest-ukgx-off", url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, apply_url: `${UKG}/UKGSIGNUP/JobBoard/7c7c/OpportunityDetail?opportunityId=2`, title: "Dock Clerk", company: "Board Co", ats: "ukg", location: "Princeton, NJ", description: "Requirements: deliveries." },
+    profile: { create_accounts: true, account_recovery: false },
+    before: () => { delete process.env.UKG_ACCOUNTS; resetUkgx(); UKGX_SAVED.length = 0; },
+    expect: (o) =>
+      o.status === "applied" || UKGX.submits ? `it was sent (${UKGX.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.typed || UKGX.logins || UKGX.signups || UKGX.codes.length ? `typed ${UKGX.typed}, sign-ins ${UKGX.logins}, sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}`
+      : null,
+  },
   // Faults, put there on purpose. These pass when the application is NOT
   // written down as sent, and when the failure is an answer and not a crash.
   {
@@ -2083,12 +2249,13 @@ const cases = [
     },
   },
   {
-    name: "former default: workday disclosures the form insists on, and no standing choice made — nothing is declined or chosen for the person, and the application waits for them",
+    name: "former default: workday disclosures the form insists on, no standing choice made, and the owner's decline switch off (SELFID_DECLINE_UNCHOSEN=0) — nothing is declined or chosen for the person, and the application waits for them",
     job: wdNoChoice,
     // The columns as a person who never opened Settings has them: defaults, which are no choice.
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...withChoices({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer" }, []) },
-    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
-    after: strict.after,
+    // The owner's decision of 1 Dec (granted) declines a self-identification nobody chose; its off switch keeps the rule before it.
+    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; process.env.SELFID_DECLINE_UNCHOSEN = "0"; },
+    after: () => { delete process.env.SELFID_DECLINE_UNCHOSEN; return strict.after(); },
     expect: (o) => {
       const last = wdRefused[wdRefused.length - 1];
       return o.status === "applied" || wdGot ? "it was sent with a choice nobody made"
@@ -2104,7 +2271,7 @@ const cases = [
     },
   },
   {
-    name: "former default: workday disclosures that may be left empty, and no standing choice made — left empty, and sent",
+    name: "former default: workday disclosures, no standing choice made — the form's own decline chosen for each (the owner's decision of 1 Dec), nothing substantive, and sent",
     job: { id: "selftest-wd-optional", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=optional`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=optional`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...withChoices({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer" }, []) },
     before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
@@ -2113,7 +2280,7 @@ const cases = [
       const g = wdGot;
       return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
         : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => `${r.step}: ${r.empty.length}`))}`
-        : g.gender || g.veteranStatus || g.ethnicity || g.disabilityStatus ? `something was chosen for the person: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity, g.disabilityStatus])}`
+        : [g.gender, g.veteranStatus, g.ethnicity].some((v) => !/do not wish|decline|prefer not/i.test(v ?? "")) || !/do not want to answer|do not wish/i.test(g.disabilityStatus ?? "") ? `a disclosure was not the form's own decline: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity, g.disabilityStatus])}`
         : !g.agreementCheckbox || g.name !== "Sam Fixture" ? "the rest of the screens were not answered"
         : null;
     },
@@ -2424,6 +2591,63 @@ const cases = [
       : null,
   },
   {
+    name: "paylocity: work history — a previous employer's address the person confirmed is typed into that employer's block (street, city, state by its exact line, zip), the home block keeps the home address, sent once",
+    job: { id: "selftest-paylocity-wh-confirmed", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4421?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4421?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], [histRow()]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.wh?.line1 !== "200 Fixture Way" ? `the work-history block's line holds ${JSON.stringify(PAYLOCITY_SEEN.got?.wh?.line1)}`
+      : PAYLOCITY_SEEN.got?.wh?.city !== "Toms River" || PAYLOCITY_SEEN.got?.wh?.zip !== "08753" || PAYLOCITY_SEEN.got?.wh?.state !== "New Jersey" ? `the work-history block holds ${JSON.stringify(PAYLOCITY_SEEN.got?.wh)}`
+      : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" || PAYLOCITY_SEEN.got?.city !== "Princeton" ? "the home block does not hold the home address"
+      : null,
+  },
+  {
+    name: "paylocity: work history — an exact branch (the only published location in the town the person's own history names, stored as resolved) is typed, sent once",
+    job: { id: "selftest-paylocity-wh-resolved", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4422?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4422?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], [histRow({ status: "resolved", source: "employer_site", street: "12 Harbor Rd", postal_code: "08754" })]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.wh?.line1 !== "12 Harbor Rd" || PAYLOCITY_SEEN.got?.wh?.zip !== "08754" ? `the work-history block holds ${JSON.stringify(PAYLOCITY_SEEN.got?.wh)}`
+      : null,
+  },
+  {
+    name: "paylocity: work history — an ambiguous branch (asked of the person, two published locations offered) is never typed: the block stays empty, the posting waits for the person with the reason, nothing sent",
+    job: { id: "selftest-paylocity-wh-asked", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4423?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4423?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], [histRow({ status: "asked", street: null, city: null, region: null, postal_code: null, source: null, reason: "2 published locations in the town on the person's history", options: [{ id: "o1", street: "12 Harbor Rd", city: "Toms River", state: "NJ", zip: "08754", source: "employer_site" }, { id: "o2", street: "90 Mill St", city: "Toms River", state: "NJ", zip: "08753", source: "employer_site" }] })]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
+      : /12 Harbor|90 Mill/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? "an offered location was typed before the person chose"
+      : null,
+  },
+  {
+    name: "paylocity: work history — never a guess: with the address table not there yet, or a confirmed address on file only for another employer, the block is left empty (never the home address), the posting waits, nothing sent",
+    job: { id: "selftest-paylocity-wh-guess", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4424?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4424?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE, { company: "Other Works Inc", title: "Clerk", location: "Trenton, NJ", start_date: "2016", end_date: "2018" }], [histRow({ employer_key: "other works", employer: "Other Works Inc", branch_key: "trenton|NJ", role_city: "Trenton", street: "5 Other Ave", city: "Trenton", postal_code: "08608" })]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : /5 Other|Trenton|1 Main|Princeton|08540/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? `the work-history block was given ${JSON.stringify(PAYLOCITY_SEEN.wh)}`
+      : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
+      : null,
+  },
+  {
+    name: "paylocity: work history — with the private address table not there yet (migration not applied), the block stays the person's: nothing typed, nothing sent",
+    job: { id: "selftest-paylocity-wh-notable", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4425?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4425?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], null); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : /\d/.test(String(PAYLOCITY_SEEN.wh?.line1 ?? "")) || PAYLOCITY_SEEN.wh?.zip ? `the work-history block was given ${JSON.stringify(PAYLOCITY_SEEN.wh)}`
+      : null,
+  },
+  {
     name: "paylocity: a board whose Apply opens a sign-in with a password box and no form is the person's sign-in: nothing typed, nothing sent",
     job: { id: "selftest-paylocity-signin", url: `${base}${PAYLOCITY_PATH}/Details/4412?mode=signin`, apply_url: `${base}${PAYLOCITY_PATH}/Details/4412?mode=signin`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },
@@ -2477,7 +2701,7 @@ if (Number(process.env.ENDURANCE_ROUNDS) > 0) {
     try {
       outcome = await Promise.race([
         // A posting of its own each time: one already pressed is never pressed again.
-        applyToJob(context, { ...c.job, id: `${c.job.id}-${Date.now()}-${Math.random()}` }, { ...profile, ...(c.profile ?? {}) }, []),
+        applyToJob(context, { ...withSource(c.job), id: `${c.job.id}-${Date.now()}-${Math.random()}` }, { ...profile, ...(c.profile ?? {}) }, []),
         new Promise((_, no) => setTimeout(() => no(new Error("took longer than 4 minutes")), 240_000)),
       ]);
     } catch (e) {
@@ -2525,6 +2749,11 @@ let listening = false;
 }
 
 let failed = 0;
+// A posting as the database holds it carries how it was found (jobs.source): an employer's own hiring system's feed
+// gives its name. The fixtures are employer-site postings found that way, so "How did you hear about us?" is answered
+// from the record (owner decision, 1 Dec; formintel.mjs); a fixture may still set its own source, or null for unknown.
+const withSource = (job) => (job && !("source" in job) ? { ...job, source: job.ats ?? "employer_site" } : job);
+
 // SELFTEST_ONLY=<words>: only the cases whose name holds them, for working
 // on one; the gate runs them all.
 // TEST_SHARD=i/n: one part of them (shards.mjs runs all parts at once;
@@ -2541,7 +2770,7 @@ for (const c of chosen) {
   let outcome;
   try {
     outcome = await Promise.race([
-      applyToJob(context, c.job, { ...profile, ...(c.profile ?? {}) }, []),
+      applyToJob(context, withSource(c.job), { ...profile, ...(c.profile ?? {}) }, []),
       new Promise((_, no) => setTimeout(() => no(new Error("took longer than 4 minutes")), 240_000)),
     ]);
   } catch (e) {

@@ -59,14 +59,16 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
+import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, roundEnv, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all"];
+// The scale switches (docs/SCALE.md): asked for by name, not part of "all".
+const SCALE = ["partition", "fair-order", "backpressure"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
-for (const w of WANT) if (!ALL.includes(w)) { console.error(`unknown scenario: ${w} (known: ${ALL.join(", ")})`); process.exit(2); }
+for (const w of WANT) if (!ALL.includes(w) && !SCALE.includes(w)) { console.error(`unknown scenario: ${w} (known: ${[...ALL, ...SCALE].join(", ")})`); process.exit(2); }
 
 // ---------------------------------------------------------------------------
 // Synthetic people, keys and secrets
@@ -624,6 +626,78 @@ SCENARIOS["fair-share"] = async (n) => {
   };
 };
 
+// Scale (docs/SCALE.md). A round in two parts by person (FORUSERS_SHARD):
+// part 0 serves the owner and its own people and nobody else; part 1 the
+// rest; between them everybody once, nothing twice.
+SCENARIOS["partition"] = async (n) => {
+  const { shardOf } = await import("../../partition.mjs");
+  await stack(n, 4);
+  const partOf = (i) => (i === 0 ? 0 : shardOf(uid(i), 2));
+  const appliedBy = () => new Set(jobsByPerson().filter((j) => j.kind === "ordinary" && j.status === "applied").map((j) => j.person - 1));
+  const r0 = await round(guarded(`${TMP}/net-part.jsonl`, { FORUSERS_SHARD: "0/2" }));
+  const after0 = appliedBy();
+  const r1 = await round(guarded(`${TMP}/net-part.jsonl`, { FORUSERS_SHARD: "1/2" }));
+  const after1 = appliedBy();
+  const c = await check(n);
+  const in0 = people(n).filter((i) => partOf(i) === 0);
+  return {
+    counts: { exit: [r0.code, r1.code], part0: in0.length, part1: n - in0.length, servedByPart0: after0.size, servedInAll: after1.size, ordinaryApplied: c.ordinaryApplied, ordinary: c.ordinary, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails },
+    checks: {
+      bothPartsHadPeople: in0.length > 0 && in0.length < n,
+      part0ServedOnlyItsOwn: [...after0].every((i) => partOf(i) === 0) && in0.every((i) => after0.has(i)),
+      everybodyOnceBetweenThem: people(n).every((i) => after1.has(i)) && c.ordinaryApplied === c.ordinary,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r0.code === 0 && r1.code === 0,
+    },
+  };
+};
+
+// Least served today first (FORUSERS_FAIR=1): a person already at their own
+// daily cap is not started at all; everybody else is served as before.
+SCENARIOS["fair-order"] = async (n) => {
+  const full = n - 1;
+  await stack(n, 4, { extraSql: `update search_config set daily_cap = 1 where user_id = ${q(uid(full))};
+    update jobs set status = 'applied', applied_at = now() where id = (select id from jobs where user_id = ${q(uid(full))} and url not like '%?%' order by url limit 1);` });
+  const r = await round(guarded(`${TMP}/net-fairorder.jsonl`, { FORUSERS_FAIR: "1" }));
+  const ordinary = jobsByPerson().filter((j) => j.kind === "ordinary");
+  const per = people(n).map((i) => ordinary.filter((j) => j.person === i + 1 && j.status === "applied").length);
+  const subs = await portalGet("/_stats");
+  const fullSent = subs.filter((s) => personOfPosting(s.posting) === full + 1).length;
+  return {
+    counts: { exit: r.code, saidOrder: /fair order: \d+ people, least served today first; 1 already at their own daily cap, not started/.test(r.log), appliedPerPerson: per, sentForTheOneAtCap: fullSent, sent: subs.length, sentTwice: subs.length - new Set(subs.map((s) => s.posting)).size },
+    checks: {
+      saidWhy: /1 already at their own daily cap, not started/.test(r.log),
+      atCapNotStarted: fullSent === 0 && per[full] === 1,
+      everyoneElseServed: per.every((x, i) => i === full || x === 2),
+      nothingTwice: subs.length === new Set(subs.map((s) => s.posting)).size,
+      roundComplete: r.code === 0,
+    },
+  };
+};
+
+// Backpressure (FORUSERS_BACKPRESSURE=1): with the database past its line, or
+// the job's time too short for a turn, no turn is started and the round says
+// why; with room, the same round goes on as before.
+SCENARIOS["backpressure"] = async (n) => {
+  await stack(n, 4);
+  const rDb = await round(guarded(`${TMP}/net-bp.jsonl`, { FORUSERS_BACKPRESSURE: "1", SCALE_DB_BYTES: String(1024 * 1024) }));
+  const sentDb = (await portalGet("/_stats")).length;
+  const rTime = await round(guarded(`${TMP}/net-bp.jsonl`, { FORUSERS_BACKPRESSURE: "1", FORUSERS_JOB_MIN: "10" }));
+  const sentTime = (await portalGet("/_stats")).length;
+  const rRoom = await round(guarded(`${TMP}/net-bp.jsonl`, { FORUSERS_BACKPRESSURE: "1" }));
+  const c = await check(n);
+  return {
+    counts: { exit: [rDb.code, rTime.code, rRoom.code], sentWithTheDatabaseFull: sentDb, sentWithNoTime: sentTime, ordinaryApplied: c.ordinaryApplied, ordinary: c.ordinary, sentTwice: c.sentTwice, inHand: Number(psql("select count(*) from jobs where status = 'applying'")) },
+    checks: {
+      databaseLineStopsAndSaysWhy: sentDb === 0 && /backpressure: stopped claiming after 0 of \d+ people's turns; database: /.test(rDb.log),
+      noTimeStopsAndSaysWhy: sentTime === 0 && /backpressure: stopped claiming after 0 of \d+ people's turns; runner time: /.test(rTime.log),
+      withRoomAsBefore: c.ordinaryApplied === c.ordinary && !/backpressure: stopped/.test(rRoom.log),
+      nothingTwiceNothingInHand: c.sentTwice === 0 && c.wrongPersonsDetails === 0 && Number(psql("select count(*) from jobs where status = 'applying'")) === 0,
+      roundsComplete: rDb.code === 0 && rTime.code === 0 && rRoom.code === 0,
+    },
+  };
+};
+
 // 8. Several rounds in a row.
 SCENARIOS["sustained"] = async (n) => {
   const ROUNDS = Number(process.env.E2E_SUSTAINED_ROUNDS || 5);
@@ -708,6 +782,93 @@ SCENARIOS["held-fact"] = async (n) => {
       sentOnceAfterConfirming: rows2.every((r) => r.status === "applied") && Object.values(received).every((v) => v === 1),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
+// 15. Resolve All (resolveall.mjs, migration 20261203130000): postings parked
+// on a question a standing answer settles go back to the queue for the
+// people who authorized it, and are each sent once in the next round with
+// that answer; never one whose Submit was pressed or whose send is held;
+// nothing for the people who did not authorize it. The same for agent T's
+// availability profile (a weekend question, only for those who confirmed
+// their availability) and for agent M's provenance (a sponsorship question,
+// only where the person confirmed the fact; never from the column's former
+// default nobody confirmed).
+SCENARIOS["resolve-all"] = async (n) => {
+  const said = people(n).filter((i) => i % 2 === 0);
+  const DRUG = "If offered a position, would you be willing to take a pre-employment drug test?";
+  const WEEKEND = "Are you available to work weekends?";
+  const SPONSOR = "Will you now or in the future require sponsorship for employment visa status?";
+  const MIGS = ["20261203100000_work_availability.sql", "20261203130000_standing_answers.sql"].map((f) => path.join(ROOT, "supabase/migrations", f));
+  const parked = [];
+  // k: 2, 3 open on the drug test; 4 pressed; 5 held; 6 open on weekends; 7 open on sponsorship.
+  const KINDS = [[2, "drug", ""], [3, "drug", ""], [4, "drug", "pressed"], [5, "drug", "held"], [6, "weekend", ""], [7, "sponsor", ""]];
+  for (const i of people(n)) {
+    for (const [k, kind, extra] of KINDS) {
+      const num = i * 1000 + k;
+      const stop = kind === "drug" ? DRUG : kind === "weekend" ? WEEKEND : SPONSOR;
+      parked.push(`insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, help_reason, last_error, attempts, posted_at, found_at${extra === "pressed" ? ", submitted_at" : ""}${extra === "held" ? ", send_hold" : ""})
+        values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, 'Store Associate', ${q(`Synthetic Employer ${num}`)}, 'Remote', true,
+        'Synthetic Employer is hiring a Store Associate.', 'synthetic', 'none', 9, 'needs_help', 'incomplete',
+        ${q(`Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${stop}`)}, 1, now() - interval '1 day', now()${extra === "pressed" ? ", now() - interval '2 hours'" : ""}${extra === "held" ? ", 'uncertain'" : ""});`);
+    }
+  }
+  const others = people(n).filter((i) => !said.includes(i));
+  // Written before the parked postings, with the triggers off: what the
+  // people said earlier (nothing for the database to free on its own).
+  // Those who said: sponsorship "No" confirmed in the review, availability
+  // confirmed with weekends. The others: sponsorship at the column's former
+  // default "No", never confirmed (a row from before 20261203120500), and
+  // no availability.
+  const facts = [
+    "set session_replication_role = replica;",
+    `update public.profile set needs_sponsorship = 'No', work_availability = '{"days":["mon","tue","wed","thu","fri","sat","sun"],"shifts":["morning","afternoon","evening"],"full_time":true}'::jsonb, work_availability_at = now() where user_id in (${ids(said)});`,
+    ...said.map((i) => `insert into public.review_marks (user_id, item, state, value) values (${q(uid(i))}, 'fact:needs_sponsorship', 'confirmed', 'No') on conflict (user_id, item) do update set state = 'confirmed', value = 'No';`),
+    `update public.profile set needs_sponsorship = 'No' where user_id in (${ids(others)});`,
+    `delete from public.review_marks where item = 'fact:needs_sponsorship' and user_id in (${ids(others)});`,
+    "set session_replication_role = origin;",
+  ].join("\n");
+  const authorize = `update public.profile set standing_answers = '{"drug_screen":{"value":"Yes","at":"2026-12-01T00:00:00Z"}}'::jsonb where user_id in (${ids(said)});`;
+  const migrations = process.env.E2E_MIGRATIONS === "1" ? [] : MIGS.filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, "utf8"));
+  await stack(n, 2, { extraSql: [GUARD_SQL, ...migrations, facts, ...parked, authorize].join("\n") });
+  const isParked = (r) => ["drug", "weekend", "sponsor"].includes(r.kind);
+  const before = rowsOf().filter(isParked);
+  // The button's pass, for everyone (each their own rows), before any round.
+  const env = guarded(`${TMP}/net-resolveall.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300", RESOLVE_SOURCE: "button" });
+  const pass = spawnSync(process.execPath, [path.join(ROOT, "forusers.mjs"), "resolveall.mjs", "pass"], { cwd: ROOT, env: roundEnv(env), encoding: "utf8" });
+  const afterPass = rowsOf().filter(isParked);
+  const mineOf = (rows, who) => rows.filter((r) => who.includes(r.person - 1));
+  const passRows = Number(psql("select count(*) from resolve_passes where source = 'button'"));
+  const releasedRows = Number(psql("select coalesce(sum(released),0) from resolve_passes where source = 'button'"));
+  const r = await round(env);
+  const subs = await portalGet("/_stats");
+  const received = receivedOf(subs);
+  const parkedSubs = subs.filter((x) => afterPass.some((a) => a.posting === x.posting));
+  const kindOf = (x) => afterPass.find((a) => a.posting === x.posting)?.kind;
+  const c = await check(n);
+  const pressedOrHeld = (rows) => rows.filter((x) => [4, 5].includes(Number(x.posting) % 1000));
+  const queued = (rows) => rows.filter((x) => x.status === "queued");
+  const sentRight = (x) => (kindOf(x) === "drug" ? x.drug === "Yes" : kindOf(x) === "weekend" ? x.weekend === "Yes" : kindOf(x) === "sponsor" ? x.sponsor === "No" : false);
+  return {
+    counts: {
+      people: n, authorized: said.length, parked: before.length, passExit: pass.status,
+      queuedAfterPass: { authorized: queued(mineOf(afterPass, said)).length, byKind: ["drug", "weekend", "sponsor"].map((k) => `${k} ${queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length}`).join(", "), others: queued(mineOf(afterPass, others)).length },
+      passRows, releasedRows, roundExit: r.code, parkedSubmissions: parkedSubs.length,
+      answers: { drug: [...new Set(parkedSubs.filter((x) => kindOf(x) === "drug").map((x) => x.drug))], weekend: [...new Set(parkedSubs.filter((x) => kindOf(x) === "weekend").map((x) => x.weekend))], sponsor: [...new Set(parkedSubs.filter((x) => kindOf(x) === "sponsor").map((x) => x.sponsor))] },
+      sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      passRan: pass.status === 0 && passRows === n,
+      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 4 && ["drug", "weekend", "sponsor"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      sponsorshipNeverFromAnUnconfirmedDefault: mineOf(afterPass, others).filter((x) => x.kind === "sponsor").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "sponsor" || said.includes(personOfPosting(x.posting) - 1)),
+      weekendsOnlyFromConfirmedAvailability: mineOf(afterPass, others).filter((x) => x.kind === "weekend").every((x) => x.status === "needs_help"),
+      neverPressedOrHeld: pressedOrHeld(afterPass).every((x) => x.status === "needs_help") && subs.every((x) => ![4, 5].includes(Number(x.posting) % 1000) || !afterPass.some((a) => a.posting === x.posting)),
+      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 4 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
+      nothingForThoseWhoDidNotSay: parkedSubs.every((x) => !others.includes(personOfPosting(x.posting) - 1)),
+      releasedEqualsRecorded: releasedRows === said.length * 4,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
     },
   };
 };
