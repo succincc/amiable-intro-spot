@@ -181,6 +181,17 @@ and in `apply.mjs`, which this work does not change.
 | **Scenarios on the real engine** (synthetic people, mock employers): `partition` (two part-rounds: part 0 serves the owner and its own people only; between them everybody once), `fair-order` (a person at their cap not started, the rest served), `backpressure` (database line and too little time each stop every turn and say why; with room the round is as before). Asked for by name; not in "all". | e2e.yml input `scenarios` | - | implemented |
 | Provider-independent models | already present (`provision.mjs`, `provision.ts`) | - | nothing new needed |
 
+The three scenarios on GitHub (e2e.yml run 46551678791 on fc/scale, 5
+synthetic people, mock employers, the real engine; 3 of 3 passed):
+`partition`: part 0 served the owner and its 2 people and nobody else, the
+two parts between them all 5, 10 of 10 ordinary postings sent, none twice;
+`fair-order`: the person already at their cap was not started (0 sent), the
+other 4 sent 2 each, none twice; `backpressure`: 0 sent with the database past
+its line, 0 with too little time (each round said why), 10 of 10 with room,
+nothing twice, nothing left in hand. The same run's other steps (job-board
+routing, a whole round with no extension, the assessment lane) passed with
+every switch off.
+
 `node capacity.mjs check <n>` exits 1 when n people are past what the
 configuration serves: the check an approval step can call. Refusing an
 approval in the panel itself is not built (the approval screen is outside this
