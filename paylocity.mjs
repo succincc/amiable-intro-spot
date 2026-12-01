@@ -261,3 +261,99 @@ export async function historyEntryShapes(page) {
       .map((t) => t.replace(/\d+/g, "#").replace(/[^a-z#._-]/gi, "").slice(0, 60)))].slice(0, 30))
     .catch(() => []);
 }
+
+// ---------------------------------------------------------------------------
+// "How did you hear about us?" (production 1 Dec 2026, apply run 46729012098:
+// "Next Step" refused twice with info.howDidYouHearAboutUs-error "Please
+// select an option"). The box carries no words a person reads — only its
+// machine name — so the general reading never took it for the question, and
+// it was left empty. Found here by that name; answered only with the
+// posting's actual discovery source (owner decision, 1 Dec; formintel.mjs),
+// by the one line of its own list that says it. Unknown source, or no such
+// line: left for the person, never a guess.
+
+/** Whether an id or name is Paylocity's how-did-you-hear box. Pure. */
+export const isHowHeardBox = (idOrName) => /(^|[.\-_])howDidYouHear(AboutUs)?$/i.test(String(idOrName ?? "").trim());
+
+/**
+ * Which of the list's lines says where the posting was found, or -1.
+ * `discovery` is formintel.mjs's discoveryOf(): { kind: "company" | "board", name }.
+ * A line naming a referral, an agency or an event is never taken. Pure.
+ */
+export function howHeardLine(lines, discovery, prefs = []) {
+  if (!discovery) return -1;
+  const ls = (lines ?? []).map((o) => String(o ?? "").replace(/\s+/g, " ").trim());
+  for (const re of prefs) {
+    const hit = ls.map((o, i) => (o && !drawnPrompt(o) && re.test(o) && !/\b(agenc|recruit|staffing|referr|employee|friend|event|fair)/i.test(o) ? i : -1)).filter((i) => i >= 0);
+    if (hit.length === 1) return hit[0];
+  }
+  return -1;
+}
+const drawnPrompt = (t) => /^(-|–|—)*\s*(please )?(select|choose|search)\b/i.test(String(t ?? "").trim());
+
+/**
+ * The how-did-you-hear box on the page answered: { found, ok, how }. A plain
+ * <select> is given its line; Paylocity's drawn pick-one is opened (a press,
+ * the arrow key, its own open button) and the line pressed.
+ */
+export async function fillHowHeard(page, form, discovery, prefs = []) {
+  const handle = await form
+    .evaluateHandle(() => Array.from(document.querySelectorAll("input, select")).find((n) => /(^|[.\-_])howDidYouHear(AboutUs)?$/i.test(n.id || "") || /(^|[.\-_])howDidYouHear(AboutUs)?$/i.test(n.getAttribute("name") || "")) ?? null)
+    .catch(() => null);
+  const el = handle?.asElement?.() ?? null;
+  if (!el) return { found: false, ok: false, how: "no such box" };
+  if (!discovery) return { found: true, ok: false, how: "where the posting was found is not on its record; left for the person" };
+  const tag = await el.evaluate((n) => n.tagName).catch(() => "");
+  if (tag === "SELECT") {
+    const about = await el.evaluate((n) => ({ at: n.selectedIndex, value: n.value, texts: Array.from(n.options).map((o) => (o.text ?? "").replace(/\s+/g, " ").trim()) })).catch(() => null);
+    if (!about) return { found: true, ok: false, how: "could not be read" };
+    if (String(about.value ?? "").trim() && !drawnPrompt(about.texts[about.at])) return { found: true, ok: true, how: "already chosen", already: true };
+    const i = howHeardLine(about.texts, discovery, prefs);
+    if (i < 0) return { found: true, ok: false, how: `no one line among ${about.texts.length} says where the posting was found; left for the person` };
+    await el.selectOption({ index: i }, { timeout: 3000 }).catch(() => {});
+    const held = await el.evaluate((n) => n.selectedIndex).catch(() => -1);
+    return { found: true, ok: held === i, how: held === i ? "chosen from its list: where the posting was found" : "did not hold" };
+  }
+  const before = drawnChoice(await drawn(el));
+  const typedBefore = String(await el.inputValue().catch(() => "")).trim();
+  if (before || typedBefore) return { found: true, ok: true, how: "already chosen", already: true };
+  const where = (await el.ownerFrame().catch(() => null)) ?? page;
+  const lines = where.locator('[role="option"], [role="listbox"] li, [class*="option" i], [class*="menu-item" i], [class*="dropdown-item" i], ul[class*="select" i] li, [id*="-option-"]');
+  let seen = 0;
+  const press = async () => {
+    const n = Math.min(await lines.count().catch(() => 0), 200);
+    const shown = [];
+    for (let i = 0; i < n; i++) {
+      const line = lines.nth(i);
+      if (!(await line.isVisible().catch(() => false))) continue;
+      shown.push({ line, text: String(await line.innerText().catch(() => "")).replace(/\s+/g, " ").trim() });
+    }
+    seen = shown.length;
+    if (!shown.length) return null;
+    const i = howHeardLine(shown.map((x) => x.text), discovery, prefs);
+    if (i < 0) return false;
+    await shown[i].line.click({ timeout: 3000 }).catch(() => {});
+    return true;
+  };
+  await el.click({ timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  let pressed = await press();
+  if (pressed === null) {
+    await el.press("ArrowDown").catch(() => {});
+    await page.waitForTimeout(400);
+    pressed = await press();
+  }
+  if (pressed === null) {
+    const opener = await el.evaluateHandle((n) => n.closest('[data-automation-id$="-input-base"], [class*="pcty-input-select"]')?.querySelector('button, [class*="indicator" i], [aria-label="open" i]') ?? null).catch(() => null);
+    const btn = opener?.asElement?.() ?? null;
+    if (btn) { await btn.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(400); pressed = await press(); }
+  }
+  if (!pressed) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return { found: true, ok: false, how: pressed === null ? "its list did not open; left for the person" : `no one line among ${seen} says where the posting was found; left for the person` };
+  }
+  await page.waitForTimeout(400);
+  const after = drawnChoice(await drawn(el));
+  const held = String(await el.inputValue().catch(() => "")).trim();
+  return { found: true, ok: !!(after || held), how: after || held ? "chosen from its list: where the posting was found" : "pressed, and the box shows nothing" };
+}

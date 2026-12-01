@@ -11203,5 +11203,26 @@ if (process.features?.typescript) {
   check("evidence: the panel's shaping carries the same two shapes and replaces inside shown values",
     [ts.includes(`SSN_INSIDE = ${ev.SSN_INSIDE};`), ts.includes(`CARD_RUN = ${ev.CARD_RUN};`), /value: redactInside\(value\),/.test(ts)], [true, true, true]);
 }
+{
+  // brk/thru: Paylocity's "how did you hear" box (production 1 Dec, apply run 46729012098) and the roleless drawn list.
+  const pl = await import("./paylocity.mjs");
+  const fi = await import("./formintel.mjs");
+  const lines = ["Select an option", "Employee Referral", "Company Website", "Indeed", "LinkedIn", "Job Fair", "Staffing Agency", "Other"];
+  const company = [/\bcompany web ?site\b|\bcareers? (web ?site|site|page)\b/i];
+  const at = (job, ls = lines) => { const d = fi.discoveryOf(job); const i = pl.howHeardLine(ls, d, fi.sourcePrefsFor(d, company)); return i < 0 ? null : ls[i]; };
+  check("paylocity how heard: the box is known by its machine name; the line is the posting's actual discovery source — the employer's own board Company Website, a board's posting the board's own line, never a referral or an agency; unknown source, or two lines that fit, is no line at all",
+    [["info.howDidYouHearAboutUs", "howDidYouHear", "info.howDidYouHearAboutUs-error", "info.firstname", ""].map(pl.isHowHeardBox),
+      at({ source: "paylocity" }), at({ source: "indeed" }), at({ source: "linkedin" }), at({ source: null, url: "https://example.com/x" }), at({}),
+      at({ source: "paylocity" }, ["Company Website", "Our company website (careers)", "Other"]), at({ source: "paylocity" }, ["Employee Referral (company website)", "Other"]),
+      pl.howHeardLine(lines, null, company)],
+    [[true, true, false, false, false], "Company Website", "Indeed", "LinkedIn", null, null, null, null, -1]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const dp = await import("./drawnpick.mjs");
+  check("apply: a roleless drawn list is read (drawnpick.mjs) before a box is called empty; a declining answer on file is never read as a negative one, nor a declining line counted as one",
+    [typeof dp.drawnOptions, /offered = await drawnOptions\(page, form, node/.test(src), /if \(DECLINING\.test\(String\(want\)\)\) break;/.test(src), /re\.test\(o\.text\) && !DECLINING\.test\(o\.text\)/.test(src),
+      // an opened list none of whose lines is the answer is closed, and neither keyboard fall-back runs at it
+      /if \(!settled && !drawnUnmatched\) \{/.test(src), /!settled &&\n\s+!drawnUnmatched &&/.test(src)],
+    ["function", true, true, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
