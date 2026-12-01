@@ -22,6 +22,7 @@
 // round puts back the postings these settle (answerback.mjs).
 // ============================================================================
 import { conditionsOf, questionKey } from "./questionnaire.ts";
+import { priorPhraseQuestion } from "./formintel.ts";
 
 export const GROUP_WORDING_AT = "2026-11-30T14:00:00Z";
 
@@ -236,6 +237,9 @@ function twice(raw: string, company: string): { text: string; followUp: boolean 
 
 /** As answerpath.mjs priorEmployment. */
 export function priorEmployment(question: string, company = ""): Prior | null {
+  // "Previous employment with X or its affiliates", written as a phrase (formintel.ts priorPhraseQuestion).
+  const phrased = priorPhraseQuestion(question);
+  if (phrased) return priorEmployment(phrased, company);
   const k = employmentKey(coreQuestion(question, company).text, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
   if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;

@@ -51,7 +51,7 @@ import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer, requirementTerms } from "./ats.mjs";
 import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
 import { soundAnswer } from "./untrusted.mjs";
-import { cleanLabel, notApplicationField } from "./formintel.mjs";
+import { cleanLabel, notApplicationField, priorPhraseQuestion } from "./formintel.mjs";
 import fs from "node:fs";
 
 // The data (employers known by several names; the names of countries are
@@ -303,6 +303,9 @@ function twice(raw, company) {
 }
 
 export function priorEmployment(question, company = "") {
+  // fc-int2: "Previous employment with X or its affiliates", written as a phrase, is the question it stands for (formintel.mjs).
+  const phrased = priorPhraseQuestion(question);
+  if (phrased) return priorEmployment(phrased, company);
   const core = coreQuestion(question, company);
   const k = employmentKey(core.text, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;

@@ -153,3 +153,16 @@ export function personItem(raw: unknown): string {
   const t = cleanLabel(raw);
   return t && !notApplicationField(t) ? t : "";
 }
+
+/** "Previous employment with CVS Health or its affiliates" -> "Have you previously been employed by CVS Health or its affiliates?" (formintel.mjs priorPhraseQuestion). */
+export function priorPhraseQuestion(question: unknown): string | null {
+  const t = String(question ?? "")
+    .replace(/[?*:]+\s*$/, "")
+    .trim();
+  const m =
+    t.match(
+      /^(?:previous|prior|former|past) (?:employment|employee|work(?:ed)?) (?:with|at|for|by) (.{2,120})$/i,
+    ) ?? t.match(/^(?:previously|formerly) (?:employed|worked) (?:with|at|for|by) (.{2,120})$/i);
+  if (!m) return null;
+  return `Have you previously been employed by ${String(m[1]).trim()}?`;
+}

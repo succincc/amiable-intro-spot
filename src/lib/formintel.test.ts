@@ -38,6 +38,7 @@ describe("formintel.ts", () => {
       expect(F.cleanLabel(l), l).toBe(engine.cleanLabel(l));
       expect(F.notApplicationField(l), l).toBe(engine.notApplicationField(l));
       expect(F.rawIdentifier(l), l).toBe(engine.rawIdentifier(l));
+      expect(F.priorPhraseQuestion(l), l).toBe(engine.priorPhraseQuestion(l));
     }
   });
   it("says the owner's items as a person reads them; a site's search bar is never one", () => {
