@@ -25,7 +25,7 @@
 import { aliasFor } from "./quiet.mjs";
 import { familyOf } from "./outcomes.mjs";
 import { asSent, outcomeOf } from "./effectiveness.mjs";
-import { DAY, ours, since, signedIn } from "./reporting.mjs";
+import { DAY, ours, sentBy, since, signedIn } from "./reporting.mjs";
 import { payPreference, postingPay } from "./pay.mjs";
 import { GENERIC, fitOrder, orderChange, personContext, postingLevel } from "./fitrank.mjs";
 import { requirementTerms } from "./ats.mjs";
@@ -106,6 +106,8 @@ export const COHORTS = {
   "where it was found": (r) => String(r.j.source ?? "not recorded").toLowerCase().slice(0, 24),
   // What the resume sent was (resumemode.mjs, from the run's record): its mode and how it read back.
   "resume mode (as sent)": (r) => (r.rec ? String(r.rec.mode ?? "not recorded") : "not recorded (sent before resume records)"),
+  // How it was sent (Workstream 14): the engine alone, or with the person at a human check (the extension).
+  "how it was sent": (r) => (sentBy(r.j, r.detail) === "assisted" ? "with the person at a human check" : "the engine alone"),
   "resume file (as sent)": (r) => (r.rec?.exact ? String(r.rec.fileKind ?? "unknown") : "not recorded (before resume versions)"),
   "resume model requests (as sent)": (r) => (r.rec?.exact ? (r.rec.modelRequests > 0 ? "the shared model asked" : "in-house only") : "not recorded (before resume versions)"),
   "resume read-back": (r) => (!r.rec?.read ? "not recorded" : r.rec.read.ok ? "passed" : "did not pass (own resume sent)"),
@@ -195,7 +197,7 @@ export function cohortReport({ jobs = [], events = [], emails = [], bar = null, 
   const sent = (jobs ?? []).filter((j) => SENT.has(j.status) && ts(j.applied_at) !== null && now - ts(j.applied_at) <= days * DAY && ours(j, detail.get(j.id)));
   const perFirm = {};
   for (const j of sent) { const k = aliasFor(j.company); perFirm[k] = (perFirm[k] ?? 0) + 1; }
-  const rows = sent.map((j) => ({ j, s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor, rec: resumes?.[j.id] ?? null }));
+  const rows = sent.map((j) => ({ j, detail: detail.get(j.id), s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor, rec: resumes?.[j.id] ?? null }));
   const all = tally(rows, now);
   const lines = [`outcome cohorts, ${days} days, applications ApplyNow sent: ${tallyLine(all)}`];
   const allCi = wilson(all.judgedInterviews, all.judged);

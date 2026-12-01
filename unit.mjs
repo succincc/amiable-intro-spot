@@ -9218,6 +9218,10 @@ if (process.features?.typescript) {
   ];
   const recs = K.resumeRecordsFromSubmissions(subs, { j1: { mode: "smart", family: "ops" }, j3: { mode: "original" } });
   const lines = K.resumeQualityLines(subs);
+  const at = "2026-11-01T12:00:00Z";
+  const how = K.cohortReport({ jobs: [{ id: "x1", status: "applied", applied_at: at, title: "Clerk" }, { id: "x2", status: "applied", applied_at: at, title: "Clerk", apply_mode: "assisted" }, { id: "x3", status: "applied", applied_at: at, title: "Clerk", apply_mode: "by_hand" }], now: Date.parse("2026-11-30T00:00:00Z"), resumes: K.resumeRecordsFromSubmissions([{ job_id: "x1", file_kind: "docx", mode: "smart-inhouse", model_requests: 0, checks: {} }]) });
+  const after = (head) => how.slice(how.findIndex((l) => l.includes(head)) + 1, how.findIndex((l) => l.includes(head)) + 4).join(" | ");
+  check("conversion cohorts: how it was sent (the engine alone / with the person at a check; by hand left out), the exact resume file and whether the model was asked; nothing concluded", [/the engine alone: 1 sent/.test(after("how it was sent")), /with the person at a human check: 1 sent/.test(after("how it was sent")), /docx: 1 sent/.test(after("resume file (as sent)")), /in-house only: 1 sent/.test(after("resume model requests (as sent)")), how.some((l) => /conclusion: none drawn/.test(l))], [true, true, true, true, true]);
   check("resume analytics: the last file attached is the version sent (exact), over the run's record; counts only", [recs.j1.mode, recs.j1.family, recs.j1.exact, recs.j2.fileKind, recs.j3.exact, recs.j1.read.ok, lines[0], /read back clean 1\/2, claims found 1; essential requirements shown 5\/8; shared-model requests for these resumes 2 \(2 file\(s\)/.test(lines[1]), K.resumeQualityLines([])[0].startsWith("resume versions (resume_submissions): none")],
     ["smart-inhouse", "ops", true, "docx", undefined, true, "resume versions (resume_submissions): 3 file(s) attached to 2 application(s); mode: smart-written 2, smart-inhouse 1; file: pdf 2, docx 1", true, true]);
 }
