@@ -630,8 +630,8 @@ async function ruleHeldOf(db) {
 }
 
 /** The production backlog audit (part 7): counts only. */
-async function audit() {
-  const db = await signedIn();
+export async function audit(db0 = null) {
+  const db = db0 ?? (await signedIn());
   const rec = await readRecord(db, {});
   if (!rec) { console.log("resolve audit: no profile yet"); return; }
   await loadProse();
@@ -717,8 +717,8 @@ async function audit() {
 }
 
 /** Shared model requests per application, by consumer, from the rounds' own records (counts only). */
-async function capacity() {
-  const db = await signedIn();
+export async function capacity(db0 = null) {
+  const db = db0 ?? (await signedIn());
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const runs = (await allRows(db, `runs?select=kind,detail,started_at&started_at=gte.${since}&order=started_at.desc`, 5000).catch(() => [])) ?? [];
   const kinds = {};
