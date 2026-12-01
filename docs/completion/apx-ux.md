@@ -37,7 +37,7 @@ Not done:
 |---|---|---|
 | checks 46703275328 | 6afc0ee | success. Jobs: fixtures, applier (Node 20), applier-node22, panel, window. |
 | e2e 46703375021 | 6afc0ee | success. Sizes 2 and 5, scenario start-stop, every migration applied first. |
-| checks 46705904809 | 8a07134 (adds exportMyData) | see the hand-back |
+| checks 46705904809 | 8a07134 (adds exportMyData) | success (all 5 jobs) |
 
 Local checks before each push:
 
