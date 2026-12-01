@@ -491,9 +491,15 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const [profileRow] = (await db("profile?id=eq.1&select=*").catch(() => [])) ?? [];
   if (!profileRow) return null;
   const marks = (await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => [])) ?? [];
-  const cols = ["id", "company", "title", "location", "distance_miles", "remote", "status", "help_reason", "last_error", "applied_at", "confirm_state", "confirmed_at", "send_hold", "url", "apply_url", "ats", "updated_at"];
-  if (submitColumn) cols.push("submitted_at");
-  if (reofferColumn) cols.push("reoffered_for");
+  // Columns a database may not have yet (each migration feature-detected): asked only where they answer.
+  const has = async (c) => db(`jobs?select=${c}&limit=1`).then(() => true, () => false);
+  const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "url", "apply_url"];
+  const opt = {};
+  for (const c of ["confirmed_at", "send_hold", "submitted_at", "reoffered_for", "ats", "distance_miles", "remote", "updated_at"]) {
+    if ((c === "submitted_at" && !submitColumn) || (c === "reoffered_for" && !reofferColumn)) continue;
+    opt[c] = await has(c);
+    if (opt[c]) cols.push(c);
+  }
   const jobs = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000).catch(() => [])) ?? [];
   const every = (await allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch(() => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000).catch(() => []))) ?? [];
   const roles = (await db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => []))) ?? [];
@@ -505,8 +511,8 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const confirmed = every.filter((a) => a.confirmed === true && String(a.answer ?? "").trim());
   const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
   return {
-    profileRow, marks, jobs, every, held, at, said,
-    ctx: { profile: { ...asVerified(profileRow, held), statements: said }, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: reofferColumn },
+    profileRow, marks, jobs, every, held, at, said, columns: opt,
+    ctx: { profile: { ...asVerified(profileRow, held), statements: said }, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
   };
 }
 
@@ -543,10 +549,12 @@ export async function resolvePass(o) {
   if (!o.dryRun && o.db) {
     for (let i = 0; i < ready.length; i += 50) {
       const ids = ready.slice(i, i + 50).map(({ job }) => job.id);
-      const ok = await o.db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn !== false ? "&submitted_at=is.null" : ""}`, {
+      const c = rec.columns ?? {};
+      const guard = `${c.confirmed_at === false ? "" : "&confirmed_at=is.null"}${c.send_hold === false ? "" : "&send_hold=is.null"}${c.submitted_at === false || o.submitColumn === false ? "" : "&submitted_at=is.null"}`;
+      const ok = await o.db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null${guard}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), ...(o.reofferColumn !== false ? { reoffered_for: BACK_KEY, reoffered_at: new Date().toISOString() } : {}) }),
+        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), ...(o.reofferColumn !== false && c.reoffered_for !== false ? { reoffered_for: BACK_KEY, reoffered_at: new Date().toISOString() } : {}) }),
       }).then(() => true).catch(() => false);
       if (!ok) break;
       released += ids.length;

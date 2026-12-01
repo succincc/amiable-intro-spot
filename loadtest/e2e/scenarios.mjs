@@ -59,10 +59,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
+import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, roundEnv, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
@@ -705,6 +705,64 @@ SCENARIOS["held-fact"] = async (n) => {
       sentOnceAfterConfirming: rows2.every((r) => r.status === "applied") && Object.values(received).every((v) => v === 1),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
+// 15. Resolve All (resolveall.mjs, migration 20261203130000): postings parked
+// on a question a standing answer settles go back to the queue for the
+// people who authorized it, and are each sent once in the next round with
+// that answer; never one whose Submit was pressed or whose send is held;
+// nothing for the people who did not authorize it.
+SCENARIOS["resolve-all"] = async (n) => {
+  const said = people(n).filter((i) => i % 2 === 0);
+  const DRUG = "If offered a position, would you be willing to take a pre-employment drug test?";
+  const MIG = path.join(ROOT, "supabase/migrations/20261203130000_standing_answers.sql");
+  const parked = [];
+  for (const i of people(n)) {
+    for (const [k, extra] of [[2, ""], [3, ""], [4, "pressed"], [5, "held"]]) {
+      const num = i * 1000 + k;
+      parked.push(`insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, help_reason, last_error, attempts, posted_at, found_at${extra === "pressed" ? ", submitted_at" : ""}${extra === "held" ? ", send_hold" : ""})
+        values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}?drug`)}, ${q(`${PORTAL}/apply/${num}?drug`)}, 'Store Associate', ${q(`Synthetic Employer ${num}`)}, 'Remote', true,
+        'Synthetic Employer is hiring a Store Associate.', 'synthetic', 'none', 9, 'needs_help', 'incomplete',
+        ${q(`Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${DRUG}`)}, 1, now() - interval '1 day', now()${extra === "pressed" ? ", now() - interval '2 hours'" : ""}${extra === "held" ? ", 'uncertain'" : ""});`);
+    }
+  }
+  const authorize = `update public.profile set standing_answers = '{"drug_screen":{"value":"Yes","at":"2026-12-01T00:00:00Z"}}'::jsonb where user_id in (${ids(said)});`;
+  const migration = process.env.E2E_MIGRATIONS === "1" || !fs.existsSync(MIG) ? "" : fs.readFileSync(MIG, "utf8");
+  await stack(n, 2, { extraSql: [GUARD_SQL, migration, ...parked, authorize].join("\n") });
+  const isDrug = (r) => r.kind === "drug";
+  const before = rowsOf().filter(isDrug);
+  // The button's pass, for everyone (each their own rows), before any round.
+  const env = guarded(`${TMP}/net-resolveall.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300", RESOLVE_SOURCE: "button" });
+  const pass = spawnSync(process.execPath, [path.join(ROOT, "forusers.mjs"), "resolveall.mjs", "pass"], { cwd: ROOT, env: roundEnv(env), encoding: "utf8" });
+  const afterPass = rowsOf().filter(isDrug);
+  const mineOf = (rows, who) => rows.filter((r) => who.includes(r.person - 1));
+  const others = people(n).filter((i) => !said.includes(i));
+  const passRows = Number(psql("select count(*) from resolve_passes where source = 'button'"));
+  const releasedRows = Number(psql("select coalesce(sum(released),0) from resolve_passes where source = 'button'"));
+  const r = await round(env);
+  const subs = await portalGet("/_stats");
+  const received = receivedOf(subs);
+  const drugSubs = subs.filter((x) => afterPass.some((a) => a.posting === x.posting));
+  const c = await check(n);
+  const pressedOrHeld = (rows) => rows.filter((x) => Number(x.posting) % 1000 >= 4);
+  return {
+    counts: {
+      people: n, authorized: said.length, parked: before.length, passExit: pass.status,
+      queuedAfterPass: { authorized: mineOf(afterPass, said).filter((x) => x.status === "queued").length, others: mineOf(afterPass, others).filter((x) => x.status === "queued").length },
+      passRows, releasedRows, roundExit: r.code, drugSubmissions: drugSubs.length, drugAnswers: [...new Set(drugSubs.map((x) => x.drug))],
+      sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      passRan: pass.status === 0 && passRows === n,
+      releasesOnlyTheAuthorizedAnswerable: mineOf(afterPass, said).filter((x) => x.status === "queued").length === said.length * 2 && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      neverPressedOrHeld: pressedOrHeld(afterPass).every((x) => x.status === "needs_help") && subs.every((x) => Number(x.posting) % 1000 < 4 || !afterPass.some((a) => a.posting === x.posting)),
+      releasedSentOnceWithTheirAnswer: drugSubs.length === said.length * 2 && drugSubs.every((x) => x.drug === "Yes" && said.includes(personOfPosting(x.posting) - 1)) && drugSubs.every((x) => received[x.posting] === 1),
+      nothingForThoseWhoDidNotSay: drugSubs.every((x) => !others.includes(personOfPosting(x.posting) - 1)),
+      releasedEqualsRecorded: releasedRows === said.length * 2,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
     },
   };
 };
