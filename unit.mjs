@@ -7884,6 +7884,89 @@ if (process.features?.typescript) {
   const ks = [];
   for (let n = 0; n < 3; n++) { dc = (await mo.runShard(bare, { cache: dc, fetchCond, atsFrom: atsFromM, concurrency: 1, now, gapMs: 0 })).cache; ks.push([dc.get("delta.test").v, dc.get("delta.test").k, dc.get("delta.test").p ?? 0]); clock += 70 * 86_400_000; }
   check("monitor: no careers page twice is gone for good (not looked at again), not reset each time", [ks, mo.isDue(dc.get("delta.test"), 99999, { caps: mo.capsNow() }), mo.isDue(dc.get("delta.test"), 99999, { caps: mo.capsNow({ intel: true }) })], [[["N", 0, 0], ["N", 1, 1], ["N", 1, 1]], false, true]);
+  // Resilient access: retries only for timeouts and 5xx, Retry-After up to 120 s, a circuit per host, walls named.
+  {
+    const slept = [];
+    const net = mo.newNet();
+    const script = { "https://t.test/a": ["timeout", "timeout", { status: 200 }], "https://f.test/a": [{ status: 403 }], "https://d.test/a": ["dns"], "https://w.test/a": [{ status: 503, retryAfter: "30" }, { status: 200 }], "https://l.test/a": [{ status: 503, retryAfter: "600" }], "https://c.test/a": [{ status: 503, wall: "cloudflare" }], "https://r.test/a": [{ status: 429, retryAfter: "7200" }, { status: 200 }] };
+    const calls = {};
+    const fake = async (url) => {
+      calls[url] = (calls[url] ?? 0) + 1;
+      const step = script[url]?.shift() ?? { status: 200 };
+      if (step === "timeout") throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      if (step === "dns") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+      return { url, text: "", ...step };
+    };
+    const rf = mo.resilient(fake, { net, sleep: async (ms) => { slept.push(ms); }, random: () => 0.5, breakAfter: 3 });
+    const ok = await rf("https://t.test/a");
+    const no = await rf("https://f.test/a");
+    let dnsKind = null;
+    try { await rf("https://d.test/a"); } catch (e) { dnsKind = mo.errorKind(e); }
+    const waited = await rf("https://w.test/a");
+    const later = await rf("https://l.test/a");
+    const wall = await rf("https://c.test/a");
+    const r429 = await rf("https://r.test/a");
+    let circuit = null;
+    try { await rf("https://r.test/b"); } catch (e) { circuit = mo.errorKind(e); }
+    check("monitor: retries with jitter only for timeouts (two, then the answer); a 403, a DNS failure and a wall's challenge never retried; a 503's Retry-After of 30 s waited for, of 10 min deferred; a 429 closes the host for the round", [ok.status, calls["https://t.test/a"], no.status, calls["https://f.test/a"], dnsKind, calls["https://d.test/a"], waited.status, slept.includes(30_000), later.deferMs, calls["https://l.test/a"], wall.status, calls["https://c.test/a"], r429.deferMs, circuit, net.retries, net.walls], [200, 3, 403, 1, "dns", 1, 200, true, 600_000, 1, 503, 1, 7_200_000, "circuit", 3, { cloudflare: 1 }]);
+    const brk = mo.resilient(async () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); }, { sleep: async () => {}, breakAfter: 3 });
+    const kinds = [];
+    for (let n = 0; n < 4; n++) { try { await brk("https://down.test/x"); } catch (e) { kinds.push(mo.errorKind(e)); } }
+    check("monitor: a host's circuit opens after three failures in a row; the fourth request is not sent", [kinds, brk.net.circuit_opened, brk.net.requests], [["refused", "refused", "refused", "circuit"], 1, 3]);
+    check("monitor: bot walls told apart by header and page (counts only); a plain 403 is the site's own say", [
+      mo.wallOf(403, { "cf-mitigated": "challenge", server: "cloudflare" }, ""),
+      mo.wallOf(403, { server: "cloudflare" }, "<title>Attention Required! | Cloudflare</title>"),
+      mo.wallOf(403, { server: "AkamaiGHost" }, "<H1>Access Denied</H1> Reference&#32;&#35;18"),
+      mo.wallOf(403, { "x-iinfo": "1-2-3" }, ""),
+      mo.wallOf(403, { "x-datadome": "protected" }, ""),
+      mo.wallOf(403, {}, "<div id=px-captcha>"),
+      mo.wallOf(403, { server: "nginx" }, "Forbidden"),
+      mo.wallOf(200, { "cf-mitigated": "challenge" }, ""),
+      ["ENOTFOUND", "CERT_HAS_EXPIRED", "UND_ERR_CONNECT_TIMEOUT", "ECONNRESET"].map((code) => mo.errorKind(Object.assign(new TypeError("fetch failed"), { cause: { code } }))),
+    ], ["cloudflare", "cloudflare", "akamai", "imperva", "datadome", "perimeterx", null, null, ["dns", "tls", "connect-timeout", "reset"]]);
+  }
+  // The cache and the hand-on sealed: unreadable without the key; an old unsealed cache read once.
+  {
+    const key = "test-secret-not-real";
+    const cm2 = new Map([["acme.test", { u: "https://acme.test/careers", v: "C", t: 1 }]]);
+    const sealedCache = mo.encodeCache(cm2, key);
+    const plainOld = mo.encodeCache(cm2);
+    const tmp2 = fs.mkdtempSync(`${os.tmpdir()}/mon2-`);
+    fs.writeFileSync(`${tmp2}/found-s0.bin`, mo.sealFound([{ name: "Acme", domain: "acme.test", careers_url: "https://acme.test/careers", v: "B", probe: { feeds: [{ ats: "greenhouse", token: "acmeco" }], others: [], hosts: [] } }], key));
+    check("monitor: the cache and the hand-on are sealed (no domain in the bytes), open only with the key; an unsealed cache from before is read once", [sealedCache.includes(Buffer.from("acme.test")), [...mo.decodeCache(sealedCache, key)].length, mo.decodeCache(sealedCache, "another-key").size, [...mo.decodeCache(plainOld, key)].length, fs.readFileSync(`${tmp2}/found-s0.bin`).includes(Buffer.from("acme")), mo.readFound(tmp2, fs, key).length, mo.readFound(tmp2, fs, "another-key").length, mo.sealFound([{ name: "x" }], "")], [false, 1, 0, 1, false, 1, 0, null]);
+  }
+  // Discovery knowledge: from the resolver's notes; repeated failures counted; gone for good; reconsidered when something new can help.
+  {
+    const dk = await import("./discoknow.mjs");
+    const notes = [
+      { status: "ok", ats: "greenhouse", note: "found by the cheap pass (12 openings); list: cold-monitor NJ", resolved_url: "https://acme.test/careers" },
+      { status: "ok", note: "probe: runs on icims at careers-acme.icims.com, read by its own job" },
+      { status: "failed", note: "probe: runs on adp at workforcenow.adp.com, queued for its adapter" },
+      { status: "failed", note: "browser: the careers site refused the visit (HTTP 403)" },
+      { status: "failed", note: "browser: the careers site refused the visit (robots.txt says no)" },
+      { status: "failed", note: "browser: no application system recognised after 4 page(s)" },
+      { status: "failed", note: "browser: the careers site did not finish loading in time" },
+    ].map((x) => dk.knowledgeFromNote(x));
+    check("discoknow: the record read from the notes the resolver writes (method, system, how to submit, failure with its stage and confidence)", notes.map((k) => [k.method, k.system, k.submit, k.fail?.cat ?? null, k.fail?.stage ?? null, k.fail?.conf ?? null]), [
+      ["probe", "greenhouse", "adapter", null, null, null], ["probe", "icims", "reader", null, null, null], ["probe", "adp", "queued-adapter", "adapter-pending", "submission", "high"],
+      ["browser", null, null, "policy-refusal", "careers-page", "high"], ["browser", null, null, "robots-no", "careers-page", "high"], ["browser", null, null, "no-system", "platform", "medium"], ["browser", null, null, "timeout", "careers-page", "low"],
+    ]);
+    const caps0 = { mask: dk.maskOf(["probe", "browser", "byname"]), systems: ["greenhouse", "icims"] };
+    const r1k = dk.nextKnowledge(null, notes[3], { caps: caps0, today: "2026-12-01", nextDays: 7 });
+    const r2k = dk.nextKnowledge(r1k, notes[3], { caps: caps0, today: "2026-12-08", nextDays: 7 });
+    const nsys = dk.nextKnowledge(null, notes[5], { caps: caps0, today: "2026-12-01", nextDays: 7 });
+    check("discoknow: a refusal twice is gone for good (no next look); a failure that is not final keeps a dated next look", [r1k.perm, r1k.next, r2k.perm, r2k.fail.n, r2k.next.at, nsys.perm, nsys.next], [false, { action: "look again", at: "2026-12-08" }, true, 2, null, false, { action: "look again", at: "2026-12-08" }]);
+    const capsIntel = { mask: dk.maskOf(["probe", "browser", "byname", "intel"]), systems: ["greenhouse", "icims"] };
+    const capsCC = { mask: dk.maskOf(["probe", "browser", "byname", "commoncrawl"]), systems: ["greenhouse", "icims"] };
+    const adpK = dk.nextKnowledge(null, notes[2], { caps: caps0, today: "2026-12-01" });
+    const goneNoPage = { fail: { cat: "no-careers-page", n: 2 }, perm: true, tried: caps0.mask };
+    check("discoknow: reconsidered automatically — a system now supported; a new method for a site with no careers page; for a refusing site only a method that never touches it; nothing new, nothing reconsidered", [
+      dk.reconsider(adpK, caps0).yes, dk.reconsider(adpK, { ...caps0, systems: [...caps0.systems, "adp"] }).yes,
+      dk.reconsider(goneNoPage, caps0).yes, dk.reconsider(goneNoPage, capsIntel).yes,
+      dk.reconsider(r2k, capsIntel).yes, dk.reconsider(r2k, capsCC).yes, dk.reconsider(r2k, capsCC).offsite,
+      dk.worthALook(r2k, caps0), dk.worthALook(nsys, caps0),
+    ], [false, true, false, true, false, true, true, false, true]);
+  }
   check("monitor: an employer in logs is employer-xxxxx", /^employer-[0-9a-f]{5}$/.test(mo.label("acme.test")), true);
   check("monitor: a published sitemap's shape (an index of sitemaps or a list of pages) counted, nothing in it named", [mo.sitemapShape("<sitemapindex><sitemap><loc>https://x.test/a.xml</loc></sitemap><sitemap><loc>https://x.test/b.xml</loc></sitemap></sitemapindex>"), mo.sitemapShape("<urlset><url><loc>https://x.test/j/1</loc></url></urlset>"), Object.keys(mo.PLATFORM_HOSTS).length], [{ index: true, locs: 2 }, { index: false, locs: 1 }, 11]);
 }
