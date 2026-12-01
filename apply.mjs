@@ -63,6 +63,7 @@ import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
+import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -11262,6 +11263,22 @@ async function ensureTailored(job, profile) {
     await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: premium.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
     return true;
   }
+  // Smart Tailoring in-house first (inhousefirst.mjs): composed from the verified record, the shared model
+  // asked only where the independent judge finds the page lacking, its page used only where measurably better.
+  // RESUME_INHOUSE_FIRST=off returns to the model-first path below.
+  if (inHouseFirstOn()) {
+    const roles = [await allRoles(), CONFIRMED_QUALS.length ? `ALSO CONFIRMED BY THE CANDIDATE, IN THEIR OWN WORDS\n${qualificationLines(CONFIRMED_QUALS)}` : ""].filter(Boolean).join("\n\n");
+    const first = await tailorFirst({ job, profile, roleRows: ROLE_ROWS, confirmed: CONFIRMED_QUALS, roles, apiKey: process.env.GEMINI_API_KEY, log: console.log }).catch(() => null);
+    if (first?.text) {
+      job.tailored_resume = first.text;
+      job.resume_mode = first.mode === "model" ? "smart-written" : "smart-inhouse";
+      if (first.mode === "model") TAILORED.written++;
+      else TAILORED.inhouse = (TAILORED.inhouse ?? 0) + 1;
+      console.log(`    resume: ${first.mode === "model" ? "written by the model, better than the in-house page by the rule" : "tailored in-house first"} (${first.why}; ${first.modelRequests} model request(s))`);
+      await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: first.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
+      return true;
+    }
+  }
   const made = await tailorResume({
     job,
     profile,
@@ -17732,7 +17749,7 @@ const main = async () => {
       method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
         status: "done", processed: tally.applied, errors: tally.errors,
-        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}) }, message, ended_at: new Date().toISOString(),
+        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}), ...(INHOUSE.composed ? { resume_inhouse: { ...INHOUSE } } : {}) }, message, ended_at: new Date().toISOString(),
       }),
     }).catch(() => {});
     if (recap.length) console.log("recap:\n" + recap.map((r) => "  " + r).join("\n"));
@@ -17855,7 +17872,8 @@ const main = async () => {
       console.log(`standing: not queued ${JSON.stringify(waitingOn)}`);
       console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
       console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
-      console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);
       if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);
       if (sameJobSkipped) console.log(`standing: ${sameJobSkipped} posting(s) set aside as a job already applied to under another address`);
       console.log(

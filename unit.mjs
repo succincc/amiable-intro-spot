@@ -9082,5 +9082,56 @@ if (process.features?.typescript) {
     [pick("Bergen").verified_careers_pages, pick("Bergen").actively_hiring, pick("Bergen").actionable_vacancies, pick("Bergen").group], nc.njCountyOf("Township of Red Bank, New Jersey", { "red bank": "Monmouth" }), nc.njCountyOf("Austin, TX", {}),
   ], [["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"], [20000, 13000, 0.65, 6000, 1, 1, 0], [1, 1, 1, "rest"], "Monmouth", null]);
 }
+{
+  // fc-resume3: the independent judge, in-house-first tailoring and the comparison's decision rule.
+  const J = await import("./resumejudge.mjs");
+  const IF = await import("./inhousefirst.mjs");
+  const RC = await import("./resumecompare.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { POSTINGS } = await import("./resumebench2.mjs");
+  const { MORE_PEOPLE } = await import("./resumefixtures3.mjs");
+  const { craftResume, resetCraftCaches } = await import("./resumecraft.mjs");
+  const { buildRecord } = await import("./resumerecord.mjs");
+  const p = BENCH_PEOPLE.find((x) => x.key === "sales");
+  const job = POSTINGS.sales[0];
+  const source = IF.recordSource(p.profile, p.bank, []);
+  const page = (bullets, summary = "Customer service representative with four years on phones and chat.") => [p.profile.full_name, "Customer Service Representative", `${p.profile.email} | ${p.profile.phone}`, "", "SUMMARY", summary, "", "EXPERIENCE", "Example Telecom - Customer Service Representative (Feb 2022 - Present)", ...bullets.map((b) => `- ${b}`)].join("\n");
+  const own = J.judgeResume({ text: page(["Answered 60 calls a day by phone and chat."]), source: source + "\nAnswered 60 calls a day by phone and chat.", job, profile: p.profile });
+  const invented = J.judgeResume({ text: page(["Answered 85 calls a day by phone and chat.", "Led de-escalation training for a Zendesk rollout."]), source: source + "\nAnswered 60 calls a day by phone and chat.", job, profile: p.profile });
+  const fakeRole = J.judgeResume({ text: page(["Answered calls."]).replace("Example Telecom", "Imaginary Corp"), source, job, profile: p.profile });
+  check("resume judge: the record's own lines pass; an invented figure, a posting tool the record never names and an employer not on the record are each unsupported", [own.accuracy.unsupported, invented.accuracy.unsupported, invented.accuracy.reasons.some((r) => /figure/.test(r)), invented.accuracy.reasons.some((r) => /name|posting word/.test(r)), fakeRole.accuracy.reasons.some((r) => /role part/.test(r))], [0, 2, true, true, true]);
+  check("resume judge: requirement phrases by the posting's own headings ('What You Bring' essential, 'Bonus Points' preferred), years and filler taken off", [J.phrasesOf("3+ years of experience with inventory control and scheduling"), J.postingLines("Intro\nWhat You Bring\n- Excel\nBonus Points\n- SQL").preferred, J.phrasesOf("Experience with a WMS (warehouse management system)")], [["inventory control", "scheduling"], ["SQL"], ["warehouse management", "wms"]]);
+  const text = page(["Answered calls by phone and chat."]);
+  const good = J.atsReadBack(text, { text: text.replace("Example Telecom - Customer Service Representative (Feb 2022 - Present)", "Customer Service Representative , Example Telecom Feb 2022 – Present"), pages: 1 }, p.profile);
+  const bad = J.atsReadBack(text, { text: "S U M M A R Y\n" + text.split("\n").slice(0, 3).join("\n"), pages: 2 }, p.profile);
+  check("resume judge: the file's read-back passes with the role printed title first and dates at the edge; a garbled read-back fails on headings, roles and words", [good.ok, bad.ok, bad.problems.some((x) => /heading/.test(x)), bad.problems.some((x) => /role line/.test(x)), bad.problems.some((x) => /words read back/.test(x))], [true, false, true, true, true]);
+  // In-house first: the gate, the margin and the counts.
+  resetCraftCaches();
+  IF.resetInHouse();
+  let asked = 0;
+  const stub = async () => { asked++; return { text: page(["Answered 85 calls a day by phone and chat."]) }; };
+  const ops = BENCH_PEOPLE.find((x) => x.key === "ops");
+  const a = await IF.tailorFirst({ job: POSTINGS.ops[0], profile: ops.profile, roleRows: ops.bank, apiKey: "k", model: stub });
+  const keep = IF.MODEL_RULE.essentialBelow;
+  IF.MODEL_RULE.essentialBelow = 2; // every page "lacks" for this check: the model is asked
+  resetCraftCaches();
+  const b = await IF.tailorFirst({ job: POSTINGS.ops[1], profile: ops.profile, roleRows: ops.bank, apiKey: "k", model: stub });
+  const c = await IF.tailorFirst({ job: POSTINGS.ops[2], profile: ops.profile, roleRows: ops.bank, apiKey: null, model: stub });
+  IF.MODEL_RULE.essentialBelow = keep;
+  check("in-house first: a page that meets the rule asks nothing of the model; when the rule asks, a model page with an invented figure is not used (the in-house page goes); no key, no request", [a.mode, a.modelRequests, asked, b.mode, /unsupported/.test(b.why), c.mode, IF.INHOUSE.modelAsked, IF.INHOUSE.modelNotBetter, IF.INHOUSE.noKey], ["inhouse", 0, 1, "inhouse", true, "inhouse", 1, 1, 1]);
+  const jh = { accuracy: { unsupported: 0 }, coverage: { essential: [4, 5] }, quality: 90 };
+  check("in-house first: the model's page is used only with no unsupported unit, at least the same essential coverage and 3+ composite points more", [IF.modelBetter({ ...jh, quality: 92.9 }, jh).better, IF.modelBetter({ ...jh, quality: 93 }, jh).better, IF.modelBetter({ ...jh, quality: 99, accuracy: { unsupported: 1 } }, jh).better, IF.modelBetter({ ...jh, quality: 99, coverage: { essential: [3, 5] } }, jh).better], [false, true, false, false]);
+  check("in-house first: on unless RESUME_INHOUSE_FIRST=off", [IF.inHouseFirstOn({}), IF.inHouseFirstOn({ RESUME_INHOUSE_FIRST: "off" }), IF.inHouseFirstOn({ RESUME_INHOUSE_FIRST: "on" })], [true, false, true]);
+  const base = { unsupportedUnits: 2, postingsWithUnsupported: 2, productionClaims: 0, quality: 90, essentialPct: 95, readBackPass: 60, formatPass: 60 };
+  check("resume comparison: passes with accuracy at least as good and quality within 2 points / coverage within 3; fails on one more unsupported unit or 2.1 points lower", [RC.decide(base, { ...base, quality: 88 }).pass, RC.decide(base, { ...base, quality: 87.9 }).pass, RC.decide(base, { ...base, unsupportedUnits: 3 }).accuracyOk, RC.decide(base, { ...base, essentialPct: 91.9 }).pass], [true, false, false, false]);
+  // The comparison itself, text only: in-house first never below the original's accuracy, and its own page adds no unsupported unit.
+  let unsupportedCraft = 0, n = 0;
+  for (const person of [...BENCH_PEOPLE.map((x) => ({ ...x, postings: POSTINGS[x.key] })), ...MORE_PEOPLE]) {
+    const rec = buildRecord(person.profile, person.bank ?? [], []);
+    const src = IF.recordSource(person.profile, person.bank ?? [], []);
+    for (const jb of person.postings) { resetCraftCaches(); const t = craftResume(rec, jb, person.profile)?.text; n++; unsupportedCraft += J.judgeResume({ text: t, source: src, job: jb, profile: person.profile }).accuracy.unsupported; }
+  }
+  check("resume judge on the in-house page itself (68 fictional postings, before the applier's last look): 0 unsupported units", [n, unsupportedCraft], [68, 0]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
