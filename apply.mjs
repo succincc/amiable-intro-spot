@@ -96,6 +96,8 @@ import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
 import { jobKey } from "./samejob.mjs";
+import { claimPages, stableOrder, pageWindow, passTally, nothingTriedTail } from "./claimpage.mjs";
+import { frameGoneOutcome } from "./framegone.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
@@ -375,6 +377,9 @@ await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password").catch((e) => 
 // queue ("applied 0" and "No queued ... left"): all failed is a FAILED round (exit 1), some failed a degraded
 // one (exit 75), each said in its own words (docs/RESILIENCE.md, "No false success").
 const QUEUE_READ = { ok: 0, failed: 0, last: "ok" };
+/** apx/ats (claimpage.mjs): pages a lane reads for one claim, and the queued postings its rules passed over, by rule. */
+const CLAIM_PAGES = claimPages(process.env.CLAIM_PAGES);
+const PASSED = passTally();
 async function token() {
   if (Date.now() > EXPIRES) await auth({ refresh_token: REFRESH }, "refresh_token");
   return ACCESS;
@@ -11303,7 +11308,7 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
       // A rehearsal (a run started without "submit") fills the form's first
       // screen and presses nothing after it; the gate is not even asked.
       rehearsal: DRY_RUN,
-      beforeSubmit: rehearsalGate(DRY_RUN, () => beforeFinalSubmit(job, "form read by the fall-back reader")),
+      beforeSubmit: rehearsalGate(DRY_RUN, async () => { await keepEvidence(db, { jobId: job.id, form: page, where: "at submit (fall-back reader)" }); return beforeFinalSubmit(job, "form read by the fall-back reader"); }), // apx/ats: the form's state kept before the gate, as on the engine's own press (formstate.mjs; never throws)
       // Before a way on once anything was typed: told to stop, given up on,
       // or the switch off (on a run that follows it), and nothing more is
       // pressed; the posting goes back as it was.
@@ -17520,6 +17525,10 @@ const main = async () => {
           for (const tier of want ? laneTiers({ sentToday, bar: FAST_BAR, freshOnly: FRESH_ONLY }) : []) {
             if (job) break;
             const win = laneWindow(tier, { workday: want === "workday", freshSince: FRESH_SINCE, fastFrom: fastSince(), bar: FAST_BAR });
+            // apx/ats (claimpage.mjs): page after page, in a stable order, until a posting is won or the queue ends;
+            // one page of 30 filled with postings the rules below hold hid every other one ("nothing was waiting").
+            const pageSize = SHARD ? 40 * SHARD.n : 30;
+            for (let page = 0, got = pageSize; !job && page < CLAIM_PAGES && got >= pageSize; page++) {
             const rows =
               (await db(
                 // "none": the jobs with no portal named — an employer's own
@@ -17546,8 +17555,9 @@ const main = async () => {
                   // lane, the best match first.
                   // Never a posting whose Submit was ever pressed.
                   (SUBMIT.column ? "&submitted_at=is.null" : "") +
-                  `&attempts=lt.3&order=${win.order}&limit=${SHARD ? 40 * SHARD.n : 30}&select=*`,
+                  `&attempts=lt.3&order=${stableOrder(win.order)}${pageWindow(page, pageSize)}&select=*`,
               ).then((r) => { QUEUE_READ.ok++; QUEUE_READ.last = "ok"; return r; }, () => { QUEUE_READ.failed++; QUEUE_READ.last = "failed"; return null; })) ?? [];
+            got = rows.length;
             for (const row of rows) {
               // One application per employer at a time.
               //
@@ -17566,9 +17576,9 @@ const main = async () => {
               // fc-thru2: never a posting offered once for a fix (jobs.reoffered_for): its employer's checks may be
               // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
               // postings offered for door-email-step were passed over here round after round).
-              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
+              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for && PASSED.pass("employer resting after three human checks seen in three days", row.id)) continue;
               // fc-thru3: a board resting after two "signed-in account only" answers, on that board only.
-              if (heldByRest(row, SIGNIN_RESTED, SENT_TO.get(companyOf(row)) ?? 0)) continue;
+              if (heldByRest(row, SIGNIN_RESTED, SENT_TO.get(companyOf(row)) ?? 0) && PASSED.pass("board resting after two signed-in-only answers", row.id)) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's
@@ -17583,11 +17593,11 @@ const main = async () => {
               // time. Three codes for three stalled attempts is noise in
               // somebody's inbox. One attempt; the rest wait for a run that
               // follows a fix.
-              if (STALLED_COMPANIES.has(companyOf(row))) continue;
+              if (STALLED_COMPANIES.has(companyOf(row)) && PASSED.pass("employer stopped earlier this run", row.id)) continue;
               // And only so many to one employer in a day. Eight went to
               // Carvana this afternoon; a recruiter who sees one name on
               // eight requisitions reads it as noise, not interest.
-              if ((SENT_TO.get(companyOf(row)) ?? 0) >= PER_EMPLOYER_DAILY) continue;
+              if ((SENT_TO.get(companyOf(row)) ?? 0) >= PER_EMPLOYER_DAILY && PASSED.pass("employer at its day's limit", row.id)) continue;
               // An employer the owner has blocked, for everybody: set aside
               // where it is found, and never claimed.
               if (isBlocked(row)) {
@@ -17645,6 +17655,7 @@ const main = async () => {
                 }).catch(() => null)) ?? [];
               if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } if (DRY_RUN) REHEARSED.add(row.id); break; }
               CLAIMING.delete(companyOf(row));
+            }
             }
           }
           if (want && !job) console.log(QUEUE_READ.last === "failed" ? `the ${want} queue could not be read (the read failed): this is not an empty queue` : `No queued ${want} jobs left${FRESH_ONLY ? " in the fast lane" : ""}.`);
@@ -17812,9 +17823,10 @@ const main = async () => {
           ),
         ]);
       } catch (e) {
-        outcome = { status: "needs_help", help_reason: "error",
+        // apx/ats (framegone.mjs): a frame that went away mid-read, before any press, goes back to the queue once.
+        outcome = frameGoneOutcome(e, { pressed: submitPressed(job), job }) ?? { status: "needs_help", help_reason: "error",
                     note: String(e?.message ?? e).slice(0, 300) };
-        tally.errors++;
+        if (outcome.status !== "queued") tally.errors++;
       } finally {
         clearTimeout(budget);
       }
@@ -17823,6 +17835,8 @@ const main = async () => {
       // unconfirmed, never an error a later round tries again.
       const pressed = submitPressed(job);
       outcome = settleAfterPress(outcome, pressed);
+      // apx/ats (framegone.mjs): the same throw caught deeper and filed as an error, before any press.
+      if (outcome?.status === "needs_help" && outcome.help_reason === "error") { const fg = frameGoneOutcome({ message: outcome.note }, { pressed, job }); if (fg) outcome = fg; }
       // Stopped on a required answer while list questions waited on a free
       // model that had none left to give: said so on the posting, which is
       // offered again once, later (requeueStaleParked). Nothing was guessed.
@@ -18100,7 +18114,7 @@ const main = async () => {
       console.log(
         `verdict: ${tally.applied} sent of ${tried} tried` +
           (DRY_RUN ? " (a rehearsal: nothing is ever sent)" : "") +
-          (tried === 0 ? " - nothing was waiting in this lane" : tally.applied === tried ? "" : ` - did not go: ${why || "not recorded"}`),
+          (tried === 0 ? nothingTriedTail({ ...PASSED.counts(), "own site or system held by name": HELD_OWN.size }) : tally.applied === tried ? "" : ` - did not go: ${why || "not recorded"}`),
       );
     }
     if (HELD_OWN.size) {

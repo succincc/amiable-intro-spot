@@ -5260,7 +5260,7 @@ quiet.hideJob({ company: "ZQ" });
   check("agent: a rehearsal never reaches the gate and presses nothing once anything is typed; the applier hands the reader the gate through it, its own window, and the resume into the one box it named and nowhere else", [
     await (async () => { let asked = 0; const g = A.rehearsalGate(true, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok, r.outcome.help_reason]; })(),
     await (async () => { let asked = 0; const g = A.rehearsalGate(false, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok]; })(),
-    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, \(\) => beforeFinalSubmit\(job, "form read by the fall-back reader"\)\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
+    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, (?:\(\) => |async \(\) => \{ await keepEvidence\(db, \{ jobId: job\.id, form: page, where: "at submit \(fall-back reader\)" \}\); return )beforeFinalSubmit\(job, "form read by the fall-back reader"\)(?:; \})?\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
     /sealed = await sealedContext\(context\.browser\(\), \{/.test(src) && /await sealed\?\.close\(\)/.test(src),
     /k === "\$\$" \? async \(sel\) => \(String\(sel\) === "input\[type=file\]" \? \[box\] : \[\]\)/.test(src) && /return \(await attachResumeOnly\(context, frame\.page\(\), one, own, job\)\)\?\.note === "resume attached";/.test(src),
     (src.slice(src.indexOf("async function agentFallback("), src.indexOf("async function agentAnswerer(")).match(/attachResume\(|attachCoverLetter\(|setInputFiles\(|dismissBanners\(/g) ?? []).length,
@@ -5840,7 +5840,7 @@ quiet.hideJob({ company: "ZQ" });
   check("agent: a rehearsal never reaches the gate and presses nothing once anything is typed; the applier hands the reader the gate through it, its own window, and the resume into the one box it named and nowhere else", [
     await (async () => { let asked = 0; const g = A.rehearsalGate(true, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok, r.outcome.help_reason]; })(),
     await (async () => { let asked = 0; const g = A.rehearsalGate(false, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok]; })(),
-    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, \(\) => beforeFinalSubmit\(job, "form read by the fall-back reader"\)\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
+    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, (?:\(\) => |async \(\) => \{ await keepEvidence\(db, \{ jobId: job\.id, form: page, where: "at submit \(fall-back reader\)" \}\); return )beforeFinalSubmit\(job, "form read by the fall-back reader"\)(?:; \})?\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
     /sealed = await sealedContext\(context\.browser\(\), \{/.test(src) && /await sealed\?\.close\(\)/.test(src),
     /k === "\$\$" \? async \(sel\) => \(String\(sel\) === "input\[type=file\]" \? \[box\] : \[\]\)/.test(src) && /return \(await attachResumeOnly\(context, frame\.page\(\), one, own, job\)\)\?\.note === "resume attached";/.test(src),
     (src.slice(src.indexOf("async function agentFallback("), src.indexOf("async function agentAnswerer(")).match(/attachResume\(|attachCoverLetter\(|setInputFiles\(|dismissBanners\(/g) ?? []).length,
@@ -9008,7 +9008,7 @@ if (process.features?.typescript) {
   // fc-thru2: the claim's employer rest never passes over a posting offered once for a fix (as the set-out rule).
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("claim: an employer resting after checks still lets a posting offered once for a fix be tried",
-    /\(CHECKED\.get\(companyOf\(row\)\) \?\? 0\) >= 3 && !\(SENT_TO\.get\(companyOf\(row\)\) > 0\) && !row\.reoffered_for\) continue;/.test(src), true);
+    /\(CHECKED\.get\(companyOf\(row\)\) \?\? 0\) >= 3 && !\(SENT_TO\.get\(companyOf\(row\)\) > 0\) && !row\.reoffered_for(?: && PASSED\.pass\("[^"]+", row\.id\))?\) continue;/.test(src), true);
   process.env.CLAIMTRACE_IMPORT_ONLY = "1";
   const ct = await import("./claimtrace.mjs");
   const ctx = { radius: 28, freshSince: Date.now() - 30 * 86_400_000, checked: new Map([["acme", 3]]), sentToday: new Map(), held: new Set(["ashby"]), perEmployer: 10 };
@@ -9831,7 +9831,7 @@ if (process.features?.typescript) {
     [true, true, false, false, "walled-not-tried", null, null, false]);
   const applySrc = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("thru3: apply.mjs: sameStopAgain passes over a not-tried stop; its attempt given back; the claim reads the rest by board",
-    [/export function sameStopAgain[\s\S]{0,400}if \(notTriedHere\(outcome\)\) return false;/.test(applySrc), /if \(!DRY_RUN && notTriedHere\(outcome\)\) patch\.attempts = Math\.max\(0, \(job\.attempts \?\? 1\) - 1\);/.test(applySrc), /heldByRest\(row, SIGNIN_RESTED, SENT_TO\.get\(companyOf\(row\)\) \?\? 0\)\) continue;/.test(applySrc), /CHECKED\.set\(k, Math\.max\(CHECKED\.get\(k\) \?\? 0, 3\)\)/.test(applySrc)],
+    [/export function sameStopAgain[\s\S]{0,400}if \(notTriedHere\(outcome\)\) return false;/.test(applySrc), /if \(!DRY_RUN && notTriedHere\(outcome\)\) patch\.attempts = Math\.max\(0, \(job\.attempts \?\? 1\) - 1\);/.test(applySrc), /heldByRest\(row, SIGNIN_RESTED, SENT_TO\.get\(companyOf\(row\)\) \?\? 0\)(?: && PASSED\.pass\("[^"]+", row\.id\))?\) continue;/.test(applySrc), /CHECKED\.set\(k, Math\.max\(CHECKED\.get\(k\) \?\? 0, 3\)\)/.test(applySrc)],
     [true, true, true, false]);
   // The reports know the rest now: claimtrace's verdict and the watchdog's class.
   process.env.CLAIMTRACE_IMPORT_ONLY = "1";
@@ -10998,6 +10998,140 @@ if (process.features?.typescript) {
   const fsm = await import("node:fs");
   const none = fsm.readdirSync(".github/workflows").filter((f) => f.endsWith(".yml") && !/^permissions:/m.test(fsm.readFileSync(`.github/workflows/${f}`, "utf8"))).sort();
   check("workflows: a top-level permissions block everywhere but the four named", none, ["apply.yml", "resolve.yml", "summary.yml", "tailor.yml"]);
+}
+{
+  // apx/ats: the zero-sends defect. A lane read one page of 30 queued postings and passed over, in the program,
+  // every one its rules hold; 54 postings at three resting employers (the newest) filled the page and 96 others
+  // the rules take were never reached ("nothing was waiting in this lane", verify 46692452587).
+  const cp = await import("./claimpage.mjs");
+  check("claimpage: pages to read, a stable order, the page window",
+    [cp.claimPages(undefined), cp.claimPages("3"), cp.claimPages("0"), cp.claimPages("99"), cp.claimPages("x"), cp.stableOrder("posted_at.desc.nullslast,score.desc.nullslast"), cp.stableOrder("score.desc,id.asc"), cp.stableOrder(""), cp.pageWindow(0, 30), cp.pageWindow(2, 30)],
+    [8, 3, 8, 8, 8, "posted_at.desc.nullslast,score.desc.nullslast,id.asc", "score.desc,id.asc", "id.asc", "&limit=30&offset=0", "&limit=30&offset=60"]);
+  // A model of the lane's claim over a fake queue: 54 resting-employer postings newest, then 96 the rules take.
+  const queue = [];
+  for (let i = 0; i < 54; i++) queue.push({ id: i + 1, company: `rest${i % 3}`, posted_at: `2026-12-01T10:${String(59 - (i % 60)).padStart(2, "0")}:00Z` });
+  for (let i = 0; i < 96; i++) queue.push({ id: 100 + i, company: `open${i}`, posted_at: `2026-11-30T10:00:00Z` });
+  const resting = new Set(["rest0", "rest1", "rest2"]);
+  const read = (order, win) => {
+    const sorted = [...queue].sort((a, b) => (b.posted_at.localeCompare(a.posted_at)) || (order.endsWith(",id.asc") ? a.id - b.id : 0));
+    const m = win.match(/limit=(\d+)&offset=(\d+)/);
+    return sorted.slice(Number(m[2]), Number(m[2]) + Number(m[1]));
+  };
+  const claim = (pages) => {
+    const t = cp.passTally();
+    let job = null;
+    for (let page = 0, got = 30; !job && page < pages && got >= 30; page++) {
+      const rows = read(cp.stableOrder("posted_at.desc.nullslast"), cp.pageWindow(page, 30));
+      got = rows.length;
+      for (const row of rows) { if (resting.has(row.company) && t.pass("employer resting after three human checks seen in three days", row.id)) continue; job = row; break; }
+    }
+    return { job: job?.id ?? null, tail: job ? "" : cp.nothingTriedTail(t.counts()), passed: t.total() };
+  };
+  const before = claim(1), after = claim(cp.claimPages(undefined));
+  check("claimpage: one page of resting employers hid every other posting; reading on reaches the first the rules take, nothing the rules hold is taken",
+    [before.job, before.passed, /passed over by the claim's rules \(employer resting after three human checks seen in three days 30\)/.test(before.tail), after.job, resting.has(queue.find((q) => q.id === after.job)?.company), cp.nothingTriedTail({}), cp.nothingTriedTail({ a: 0 })],
+    [null, 30, true, 100, false, " - nothing was waiting in this lane", " - nothing was waiting in this lane"]);
+  // Every posting once however often it is read; the total counts each posting once across rules.
+  const t2 = cp.passTally(); t2.pass("a", 1); t2.pass("a", 1); t2.pass("b", 2);
+  check("claimpage: the tally counts each posting once", [t2.counts(), t2.total()], [{ a: 1, b: 1 }, 2]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the lane's claim reads page after page in a stable order until a posting is won or the queue ends; the verdict says what the rules passed over",
+    [/for \(let page = 0, got = pageSize; !job && page < CLAIM_PAGES && got >= pageSize; page\+\+\) \{/.test(src),
+      /&attempts=lt\.3&order=\$\{stableOrder\(win\.order\)\}\$\{pageWindow\(page, pageSize\)\}&select=\*`/.test(src),
+      /got = rows\.length;\n\s+for \(const row of rows\) \{/.test(src),
+      /\(tried === 0 \? nothingTriedTail\(\{ \.\.\.PASSED\.counts\(\), "own site or system held by name": HELD_OWN\.size \}\) : /.test(src),
+      // Every rule still passes over what it held before (the resting employer, the resting board).
+      /!row\.reoffered_for && PASSED\.pass\("employer resting after three human checks seen in three days", row\.id\)\) continue;/.test(src),
+      /heldByRest\(row, SIGNIN_RESTED, SENT_TO\.get\(companyOf\(row\)\) \?\? 0\) && PASSED\.pass\("board resting after two signed-in-only answers", row\.id\)\) continue;/.test(src)],
+    [true, true, true, true, true, true]);
+}
+{
+  // apx/ats: "queued: claimable" (unsent.mjs) counted 204 for the owner while the claim's rules took 116:
+  // with the claim's context a queued posting is claimable only where claimtrace.mjs claimVerdict says so.
+  process.env.WATCHDOG_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  const wd = await import("./watchdog.mjs");
+  const now = Date.parse("2026-12-01T16:00:00Z");
+  const recent = "2026-12-01T12:00:00Z";
+  const q = (id, company, extra = {}) => ({ id, company, ats: "eightfold", status: "queued", attempts: 0, remote: false, distance_miles: 5, posted_at: "2026-11-29T00:00:00Z", updated_at: recent, ...extra });
+  const rows = [
+    ...[1, 2, 3].map((i) => ({ id: 90 + i, company: "Resting Co", ats: "smartrecruiters", status: "needs_help", help_reason: "captcha", last_error: "This portal asks for a human check before it shows the application", updated_at: recent, attempts: 1 })),
+    q(1, "Resting Co", { ats: "smartrecruiters" }),
+    q(2, "Far Co", { distance_miles: 80 }),
+    q(3, "Open Co"),
+    q(4, "Own Co", { ats: null }),
+    q(5, "Unmeasured Co", { distance_miles: null }),
+  ];
+  const ctx = wd.contextFor({ rows, sent: [], profile: { autopilot: true }, config: { daily_cap: 300, radius_miles: 25 }, now, env: {} });
+  const cls = (id, c) => un.unsentClass(rows.find((r) => r.id === id), c).cls;
+  check("unsent: with the claim's context, a resting employer, a posting beyond the radius and an own site are not counted claimable; without it, as before",
+    [cls(1, ctx), cls(2, ctx), cls(3, ctx), cls(4, ctx), cls(5, ctx), cls(1, null), cls(2, null)],
+    ["queued: employer resting: three human checks in three days", "queued: beyond the person's radius", "queued: claimable", "queued: held, own site or unknown system", "queued: no distance measured yet", "queued: claimable", "queued: claimable"]);
+  const s1 = un.summarize(rows, ctx);
+  check("unsent: the summary with the context counts claimable only what the claim takes",
+    [s1.byClass["queued: claimable"], s1.byRecover["the person's settings (never changed here)"], un.queuedHeldBy("held: hiring system held by name").recover],
+    [1, 1, "the owner (HOLD_SYSTEMS)"]);
+}
+{
+  // apx/ats: the evidence behind each SmartRecruiters posting not sent (srevidence.mjs, report only).
+  const sv = await import("./srevidence.mjs");
+  const now = Date.parse("2026-12-01T16:00:00Z");
+  const seen = (company, at) => ({ company, ats: "smartrecruiters", status: "needs_help", help_reason: "captcha", last_error: "This portal asks for a human check before it shows the application", updated_at: at });
+  const caps = [seen("A", "2026-12-01T10:00:00Z"), seen("A", "2026-11-30T10:00:00Z"), seen("A", "2026-11-29T20:00:00Z"), seen("B", "2026-11-25T10:00:00Z"), seen("C", "2026-11-01T10:00:00Z"),
+    { company: "D", ats: "smartrecruiters", status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters asks an automated visitor to prove it is a person on every application", updated_at: "2026-12-01T10:00:00Z" }];
+  const q = (company) => ({ company, ats: "smartrecruiters", status: "queued" });
+  const rep = sv.evidenceReport([q("A"), q("B"), q("C"), q("E"), caps[0], caps[5], { ...q("A"), applied_at: "x" }, { ...q("G"), ats: "workday" }], caps, { now, tag: (n) => `employer-${n}` });
+  check("srevidence: per posting, the evidence it rests on; a challenge older than 14 days is none; a rule's set-out is no evidence of its own; sent or other systems left out",
+    [rep.byClass, rep.employers, rep.employersWithEvidence, rep.employersResting],
+    [{ "employer resting / queued": 1, "seen at its employer / queued": 1, "none / queued": 2, "seen on this posting / needs_help": 1, "set out by the system rule / needs_help": 1 }, 5, 2, 1]);
+}
+{
+  // apx/ats (objective 4): every final press keeps the form's state once, before the gate, never on a rehearsal.
+  // Every adapter (Workday, Oracle, SuccessFactors, Eightfold, iCIMS, UKG, Paylocity, the universal filler) sends
+  // through the one engine press (beforeFinalSubmit "form"); the fall-back reader through its own gate. Re-presses
+  // after the first (a security code, Oracle's repairs) come after the evidence already kept for that press.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const gates = [...src.matchAll(/beforeFinalSubmit\(job, "([^"]+)"\)/g)].map((m) => m[1]);
+  const kept = [...src.matchAll(/keepEvidence\(db, \{ jobId: job\.id, form(?:: page)?, where: "([^"]+)" \}\)/g)].map((m) => m[1]);
+  check("evidence: each gate that leads to a first press keeps the form's state just before it (the engine's form, the fall-back reader); the reader's after-the-fact record presses nothing",
+    [gates.sort(), kept.sort(), /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);/.test(src), /rehearsalGate\(DRY_RUN, async \(\) => \{ await keepEvidence\(db, \{ jobId: job\.id, form: page, where: "at submit \(fall-back reader\)" \}\); return beforeFinalSubmit/.test(src)],
+    [["form", "form read by the fall-back reader", "form the fall-back reader found sent after a way on"].sort(), ["at submit", "at submit (fall-back reader)"].sort(), true, true]);
+  const ev = await import("./formstate.mjs");
+  ev.resetEvidence();
+  const boom = { evaluate: async () => { throw new Error("detached"); } };
+  const r = await ev.keepEvidence(async () => { throw new Error("DB 503"); }, { jobId: "j", form: boom });
+  check("evidence: a page that cannot be read and a save that fails never throw (the press goes on, the submission state untouched)", [r === "failed" || r === "kept"], [true]);
+  ev.resetEvidence();
+}
+{
+  // apx/ats: "frame.$$: Frame was detached" (iCIMS reloading its frame) before any press was filed as a program defect.
+  const fg = await import("./framegone.mjs");
+  const e = new Error("frame.$$: Frame was detached");
+  check("framegone: before a press, a frame gone mid-read goes back to the queue once; again, or after a press, or any other error, as before",
+    [fg.frameGoneOutcome(e, { pressed: false, job: { last_error: null } })?.status,
+      fg.frameGoneOutcome(e, { pressed: true, job: {} }),
+      fg.frameGoneOutcome(e, { pressed: false, job: { last_error: fg.FRAME_GONE_NOTE } }),
+      fg.frameGoneOutcome(new Error("Timeout 30000ms exceeded"), { pressed: false, job: {} }),
+      fg.frameGoneOutcome({ message: "Execution context was destroyed, most likely because of a navigation" }, {})?.status],
+    ["queued", null, null, null, "queued"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the worker's catch and the filed error both pass through frameGoneOutcome, after the press is known",
+    [/outcome = frameGoneOutcome\(e, \{ pressed: submitPressed\(job\), job \}\) \?\?/.test(src), /outcome = settleAfterPress\(outcome, pressed\);\n.*\n\s+if \(outcome\?\.status === "needs_help" && outcome\.help_reason === "error"\) \{ const fg = frameGoneOutcome\(\{ message: outcome\.note \}, \{ pressed, job \}\); if \(fg\) outcome = fg; \}/.test(src)],
+    [true, true]);
+}
+{
+  // apx/ats: QA-D4 and QA-D5 (agent QA's repro cases, loadtest/heldout/defects.mjs on apx/qa), copied here.
+  const g = await import("./submitgate.mjs");
+  const finals = ["Submit ›", "Submit →", "Submit.", "Submit and Continue", "Continue and Submit", "Review and Submit", "Agree and Submit"];
+  check("submitgate (QA-D4): a final button worded a little differently is final, pressed only through the gate; ordinary steps stay steps",
+    [finals.map(g.finalWords), ["Next", "Next ›", "Save and Continue", "Continue", "Review", "Back"].map(g.finalWords)],
+    [finals.map(() => true), [false, false, false, false, false, false]]);
+  const said = ["Application submitted successfully", "Thank you for applying", "Your application has been received"];
+  check("submitgate (QA-D5): an employer's words that the application went are press evidence (never offered again); negations and pre-form words are not",
+    [said.map((n) => { const row = { help_reason: "captcha", last_error: n }; return g.pressEvidence(row) && !g.mayOfferAgain(row); }),
+      ["Nothing was submitted", "Thank you for your interest in this role", "The application has not been submitted"].map((n) => g.pressEvidence({ help_reason: "captcha", last_error: n }))],
+    [[true, true, true], [false, false, false]]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
