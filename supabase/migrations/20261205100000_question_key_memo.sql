@@ -140,7 +140,7 @@ create or replace function public.questionnaire_reconsider(uid uuid, said text[]
 returns integer
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   held text[];
