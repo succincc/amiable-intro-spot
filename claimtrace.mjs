@@ -15,6 +15,7 @@ import { aliasFor, hideNames } from "./quiet.mjs";
 process.env.LANES_IMPORT_ONLY = "1";
 const { laneOf } = await import("./lanes.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
+const { ruleOf, sightingKind, employerChecks, auditClass } = await import("./ruleheld.mjs");
 
 const WALL = /^Signed in at a wall|^Signed in with the saved account|^Account created for this portal|^The page was still being drawn/;
 
@@ -116,6 +117,50 @@ async function main() {
   console.log(`  claimable, what their last attempt was: ${JSON.stringify(lastOf)}; their attempts so far: ${JSON.stringify(attemptsOf)}`);
   console.log(`  passed over as the employer rests after human checks: ${[...resting.values()].reduce((a, b) => a + b, 0)} at ${resting.size} employer(s) ${JSON.stringify([...resting.entries()].slice(0, 12))}; of them offered once for a fix (reoffered_for) ${reoffered}`);
   console.log(`  employers with three or more human checks in three days: ${[...checked.values()].filter((n) => n >= 3).length}; checks on record in three days ${checkedRows.length}`);
+
+  // The postings set out unopened by an employer- or system-wide rule, one by one, in the owner's five classes (ruleheld.mjs).
+  const caps = await get("jobs?help_reason=eq.captcha&select=id,company,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state&order=id.asc", 5000).catch(() => []);
+  hideNames(caps.map((r) => r.company).filter(Boolean));
+  const since14 = Date.now() - 14 * 86_400_000;
+  const checks14 = employerChecks(caps.filter((r) => Date.parse(r.updated_at ?? "") >= since14));
+  const srSeen = caps.filter((r) => String(r.ats ?? "").toLowerCase() === "smartrecruiters" && sightingKind(r) === "seen");
+  let srLatest = null;
+  if (srSeen.length) {
+    const ev = await get(`job_events?kind=eq.waiting&job_id=in.(${srSeen.slice(0, 80).map((r) => r.id).join(",")})&select=at&order=at.desc`, 1000).catch(() => []);
+    const t = ev.map((e) => Date.parse(e.at)).filter(Number.isFinite);
+    srLatest = t.length ? Math.max(...t) : null;
+  }
+  const srDays = srLatest ? Math.round((Date.now() - srLatest) / 86_400_000) : null;
+  const ctxA = { checks14, systemEvidence: { smartrecruiters: { seen: srSeen.length, latestDays: srDays } } };
+  const set = caps.filter((r) => r.status === "needs_help" && ruleOf(r) && !r.applied_at);
+  const byClass = {};
+  const byRule = {};
+  const byEmployer = new Map();
+  let back = 0;
+  for (const r of set) {
+    const c = auditClass(r, ctxA);
+    const rule = ruleOf(r);
+    const k = `(${c.cls}) ${rule} / ${r.ats || "none"}`;
+    byClass[k] = (byClass[k] ?? 0) + 1;
+    byRule[rule] = (byRule[rule] ?? 0) + 1;
+    if (rule === "employer-wide") {
+      const co = String(r.company ?? "").toLowerCase().trim();
+      const e = checks14.get(co) ?? { all: 0, sightings: 0, seen: 0 };
+      const t = employerTag(r.company);
+      const x = byEmployer.get(t) ?? { setOut: 0, sightings14: e.sightings, seen14: e.seen, onRecord14: e.all, ats: r.ats || "none" };
+      x.setOut++;
+      byEmployer.set(t, x);
+      if (e.sightings < 2 && !r.confirm_state) back++;
+    }
+  }
+  const kinds = {};
+  for (const r of caps.filter((x) => x.status === "needs_help")) { const k = `${sightingKind(r)} / ${r.ats || "none"}`; kinds[k] = (kinds[k] ?? 0) + 1; }
+  console.log(`set out unopened by a rule: ${set.length}; by rule ${JSON.stringify(byRule)}`);
+  console.log(`  in the owner's classes (a seen on the posting, b explicit system-wide with evidence, c generalised without enough evidence, d not a check, e another route): ${JSON.stringify(Object.fromEntries(Object.entries(byClass).sort((a, b) => b[1] - a[1])))}`);
+  console.log(`  SmartRecruiters evidence: checks met on opened postings ${srSeen.length}, the latest ${srDays == null ? "not dated by the event log" : `${srDays} day(s) ago`}; the rule sets out while that is within 7 days, then opens one posting as a probe`);
+  console.log(`  every captcha row now waiting, by what it is: ${JSON.stringify(kinds)}`);
+  console.log(`  employer-wide, per employer (set out / checks met on opened postings in 14 days / of them seen / captcha rows on record in 14 days): ${JSON.stringify([...byEmployer.entries()].sort((a, b) => b[1].setOut - a[1].setOut).slice(0, 25).map(([t, x]) => `${t} ${x.ats} ${x.setOut}/${x.sightings14}/${x.seen14}/${x.onRecord14}`))}`);
+  console.log(`  employer-wide set-outs resting on fewer than two checks met on opened postings (offered again once by the fixed rule): ${back}`);
 }
 
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();

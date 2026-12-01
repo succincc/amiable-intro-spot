@@ -32,6 +32,7 @@ import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { secondPassAfterSignIn } from "./signinagain.mjs";
+import { isSighting, ruleOf } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -906,6 +907,36 @@ async function requeueStaleParked() {
  * job is put back — with its count of attempts left as it is, so one that
  * keeps failing this way stops at three.
  */
+/**
+ * fc-thru2: postings the employer-wide rule set out unopened whose employer
+ * has fewer than two checks met on opened postings in the two weeks (the rule
+ * as it now counts, ruleheld.mjs), back in the queue once: never opened, so
+ * never sent; never one with a press or a receipt on record, and never one
+ * offered for this before (jobs.reoffered_for, where the column is there).
+ * A check met when one is opened is recorded as seen, and the rule holds the
+ * employer again on that evidence.
+ */
+async function ruleEvidenceBack(sightings) {
+  if (DRY_RUN || !LEADS_THE_ROUND) return 0;
+  const KEY = "rule-evidence";
+  const rows = (await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.*asked%20for%20a%20human%20check%20on*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,company,help_reason,last_error,attempts${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=1000`).catch(() => null)) ?? [];
+  const ids = rows
+    .filter((r) => ruleOf(r) === "employer-wide" && (sightings.get(String(r.company ?? "").trim()) ?? 0) < 2)
+    .filter((r) => !sentPerhaps(r) && mayOfferAgain(r) && (!REOFFER_COLUMN.on || r.reoffered_for !== KEY))
+    .map((r) => r.id);
+  let back = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help&help_reason=eq.captcha`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString(), ...(REOFFER_COLUMN.on ? { reoffered_for: KEY, reoffered_at: new Date().toISOString() } : {}) }),
+    }).catch(() => null)) ?? [];
+    back += done.length;
+  }
+  if (back) { console.log(`set out by the employer-wide rule on fewer than two checks met on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
+  return back;
+}
+
 async function requeueAwaitingMail() {
   const before = new Date(Date.now() - 30 * 60_000).toISOString();
   // Never one whose code was asked for after its Submit was pressed: that
@@ -16208,10 +16239,11 @@ const main = async () => {
   const CHECKED = new Map();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=1000`).catch(() => null)) ?? [];
+    // fc-thru2: only a check met on an opened posting counts (ruleheld.mjs); a rule's own set-outs are no evidence.
+    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
     for (const r of rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
-      if (k) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
+      if (k && isSighting(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }
     const walled = [...CHECKED.values()].filter((n) => n >= 3).length;
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
@@ -16260,12 +16292,15 @@ const main = async () => {
   if (LEADS_THE_ROUND && !DRY_RUN) {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company&limit=2000`).catch(() => null)) ?? [];
+      // fc-thru2: counted on checks met on opened postings only (ruleheld.mjs): the rule's own set-outs
+      // had been counted as evidence, so two old checks could hold an employer for as long as it posted.
+      const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=2000`).catch(() => null)) ?? [];
       const times = new Map();
       for (const r of rows) {
         const name = String(r.company ?? "").trim();
-        if (name) times.set(name, (times.get(name) ?? 0) + 1);
+        if (name && isSighting(r)) times.set(name, (times.get(name) ?? 0) + 1);
       }
+      await ruleEvidenceBack(times).catch(() => {});
       let setOut = 0;
       let employers = 0;
       for (const [name, n] of times) {

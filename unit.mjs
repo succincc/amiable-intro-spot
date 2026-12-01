@@ -7991,5 +7991,31 @@ if (process.features?.typescript) {
     [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src), /availabilityAnswer\(label, workAvailability\(p\)\)/.test(src)],
     [false, false, true, true]);
 }
+{
+  // fc-thru2: the employer- and system-wide human-check rules rest on checks met on opened postings, never on their own set-outs (ruleheld.mjs).
+  const rh = await import("./ruleheld.mjs");
+  const setOut = { company: "Acme", help_reason: "captcha", last_error: "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand." };
+  const seen = { company: "Acme", help_reason: "captcha", last_error: "human check: recaptcha checkbox, before the form" };
+  const unproven = { company: "Acme", help_reason: "captcha", last_error: "The portal's first step ran its own invisible human check (recaptcha) and did not let the email through." };
+  const sr = { company: "Beta", ats: "smartrecruiters", help_reason: "captcha", last_error: "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 4 opened posting(s), the latest 4 day(s) ago). Open the posting and apply by hand." };
+  check("ruleheld: what each captcha row is as evidence",
+    [rh.sightingKind(setOut), rh.sightingKind(seen), rh.sightingKind(unproven), rh.sightingKind(sr), rh.ruleOf(setOut), rh.ruleOf(sr), rh.isSighting(setOut), rh.isSighting(seen)],
+    ["rule", "seen", "unproven", "rule", "employer-wide", "system-wide", false, true]);
+  const m = rh.employerChecks([setOut, setOut, setOut, seen]);
+  check("ruleheld: an employer's own set-outs do not count as checks", m.get("acme"), { all: 4, sightings: 1, seen: 1 });
+  const ctx = { checks14: m, checks3: m, sentToday: new Map(), systemRule: { smartrecruiters: "set out" }, handoff: new Set(["ashby"]), held: new Set(), sightingsOnly: true };
+  check("ruleheld: held by a rule now or once queued (the answer audit's predicate)",
+    [rh.ruleHeld({ company: "Acme", ats: "workday", status: "needs_help", help_reason: "incomplete" }, ctx), rh.ruleHeld({ company: "Acme", ats: "workday" }, { ...ctx, sightingsOnly: false }),
+      rh.ruleHeld({ company: "Beta", ats: "smartrecruiters" }, ctx), rh.ruleHeld({ company: "C", ats: "ashby" }, ctx), rh.ruleHeld(setOut, ctx)],
+    [null, "employer-wide", "system-wide", "handed over at Submit", "employer-wide"]);
+  check("ruleheld: the owner's five classes",
+    [rh.auditClass(setOut, { checks14: m }).cls, rh.auditClass(setOut, { checks14: rh.employerChecks([seen, seen]) }).cls, rh.auditClass(seen).cls, rh.auditClass(unproven).cls,
+      rh.auditClass(sr, { systemEvidence: { smartrecruiters: { seen: 4, latestDays: 4 } } }).cls, rh.auditClass(sr, { systemEvidence: { smartrecruiters: { seen: 4, latestDays: 9 } } }).cls],
+    ["c", "b", "a", "d", "b", "c"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("ruleheld: both employer rules in apply.mjs count sightings only, and the no-evidence set-outs are offered again once",
+    [/if \(k && isSighting\(r\)\) CHECKED\.set/.test(src), /if \(name && isSighting\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /!sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src)],
+    [true, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
