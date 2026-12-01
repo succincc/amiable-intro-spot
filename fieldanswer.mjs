@@ -121,7 +121,7 @@ export function fieldAnswer(question, lines = [], p = {}, facts = {}) {
       return free(v, "the state on the person's profile, against the states the question lists", L);
     }
   }
-  if (/^(are you|do you (currently )?(live|reside)) (an? )?(eu|european union) (resident|citizen)?$|^are you (currently )?(a )?resident (of|in) the (eu|european union)$|^do you (currently )?(live|reside) in the (eu|european union)$/.test(k) && !/citizen/.test(k)) {
+  if (/^(are you|do you (currently )?(live|reside)) (an? )?(eu|european union) resident$|^are you (currently )?(a )?resident (of|in) the (eu|european union)$|^do you (currently )?(live|reside) in the (eu|european union)$/.test(k) && !/citizen/.test(k)) {
     const c = questionKey(p?.country ?? "");
     if (!c) return null;
     const v = EU.has(c) ? "Yes" : US.test(c) ? "No" : null;
