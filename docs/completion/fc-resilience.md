@@ -105,3 +105,35 @@ buildable next, in this order:
 3. The measure place cache.
 4. One shared read in natcat.
 5. Next steps 1 to 5 above.
+
+## Lovable's measured diagnostics (relayed at 03:37 UTC) and the owner's list
+
+| What Lovable measured | Source in the code |
+|---|---|
+| 118.6 MiB of temp files | sorts and joins over `full_description` |
+| 241 sign-ins in 36 min | every lane × script × person signs in afresh |
+| 1,621 single-row fit-rank PATCHes (3.12 MiB of WAL) | fitwrite after the ranking migration left `fit_rank` null on every queued posting |
+| Costliest queries | description reads in fitwrite (14.56 s over 12 calls), measure (9.26 s over 10) and cohorts (6.91 s over 7) |
+
+**Verified in the code.**
+
+- `fitwrite.mjs:32` already skips a value that moved less than 0.005, so
+  later runs write only changed values.
+- The writes are still one PATCH per row (`fitwrite.mjs:74`).
+- Every run reads `description:full_description` for every queued posting
+  (`fitwrite.mjs:60`), and measure and cohorts do the same again.
+
+Nothing in the list below was built at the checkpoint. Each item is designed
+with an exact plan, for the overnight session, on isolated infrastructure
+first. The one exception is the last item.
+
+| Owner's item | State | Exact plan |
+|---|---|---|
+| Batched changed-value updates | designed | **Without a migration:** one `POST jobs?on_conflict=id` upsert of `[{id, fit_rank}]` changed values in chunks of 200, filtered client-side to queued and unpressed. Caution: an upsert must not create rows or touch pressed postings. If that cannot be guaranteed, use the held-file option. **Held file:** `rpc set_fit_ranks(p jsonb)`, SECURITY DEFINER, with `set search_path`, `app_uid()`, `is_active_member()`, `update ... where status='queued' and submitted_at is null`, and revoked from public and anon. Benchmark WAL bytes before and after on the isolated rebuild (`pg_current_wal_lsn` diff). |
+| Shared description caching and content-hash change detection | designed | A sealed Actions cache entry per person, `desc-<hash>`, holding `{id: sha256(description)}`, as quick.yml keeps its state. fitwrite, measure and cohorts first read `id, updated_at` only, then fetch `full_description` only for ids whose `updated_at` moved or that the cache lacks. One shared module (`descache.mjs`) so all three reuse one read per round. |
+| Incremental ranking and reuse of unchanged derived results | designed | fitwrite ranks only postings whose description hash, score or profile hash changed since the cached run, and reuses the cached fit for the rest. Ranking accuracy per candidate is unchanged: the inputs are identical, only unchanged inputs are skipped. |
+| Indexed and selective queries; minimal payloads | designed | The indexes in RESILIENCE.md (text only). `select=` only the printed columns. Counts by HEAD with `count=exact`. Never `description` where it is not used. |
+| Reduced temp files | designed | Comes from the description cache, because the sorts over `full_description` (computed over posting_texts) stop. Measure with `EXPLAIN (ANALYZE, BUFFERS)` and `temp_blks_written` on the isolated rebuild, before and after. |
+| Secure session reuse within a worker | designed | forusers signs in once and passes the owner's access token to its children in memory only (an env var of the child process, never written or printed, through quiet.mjs `secret()`). Refresh in each child as `apply.mjs token()` does. Each lane then makes 1 sign-in instead of 1 per script per person. People's rounds already act through `x-act-as` under the owner's session, so isolation and RLS are unchanged. |
+| Incremental analytics; request deduplication | designed | verify-class reports read once per round into a shared in-process map, keyed by path, shared by unsent, stuck, platforms and outcomes. The guard (budget.mjs) can dedupe identical GETs within 5 s per process. |
+| Disk-I/O-aware scheduling; adaptive backpressure | **done in part** | The rows-a-minute budget, the pause per page, the in-flight cap and claim backpressure are on this branch (budget.mjs, unit checks). Audits never run beside a production round (prod-audit). Not done: heavy readers spreading across the day by measured p95 (breaker stage `heavy` only gates them after recovery). |
