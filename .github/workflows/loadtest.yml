@@ -392,3 +392,19 @@ jobs:
           # Inbound recruiter visibility (20261204151000): off by default, own rows only; idempotent.
           psql -U postgres -d apn_visibility -v ON_ERROR_STOP=1 -qtA -f loadtest/visibility.test.sql
           psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204151000_recruiter_visibility.sql
+      # Independent security review (fc/sec, Workstream 21): on the whole structure with every
+      # migration, every policy on a person's table names the caller or the owner, and one row of a
+      # member's in each person table is out of reach of another member (also when naming them in
+      # x-act-as), a person not approved and anonymous, while the owner acting for them reaches it.
+      - name: Every person's table is that person's own, by rule and by behaviour; x-act-as works for the owner alone
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-iso.sql"
+          psql -U postgres -q -c "drop database if exists apn_seciso" -c "create database apn_seciso"
+          psql -U postgres -d apn_seciso -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-iso.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
