@@ -10,12 +10,21 @@ Branch fc/thru from main 93d72b5. Evidence (counts only): apply round 4651198118
 - "N Locations": wdplaces read 66 of 73 at 23:22 with no 429; none inside the 25 mi radius; measure.mjs then placed 29 beyond and left 46 unknown (first place: a word alone x14, "a-ST" x12). geo.mjs already reads "Town-ST"; what is left is state-only, a common town name with no state, or a town the list does not hold (the geocoder's).
 - "saved answer not used: not said by the person, to a question only they answer: 28" per round: answers on record as legacy/assumed (not the person's) to a statement, a person-only topic or a held fact. Withheld by design until the person verifies them in the review (146 unverified answers on file).
 
+## Production, verify 46538821939 on this branch (00:00 UTC, counts only)
+
+- Owner, unsent and otherwise qualified: 533. By who can move them on: this program 211 (of which 155 are set out by an employer- or system-wide human-check rule, 122 of them SmartRecruiters: external), the person's answer 191, the next round 41 (claimable), nobody here 39 (UKG/ADP sign-in only, genuine checks, assessments), never resent 26, measuring 25.
+- Parked on questions (191): prior employment holds 87 (+48 counted by topic), sponsorship 26, availability or schedule 11 (9 by it alone on their notes; the notes of that shape can hide a refused sponsorship question, which stopnote.mjs now names).
+- Queued with no distance (25, down from 68 at 20:52): remote words only 17 (the owner's remote switch is off: not claimed, by the person's preference), a count of places not yet read 7, a state alone 1.
+- platforms.mjs with the reclassification (workday, 30 days): defect or portal fault 99 (was 135), a person's answer 124 (was 64).
+- A refused prior-employment question that lists the employer's companies with semicolons was split into fragments the person was asked, so the posting could never be freed by resume_complete; notes are now written with commas (existing notes keep their fragments).
+
 | # | Task | Acceptance | Status | Evidence / tests |
 |---|------|------------|--------|------------------|
-| 1 | unsent.mjs (verify step, with stuck.mjs): every unsent owner posting by who can move it on; question kinds that hold parked ones; why queued ones have no distance, by kind; withheld saved answers by provenance and why; availability answers on file | counts and kinds only; read only | tested-synthetic; production run 46538821939 | unit 4 checks |
+| 1 | unsent.mjs (verify step, with stuck.mjs): every unsent owner posting by who can move it on; question kinds that hold parked ones; why queued ones have no distance, by kind; withheld saved answers by provenance and why; availability answers on file | counts and kinds only; read only | production-verified (report) | unit 4 checks; verify 46538821939 |
 | 2 | Stop note names the refused screen's own unanswered questions (stopnote.mjs, apply.mjs) | a screen refused over sponsorship + availability names both, so an availability answer alone never sends it back to stop again | tested-synthetic | unit 5 checks; selftest workday |
 | 3 | platforms.mjs: a screen refused only over the person's own questions is "a person's answer", not "defect or portal fault" | unit | tested-synthetic | unit |
 | 4 | "Do you reside within a commutable distance to one of the locations?" Yes only from a posting measured inside the person's radius (commutable.mjs; apply.mjs answerQuestion; answerpath planAnswer so a parked posting held only by it goes back; answerback reads the distance) | never No; never remote, unmeasured, beyond, or relocation | tested-synthetic | unit 4 checks; vitest answerpath + mx-answers 10/10; optioneval 395/395 |
 | 5 | geo.mjs: "Town-ST-ZIP" reads as the town | radius and same-state rule unchanged | tested-synthetic | unit |
 | 6 | Availability days/times/shifts | the person's stated availability only | not changed: no work availability on the profile; every observed availability stop also held a person-only question; a saved answer of the person's is already reused through the group path | round 46511981184 |
 | 7 | Workday sign-in loops | | no loop found | round 46511981184 |
+| 8 | Refused-screen note: an item's own semicolons written as commas (apply.mjs refusedScreen) | one question stays one stop item | tested-synthetic | unit 2 checks |
