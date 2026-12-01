@@ -1928,7 +1928,8 @@ const cases = [
     name: "workday sign-in step: a Create Account/Sign In step with the posting's title, a language picker its one control and its boxes behind Sign in with email, is taken as the wall it is; an account is made and the posting requeued, no third party pressed",
     job: { id: "selftest-wdsi", url: `${WORKDAY}/wdsi/job`, apply_url: `${WORKDAY}/wdsi/job`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { create_accounts: true },
-    before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; },
+    // No account on file for this portal at the start (the stub keeps what a case saves since 4038b12, as the database does).
+    before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; UKGX_SAVED.length = 0; },
     expect: (o) =>
       wdsiThirdParty ? "a third party's sign-in was pressed"
       : /no submit button/i.test(String(o.note ?? "")) ? `reported as before: ${String(o.note ?? "").slice(0, 100)}`
@@ -1959,7 +1960,8 @@ const cases = [
     name: "workday sign-in step, then the application in the same window: a portal that keeps the session after the account is made is applied to in that run, not requeued to meet the wall again",
     job: { id: "selftest-wdsk", url: `${WORKDAY}/wdsk/job`, apply_url: `${WORKDAY}/wdsk/job`, title: "Receiving Lead", company: "Example Freight Two", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
     profile: { create_accounts: true },
-    before: () => { acctCreated = null; acctGot = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; wdskSeen.length = 0; },
+    // No account on file for this portal at the start (the case before it made one on the same host).
+    before: () => { acctCreated = null; acctGot = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; wdskSeen.length = 0; UKGX_SAVED.length = 0; },
     check: () =>
       wdsiThirdParty ? "a third party's sign-in was pressed"
       : !acctCreated ? `no account was made (apply page served ${JSON.stringify(wdskSeen)})`

@@ -9082,5 +9082,25 @@ if (process.features?.typescript) {
     [pick("Bergen").verified_careers_pages, pick("Bergen").actively_hiring, pick("Bergen").actionable_vacancies, pick("Bergen").group], nc.njCountyOf("Township of Red Bank, New Jersey", { "red bank": "Monmouth" }), nc.njCountyOf("Austin, TX", {}),
   ], [["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"], [20000, 13000, 0.65, 6000, 1, 1, 0], [1, 1, 1, "rest"], "Monmouth", null]);
 }
+{
+  // fc-int2: the sign-in wall met again on the second pass is never signed into in that window (signinagain.mjs secondPassOutcome; selftest "workday sign-in step").
+  const sa = await import("./signinagain.mjs");
+  const reg = { status: "queued", help_reason: "registered", filled: 0, note: "Signed in at a wall that had rendered no fields. Requeued to apply." };
+  const wall = { status: "needs_help", help_reason: "login", note: "This portal's sign-in rendered no fields at all: the portal asked for the sign-in again in the same window" };
+  const sent = { status: "applied", note: "sent" };
+  const back = sa.secondPassOutcome(reg, wall, { wallAgain: true });
+  check("signinagain: the wall again on the second pass puts the posting back as the first pass left it (registered); anything else the second pass ended on stands; never after a press or a hold",
+    [back.status, back.help_reason, /again in the same window/.test(back.note), sa.secondPassOutcome(reg, sent, { wallAgain: false }) === sent, sa.secondPassOutcome(reg, wall, { wallAgain: false }) === wall,
+      sa.secondPassOutcome(reg, wall, { wallAgain: true, pressed: true }) === wall, sa.secondPassOutcome(reg, { ...wall, heldAtSubmit: true }, { wallAgain: true }).heldAtSubmit === true],
+    ["queued", "registered", true, true, true, true, true]);
+  check("signinagain: the account code's answer on a second pass is a refusal with nothing saved", [sa.SECOND_PASS_WALL.ok, sa.SECOND_PASS_WALL.again, Object.isFrozen(sa.SECOND_PASS_WALL)], [false, true, true]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const ea = src.slice(src.indexOf("async function ensureAccount(page, profile, job) {"), src.indexOf("async function ensureAccount(page, profile, job) {") + 400);
+  check("signinagain: ensureAccount answers a second pass before it reads, saves or marks anything (no site_accounts read, no WALLED_HOSTS, no reset)",
+    [/^async function ensureAccount\(page, profile, job\) \{\n\s+if \(job\?\.id && SECOND_PASS\.has\(job\.id\)\) \{\n\s+SECOND_PASS\.set\(job\.id, true\);[\s\S]*?return SECOND_PASS_WALL;\n\s+\}\n\s+const host = hostOf/.test(ea),
+      /SECOND_PASS\.set\(job\.id, false\);\n\s+const second = await applyToJobOnce\(context, job, profile, answers\);\n\s+first = secondPassOutcome\(first, second, \{ wallAgain: SECOND_PASS\.get\(job\.id\) === true, pressed: submitPressed\(job\) \}\);/.test(src),
+      /\} finally \{\n\s+SECOND_PASS\.delete\(job\?\.id\);/.test(src)],
+    [true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
