@@ -142,6 +142,10 @@ export function jsonLdPlaces(html) {
  * The posting's own places from its system, or null. `fetchText(url, accept)`
  * returns the body as text, or null; nothing else is sent.
  */
+/** Whether a location says it names fewer places than the posting has ("A; B +2 more", "A and 3 other locations"). Pure. */
+export const UNNAMED_MORE = /\s*(?:\+\s*\d+\s*more(?:\s+locations?)?|\band\s+\d+\s+(?:other|more)\s+locations?)\s*$/i;
+export const namesFewer = (location) => UNNAMED_MORE.test(String(location ?? ""));
+
 export async function providerPlaces(job, fetchText) {
   const url = String(job?.apply_url || job?.url || "");
   const tries = [
@@ -152,17 +156,23 @@ export async function providerPlaces(job, fetchText) {
   for (const [api, read, from] of tries) {
     if (!api) continue;
     const text = await fetchText(api, "application/json").catch(() => null);
-    if (!text) return null;
-    let j;
-    try { j = JSON.parse(text); } catch { return null; }
-    const got = read(j);
-    return got.places.length || got.country ? { ...got, from } : null;
+    let j = null;
+    try { j = text ? JSON.parse(text) : null; } catch { j = null; }
+    if (j) {
+      const got = read(j);
+      return got.places.length || got.country ? { ...got, from } : null;
+    }
+    // The system's data not given (1 Dec: Workday's answered 403 or 404 for
+    // every "N Locations" posting of the owner's queue, wdplaces "failed 7"
+    // on every run): the posting's own public page, its structured data,
+    // as for any other page. One more read, at the same pacing.
+    break;
   }
   // Any other page: its structured data, where it has any.
   if (/^https?:\/\//i.test(job?.url ?? "")) {
     const html = await fetchText(job.url, "text/html").catch(() => null);
     const got = jsonLdPlaces(html);
-    return got.places.length ? { ...got, from: "structured data" } : null;
+    return got.places.length ? { ...got, from: "structured data", partial: true } : null;
   }
   return null;
 }
@@ -174,7 +184,14 @@ export async function providerPlaces(job, fetchText) {
  */
 export function betterLocation(stored, got) {
   if (!got?.places?.length) return null;
-  const joined = got.places.slice(0, 8).join("; ");
+  // "3 Locations" with fewer named (a page's structured data may name only
+  // the first, got.partial): the rest kept as places not yet read ("+2 more", which
+  // geo.mjs reads as unread), so a far one named is never the whole answer.
+  const count = Number((String(stored ?? "").match(/^\s*(\d+)\s+locations?\s*$/i) ?? [])[1] ?? 0);
+  const named = got.places.slice(0, 8);
+  // Only where the source may name fewer than all (a page's structured data); a system's own record names every place.
+  const suffix = got.partial && count > named.length ? ` +${count - named.length} more` : "";
+  const joined = `${named.join("; ")}${suffix}`;
   if (joined.trim().toLowerCase() === String(stored ?? "").trim().toLowerCase()) return null;
   // A place read from the system that is no better read than the field adds nothing.
   const before = readLocation(stored);
@@ -182,7 +199,7 @@ export function betterLocation(stored, got) {
   const score = (r) => r.places.length * 4 + (r.towns?.length ?? 0) * 2 + r.states.length + (r.onlyAbroad ? 3 : 0);
   if (score(after) <= score(before)) return null;
   // A country abroad, where the places say nothing of one: carried, so it is read as abroad.
-  if (got.country && !/^(us|usa|united states( of america)?)$/i.test(got.country) && !after.places.length && !after.states.length) return `${joined}, ${got.country}`;
+  if (got.country && !/^(us|usa|united states( of america)?)$/i.test(got.country) && !after.places.length && !after.states.length) return `${named.join("; ")}, ${got.country}${suffix}`;
   return joined;
 }
 

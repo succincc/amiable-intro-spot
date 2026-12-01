@@ -20,7 +20,7 @@ import { allRows } from "./pages.mjs";
 import { DescCache, readStamps, readTexts } from "./descache.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { readLocation, nearest, placesKnown, residency } from "./geo.mjs";
-import { providerPlaces, betterLocation, employerTowns, withEmployerState, vague } from "./placing.mjs";
+import { providerPlaces, betterLocation, employerTowns, withEmployerState, vague, namesFewer, UNNAMED_MORE } from "./placing.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 
@@ -104,6 +104,8 @@ const NON_PLACE = /^(remote.*|anywhere|various|multiple\s+locations|\d+\s+locati
 export function placesIn(raw) {
   if (!raw) return [];
   const out = [];
+  // "A; B +2 more": the count of places not named is not a place.
+  raw = String(raw).replace(UNNAMED_MORE, "");
   // "New York, NY; Boston, MA" and "New York, NY | Remote" name several.
   for (let s of String(raw).split(/\s*(?:;|\||\bor\b|\/(?=\s))\s*/i)) {
     s = s.trim();
@@ -170,6 +172,49 @@ export function simplerPlaces(place) {
   if (!state) return [];
   const same = (p) => p.trim().toLowerCase().replace(/\s+/g, " ");
   return [...new Set(towns.map((t) => `${t}, ${state}`))].filter((p) => same(p) !== same(place)).slice(0, 3);
+}
+
+/**
+ * A posting whose location names no place, only remote work, as the
+ * employer wrote it: "Remote", "Remote-NJ; Remote-NY; Remote-PA", "Remote,
+ * United States". Discovery keeps such a posting as remote (the jobs.remote
+ * flag); measuring never did, so it waited forever as "no distance measured
+ * (and not remote)": 17 of the owner's 25 on 1 Dec (verify 46565688016,
+ * "remote words only"). Read here by the same rule, and only where every
+ * piece says remote and what is left beside the word is nothing, the
+ * country, or a U.S. state (the states it keeps itself to are then judged
+ * by the residency pass below, as for any remote posting). Never where a
+ * piece names a town, a country abroad, or a count of places; never where
+ * the title or the field says hybrid, on-site or in person. Pure.
+ */
+export function remoteByWords(location, title = "") {
+  const loc = String(location ?? "").trim();
+  if (!loc || loc.length > 400) return false;
+  if (/\b(hybrid|on-?site|onsite|in[- ]person|in[- ]office|office[- ]based)\b/i.test(`${loc} ${title ?? ""}`)) return false;
+  const pieces = loc.split(/\s*(?:;|\||\n|•|·)\s*/).map((x) => x.trim()).filter(Boolean);
+  if (!pieces.length || pieces.length > 60) return false;
+  const WORD = /\b(?:fully\s+|100%\s+)?(?:remote|work from home|wfh|telecommut\w*|virtual)\b/gi;
+  for (const piece of pieces) {
+    if (!WORD.test(piece)) return false;
+    WORD.lastIndex = 0;
+    const rest = piece.replace(WORD, " ").replace(/[()[\]]/g, " ").replace(/[\s:\-–—/]+/g, " ").replace(/\s*,\s*/g, ",").replace(/^[\s,]+|[\s,]+$/g, "").trim()
+      .replace(/^(?:in|within|from|only|location|based)\s+/i, "").replace(/\s+(?:only|based)$/i, "").trim();
+    if (!rest) continue;
+    // What is left: the country, or U.S. states ("NJ", "New Jersey", "NJ, NY", "NJ or NY"), and nothing else.
+    const COUNTRY = /^(?:us|usa|u\.s\.a?\.?|united states(?: of america)?)$/i;
+    const stateOnly = (t) => {
+      const u = String(t).trim().replace(/^(?:us|usa|united states(?: of america)?)\s+/i, "").replace(/\s+(?:us|usa|united states(?: of america)?)$/i, "").trim();
+      if (!u) return true;
+      if (STATE_NAME_TO_CODE[u.toLowerCase()]) return true;
+      // State codes only as the employer writes them, in capitals: "Remote-ON" (Ontario) and "in" are not read as states.
+      const codes = u.split(/\s+/);
+      return codes.every((c) => c.length === 2 && c === c.toUpperCase() && STATE_CODES.has(c));
+    };
+    const parts = rest.split(/\s*,\s*|\s+(?:or|and|&)\s+/i).filter(Boolean);
+    if (parts.length && parts.every((x) => COUNTRY.test(x.trim()) || stateOnly(x))) continue;
+    return false;
+  }
+  return true;
 }
 
 /** A location by its shape only: letters, digits and where a state code sits. */
@@ -424,6 +469,23 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     const bucket = (byAts[job.ats ?? "none"] ??= { within: 0, beyond: 0, unknown: 0 });
     if (job.remote === true) { tally.remote++; bucket.within++; continue; }
 
+    // Remote by its own words and nothing else (remoteByWords): kept as
+    // discovery keeps it, under the person's remote switch, exactly as a
+    // posting flagged remote is. No distance is written: there is none.
+    if (remoteByWords(job.location, job.title)) {
+      tally.remoteByWords = (tally.remoteByWords ?? 0) + 1;
+      if (APPLY) {
+        const off = cfg?.include_remote === false;
+        // Only while it is still waiting and unmeasured: nothing claimed, pressed or held is touched.
+        await db(`jobs?id=eq.${job.id}&status=in.(new,queued,review)&distance_miles=is.null&or=(remote.is.null,remote.is.false)`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify(off ? { status: "skipped", skip_reason: "remote, and remote work is switched off" } : { remote: true }),
+        }).catch(() => {});
+      }
+      continue;
+    }
+
     // On this machine first (geo.mjs): a town and its state are looked up
     // in a list, with no request made and nothing waited for.
     {
@@ -454,6 +516,9 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
           await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ location: more.location }) }).catch(() => {});
           job.location = more.location;
         } else if (more.location) job.location = more.location;
+        // Beyond the radius by the places named, with places not named still to come ("+2 more"):
+        // not the whole answer, so nothing is written; the nearer one may be among the rest.
+        if (more.best && more.best.miles > radius && namesFewer(job.location)) { tally.partlyNamed = (tally.partlyNamed ?? 0) + 1; bucket.unknown++; continue; }
         if (more.best && !(SAME_STATE && HOME_STATE && more.state && more.state !== HOME_STATE)) {
           countMore(more.how);
           for (const edge of BANDS) if (more.best.miles <= edge) bands[edge]++;
@@ -516,6 +581,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
       continue;
     }
 
+    if (best.miles > radius && namesFewer(job.location)) { tally.partlyNamed = (tally.partlyNamed ?? 0) + 1; bucket.unknown++; continue; }
     for (const edge of BANDS) if (best.miles <= edge) bands[edge]++;
     const inside = best.miles <= radius;
     if (inside) { tally.within++; bucket.within++; } else { tally.beyond++; bucket.beyond++; }

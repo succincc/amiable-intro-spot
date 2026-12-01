@@ -34,6 +34,7 @@ import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, c
 import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
+import { signInRested, heldByRest } from "./signinrest.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -16296,6 +16297,8 @@ const main = async () => {
   // application is its own attempt, and a portal that asks one visitor to
   // prove themselves often lets the next through.
   const CHECKED = new Map();
+  // Boards resting after two "signed-in account only" answers in three days (signinrest.mjs restKey).
+  const SIGNIN_RESTED = new Set();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
     // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
@@ -16392,17 +16395,13 @@ const main = async () => {
   // board is the employer's, so two such answers from one employer in three
   // days rest that employer the same way, for the same three days. Its
   // postings stay queued; nothing is thrown away.
+  // fc-thru3: rested by employer and system (signinrest.mjs): the board that
+  // gave the answers, not the employer's postings on every other system.
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    const rows = (await db(`jobs?help_reason=eq.login&last_error=ilike.*only%20from%20a%20signed-in%20account*&updated_at=gte.%22${since}%22&select=company&limit=1000`).catch(() => null)) ?? [];
-    const seen = new Map();
-    for (const r of rows) {
-      const k = String(r.company ?? "").toLowerCase().trim();
-      if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
-    }
-    let resting = 0;
-    for (const [k, n] of seen) if (n >= 2) { CHECKED.set(k, Math.max(CHECKED.get(k) ?? 0, 3)); resting++; }
-    if (resting) console.log(`employers whose board twice took applications only from a signed-in account, resting for three days: ${resting}`);
+    const rows = (await db(`jobs?help_reason=eq.login&last_error=ilike.*only%20from%20a%20signed-in%20account*&updated_at=gte.%22${since}%22&select=company,ats,help_reason,last_error,updated_at&limit=1000`).catch(() => null)) ?? [];
+    for (const k of signInRested(rows)) SIGNIN_RESTED.add(k);
+    if (SIGNIN_RESTED.size) console.log(`employers whose board twice took applications only from a signed-in account, resting for three days on that board: ${SIGNIN_RESTED.size}`);
   }
   // ADP knows a person by one email across every employer. Once it has said,
   // three times, that an account exists under that email and applications
@@ -17009,6 +17008,8 @@ const main = async () => {
               // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
               // postings offered for door-email-step were passed over here round after round).
               if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
+              // fc-thru3: a board resting after two "signed-in account only" answers, on that board only.
+              if (heldByRest(row, SIGNIN_RESTED, SENT_TO.get(companyOf(row)) ?? 0)) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's

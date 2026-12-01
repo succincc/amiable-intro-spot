@@ -8427,5 +8427,84 @@ if (process.features?.typescript) {
   const blind = m.dailyMarkdown({ date: "2026-11-30", window_h: 24, people: [], workflows: {}, entries: [], github: false });
   check("ops: daily report: without GitHub's record, workflow failures and database health are not measured, never zero", [/\| Workflow failures \| not measured/.test(blind), /\| Database health \(health\.yml probes passed\) \| not measured/.test(blind)], [true, true]);
 }
+{
+  // fc-thru3: postings the claim never took because nothing measured them, or a rest the reports did not know.
+  // Made-up employers, postings and a made-up home; real towns as the list of towns holds them.
+  process.env.MEASURE_IMPORT_ONLY = "1";
+  const m = await import("./measure.mjs");
+  const pl = await import("./placing.mjs");
+  // 1. Remote by its own words (verify 46565688016: 17 of 25 "remote words only"): read as discovery reads it.
+  const yes = ["Remote", "Remote-NJ; Remote-NY; Remote-PA", "Remote, United States; Remote, NJ; Remote, New Jersey", "Remote - US", "US Remote", "Remote (NJ, NY only)", "Fully Remote", "Remote | Remote-CA", "United States - Remote", "Remote - NJ or NY", "Work from home - TX"];
+  const no = ["", "Hybrid", "Hybrid - Remote", "Remote; Princeton, NJ", "Remote - Princeton, NJ", "Remote - Canada", "Remote - Toronto, ON", "Remote-ON", "Remote - United Kingdom", "Remote, India", "Remote - EMEA", "Remote, North America", "2 Locations", "NJ", "Princeton, NJ", "Field", "Remote-Nj", "Remote (Onsite 2 days)"];
+  check("thru3: remote by its own words and nothing else; never a town, a country abroad, a count, hybrid or on-site",
+    [yes.map((l) => m.remoteByWords(l, "Analyst")), no.map((l) => m.remoteByWords(l, "Analyst")), m.remoteByWords("Remote", "Analyst (On-site)"), m.remoteByWords("Remote", "Hybrid Analyst")],
+    [yes.map(() => true), no.map(() => false), false, false]);
+  // 2. A count of places whose system's data is refused (wdplaces "failed 7": 403/404): the posting's own page, its structured data.
+  const ld = (town, region) => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","jobLocation":[{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"${town}","addressRegion":"${region}","addressCountry":"US"}}]}</script>`;
+  const url = "https://exampleco.wd5.myworkdayjobs.com/en-US/External/job/Multiple/Dock-Lead_R1";
+  const asked = [];
+  const refusedApi = (html) => async (u, accept) => { asked.push(accept); return /wday\/cxs/.test(u) ? null : html; };
+  const near = await pl.providerPlaces({ url, location: "3 Locations" }, refusedApi(ld("Princeton", "NJ")));
+  const none = await pl.providerPlaces({ url, location: "3 Locations" }, async () => null);
+  check("thru3: the system's data refused -> the posting's own page's structured data (one more read); nothing found -> nothing",
+    [near?.from, near?.places, asked, none], ["structured data", ["Princeton, NJ"], ["application/json", "text/html"], null]);
+  // Fewer places named than the count: the rest kept as unread, so a far one named is never the whole answer.
+  const home = { lat: 40.3573, lon: -74.6672 };
+  const g = await import("./geo.mjs");
+  const better = pl.betterLocation("3 Locations", { places: ["Princeton, NJ"], partial: true });
+  const far = pl.betterLocation("3 Locations", { places: ["Austin, TX"], partial: true });
+  const whole = pl.betterLocation("2 Locations", { places: ["Princeton, NJ", "Austin, TX"], partial: true });
+  check("thru3: fewer places named than the count: '+N more' kept; within reach is an answer, far is not",
+    [better, far, whole, pl.namesFewer(better), pl.namesFewer(whole), g.readLocation(far).unread, m.placesIn(far), pl.betterLocation("3 Locations", { places: ["Toronto"], country: "Canada", partial: true }), pl.betterLocation("3 Locations", { places: ["Austin, TX"] })],
+    ["Princeton, NJ +2 more", "Austin, TX +2 more", "Princeton, NJ; Austin, TX", true, false, ["2 more"], ["Austin, TX"], null, "Austin, TX"]);
+  const pmNear = await m.placeMore({ url, location: "3 Locations" }, g.readLocation("3 Locations"), home, { fetchFn: refusedApi(ld("Princeton", "NJ")), locateFn: async () => null });
+  check("thru3: placeMore: a count refused by the system, placed from the page within reach", [pmNear.location, pmNear.best?.miles <= 5], ["Princeton, NJ +2 more", true]);
+  // wdplaces: far by the places named with others not named -> the location only, no distance.
+  process.env.WDPLACES_IMPORT_ONLY = "1";
+  const wd = await import("./wdplaces.mjs");
+  const jf = wd.judge({ location: "3 Locations", title: "x" }, { places: ["Austin, TX"], partial: true }, home, { radius: 25 });
+  const jn = wd.judge({ location: "3 Locations", title: "x" }, { places: ["Princeton, NJ"], partial: true }, home, { radius: 25 });
+  check("thru3: wdplaces: far by part of the places -> unplaced, its location written, no distance; near -> within", [jf.verdict, jf.location, jf.best, jn.verdict], ["unplaced", "Austin, TX +2 more", null, "within"]);
+  // 3. The sign-in-only rest, by employer and board (signinrest.mjs).
+  const sr = await import("./signinrest.mjs");
+  const now = Date.parse("2026-12-01T06:00:00Z");
+  const at = (h) => new Date(now - h * 3_600_000).toISOString();
+  const NOTE = "This employer's board takes applications only from a signed-in account. Open the posting, sign in or register there, and apply.";
+  const stops = [
+    { company: "Alder Health", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(26) },
+    { company: "alder health ", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(30) },
+    { company: "Cedar Co", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(2) },
+    { company: "Cedar Co", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(100) },
+    { company: "Birch Inc", ats: "adp", help_reason: "login", last_error: "ADP says an account already exists", updated_at: at(1) },
+    { company: "Birch Inc", ats: "adp", help_reason: "login", last_error: "ADP says an account already exists", updated_at: at(1) },
+  ];
+  const rested = sr.signInRested(stops, { now });
+  check("thru3: the sign-in rest: two answers in three days on one employer's board; that board only, never its other systems",
+    [[...rested], sr.heldByRest({ company: "Alder Health", ats: "ukg" }, rested), sr.heldByRest({ company: "Alder Health", ats: "oracle" }, rested),
+     sr.heldByRest({ company: "Alder Health", ats: "ukg", reoffered_for: "fix" }, rested), sr.heldByRest({ company: "Alder Health", ats: "ukg" }, rested, 1), sr.heldByRest({ company: "Cedar Co", ats: "ukg" }, rested)],
+    [["alder health|ukg"], true, false, false, false, false]);
+  // The reports know the rest now: claimtrace's verdict and the watchdog's class.
+  process.env.CLAIMTRACE_IMPORT_ONLY = "1";
+  const ct = await import("./claimtrace.mjs");
+  const ctx = { radius: 28, freshSince: now - 30 * 86_400_000, checked: new Map(), sentToday: new Map(), held: new Set(), perEmployer: 10, exemptReoffered: true, signinRested: rested };
+  const q = (ats) => ({ company: "Alder Health", ats, distance_miles: 5, posted_at: at(24), attempts: 0 });
+  check("thru3: claimtrace: a posting on a resting board is 'employer resting', its employer's other system claimable",
+    [ct.claimVerdict(q("ukg"), ctx), ct.claimVerdict(q("oracle"), ctx)], ["employer resting: its board twice took applications only from a signed-in account (three days)", "claimable"]);
+  process.env.WATCHDOG_IMPORT_ONLY = "1";
+  const w = await import("./watchdog.mjs");
+  const queued = (id, company, ats, foundH) => ({ id, company, ats, status: "queued", attempts: 0, distance_miles: 5, posted_at: at(30), found_at: at(foundH), updated_at: at(foundH) });
+  const rows = [
+    ...stops.map((r, i) => ({ ...r, id: `s${i}`, status: "needs_help", attempts: 1 })),
+    queued("q1", "Alder Health", "ukg", 72), queued("q2", "Alder Health", "oracle", 72),
+    { id: "p1", company: "Elm Works", ats: "eightfold", status: "needs_help", help_reason: "captcha", last_error: "The portal's first step ran its own invisible human check (hcaptcha)", attempts: 1, updated_at: at(3) },
+    queued("q3", "Elm Works", "eightfold", 72),
+    { id: "t1", company: "Fir Ltd", ats: "workday", status: "needs_help", help_reason: "error", last_error: "x", attempts: 1, updated_at: at(1) },
+  ];
+  const wctx = w.contextFor({ rows, sent: [{ company: "Other", ats: "oracle", applied_at: at(2) }], profile: { autopilot: true }, config: { daily_cap: 300, radius_miles: 25 }, now, env: {} });
+  const sub = (id) => w.postingClass(rows.find((r) => r.id === id), wctx);
+  check("thru3: watchdog: a resting board's posting is a warranted cooldown; an employer whose posting stopped within a day is one-at-a-time; the rest is queue order",
+    [[sub("q1").cls, sub("q1").sub], sub("q2").sub, sub("q3").sub],
+    [["cooldown_warranted", "employer resting: its board twice took applications only from a signed-in account"], "queue order: claimable for over 48 hours, others taken first", "one at a time: its employer's postings stop each round (one is tried a round)"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
