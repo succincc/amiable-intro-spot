@@ -5260,7 +5260,7 @@ quiet.hideJob({ company: "ZQ" });
   check("agent: a rehearsal never reaches the gate and presses nothing once anything is typed; the applier hands the reader the gate through it, its own window, and the resume into the one box it named and nowhere else", [
     await (async () => { let asked = 0; const g = A.rehearsalGate(true, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok, r.outcome.help_reason]; })(),
     await (async () => { let asked = 0; const g = A.rehearsalGate(false, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok]; })(),
-    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, \(\) => beforeFinalSubmit\(job, "form read by the fall-back reader"\)\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
+    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, (?:\(\) => |async \(\) => \{ await keepEvidence\(db, \{ jobId: job\.id, form: page, where: "at submit \(fall-back reader\)" \}\); return )beforeFinalSubmit\(job, "form read by the fall-back reader"\)(?:; \})?\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
     /sealed = await sealedContext\(context\.browser\(\), \{/.test(src) && /await sealed\?\.close\(\)/.test(src),
     /k === "\$\$" \? async \(sel\) => \(String\(sel\) === "input\[type=file\]" \? \[box\] : \[\]\)/.test(src) && /return \(await attachResumeOnly\(context, frame\.page\(\), one, own, job\)\)\?\.note === "resume attached";/.test(src),
     (src.slice(src.indexOf("async function agentFallback("), src.indexOf("async function agentAnswerer(")).match(/attachResume\(|attachCoverLetter\(|setInputFiles\(|dismissBanners\(/g) ?? []).length,
@@ -5840,7 +5840,7 @@ quiet.hideJob({ company: "ZQ" });
   check("agent: a rehearsal never reaches the gate and presses nothing once anything is typed; the applier hands the reader the gate through it, its own window, and the resume into the one box it named and nowhere else", [
     await (async () => { let asked = 0; const g = A.rehearsalGate(true, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok, r.outcome.help_reason]; })(),
     await (async () => { let asked = 0; const g = A.rehearsalGate(false, async () => { asked++; return { ok: true }; }); const r = await g(); return [asked, r.ok]; })(),
-    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, \(\) => beforeFinalSubmit\(job, "form read by the fall-back reader"\)\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
+    /rehearsal: DRY_RUN,\s*beforeSubmit: rehearsalGate\(DRY_RUN, (?:\(\) => |async \(\) => \{ await keepEvidence\(db, \{ jobId: job\.id, form: page, where: "at submit \(fall-back reader\)" \}\); return )beforeFinalSubmit\(job, "form read by the fall-back reader"\)(?:; \})?\),/.test(src) && /if \(ctx\.rehearsal && state\.filled > 0\) return end\(\{ status: "needs_help", help_reason: "dry_run"/.test(fs.readFileSync(new URL("./agent.mjs", import.meta.url), "utf8")),
     /sealed = await sealedContext\(context\.browser\(\), \{/.test(src) && /await sealed\?\.close\(\)/.test(src),
     /k === "\$\$" \? async \(sel\) => \(String\(sel\) === "input\[type=file\]" \? \[box\] : \[\]\)/.test(src) && /return \(await attachResumeOnly\(context, frame\.page\(\), one, own, job\)\)\?\.note === "resume attached";/.test(src),
     (src.slice(src.indexOf("async function agentFallback("), src.indexOf("async function agentAnswerer(")).match(/attachResume\(|attachCoverLetter\(|setInputFiles\(|dismissBanners\(/g) ?? []).length,
@@ -10532,6 +10532,38 @@ if (process.features?.typescript) {
   check("unsent: the summary with the context counts claimable only what the claim takes",
     [s1.byClass["queued: claimable"], s1.byRecover["the person's settings (never changed here)"], un.queuedHeldBy("held: hiring system held by name").recover],
     [1, 1, "the owner (HOLD_SYSTEMS)"]);
+}
+{
+  // apx/ats: the evidence behind each SmartRecruiters posting not sent (srevidence.mjs, report only).
+  const sv = await import("./srevidence.mjs");
+  const now = Date.parse("2026-12-01T16:00:00Z");
+  const seen = (company, at) => ({ company, ats: "smartrecruiters", status: "needs_help", help_reason: "captcha", last_error: "This portal asks for a human check before it shows the application", updated_at: at });
+  const caps = [seen("A", "2026-12-01T10:00:00Z"), seen("A", "2026-11-30T10:00:00Z"), seen("A", "2026-11-29T20:00:00Z"), seen("B", "2026-11-25T10:00:00Z"), seen("C", "2026-11-01T10:00:00Z"),
+    { company: "D", ats: "smartrecruiters", status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters asks an automated visitor to prove it is a person on every application", updated_at: "2026-12-01T10:00:00Z" }];
+  const q = (company) => ({ company, ats: "smartrecruiters", status: "queued" });
+  const rep = sv.evidenceReport([q("A"), q("B"), q("C"), q("E"), caps[0], caps[5], { ...q("A"), applied_at: "x" }, { ...q("G"), ats: "workday" }], caps, { now, tag: (n) => `employer-${n}` });
+  check("srevidence: per posting, the evidence it rests on; a challenge older than 14 days is none; a rule's set-out is no evidence of its own; sent or other systems left out",
+    [rep.byClass, rep.employers, rep.employersWithEvidence, rep.employersResting],
+    [{ "employer resting / queued": 1, "seen at its employer / queued": 1, "none / queued": 2, "seen on this posting / needs_help": 1, "set out by the system rule / needs_help": 1 }, 5, 2, 1]);
+}
+{
+  // apx/ats (objective 4): every final press keeps the form's state once, before the gate, never on a rehearsal.
+  // Every adapter (Workday, Oracle, SuccessFactors, Eightfold, iCIMS, UKG, Paylocity, the universal filler) sends
+  // through the one engine press (beforeFinalSubmit "form"); the fall-back reader through its own gate. Re-presses
+  // after the first (a security code, Oracle's repairs) come after the evidence already kept for that press.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const gates = [...src.matchAll(/beforeFinalSubmit\(job, "([^"]+)"\)/g)].map((m) => m[1]);
+  const kept = [...src.matchAll(/keepEvidence\(db, \{ jobId: job\.id, form(?:: page)?, where: "([^"]+)" \}\)/g)].map((m) => m[1]);
+  check("evidence: each gate that leads to a first press keeps the form's state just before it (the engine's form, the fall-back reader); the reader's after-the-fact record presses nothing",
+    [gates.sort(), kept.sort(), /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);/.test(src), /rehearsalGate\(DRY_RUN, async \(\) => \{ await keepEvidence\(db, \{ jobId: job\.id, form: page, where: "at submit \(fall-back reader\)" \}\); return beforeFinalSubmit/.test(src)],
+    [["form", "form read by the fall-back reader", "form the fall-back reader found sent after a way on"].sort(), ["at submit", "at submit (fall-back reader)"].sort(), true, true]);
+  const ev = await import("./formstate.mjs");
+  ev.resetEvidence();
+  const boom = { evaluate: async () => { throw new Error("detached"); } };
+  const r = await ev.keepEvidence(async () => { throw new Error("DB 503"); }, { jobId: "j", form: boom });
+  check("evidence: a page that cannot be read and a save that fails never throw (the press goes on, the submission state untouched)", [r === "failed" || r === "kept"], [true]);
+  ev.resetEvidence();
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

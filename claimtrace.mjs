@@ -169,6 +169,15 @@ async function main() {
   console.log(`  in the owner's classes (a seen on the posting, b explicit system-wide with evidence, c generalised without enough evidence, d not a check, e another route): ${JSON.stringify(Object.fromEntries(Object.entries(byClass).sort((a, b) => b[1] - a[1])))}`);
   console.log(`  SmartRecruiters evidence: checks met on opened postings ${srSeen.length}, the latest ${srDays == null ? "not dated by the event log" : `${srDays} day(s) ago`}; the rule sets out while that is within 7 days, then opens one posting as a probe`);
   console.log(`  every captcha row now waiting, by what it is: ${JSON.stringify(kinds)}`);
+  {
+    // apx/ats: the evidence behind each SmartRecruiters posting not sent (srevidence.mjs; report only).
+    const { evidenceReport } = await import("./srevidence.mjs");
+    const sr = (r) => String(r.ats ?? "").toLowerCase() === "smartrecruiters";
+    const rows = [...queued.filter(sr).map((r) => ({ ...r, status: "queued" })), ...caps.filter((r) => sr(r) && r.status === "needs_help" && !r.applied_at)];
+    const rep = evidenceReport(rows, caps, { tag: employerTag });
+    console.log(`  SmartRecruiters postings not sent, by the evidence on each (seen on this posting; employer resting: 3+ seen in 3 days; seen at its employer in 14 days; set out by the system rule; none): ${JSON.stringify(rep.byClass)}`);
+    console.log(`  SmartRecruiters employers: ${rep.employers}, with a challenge seen in 14 days ${rep.employersWithEvidence}, resting ${rep.employersResting}; per employer (postings/seen 3 days/seen 14 days): ${JSON.stringify(rep.top)}`);
+  }
   console.log(`  employer-wide, per employer (set out / checks met on opened postings in 14 days / of them seen / captcha rows on record in 14 days): ${JSON.stringify([...byEmployer.entries()].sort((a, b) => b[1].setOut - a[1].setOut).slice(0, 25).map(([t, x]) => `${t} ${x.ats} ${x.setOut}/${x.sightings14}/${x.seen14}/${x.onRecord14}`))}`);
   console.log(`  employer-wide set-outs resting on fewer than two checks met on opened postings (offered again once by the fixed rule): ${back}`);
   {

@@ -11307,7 +11307,7 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
       // A rehearsal (a run started without "submit") fills the form's first
       // screen and presses nothing after it; the gate is not even asked.
       rehearsal: DRY_RUN,
-      beforeSubmit: rehearsalGate(DRY_RUN, () => beforeFinalSubmit(job, "form read by the fall-back reader")),
+      beforeSubmit: rehearsalGate(DRY_RUN, async () => { await keepEvidence(db, { jobId: job.id, form: page, where: "at submit (fall-back reader)" }); return beforeFinalSubmit(job, "form read by the fall-back reader"); }), // apx/ats: the form's state kept before the gate, as on the engine's own press (formstate.mjs; never throws)
       // Before a way on once anything was typed: told to stop, given up on,
       // or the switch off (on a run that follows it), and nothing more is
       // pressed; the posting goes back as it was.
