@@ -9190,7 +9190,7 @@ if (process.features?.typescript) {
   ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
-    /DISCOVERY\.now = discoveryOf\(job\)/.test(src), /return termsAuthorized\(p, label\)\.ok \? "Yes" : null;/.test(src),
+    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), /return termsAuthorized\(p, label\)\.ok \? "Yes" : null;/.test(src),
     (src.match(/termsAuthorized\(profile/g) ?? []).length >= 4, /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
     !/return "Company website";/.test(src),
   ], [true, true, true, true, true, true]);

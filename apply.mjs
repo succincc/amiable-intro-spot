@@ -6704,6 +6704,12 @@ async function adpVerify(page, job) {
 const AVAIL = { now: null };
 // fc-int2: the posting in hand's discovery source (formintel.mjs discoveryOf), set per posting.
 const DISCOVERY = { now: null };
+/** A claimed posting's `source` (how it was found), read from its own row: null where it cannot be read. */
+async function postingSource(job) {
+  const id = job?.id;
+  if (!id || !process.env.SUPABASE_URL) return null;
+  return db(`jobs?id=eq.${encodeURIComponent(String(id))}&select=source`).then((r) => (Array.isArray(r) ? (r[0]?.source ?? null) : null), () => null);
+}
 const sourcePrefs = () => sourcePrefsFor(DISCOVERY.now, SOURCE_PREFS);
 async function workdayAvailability(page, form) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
@@ -11504,7 +11510,9 @@ async function handOff(job, profile, answers, landedOn = null) {
 
 async function applyToJobOnce(context, job, profile, answers) {
   AVAIL.now = workAvailability(profile); // fc-thru2: decision 1, availability only as the person confirmed it
-  DISCOVERY.now = discoveryOf(job); // fc-int2: how this posting was found, from its record (formintel.mjs)
+  // fc-int2: how this posting was found, from its record (formintel.mjs). claim_next_job returns no `source`,
+  // so a claimed posting's own row is read for it once (own rows; a failed read leaves it unknown, never guessed).
+  DISCOVERY.now = discoveryOf(job?.source === undefined ? { ...job, source: await postingSource(job) } : job);
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
   // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is
