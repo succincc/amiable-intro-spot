@@ -61,7 +61,8 @@ export const API_SYSTEMS = [
   {
     ats: "lever", byName: true,
     token: (u) => ((u.hostname === "jobs.lever.co" || u.hostname === "jobs.eu.lever.co") ? u.pathname.split("/").filter(Boolean)[0] ?? null : null),
-    list: (f) => ({ url: `https://api.lever.co/v0/postings/${enc(f.token)}?mode=json` }),
+    // EU-hosted accounts answer on api.eu.lever.co (the Mersetti list).
+    list: (f) => ({ url: `https://api${f.eu ? ".eu" : ""}.lever.co/v0/postings/${enc(f.token)}?mode=json` }),
     parse: (t) => { const j = json(t); return Array.isArray(j) ? { count: j.length, jobs: rows(j, (x) => ({ title: x.text, location: x.categories?.location ?? null, url: x.hostedUrl, remote: /remote/i.test(String(x.workplaceType ?? "")) })), stated: null } : null; },
   },
   {
@@ -144,6 +145,13 @@ export const API_SYSTEMS = [
     parse: async (t, f, finalUrl) => { if (!/icims/i.test(t)) return null; let host = f.host ?? `careers-${f.token}.icims.com`; try { host = new URL(finalUrl).hostname; } catch { /* as asked */ } const r = (await icims()).rowsIn(t, host); return { count: r.length, jobs: r.map((x) => ({ title: x.title, location: null, url: x.href })), stated: null }; },
   },
   {
+    // Rippling's public board (ats.rippling.com/{slug}/jobs), from the Mersetti list; read defensively.
+    ats: "rippling", byName: false,
+    token: (u) => (u.hostname === "ats.rippling.com" ? (u.pathname.split("/").filter(Boolean)[0] ?? "").replace(/^(api|static|assets?)$/i, "") || null : null),
+    list: (f) => ({ url: `https://ats.rippling.com/api/v2/board/${enc(f.token)}/jobs?page=0` }),
+    parse: (t) => { const j = json(t); const items = Array.isArray(j?.items) ? j.items : Array.isArray(j?.jobs) ? j.jobs : Array.isArray(j) ? j : null; if (!items) return null; return { count: Number(j?.totalItems ?? j?.total ?? items.length), jobs: rows(items, (x) => ({ title: x.name ?? x.title, location: x.locations?.[0]?.name ?? x.location ?? null })), stated: null }; },
+  },
+  {
     ats: "workday", byName: false,
     token: () => null,
     list: (f) => ({ url: `https://${f.token}.${f.pod}.myworkdayjobs.com/wday/cxs/${f.token}/${f.site}/jobs`, method: "POST", body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: "" }), headers: { "Content-Type": "application/json" } }),
@@ -175,7 +183,10 @@ export function apiFor(raw) {
   for (const s of API_SYSTEMS) {
     let token = null;
     try { token = s.token(u); } catch { token = null; }
-    if (token && /^[A-Za-z0-9._-]{2,80}$/.test(token)) return s.ats === "icims" ? { ats: s.ats, token: token.toLowerCase(), host: u.hostname.toLowerCase() } : { ats: s.ats, token };
+    if (!token || !/^[A-Za-z0-9._-]{2,80}$/.test(token)) continue;
+    if (s.ats === "icims") return { ats: s.ats, token: token.toLowerCase(), host: u.hostname.toLowerCase() };
+    if (s.ats === "lever" && u.hostname === "jobs.eu.lever.co") return { ats: s.ats, token, eu: true };
+    return { ats: s.ats, token };
   }
   return null;
 }
@@ -214,14 +225,18 @@ export function tokensFor(name, url) {
   return { tokens: tokens.slice(0, 2), agree, label };
 }
 
-/** Do two company names agree (one inside the other, or a shared significant word)? */
+/**
+ * Do two company names agree: one inside the other, or every significant
+ * word of the shorter in the longer? One shared word is not enough
+ * ("Zebulon Bakery" is not "Zebulon Quartzworks").
+ */
 export function namesAgree(a, b) {
   const x = flat(a);
   const y = flat(b);
   if (!x || !y) return false;
   if (x.includes(y) || y.includes(x)) return true;
-  const wa = words(a);
-  return wa.some((w) => y.includes(w));
+  const [short, long] = words(a).length <= words(b).length ? [words(a), flat(b)] : [words(b), flat(a)];
+  return short.length > 0 && short.every((w) => long.includes(w));
 }
 
 /**

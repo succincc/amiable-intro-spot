@@ -340,13 +340,16 @@ async function main() {
 
   // The report: counts and aliases only.
   const lines = items.map(({ row, old, c }) => publicLine(row, old, c)).filter((l) => !namesSomething(l));
-  console.log(`\nper employer (aliases only):\n${lines.sort().join("\n")}`);
+  console.log("");
+  console.log("per employer (aliases only):");
+  for (const l of lines.sort()) console.log(l);
   const byNew = {};
   const byStage = {};
   const byConf = {};
   const byNext = {};
   for (const { c } of items) { byNew[c.cls] = (byNew[c.cls] ?? 0) + 1; byStage[c.stage] = (byStage[c.stage] ?? 0) + 1; byConf[c.confidence] = (byConf[c.confidence] ?? 0) + 1; byNext[c.next] = (byNext[c.next] ?? 0) + 1; }
-  console.log(`\nroot cause, old class against new evidence class: ${JSON.stringify(crossTable(items))}`);
+  console.log("");
+  console.log(`root cause, old class against new evidence class: ${JSON.stringify(crossTable(items))}`);
   console.log(`new evidence classes: ${JSON.stringify(byNew)}`);
   console.log(`failure stage: ${JSON.stringify(byStage)}`);
   console.log(`confidence: ${JSON.stringify(byConf)}`);
@@ -354,7 +357,8 @@ async function main() {
   const unsupported = {};
   for (const { c, e } of items) if (c.cls === "unsupported_ats" && e.other) unsupported[e.other] = (unsupported[e.other] ?? 0) + 1;
   console.log(`hiring systems recognised (recognition only; not a working adapter): ${JSON.stringify(unsupported)}`);
-  console.log(`\nacceptance (report only; no status written):`);
+  console.log("");
+  console.log("acceptance (report only; no status written):");
   console.log(`  employers re-evaluated: ${items.length}`);
   console.log(`  resolved now (board verified against its own list): ${out.resolved} ${JSON.stringify(out.resolved_by)}`);
   console.log(`  previously unrecognised now resolved: ${out.previously_unrecognised_resolved}`);
