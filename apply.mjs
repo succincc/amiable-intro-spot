@@ -31,6 +31,8 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { secondPassAfterSignIn } from "./signinagain.mjs";
+import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
@@ -1237,6 +1239,8 @@ function answerQuestion(label, p) {
   // Sharing a personal social profile with an employer is nobody's default.
   if (/willing to share your (facebook|twitter|instagram|tiktok|x|social)/i.test(String(label))) return "No";
   if (has(label, "background check", "drug screen", "drug test")) return p.can_background_check;
+  // fc-thru2: days, shifts, hours, overtime, travel, full/part-time from the person's confirmed availability (availprofile.mjs).
+  { const av = availabilityAnswer(label, workAvailability(p)); if (av) return av; }
   // "Do you reside within a commutable distance to one of the locations?": the posting measured inside the person's own radius (commutable.mjs).
   { const c = commutableAnswer(label, p ? POSTING.get(p) : null, KNOW.search?.radius_miles); if (c) return c; }
   // Commuting is the premise of this whole system — it only ever offers jobs
@@ -6558,58 +6562,50 @@ async function adpVerify(page, job) {
 }
 
 /**
- * Workday's availability screen: a row for each day, and it will not go on
- * until "at least 1 checkbox or any time slot" is chosen. Applying is
- * already the claim to be available for the job's hours, so each day's "any
- * time" is ticked where the screen offers one. A box that says not
- * available is never ticked. Where nothing reads as "any time", what the
- * boxes do say is printed, so the next look is not blind.
+ * Workday's availability screen: a row for each day, or a list of days and
+ * a list of shifts under "In general, employees work a variety of days...".
+ * It will not go on until something is chosen. Ticked only from the
+ * person's own confirmed availability (availprofile.mjs, decision 1 of
+ * 1 Dec): nothing is assumed, "Any Time" included. Not confirmed, nothing is
+ * ticked and the screen waits for the person, who is asked it once. A box
+ * that says not available is never ticked for a day they work.
  */
+// fc-thru2: the person's confirmed availability for this process's applications (set in applyToJobOnce).
+const AVAIL = { now: null };
 async function workdayAvailability(page, form) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
   const said = await form.evaluate(() => (document.body?.innerText ?? "").slice(0, 6000)).catch(() => "");
-  if (!/time slot|\bavailability\b/i.test(said) || !/monday|tuesday|weekday|weekend/i.test(said)) return 0;
+  if (!/time slot|\bavailab/i.test(said) || !/monday|tuesday|weekday|weekend|morning|evening|overnight|shift/i.test(said)) return 0;
   const boxes = await form.$$('input[type=checkbox], [role=checkbox]').catch(() => []);
-  const seen = [];
-  let ticked = 0;
+  const read = [];
   for (const box of boxes.slice(0, 80)) {
-    const label = ((await box.evaluate(readLabel).catch(() => "")) || "").replace(/\s+/g, " ").trim();
-    if (seen.length < 16) seen.push(label.slice(0, 28));
-    if (!/\b(any ?time|all day|open availability|fully available|flexible)\b/i.test(label)) continue;
-    if (/\b(not|un)\s?available\b|\bnone\b/i.test(label)) continue;
-    const on = (await box.isChecked().catch(() => false)) || (await box.getAttribute("aria-checked").catch(() => null)) === "true";
+    const r = await box
+      .evaluate((n) => {
+        const t = (x) => String(x ?? "").replace(/\s+/g, " ").trim();
+        const byFor = n.id ? document.querySelector(`label[for="${CSS.escape(n.id)}"]`) : null;
+        const own = t(byFor?.innerText || n.closest("label")?.innerText || n.getAttribute("aria-label") || n.parentElement?.innerText || "").slice(0, 60);
+        const set = n.closest("fieldset, [role=group]");
+        const legend = t(set?.querySelector("legend")?.innerText || set?.getAttribute("aria-label") || "").slice(0, 200);
+        return { own, group: legend && legend !== own ? legend : "" };
+      })
+      .catch(() => null);
+    if (r) read.push({ box, ...r });
+  }
+  const about = read.filter((r) => asksAvailability(r.group) || /^(any ?time|any ?day|morning|afternoon|evening|overnight|night|mon|tue|wed|thu|fri|sat|sun)/i.test(r.own));
+  if (!about.length) return 0;
+  if (!AVAIL.now) {
+    console.log(`    availability: ${about.length} box(es) about when the person can work; none ticked, as their availability is not confirmed yet (asked once, then used everywhere)`);
+    return 0;
+  }
+  let ticked = 0;
+  for (const r of about) {
+    if (boxDecision(r.own, r.group, AVAIL.now) !== true) continue;
+    const on = (await r.box.isChecked().catch(() => false)) || (await r.box.getAttribute("aria-checked").catch(() => null)) === "true";
     if (on) continue;
-    await box.click({ force: true, timeout: 3000 }).catch(() => {});
+    await r.box.click({ force: true, timeout: 3000 }).catch(() => {});
     ticked++;
   }
-  if (ticked) console.log(`    availability: "any time" ticked on ${ticked} row(s)`);
-  // The other shape of the same screen: "In general, employees work a
-  // variety of days… which days are you available?" over a box for each
-  // day, and again for shifts. Every box under such a sentence carries the
-  // sentence as its label; its own word — Monday, Evenings — sits beside
-  // it. Each is ticked, except one that says none or not available.
-  if (!ticked) {
-    const own = [];
-    for (const box of boxes.slice(0, 80)) {
-      const label = ((await box.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
-      if (!/employees work a variety of|in addition to employees working/.test(label)) continue;
-      const word = await box
-        .evaluate((n) => {
-          const byFor = n.id ? document.querySelector(`label[for="${CSS.escape(n.id)}"]`) : null;
-          const near = byFor?.innerText || n.closest("label")?.innerText || n.getAttribute("aria-label") || n.parentElement?.innerText || "";
-          return String(near).replace(/\s+/g, " ").trim().slice(0, 40);
-        })
-        .catch(() => "");
-      if (own.length < 20) own.push(word);
-      if (/\b(none|not available|unavailable|unable|n\/a)\b/i.test(word)) continue;
-      const on = (await box.isChecked().catch(() => false)) || (await box.getAttribute("aria-checked").catch(() => null)) === "true";
-      if (on) continue;
-      await box.click({ force: true, timeout: 3000 }).catch(() => {});
-      ticked++;
-    }
-    if (own.length) console.log(`    availability: ${ticked} day/shift box(es) ticked; they read ${JSON.stringify(own)}`);
-  }
-  console.log(ticked ? `    availability: ticked ${ticked} in all` : `    availability: nothing reads as "any time"; the boxes say ${JSON.stringify(seen)}`);
+  console.log(`    availability: ${ticked} of ${about.length} box(es) ticked from the person's confirmed availability`);
   return ticked;
 }
 
@@ -10647,9 +10643,16 @@ function watchOwnSite(context, job) {
 
 async function applyToJobFree(context, job, profile, answers) {
   const seenOff = watchOwnSite(context, job);
+  const began = Date.now();
   let first;
   try {
     first = await applyToJobOnce(context, job, profile, answers);
+    // fc-thru2: signed in at a wall in this window: on to the application now, once (signinagain.mjs).
+    if (secondPassAfterSignIn(first, { elapsedMs: Date.now() - began, pressed: submitPressed(job) })) {
+      console.log("    signed in at the wall in this window; going on to the application now (once)");
+      used("second pass in the same window after signing in at a wall");
+      first = await applyToJobOnce(context, job, profile, answers);
+    }
   } finally {
     seenOff();
   }
@@ -11163,6 +11166,7 @@ async function handOff(job, profile, answers, landedOn = null) {
 }
 
 async function applyToJobOnce(context, job, profile, answers) {
+  AVAIL.now = workAvailability(profile); // fc-thru2: decision 1, availability only as the person confirmed it
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
   // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is
@@ -11985,15 +11989,20 @@ async function applyToJobOnce(context, job, profile, answers) {
               const q = grp?.ask ?? cut?.[1] ?? null;
               const opt = grp?.ask ? whole : cut?.[2] ?? null;
               // "Please outline your general availability (select all that
-              // apply)" over mornings, evenings, weekends. Applying is
-              // already the claim to be available for the job's hours; every
-              // real option is ticked and "none" is not.
-              if (q && opt && /\bavailab/i.test(q) && /all that apply|general availability|which (days|shifts|times)|when (are|can) you/i.test(q)) {
-                if (!/^(none|not available|unavailable|other|n\/?a)\b/i.test(opt.trim()) && !(await el.isChecked().catch(() => false))) {
-                  console.log(`    assumed "${opt.slice(0, 30)}" for "${q.slice(0, 50)}"`);
-                  if (await checkBox(el, label)) filled++;
+              // apply)", "What days are you available to work?" over days,
+              // times or shifts: ticked from the person's own confirmed
+              // availability only (availprofile.mjs; decision 1 of 1 Dec,
+              // nothing assumed). Not confirmed, the box is left to the
+              // person's own saved answer below, and otherwise waits for them.
+              if (q && opt && asksAvailability(q) && AVAIL.now) {
+                const picks = availabilityPicks(q, [opt], AVAIL.now);
+                if (picks !== null) {
+                  if (picks.length && !(await el.isChecked().catch(() => false))) {
+                    console.log(`    from the person's confirmed availability: "${opt.slice(0, 30)}" for "${q.slice(0, 50)}"`);
+                    if (await checkBox(el, label)) filled++;
+                  }
+                  continue;
                 }
-                continue;
               }
               if (
                 q && opt &&

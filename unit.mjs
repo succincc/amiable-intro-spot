@@ -7943,5 +7943,53 @@ if (process.features?.typescript) {
   const item = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply, Inc.?";
   check("answerpath: such a note reads as one question, not four", ap.stopsOf(`Filled 3 fields, then the portal refused to move past this screen over: ${item.replace(/[;|]/g, ",")}`).length, 1);
 }
+{
+  // fc-thru2: a pass put back for having just got past a sign-in wall goes on to the application in the same window, once (signinagain.mjs).
+  const sa = await import("./signinagain.mjs");
+  const reg = { status: "queued", help_reason: "registered", note: "Signed in at a wall that had rendered no fields. Requeued to apply." };
+  check("signinagain: once after a wall, inside half the budget; never after a press, a hold, another requeue or past half the budget",
+    [sa.secondPassAfterSignIn(reg, { elapsedMs: 60_000, budgetMs: 420_000 }), sa.secondPassAfterSignIn(reg, { elapsedMs: 300_000, budgetMs: 420_000 }),
+      sa.secondPassAfterSignIn(reg, { elapsedMs: 1000, budgetMs: 420_000, pressed: true }), sa.secondPassAfterSignIn({ ...reg, heldAtSubmit: true }, { elapsedMs: 1000, budgetMs: 420_000 }),
+      sa.secondPassAfterSignIn({ status: "queued", help_reason: null }, { elapsedMs: 1000, budgetMs: 420_000 }), sa.secondPassAfterSignIn({ status: "needs_help", help_reason: "incomplete" }, { elapsedMs: 1000, budgetMs: 420_000 })],
+    [true, false, false, false, false, false]);
+  check("signinagain: the budget as apply.mjs reads it", [sa.jobBudgetMs({}), sa.jobBudgetMs({ ATS_ONLY: "oracle" }), sa.jobBudgetMs({ JOB_BUDGET_SEC: "30" })], [420_000, 720_000, 60_000]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("signinagain: asked in applyToJobFree right after the first pass, with the time spent and the press", /first = await applyToJobOnce\(context, job, profile, answers\);\n\s+\/\/ fc-thru2[^\n]*\n\s+if \(secondPassAfterSignIn\(first, \{ elapsedMs: Date\.now\(\) - began, pressed: submitPressed\(job\) \}\)\)/.test(src), true);
+}
+{
+  // fc-thru2: decision 1 of 1 Dec: availability only from the person's own confirmed profile (availprofile.mjs).
+  const av = await import("./availprofile.mjs");
+  const conf = (a) => ({ work_availability: a, work_availability_at: "2026-12-01T02:00:00Z" });
+  const weekdaysDays = { days: ["mon", "tue", "wed", "thu", "fri"], shifts: ["morning", "afternoon"], overtime: true, full_time: true, part_time: false, travel: "none", hours: { min: 35, max: 40 } };
+  const every = { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], shifts: ["morning", "afternoon", "evening", "overnight"] };
+  check("availprofile: nothing without a confirmation; a saved shape without the confirmed time is not confirmed",
+    [av.workAvailability({}), av.workAvailability({ work_availability: every }), av.workAvailability(conf(every)) === every, av.availabilityPicks("What days are you available to work?", ["Any Day", "Monday"], null)],
+    [null, null, true, null]);
+  check("availprofile: Workday's days and times lists, from what the person said (never Any Day / Any Time unless they work every day / every time)",
+    [av.availabilityPicks("What days are you available to work?", ["Any Day", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], av.workAvailability(conf(weekdaysDays))),
+      av.availabilityPicks("What times are you available to work?", ["Any Time", "Morning", "Afternoon", "Evening", "Overnight"], av.workAvailability(conf(weekdaysDays))),
+      av.availabilityPicks("What days are you available to work?", ["Any Day", "Monday", "Saturday"], av.workAvailability(conf(every))),
+      av.availabilityPicks("What shift(s) are you available to work? (choose all that apply)", ["1st Shift", "2nd Shift", "3rd Shift", "Rotating"], av.workAvailability(conf(weekdaysDays)))],
+    [["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], ["Morning", "Afternoon"], ["Any Day"], ["1st Shift"]]);
+  check("availprofile: yes/no and hours from the profile; a start date is not availability; unsaid parts answer nothing",
+    [av.availabilityAnswer("Are you available to work weekends?", weekdaysDays), av.availabilityAnswer("Are you available to work Monday through Friday?", weekdaysDays),
+      av.availabilityAnswer("Are you willing to work overtime?", weekdaysDays), av.availabilityAnswer("Are you willing to travel?", weekdaysDays),
+      av.availabilityAnswer("Desired hours (per week)", weekdaysDays), av.availabilityAnswer("Are you available to work nights?", weekdaysDays),
+      av.availabilityAnswer("When are you available to start?", weekdaysDays), av.availabilityAnswer("Are you available to work a rotating schedule?", weekdaysDays),
+      av.availabilityAnswer("Are you seeking full-time employment?", weekdaysDays)],
+    ["No", "Yes", "Yes", "No", "35-40", "No", null, null, "Yes"]);
+  check("availprofile: a Workday day row of time slots, and a box saying not available",
+    [av.boxDecision("Any Time", "Saturday", weekdaysDays), av.boxDecision("Morning", "Monday", weekdaysDays), av.boxDecision("Evening", "Monday", weekdaysDays), av.boxDecision("Not Available", "Saturday", weekdaysDays), av.boxDecision("Any Time", "Monday", every), av.boxDecision("Morning", "Monday", null)],
+    [false, true, false, true, true, null]);
+  const ap = await import("./answerpath.mjs");
+  const note = "Filled 7 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you available to work weekends?; Are you willing to work overtime?";
+  const job = { status: "needs_help", help_reason: "incomplete", company: "Acme", last_error: note };
+  check("availprofile: a parked posting held only by availability questions goes back once the person confirms, not before",
+    [ap.answerableNow(job, { profile: conf(weekdaysDays) }), ap.answerableNow(job, { profile: { work_availability: weekdaysDays } }), ap.answerableNow(job, { profile: {} })], [true, false, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("availprofile: the applier no longer ticks Any Time or every option by assumption",
+    [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src), /availabilityAnswer\(label, workAvailability\(p\)\)/.test(src)],
+    [false, false, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
