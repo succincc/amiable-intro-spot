@@ -44,6 +44,7 @@ import {
   moreStatementFor,
   stemStatement,
 } from "./answerpath.ts";
+import { personItem } from "./formintel.ts";
 
 const NUMBER_WORDS: Array<[string, string]> = [
   ["twenty one", "21"],
@@ -158,10 +159,13 @@ export function stopItems(note: unknown): Stop[] {
   return parts
     .map((raw, i) => {
       const bare = raw.replace(/ \[[^\][]*\]?$/, "");
-      const item = bare
+      const said = bare
         .replace(/^error-\s*/i, "")
         .replace(/\s+the field .+ is required\b.*$/i, "")
         .trim();
+      // As a person reads it (formintel.ts): a box's own machine names taken off; a site's search bar,
+      // newsletter, cookie banner or navigation never an item (the owner's live page, 1 Dec).
+      const item = personItem(said);
       // A label kept to 60 characters, a pick-one's question to 70, the note to 300.
       const cut =
         [59, 60, 69, 70].includes(bare.length) || (i === parts.length - 1 && whole.length >= 299);

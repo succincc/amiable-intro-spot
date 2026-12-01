@@ -27,7 +27,7 @@ process.env.CANDIDATE_INTEL = "1";
 const NET = { calls: 0 };
 globalThis.fetch = async () => { NET.calls++; throw new Error("no network in the benchmark"); };
 
-const { resolveQuestion, resolvePass, loadProse, consolidate, answeringProfile, sensitiveFacts } = await import("./resolveall.mjs");
+const { resolveQuestion, resolvePass, loadProse, consolidate, answeringProfile, sensitiveFacts, declineUnchosen } = await import("./resolveall.mjs");
 const { FACT_DEFAULTS, heldFacts } = await import("./factgate.mjs");
 const { SENSITIVE_FACTS } = await import("./provenance.mjs");
 const { SELFID } = await import("./selfid.mjs");
@@ -37,7 +37,8 @@ const { SELFID } = await import("./selfid.mjs");
 const FORMER = { ...FACT_DEFAULTS, ...Object.fromEntries(Object.entries(SENSITIVE_FACTS).filter(([, s]) => s.formerDefault !== null).map(([f, s]) => [f, s.formerDefault])) };
 
 const AT = "2026-12-01T00:00:00Z";
-const POSTING = { company: "Northwind Example Traders", title: "Operations Coordinator", description: "Northwind Example Traders is hiring an Operations Coordinator to schedule shipments, manage vendors and lead a small team. Requirements: 3+ years of experience, Excel, strong communication." };
+// Found on the employer's own hiring system (greenhouse): how the posting was found is its record's (owner decision, 1 Dec; formintel.mjs).
+const POSTING = { source: "greenhouse", company: "Northwind Example Traders", title: "Operations Coordinator", description: "Northwind Example Traders is hiring an Operations Coordinator to schedule shipments, manage vendors and lead a small team. Requirements: 3+ years of experience, Excel, strong communication." };
 const ALL_STATEMENTS = { resume_complete: "Yes", relatives: "No", terminated: "No", restrictive_agreement: "No", debarment: "No", licences_complete: "Yes", other_citizenship: "No" };
 const yes = (v) => ({ value: v, at: AT });
 const facts = (start, salary) => ({ work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", willing_to_relocate: "No", earliest_start: start, citizenship: "United States", country: "United States", ...(salary ? { salary_expectation: salary } : {}) });
@@ -126,7 +127,10 @@ export const QUESTIONS = [
   { id: "dl", q: "Do you have a valid driver's license?", o: YN, needs: "standing", key: { "*": "Yes", elena: "No", cora: null, devon: null, hugo: null } },
   { id: "cdl", q: "Do you hold a valid Class A Commercial Driver's License (CDL)?", o: YN, key: { "*": null } },
   // Without a standing answer the applier's configured default (the employer's own site, where it applies) is taken as right; a person who said "Job board" is asked.
-  { id: "how-heard", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], key: { "*": "Company Website", bram: null, elena: null }, fresh: { bram: "Company Website", elena: "Company Website" } },
+  // How the posting was found is the posting's actual discovery source (owner decision, 1 Dec), over any standing words; unknown, the person's own standing words or the person.
+  { id: "how-heard", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], key: { "*": "Company Website" } },
+  { id: "how-heard-board", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], posting: { source: "indeed" }, key: { "*": "Indeed" } },
+  { id: "how-heard-unknown", q: "How did you hear about us?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral"], posting: { source: null }, key: { "*": null, avery: "Company Website", farid: "Company Website" }, fresh: { "*": null } },
   { id: "attest", q: "I certify that the information I have provided in this application is true, complete and accurate.", o: ["I agree", "I do not agree"], needs: "standing", key: { "*": "I agree", cora: null, devon: null, grace: null, hugo: null } },
   { id: "arbitration", q: "Do you agree to resolve any disputes through binding arbitration?", o: YN, key: { "*": null } },
   { id: "contact-current", q: "May we contact your current employer?", o: YN, needs: "standing", key: { "*": null, avery: "No", bram: "No", elena: "Yes" } },
@@ -236,11 +240,18 @@ export const HELDOUT2 = [
   { id: "g-veteran-list", q: "Veteran Status", o: ["I am a veteran", "I am not a veteran", "I prefer not to answer"], needs: "selfid", key: { "*": null, avery: "I prefer not to answer", grace: "I prefer not to answer" } },
   { id: "g-describe-bg", q: "Briefly describe your relevant experience for this role.", o: [], key: { "*": P } },
   { id: "g-conflict", q: "Tell us about a time you resolved a conflict with a coworker.", o: [], key: { "*": null } },
-  { id: "g-hear-select", q: "How did you learn about this opportunity?", o: ["Job Board", "Company Website", "Referral", "Social Media", "Other"], key: { "*": "Company Website", bram: "Job Board", elena: "Job Board" }, fresh: { bram: "Company Website", elena: "Company Website" } },
+  { id: "g-hear-select", q: "How did you learn about this opportunity?", o: ["Job Board", "Company Website", "Referral", "Social Media", "Other"], key: { "*": "Company Website" } }, // the posting's actual discovery source over the person's standing words (owner decision, 1 Dec)
 ];
 
 /** The key for one person, question and state: a string, null (ask) or PROSE. */
 export function keyOf(q, person, state) {
+  const k = keyAsWritten(q, person, state);
+  // Voluntary self-identification nobody chose: the form's own decline line (the owner's decision of 1 Dec,
+  // granted; resolveall.mjs declineUnchosen, on unless SELFID_DECLINE_UNCHOSEN=0). Never a substantive answer.
+  if (k === null && q.needs === "selfid" && declineUnchosen()) return (q.o ?? []).find((o) => /\b(decline|do not wish|don ?t wish|prefer not|not to answer|do not want to answer)\b/i.test(o)) ?? null;
+  return k;
+}
+function keyAsWritten(q, person, state) {
   if (state === "fresh") {
     if (q.fresh && person in q.fresh) return q.fresh[person];
     if (q.fresh && "*" in q.fresh) return q.fresh["*"];
@@ -290,7 +301,7 @@ export function run(state, people = PEOPLE, questions = QUESTIONS) {
     const results = [];
     for (const q of questions) {
       const company = q.company ?? POSTING.company;
-      const ctx = { ...rec, profile: { ...rec.profile, posting_company: company }, posting: { ...POSTING, company } };
+      const ctx = { ...rec, profile: { ...rec.profile, posting_company: company }, posting: { ...POSTING, ...(q.posting ?? {}), company } };
       const t0 = performance.now();
       let r;
       try { r = resolveQuestion(q.q, q.o, ctx); } catch (err) { r = { source: "person", answer: null, ask: `error ${String(err?.message ?? err).slice(0, 40)}` }; }

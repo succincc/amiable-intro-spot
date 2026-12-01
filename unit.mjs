@@ -5076,7 +5076,7 @@ quiet.hideJob({ company: "ZQ" });
   check("intel: the applier follows the switch at every place a decline was chosen by default, asks the record first and leaves what it left open, stops a verified No at the Submit gate before anything is written, and parks on what the person is asked", [
     /let INTEL = intelOn\(\);\n[^\n]*\nlet DECLINE_BY_DEFAULT = !INTEL;/.test(src),
     (src.match(/DECLINE_BY_DEFAULT/g) ?? []).length,
-    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
+    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\);/.test(src),
     /async function beforeFinalSubmit\(job, where = "form"\) \{\n  const id = job\?\.id;\n(?:\s*\/\/[^\n]*\n)+  if \(INTEL\) \{\n    const stop = stopBeforeSubmit\(LEDGERS\.get\(id \?\? job\)\);\n    if \(stop\) \{[\s\S]{0,700}return \{ ok: false, outcome: stop \};/.test(src),
     /const \{ note: named, asked \} = parkedOnAsks\(patch\.last_error, job\);/.test(src) && /const named = noteWithAsks\(note, \(item\) => \{ const a = asksFor\(item, job\); asked\.push\(\.\.\.a\); return a; \}, holds\);/.test(src),
     /if \(job\) POSTING\.set\(out, job\);/.test(src) && !/out\.posting = job/.test(src),
@@ -6516,7 +6516,8 @@ quiet.hideJob({ company: "ZQ" });
     P.wordingOffer(job({ last_error: "Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you willing to work weekends?" }), ctx),
   ], [true, false, false, false, false, false, false]);
   // The applier's option rules in the plan: a line they settle from the record; never a topic only the person speaks to.
-  const pa = (q, opts, profile = {}) => P.planAnswer(q, opts, { profile: { posting_company: "Acme Parts", ...profile }, posting: { company: "Acme Parts" } }).source;
+  // How the posting was found is its record's (owner decision, 1 Dec; formintel.mjs): an employer-site posting here.
+  const pa = (q, opts, profile = {}) => P.planAnswer(q, opts, { profile: { posting_company: "Acme Parts", ...profile }, posting: { company: "Acme Parts", source: "greenhouse" } }).source;
   check("answer path: the applier's option rules settle a list from the record; a protected topic stays the person's", [
     pa("How did you hear about this position?", ["Select One", "Company Website", "Employee Referral", "LinkedIn"]),
     pa("Have you ever been convicted of a felony?", ["Yes", "No"]),
@@ -8886,8 +8887,10 @@ if (process.features?.typescript) {
   const ans = (q, o = ["Yes", "No"]) => ra.resolveQuestion(q, o, ctx).answer ?? null;
   check("resolveall: negation and less-than turned round; under 18; authorized without sponsorship; protected topics and prose for a yes or no never answered",
     [ans("Do you NOT require visa sponsorship to work in the United States?"), ans("Are you under 18 years of age?"), ans("Are you authorized to work in the U.S. without employer sponsorship?"),
-      ans("Do you have less than 2 years of experience?"), ans("Have you ever been convicted of a felony?"), ans("Do you use tobacco products?"), ans("Gender", ["Male", "Female", "Decline to self-identify"])],
-    ["Yes", "No", "Yes", "No", null, null, null]);
+      ans("Do you have less than 2 years of experience?"), ans("Have you ever been convicted of a felony?"), ans("Do you use tobacco products?"), ans("Gender", ["Male", "Female", "Decline to self-identify"]),
+      // The owner's decision of 1 Dec (granted): self-identification nobody chose is declined in the form's words; off, it waits.
+      ra.resolveQuestion("Gender", ["Male", "Female", "Decline to self-identify"], { ...ctx, declineUnchosen: false }).answer ?? null],
+    ["Yes", "No", "Yes", "No", null, null, "Decline to self-identify", null]);
   check("resolveall: years over overlapping jobs merged (six, not six and a half), years as a title over a complete history, management never a No from titles",
     [ans("Do you have more than 6 years of experience?"), ans("How many years of experience do you have as a Registered Nurse?", []), ra.roleYears({ kind: "management" }, ctx.roles, ctx.profile), ra.roleYears({ kind: "management" }, [{ title: "Shift Supervisor", company: "D", start_date: "2020-01", end_date: "2022-12" }, ...ctx.roles], ctx.profile)?.hi],
     ["No", "0", null, Infinity]);
@@ -8907,14 +8910,14 @@ if (process.features?.typescript) {
     [["a"], 1, true, [[2, 2]]]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("resolveall: the applier's one hook, after the record and its intel wait; the round's pass through answerback; no model in the pass",
-    [/if \(intelWaits\(label, p\)\) return null;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}/.test(src),
+    [/if \(intelWaits\(label, p\)\) return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\);\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}/.test(src),
       /resolvePosting\(r, rctx\)/.test(fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8")),
       /model: false/.test(fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8"))],
     [true, true, true]);
   // The panel's copy of the keys, labels and kinds is the engine's.
   const ts = fs.readFileSync(new URL("./src/lib/standing.ts", import.meta.url), "utf8");
   const body = ts.slice(ts.indexOf("export const STANDING"), ts.indexOf("export const STANDING_KEYS"));
-  const tsKeys = [...body.matchAll(/^  ([a-z_]+): \{/gm)].map((m) => m[1]);
+  const tsKeys = [...body.matchAll(/^  ([a-z_][a-z0-9_]*): \{/gm)].map((m) => m[1]);
   check("standing: the panel's keys are the engine's, in order, with the same questions", [tsKeys, st.STANDING_KEYS.filter((k) => !body.includes(st.STANDING[k].label))], [st.STANDING_KEYS, []]);
   const bench = await import("./answerbench.mjs");
   const dev = bench.run("complete");
@@ -9101,6 +9104,95 @@ if (process.features?.typescript) {
       /SECOND_PASS\.set\(job\.id, false\);\n\s+const second = await applyToJobOnce\(context, job, profile, answers\);\n\s+first = secondPassOutcome\(first, second, \{ wallAgain: SECOND_PASS\.get\(job\.id\) === true, pressed: submitPressed\(job\) \}\);/.test(src),
       /\} finally \{\n\s+SECOND_PASS\.delete\(job\?\.id\);/.test(src)],
     [true, true, true]);
+}
+// fc-int2: the owner's thirteen production questions (live Questions page, 1 Dec 2026 11:24 PM ET), each read
+// as the form reader and the Resolve All pass now read it (formintel.mjs). Synthetic people; no network.
+{
+  const fi = await import("./formintel.mjs");
+  const ra = await import("./resolveall.mjs");
+  const AT = "2026-12-01T00:00:00Z";
+  const base = { full_name: "Ann Example", resume_text: "Operations Manager, Fictional Freight Co., 2019 - present. B.S. Business, Example State University, GPA 3.6" };
+  const R = (q, opts, profile = {}, posting = { company: "Acme Parts" }, extra = {}) => {
+    const r = ra.resolveQuestion(q, opts, { profile: { ...base, posting_company: posting.company, ...profile }, posting, answers: [], roles: [], ...extra });
+    return r.source === "person" ? `ask ${r.ask}` : `${r.source}: ${r.answer}`;
+  };
+  const OPTS = ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"];
+  check("int2 case 1: how they heard is the posting's actual discovery source; unknown is never guessed", [
+    R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts", source: "indeed" }),
+    R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts", source: "greenhouse" }),
+    R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts", url: "https://www.linkedin.com/jobs/view/1" }),
+    R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts" }),
+    R("How did you hear about us?", ["Company Careers Site", "Online Job Board", "Employee Referral"], {}, { company: "Acme Parts", source: "discover:board" }),
+    fi.discoveryOf({ source: "jooble" })?.kind, fi.discoveryOf({}),
+  ], ["verified: Indeed", "verified: Company Website", "verified: LinkedIn", "ask standing:how_heard", "verified: Online Job Board", "board", null]);
+  check("int2 case 2 and 7: a raw field name is read as its words; terms are accepted only on the person's authorization for that kind", [
+    fi.cleanLabel("application[process_information]"), fi.cleanLabel("acceptTermsAndAgreements"),
+    R("application[process_information]", []), R("acceptTermsAndAgreements", ["Yes"]),
+    R("acceptTermsAndAgreements", ["Yes"], { standing_answers: { site_terms: { value: "Yes", at: AT } } }),
+    R("I agree to the arbitration agreement", ["Yes"], { standing_answers: { site_terms: { value: "Yes", at: AT } } }).startsWith("ask q:"),
+    R("Are you bound by a non-compete agreement with your current employer?", ["Yes", "No"]).startsWith("ask"),
+    fi.termsAuthorized({}, "I accept the privacy policy").ok, fi.termsAuthorized({ standing_answers: { privacy_notice: { value: "Yes", at: AT } } }, "I accept the privacy policy").ok,
+    fi.termsAuthorized({ standing_answers: { privacy_notice: { value: "Yes", at: AT }, site_terms: { value: "Yes", at: AT } } }, "I agree to the terms", "Any dispute will be resolved by binding arbitration").ok,
+    fi.termsKind("I agree to the candidate consent"),
+  ], ["process information", "accept terms and agreements", "ask standing:privacy_notice", "ask standing:site_terms", "preference: Yes", true, true, false, true, false, "privacy_notice"]);
+  check("int2 case 3: 21 or older only from the person's own answer (date of birth on file, a standing answer), never from 18 or older", [
+    R("Are you 21 or older?", ["Yes", "No"]), R("Are you 21 or older?", ["Yes", "No"], { over_18: "Yes" }),
+    R("Are you 21 or older?", ["Yes", "No"], { standing_answers: { age_21: { value: "Yes", at: AT } } }),
+    R("Are you 21 or older?", ["Yes", "No"], { standing_answers: { age_21: { value: "No", at: AT } } }),
+  ], ["ask standing:age_21", "ask standing:age_21", "preference: Yes", "preference: No"]);
+  const avail = (min, max) => ({ work_availability: { days: ["mon", "tue"], hours: { min, max } }, work_availability_at: AT });
+  check("int2 cases 4 and 5: weekly hours from the confirmed availability, inside the form's range or asked", [
+    R("Desired hours per week", []), R("Desired hours per week", [], avail(30, 40)),
+    R("Preferred weekly hours between 1 and 40", [], avail(30, 45)), R("Preferred weekly hours between 1 and 20", [], avail(30, 45)),
+  ], ["ask availability:profile", "verified: 30-40", "verified: 40", "ask availability:profile"]);
+  check("int2 case 6: citizenship only as the person said it, never from work authorization or a place", [
+    R("Citizenship", ["United States", "Canada", "Other"], { work_authorized: "Yes", country: "United States" }),
+    R("Citizenship", ["United States", "Canada", "Other"], { citizenship: "United States" }).endsWith("United States"),
+  ], ["ask profile:citizenship", true]);
+  check("int2 case 8: EU citizenship: a U.S. citizenship is not a No unless the person said they hold no other", [
+    R("Are you currently a citizen of the European Union?", ["Yes", "No"], { citizenship: "United States" }),
+    R("Are you currently a citizen of the European Union?", ["Yes", "No"], { citizenship: "United States", statements: { other_citizenship: "No" } }),
+    R("Are you currently a citizen of the European Union?", ["Yes", "No"], { citizenship: "Ireland" }),
+    R("Are you currently a citizen of the European Union?", ["Yes", "No"]),
+  ], ["ask statement:other_citizenship", "verified: No", "verified: Yes", "ask profile:citizenship"]);
+  check("int2 case 9: a licence by its letters: Yes from the resume, No only with the licences record confirmed complete", [
+    R("Do you have your New Jersey LBA?", ["Yes", "No"]), R("Do you have your New Jersey LBA?", ["Yes", "No"], { statements: { licences_complete: "Yes" } }),
+    R("Do you have your New Jersey LBA?", ["Yes", "No"], { resume_text: "Licensed Behavior Analyst (LBA), New Jersey, 2022" }),
+  ], ["ask statement:licences_complete", "deduced: No", "verified: Yes"]);
+  check("int2 case 10: a site's search bar, newsletter box or cookie banner is never a question", [
+    fi.notApplicationField("enter search query q"), fi.notApplicationField("Keywords", { name: "q", ownForm: true }), fi.notApplicationField("City", { inSearch: true }),
+    fi.notApplicationField("Subscribe to our newsletter"), fi.notApplicationField("Accept all cookies"), fi.notApplicationField("Are you 21 or older?"),
+    (await import("./answerpath.mjs")).stopsOf("Filled 2 fields, but 2 required items are still empty. Stopped before clicking: enter search query q; Are you 21 or older?").map((x) => x.item),
+  ], [true, true, true, true, true, false, ["Are you 21 or older?"]]);
+  check("int2 case 11: the middle name from the name record, de-duplicated; none on record is never invented", [
+    fi.cleanLabel("middle name middlename middlename"), R("middle name middlename middlename", []).startsWith("ask"),
+    R("middle name middlename middlename", [], { full_name: "Ann B. Example" }), R("Middle name", [], { full_name: "Mary Ann Smith" }).startsWith("ask"),
+  ], ["middle name", true, "verified: B", true]);
+  check("int2 case 12: the grade average from the education record, never invented", [
+    fi.cleanLabel("overall result (gpa) gradeaverage gradeaverage"), R("overall result (gpa) gradeaverage gradeaverage", []),
+    R("overall result (gpa) gradeaverage gradeaverage", [], { resume_text: "B.S. Business, 2018" }).startsWith("ask"),
+  ], ["overall result (gpa)", "verified: 3.6", true]);
+  const cvs = { company: "CVS Health" };
+  check("int2 case 13: previous employment with an employer or its affiliates: complete history and known relationships, otherwise asked once", [
+    fi.priorPhraseQuestion("Previous employment with CVS Health or its affiliates"),
+    R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], {}, cvs),
+    R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { statements: { resume_complete: "Yes" } }, cvs, { at: { resume_complete: AT } }),
+    R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { statements: { resume_complete: "Yes" }, resume_text: "Claims Analyst, Aetna, 2018 - 2020" }, cvs, { at: { resume_complete: AT }, roles: [{ title: "Claims Analyst", company: "Aetna", start_date: "2018-01", end_date: "2020-01" }] }),
+  ], ["Have you previously been employed by CVS Health or its affiliates?", "ask statement:resume_complete", "deduced: No", "deduced: Yes"]);
+  check("int2: labels keep real words (hyphenated, ordinals, visas) and a word said twice in a sentence", [
+    fi.cleanLabel("Are you seeking full-time employment?"), fi.cleanLabel("Will you require H-1B sponsorship?"), fi.cleanLabel("Available for 2nd shift?"),
+    fi.cleanLabel("Do you have the right to work in the UK?"), fi.cleanLabel("Are you in F-1 status or J-1 status?"), fi.cleanLabel("First Name firstName"),
+  ], ["Are you seeking full-time employment?", "Will you require H-1B sponsorship?", "Available for 2nd shift?", "Do you have the right to work in the UK?", "Are you in F-1 status or J-1 status?", "First Name"]);
+  check("int2: self-identification nobody chose is declined in the form's own words (owner decision granted); a choice or ask-each-time stays", [
+    R("Gender", ["Male", "Female", "Decline to self-identify"]), ra.unchosenDecline("Veteran status", {}),
+    ra.unchosenDecline("Gender", { gender: { choice: "ask" } }), ra.declineUnchosen({ SELFID_DECLINE_UNCHOSEN: "0" }), ra.declineUnchosen({}),
+  ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
+    /DISCOVERY\.now = discoveryOf\(job\)/.test(src), /return termsAuthorized\(p, label\)\.ok \? "Yes" : null;/.test(src),
+    (src.match(/termsAuthorized\(profile/g) ?? []).length >= 4, /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
+    !/return "Company website";/.test(src),
+  ], [true, true, true, true, true, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

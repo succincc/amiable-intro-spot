@@ -33,6 +33,7 @@ import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
+import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
@@ -96,7 +97,7 @@ import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecor
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
-import { applierAnswer } from "./resolveall.mjs";
+import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -1217,7 +1218,9 @@ function answerQuestion(label, p) {
     if (known !== null) return known;
     // The posting's minimum qualifications, pay, voluntary self-identification
     // (intel.mjs): where the record leaves one open, no rule below answers it.
-    if (intelWaits(label, p)) return null;
+    // fc-int2: voluntary self-identification nobody chose is declined in the form's own words (owner decision
+    // granted 1 Dec; resolveall.mjs unchosenDecline), as the Resolve All pass does; anything else the record left open waits.
+    if (intelWaits(label, p)) return unchosenDecline(label, p?.selfid ?? SELF.prefs);
     // fc/answers: a standing answer the person authorized once
     // (resolveall.mjs applierAnswer), as the Resolve All pass that
     // released the posting read it.
@@ -1451,7 +1454,10 @@ function answerQuestion(label, p) {
   if (has(label, "privacy policy", "privacy notice", "candidate privacy", "terms of use",
                  "attestation", "acknowledge", "i acknowledge", "i agree", "i certify",
                  "i confirm", "have read", "read and understood", "code of conduct")) {
-    return "Yes";
+    // fc-int2 (owner, 1 Dec): accepted only where the person authorized terms of this kind once
+    // (formintel.mjs termsAuthorized: a candidate privacy notice, a site's terms of use, the accuracy
+    // of the application); never silently. Otherwise the posting waits on that one standing question.
+    return termsAuthorized(p, label).ok ? "Yes" : null;
   }
 
   // Recording and transcription during interviews. Declining it here means
@@ -1764,7 +1770,8 @@ function fieldValue(label, p) {
     // and "hear", and a required box went empty on a form otherwise full.
     || /\b(how|where) did you (first|originally|initially) (hear|learn|find out|come across|discover)\b/i.test(String(label))
   ) {
-    return "Company website";
+    // fc-int2: the posting's actual discovery source (owner decision, 1 Dec; formintel.mjs); unknown is the person's, never a guess.
+    return howHeardWant(DISCOVERY.now);
   }
   return null;
 }
@@ -1779,6 +1786,15 @@ function fieldValue(label, p) {
 // across the boundary, so it returns undefined — every field on every ATS
 // then counted as having no label, and the applier filled nothing, ever.
 // Greenhouse was sending `aria-label="First Name"` the whole time.
+// fc-int2: where a box stands on the page, for formintel.mjs notApplicationField: a site's search form,
+// a cookie or consent banner, navigation; its type and name. Page-side, self-contained.
+const FIELD_PLACE = (el) => {
+  const inSearch = !!(el.closest && el.closest('[role=search], form[action*="search" i], form[class*="search" i], form[id*="search" i], [class*="site-search" i], [class*="searchbar" i], [id*="searchbar" i]'));
+  const inBanner = !!(el.closest && el.closest('[id*="cookie" i], [class*="cookie" i], [id*="onetrust" i], [class*="onetrust" i], [id*="consent-banner" i], [class*="consent-banner" i], [aria-label*="cookie" i]'));
+  const inNav = !!(el.closest && el.closest("nav, [role=navigation]"));
+  const own = el.form ?? null;
+  return { type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", inSearch: inSearch || inNav, inBanner, inNav, ownForm: !!(own && own.querySelectorAll("input:not([type=hidden]), select, textarea").length <= 2) };
+};
 const readLabel = (el) => {
   const parts = [];
   if (el.id) {
@@ -1826,6 +1842,27 @@ const readLabel = (el) => {
     if (t) {
       parts.push(t);
       break;
+    }
+  }
+  // fc-int2: a box whose every name above is a machine name ("application[process_information]",
+  // "acceptTermsAndAgreements") is read from what a person sees around it: its group's legend, the
+  // column header of a form laid out as a table, the text the box says it is described by.
+  if (!parts.some((x) => /[a-z]{3,} [a-z]{2,}/i.test(String(x ?? "")))) {
+    const lg = el.closest && el.closest("fieldset")?.querySelector("legend")?.innerText;
+    if (lg && lg.trim().length > 2) parts.push(lg);
+    const td = el.closest && el.closest("td");
+    const table = td && td.closest("table");
+    if (td && table) {
+      const th = table.querySelectorAll("thead th, tr:first-child th")[td.cellIndex];
+      if (th && th.innerText && th.innerText.trim().length > 1) parts.push(th.innerText);
+    }
+    const db = el.getAttribute && el.getAttribute("aria-describedby");
+    if (db) {
+      for (const id of db.split(/\s+/)) {
+        const n = document.getElementById(id);
+        const t = n ? (n.innerText || "").replace(/\s+/g, " ").trim() : "";
+        if (t && t.length < 200 && !/^(this field is )?required\.?$|\berror\b/i.test(t)) parts.push(t);
+      }
     }
   }
   let out = parts.join(" ").replace(/\s+/g, " ").replace(/\*/g, "").trim().toLowerCase();
@@ -2861,6 +2898,8 @@ async function ensureAccount(page, profile, job) {
       for (let turn = 0; turn < 2 && !(await boxesShown()); turn++) {
         const said = ((await page.innerText("body").catch(() => "")) || "").toLowerCase();
         if (!/privacy|terms|consent|data protection|personal (data|information)/.test(said)) break;
+        // fc-int2: the statement's own words tell its kind; agreed to only where the person authorized that kind.
+        if (!termsAuthorized(profile, "privacy statement", said.slice(0, 4000)).ok) { console.log("    a privacy statement before the account form: not agreed to (the person has not authorized it)"); break; }
         const agreed = await frame
           .evaluateHandle(() => {
             const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -3138,6 +3177,8 @@ async function ensureAccount(page, profile, job) {
       // Required, or clearly a consent. Never anything else: ticking a random
       // box on a registration form is how you opt into marketing mail.
       if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
+      // fc-int2: a consent or terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
+      if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsAuthorized(profile, boxLabel).ok) { console.log("    a consent box the person has not authorized: left for them"); continue; }
       await box
         .check({ timeout: 3000 })
         .catch(() => box.click({ timeout: 3000 }).catch(() => {}));
@@ -3333,6 +3374,7 @@ async function ensureAccount(page, profile, job) {
             (await box.getAttribute("aria-required")) === "true";
           // The same rule as above: required, or plainly a consent.
           if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
+          if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsAuthorized(profile, boxLabel).ok) continue;
           await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000 }).catch(() => {}));
         } catch {
           /* one unreadable box must not end the attempt */
@@ -6038,6 +6080,7 @@ async function oracleStart(page, profile, job) {
       if (await box.isChecked().catch(() => false)) continue;
       const text = ((await box.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
       if (!/agree|terms|acknowledge|privacy|consent/.test(text)) continue;
+      if (!termsAuthorized(profile, text).ok) continue; // fc-int2: only the kind the person authorized
       await box.check({ timeout: 2500 }).catch(async () => {
         const id = await box.getAttribute("id").catch(() => null);
         const label = id ? await page.$(`label[for="${id}"]`).catch(() => null) : null;
@@ -6649,6 +6692,9 @@ async function adpVerify(page, job) {
  */
 // fc-thru2: the person's confirmed availability for this process's applications (set in applyToJobOnce).
 const AVAIL = { now: null };
+// fc-int2: the posting in hand's discovery source (formintel.mjs discoveryOf), set per posting.
+const DISCOVERY = { now: null };
+const sourcePrefs = () => sourcePrefsFor(DISCOVERY.now, SOURCE_PREFS);
 async function workdayAvailability(page, form) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
   const said = await form.evaluate(() => (document.body?.innerText ?? "").slice(0, 6000)).catch(() => "");
@@ -7541,10 +7587,21 @@ const SOURCE_OURS =
  * directory of agencies.
  */
 function chooseSource(offered, want, label, company = "") {
+  // fc-int2: how the posting was found, from its record (owner decision, 1 Dec): not known, nothing is chosen for the person;
+  // found on a job board, the board's line or the boards' line, never the employer's site (formintel.mjs).
+  if (!DISCOVERY.now) return null;
   const ok = offered.filter((o) => !NEVER_SOURCE.test(o.text));
   if (!ok.length) return null;
   const hit = bestOption(ok, want, label);
   if (hit && !NEVER_SOURCE.test(hit.text)) return hit;
+  if (DISCOVERY.now.kind === "board") {
+    for (const re of sourcePrefs()) {
+      const b = ok.find((o) => re.test(o.text));
+      if (b) return b;
+    }
+    const folder = ok.find((o) => /^(sources?|other sources?|general|all sources?|job (boards?|sites?)|online)$/i.test(o.text.trim()));
+    return folder ?? null;
+  }
   // A folder that only holds the real list.
   const folder = ok.find((o) => /^(sources?|other sources?|general|all sources?)$/i.test(o.text.trim()));
   if (folder) return folder;
@@ -8168,7 +8225,7 @@ function bestOption(offered, want, label) {
   // stayed empty on a 53-field application.
   const aboutSource = /hear about|learn about|find (out )?about|come across|discover|source|referr/i.test(String(label));
   if (aboutSource) {
-    for (const re of SOURCE_PREFS.slice(0, 4)) {
+    for (const re of sourcePrefs().slice(0, 4)) {
       const i = offered.findIndex((o) => re.test(o.text));
       if (i >= 0) return offered[i];
     }
@@ -8321,7 +8378,7 @@ function bestOption(offered, want, label) {
   // agreed wording. Guessing at an arbitrary question would put an answer on
   // a real application that nobody chose.
   if (/hear about|learn about|find (out )?about|come across|discover|source|referr/i.test(String(label))) {
-    for (const re of SOURCE_PREFS) {
+    for (const re of sourcePrefs()) {
       const i = offered.findIndex((o) => re.test(o.text));
       if (i >= 0) return offered[i];
     }
@@ -11210,7 +11267,11 @@ function savedLookup(answers, job) {
     if (!l) return null;
     if (aboutEmployer(l, company)) return (firm.has(l) ? firm.get(l) : firmByMeaning.near(l)) ?? null;
     if (exact.has(l)) return exact.get(l);
-    return byMeaning.find(l) ?? byMeaning.near(l) ?? memory.find(l) ?? null;
+    const got = byMeaning.find(l) ?? byMeaning.near(l) ?? memory.find(l) ?? null;
+    if (got !== null) return got;
+    // fc-int2: the person answered the item as the Questions page shows it (formintel.mjs cleanLabel: the box's machine names off).
+    const c = cleanLabel(l);
+    return c && c !== l ? (exact.get(c) ?? byMeaning.find(c) ?? byMeaning.near(c) ?? null) : null;
   };
 }
 
@@ -11368,7 +11429,7 @@ async function readPosting(page, job) {
 /** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS), and with its employer (factgate.mjs statementAnswer). */
 function forPosting(profile, job) {
   const elsewhere = postingCountry(job?.location);
-  const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null };
+  const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null, posting_source: job?.source ?? null, posting_url: job?.url ?? null };
   if (elsewhere) out.posting_country = elsewhere;
   // The posting in hand, for the questions answered from its own words
   // (its minimum qualifications, its pay: intel.mjs). Kept beside this copy
@@ -11433,6 +11494,7 @@ async function handOff(job, profile, answers, landedOn = null) {
 
 async function applyToJobOnce(context, job, profile, answers) {
   AVAIL.now = workAvailability(profile); // fc-thru2: decision 1, availability only as the person confirmed it
+  DISCOVERY.now = discoveryOf(job); // fc-int2: how this posting was found, from its record (formintel.mjs)
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
   // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is
@@ -14264,6 +14326,11 @@ async function applyToJobOnce(context, job, profile, answers) {
         if (/robots? only|do not fill|don'?t fill|leave (this )?(field )?(blank|empty)/i.test(hpLabel)) {
           continue;
         }
+        // fc-int2 (formintel.mjs): a box that is not the application's (the site's search bar, a newsletter or
+        // job-alert sign-up, a cookie or consent banner, navigation) is never a required item, and a box its own
+        // label calls optional is not one either; "enter search query q" reached the owner's Questions page.
+        const place = await el.evaluate(FIELD_PLACE).catch(() => ({}));
+        if (notApplicationField(hpLabel, place) || /\(optional\)|^optional\b|\boptional$/i.test(hpLabel.trim())) continue;
 
         if (type === "radio" || type === "checkbox") {
           // One answer satisfies a whole group, so the group is what counts.

@@ -340,6 +340,14 @@ export const COUNTRY: Record<string, string> = {
   yemen: "yemen", lebanon: "lebanon", eritrea: "eritrea", nicaragua: "nicaragua", macau: "macau",
   "hong kong": "hong kong", american: "us", "us national": "us", canadian: "canada",
   mexican: "mexico", british: "united kingdom",
+  // The European Union and the EEA, for "are you a citizen of the European Union" (formintel.mjs, fc-int2).
+  austria: "austria", belgium: "belgium", bulgaria: "bulgaria", croatia: "croatia", cyprus: "cyprus",
+  czechia: "czechia", denmark: "denmark", estonia: "estonia", finland: "finland", greece: "greece",
+  hungary: "hungary", ireland: "ireland", italy: "italy", latvia: "latvia", lithuania: "lithuania",
+  luxembourg: "luxembourg", malta: "malta", netherlands: "netherlands", poland: "poland",
+  portugal: "portugal", romania: "romania", slovakia: "slovakia", slovenia: "slovenia", spain: "spain",
+  sweden: "sweden", "czech republic": "czechia", "the netherlands": "netherlands", holland: "netherlands",
+  "republic of ireland": "ireland", iceland: "iceland", liechtenstein: "liechtenstein", norway: "norway",
 };
 const COUNTRY_FILL = new Set([
   "or", "and", "the", "region", "regions", "of", "countries", "country", "following", "any",

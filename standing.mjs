@@ -34,6 +34,7 @@
 import { questionKey } from "./normalize.mjs";
 import { fitAnswer } from "./options.mjs";
 import { isCompound } from "./screening.mjs";
+import { ageThreshold, termsKind } from "./formintel.mjs";
 
 /** What a follow-up or a history question starts with: never a standing answer. */
 const FOLLOW_UP = /^(if (yes|so|no|applicable|not|you answered|other)\b|please (explain|describe|list|provide)|explain|describe|list\b|provide\b|which\b|what\b(?! is the (heaviest|most))|when\b|where\b|why\b)/;
@@ -102,6 +103,22 @@ export const STANDING = {
     label: "On each application, may ApplyNow certify for you that the information you gave is true and complete?",
     kind: "ack",
     asks: (k) => /\b(certify|attest|affirm|declare|acknowledge|confirm)\b/.test(k) && /\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(information|application|answers|statements|responses|everything)\b/.test(k) && !/\b(arbitration|waive|waiver|release|at will|non ?compete|background|drug|consent to|authori[sz]e|policy|privacy|terms|signature|electronic|e signature|esign|data|share|third part\w*|retain|contact)\b/.test(k),
+  },
+  // fc-int2 (formintel.mjs): an age above 18 is asked once; an agreement of either kind below is accepted only on the person's authorization.
+  age_21: {
+    label: "Are you 21 or older?",
+    kind: "yesno",
+    asks: (k) => ageThreshold(k) === 21,
+  },
+  privacy_notice: {
+    label: "May ApplyNow accept an employer's candidate privacy notice for you (how it handles the information in your application, for recruiting only)?",
+    kind: "ack",
+    asks: (k) => /\b(agree|accept|consent|acknowledge|read)\b/.test(k) && termsKind(k) === "privacy_notice",
+  },
+  site_terms: {
+    label: "May ApplyNow accept an application site's own terms of use for you (never an arbitration agreement, a waiver of your rights, a non-compete or a signature)?",
+    kind: "ack",
+    asks: (k) => /\b(agree|accept|consent|acknowledge)\b/.test(k) && termsKind(k) === "site_terms",
   },
   how_heard: {
     label: "How do you want \"How did you hear about this job?\" answered (for example: Company website, Job board)?",

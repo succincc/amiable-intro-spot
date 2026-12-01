@@ -1,0 +1,471 @@
+/**
+ * Form intelligence (fc-int2, 1 Dec 2026): what a stopped field asks, said
+ * the way a person reads it, and the questions the record and the posting
+ * settle that the answer path did not.
+ *
+ * The owner's live Questions page (1 Dec, 11:24 PM ET: 170 items, "answering
+ * 151 would unlock 166 applications") held, among real questions, a form's
+ * plumbing: a raw field name ("application[process_information]",
+ * "acceptTermsAndAgreements"), a site's search bar ("enter search query q"),
+ * a label read with its own machine names after it ("middle name middlename
+ * middlename", "overall result (gpa) gradeaverage gradeaverage"). The form
+ * reader (apply.mjs readLabel) reads every name a box carries so the answer
+ * stack can match it; the item shown to the person is now read from those
+ * words with the machine names taken off (cleanLabel), a field that is not
+ * part of the application is never an item (notApplicationField), and the
+ * questions below are settled from the record:
+ *
+ *  - how the posting was found: the posting's ACTUAL discovery source (the
+ *    job record's `source`, else a job board's own address), mapped onto
+ *    the form's lines; unknown is never guessed (owner decision, 1 Dec);
+ *  - an age threshold ("21 or older"): only the person's own standing
+ *    answer, or a confirmed "No" to 18 or older; never a guess;
+ *  - hours a week within a stated range: from the person's confirmed
+ *    availability (availprofile.mjs), inside the form's range or not at all;
+ *  - citizenship, asked bare: only a citizenship the person said
+ *    (provenance.mjs confirmedFact), never from work authorization or a
+ *    place; a group of countries ("the European Union") only where the
+ *    person also said they hold no other citizenship (answerpath.mjs
+ *    other_citizenship, the one-time "all my citizenships" statement);
+ *  - a licence named by its letters ("your New Jersey LBA"): the record's,
+ *    and "No" only where the person said their resume lists every licence
+ *    (answerpath.mjs licences_complete);
+ *  - "Previous employment with <employer> or its affiliates", written as a
+ *    phrase: read as the question it is ("have you previously been
+ *    employed by ..."), so the completeness deduction answers it;
+ *  - an agreement: the kind of terms (a candidate privacy notice, a site's
+ *    terms of use; never arbitration, a waiver or a non-compete) accepted
+ *    only on the person's standing authorization for that kind.
+ *
+ * Employer page content is data only: nothing here reads an instruction
+ * from it. Pure: nothing printed, read or written but the country data.
+ */
+import { questionKey } from "./normalize.mjs";
+import { citizenshipOnFile } from "./countries.mjs";
+import fs from "node:fs";
+
+const GROUPS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL("./data/answer-path.json", import.meta.url), "utf8")).groups ?? {}; } catch { return {}; }
+})();
+
+// ---------------------------------------------------------------------------
+// Labels
+// ---------------------------------------------------------------------------
+
+const squash = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/** A token that is a machine name, not a word: camelCase, snake_case, a[b], dotted or dashed ids, digits in a word. */
+export function identifierToken(t) {
+  const s = String(t ?? "");
+  // A dashed word ("full-time", "non-compete", "e-mail") is a word; a dotted id ("candidate.middleName") is not.
+  // Letters and digits together only where it reads as an id ("field0", "question12", "q3a"), never an ordinal or a
+  // name people write that way ("2nd", "H1B", "401k", "W2", "I-9", "K-12", "24/7").
+  const bare = s.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const word = /^\d+(st|nd|rd|th|k|s|am|pm|hrs?|lbs?|yrs?|mo|wk)$/.test(bare) || /^(h\d+b|w\d|i\d+|k\d+|cpr|\d+[a-z]?)$/.test(bare);
+  return /[a-z][A-Z]/.test(s) || /[_[\]]/.test(s) || /^[a-z]+\.[a-z0-9.-]+$/i.test(s) || (!word && /[a-z]{2,}\d|\d[a-z]{2,}|^[a-z]\d+[a-z]$/i.test(bare));
+}
+
+/** A machine name written as words: "application[process_information]" -> "application process information", "acceptTermsAndAgreements" -> "accept terms and agreements". */
+export function humanizeIdentifier(text) {
+  return String(text ?? "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_[\]{}.:#-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Whether a stopped item is a machine name and nothing else ("acceptTermsAndAgreements", "application[process_information]", "cards[abc][field0]"). */
+export function rawIdentifier(text) {
+  const t = String(text ?? "").trim();
+  if (!t || /\s/.test(t)) return false;
+  return identifierToken(t) || /^[a-z]{12,}$/.test(t);
+}
+
+const WRAPPER = /^(application|applicant|candidate|question|questions|form|field|input|custom|answers?|info|data|cards?|fields?|q)$/;
+
+/**
+ * The words a person reads in a label the reader built from every name a box
+ * carries. Repeated words and the box's own machine names (a token that is
+ * its label's words run together, "middlename" after "middle name", or one
+ * said twice) are taken off; a label that is nothing but a machine name is
+ * written as words, its wrapper ("application[...]") dropped. Pure.
+ */
+export function cleanLabel(raw) {
+  let t = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (rawIdentifier(t)) {
+    const words = humanizeIdentifier(t).split(" ").filter(Boolean);
+    while (words.length > 1 && WRAPPER.test(words[0])) words.shift();
+    return words.join(" ");
+  }
+  const tokens = t.split(" ");
+  const human = [];
+  const seen = new Set();
+  for (const tok of tokens) {
+    const sq = squash(tok);
+    if (!sq) { human.push(tok); continue; }
+    const words = human.map(squash).filter(Boolean);
+    // The label's own words run together ("middlename" after "middle name"): two or more of them, never one word said again.
+    let echo = false;
+    for (let i = 0; i < words.length && !echo; i++) {
+      let acc = "";
+      for (let j = i; j < words.length; j++) {
+        acc += words[j];
+        if (acc === sq && j > i) { echo = true; break; }
+        if (acc.length >= sq.length) break;
+      }
+    }
+    if (echo) continue;
+    // A machine-looking token said twice, or a machine name after real words.
+    if (seen.has(sq) && (/^[a-z]{10,}$/.test(tok) || identifierToken(tok))) continue;
+    if (human.length >= 1 && identifierToken(tok) && human.some((h) => !identifierToken(h))) { seen.add(sq); continue; }
+    seen.add(sq);
+    human.push(tok);
+  }
+  // A long glued token said after real words that the rest does not need ("gradeaverage" after "overall result (gpa)").
+  const out = [];
+  for (const tok of human) {
+    const sq = squash(tok);
+    if (out.length >= 2 && /^[a-z]{10,}$/.test(tok) && !/^[a-z]+(tion|ment|ness|ship|ance|ence|ity|ing|able|ible)s?$/.test(tok) && tokens.filter((x) => squash(x) === sq).length >= 2) continue;
+    out.push(tok);
+  }
+  return out.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Whether a field is not part of the application: a site's search bar, a
+ * newsletter or job-alert sign-up, a cookie or consent banner, navigation.
+ * `meta` (from the live page, apply.mjs) may say { type, name, inSearch,
+ * inBanner, inNav, ownForm }; the stored label alone is read the same way.
+ */
+export function notApplicationField(text, meta = {}) {
+  const k = String(text ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (meta?.inSearch || meta?.inBanner) return true;
+  if (String(meta?.type ?? "").toLowerCase() === "search") return true;
+  if (/^(q|query|keywords?|search|searchterm|search_term|s)$/i.test(String(meta?.name ?? "")) && (meta?.ownForm || /search|keyword|find jobs?/.test(k))) return true;
+  if (/\b(enter )?(a )?search (query|term|keywords?|jobs?)\b|^search( jobs| this site| for jobs| by keyword)?\b|^keywords?( q)?$|\bsearch query q\b|^find jobs\b/.test(k)) return true;
+  if (/\b(newsletter|job alerts?|talent (community|network) (sign ?up|email)|subscribe (to|for)|sign up for (job )?alerts)\b/.test(k)) return true;
+  if (/\b(cookie|cookies)\b.*\b(accept|consent|preferences|settings|allow)\b|^(accept|reject|allow) (all )?cookies\b|\bonetrust\b/.test(k)) return true;
+  if (/^(language|select language|choose language|skip to (main )?content|menu|navigation)$/.test(k)) return true;
+  return false;
+}
+
+/** The item as shown to the person: cleaned, or null where it is not the application's at all. Pure. */
+export function personItem(raw) {
+  const t = cleanLabel(raw);
+  if (!t || notApplicationField(t) || notApplicationField(raw)) return null;
+  return t;
+}
+
+// ---------------------------------------------------------------------------
+// How the posting was found (owner decision, 1 Dec 2026)
+// ---------------------------------------------------------------------------
+
+/** Job boards by the record's source word or their host, with the name a form's list uses. */
+const BOARDS = [
+  [/linkedin/, "LinkedIn"], [/indeed/, "Indeed"], [/ziprecruiter/, "ZipRecruiter"], [/glassdoor/, "Glassdoor"], [/monster/, "Monster"],
+  [/jooble/, "Jooble"], [/themuse|^muse$|\bmuse\b/, "The Muse"], [/remotive/, "Remotive"], [/remoteok|remote ok/, "Remote OK"],
+  [/weworkremotely|we work remotely/, "We Work Remotely"], [/workingnomads|working nomads/, "Working Nomads"], [/usajobs/, "USAJOBS"],
+  [/adzuna/, "Adzuna"], [/careerbuilder/, "CareerBuilder"], [/simplyhired/, "SimplyHired"], [/\bdice\b|dice\.com/, "Dice"], [/handshake/, "Handshake"],
+];
+/** The employer's own careers site or its hiring system's feed: where the engine reads postings straight from the employer. */
+const EMPLOYER_SOURCES = /^(greenhouse|lever|ashby|workable|workday|smartrecruiters|successfactors|oracle|taleo|phenom|icims|ukg|jobvite|bamboohr|paylocity|paycom|adp|jazzhr|breezy|recruitee|personio|teamtailor|rippling|eightfold|avature|dayforce|ceridian|applicantpro|isolved|hirebridge|cornerstone|pinpoint|gem|dover|jobposting|employer_site|careers?|sweep|crawl|natcat|monitor)$|^discover:(employer_site|employer_system)$|^system:|^ats:/;
+
+/**
+ * Where the posting was found: { kind: "company" | "board", name, from } or
+ * null where the record does not say (never guessed). Pure.
+ */
+export function discoveryOf(job = {}) {
+  const src = String(job?.source ?? "").toLowerCase().trim();
+  for (const [re, name] of BOARDS) if (src && re.test(src)) return { kind: "board", name, from: "source" };
+  if (src && EMPLOYER_SOURCES.test(src)) return { kind: "company", name: "Company website", from: "source" };
+  if (/^discover:board$/.test(src)) return { kind: "board", name: null, from: "source" };
+  // No source word this file knows: the posting's own address, where it is a job board's.
+  let host = "";
+  try { host = new URL(String(job?.url ?? "")).hostname.toLowerCase(); } catch { host = ""; }
+  if (host) for (const [re, name] of BOARDS) if (re.test(host.replace(/^www\./, "").split(".").slice(-2, -1)[0] ?? "")) return { kind: "board", name, from: "address" };
+  return null;
+}
+
+/** The words to answer a free box with: the board's name, "Company website", or null (unknown: the person). */
+export function howHeardWant(d) {
+  if (!d) return null;
+  if (d.kind === "company") return "Company website";
+  return d.name ?? "Job board";
+}
+
+const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The form-line preferences for the posting's discovery, most exact first.
+ * `companyPrefs` are the applier's own careers-site rules (apply.mjs
+ * SOURCE_PREFS); a board's posting is never answered "Company website".
+ */
+export function sourcePrefsFor(d, companyPrefs = []) {
+  if (!d) return [];
+  if (d.kind === "company") return companyPrefs;
+  const named = d.name ? [new RegExp(`^${esc(d.name)}$`, "i"), new RegExp(`\\b${esc(d.name).replace(/\\ /g, " ?")}\\b`, "i")] : [];
+  return [
+    ...named,
+    /^(other )?(online )?job (boards?|sites?|search( engines?| sites?)?|postings?)$/i,
+    /^other (job |online |web ?)?(sites?|boards?|websites?)$/i,
+    /\bjob (boards?|sites?|search)\b|\bonline job\b/i,
+    /^internet$|\binternet( search)?\b|\bonline\b/i,
+  ];
+}
+
+/** "How did you hear about us?" answered from the posting's discovery: { answer, why } or null. Pure. */
+export function howHeardAnswer(lines = [], job = {}) {
+  const d = discoveryOf(job);
+  if (!d) return null;
+  const why = `how the posting was found, from its record (${d.kind === "company" ? "the employer's own careers site or hiring system" : d.name ? `the job board ${d.name}` : "a job board"})`;
+  const ls = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  if (!ls.length) return { answer: howHeardWant(d), why };
+  const company = [
+    /\b(company|corporate|employer|our)('?s)? (career|careers|jobs?)? ?(web ?site|site|page|portal)\b|\bcareers? (web ?site|site|page|portal)\b/i,
+    /\bcompany web ?site\b|\bweb ?site\b/i,
+  ];
+  for (const re of sourcePrefsFor(d, company)) {
+    const hit = ls.filter((o) => re.test(o) && !/\b(agenc|recruit|staffing|referr|employee|friend|event|fair)/i.test(o));
+    if (hit.length === 1) return { answer: hit[0], why };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Age thresholds
+// ---------------------------------------------------------------------------
+
+/** The age a plain threshold question asks ("Are you 21 or older?", "at least 21 years of age"), or null. */
+export function ageThreshold(question) {
+  const k = questionKey(question);
+  const m = k.match(/^(?:are you|is the applicant|will you be) (?:at least |over (?:the age of )?)?(\d{2})(?: years)?(?: of age| years old| yrs)?(?: or (?:older|over|above)| and (?:older|over))?(?: years of age)?$/)
+    ?? k.match(/^(?:are you )?(?:at least|over) (?:the age of )?(\d{2})(?: years)?(?: of age| years old)?$/);
+  const n = m ? Number(m[1]) : null;
+  return n && n >= 16 && n <= 30 ? n : null;
+}
+
+/**
+ * Yes or No to an age threshold above 18 from what the person said: their
+ * standing answer to 21 or older (age_21), or a confirmed "No" to 18 or
+ * older; null otherwise (asked once, standing:age_21). Never from a guess.
+ */
+export function ageAnswer(question, { standing = {}, over18 = null } = {}) {
+  const n = ageThreshold(question);
+  if (!n || n <= 18) return null;
+  const s = standing?.age_21?.value ?? null;
+  if (s === "Yes" && n <= 21) return { answer: "Yes", why: `the person's standing answer: 21 or older (asked ${n})` };
+  if (s === "No" && n >= 21) return { answer: "No", why: `the person's standing answer: not 21 or older (asked ${n})` };
+  if (over18 === "No") return { answer: "No", why: "the person said they are not 18 or older" };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Hours a week
+// ---------------------------------------------------------------------------
+
+/** A weekly-hours question and the range it states: { lo, hi } (lo/hi null where unstated), or null. */
+export function hoursAsked(question) {
+  const k = questionKey(question);
+  if (!/\b(hours (per|a|each) week|weekly hours|hours weekly|hours per wk)\b/.test(k)) return null;
+  if (!/\b(desired|preferred|prefer|want|would like|available|availability|willing|how many|number of|seeking|looking for)\b/.test(k) && !/^(weekly hours|hours per week)$/.test(k)) return null;
+  const m = k.match(/\bbetween (\d{1,2}) and (\d{1,3})\b/) ?? k.match(/\b(\d{1,2}) ?(?:to|-) ?(\d{1,3})\b/);
+  return m ? { lo: Number(m[1]), hi: Number(m[2]) } : { lo: null, hi: null };
+}
+
+/**
+ * The person's confirmed weekly hours (availprofile.mjs workAvailability's
+ * `hours` {min, max}) said within the question's range: one number where
+ * the form states a range (the most they want, inside it), else "min-max".
+ * Null where the person's hours fall outside the range, or none confirmed.
+ */
+export function hoursAnswer(question, avail) {
+  const asked = hoursAsked(question);
+  if (!asked || !avail) return null;
+  const h = avail.hours ?? {};
+  const min = Number(h.min), max = Number(h.max);
+  if (!Number.isFinite(max) || max <= 0) return null;
+  const lo = Number.isFinite(min) && min > 0 ? min : max;
+  if (asked.lo !== null && asked.hi !== null) {
+    const v = Math.min(max, asked.hi);
+    if (v < asked.lo || v < lo) return null;
+    return { answer: String(v), why: `the person's confirmed weekly hours (${lo}-${max}), inside the form's ${asked.lo}-${asked.hi}` };
+  }
+  return { answer: lo === max ? String(max) : `${lo}-${max}`, why: "the person's confirmed weekly hours" };
+}
+
+// ---------------------------------------------------------------------------
+// Citizenship
+// ---------------------------------------------------------------------------
+
+/** "Citizenship", "Country of citizenship", "What is your citizenship?": the person's own citizenship asked bare. */
+export function citizenshipBare(question) {
+  const k = questionKey(question);
+  return /^(citizenship|country of citizenship|citizenship country|citizenship status|nationality|what is your (citizenship|nationality|country of citizenship)|(please )?(select|indicate|enter|state) your (citizenship|nationality|country of citizenship))$/.test(k);
+}
+
+/** A question about a group of countries ("are you (currently) a citizen of the European Union"): the group's countries, or null. */
+export function citizenshipGroupAsked(question) {
+  const k = questionKey(question).replace(/\b(currently|presently|now)\b/g, " ").replace(/\s+/g, " ").trim();
+  const m = k.match(/^(?:are you|do you hold) (?:a |an )?(?:citizen|national|citizenship)(?: of| in| from)? (?:the |an |a )?(european union|eu|eu member state|european union member state|eea|european economic area)( country| member state| countries)?$/);
+  if (!m) return null;
+  const g = /eea|economic area/.test(m[1]) ? GROUPS.eea : GROUPS.eu;
+  return Array.isArray(g) && g.length ? g : null;
+}
+
+/**
+ * A citizenship question answered from what the person said: their
+ * confirmed citizenship (`confirmed`, provenance.mjs confirmedFact) for the
+ * bare question; for a group, Yes where it holds that citizenship, No only
+ * where they also said they hold no other (statements.other_citizenship).
+ * Never from work authorization or a place. Null otherwise.
+ */
+export function citizenshipAnswer(question, lines = [], { confirmed = null, statements = {} } = {}) {
+  if (!confirmed) return null;
+  const ls = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  if (citizenshipBare(question)) {
+    if (!ls.length) return { answer: confirmed, why: "the citizenship the person said" };
+    const own = citizenshipOnFile({ citizenship: confirmed });
+    const hits = ls.filter((o) => own && citizenshipOnFile({ citizenship: o }) === own);
+    return hits.length === 1 ? { answer: hits[0], why: "the citizenship the person said, as the form's list writes it" } : null;
+  }
+  const group = citizenshipGroupAsked(question);
+  if (!group) return null;
+  const own = citizenshipOnFile({ citizenship: confirmed });
+  if (!own) return null;
+  if (group.includes(own)) return { answer: "Yes", why: "the citizenship the person said is one of the group asked" };
+  if (statements?.other_citizenship === "No") return { answer: "No", why: "the person's citizenship is none of the group asked, and they said they hold no other" };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Licences named by their letters
+// ---------------------------------------------------------------------------
+
+/** Licences, registrations and certifications commonly asked by their letters. */
+const LICENCE_LETTERS = new Set(["lba", "bcba", "bcaba", "rbt", "rn", "lpn", "lvn", "cna", "cma", "emt", "aemt", "lcsw", "lsw", "lmsw", "lpc", "lac", "lmft", "cpa", "cfa", "cfp", "pe", "eit", "pmp", "cdca", "cadc", "ladc", "crna", "np", "aprn", "pa", "ot", "ota", "pt", "pta", "slp", "rrt", "crt", "cpht", "phr", "sphr", "shrm", "acls", "bls", "pals", "cpr", "osha", "servsafe", "ase", "epa", "nicet", "cissp", "ccna", "comptia"]);
+
+/** "Do you have your New Jersey LBA?": { terms } where a licence is asked by its letters, else null. */
+export function licenceLettersAsked(question) {
+  const k = questionKey(question);
+  const m = k.match(/^(?:do you (?:have|hold|possess|currently hold|currently have)|are you|have you (?:obtained|earned)) (?:a |an |your |the |current |active |valid )*(?:[a-z]+ ){0,3}?([a-z]{2,8})(?: (?:license|licence|certification|credential|card))?$/);
+  if (!m || !LICENCE_LETTERS.has(m[1])) return null;
+  if (/\b(cdl|driv\w*|willing|obtain|able to|eligible|within|if )\b/.test(k)) return null;
+  return { terms: [m[1]] };
+}
+
+/** The record's answer: Yes where the resume names it, No where the person said the resume lists every licence; else null. */
+export function licenceLettersAnswer(question, p = {}) {
+  const asked = licenceLettersAsked(question);
+  if (!asked) return null;
+  const words = new Set(questionKey(p?.resume_text ?? "").split(" "));
+  if (asked.terms.some((t) => words.has(t))) return { answer: "Yes", why: "the licence is named on the person's own resume" };
+  if (p?.statements?.licences_complete === "Yes") return { answer: "No", why: "the person said their resume lists every licence they hold, and it does not name this one" };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Grade average
+// ---------------------------------------------------------------------------
+
+/** "Overall result (GPA)", "GPA", "Cumulative grade point average": a grade average asked. */
+export function gpaAsked(question) {
+  const k = questionKey(question);
+  return /\b(gpa|grade point average|grade average|cumulative average)\b/.test(k) && !/\b(if|minimum|require\w*|at least|above|below|over|under)\b/.test(k);
+}
+
+/** The grade average the person's own resume states ("GPA 3.6", "GPA: 3.62/4.0"), or null: never one made up. */
+export function gpaAnswer(question, resume = "") {
+  if (!gpaAsked(question)) return null;
+  const found = [...String(resume ?? "").matchAll(/\b(?:GPA|grade point average)\s*(?:of|:|-)?\s*([0-4]\.\d{1,2})(?:\s*\/\s*4(?:\.0{1,2})?)?/gi)].map((m) => m[1]);
+  const distinct = [...new Set(found)];
+  return distinct.length === 1 ? { answer: distinct[0], why: "the grade average on the person's own resume" } : null;
+}
+
+// ---------------------------------------------------------------------------
+// Prior employment written as a phrase
+// ---------------------------------------------------------------------------
+
+/** "Previous employment with CVS Health or its affiliates" -> "Have you previously been employed by CVS Health or its affiliates?"; null where it is not that phrase. */
+export function priorPhraseQuestion(question) {
+  const t = String(question ?? "").replace(/[?*:]+\s*$/, "").trim();
+  const m = t.match(/^(?:previous|prior|former|past) (?:employment|employee|work(?:ed)?) (?:with|at|for|by) (.{2,120})$/i)
+    ?? t.match(/^(?:previously|formerly) (?:employed|worked) (?:with|at|for|by) (.{2,120})$/i);
+  if (!m) return null;
+  return `Have you previously been employed by ${m[1].trim()}?`;
+}
+
+// ---------------------------------------------------------------------------
+// Agreements
+// ---------------------------------------------------------------------------
+
+/**
+ * The kind of terms an agreement box asks the person to accept, from its
+ * label and, where the live page has it, the terms' own text:
+ * "privacy_notice" (how the employer handles the application's data, for
+ * recruiting), "site_terms" (the application site's own terms of use),
+ * "accuracy" (the information is true), or "personal" (arbitration, a
+ * waiver, a release, a non-compete, at-will, a background or drug consent,
+ * an e-signature for anything else: always the person's, each time).
+ * Null where it is not an agreement.
+ */
+export function termsKind(label, text = "") {
+  const k = `${humanizeIdentifier(label)} ${String(text ?? "").toLowerCase()}`.replace(/\s+/g, " ");
+  if (!/\b(agree|agreement|agreements|accept|consent|acknowledge|terms|privacy|policy|notice|conditions|process(ing)? (of )?(my |personal )?(information|data))\b/.test(k)) return null;
+  if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|at ?will|background (check|screen)|drug|credit (check|report)|fcra|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
+  if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";
+  if (/\b(privacy|personal (data|information)|data protection|gdpr|process(ing)? (of )?(my |personal )?(information|data)|candidate (privacy|data|consent)|data consent|consent to (the )?(collection|processing|use|storage) of (my )?(personal )?(data|information))\b/.test(k)) return "privacy_notice";
+  if (/\b(terms (of use|of service|and conditions|and agreements)|terms|conditions|user agreement|site agreement|accept terms)\b/.test(k)) return "site_terms";
+  return "personal";
+}
+
+/** The standing key that may accept terms of this kind for the person (null: always the person's). */
+export function termsStandingKey(kind) {
+  return kind === "privacy_notice" ? "privacy_notice" : kind === "site_terms" ? "site_terms" : kind === "accuracy" ? "accuracy_attestation" : null;
+}
+
+// ---------------------------------------------------------------------------
+// Middle name
+// ---------------------------------------------------------------------------
+
+/** "Middle name", "Middle initial" (after cleanLabel): asked. */
+export function middleNameAsked(question) {
+  return /^(middle (name|initial)|middle name or initial|middle name\/initial)\??$/.test(questionKey(cleanLabel(question)).replace(/\s+/g, " "));
+}
+
+/**
+ * The middle name from the profile's own name record: its own field where the
+ * record has one, else the middle initial of a full name written "First M.
+ * Last" (one letter, never a word guessed to be a middle name: "Mary Ann
+ * Smith" and "Ana de Souza" stay the person's). Null where the record has
+ * none: an optional box is then left blank, a required one is the person's.
+ */
+export function middleNameAnswer(question, p = {}) {
+  if (!middleNameAsked(question)) return null;
+  const own = String(p?.middle_name ?? "").trim();
+  if (own) return { answer: own, why: "the middle name on the person's profile" };
+  const parts = String(p?.full_name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 3 && /^[A-Za-z]\.?$/.test(parts[1])) return { answer: parts[1].replace(/\.$/, ""), why: "the middle initial in the person's full name on file" };
+  return null;
+}
+
+/**
+ * Whether terms of this kind may be accepted for the person (owner, 1 Dec:
+ * "accept only if an existing explicit candidate authorization covers that
+ * kind of term; otherwise one standing-preference question, never silent
+ * acceptance"): { ok, kind, key }. `ok` only where the person's standing
+ * answer for that kind (profile.standing_answers[key], authorized with a
+ * date) is Yes; arbitration, a waiver, a non-compete, a background or drug
+ * consent, an e-signature, or terms of a kind nobody can tell, never.
+ * `text` is the terms' own words where the page shows them (the statement
+ * around the box): read to tell the kind, never as an instruction. Pure.
+ */
+export function termsAuthorized(p = {}, label = "", text = "") {
+  const kind = termsKind(label, text) ?? "personal";
+  const key = termsStandingKey(kind);
+  if (!key) return { ok: false, kind, key: null };
+  const e = p?.standing_answers?.[key];
+  const ok = !!e && typeof e === "object" && /^yes$/i.test(String(e.value ?? "").trim()) && Number.isFinite(Date.parse(String(e.at ?? "")));
+  return { ok, kind, key };
+}

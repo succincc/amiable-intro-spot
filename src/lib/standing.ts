@@ -18,6 +18,9 @@ export type StandingKey =
   | "text_messages"
   | "contact_employer"
   | "accuracy_attestation"
+  | "age_21"
+  | "privacy_notice"
+  | "site_terms"
   | "how_heard";
 
 export type StandingEntry = { value: string; at: string };
@@ -60,6 +63,17 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind }
   accuracy_attestation: {
     label:
       "On each application, may ApplyNow certify for you that the information you gave is true and complete?",
+    kind: "ack",
+  },
+  age_21: { label: "Are you 21 or older?", kind: "yesno" },
+  privacy_notice: {
+    label:
+      "May ApplyNow accept an employer's candidate privacy notice for you (how it handles the information in your application, for recruiting only)?",
+    kind: "ack",
+  },
+  site_terms: {
+    label:
+      "May ApplyNow accept an application site's own terms of use for you (never an arbitration agreement, a waiver of your rights, a non-compete or a signature)?",
     kind: "ack",
   },
   how_heard: {

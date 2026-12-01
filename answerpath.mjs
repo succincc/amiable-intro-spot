@@ -51,6 +51,7 @@ import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer, requirementTerms } from "./ats.mjs";
 import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
 import { soundAnswer } from "./untrusted.mjs";
+import { cleanLabel, notApplicationField } from "./formintel.mjs";
 import fs from "node:fs";
 
 // The data (employers known by several names; the names of countries are
@@ -706,11 +707,13 @@ export function stopsOf(note) {
   return parts
     .map((raw, i) => {
       const bare = raw.replace(/ \[[^\][]*\]?$/, "");
-      const item = bare.replace(/^error-\s*/i, "").replace(/\s+the field .+ is required\b.*$/i, "").trim();
+      const said = bare.replace(/^error-\s*/i, "").replace(/\s+the field .+ is required\b.*$/i, "").trim();
       const cut = [59, 60, 69, 70].includes(bare.length) || (i === parts.length - 1 && whole.length >= 299);
+      // fc-int2: as a person reads it (formintel.mjs): a box's own machine names taken off, a site's search bar or banner never an item.
+      const item = said && !notApplicationField(said) ? cleanLabel(said) : "";
       return { item, cut };
     })
-    .filter((s) => s.item.length > 0 && !NOT_FOR_PERSON.test(s.item));
+    .filter((s) => s.item.length > 0 && !NOT_FOR_PERSON.test(s.item) && !notApplicationField(s.item));
 }
 
 /**

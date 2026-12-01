@@ -58,6 +58,8 @@ import { heldFacts, asVerified, statementsFrom, factOfQuestion } from "./factgat
 import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
+import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
+import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsKind, termsStandingKey, gpaAsked, gpaAnswer, middleNameAnswer } from "./formintel.mjs";
 
 // ---------------------------------------------------------------------------
 // Open-ended prose (agent A2, prose.mjs): in-house first, loaded once.
@@ -77,12 +79,15 @@ export async function loadProse() {
 /**
  * Voluntary self-identification nobody chose: the form's own decline, where
  * it has one (the owner's rule of 1 Dec). It reverses the standing rule of
- * 30 Nov ("never a decline nobody chose", selfid.mjs, docs/DEFAULTS.md), so
- * it is the owner's switch: on only while the repository variable
- * SELFID_DECLINE_UNCHOSEN is 1, in this pass and in the applier alike; off,
- * the backlog audit counts what it would free.
+ * 30 Nov ("never a decline nobody chose", selfid.mjs, docs/DEFAULTS.md).
+ * GRANTED by the owner in the Overdrive message (1 Dec, 11 PM ET: "optional
+ * demographic (self-ID) questions with no authorized answer: choose the
+ * decline-to-answer option"), so it is on by default, in this pass and in
+ * the applier alike; the repository variable SELFID_DECLINE_UNCHOSEN=0 turns
+ * it off. Never a substantive answer: only the form's own decline line, and
+ * never over the person's own choice (an "ask me each time" stays theirs).
  */
-export const declineUnchosen = (env = process.env) => String(env?.SELFID_DECLINE_UNCHOSEN ?? "").trim() === "1";
+export const declineUnchosen = (env = process.env) => String(env?.SELFID_DECLINE_UNCHOSEN ?? "").trim() !== "0";
 
 const PROTECTED = new Set(["selfid", "citizenship", "clearance", "criminal", "prior", "termination", "conflict", "restrictive", "workauth", "sponsorship", "age"]);
 const YES_NO_START = /^(have|has|had|were|was|are|is|do|does|did|will|would|can|could|may) (you|there|we)\b/;
@@ -323,12 +328,88 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
 }
 
 /**
+ * fc-int2 (formintel.mjs): the questions on the owner's 1 Dec list that the
+ * record and the posting settle: how the posting was found (its actual
+ * discovery source; owner decision), an age threshold above 18 (the
+ * person's standing answer), hours a week inside the form's range (the
+ * confirmed availability), citizenship asked bare or of a group of
+ * countries (only what the person said), a licence named by its letters,
+ * and an agreement of a kind the person authorized once. { source, answer,
+ * why } or { ask, why } (the one item to ask), with `override` where the
+ * answer path's own reading (a configured default) gives way. Null: not one
+ * of these. Pure.
+ */
+export function formIntelAnswer(question, lines = [], { profile = {}, posting = null, company = "" } = {}) {
+  const p = profile ?? {};
+  const k = questionKey(question, company);
+  let t = "other";
+  try { t = topicOf(question, company); } catch { t = "other"; }
+  if (t === "source" || standingAsked(question, company).includes("how_heard")) {
+    const h = howHeardAnswer(lines, posting ?? {});
+    if (h) return { source: "verified", answer: h.answer, why: h.why, override: true };
+    // Not known how it was found: the person's own standing words (the layers below), else asked once; never a guess.
+    if (!discoveryOf(posting ?? {})) {
+      const s = standingAnswer(question, lines, p, company);
+      return s ? { source: "preference", answer: s.pick ?? s.answer, why: s.rule, override: true } : { ask: "standing:how_heard", why: "how the posting was found is not on its record", override: true };
+    }
+    return { ask: "standing:how_heard", why: "no line in this list is how the posting was found", override: true };
+  }
+  if (ageThreshold(question) > 18) {
+    // The date of birth on file settles every threshold (eligibility.mjs, never typed); else the person's standing answer.
+    const byBirth = eligibilityAge(question, p);
+    const a = byBirth ? { answer: byBirth, why: "the person's date of birth on file, against the age asked" } : ageAnswer(question, { standing: standingOf(p), over18: p.over_18 ?? null });
+    const pick = a && lines.length ? fitAnswer(a.answer, lines, question) : a?.answer;
+    return pick ? { source: a.why.startsWith("the person's standing") ? "preference" : "verified", answer: pick, why: a.why, override: true } : { ask: "standing:age_21", why: "an age the person has not said" };
+  }
+  if (hoursAsked(question) && !lines.length) {
+    const h = hoursAnswer(question, workAvailability(p));
+    if (h) return { source: "verified", answer: h.answer, why: h.why, override: true };
+    return { ask: "availability:profile", why: "weekly hours the person has not confirmed, or outside the form's range", override: true };
+  }
+  {
+    // The middle name from the profile's name record; none on record: an optional box stays blank (the applier), a required one is the person's.
+    const m = middleNameAnswer(question, p);
+    if (m) return { source: "verified", answer: m.answer, why: m.why };
+  }
+  if (gpaAsked(question)) {
+    const g = gpaAnswer(question, p.resume_text ?? "");
+    if (g) return { source: "verified", answer: g.answer, why: g.why };
+    return { ask: "q:grade point average", why: "a grade average the education record does not show" };
+  }
+  if (citizenshipBare(question) || citizenshipGroupAsked(question)) {
+    const c = citizenshipAnswer(question, lines, { confirmed: String(p.citizenship ?? "").trim() || null, statements: p.statements ?? {} });
+    if (c) return { source: "verified", answer: c.answer, why: c.why };
+    return { ask: String(p.citizenship ?? "").trim() && citizenshipGroupAsked(question) ? "statement:other_citizenship" : "profile:citizenship", why: "a citizenship the person has not said" };
+  }
+  if (licenceLettersAsked(question)) {
+    const l = licenceLettersAnswer(question, p);
+    const pick = l && lines.length ? fitAnswer(l.answer, lines, question) : l?.answer;
+    return pick ? { source: l.answer === "Yes" ? "verified" : "deduced", answer: pick, why: l.why } : { ask: "statement:licences_complete", why: "a licence the resume does not name, and the person has not said it lists every one" };
+  }
+  // An acceptance box ("I agree to the terms", "acceptTermsAndAgreements", a bare "Privacy Policy"), never a question
+  // about an agreement the person may be party to ("Are you bound by a non-compete agreement?": the answer path's).
+  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge)\b|\bi have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
+    && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k);
+  const kind = accepts ? termsKind(question) : null;
+  if (kind) {
+    const key = termsStandingKey(kind);
+    if (!key) return { ask: `q:${k}`, why: "terms only the person may accept (arbitration, a waiver, a consent or a signature)" };
+    const s = standingAnswer(question, lines, p, company);
+    if (s && s.keys.includes(key)) return { source: "preference", answer: s.pick ?? s.answer, why: s.rule };
+    return { ask: `standing:${key}`, why: `terms of this kind (${kind.replace("_", " ")}) are accepted only once the person authorized it` };
+  }
+  return null;
+}
+
+/**
  * One question through every layer: { source, cls, category, answer, ask,
  * why, modelCalls, verified }. `ctx` as planAnswer's, with `selfid` (the
  * person's standing self-identification choices, selfid.mjs selfIdPrefs).
  * No model: a free model only ever enhances, in the applier.
  */
-export function resolveQuestion(question, options = [], ctx0 = {}) {
+export function resolveQuestion(question0, options = [], ctx0 = {}) {
+  // fc-int2: the question as a person reads it (formintel.mjs): machine names off; "previous employment with X" as the question it is.
+  const question = priorPhraseQuestion(cleanLabel(question0) || question0) ?? (cleanLabel(question0) || String(question0 ?? ""));
   const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
   const p = ctx.profile;
   const company = String(p.posting_company ?? ctx.posting?.company ?? "");
@@ -351,6 +432,12 @@ export function resolveQuestion(question, options = [], ctx0 = {}) {
   }
   let r = planAnswer(question, lines, { ...ctx, model: false });
   let base = r.ask ?? null;
+  // fc-int2: what the record and the posting settle that the answer path did not (formintel.mjs; owner decisions of 1 Dec).
+  const fi = formIntelAnswer(question, lines, { profile: p, posting: ctx.posting ?? null, company });
+  if (fi && (fi.override || r.source === "person" || (r.source === "generated" && !r.answer))) {
+    if (fi.answer) r = { source: fi.source, answer: fi.answer, ask: null, modelCalls: 0, why: fi.why };
+    else { r = { source: "person", answer: null, ask: fi.ask ?? base, modelCalls: 0, why: fi.why }; base = fi.ask ?? base; }
+  }
   // The person's own standing answer outranks a configured default of the
   // applier's option rules; where it does not fit this list, the person.
   if (r.source === "derived" && /option rules/.test(String(r.why ?? ""))) {
@@ -862,6 +949,12 @@ export function applierAnswer(label, p = {}, prefs = null, roles = []) {
     const s = standingAnswer(label, [], p ?? {}, String(p?.posting_company ?? ""));
     if (s?.answer) return s.answer;
   } catch { /* nothing */ }
+  // fc-int2: the form-intelligence readings (formintel.mjs), as the pass read them: age above 18, hours in a range,
+  // citizenship said, a licence by its letters, a grade average on the resume, how the posting was found.
+  try {
+    const f = formIntelAnswer(label, [], { profile: p ?? {}, posting: { source: p?.posting_source ?? null, url: p?.posting_url ?? null, company: p?.posting_company ?? "" }, company: String(p?.posting_company ?? "") });
+    if (f?.answer) return f.answer;
+  } catch { /* nothing */ }
   // The readings this pass adds, so a posting it released is filled as it
   // read it: a question asked the other way round ("Do you NOT require
   // sponsorship?", "less than 2 years"), years in a kind of role over the
@@ -874,10 +967,21 @@ export function applierAnswer(label, p = {}, prefs = null, roles = []) {
       if (r.source !== "person" && r.answer && r.source !== "generated") return r.answer;
     }
   } catch { /* nothing */ }
+  return unchosenDecline(label, prefs ?? p?.selfid ?? {});
+}
+
+/**
+ * Voluntary self-identification the person made no choice for (no standing
+ * choice, not "ask me each time"): the category's decline wording, which the
+ * applier maps onto the form's own decline line; null where the owner's
+ * switch is off, the question is not self-identification, or the person
+ * chose. Never a substantive answer. Pure.
+ */
+export function unchosenDecline(label, prefs = {}) {
   if (!declineUnchosen()) return null;
   const cat = selfIdCategory(label);
   if (!cat) return null;
-  const pref = (prefs ?? p?.selfid ?? {})[cat];
+  const pref = (prefs ?? {})[cat];
   if (pref?.choice) return null;
   return SELFID[cat]?.declined ?? null;
 }
