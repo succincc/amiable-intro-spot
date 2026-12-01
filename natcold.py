@@ -586,6 +586,11 @@ def enrich(con, a, man, work, prev_dir=""):
         con.execute("""create or replace table mg as select en.k as src, min(h.employer_key) as dst from en join emp h on h.domain = en.d and h.employer_key <> en.k
           join emp t on t.employer_key = en.k and t.domain is null group by 1""")
         merged = con.execute("select count(*) from mg").fetchone()[0]
+        # merge=off (the website merge policy is the owner's open decision): a website already held by another employer
+        # is not given to this one and nothing is merged; counted. The employer keeps no website.
+        if merged and opts.get("merge", "on") == "off":
+            rep.setdefault("held_not_merged", {})[source] = rep.get("held_not_merged", {}).get(source, 0) + merged
+            merged = 0
         if merged:
             con.execute("""insert into mglog select mg.src, mg.dst, ?, d.domain, s.name, (select min(city) from loc where employer_key = mg.src), s.state,
                 d.name, (select min(city) from loc where employer_key = mg.dst), d.state from mg join emp s on s.employer_key = mg.src join emp d on d.employer_key = mg.dst""", [source])
@@ -731,7 +736,7 @@ def enrich(con, a, man, work, prev_dir=""):
         rep.setdefault("by_source_county", {}).setdefault(src, {})[cty] = n
     rep["seconds"] = round(time.time() - t0, 1)
     man["enrich"] = rep
-    print(f"enrich: NJ employers with evidence and no website {rep['employers_without_website_with_evidence']}; website found {json.dumps(rep['found'])}; the same website already held, merged into that employer {json.dumps(rep['merged'])}; from the last snapshot {cached}; {rep['seconds']} s", flush=True)
+    print(f"enrich: NJ employers with evidence and no website {rep['employers_without_website_with_evidence']}; website found {json.dumps(rep['found'])}; the same website already held, merged into that employer {json.dumps(rep['merged'])}; held by another employer, not merged (merge=off) {json.dumps(rep.get('held_not_merged', {}))}; from the last snapshot {cached}; {rep['seconds']} s", flush=True)
     if rep.get("irs_990"):
         print(f"enrich irs_990: {json.dumps({k: v for k, v in rep['irs_990'].items() if k != 'errors'})}; errors {len(rep['irs_990'].get('errors', []))}", flush=True)
     if rep.get("fetch"):
