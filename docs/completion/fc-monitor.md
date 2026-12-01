@@ -122,20 +122,60 @@ So none of the eleven publishes a list of its customers' boards for bulk use tha
 
 ## 5. Projection and the proposed schedule
 
-PROJECTION_PLACEHOLDER
+From measured numbers only (run 1's 28,426 domains an hour with 4 shards; run 2's 1.10 requests a re-look; NJ's own dedup), and saying where something is an estimate.
+
+**The schedule proposed** (in `resolve.yml` now): the monitor twice a day at 02:41 and 14:41 UTC, between the resolver's own batches (09:17, 20:47) and away from the watch clock's hourly rounds; 4 shards of 40 minutes, 32 employers at once per shard; the plan job counts the runs already going in the repository and uses 2 shards when 10 or more are going and 1 when 14 or more, so applying rounds keep their runners; then the resolver in the same run takes what was handed on (settled-without-a-browser first, then hiring signs, then careers pages). The monitor's clock runs write nothing until `MONITOR_SCHEDULE_WRITES` is set to "true" (section 8).
+
+| | Measured or estimated | Days |
+|---|---|---|
+| Daily first looks at that schedule | 2 runs x 40 min x 28,426 an hour = about 37,900 domains (measured rate; assumes 4 shards are free) | - |
+| NJ cold tier: 244,108 employers; 154,045 with a domain in `emp-NJ.parquet` (the manifest's 165,223 "with website" counts every employer with an NJ location); 145,207 registrable domains | first look at every NJ domain: 145,207 / 37,900 | **about 3.8 days** (5.1 hours of 4-shard time), against about 305 days at 800 a day |
+| East Coast: 2,166,919 employers with a website; at NJ's dedup ratio (0.943, an assumption) about 2.04 million domains | at the same schedule, NJ first under the shares (60%) | about 54 days (about 27 at four runs a day); NJ itself about 6.4 days when it shares the runs |
+| A look again | 1.10 requests (run 2, same day, robots.txt not re-read); after a week robots.txt is asked again conditionally, so about 2.1 (estimate) | - |
+| NJ once every domain has had its first look (estimate from run 1's verdict shares and the back-off) | nothing-found (44%) and robots-no (1.5%) are gone for good after two looks and one; careers page only, other systems, no answer and refusals (about 53%) settle at 60 days, about 1,300 looks a day; hiring (about 1.5%) daily near somebody, about 2,200 | about 3,500 looks, 7,000 requests a day: about 10 minutes of one shard |
+| The browser | about 9 a minute (the resolver); the monitor offers it 50 careers pages a shard a run (400 a day); NJ's careers-page-only share (26.5%) is about 38,500 | about 96 days to offer every NJ careers page to the browser at that rate: the browser, not the plain look, is now the slow part (owner decision 4) |
+
+Not measured: other states' sites (assumed like NJ's), the share of hand-ons the resolver's name check accepts (no apply=true run), and what the re-looks find a week later (the cache's second run was the same day).
+
 
 ## 6. Storage and infrastructure
 
-STORAGE_PLACEHOLDER
+| What | Where | Size (measured, else estimated) | Why there |
+|---|---|---|---|
+| The career-page cache (validators, fingerprint, verdict, back-off, knowledge for the cold tier) | Actions cache, one sealed file a shard (`monitor-cache-<shard>-<run>`) | 19.7 bytes a domain sealed (run 2: 339,157 bytes for 17,198); NJ about 2.9 MB; East Coast about 40 MB | the cache limit is 10 GB a repository; in the database the same would be one row a domain (about 0.45 kB with indexes: NJ 65 MB, the East Coast about 920 MB, over the 500 MB free plan). Evicted after 7 days unused (two runs a day keep it); losing it means looking again, no harm |
+| The hand-on between the shards and the resolver | artifacts, sealed, one a shard a run | 10-40 kB a shard (run 2: 836 rows in 4 files); kept 1 day (the repository's maximum) | the resolver job reads them in the same run |
+| What the resolver adds with apply=true (estimate from run 1) | `company_candidates` (natcat's path) | NJ's first pass: about 4,200 found (2.9%) + about 3,200 careers-page and off-site offers, about 7,400 rows, 3.3 MB, plus the knowledge column about 250 bytes a row (1.9 MB) | only what the resolver can act on enters the database |
+| Boards found | `companies` | NJ about 950 boards (0.66%); 0.35 kB each, copied to each person by `catalogue_sync`: about 10 MB at 30 people; the East Coast about 140 MB at 30 people | the existing path (owner decision 6) |
+| Runner time | GitHub Actions (public repository: free minutes) | run 1 about 147 runner-minutes (4 x 36.6 + plan + report), run 2 about 13; production about 6 runner-hours a day for the monitor + the resolver's job in its two runs (up to 75 min each) | peak 4 concurrent jobs of the account's 20, fewer when the account is busy |
+| Network | the runners' own | run 1: 117,674 requests in 36 min, about 54 a second over 4 runners; at most one request each 1.5 s to any host, the boards' list hosts one each 1.5 s x shards | - |
+
 
 ## 7. Tests
 
-`node unit.mjs`: all 842 passed (822 on fc/int + 20 monitor checks: registrable domains, domain dedup, priority by place, shard plan (whole partitions, bounded, every employer once, stable), the 60/20/15/5 shares with unused share passed on, the back-off schedule, the page fingerprint, change detection and validators, verdicts, routing, the cache file, a first run against fake sites (board handed on with its look, careers page offered to the browser, 403 honoured in one request), a same-day re-look costing one conditional request, a two-week re-look with robots.txt re-read and a changed page handed on, repeated nothing-found backing off, the order of looks, the resolver's reading of the hand-on, log labels, sitemap shape). eslint (`eslint.engine.config.mjs`) clean on monitor.mjs, careersprobe.mjs, resolve.mjs, unit.mjs. `monitorlist.py` and `node monitor.mjs --plan` run locally on the release's NJ files (2 s and 1 s).
+`node unit.mjs`: all 849 passed (822 on fc/int + 27 new checks: registrable domains, domain dedup, priority by place, shard plan (whole partitions, bounded, every employer once, stable), the 60/20/15/5 shares with unused share passed on, the back-off schedule, the page fingerprint, change detection and validators, verdicts, routing, the cache file, a first run against fake sites (board handed on with its look, careers page offered to the browser, 403 honoured in one request), a same-day re-look costing one conditional request, a two-week re-look with robots.txt re-read and a changed page handed on, repeated nothing-found backing off, the order of looks, the resolver's reading of the hand-on, log labels, sitemap shape; resilient access (retries only for timeouts and 5xx, Retry-After waited up to 120 s and deferred beyond, a 429 closing the host, a circuit after three failures), wall signatures and error kinds, the sealed cache and hand-on (no domain in the bytes, unreadable with another key, an old unsealed cache read once), the knowledge record read from the resolver's notes, gone for good after a repeat, and reconsideration (a newly supported system; a new method; off-site only for a refusing site)). eslint (`eslint.engine.config.mjs`) clean on monitor.mjs, careersprobe.mjs, resolve.mjs, unit.mjs. `monitorlist.py` and `node monitor.mjs --plan` run locally on the release's NJ files (2 s and 1 s).
 
 ## 8. Dispatches for the coordinator
 
-DISPATCH_PLACEHOLDER
+Nothing here was dispatched on `fc/int` or `main`. After integration:
+
+1. Report-only on main, with the resolver reading the database but writing nothing (its log says what would be handed on: "monitor: N employer(s) handed on; already in the list …; new … by what the plain look saw …; report only"):
+   `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/resolve.yml/dispatches -f ref=main -f 'inputs[apply]=false' -f 'inputs[monitor]=4' -f 'inputs[monitor_states]=NJ' -f 'inputs[monitor_minutes]=40' -f 'inputs[resolver]=on'`
+2. The first applying run (the hand-on goes into `company_candidates` through natcat's dedup and record shape, then the resolver's checks and `companies`):
+   same with `-f 'inputs[apply]=true'`.
+3. Then set `MONITOR_SCHEDULE_WRITES: "true"` at the top of `resolve.yml`, so the 02:41 and 14:41 clock runs hand on too. Until then those two clock runs look and keep their caches, and their resolver job runs report-only (it reads, writes nothing).
+4. The migration `supabase/migrations/20261202160000_discovery_knowledge.sql` for the Lovable prompt: "Apply migration 20261202160000_discovery_knowledge.sql: add the nullable jsonb column company_candidates.discovery (add column if not exists), with its comment; no policy or function changes." The code works without it (falls back to the note) and picks it up on its own.
+5. When agent U's `employerintel.mjs` is integrated: nothing to dispatch; the resolver's CALL POINT imports it when present. Its evidence is read as `{ feeds: [{ ats, token, pod?, site? }], system?, host?, careersUrl? }`; wire U's shape there if it differs. Its presence also flips the "intel" method bit, so employers judged before it are reconsidered (gradually, inside each run's budget).
+6. The benchmark again, report-only, on this branch: `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/resolve.yml/dispatches -f ref=fc/monitor -f 'inputs[apply]=false' -f 'inputs[monitor]=4' -f 'inputs[monitor_states]=NJ' -f 'inputs[monitor_minutes]=20' -f 'inputs[resolver]=off'` (add `-f 'inputs[monitor_relook]=true'` for the cache's second look).
+
 
 ## 9. Owner decisions
 
-DECISIONS_PLACEHOLDER
+1. **Gone for good after no careers page twice** (the coordinator's rule) applies to the plain look's "nothing found" (44% of run 1's looks): after two looks a week apart they are not looked at again until a new method arrives (agent U's layers will reconsider them all). Keep, or prefer a 180-day look again?
+2. **Platform sitemaps in bulk**: none of the eleven systems publishes a list of its customers' boards that could be confirmed (section 4). Using Workable's, JazzHR's, Recruitee's or BambooHR's sitemaps in bulk needs their terms read first, or the platforms asked. Nothing was used.
+3. **Employers without a website** (NJ: 90,063 of the 244,108 have no domain in the cold tier): no search engine may be asked; only an open or licensed dataset, or agent U's Common Crawl index, can find them.
+4. **The browser is now the slow part** (about 96 days to offer NJ's careers-page-only employers at 400 a day): more resolver runs (runner minutes, still free) or agent U's off-browser layers first.
+5. **Trusted network infrastructure** (research only; nothing activated): (a) a self-hosted GitHub runner on the owner's own machine (free; one fixed address, not a rotation; the owner's address carries the reputation); (b) one static-address VM on a free tier (still a data-centre range, little gain expected, billable past its limits); (c) approved access: asking the hiring systems (partner or job-feed programmes) or employers for API access. On the measurements so far most refusals carry no wall's signature (run 2: 25 of 387; run 3 below), i.e. they are the sites' own policy or an unlabelled filter, which no other network should be used to get round; so no change is recommended now.
+6. **Board copies per person** (`catalogue_sync` copies each board to each person): about 140 MB at 30 people at East Coast scale; a shared board table would avoid it (agent Y's scalability scope).
+7. **Run 1's public artifacts** (section 2d) expire at 00:18 UTC on 2 Dec; delete them sooner if wanted.
+8. The owner's 5% remote share: the cold tier has no remote employers, so the monitor passes that share to the other regions (the feeds keep serving remote postings, unchanged).
+
