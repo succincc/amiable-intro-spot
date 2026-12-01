@@ -227,4 +227,15 @@ Production had, before B: every migration through 20261202140000 (ranking
 
 ### D certification runs
 
-(filled in at hand-back)
+Head 50c9458 (= e23bbe6 + the fair-share accounting fix; main 205363a is its ancestor, so D is a fast-forward of main).
+
+| Run | Commit | Result |
+|---|---|---|
+| checks 46595060294 | e23bbe6 | success (applier, fixtures 4 parts, window, panel) |
+| loadtest 46596695867 | e23bbe6 | success |
+| e2e 46594287196 (with_migrations=true, scenarios all) | e23bbe6 | 14/15; fair-share failed by its own accounting: a human-check or broken posting taken among the capped person's 2 (fit order random); not a regression (apply.mjs `limit` unchanged since 25 Nov); check corrected and made stricter in 50c9458 |
+| e2e 46602684765 (with_migrations=true, scenarios all) | 50c9458 | success, 15/15; fair-share humanCheckOrBrokenTaken [0,1,0,1,0], ordinaryTakenNotSent all 0, capped person 2 ordinary applied |
+| e2e 46602688208 (with_migrations=true, scenarios all) | fc/sech 4bb0ca6 (release H, contains D, without 50c9458) | success |
+| earlier: checks 46589250226 (b2bf47e), 46587705244 (e4166c8), 46591861367 (efb14d9); e2e 46587702541 (e4166c8, 15/15), 46580047847 (7354125, 15/15) | | success |
+
+Local, on the merged head (Node 22.23.5): unit 1100/1100, 1088/1088 with TypeScript stripping off (12 guarded checks run only on 22, all pass); tsc and eslint clean; all 40 migrations from 20261129110000 replayed in order on a fresh cmp_tpl2 copy, 0 failures, again from 20261203100000, 0 failures; schemacheck 0 errors, 0 behind; uiwiring 0 dangling; optioneval 197/197; answerbench 0 wrong on all six sets; the three "workday sign-in step" fixtures together 3/3.
