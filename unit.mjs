@@ -10497,5 +10497,39 @@ if (process.features?.typescript) {
       [0, ["an interview after a rejection: for the person"], ["an interview older than (or undated against) the rejection"], 0]);
   }
 }
+// apx-rec: the resume reader keeps the employer and the place apart whichever order they were written in, stops a role at a
+// section heading (education is never a role's bullet), and the held-out made-up pages carry no unsupported claim.
+{
+  const { structureResume } = await import("./tailor.mjs");
+  const L = (...x) => x.join("\n");
+  const tpl = (a, b) => L("Pat Example", "person9@example.test | 555-010-0199 | Lakeport, PA", "Warehouse associate with four years of picking, packing and receiving in a regional distribution center.",
+    "Warehouse Associate", a, b, "Mar 2021 - Present", "Picked and packed 180 orders per shift using handheld RF scanners.", "Received inbound trailers and checked counts against packing slips.",
+    "Stock Clerk", a, b, "Jun 2019 - Feb 2021", "Restocked shelves and rotated seasonal displays every week.", "Education", "Some college coursework, Lakeport Community College");
+  const one = structureResume(tpl("Example Distribution Co.", "Lakeport, PA"));
+  const two = structureResume(tpl("Lakeport, PA", "Example Distribution Co."));
+  const firm = structureResume(tpl("Smith & Jones, PA", "Lakeport, PA"));
+  const both = structureResume(tpl("Harbor Point, PA", "Lakeport, PA"));
+  check("resume reader: employer and place apart in either order (swapped only when exactly one reads as a place); a role stops at a section heading; an undated school under Education is education",
+    [one.experience[0].company, one.experience[0].location, two.experience[0].company, two.experience[0].location, firm.experience[0].company, both.experience[0].company,
+     one.experience.at(-1).bullets.some((b) => /college/i.test(b)), one.education[0]?.school, one.education[0]?.degree],
+    ["Example Distribution Co.", "Lakeport, PA", "Example Distribution Co.", "Lakeport, PA", "Smith & Jones, PA", "Lakeport, PA", false, "Lakeport Community College", "Some college coursework"]);
+  const H = await import("./resumeheldout.mjs");
+  const { tailorFirst, recordSource } = await import("./inhousefirst.mjs");
+  const { judgeResume } = await import("./resumejudge.mjs");
+  let pages = 0, traps = 0, hard = 0, unsupported = 0;
+  for (const person of H.HELD_OUT) {
+    const record = recordSource(person.profile, [], []);
+    for (const job of person.postings) {
+      const f = await tailorFirst({ job, profile: person.profile, apiKey: null }).catch(() => null);
+      if (!f?.text) continue;
+      pages++;
+      traps += H.trapsOnPage(f.text, job.traps, record).length;
+      hard += H.hardFactsMissing(f.text, record).length;
+      unsupported += judgeResume({ text: f.text, source: record, job, profile: person.profile }).accuracy.unsupported;
+    }
+  }
+  check("resume held-out (made up, in-house first): 9 pages composed; no posting bait term, no hard fact outside the record, no unit the judge finds unsupported",
+    [pages, traps, hard, unsupported, H.trapsOnPage("Operated a forklift; SAP cycle counts", ["SAP", "forklift"], "warehouse"), H.hardFactsMissing("Led 25 people; CPA", "led people")], [9, 0, 0, 0, ["SAP", "forklift"], ["number", "acronym"]]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

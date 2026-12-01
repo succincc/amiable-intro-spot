@@ -360,23 +360,47 @@ export function structureResume(text, profile = {}) {
   const experience = [];
   const education = [];
   let tailFrom = lines.length;
+  // apx-rec: a role's lines stop at a section heading ("Education", "Skills", ...): what follows the
+  // heading is not the role's work. Before, "Education" then "Some college coursework, Example
+  // College" became a bullet of the last role, and the education was left off the page.
+  const SECTION = /^(education|education and training|skills|technical skills|certifications?|licen[cs]es?(?: and certifications)?|training)\s*:?$/i;
   groups.forEach((d, k) => {
     const end = k + 1 < groups.length ? startOf(groups[k + 1]) : lines.length;
-    const body = lines.slice(d + 1, end);
+    const cut = lines.slice(d + 1, end).findIndex((l) => SECTION.test(l));
+    const body = lines.slice(d + 1, cut >= 0 ? d + 1 + cut : end);
+    const after = cut >= 0 ? lines.slice(d + 2 + cut, end) : [];
+    if (cut >= 0 && /^education/i.test(lines[d + 1 + cut])) {
+      // Undated schools under the heading, as written ("High School Diploma, Example High School").
+      for (const l of after) {
+        if (SECTION.test(l)) break;
+        if (!DEGREE.test(l) && !/\b(school|college|university|institute|academy|coursework)\b/i.test(l)) continue;
+        const [x, ...rest] = l.split(/,\s*/);
+        const y = rest.join(", ");
+        const isSchool = (t) => /\b(school|college|university|institute|academy)\b/i.test(t) && !/coursework/i.test(t);
+        if (!y) education.push({ school: x, degree: "", dates: "" });
+        else if ((isSchool(y) && !isSchool(x)) || DEGREE.test(x)) education.push({ school: y, degree: x, dates: "" });
+        else education.push({ school: x, degree: y, dates: "" });
+      }
+    }
     if (twoLine(d)) {
       const [a, b] = [lines[d - 2], lines[d - 1]];
       education.push(DEGREE.test(b) ? { school: a, degree: b, dates: lines[d] } : { school: b, degree: a, dates: lines[d] });
       if (k === groups.length - 1) tailFrom = d + 1;
       return;
     }
-    const [title, place, org] = [lines[d - 3], lines[d - 2], lines[d - 1]];
+    let [title, place, org] = [lines[d - 3], lines[d - 2], lines[d - 1]];
+    // apx-rec: "Title / Employer / City, ST / dates" as well as "Title / City, ST / Employer / dates":
+    // a place is "City, ST" (or Remote/Hybrid). Before, the employer was printed as the place and the
+    // city as the employer. Swapped only when exactly one of the two reads as a place.
+    const PLACE = /^(?:remote|hybrid|[A-Z][A-Za-z .'-]+,\s*[A-Z]{2}(?:\s+\d{5})?)$/;
+    if (PLACE.test(org) && !PLACE.test(place)) [place, org] = [org, place];
     if (DEGREE.test(title)) {
       education.push({ school: org, degree: title, dates: lines[d] });
       // Whatever follows the last school is certifications and skills.
       if (k === groups.length - 1) tailFrom = d + 1;
     } else {
       experience.push({ company: org, title, location: place, dates: lines[d], bullets: body.filter((b) => b.length > 20) });
-      if (k === groups.length - 1) tailFrom = lines.length;
+      if (k === groups.length - 1) tailFrom = cut >= 0 ? d + 1 + cut + 1 + (/^education/i.test(lines[d + 1 + cut]) ? after.findIndex((l) => SECTION.test(l)) + 1 || after.length : 0) : lines.length;
     }
   });
   if (!experience.length) return null;
