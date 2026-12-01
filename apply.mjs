@@ -10063,7 +10063,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // for experience the resume already evidences. Nothing is added that the
   // candidate's own text does not prove, and what is missing is reported as
   // a gap rather than written in.
-  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS);
+  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
   if (aligned.after !== undefined) ATS_REPORT.set(job.id, { match: aligned.after, gaps: (aligned.gaps ?? []).slice(0, 12) });
   if (aligned.added?.length) used("resume put in the posting's own wording");
   if (aligned.added.length || aligned.before !== undefined) {
@@ -10090,7 +10090,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     const claims = unsupportedClaims(finalText, ownMaterial);
     if (claims.length) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS);
+      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
       const plain = tidyWriting(again.text || own).text;
       if (plain.trim() && !unsupportedClaims(plain, ownMaterial).length) {
         console.log(`    the resume written for this posting carried ${claims.length} thing(s) not in the candidate's own material; their own resume goes instead`);
@@ -10104,7 +10104,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     // for the posting, names more, that goes instead.
     if ((job.description ?? "").length > 300) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS).text || own).text;
+      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() }).text || own).text;
       // By the named skills, tools and credentials where the posting names
       // three or more; by every frequent term otherwise.
       const ra = requirementReport(finalText, job.description, job.company ?? "");

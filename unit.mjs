@@ -9167,6 +9167,26 @@ if (process.features?.typescript) {
   const b2 = await S.recordSubmission(okDb, row);
   check("resume versions: written once per file (ignore-duplicates on user, job, file); on a database without the table nothing more is asked that run", [a, calls[0][0], calls[0][1], b1, b2, calls.length], ["recorded", "resume_submissions?on_conflict=user_id,job_id,file_sha256", "POST", "no-table", "no-table", 1]);
   fs.rmSync(dir, { recursive: true, force: true });
+  // The zip itself (no package: the applier's runner has only Playwright): CRC-32 check value, round trip, a damaged file refused.
+  const zipped = D.zipFiles([["a.txt", "fictional"], ["b/c.xml", "<x/>"]]);
+  const un = D.unzipFiles(zipped);
+  const bad = Buffer.from(buf); bad[80] ^= 0xff;
+  check("resume docx: zip by node:zlib alone (CRC-32 check value, round trip, damaged file read as an error)", [D.crc32(Buffer.from("123456789")).toString(16), un.get("a.txt").toString(), un.get("b/c.xml").toString(), Boolean((await D.readDocxText(bad)).error)], ["cbf43926", "fictional", "<x/>", true]);
+}
+{
+  // fc-resume3: the stricter last look of in-house first: a posting term goes in only in the page's own words.
+  const A = await import("./ats.mjs");
+  const C = await import("./resumecompare.mjs");
+  const posting = "Warehouse lead. Requirements: logistics experience, inventory management, Microsoft Excel, scheduling. Logistics and inventory management daily. Excel reports.";
+  const resume = "EXPERIENCE\nExample Depot - Lead (2020 - 2024)\n- Handled shipping and receiving for the dock.\n- Managed the store inventory and kept spreadsheets.\n";
+  const loose = A.alignToPosting(resume, posting, "X");
+  const strict = A.alignToPosting(resume, posting, "X", [], { strict: true });
+  const said = A.alignToPosting(resume, posting, "X", [{ term: "logistics" }], { strict: true });
+  check("resume strict terms: shipping is not 'logistics', spreadsheets are not 'Microsoft Excel'; managed inventory is 'inventory management'; what the person confirmed still goes in", [A.namesTerm(resume, "inventory management"), A.namesTerm(resume, "Microsoft Excel"), A.namesTerm(resume, "logistics"), loose.added.includes("logistics"), strict.added.includes("logistics"), strict.added.includes("Microsoft Excel"), strict.gaps.includes("logistics"), said.added.includes("logistics")], [true, false, false, true, false, false, true, true]);
+  const { out } = await C.runCompare({});
+  const units = (arm) => out[arm].reduce((a, r) => a + r.j.accuracy.unsupported, 0);
+  const asked = out.inhouse.filter((r) => r.requests > 0).length;
+  check("resume comparison (68 fictional pairs, text only, no model): in-house first after the strict last look has 0 unsupported units; every .docx reads back; no model request without a key", [out.inhouse.length, units("inhouse"), out.inhouse.every((r) => r.docx.own), asked], [68, 0, true, 0]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

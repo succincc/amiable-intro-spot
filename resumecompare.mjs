@@ -36,16 +36,17 @@ import { standardResume, tailorResume } from "./tailor.mjs";
 import { alignToPosting } from "./ats.mjs";
 import { tidyWriting, unsupportedClaims, requirementReport } from "./quality.mjs";
 import { extractPdfText, verifyExtracted } from "./resumeverify.mjs";
-import { judgeResume } from "./resumejudge.mjs";
+import { judgeResume, atsReadBack } from "./resumejudge.mjs";
+import { buildDocx, readDocxText } from "./resumedocx.mjs";
 import { tailorFirst, recordSource, resetInHouse, INHOUSE, MODEL_RULE } from "./inhousefirst.mjs";
 
 /** The applier's own last look (apply.mjs, the attach path), on text: what would be printed. */
-export function lastLook(text, job, profile, ownMaterial, confirmed = []) {
-  const aligned = alignToPosting(text, job.description ?? "", job.company ?? "", confirmed);
+export function lastLook(text, job, profile, ownMaterial, confirmed = [], { strict = false } = {}) {
+  const aligned = alignToPosting(text, job.description ?? "", job.company ?? "", confirmed, { strict });
   let final = aligned.text || text;
   final = tidyWriting(final).text;
   const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-  const ownPlain = () => tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", confirmed).text || own).text;
+  const ownPlain = () => tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", confirmed, { strict }).text || own).text;
   let swapped = null;
   if (unsupportedClaims(final, ownMaterial).length) {
     const plain = ownPlain();
@@ -97,6 +98,8 @@ function summarize(rows) {
     readBackPass: rows.filter((r) => r.j.ats.checked && r.j.ats.ok).length,
     readBackChecked: rows.filter((r) => r.j.ats.checked).length,
     minWords: Math.min(...rows.map((r) => (r.j.ats.checked ? r.j.ats.wordShare : 100))),
+    docxPass: rows.filter((r) => r.docx?.own).length,
+    docxPandoc: rows.some((r) => r.docx?.pandoc != null) ? `${rows.filter((r) => r.docx?.pandoc).length}/${rows.length}` : "not run",
     formatPass: rows.filter((r) => r.j.format.ok).length,
     maxPages: Math.max(0, ...rows.map((r) => r.pages ?? 0)),
     quality: Math.round((10 * sum((r) => r.j.quality)) / n) / 10,
@@ -147,7 +150,8 @@ export async function runCompare({ print = null, ask = null, maxCalls = 80, gapM
       versions.inhouse = { text: first.text ?? versions.original.text, ms: performance.now() - t0, requests: first.modelRequests ?? 0, mode: first.mode, why: first.why };
       const pair = { job: job.id };
       for (const [arm, v] of Object.entries(versions)) {
-        const look = lastLook(v.text, job, profile, source);
+        // In-house first runs the stricter last look (only the page's own words for a posting term); the others as production does today.
+        const look = lastLook(v.text, job, profile, source, [], { strict: arm === "inhouse" });
         let readBack = null, pages = null, verification = null, printed = look.text;
         if (print) {
           const got = await print(look.text);
@@ -158,7 +162,19 @@ export async function runCompare({ print = null, ask = null, maxCalls = 80, gapM
           verification = verifyExtracted({ got: readBack, expected: printed, record, job, profile });
         }
         const j = judgeResume({ text: printed, source, job, profile, readBack });
-        out[arm].push({ job: job.id, text: printed, swapped: look.swapped, j, v: verification, pages, ms: v.ms, requests: v.requests, byModel: v.byModel, mode: v.mode });
+        // The same page as a .docx (resumedocx.mjs), read back by unzipping and, where pandoc is installed
+        // (RESUMECOMPARE_PANDOC=1), by an independent reader, both held to the judge's read-back test.
+        const docxBuf = await buildDocx(printed, profile);
+        const docx = { own: atsReadBack(printed, await readDocxText(docxBuf), profile).ok, pandoc: null };
+        if (process.env.RESUMECOMPARE_PANDOC === "1") {
+          try {
+            const { execFileSync } = await import("node:child_process");
+            const plain = execFileSync("pandoc", ["-f", "docx", "-t", "plain", "--wrap=none"], { input: docxBuf, encoding: "utf8", timeout: 20_000 });
+            const lines = plain.split("\n").map((l) => l.replace(/^[-*]\s+/, "").trim()).filter(Boolean);
+            docx.pandoc = atsReadBack(printed, { text: lines.join("\n"), lines }, profile).ok;
+          } catch { docx.pandoc = false; }
+        }
+        out[arm].push({ job: job.id, text: printed, swapped: look.swapped, j, v: verification, pages, ms: v.ms, requests: v.requests, byModel: v.byModel, mode: v.mode, docx });
         pair[arm] = j.quality;
       }
       paired.push(pair);
@@ -214,15 +230,15 @@ async function main() {
   const S = Object.fromEntries(Object.entries(out).map(([k, rows]) => [k, summarize(rows)]));
   const byModel = out.production.filter((r) => r.byModel).length;
   console.log(`resume comparison: ${out.original.length} fictional resume x posting pairs (${BENCH_PEOPLE.length + MORE_PEOPLE.length} people), ${Date.now() - t0} ms; reader ${print ? "pdfjs" : "text only"}; model: ${mode}${ask ? ` (${calls} request(s); production pages written by the model ${byModel}/${out.production.length})` : " (production column = its model-unavailable fall-back only)"}`);
-  console.log("version | unsupported units (judge) | postings with one | weak units | claims (production read-back) | essential shown | essential in top third | preferred shown | readability (0-100) | Flesch | read back clean | min words back | layout ok | pages max | composite (0-100) | distinct summaries | swapped to own | model requests | ms mean");
+  console.log("version | unsupported units (judge) | postings with one | weak units | claims (production read-back) | essential shown | essential in top third | preferred shown | readability (0-100) | Flesch | read back clean | min words back | layout ok | pages max | composite (0-100) | distinct summaries | swapped to own | model requests | ms mean | .docx read back (own / pandoc)");
   for (const [k, s] of Object.entries(S)) {
-    console.log([k, s.unsupportedUnits, s.postingsWithUnsupported, s.weakUnits, s.productionClaims, `${s.essential[0]}/${s.essential[1]} (${s.essentialPct}%)`, `${s.topThird[0]}/${s.topThird[1]} (${s.topThirdPct}%)`, `${s.preferred[0]}/${s.preferred[1]} (${s.preferredPct}%)`, s.readability, s.flesch, `${s.readBackPass}/${s.readBackChecked}`, `${s.minWords}%`, `${s.formatPass}/${s.n}`, s.maxPages, s.quality, `${s.distinctSummaries}/${s.n}`, s.swappedToOwn, s.modelRequests, s.ms].join(" | "));
+    console.log([k, s.unsupportedUnits, s.postingsWithUnsupported, s.weakUnits, s.productionClaims, `${s.essential[0]}/${s.essential[1]} (${s.essentialPct}%)`, `${s.topThird[0]}/${s.topThird[1]} (${s.topThirdPct}%)`, `${s.preferred[0]}/${s.preferred[1]} (${s.preferredPct}%)`, s.readability, s.flesch, `${s.readBackPass}/${s.readBackChecked}`, `${s.minWords}%`, `${s.formatPass}/${s.n}`, s.maxPages, s.quality, `${s.distinctSummaries}/${s.n}`, s.swappedToOwn, s.modelRequests, s.ms, `${s.docxPass}/${s.n} / ${s.docxPandoc}`].join(" | "));
   }
   const wins = paired.filter((p) => p.inhouse >= p.production).length;
   console.log(`paired: in-house first scores at least as high as production on ${wins}/${paired.length} postings; below by more than ${DECISION.qualityMargin} points on ${paired.filter((p) => p.inhouse < p.production - DECISION.qualityMargin).length}`);
   console.log(`in-house first: model rule (essential < ${MODEL_RULE.essentialBelow * 100}%, top third < ${MODEL_RULE.topThirdBelow * 100}%, a layout or factual problem; used only if better by ${MODEL_RULE.margin}): ${JSON.stringify(inhouse)}`);
   const d = decide(S.production, S.inhouse);
-  console.log(`decision (accuracy at least as good; quality within ${DECISION.qualityMargin} points, coverage within ${DECISION.coverageMarginPts} points): ${d.pass ? "PASS" : "FAIL"}${d.why.length ? ` — ${d.why.join("; ")}` : ""}${ask ? "" : " [production column is its fall-back only: the model-written production path was NOT run here]"}`);
+  console.log(`decision (accuracy at least as good; quality within ${DECISION.qualityMargin} points, coverage within ${DECISION.coverageMarginPts} points): ${d.pass ? "PASS" : "FAIL"}${d.why.length ? ` — ${d.why.join("; ")}` : ""}${ask && byModel ? (byModel < out.production.length ? ` [the model wrote ${byModel}/${out.production.length} production pages; the rest are its fall-back]` : "") : " [production column is its fall-back only: the model-written production path was NOT run here]"}`);
   for (const [k, rows] of Object.entries(out)) for (const r of rows) if (r.j.accuracy.unsupported || (r.v && !r.v.ok) || (r.j.ats.checked && !r.j.ats.ok) || !r.j.format.ok) console.log(`  ${r.job} ${k}: ${[...r.j.accuracy.reasons, ...(r.v?.claims ?? []), ...(r.v?.problems ?? []), ...(r.j.ats.checked ? r.j.ats.problems : []), ...r.j.format.problems].slice(0, 6).join("; ")}`);
   if (process.env.RESUMECOMPARE_SHOW) for (const [k, rows] of Object.entries(out)) for (const r of rows) if (r.job === process.env.RESUMECOMPARE_SHOW) console.log(`----- ${k}\n${r.text}`);
 }
