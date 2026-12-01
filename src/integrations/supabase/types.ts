@@ -1786,6 +1786,7 @@ export type Database = {
           create_accounts: boolean | null
           daily_summary: boolean | null
           date_of_birth: string | null
+          default_withdrawn: NonNullable<Json>
           disability_status: string | null
           earliest_start: string | null
           education_level: string | null
@@ -1834,6 +1835,8 @@ export type Database = {
           veteran_status: string | null
           willing_to_relocate: string | null
           work_authorized: string | null
+          work_availability: Json | null
+          work_availability_at: string | null
           years_experience: string | null
         }
         ComputedFields: never
@@ -1854,6 +1857,7 @@ export type Database = {
           create_accounts?: boolean | null
           daily_summary?: boolean | null
           date_of_birth?: string | null
+          default_withdrawn?: NonNullable<Json>
           disability_status?: string | null
           earliest_start?: string | null
           education_level?: string | null
@@ -1902,6 +1906,8 @@ export type Database = {
           veteran_status?: string | null
           willing_to_relocate?: string | null
           work_authorized?: string | null
+          work_availability?: Json | null
+          work_availability_at?: string | null
           years_experience?: string | null
         }
         Update: {
@@ -1921,6 +1927,7 @@ export type Database = {
           create_accounts?: boolean | null
           daily_summary?: boolean | null
           date_of_birth?: string | null
+          default_withdrawn?: NonNullable<Json>
           disability_status?: string | null
           earliest_start?: string | null
           education_level?: string | null
@@ -1969,6 +1976,8 @@ export type Database = {
           veteran_status?: string | null
           willing_to_relocate?: string | null
           work_authorized?: string | null
+          work_availability?: Json | null
+          work_availability_at?: string | null
           years_experience?: string | null
         }
         Relationships: []
@@ -2167,6 +2176,7 @@ export type Database = {
           no_go_patterns: string[] | null
           radius_miles: number | null
           remote_ok: boolean | null
+          remote_only: boolean
           review_score: number | null
           salary_floor: number | null
           same_country_only: boolean
@@ -2191,6 +2201,7 @@ export type Database = {
           no_go_patterns?: string[] | null
           radius_miles?: number | null
           remote_ok?: boolean | null
+          remote_only?: boolean
           review_score?: number | null
           salary_floor?: number | null
           same_country_only?: boolean
@@ -2214,6 +2225,7 @@ export type Database = {
           no_go_patterns?: string[] | null
           radius_miles?: number | null
           remote_ok?: boolean | null
+          remote_only?: boolean
           review_score?: number | null
           salary_floor?: number | null
           same_country_only?: boolean
@@ -2880,6 +2892,7 @@ export type Database = {
       retention_unreferenced: { Args: { job: string }; Returns: boolean }
       schema_export: { Args: Record<PropertyKey, never>; Returns: Json }
       schema_report: { Args: Record<PropertyKey, never>; Returns: Json }
+      set_fit_ranks: { Args: { p_ranks: Json }; Returns: number }
       statement_settles: {
         Args: { company: string; id: string; resume: string; said: string }
         Returns: boolean
@@ -2887,6 +2900,13 @@ export type Database = {
       storage_detail: { Args: Record<PropertyKey, never>; Returns: Json }
       storage_report: { Args: Record<PropertyKey, never>; Returns: Json }
       storage_usage: { Args: Record<PropertyKey, never>; Returns: Json }
+      text_stamps: {
+        Args: { p_after?: string; p_remote?: boolean; p_statuses: string[] }
+        Returns: {
+          id: string
+          stamp: string
+        }[]
+      }
       urgent_notices_live: {
         Args: Record<PropertyKey, never>
         Returns: boolean
