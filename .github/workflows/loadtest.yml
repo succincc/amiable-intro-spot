@@ -363,7 +363,7 @@ jobs:
         run: |
           set -euo pipefail
           node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
-          for db in apn_mailout apn_mailrefile; do
+          for db in apn_mailout apn_mailrefile apn_visibility; do
             psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
             psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
             psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
@@ -375,3 +375,6 @@ jobs:
           psql -U postgres -d apn_mailrefile -v ON_ERROR_STOP=1 -qtA -f loadtest/mail-refile.test.sql
           # The refile migration again on a database that has it: idempotent.
           psql -U postgres -d apn_mailrefile -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204150000_mail_refile.sql
+          # Inbound recruiter visibility (20261204151000): off by default, own rows only; idempotent.
+          psql -U postgres -d apn_visibility -v ON_ERROR_STOP=1 -qtA -f loadtest/visibility.test.sql
+          psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204151000_recruiter_visibility.sql
