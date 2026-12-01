@@ -22,7 +22,7 @@ Method: the full current structure (production baseline + every migration >= 202
 | A11 | resolve.yml `MONITOR_NEAR: NJ`, natcold `--states NJ,NY,PA,GA` name the owner's region in a public file | Low (privacy, AGENTS.md "nothing that says where they live") | reported (another agent's workflow logic) | a state is coarse; move to a repository variable if the owner wants it out |
 | A12 | SSRF: `detectAts` follows a careers URL with redirects, no private-address guard | Low | reported | URLs come only from `company_candidates`, written by the owner alone (policy `catalogue_owner`); Workday tenants guarded (S4); discover parts `safeAddressPart` |
 | A13 | `cron/sweep` returns an error's first stack frames | Info | reported | engine-key callers only |
-| A14 | Dependencies: `npm audit --omit=dev` | — (0 found) | done | 281 production packages, 0 info/low/moderate/high/critical (resolved fresh from package.json ranges in /tmp/sec-eval; the repo's bun.lock may pin older patch versions; dev tooling not audited here, earlier bun audit: 2 moderate, dev only) |
+| A14 | Dependencies | production: none; dev only: 1 critical (not applicable), 2 moderate | reported, not changed | `npm audit --omit=dev` (fresh resolution, 281 production packages): 0. `bun audit --prod` on the repo's own bun.lock: 0 of 320. `bun audit` with dev tooling: cross-spawn 7.0.6 via eslint (GHSA-ghv9-86vm-4v8m, critical, Windows batch files only: never on these Linux runners or the panel), esbuild <=0.24.2 dev server (moderate, dev server only), minimatch via eslint (moderate, ReDoS in lint globs). No lockfile change: the lock is shared with Lovable's build and node_modules is shared by eight agents; `bun audit fix` within ranges is the one-commit follow-up through checks |
 | A15 | Public server function `getPublicPortfolio` (no session) | — (holds) | read | slug `^[a-z0-9]{16,32}$`, switch `pagesOn`, `publicView` re-checks every value (S10) |
 
 No High or Critical finding remains open in the code read. A7 is fixed; A8 is a design decision the owner holds.
@@ -49,7 +49,6 @@ No High or Critical finding remains open in the code read. A7 is fixed; A8 is a 
 | AI provider exhaustion | e2e scenario `ai-quota` | run on this branch |
 | Scheduler interruption / duplicate requests | `start-stop`, `cap-at-submit` (two rounds at once), loadtest claims at 2/8/16/30 workers, fastlane race | loadtest + e2e on this branch |
 | Failed / partial migration | loadtest "partly migrated production schema" step (twice, documented order) | loadtest on this branch |
-
 | G5: a runner's request answered 403 "not a person with a workspace" while the database was down | `src/lib/whofor.server.ts` `nobodyHere`: asks the database once more; 503 + Retry-After when it cannot answer, the 403 only when it can. Seven engine routes (not tick.ts, outside this brief). Callers treat any non-200 the same (sweep.yml: bounded, 3 in a row stops), so nothing else changes | built; `src/lib/whofor.test.ts` (2) |
 
 ## 3b. Inventory items (area F, resilience of G)
@@ -60,7 +59,7 @@ No High or Critical finding remains open in the code read. A7 is fixed; A8 is a 
 | F2 (S6) | unchanged: on main; needs the Lovable publish; `SEAL_UNSEAL_KEY` unset (correct) | sealscope.test.ts |
 | F3 (S2) | unchanged: on main, needs publish; signed-in check 5 below | |
 | F4 (S1/S3/S4/S10) | unchanged; re-read during this audit, holds | A4, A12, A15 |
-| F5 (extension loop) | not re-decided here; the served extension version must be read from the published panel (owner) | owner I31 |
+| F5 (extension loop) | **resolved in code: COMPLETION.md is right, sec.md row 6 is stale.** extension/ and public/applypilot-extension.zip are 1.4.5; `running` is never set true anywhere (START replies "applying runs on ApplyNow's servers" and sets it false), so the old autopilot `loop()` (claim_next_job → applyToJob) cannot start; only START_HAND (the person's own by-hand list) runs | read of extension/background.js and the zip's background.js (0 \`running = true\`). Left: the owner confirms the live site serves the 1.4.5 zip (download from the panel, manifest version) |
 | F6 | UI only (Lovable) | |
 | F7 (isolation) | strengthened: engine key no longer reaches branch runs through verify.yml; fence rule now reads the branch side of `||` | A7; unit |
 | G5 | built (503 when the database is down) | above |
