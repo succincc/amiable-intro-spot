@@ -20,12 +20,12 @@ Four groups:
 - **(d) Dependent on outside providers.** Nothing the owner or we can do here until the provider
   acts; the owner's part (if any) is named.
 
-Totals: the 34 inventory decisions plus one found in the Final Activation report (X1) = 35:
-(a) 14, (b) 9, (c) 8, (d) 4. X2 lists coordinator steps that are sometimes mistaken for owner decisions.
+Totals: the 34 inventory decisions plus X1 (Final Activation report) and X3 (the equality requirement) = 36:
+(a) 15, (b) 9, (c) 8, (d) 4. X2 lists coordinator steps that are sometimes mistaken for owner decisions.
 
 ---
 
-## (a) Genuinely require the owner (14)
+## (a) Genuinely require the owner (15)
 
 Ordered by how many postings or people they unblock.
 
@@ -33,6 +33,7 @@ Ordered by how many postings or people they unblock.
 |---|---|---|---|---|
 | I15 | The owner's own one-time answers: "my resume is complete" statement, U.S. visa sponsorship (unknown today), availability, citizenship as stated, age 21+/18+, veteran (may decline), licences complete, relatives at the employer, years for one skill, background-check and relocation willingness | Legally significant personal facts and statements. Never inferred; provenance must be `user_entered`/`user_confirmed`. | Postings stay parked; 11 items together free 46 postings (audit 46663625085) | FINAL-ACTIVATION-REPORT.md section 5; inventory B1 |
 | X1 | SmartRecruiters' 104 queued postings set out by the system-wide rule (`ruleheld.mjs` "system-wide": while an opened posting met a challenge within the week, the rest are set out unopened) | A platform-restriction policy that trades throughput against meeting genuine drawn challenges (8 met in the D round 46612072506) | Rule stays; one probe posting is opened when none met a challenge within the week | FINAL-ACTIVATION-REPORT.md section 7.5; ruleheld.mjs header |
+| X3 | Members' stored daily caps of exactly 50 under the new "universal performance equality" requirement (1 Dec): PERF's migration 20261206140000 sets every 50 (the old default) to 300 | The Apex rule "never change ... the cap" protects a cap a person chose; a stored 50 cannot be told apart from the untouched default. Only the owner can say the requirement overrides it (each member can lower it again) | Nothing changed until the migration is applied | APEX-EQUALITY-AUDIT.md E1; apx/perf |
 | I8 | Review up to 97 Workday applications in the Workday candidate home ("currently work here" possibly ticked on past roles; upper bound) | Contacting employers or correcting submitted applications is the person's act | Nothing resent, no employer contacted; fix 2b6bdb0 on main | inventory A2; registry slot 6 (46608572391) |
 | I9 | Authorise the single controlled UKG account test | Creates an account in the person's name at a third-party portal | `UKG_ACCOUNTS` set only in ukg.yml's dry-run step; off for rounds | fc-platx.md row 6; fc-thru3.md row 5 |
 | I29 | Member 2's autopilot (off: 3,560 eligible postings never claimed) | The person's own switch; rules forbid changing a person's preferences | Off | registry slot 4 |
@@ -96,13 +97,13 @@ I11 (email verification) is answered in (b) but its delivery waits on Lovable Cl
 
 ## Count check
 
-- (a) I15, I8, I9, I29, I14, I1, I3, I4, I30, I17, I22, I21, I18 = 13, plus X1 = 14 rows
+- (a) I15, I8, I9, I29, I14, I1, I3, I4, I30, I17, I22, I21, I18 = 13, plus X1 and X3 = 15 rows
 - (b) I5, I6, I7, I10, I11, I12, I16, I31, I33 = 9 (plus one row of binding decisions outside I1-I34)
 - (c) I2, I13, I19, I20, I23, I24, I25, I34 = 8
 - (d) I26, I32, I27, I28 = 4
 
 13 + 9 + 8 + 4 = 34: every inventory decision appears once. X1 comes from FINAL-ACTIVATION-REPORT.md
-section 7.5 and was not in the inventory's list.
+section 7.5 and X3 from the owner's equality requirement of 1 Dec; neither was in the inventory's list.
 
 ## X2: not an owner decision, recorded so nobody asks the owner
 
@@ -123,6 +124,7 @@ section 7.5 and was not in the inventory's list.
 > (2) review up to 97 Workday applications in your Workday candidate home? (3) one controlled UKG
 > account test? (4) turn on the emailed-code wait (VCODE_STRICT)? (5) ever send follow-ups after
 > silence, or build an introduction sender? (6) the ChatGPT partner trial or your own model key?
-> (7) a role e-mail for SEC's contact line, or leave SEC out? (8) county counts across all approved
-> people? (9) OpenStreetMap under its share-alike licence? (10) accept "NJ employers with evidence"
+> (7) members whose stored cap is exactly 50 (the old default): raise them to 300 under the equality
+> rule, or leave them? (8) a role e-mail for SEC's contact line, or leave SEC out? (9) county counts across all approved
+> people? (10) OpenStreetMap under its share-alike licence? (11) accept "NJ employers with evidence"
 > as the coverage target in place of 1M records? Member 2's autopilot is member 2's own switch.
