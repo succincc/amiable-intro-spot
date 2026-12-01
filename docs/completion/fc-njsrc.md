@@ -112,9 +112,10 @@ Not read in production (reported, not worked around):
 | 46546120909 | **NJ only, final code** | **205 s**; 484,400 NJ locations / 360,987 employers / 165,169 with website; added by NJ sources 116,961 (PPP 92,912, NPPES 14,910, IRS 8,877, Census 262); genuine-employer evidence 149,722 (41.5%); with website and evidence 22,941; corroborated 36,855; person-like dropped 6,681; files 36.3 MB locations + 10.7 MB employers + 0.67 MB shortlist (85 MB directory); restore PASS |
 | 46544525372 | East Coast (18 states), first commit (no PPP) | 530 s; 5,195,989 locations / 3,330,921 employers / 2,166,919 with website; NJ region 388,247 / 269,477 / 165,223; files 426.6 MB locations + 100.1 MB employers (release now 418 + 97); restore PASS |
 | 46546124145 | restore test on that artifact | PASS (see #9) |
-| EAST2_RUN | East Coast, final code | EAST2_RESULT |
+| **46546702869** | **East Coast (18 states), final code**: the run the coordinator will repeat | **779 s** (Overture 495 s, PPP 36 s, NPPES 92 s); 5,292,276 locations / 3,422,509 employers / 2,166,919 with website (was 5,165,053 / 3,305,552 / 2,166,919 on the release); NJ region 484,534 / 361,065 / 165,223 (was 357,311 / 244,108 / 165,223); NJ genuine-employer evidence 148,321 of NJ-state employers 349,868 (42.4%), with website and evidence 21,544; added by NJ sources PPP 92,906, NPPES 14,894, IRS 8,895, Census 262; person-like dropped 64,231 of 5,401,493 (NJ 6,684); shortlist NJ 16,250 of 25,000 (priority counties 8,340); files 431.6 MB locations + 102.5 MB employers + 0.7 MB shortlist; restore PASS |
+| 46548591459 | restore test on artifact of 46546702869 | **PASS**: 76/76 checksums, 54/54 record hashes, 5,292,276 / 3,422,509 match, personal columns 0, rebuilt NJ 484,534 / 361,065, 5 s |
 
-Storage: the release holds 541 MB. NJ's files go from 37.9 MB (loc-cdla 30.6 + loc-pd 0.09 + emp 7.2) to 47 MB (+9 MB with PPP). Every other state's files also grow slightly from the three new columns (emp_signal, signal_kind, county_area), about +12 MB across the East Coast (run 46544525372). Expected total: STORAGE_TOTAL. The first publish replaces every file once, because the record hash now covers the new columns.
+Storage: the release holds 541 MB. NJ's files go from 37.9 MB (loc-cdla 30.6 + loc-pd 0.09 + emp 7.2) to 47 MB (+9 MB with PPP). Every other state's files also grow slightly from the three new columns (emp_signal, signal_kind, county_area), about +12 MB across the East Coast (run 46544525372). Measured on the final East Coast run: 534.8 MB of data files against 515 MB now (418 + 97), so the release goes from about 541 MB to about 560 MB (+19 MB, +3.5%). Every file stays far under the 2 GB limit. The first publish replaces every file once, because the record hash now covers the new columns.
 
 The 'changes' block shows NJ new 127,199, changed 357,172 (the new columns), gone 139. Most of "gone" is CMS hospitals that were not read (403).
 
@@ -132,7 +133,7 @@ Why the warm tier gains less than the record count: the shortlist (what natcat h
 
 1. Cold tier, East Coast with NJ sources (report only first):
    `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/natcold.yml/dispatches -f ref=<integrated branch> -f 'inputs[publish]=false'`
-   (defaults: 18 states, base sources, nj_sources irs_eo,sba_ppp,nppes,sec,cms_more,census_gov, nj_states NJ; about 11-12 min.)
+   Defaults: 18 states; base sources; nj_sources irs_eo,sba_ppp,nppes,sec,cms_more,census_gov; nj_states NJ. About 13 min (measured 779 s plus setup). The artifact of fc/njsrc run 46546702869 is already a verified report-only result of this exact dispatch, if the coordinator integrates without code changes.
 2. Restore test on that artifact: `... -f 'inputs[restore]=artifact:<run id from 1>'`.
 3. Publish (owner approval already given for permanent storage): `... -f 'inputs[publish]=true'`. Always over all 18 states; publish now refuses a smaller run. The first publish replaces every file once.
 4. natcat report with the cold tier: natcat.yml with cold_in=true, apply=false. Check the log line "regions' shares ...; county groups ..." before any apply=true.
