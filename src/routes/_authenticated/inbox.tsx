@@ -32,6 +32,17 @@ const COLOR: Record<string, string> = {
   action_needed: "bg-warning", interview: "bg-success", offer: "bg-cyan", rejection: "bg-destructive",
   confirmation: "bg-primary", other: "bg-muted-foreground",
 };
+const KIND_LABELS: Record<string, string> = {
+  rejection: "Not selected",
+  position_closed: "Position closed",
+  status_update: "Update",
+  recruiter_inquiry: "Recruiter",
+  interview_invitation: "Interview",
+  assessment: "Assessment",
+  verification_code: "Code",
+  acknowledgement: "Receipt",
+  offer: "Offer",
+};
 
 function Inbox() {
   const qc = useQueryClient();
@@ -77,8 +88,15 @@ function Inbox() {
               <button type="button" aria-expanded={open === e.id} onClick={() => toggle(e.id, e.is_read)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-accent">
                 <span className={`h-3 w-1.5 ${COLOR[e.category ?? "other"] ?? "bg-muted-foreground"}`} />
                 <span className={`w-32 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>{e.from_addr}</span>
-                <span className={`min-w-0 flex-1 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>{e.subject}</span>
-                {e.jobs?.company ? <span className="hidden text-cyan sm:block">{e.jobs.company}</span> : null}
+                <span className={`min-w-0 flex-1 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>
+                  {e.subject}
+                  {e.kind && KIND_LABELS[e.kind] ? <span className="ml-1.5 text-muted-foreground">· {KIND_LABELS[e.kind]}</span> : null}
+                </span>
+                {e.jobs?.company ? (
+                  <span className="hidden text-cyan sm:block">{e.jobs.company}</span>
+                ) : (e.category === "rejection" || e.kind === "rejection") && !e.job_id ? (
+                  <span className="hidden text-muted-foreground sm:block">Not tied to an application</span>
+                ) : null}
                 <ReplyState state={e.reply_state} at={e.replied_at} />
                 <span className="w-8 text-right text-muted-foreground">{relTime(e.received_at)}</span>
               </button>

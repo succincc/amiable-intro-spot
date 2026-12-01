@@ -1,0 +1,109 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Button } from "@/components/ui/button";
+import { getApplicationStage } from "@/lib/lifecycle-stage.functions";
+import { resumeSent } from "@/lib/resumesent.functions";
+import type { StageName } from "@/lib/mailstage";
+
+const STAGE_LABELS: Record<StageName, string> = {
+  sent: "sent",
+  confirmed: "confirmed",
+  in_review: "in review",
+  assessment: "assessment",
+  interview_requested: "interview requested",
+  interview_scheduled: "interview scheduled",
+  offer: "offer",
+  rejected: "rejected",
+  closed: "position closed",
+};
+
+const HANDOFF_WHAT: Record<string, string> = {
+  choose_time: "choose a time",
+  attend_interview: "attend the interview",
+  complete_assessment: "complete the assessment",
+  decide_offer: "decide on the offer",
+  reply: "reply",
+};
+
+export function JobDetailMeta({ jobId }: { jobId: string }) {
+  const loadStage = useServerFn(getApplicationStage);
+  const loadResume = useServerFn(resumeSent);
+  const [showText, setShowText] = useState(false);
+
+  const stageQ = useQuery({
+    queryKey: ["stage", jobId],
+    queryFn: () => loadStage({ data: { jobId } }),
+    refetchOnWindowFocus: false,
+  });
+
+  const resumeQ = useQuery({
+    queryKey: ["resume-sent", jobId],
+    queryFn: () => loadResume({ data: { jobId } }),
+    refetchOnWindowFocus: false,
+  });
+
+  const stage = stageQ.data?.ok ? stageQ.data.stage : null;
+  const resumeData = resumeQ.data && resumeQ.data.ok && resumeQ.data.recorded ? resumeQ.data : null;
+  const lastVersion = resumeData ? resumeData.versions[resumeData.versions.length - 1] : null;
+
+  const resumeParts: string[] = [];
+  if (lastVersion) {
+    resumeParts.push(lastVersion.fileKind.toUpperCase());
+    if (lastVersion.mode === "smart-inhouse") resumeParts.push("made in-house");
+    else if (lastVersion.mode === "smart-written") resumeParts.push("written by AI");
+    else if (lastVersion.mode === "original" || lastVersion.fileKind === "own") resumeParts.push("your own resume");
+    if (lastVersion.readBackOk === true) resumeParts.push("read back: passed");
+  }
+
+  if (!stage && !lastVersion) return null;
+
+  return (
+    <div className="space-y-1.5 border-y border-border py-2 text-xs">
+      {stage ? (
+        <div className="space-y-1">
+          <div>
+            <span className="text-muted-foreground">Stage: </span>
+            <span className="font-medium">{STAGE_LABELS[stage.stage] ?? stage.stage}</span>
+          </div>
+          {stage.next.kind === "handoff" ? (
+            <div className="flex flex-wrap items-center gap-2 border-l-2 border-l-primary bg-primary/5 px-2 py-1">
+              <span>
+                Your turn: {HANDOFF_WHAT[stage.next.what] ?? stage.next.what}
+                {stage.next.due ? ` by ${new Date(stage.next.due).toLocaleString()}` : ""}
+              </span>
+              {stage.next.link && /^https:\/\//i.test(stage.next.link) ? (
+                <a href={stage.next.link} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">
+                  Open
+                </a>
+              ) : null}
+            </div>
+          ) : stage.next.kind === "wait" ? (
+            <div className="text-muted-foreground">Waiting on the employer</div>
+          ) : stage.next.kind === "follow_up_eligible" ? (
+            <div className="text-muted-foreground">No word for a while; a polite check-in is possible if your follow-up emails are on</div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {lastVersion ? (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground">Resume sent:</span>
+            <span>{resumeParts.join(" · ")}</span>
+            {resumeData?.text != null ? (
+              <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setShowText((v) => !v)}>
+                {showText ? "Hide" : "View"}
+              </Button>
+            ) : null}
+          </div>
+          {showText && resumeData?.text != null ? (
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border bg-background p-2 font-mono text-[11px]">
+              {resumeData.text}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

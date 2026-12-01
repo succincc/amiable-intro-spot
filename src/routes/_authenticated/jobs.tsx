@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
+import { JobDetailMeta } from "@/components/mission-control/job-detail-meta";
 import { ReconsiderControl } from "@/components/mission-control/reconsider-control";
 import { supabase } from "@/integrations/supabase/client";
+import { getRejections } from "@/lib/rejections.functions";
 import { distanceLabel, relTime, scoreClass, setJobStatus, useRealtimeInvalidate, type Job } from "@/hooks/use-mission-control";
 
 type Search = { status?: string | undefined };
@@ -69,6 +72,13 @@ function JobsPage() {
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const status = search.status;
+  const loadRejections = useServerFn(getRejections);
+  const rejQ = useQuery({
+    queryKey: ["rejections"],
+    queryFn: () => loadRejections(),
+    refetchOnWindowFocus: false,
+  });
+  const rejectionByJob = new Map((rejQ.data?.recent ?? []).map((r) => [r.job_id, r]));
 
   const q = useQuery({
     queryKey: ["jobs", "list", status ?? "all", text, minScore, maxMiles, sortDist, page],
@@ -133,7 +143,13 @@ function JobsPage() {
         <Empty>no jobs match. run discovery from the dashboard.</Empty>
       ) : (
         <div className="border border-border text-xs">
-          {q.data.rows.map((j) => (
+          {q.data.rows.map((j) => {
+            const rej = j.status === "rejected" ? rejectionByJob.get(j.id) : undefined;
+            const statusText =
+              j.status === "rejected" && rej?.kind === "position_closed"
+                ? "Position closed"
+                : (STATUS_LABELS[j.status] ?? j.status);
+            return (
             <div key={j.id} className="border-b border-border last:border-b-0">
               <button onClick={() => setOpen(open === j.id ? null : j.id)} className="flex h-9 w-full items-center gap-2 px-2 text-left hover:bg-accent">
                 <span className={`w-16 shrink-0 ${scoreClass(j.score)}`}>{j.score != null ? `${j.score} match` : "--"}</span>
@@ -142,7 +158,9 @@ function JobsPage() {
                 <span className="hidden w-32 truncate text-muted-foreground sm:block">{j.company}</span>
                 <span className="hidden w-32 truncate text-muted-foreground md:block">{j.location}</span>
                 <span className="w-14 text-right text-muted-foreground">{distanceLabel(j)}</span>
-                <span className="w-28 truncate text-cyan">{STATUS_LABELS[j.status] ?? j.status}</span>
+                <span className="w-36 truncate text-cyan" title={rej ? new Date(rej.at).toLocaleString() : undefined}>
+                  {statusText}{rej ? ` · ${relTime(rej.at)}` : ""}
+                </span>
                 <span className="w-8 text-right text-muted-foreground">{relTime(j.found_at)}</span>
               </button>
               {j.status === "needs_help" ? (
@@ -153,6 +171,7 @@ function JobsPage() {
               {open === j.id ? (
                 <div className="space-y-2 bg-card px-2 py-3">
                   <div className="text-muted-foreground">{j.company} · {j.location} · {j.salary_text ?? "salary not listed"} · {j.source}</div>
+                  <JobDetailMeta jobId={j.id} />
                   <EmploymentTypeTags types={j.employment_type} />
                   {j.score_reason ? <div><span className="text-muted-foreground">score:</span> {j.score_reason}</div> : null}
                   {j.skip_reason ? <div className="text-warning">skipped: {j.skip_reason}</div> : null}
@@ -175,7 +194,8 @@ function JobsPage() {
                 </div>
               ) : null}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
       {q.data && q.data.count > PAGE ? (

@@ -20,6 +20,9 @@ import { ReviewCard } from "./review-card";
 import { GmailSettings } from "./gmail-settings";
 import { ReconsiderControl } from "./reconsider-control";
 import { ApplyYourselfCard } from "./apply-yourself-card";
+import { RejectionsCard } from "./rejections-card";
+import { QueueWatchCard } from "./queue-watch-card";
+import { US_SPONSORSHIP_Q, US_WORK_AUTH_Q, WorkAuthQuestions } from "./work-auth-questions";
 
 export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolean; text: string } | null }) {
   const load = useServerFn(getJourney);
@@ -73,6 +76,9 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
     return { ...def, step: s, done };
   });
   const firstUndone = stepStates.find((s) => !s.done);
+  const confirmMissing = byKey.get("confirm")?.missing ?? [];
+  const missingAuth = confirmMissing.includes(US_WORK_AUTH_Q) || journey.preconditions.some((p) => !p.met && p.why.includes(US_WORK_AUTH_Q));
+  const missingSponsor = confirmMissing.includes(US_SPONSORSHIP_Q) || journey.preconditions.some((p) => !p.met && p.why.includes(US_SPONSORSHIP_Q));
 
   async function start() {
     setBusy(true); setRefusal(null);
@@ -180,6 +186,9 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
             </li>
           ))}
         </ul>
+        {missingAuth || missingSponsor ? (
+          <WorkAuthQuestions showAuthorized={missingAuth} showSponsorship={missingSponsor} />
+        ) : null}
         <Button type="button" className="min-h-14 w-full" disabled={!journey.canStart || busy} onClick={() => void start()}>
           {busy ? "starting…" : "START"}
         </Button>
@@ -465,6 +474,10 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
               {applyYourselfOpen ? <ApplyYourselfCard /> : null}
             </section>
           ) : null}
+
+          <RejectionsCard />
+
+          <QueueWatchCard />
 
           <section className="space-y-3">
             <h2 className="text-sm font-medium">Activity</h2>

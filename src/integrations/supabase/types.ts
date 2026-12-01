@@ -830,11 +830,14 @@ export type Database = {
           careers_url: string
           checked_at: string | null
           created_at: string | null
+          discovery: Json | null
           id: string
           name: string
           note: string | null
           pod: string | null
           resolved_url: string | null
+          rootcause: Json | null
+          rootcause_at: string | null
           site: string | null
           status: string
           token: string | null
@@ -846,11 +849,14 @@ export type Database = {
           careers_url: string
           checked_at?: string | null
           created_at?: string | null
+          discovery?: Json | null
           id?: string
           name: string
           note?: string | null
           pod?: string | null
           resolved_url?: string | null
+          rootcause?: Json | null
+          rootcause_at?: string | null
           site?: string | null
           status?: string
           token?: string | null
@@ -861,11 +867,14 @@ export type Database = {
           careers_url?: string
           checked_at?: string | null
           created_at?: string | null
+          discovery?: Json | null
           id?: string
           name?: string
           note?: string | null
           pod?: string | null
           resolved_url?: string | null
+          rootcause?: Json | null
+          rootcause_at?: string | null
           site?: string | null
           status?: string
           token?: string | null
@@ -1058,6 +1067,8 @@ export type Database = {
       }
       email_sync: {
         Row: {
+          catchup_at: string | null
+          catchup_cursor: string | null
           gmail_history_id: string | null
           id: number
           last_error: string | null
@@ -1070,6 +1081,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          catchup_at?: string | null
+          catchup_cursor?: string | null
           gmail_history_id?: string | null
           id?: number
           last_error?: string | null
@@ -1081,6 +1094,8 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          catchup_at?: string | null
+          catchup_cursor?: string | null
           gmail_history_id?: string | null
           id?: number
           last_error?: string | null
@@ -1202,6 +1217,139 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      employer_addresses: {
+        Row: {
+          branch_key: string
+          city: string | null
+          confirmed_at: string | null
+          country: string
+          created_at: string
+          employer: string
+          employer_key: string
+          id: number
+          options: NonNullable<Json>
+          postal_code: string | null
+          reason: string | null
+          region: string | null
+          role_city: string | null
+          role_state: string | null
+          role_title: string | null
+          source: string | null
+          status: string
+          street: string | null
+          street2: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_key?: string
+          city?: string | null
+          confirmed_at?: string | null
+          country?: string
+          created_at?: string
+          employer: string
+          employer_key: string
+          id?: never
+          options?: NonNullable<Json>
+          postal_code?: string | null
+          reason?: string | null
+          region?: string | null
+          role_city?: string | null
+          role_state?: string | null
+          role_title?: string | null
+          source?: string | null
+          status?: string
+          street?: string | null
+          street2?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          branch_key?: string
+          city?: string | null
+          confirmed_at?: string | null
+          country?: string
+          created_at?: string
+          employer?: string
+          employer_key?: string
+          id?: never
+          options?: NonNullable<Json>
+          postal_code?: string | null
+          reason?: string | null
+          region?: string | null
+          role_city?: string | null
+          role_state?: string | null
+          role_title?: string | null
+          source?: string | null
+          status?: string
+          street?: string | null
+          street2?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "employer_addresses_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      employer_places: {
+        Row: {
+          attribution: string | null
+          checked_at: string
+          city: string
+          employer_key: string
+          id: number
+          licence: string | null
+          name: string | null
+          overture_id: string | null
+          postal_code: string | null
+          region: string
+          site_host: string | null
+          sources: string[]
+          street: string
+          verified: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          attribution?: string | null
+          checked_at?: string
+          city: string
+          employer_key: string
+          id?: never
+          licence?: string | null
+          name?: string | null
+          overture_id?: string | null
+          postal_code?: string | null
+          region: string
+          site_host?: string | null
+          sources: string[]
+          street: string
+          verified?: boolean
+        }
+        Update: {
+          attribution?: string | null
+          checked_at?: string
+          city?: string
+          employer_key?: string
+          id?: never
+          licence?: string | null
+          name?: string | null
+          overture_id?: string | null
+          postal_code?: string | null
+          region?: string
+          site_host?: string | null
+          sources?: string[]
+          street?: string
+          verified?: boolean
+        }
+        Relationships: []
       }
       experience: {
         Row: {
@@ -1635,6 +1783,33 @@ export type Database = {
           },
         ]
       }
+      panel_summary: {
+        Row: {
+          as_of: string
+          body: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          as_of?: string
+          body?: NonNullable<Json>
+          user_id: string
+        }
+        Update: {
+          as_of?: string
+          body?: NonNullable<Json>
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "panel_summary_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       past_application_audit: {
         Row: {
           answers: NonNullable<Json>
@@ -1827,6 +2002,7 @@ export type Database = {
           resume_word_count: number | null
           salary_expectation: number | null
           salary_min: number | null
+          standing_answers: Json | null
           state: string | null
           tailor_resumes: boolean
           target_role: string | null
@@ -1898,6 +2074,7 @@ export type Database = {
           resume_word_count?: number | null
           salary_expectation?: number | null
           salary_min?: number | null
+          standing_answers?: Json | null
           state?: string | null
           tailor_resumes?: boolean
           target_role?: string | null
@@ -1968,6 +2145,7 @@ export type Database = {
           resume_word_count?: number | null
           salary_expectation?: number | null
           salary_min?: number | null
+          standing_answers?: Json | null
           state?: string | null
           tailor_resumes?: boolean
           target_role?: string | null
@@ -1981,6 +2159,118 @@ export type Database = {
           years_experience?: string | null
         }
         Relationships: []
+      }
+      question_key_memo: {
+        Row: {
+          at: string
+          h: string
+          k: string
+        }
+        ComputedFields: never
+        Insert: {
+          at?: string
+          h: string
+          k: string
+        }
+        Update: {
+          at?: string
+          h?: string
+          k?: string
+        }
+        Relationships: []
+      }
+      recruiter_intro_auth: {
+        Row: {
+          authorized_at: string
+          draft_hash: string
+          id: string
+          recipient_domain: string
+          revoked_at: string | null
+          used_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          authorized_at?: string
+          draft_hash: string
+          id?: string
+          recipient_domain: string
+          revoked_at?: string | null
+          used_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          authorized_at?: string
+          draft_hash?: string
+          id?: string
+          recipient_domain?: string
+          revoked_at?: string | null
+          used_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruiter_intro_auth_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      recruiter_visibility: {
+        Row: {
+          contact_opt_in: boolean
+          enabled: boolean
+          fields: NonNullable<Json>
+          portfolio_url: string | null
+          public_page: boolean
+          published: Json | null
+          published_at: string | null
+          revoked_at: string | null
+          slug: string | null
+          talent_communities: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          contact_opt_in?: boolean
+          enabled?: boolean
+          fields?: NonNullable<Json>
+          portfolio_url?: string | null
+          public_page?: boolean
+          published?: Json | null
+          published_at?: string | null
+          revoked_at?: string | null
+          slug?: string | null
+          talent_communities?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          contact_opt_in?: boolean
+          enabled?: boolean
+          fields?: NonNullable<Json>
+          portfolio_url?: string | null
+          public_page?: boolean
+          published?: Json | null
+          published_at?: string | null
+          revoked_at?: string | null
+          slug?: string | null
+          talent_communities?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recruiter_visibility_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
       }
       reply_switches: {
         Row: {
@@ -2015,6 +2305,128 @@ export type Database = {
           verified_facts?: boolean
         }
         Relationships: []
+      }
+      resolve_passes: {
+        Row: {
+          at: string
+          detail: NonNullable<Json>
+          released: number
+          remaining: NonNullable<Json>
+          remaining_count: number
+          requested_at: string | null
+          resolved: number
+          source: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          at?: string
+          detail?: NonNullable<Json>
+          released?: number
+          remaining?: NonNullable<Json>
+          remaining_count?: number
+          requested_at?: string | null
+          resolved?: number
+          source: string
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          detail?: NonNullable<Json>
+          released?: number
+          remaining?: NonNullable<Json>
+          remaining_count?: number
+          requested_at?: string | null
+          resolved?: number
+          source?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "resolve_passes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      resume_submissions: {
+        Row: {
+          at: string
+          body: string | null
+          checks: NonNullable<Json>
+          file_bytes: number | null
+          file_kind: string
+          file_sha256: string | null
+          generator: string | null
+          id: number
+          job_id: string
+          mode: string
+          model_requests: number
+          outcome: string | null
+          pages: number | null
+          text_sha256: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          at?: string
+          body?: string | null
+          checks?: NonNullable<Json>
+          file_bytes?: number | null
+          file_kind?: string
+          file_sha256?: string | null
+          generator?: string | null
+          id?: never
+          job_id: string
+          mode: string
+          model_requests?: number
+          outcome?: string | null
+          pages?: number | null
+          text_sha256: string
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          body?: string | null
+          checks?: NonNullable<Json>
+          file_bytes?: number | null
+          file_kind?: string
+          file_sha256?: string | null
+          generator?: string | null
+          id?: never
+          job_id?: string
+          mode?: string
+          model_requests?: number
+          outcome?: string | null
+          pages?: number | null
+          text_sha256?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "resume_submissions_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "resume_submissions_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "resume_submissions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
       }
       resume_usage: {
         Row: {
@@ -2820,6 +3232,24 @@ export type Database = {
       is_active_member: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_app_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_board_host: { Args: { h: string }; Returns: boolean }
+      mail_reconcile: {
+        Args: {
+          p_job?: string
+          p_kind: string
+          p_message_id: string
+          p_rule?: string
+        }
+        Returns: Json
+      }
+      mail_refile: {
+        Args: {
+          p_category: string
+          p_evidence?: Json
+          p_job: string
+          p_message_id: string
+        }
+        Returns: Json
+      }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
       note_says_pressed: { Args: { note: string }; Returns: boolean }
       person_statements: { Args: { uid: string }; Returns: Json }
@@ -2837,6 +3267,10 @@ export type Database = {
       question_firm: { Args: { company: string }; Returns: string }
       question_for_person: { Args: { item: string }; Returns: boolean }
       question_key: { Args: { company?: string; q: string }; Returns: string }
+      question_key_cached: {
+        Args: { company?: string; q: string }
+        Returns: string
+      }
       question_key_matches: {
         Args: { cut: boolean; k: string; stop_key: string }
         Returns: boolean
@@ -2846,14 +3280,20 @@ export type Database = {
         Args: { held: string[]; k: string }
         Returns: boolean
       }
+      question_person_only_cached: {
+        Args: { held: string[]; k: string }
+        Returns: boolean
+      }
       question_person_topic: { Args: { k: string }; Returns: boolean }
       question_profile_field: { Args: { k: string }; Returns: string }
+      question_profile_field_cached: { Args: { k: string }; Returns: string }
       question_profile_field_named: { Args: { k: string }; Returns: string }
       question_settled_on_file: {
         Args: { field: string; k: string; p: Json }
         Returns: boolean
       }
       question_statement: { Args: { k: string }; Returns: string }
+      question_statement_cached: { Args: { k: string }; Returns: string }
       question_stops: {
         Args: { note: string }
         Returns: {
@@ -2890,6 +3330,7 @@ export type Database = {
         Returns: boolean
       }
       retention_unreferenced: { Args: { job: string }; Returns: boolean }
+      save_panel_summary: { Args: { p_body: Json }; Returns: boolean }
       schema_export: { Args: Record<PropertyKey, never>; Returns: Json }
       schema_report: { Args: Record<PropertyKey, never>; Returns: Json }
       set_fit_ranks: { Args: { p_ranks: Json }; Returns: number }

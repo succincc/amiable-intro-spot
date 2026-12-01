@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { addEligibleTitles } from "@/lib/setup.functions";
+import { addEligibleTitles, addTitle, titleSuggestions } from "@/lib/setup.functions";
 import { supabase } from "@/integrations/supabase/client";
+import { Switch } from "@/components/ui/switch";
 import { parseDailyCap, percentToScore, scoreToPercent, useStats, type Profile, type SearchConfig } from "@/hooks/use-mission-control";
 import { EmploymentTypesField, normalizeEmploymentTypes } from "./employment-types";
 import { TownField } from "./town-field";
@@ -34,27 +35,60 @@ const SOURCES = ["greenhouse", "lever", "ashby", "workday", "smartrecruiters", "
 
 export function SearchEssentials({ initial, profile, open = false, technical = false, onboarding = false }: { initial: SearchConfig; profile: Profile; open?: boolean; technical?: boolean; onboarding?: boolean }) {
   const eligible = useServerFn(addEligibleTitles);
+  const loadSuggestions = useServerFn(titleSuggestions);
+  const addOneTitle = useServerFn(addTitle);
   const [eligibleNote, setEligible] = useState<string | null>(null);
   const [clearedResumeTitles, setClearedResumeTitles] = useState(false);
+  const [addingTitle, setAddingTitle] = useState<string | null>(null);
   const qc = useQueryClient();
   const [s, setS] = useState<SearchConfig>(initial);
   const [homeCity, setHomeCity] = useState(profile.home_city ?? "");
   const stats = useStats();
+  const suggestionsQ = useQuery({
+    queryKey: ["title-suggestions"],
+    queryFn: () => loadSuggestions(),
+    refetchOnWindowFocus: false,
+  });
   const radius = s.radius_miles ?? 40;
   const set = <K extends keyof SearchConfig>(k: K, v: SearchConfig[K]) => setS((x) => ({ ...x, [k]: v }));
   const titles = s.titles ?? [];
   const locs = s.locations ?? [];
+  const remoteOnly = s.remote_only ?? false;
   const homeState = profile.home_state ?? profile.state ?? "home state";
   const autoPct = scoreToPercent(s.auto_apply_score, 6);
   const reviewPct = scoreToPercent(s.review_score, 4);
   const showResumeTitlesBanner = onboarding && titles.length > 0 && Boolean(profile.resume_text?.trim()) && !clearedResumeTitles;
+  const suggestedTitles = (suggestionsQ.data?.titles ?? []).filter(
+    (t) => !titles.some((existing) => existing.toLowerCase().trim() === t.toLowerCase().trim()),
+  );
+  const remoteOnlySwitch = (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={onboarding ? "remote-only-onboarding" : technical ? "remote-only-tech" : "remote-only-settings"}
+          checked={remoteOnly}
+          onCheckedChange={(checked) => set("remote_only", checked)}
+        />
+        <label htmlFor={onboarding ? "remote-only-onboarding" : technical ? "remote-only-tech" : "remote-only-settings"} className="text-xs">
+          I only want remote jobs
+        </label>
+      </div>
+    </div>
+  );
   const homeCityField = (
-    <Field
-      label="home city"
-      {...(onboarding ? { note: "On-site jobs are only found near where you live." } : {})}
-    >
-      <TownField className={inputCls} value={homeCity} onType={setHomeCity} onChoose={(place) => setHomeCity([place.city, place.state].filter(Boolean).join(", "))} />
-    </Field>
+    <div className="space-y-2">
+      <Field
+        label="home city"
+        note={
+          remoteOnly
+            ? "Only remote jobs will be searched; add a home city to see on-site jobs too."
+            : "On-site jobs are only found near where you live."
+        }
+      >
+        <TownField className={inputCls} value={homeCity} onType={setHomeCity} onChoose={(place) => setHomeCity([place.city, place.state].filter(Boolean).join(", "))} />
+      </Field>
+      {onboarding ? remoteOnlySwitch : null}
+    </div>
   );
   const titlesField = (
     <Field label="job titles to search" note="leave empty to let scoring judge everything — it costs more AI quota.">
@@ -73,10 +107,44 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
           const r = await eligible().catch(() => ({ ok: false as const, message: "Could not read the resume just now." }));
           if (!r.ok) return setEligible(r.message);
           set("titles", r.titles);
+          void qc.invalidateQueries({ queryKey: ["title-suggestions"] });
           setEligible(r.added ? `added ${r.added} roles your resume shows you could be hired for. remove any you do not want.` : "every role your resume shows is already on the list.");
         }}>+ ADD ELIGIBLE ROLES</Btn>
         <span className="text-muted-foreground">{eligibleNote ?? "reads your resume and adds every role you could be hired for"}</span>
       </div>
+      {suggestedTitles.length > 0 ? (
+        <div className="mt-2 space-y-1.5">
+          <div className="text-xs text-muted-foreground">More titles that match your resume</div>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestedTitles.map((t) => (
+              <button
+                key={t}
+                type="button"
+                disabled={addingTitle === t}
+                onClick={async () => {
+                  setAddingTitle(t);
+                  try {
+                    const res = await addOneTitle({ data: { title: t } });
+                    if (res.ok) {
+                      set("titles", res.titles);
+                      await Promise.all([
+                        qc.refetchQueries({ queryKey: ["title-suggestions"], type: "active" }),
+                        qc.invalidateQueries({ queryKey: ["settings"] }),
+                        qc.invalidateQueries({ queryKey: ["journey"] }),
+                      ]);
+                    }
+                  } finally {
+                    setAddingTitle(null);
+                  }
+                }}
+                className="border border-border px-2 py-0.5 text-xs hover:border-primary"
+              >
+                + {t}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </Field>
   );
   return (
@@ -95,6 +163,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
       <Field label={`search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} {...(stats.isPending ? {} : { note: `${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit` })}>
         <input type="range" min={0} max={100} className="w-full accent-primary" value={radius} onChange={(e) => set("radius_miles", Number(e.target.value))} />
       </Field>
+      {!onboarding ? remoteOnlySwitch : null}
       {technical ? <><div className="space-y-1">
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={s.same_state_only ?? false} onChange={(e) => set("same_state_only", e.target.checked)} />
@@ -159,6 +228,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
         const { id: _id, updated_at: _u, ...rest } = s;
         const { error } = await supabase.from("search_config").update({
           ...rest,
+          remote_only: remoteOnly,
           locations: effectiveLocs,
           daily_cap: cap,
           employment_types: normalizeEmploymentTypes(s.employment_types),

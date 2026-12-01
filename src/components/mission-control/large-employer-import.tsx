@@ -1,21 +1,44 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { LoaderCircle } from "lucide-react";
 
-import { Btn, Cursor, ErrorLine } from "./async-state";
+import { Btn, Cursor, ErrorLine, inputCls } from "./async-state";
 import { supabase } from "@/integrations/supabase/client";
+import { relTime } from "@/hooks/use-mission-control";
+import { getCompanySummary, listFailedEmployers } from "@/lib/companies.functions";
+import { PAGE_SIZE, showingLine, type CandidateStatus, type Cursor as PageCursor } from "@/lib/companylist";
 import { verifyCandidates } from "@/lib/engine.functions";
 import { importAllCandidates } from "@/lib/candidate-import";
 
 export function LargeEmployerImport({ canManage = true }: { canManage?: boolean }) {
   const qc = useQueryClient();
   const verify = useServerFn(verifyCandidates);
+  const loadFailed = useServerFn(listFailedEmployers);
+  const loadSummary = useServerFn(getCompanySummary);
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState("");
+  const [qInput, setQInput] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [status, setStatus] = useState<CandidateStatus>("failed");
+  const [failureClass, setFailureClass] = useState<string>("");
+  const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<Array<PageCursor | null>>([null]);
+  const [knownTotal, setKnownTotal] = useState<number | null>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setDebouncedQ(qInput.trim());
+      setPage(0);
+      setCursors([null]);
+      setKnownTotal(null);
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [qInput]);
+
   const stats = useQuery({
     queryKey: ["candidate-stats"],
     refetchInterval: busy ? 3000 : false,
@@ -25,16 +48,47 @@ export function LargeEmployerImport({ canManage = true }: { canManage?: boolean 
       return result.data;
     },
   });
+  const summary = useQuery({
+    queryKey: ["company-summary"],
+    queryFn: () => loadSummary(),
+    enabled: canManage,
+    refetchOnWindowFocus: false,
+  });
+  const currentCursor = cursors[page] ?? null;
   const failed = useQuery({
-    queryKey: ["failed-candidates"],
+    queryKey: ["failed-candidates", debouncedQ, status, failureClass, page],
+    enabled: canManage,
     refetchInterval: busy ? 5000 : false,
     queryFn: async () => {
-      const result = await supabase.from("company_candidates").select("id,name,note")
-        .eq("status", "failed").order("name");
-      if (result.error) throw result.error;
-      return result.data;
+      const res = await loadFailed({
+        data: {
+          q: debouncedQ,
+          status,
+          failureClass: failureClass || null,
+          after: currentCursor,
+        },
+      });
+      if (!res.ok) throw new Error(res.message ?? "Could not load failed employers.");
+      return res;
     },
   });
+
+  useEffect(() => {
+    if (page === 0 && failed.data && failed.data.total !== null) {
+      setKnownTotal(failed.data.total);
+    }
+  }, [page, failed.data]);
+
+  const failedByClass = summary.data?.catalogue?.["failed_by_class"];
+  const storedClasses =
+    failedByClass && typeof failedByClass === "object" && !Array.isArray(failedByClass)
+      ? (failedByClass as Record<string, unknown>)["stored"]
+      : null;
+  const classKeys =
+    storedClasses && typeof storedClasses === "object" && !Array.isArray(storedClasses)
+      ? Object.keys(storedClasses as Record<string, unknown>).sort()
+      : [];
+  const showClassDropdown = classKeys.length > 0 && failed.data?.classFilter !== "unavailable";
 
   async function start(retry = false) {
     if (running.current) return;
@@ -57,6 +111,7 @@ export function LargeEmployerImport({ canManage = true }: { canManage?: boolean 
       void qc.invalidateQueries({ queryKey: ["candidate-stats"] });
       void qc.invalidateQueries({ queryKey: ["failed-candidates"] });
       void qc.invalidateQueries({ queryKey: ["companies"] });
+      void qc.invalidateQueries({ queryKey: ["company-summary"] });
     }
   }
 
@@ -107,19 +162,97 @@ export function LargeEmployerImport({ canManage = true }: { canManage?: boolean 
       </div>
       {error ? <ErrorLine error={error} /> : null}
       {failed.error ? <ErrorLine error={failed.error} onRetry={() => void failed.refetch()} /> : null}
-      {failed.data?.length ? (
-        <div className="space-y-2">
-          <h3 className="text-xs text-muted-foreground">Failed employers ({failed.data.length})</h3>
-          <ul className="max-h-80 divide-y divide-border overflow-y-auto text-xs">
-            {failed.data.map((candidate) => (
-              <li key={candidate.id} className="py-2">
-                <div>{candidate.name}</div>
-                <div className="break-words text-destructive">{candidate.note ?? "No failure note recorded"}</div>
-              </li>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs text-muted-foreground">
+            Failed employers · {showingLine(1 + PAGE_SIZE * page, failed.data?.rows.length ?? 0, knownTotal)}
+          </h3>
+          <div className="flex flex-wrap gap-1 text-xs">
+            {(["failed", "pending"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => {
+                  setStatus(st);
+                  setPage(0);
+                  setCursors([null]);
+                  setKnownTotal(null);
+                }}
+                className={`border px-2 py-0.5 capitalize ${status === st ? "border-primary text-primary" : "border-border text-muted-foreground"}`}
+              >
+                {st}
+              </button>
             ))}
-          </ul>
+          </div>
         </div>
-      ) : null}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            className={`${inputCls} flex-1`}
+            placeholder="Search failed or pending employers"
+            aria-label="Search failed or pending employers"
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+          />
+          {showClassDropdown ? (
+            <select
+              aria-label="Filter by failure class"
+              className={`${inputCls} sm:w-56`}
+              value={failureClass}
+              onChange={(e) => {
+                setFailureClass(e.target.value);
+                setPage(0);
+                setCursors([null]);
+                setKnownTotal(null);
+              }}
+            >
+              <option value="">All classes</option>
+              {classKeys.map((cls) => (
+                <option key={cls} value={cls}>{cls}</option>
+              ))}
+            </select>
+          ) : null}
+        </div>
+        {failed.isPending ? (
+          <Cursor label="loading employers" />
+        ) : failed.data?.rows.length ? (
+          <>
+            <ul className="max-h-80 divide-y divide-border overflow-y-auto border border-border text-xs">
+              {failed.data.rows.map((candidate) => (
+                <li key={candidate.id} className="space-y-0.5 p-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">{candidate.name}</span>
+                    <span className="text-muted-foreground">
+                      {candidate.failure_class ?? "not classified yet"} · {candidate.checked_at ? relTime(candidate.checked_at) : "never checked"}
+                    </span>
+                  </div>
+                  <div className="break-words text-muted-foreground">{candidate.note ?? "No failure note recorded"}</div>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <Btn disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</Btn>
+              <span>{showingLine(1 + PAGE_SIZE * page, failed.data.rows.length, knownTotal)}</span>
+              <Btn
+                disabled={!failed.data.next}
+                onClick={() => {
+                  const nextCursor = failed.data?.next;
+                  if (!nextCursor) return;
+                  setCursors((prev) => {
+                    const copy = [...prev];
+                    copy[page + 1] = nextCursor;
+                    return copy;
+                  });
+                  setPage((p) => p + 1);
+                }}
+              >
+                Next
+              </Btn>
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">None</p>
+        )}
+      </div>
     </div>
   );
 }

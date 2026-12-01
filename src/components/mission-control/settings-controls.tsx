@@ -18,6 +18,9 @@ import {
   type Company, type Profile, type SearchConfig,
 } from "@/hooks/use-mission-control";
 import { addCompanyByUrl, syncAnswers } from "@/lib/engine.functions";
+import { getCompanySummary, listCompanies } from "@/lib/companies.functions";
+import { PAGE_SIZE, showingLine, type CompanyFilter, type Cursor as PageCursor, type Json } from "@/lib/companylist";
+import { sensitiveProvenance } from "@/lib/workauth.functions";
 import { listSiteAccounts, removeSiteAccount, saveSiteAccount } from "@/lib/site-accounts.functions";
 import { LargeEmployerImport } from "@/components/mission-control/large-employer-import";
 import { Button } from "@/components/ui/button";
@@ -36,6 +39,8 @@ import { ResumeUpload } from "./resume-upload";
 import { ResumesCard } from "./resumes-card";
 import { SearchEssentials } from "./search-essentials";
 import { DiscoverySources } from "./discovery-sources";
+import { VisibilityCard } from "./visibility-card";
+import { WorkAuthQuestions } from "./work-auth-questions";
 
 export function SettingsControls({ advanced = false, isOwner = false, gmailBanner = null }: { advanced?: boolean; isOwner?: boolean; gmailBanner?: { ok: boolean; text: string } | null }) {
   const navigate = useNavigate();
@@ -56,6 +61,7 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <EmailBlock initial={q.data.profile} open={false} />
       <Block title="Calling (optional, paid by the person)"><CallingExtra initial={q.data.profile as unknown as Record<string, unknown>} /></Block>
       <AgentBlock />
+      <VisibilityCard />
       <Block title="My archive"><ArchiveCard /></Block>
     </> : <>
       <ResumeUpload initial={q.data.profile} />
@@ -69,12 +75,15 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <EmailMeBlock initial={q.data.profile} />
       <NoticesCard />
       <Block title="Advanced settings">
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium">Your own AI key (optional)</h3>
-          <p className="text-xs text-muted-foreground">
-            Not needed. ApplyNow uses its shared free allowance for everyone; a key of your own only adds to your own allowance.
-          </p>
-          <AiKey />
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <h3 className="text-sm font-medium">Your own AI key (optional)</h3>
+            <p className="text-xs text-muted-foreground">
+              Not needed. ApplyNow uses its shared free allowance for everyone; a key of your own only adds to your own allowance.
+            </p>
+            <AiKey />
+          </div>
+          <VisibilityCard />
         </div>
       </Block>
       <div className="pt-2">
@@ -116,13 +125,46 @@ const SELECTS: Array<[keyof Profile, string, string[]]> = [
   ["race_ethnicity", "race / ethnicity", ["Decline to self-identify", "American Indian or Alaska Native", "Asian", "Black or African American", "Hispanic or Latino", "Native Hawaiian or Other Pacific Islander", "White", "Two or More Races"]],
 ];
 
+const SENSITIVE_FIELDS = new Set<string>([
+  "work_authorized",
+  "needs_sponsorship",
+  "citizenship",
+  "veteran_status",
+  "disability_status",
+  "gender",
+  "race_ethnicity",
+]);
+const PROVENANCE_LABEL: Record<string, string> = {
+  user_entered: "You entered this",
+  user_confirmed: "You confirmed this",
+  unknown: "Not confirmed yet: forms that ask wait for you",
+};
+
 export function ProfileBlock({ initial, contactOnly = false }: { initial: Profile; contactOnly?: boolean }) {
   const qc = useQueryClient();
   const sync = useServerFn(syncAnswers);
+  const loadProvenance = useServerFn(sensitiveProvenance);
+  const provQ = useQuery({
+    queryKey: ["sensitive-provenance"],
+    queryFn: () => loadProvenance(),
+    enabled: !contactOnly,
+    refetchOnWindowFocus: false,
+  });
+  const prov = provQ.data?.provenance ?? {};
   const [p, setP] = useState<Profile>(initial);
   const set = (k: keyof Profile, v: string | number | null) => setP((x) => ({ ...x, [k]: v }));
+  const missingUsAuth = !contactOnly && prov["work_authorized"] === "unknown";
+  const missingUsSponsor = !contactOnly && prov["needs_sponsorship"] === "unknown";
   return (
     <Block title="profile" open={contactOnly}>
+      {missingUsAuth || missingUsSponsor ? (
+        <WorkAuthQuestions
+          showAuthorized={missingUsAuth}
+          showSponsorship={missingUsSponsor}
+          currentAuthorized={prov["work_authorized"] === "unknown" ? null : (p.work_authorized ?? null)}
+          currentSponsorship={prov["needs_sponsorship"] === "unknown" ? null : (p.needs_sponsorship ?? null)}
+        />
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {TEXT_FIELDS.filter(([key]) => !contactOnly || ["full_name", "email", "phone"].includes(key)).map(([k, label]) => (
           <Field key={k} label={label} {...(k === "date_of_birth" ? { note: "Used only to work out whether you are 18 or over. Never typed into an employer's form." } : {})}>
@@ -147,13 +189,24 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
           </Field>
         ))}
         {!contactOnly ? <><Field label="salary expectation"><input type="number" className={inputCls} value={p.salary_expectation ?? ""} onChange={(e) => set("salary_expectation", e.target.value ? Number(e.target.value) : null)} /></Field>
-        {SELECTS.map(([k, label, opts]) => (
-          <Field key={k} label={label}>
-            <select className={inputCls} value={(p[k] as string) ?? opts[0]} onChange={(e) => set(k, e.target.value)}>
-              {opts.map((o) => <option key={o}>{o}</option>)}
-            </select>
-          </Field>
-        ))}</> : null}
+        {SELECTS.map(([k, label, opts]) => {
+          const isSensitive = SENSITIVE_FIELDS.has(k);
+          const status = isSensitive ? prov[k] : undefined;
+          const noteText = status ? PROVENANCE_LABEL[status] : undefined;
+          const currentVal = status === "unknown" ? "" : ((p[k] as string) ?? (isSensitive ? "" : opts[0]));
+          return (
+            <Field key={k} label={label} {...(noteText ? { note: noteText } : {})}>
+              <select
+                className={inputCls}
+                value={currentVal}
+                onChange={(e) => set(k, e.target.value || null)}
+              >
+                {isSensitive ? <option value="">Not confirmed yet</option> : null}
+                {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </Field>
+          );
+        })}</> : null}
       </div>
       <SaveLine onSave={async () => {
         // Fields owned by other sections are left out so a stale copy here never overwrites them.
@@ -167,6 +220,7 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
         // Every waiting question is gone through again with what was just saved.
         void sync().catch(() => undefined);
         void qc.invalidateQueries({ queryKey: ["journey"] });
+        void qc.invalidateQueries({ queryKey: ["sensitive-provenance"] });
       }} />
     </Block>
   );
@@ -268,50 +322,227 @@ const ATS_URL: Record<string, (t: string) => string> = {
   workable: (t) => `apply.workable.com/${t}`,
 };
 
+function fmtNum(v: unknown): string {
+  return typeof v === "number" && Number.isFinite(v) ? v.toLocaleString("en-US") : "—";
+}
+
+function asObj(v: Json | undefined): Record<string, Json> | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Json>) : null;
+}
+
+const COMPANY_FILTER_CHIPS: Array<{ key: CompanyFilter; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "monitored", label: "Monitored" },
+  { key: "hiring", label: "Hiring" },
+  { key: "paused", label: "Paused" },
+  { key: "errors", label: "Errors" },
+];
+
 function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
   const qc = useQueryClient();
+  const loadSummary = useServerFn(getCompanySummary);
+  const loadList = useServerFn(listCompanies);
+  const addByUrl = useServerFn(addCompanyByUrl);
+
+  const [qInput, setQInput] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [filter, setFilter] = useState<CompanyFilter>("all");
+  const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<Array<PageCursor | null>>([null]);
+  const [knownTotal, setKnownTotal] = useState<number | null>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setDebouncedQ(qInput.trim());
+      setPage(0);
+      setCursors([null]);
+      setKnownTotal(null);
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [qInput]);
+
+  const summaryQ = useQuery({
+    queryKey: ["company-summary"],
+    queryFn: () => loadSummary(),
+    refetchOnWindowFocus: false,
+  });
+
+  const currentCursor = cursors[page] ?? null;
   const q = useQuery({
-    queryKey: ["companies"],
-    queryFn: async (): Promise<Company[]> => {
-      const { data, error } = await supabase.from("companies").select("*").order("name");
-      if (error) throw error;
-      return data ?? [];
+    queryKey: ["companies", debouncedQ, filter, page],
+    queryFn: async () => {
+      const res = await loadList({ data: { q: debouncedQ, filter, after: currentCursor } });
+      if (!res.ok) throw new Error(res.message ?? "Could not load companies.");
+      return res;
     },
   });
-  const addByUrl = useServerFn(addCompanyByUrl);
+
+  useEffect(() => {
+    if (page === 0 && q.data && q.data.total !== null) {
+      setKnownTotal(q.data.total);
+    }
+  }, [page, q.data]);
+
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["companies"] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["companies"] });
+    void qc.invalidateQueries({ queryKey: ["company-summary"] });
+  };
+
+  const mine = summaryQ.data?.mine ?? null;
+  const catalogue = summaryQ.data?.catalogue ?? null;
+  const cold = asObj(catalogue?.["cold"]);
+  const candidates = asObj(catalogue?.["candidates"]);
+  const failedByClass = asObj(catalogue?.["failed_by_class"]);
+  const storedClassObj = asObj(failedByClass?.["stored"]);
+  const estimatedClassObj = asObj(failedByClass?.["estimated"]);
+  const titleCount = mine ? fmtNum(mine.employer_records) : "—";
 
   return (
-    <Block title={`companies (${q.data?.length ?? 0})`}>
-      <LargeEmployerImport canManage={isOwner} />
-      {err ? <ErrorLine error={err} /> : null}
-      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} /> : (
-        <div className="divide-y divide-border border border-border text-xs">
-          <div className="flex items-center gap-2 px-2 py-1 text-muted-foreground">
-            <span className="w-3" /><span className="flex-1">company</span><span>portal</span>
-            <span className="w-10 text-right">jobs</span><span className="w-8 text-right">pulled</span><span className="w-3" />
+    <Block title={`companies (${titleCount})`}>
+      {mine ? (
+        <div className="space-y-0.5 text-xs">
+          <div>
+            monitored {fmtNum(mine.monitored)} · hiring {fmtNum(mine.hiring)} · eligible vacancies {fmtNum(mine.eligible_vacancies)} · applications submitted {fmtNum(mine.applications_submitted)}
           </div>
-          {q.data?.map((c) => (
-            <div key={c.id} className="flex items-center gap-2 px-2 py-1.5">
-              <input type="checkbox" checked={c.enabled ?? true} onChange={async (e) => {
-                await supabase.from("companies").update({ enabled: e.target.checked }).eq("id", c.id); refresh();
-              }} />
-              <span className="min-w-0 flex-1 truncate">{c.name}{c.last_error ? <span className="block truncate text-destructive">{c.last_error}</span> : null}</span>
-              <span className="text-cyan">{c.ats}</span>
-              <span className="hidden max-w-48 truncate text-muted-foreground sm:block">{c.careers_url ?? ATS_URL[c.ats]?.(c.token) ?? c.token}</span>
-              <span className="w-10 text-right text-muted-foreground">{c.job_count ?? 0}</span>
-              <span className="w-8 text-right text-muted-foreground" title="last pulled">{relTime(c.last_pulled)}</span>
-              <button className="text-destructive" onClick={async () => {
-                if (!confirm(`Remove ${c.name}?`)) return;
-                await supabase.from("companies").delete().eq("id", c.id); refresh();
-              }}>x</button>
+          <div className="text-muted-foreground">
+            as of {mine.as_of ? relTime(mine.as_of) : "—"} · {mine.source}
+          </div>
+        </div>
+      ) : summaryQ.error ? (
+        <ErrorLine error={summaryQ.error} onRetry={() => void summaryQ.refetch()} />
+      ) : null}
+
+      {catalogue ? (
+        <div className="space-y-2 border border-border bg-card p-3 text-xs">
+          <h3 className="font-medium">Catalogue</h3>
+          {cold ? (
+            <div className="space-y-0.5 border-b border-border pb-2">
+              <div>
+                Cold-tier employers: {fmtNum(cold["east_coast"] ?? cold["total"])} East Coast · {fmtNum(cold["nj"])} NJ · {fmtNum(cold["with_website"])} with a website
+              </div>
+              <div className="text-muted-foreground">
+                published-release manifest{typeof cold["as_of"] === "string" ? ` · ${relTime(cold["as_of"])}` : ""} — Cold records are candidates: not verified employers, not actively hiring.
+              </div>
             </div>
-          ))}
+          ) : null}
+          {candidates ? (
+            <div className="space-y-0.5 border-b border-border pb-2">
+              <div>
+                Candidates: resolved {fmtNum(candidates["resolved"])} · failed {fmtNum(candidates["failed"])} · pending {fmtNum(candidates["pending"])} · skipped {fmtNum(candidates["skipped"])} · verified careers pages {fmtNum(candidates["verified_careers_pages"])}
+                {candidates["pending_never_checked"] !== undefined || candidates["pending_checked_before"] !== undefined
+                  ? ` · pending never checked ${fmtNum(candidates["pending_never_checked"])} · checked before ${fmtNum(candidates["pending_checked_before"])}`
+                  : ""}
+              </div>
+              <div className="text-muted-foreground">
+                {typeof candidates["source"] === "string" ? candidates["source"] : "production measurement"}
+              </div>
+            </div>
+          ) : null}
+          {failedByClass ? (
+            <div className="space-y-1">
+              <div className="font-medium">Failed by class</div>
+              {storedClassObj && Object.keys(storedClassObj).length > 0 ? (
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {Object.entries(storedClassObj).map(([k, v]) => <span key={k}>{k}: {fmtNum(v)}</span>)}
+                  </div>
+                  <div className="text-muted-foreground">production measurement (stored class)</div>
+                </div>
+              ) : null}
+              {estimatedClassObj && Object.keys(estimatedClassObj).length > 0 ? (
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    {Object.entries(estimatedClassObj).map(([k, v]) => <span key={k}>{k}: {fmtNum(v)}</span>)}
+                  </div>
+                  <div className="text-muted-foreground">estimate (class read from the note)</div>
+                </div>
+              ) : null}
+              {failedByClass["unclassified"] !== undefined ? (
+                <div className="text-muted-foreground">unclassified: {fmtNum(failedByClass["unclassified"])}</div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <LargeEmployerImport canManage={isOwner} />
+
+      <div className="space-y-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <input
+            className={`${inputCls} flex-1`}
+            placeholder="Search companies"
+            aria-label="Search companies"
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-1 text-xs">
+            {COMPANY_FILTER_CHIPS.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => {
+                  setFilter(chip.key);
+                  setPage(0);
+                  setCursors([null]);
+                  setKnownTotal(null);
+                }}
+                className={`border px-2 py-1 ${filter === chip.key ? "border-primary text-primary" : "border-border text-muted-foreground"}`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} /> : (
+        <div className="space-y-2">
+          <div className="divide-y divide-border border border-border text-xs">
+            <div className="flex items-center gap-2 px-2 py-1 text-muted-foreground">
+              <span className="w-3" /><span className="flex-1">company</span><span>portal</span>
+              <span className="w-10 text-right">jobs</span><span className="w-8 text-right">pulled</span><span className="w-3" />
+            </div>
+            {q.data?.rows.map((c) => (
+              <div key={c.id} className="flex items-center gap-2 px-2 py-1.5">
+                <input type="checkbox" checked={c.enabled ?? true} onChange={async (e) => {
+                  await supabase.from("companies").update({ enabled: e.target.checked }).eq("id", c.id); refresh();
+                }} />
+                <span className="min-w-0 flex-1 truncate">{c.name}{c.last_error ? <span className="block truncate text-destructive">{c.last_error}</span> : null}</span>
+                <span className="text-cyan">{c.ats}</span>
+                <span className="hidden max-w-48 truncate text-muted-foreground sm:block">{c.careers_url ?? ATS_URL[c.ats]?.(c.token) ?? c.token}</span>
+                <span className="w-10 text-right text-muted-foreground">{c.job_count ?? 0}</span>
+                <span className="w-8 text-right text-muted-foreground" title="last pulled">{relTime(c.last_pulled)}</span>
+                <button className="text-destructive" onClick={async () => {
+                  if (!confirm(`Remove ${c.name}?`)) return;
+                  await supabase.from("companies").delete().eq("id", c.id); refresh();
+                }}>x</button>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <Btn disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</Btn>
+            <span>{showingLine(1 + PAGE_SIZE * page, q.data?.rows.length ?? 0, knownTotal)}</span>
+            <Btn
+              disabled={!q.data?.next}
+              onClick={() => {
+                const nextCursor = q.data?.next;
+                if (!nextCursor) return;
+                setCursors((prev) => {
+                  const copy = [...prev];
+                  copy[page + 1] = nextCursor;
+                  return copy;
+                });
+                setPage((p) => p + 1);
+              }}
+            >
+              Next
+            </Btn>
+          </div>
         </div>
       )}
       <form className="space-y-2" onSubmit={async (e) => {

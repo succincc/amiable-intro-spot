@@ -890,3 +890,7 @@ name, `failure_class` (or 'not classified yet'), the note in muted text, when
 it was last checked. Keep the counts in the import's header from
 `v_candidate_stats`. Change no file outside `src/components` and
 `src/routes/_authenticated`."
+
+## 19. OVERDRIVE interface components
+
+Added by `docs/LOVABLE-OVERDRIVE.md` Part 4: `AvailabilityCard` (`availability-card.tsx`), `WorkAuthQuestions` (`work-auth-questions.tsx`), `ResolveAllCard` (`resolve-all-card.tsx`), `StandingAnswersCard` (`standing-answers-card.tsx`), `EmployerAddressesCard` (`employer-addresses-card.tsx`), `RejectionsCard` (`rejections-card.tsx`), `JobDetailMeta` (`job-detail-meta.tsx`), `VisibilityCard` (`visibility-card.tsx`), and `QueueWatchCard` (`queue-watch-card.tsx`).

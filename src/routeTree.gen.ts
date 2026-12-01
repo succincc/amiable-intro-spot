@@ -21,6 +21,7 @@ import { Route as AuthenticatedJobsRouteImport } from './routes/_authenticated/j
 import { Route as AuthenticatedPracticeRouteImport } from './routes/_authenticated/practice'
 import { Route as AuthenticatedReviewRouteImport } from './routes/_authenticated/review'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
+import { Route as PSlugRouteImport } from './routes/p/$slug'
 import { Route as ApiPublicAccessRequestRouteImport } from './routes/api/public/access/request'
 import { Route as ApiPublicCronSealRouteImport } from './routes/api/public/cron/seal'
 import { Route as ApiPublicCronSweepRouteImport } from './routes/api/public/cron/sweep'
@@ -92,6 +93,11 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const PSlugRoute = PSlugRouteImport.update({
+  id: '/p/$slug',
+  path: '/p/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAccessRequestRoute = ApiPublicAccessRequestRouteImport.update({
   id: '/api/public/access/request',
   path: '/api/public/access/request',
@@ -162,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/practice': typeof AuthenticatedPracticeRoute
   '/review': typeof AuthenticatedReviewRoute
   '/settings': typeof AuthenticatedSettingsRoute
+  '/p/$slug': typeof PSlugRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
   '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
@@ -186,6 +193,7 @@ export interface FileRoutesByTo {
   '/practice': typeof AuthenticatedPracticeRoute
   '/review': typeof AuthenticatedReviewRoute
   '/settings': typeof AuthenticatedSettingsRoute
+  '/p/$slug': typeof PSlugRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
   '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
@@ -212,6 +220,7 @@ export interface FileRoutesById {
   '/_authenticated/practice': typeof AuthenticatedPracticeRoute
   '/_authenticated/review': typeof AuthenticatedReviewRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
+  '/p/$slug': typeof PSlugRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
   '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
@@ -238,6 +247,7 @@ export interface FileRouteTypes {
     | '/practice'
     | '/review'
     | '/settings'
+    | '/p/$slug'
     | '/api/public/access/request'
     | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
@@ -262,6 +272,7 @@ export interface FileRouteTypes {
     | '/practice'
     | '/review'
     | '/settings'
+    | '/p/$slug'
     | '/api/public/access/request'
     | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
@@ -287,6 +298,7 @@ export interface FileRouteTypes {
     | '/_authenticated/practice'
     | '/_authenticated/review'
     | '/_authenticated/settings'
+    | '/p/$slug'
     | '/api/public/access/request'
     | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
@@ -304,6 +316,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   PrivacyRoute: typeof PrivacyRoute
+  PSlugRoute: typeof PSlugRoute
   ApiPublicAccessRequestRoute: typeof ApiPublicAccessRequestRoute
   ApiPublicCronSealRoute: typeof ApiPublicCronSealRoute
   ApiPublicCronSweepRoute: typeof ApiPublicCronSweepRoute
@@ -402,6 +415,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings'
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/p/$slug': {
+      id: '/p/$slug'
+      path: '/p/$slug'
+      fullPath: '/p/$slug'
+      preLoaderRoute: typeof PSlugRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/access/request': {
       id: '/api/public/access/request'
@@ -514,6 +534,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   PrivacyRoute: PrivacyRoute,
+  PSlugRoute: PSlugRoute,
   ApiPublicAccessRequestRoute: ApiPublicAccessRequestRoute,
   ApiPublicCronSealRoute: ApiPublicCronSealRoute,
   ApiPublicCronSweepRoute: ApiPublicCronSweepRoute,
