@@ -60,6 +60,9 @@ import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
+import { legalTopic, workAuthFromFacts, factAsked } from "./legaltopic.mjs";
+import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
+import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
 
 // ---------------------------------------------------------------------------
@@ -294,6 +297,14 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   let t = "other";
   try { t = topicOf(question, company); } catch { t = "other"; }
   if (PROTECTED.has(t) && (r.source === "preference" || r.source === "generated")) return { ok: false, why: `a protected topic (${t}) from a preference or prose` };
+  // Operation Zero Blockers (held-out, agent ENG): the meaning, not only the topic's usual wording (legaltopic.mjs).
+  const lt = legalTopic(question, company);
+  if (lt && !PROTECTED.has(t)) {
+    if (r.source === "generated" || (r.source === "preference" && lt !== "age")) return { ok: false, why: `a legally significant matter (${lt}) from a preference or prose` };
+    if (/\b(terms|acknowledg\w*|within applying|authori[sz]ation to apply)\b/i.test(String(r.why ?? ""))) return { ok: false, why: `a legally significant matter (${lt}) read as an acknowledgement` };
+    const need = { workauth: ["work_authorized"], sponsorship: ["needs_sponsorship"], citizenship: ["citizenship"] }[lt] ?? [];
+    if (ctx.facts && need.length && !/own answer/i.test(String(r.why ?? "")) && need.some((f) => !String(ctx.facts[f] ?? "").trim())) return { ok: false, why: "a work-rights or citizenship fact the person has not said" };
+  }
   // Work rights and citizenship stand only on the person's word (M's
   // provenance.mjs): the person's own answer to this meaning, or every fact
   // the answer rests on said by them. ctx.facts is sensitiveFacts().
@@ -395,7 +406,9 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   // An acceptance box ("I agree to the terms", "acceptTermsAndAgreements", a bare "Privacy Policy"), never a question
   // about an agreement the person may be party to ("Are you bound by a non-compete agreement?": the answer path's).
   const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
-    && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k);
+    && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k)
+    // A legally significant matter is never an acknowledgement, whatever word it uses ("lawfully accept employment").
+    && !factAsked(question, company);
   // A question one of the standing answers owns ("do you agree to a drug screening?") is theirs, not an acknowledgement.
   // The accuracy attestation is within applying (acknowledged), unless the person said No to it as a standing answer.
   const owned = standingAsked(question, company).filter((key) => key !== "accuracy_attestation" || standingOf(p).accuracy_attestation?.value === "No");
@@ -449,6 +462,35 @@ export function resolveQuestion(question0, options = [], ctx0 = {}) {
   if (fi && (fi.override || r.source === "person" || (r.source === "generated" && !r.answer))) {
     if (fi.answer) r = { source: fi.source, answer: fi.answer, ask: null, modelCalls: 0, why: fi.why };
     else { r = { source: "person", answer: null, ask: fi.ask ?? base, modelCalls: 0, why: fi.why }; base = fi.ask ?? base; }
+  }
+  // Operation Zero Blockers (held-out, agent ENG): work authorization in any wording ("lawfully accept employment ...
+  // without restriction", "legally entitled", "right to work") goes to the person's confirmed facts, with its polarity;
+  // U.S. only; none said: the person. Never an acknowledgement or a configured default.
+  {
+    let t0 = "other";
+    try { t0 = topicOf(question, company); } catch { t0 = "other"; }
+    if (legalTopic(question, company) === "workauth" && !["workauth", "sponsorship", "citizenship"].includes(t0) && !(r.source === "verified" && /own answer/i.test(String(r.why ?? "")))) {
+      const facts = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
+      const w = workAuthFromFacts(question, facts, company);
+      const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) : w.answer) : null;
+      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: "fact:work_authorized", modelCalls: 0, why: "work authorization the person has not said, or asked of another country or with a condition" };
+      base = r.ask ?? base;
+    }
+  }
+  // Operation Zero Blockers (agent 1): a profile field asked as a question (a name, the address, where the person
+  // lives, the confirmed work authorization asked as eligibility): the profile's own value (fieldanswer.mjs).
+  // Withheld in the pass by default (ZB_FIELD_RELEASE=1 turns it on): a released posting the live applier does not
+  // fill is parked again, or pressed with the box empty (e2e 46764767219, prior employment); these readings are
+  // unit-tested and reach the applier through applierAnswer, but not yet proven end to end. The analyzer counts them.
+  const fieldRelease = ctx.fieldRelease ?? String(process.env.ZB_FIELD_RELEASE ?? "") === "1";
+  if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer))) {
+    const f = fieldAnswer(question, lines, p, ctx.facts ?? {});
+    if (f) r = { source: "verified", answer: f.answer, ask: null, modelCalls: 0, why: f.why };
+  }
+  // A previous employer's address box: settled where the applier types every block from the person's stored rows.
+  if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
+    const h = historyAddressesReady(ctx.employerAddresses, ctx.roles, { addressFor, rolesFrom }, p.street || p.address ? { street: p.street ?? p.address, city: p.city, zip: p.postal_code } : null);
+    if (h) r = { source: "verified", answer: "the previous employers' addresses on file", ask: null, modelCalls: 0, why: h.why, typedByApplier: true };
   }
   // The person's own standing answer outranks a configured default of the
   // applier's option rules; where it does not fit this list, the person.
@@ -682,7 +724,9 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   }
   const jobs = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000).catch(() => [])) ?? [];
   const every = (await allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch(() => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000).catch(() => []))) ?? [];
-  const roles = (await db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => []))) ?? [];
+  const roles = (await db("experience?select=company,title,start_date,end_date,details,location&limit=60").catch(() => db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => [])))) ?? [];
+  // The person's previous employers' addresses (employerhistory.mjs; null where the table is not there).
+  const employerAddresses = await loadStored(db).catch(() => null);
   const [search] = (await db("search_config?select=*&limit=1").catch(() => [])) ?? [];
   const held = heldFacts(profileRow, marks);
   // Sensitive facts only where the person said them (M's provenance.mjs).
@@ -695,7 +739,7 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
   return {
     profileRow, marks, jobs, every, held, at, said, columns: opt, provenance,
-    ctx: { profile: { ...asVerified(profileRow, held), ...facts, statements: said }, facts, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
+    ctx: { profile: { ...asVerified(profileRow, held), ...facts, statements: said }, facts, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, employerAddresses, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
   };
 }
 
@@ -977,6 +1021,11 @@ export function applierAnswer(label, p = {}, prefs = null, roles = []) {
   // citizenship said, a licence by its letters, a grade average on the resume, how the posting was found.
   try {
     const f = formIntelAnswer(label, [], { profile: p ?? {}, posting: { source: p?.posting_source ?? null, url: p?.posting_url ?? null, company: p?.posting_company ?? "" }, company: String(p?.posting_company ?? "") });
+    if (f?.answer) return f.answer;
+  } catch { /* nothing */ }
+  // Operation Zero Blockers: a profile field asked as a question; never a work-rights fact from here (facts: none).
+  try {
+    const f = fieldAnswer(label, [], p ?? {}, {});
     if (f?.answer) return f.answer;
   } catch { /* nothing */ }
   // The readings this pass adds, so a posting it released is filled as it

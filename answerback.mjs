@@ -24,6 +24,7 @@ import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
 // declined where the form offers it, in-house prose, every answer checked again.
 import { resolvePosting, mayRelease, loadProse, consolidate, keepPass, sensitiveFacts } from "./resolveall.mjs";
 import { selfIdPrefs } from "./selfid.mjs";
+import { loadStored } from "./employerhistory.mjs";
 
 /**
  * { db, profile, rawProfile, roles, answers, search, marks, submitColumn, reofferColumn, model,
@@ -63,7 +64,10 @@ export async function answerableBack(o) {
   }
   const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   await loadProse().catch(() => null);
-  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.rawProfile ?? o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null, ...(facts ? { facts } : {}) };
+  // Operation Zero Blockers: the person's previous employers' addresses (employerhistory.mjs; null without the table),
+  // so a work-history address box settles in the rounds as in the button's pass.
+  const employerAddresses = o.employerAddresses ?? (await loadStored(db).catch(() => null));
+  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.rawProfile ?? o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null, employerAddresses, ...(facts ? { facts } : {}) };
   const plans = [];
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))

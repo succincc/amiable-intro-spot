@@ -11387,5 +11387,133 @@ if (process.features?.typescript) {
       /const own = ownerRound\(\) \? String\(process\.env\.APPLYPILOT_PASSWORD \?\? ""\) : "";/.test(src), /portalPassword[\s\S]{0,400}AP_PASSWORD/.test(src.slice(src.indexOf("function portalPassword"), src.indexOf("function portalPassword") + 600))],
     [true, false, true, false]);
 }
+{
+  // Operation Zero Blockers (agent 1): the backlog analyzer (backlogclass.mjs), read-only, counts and hashes only.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  process.env.BACKLOGCLASS_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const bl = await import("./backlogclass.mjs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\n";
+  const tables = {
+    profile: [{ id: 1, resume_text: resume }], review_marks: [], search_config: [{}],
+    answers: [{ q_key: "what is your favourite colour", question: "What is your favourite colour?", answer: "Blue", confirmed: true, provenance: "person" }],
+    experience: [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: null }],
+    jobs: [
+      { id: "j1", company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Stopped on: Have you ever been employed by Globex?; Will you now or in the future require visa sponsorship?" },
+      { id: "j2", company: "Initech", status: "needs_help", help_reason: "incomplete", last_error: "Stopped on: What is your favourite colour?" },
+      { id: "j3", company: "Vandelay", status: "needs_help", help_reason: "incomplete", last_error: "Stopped on: Do you have a forklift certification from Ohio?" },
+    ],
+  };
+  const db = async (path) => { const t = path.split("?")[0]; return t === "jobs" && /limit=1$/.test(path) ? [] : tables[t] ?? []; };
+  const rec = await ra.readRecord(db, {});
+  const plans = rec.jobs.map((job) => ({ job, plan: ra.resolvePosting(job, rec.ctx) }));
+  const items = bl.classifyItems(plans, rec);
+  const all = bl.counterfactuals(rec.ctx)["all of the above together"];
+  const r = bl.reportLines(plans, rec, { noStops: 0 });
+  check("backlogclass: each blocking question in one class; the personal facts named, with why; one-offs by hash; the counterfactual frees only with every fact; no words of a question or an employer in the lines",
+    [items.map((i) => `${i.jobId} ${i.cls}`), items.find((i) => i.cls.includes("prior"))?.why, ra.resolvePosting(rec.jobs[0], all).answerable, r.releasable, r.blocked,
+      r.lines.some((l) => /globex|vandelay|forklift|colour|sponsorship\?/i.test(l)), r.lines.some((l) => /q-[0-9a-f]{5}/.test(l)),
+      bl.faultyParse("address line n address line n public-candidate-work-history-address-n-"), bl.faultyParse("first name first_name"), bl.faultyParse("enter search query q"), bl.faultyParse("Why do you want this job?")],
+    [["j1 personal: prior employment at this employer", "j1 personal: U.S. visa sponsorship", "j2 settled now: on record", "j3 one-off"], "the complete-history statement not confirmed", true, 1, 2,
+      false, true, "work history: a previous employer's address", "a field id read as part of the question", "a search box or the site's own control", null]);
+}
+{
+  // Operation Zero Blockers (agent 1): prior employment in the wordings production parked on (priorfamily.mjs), answered
+  // "No" only under the confirmed complete-history statement and where no name of the employer's may be on the resume.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const { priorFamily } = await import("./priorfamily.mjs");
+  const ap = await import("./answerpath.mjs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\nSales Associate | Fabrikam Inc | 2015 - 2018\n";
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }, { company: "Fabrikam Inc", title: "Sales Associate", start_date: "2015-01", end_date: "2018-01" }];
+  const ctx = (company, statements = { resume_complete: "Yes" }, at = "2026-12-01T00:00:00Z") => ({ profile: { resume_text: resume, statements, posting_company: company }, roles, answers: [], selfid: {}, at: { resume_complete: at } });
+  const C = "Globex";
+  const family = [
+    `Have you previously worked for Globex as an employee (not as a contractor)?`, `Have you previously been employed or contracted by Globex Inc., or any of its affiliates?`,
+    `Have you previously been or are you currently employed by Globex?`, `Have you ever worked for Globex in any capacity such as an employee, contractor or intern?`,
+    `Have you been previously employed by our company or any subsidiaries of our company?`, `Are you a current or previous Globex employee?`,
+    `Have you previously or are you currently engaged with Globex as a contractor or employee?`, `Have you previously worked at or consulted for Globex?`,
+    `Are you a previous worker or contractor of Globex or its subsidiaries?`, `Have you previously worked for Globex? By answering yes, you will be routed to the internal application.`,
+    `Please select yes if you have been employed by Globex or any of its affiliates.`, `Are you now or have you ever been a Globex employee?`, `Are you a former Globex team member?`,
+    `Have you previously worked for Globex? If you currently work for Globex, please apply internally.`, `Have you previously worked for this organization?`,
+  ];
+  const never = [
+    `Have you ever worked for Globex or any of Globex's predecessor companies?`, `Have you worked for Globex, including any company acquired by Globex?`, `Have you ever worked for Globex or any of our legacy organizations?`,
+    `Have you ever been employed by the federal government, a contractor of the federal government?`, `Have you ever applied to Globex before?`, `Do you have relatives employed by Globex?`,
+    `Have you ever been employed by a competitor of Globex?`, `Have you worked with Globex products?`, `Have you ever been employed by a staffing agency placed at Globex?`, `Have you ever interviewed with Globex?`,
+    `Have you worked for Globex? If so, when?`, `Have you previously worked for Globex? If yes, please provide dates.`, `Have you ever been employed by Globex or any of`,
+  ];
+  const no = (q, c = ctx(C)) => ra.resolveQuestion(q, ["Yes", "No"], c).answer ?? null;
+  // Recognized as prior employment (one item, statement:resume_complete), but not answered: the live applier does not
+  // fill these wordings yet (e2e 46764767219), so a posting is never released on them.
+  check("priorfamily: every production wording recognized as prior employment at this employer (one item), and not yet answered by the pass",
+    [family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
+    [family.map((q) => (ap.priorEmploymentStrict(q, C) ? "No" : null)), family.map(() => true), family.map(() => "statement:resume_complete")]);
+  check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
+    never.map((q) => no(q)), never.map(() => null));
+  check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
+    [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
+      no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")),
+      no("Have you ever been employed by Globex Inc.?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")), ap.askOf("Are you a former Globex team member?", C)],
+    ["Yes", null, "Yes", null, null, "No", "statement:resume_complete"]);
+}
+{
+  // Operation Zero Blockers (agent 1): profile fields asked as questions (fieldanswer.mjs), answer side only.
+  const { fieldAnswer } = await import("./fieldanswer.mjs");
+  const p = { full_name: "Pat Q Example", email: "pat@example.org", phone: "555-010-0000", city: "Edison", state: "New Jersey", postal_code: "08817", country: "United States" };
+  const a = (q, o = [], pp = p, f = {}) => fieldAnswer(q, o, pp, f)?.answer ?? null;
+  check("fieldanswer: the profile's own value for a field read as a question; a state list only when every item is a state; EU residence from the country; eligibility only from the confirmed fact; nothing else",
+    [a("first name first_name"), a("Last Name *"), a("Email"), a("State", ["NY", "NJ", "PA"]), a("State", ["New York", "New Jersey"]), a("Country", ["Canada", "United States of America"]), a("Where do you currently reside?"),
+      a("Are you located in New Jersey, New York, or Pennsylvania?", ["Yes", "No"]), a("Are you located in Ohio or Texas?", ["Yes", "No"]), a("Are you located in New York?", ["Yes", "No"]), a("Are you located in the Bay Area?", ["Yes", "No"]),
+      a("Are you an EU resident?", ["Yes", "No"]), a("Are you an EU resident?", ["Yes", "No"], { ...p, country: "" }), a("Are you a citizen of the European Union?", ["Yes", "No"]),
+      a("Are you legally eligible for employment in the United States?", ["Yes", "No"]), a("Are you legally eligible for employment in the United States?", ["Yes", "No"], p, { work_authorized: "Yes" }),
+      a("Are you legally eligible for employment in the United States?", ["Yes", "No"], { ...p, work_authorized: "Yes" }), a("Will you require sponsorship?", ["Yes", "No"], p, { work_authorized: "Yes" }), a("First Name", [], { full_name: "Pat" }), a("Middle Name")],
+    ["Pat", "Example", "pat@example.org", "NJ", "New Jersey", "United States of America", "Edison, NJ", "Yes", "No", null, null, "No", null, null, null, "Yes", null, null, null, null]);
+}
+{
+  // Operation Zero Blockers (agent 1): a previous employer's address box settles only where every block is typeable from the person's own rows.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const { employerKey } = await import("./employerhistory.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "", location: "Edison, NJ" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01", location: "Newark, NJ" }];
+  const row = (c, city, status = "confirmed", street = "1 Main St") => ({ employer_key: employerKey(c), employer: c, status, street, city, region: "NJ", postal_code: "08817" });
+  const q = "address line n address line n public-candidate-work-history-address-n-";
+  const base = { profile: { resume_text: "", posting_company: "Globex", city: "Edison", street: "9 Home Rd", postal_code: "08817" }, roles, answers: [], selfid: {}, at: {} };
+  const src = (st) => ra.resolveQuestion(q, [], { ...base, employerAddresses: st, fieldRelease: true }).source;
+  check("work-history address: settled only when every previous employer's block is typeable (confirmed or resolved), never the person's home, never with the table missing",
+    [src(null), src([row("Northwind Traders", "Edison")]), src([row("Northwind Traders", "Edison"), row("Contoso Ltd", "Newark")]), src([row("Northwind Traders", "Edison"), row("Contoso Ltd", "Newark", "asked")]), src([row("Northwind Traders", "Edison", "confirmed", "9 Home Rd"), row("Contoso Ltd", "Newark")])],
+    ["person", "person", "verified", "person", "person"]);
+}
+{
+  // Operation Zero Blockers: the held-out sets, apart from the code. heldout-aud.mjs is agent ENG's (independent;
+  // 17/18 before the legal-topic fix: "lawfully accept employment ... without restriction" was read as an
+  // acknowledgement); zeroblockers.mjs is agent 1's, written after the code: no wrong answer, none legally significant.
+  const { spawnSync } = await import("node:child_process");
+  const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, RESOLVEALL_IMPORT_ONLY: "1" } });
+  const eng = run("./loadtest/heldout/heldout-aud.mjs");
+  let fails = null;
+  try { fails = JSON.parse(eng.stdout.slice(eng.stdout.indexOf("{"))).fails; } catch { fails = ["unreadable"]; }
+  const own = run("./loadtest/heldout/zeroblockers.mjs");
+  const m = own.stdout.match(/wrong (\d+) \(legally significant (\d+)\)/);
+  check("held-out: agent ENG's set all pass (legally significant never guessed, no unsupported claims, list lines only); agent 1's set: no wrong answer, none legally significant",
+    [fails, eng.status, m ? [Number(m[1]), Number(m[2])] : null, own.status], [[], 0, [0, 0], 0]);
+}
+{
+  // Operation Zero Blockers (held-out, agent ENG): no acknowledgement ever says a legally significant fact, in the pass
+  // or in the applier (apply.mjs termsOk reads formintel.mjs termsAuthorized); a policy's consequences and an EEO list
+  // are not about the person.
+  const { termsAuthorized } = await import("./formintel.mjs");
+  const { factAsked, workAuthFromFacts } = await import("./legaltopic.mjs");
+  const sa = { standing_answers: { accuracy_attestation: { value: "Yes", at: "2026-12-01T00:00:00Z" }, privacy_notice: { value: "Yes", at: "2026-12-01T00:00:00Z" } } };
+  const ok = (l) => termsAuthorized(sa, l).ok;
+  check("legaltopic: acknowledgements never assert a legal fact; ordinary attestations still acknowledged; work rights from confirmed facts with polarity",
+    [ok("By checking this box I certify that I have never been convicted of a felony."), ok("I acknowledge that I am legally authorized to work in the United States."), ok("Can you lawfully accept employment in the United States without restriction?"),
+      ok("I certify that I am a U.S. citizen or permanent resident."), ok("I certify that the information provided is true and complete; falsification may result in termination of employment."),
+      ok("I acknowledge the EEO policy: we hire without regard to race, sex, veteran status or disability."), ok("I agree to the privacy notice"),
+      factAsked("Are you legally entitled to work in the US?"), factAsked("Are you allowed to work weekends?"),
+      workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "Yes", needs_sponsorship: "Yes" })?.answer, workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "Yes", needs_sponsorship: null }) ?? null,
+      workAuthFromFacts("Can you lawfully accept employment in the United States without restriction?", { work_authorized: "No" })?.answer, workAuthFromFacts("Do you have the right to work in the UK?", { work_authorized: "Yes", needs_sponsorship: "No" }) ?? null],
+    [false, false, false, false, true, true, true, "workauth", null, "No", null, "No", null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
