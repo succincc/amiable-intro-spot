@@ -3,6 +3,8 @@ import { judgeCodeMail, pickCode, fromPortal, kindOf, codeIn } from "./vcode";
 // @ts-expect-error plain JavaScript modules, no declarations
 import { FIXTURES, HELD_OUT, askOf, score } from "../../loadtest/vcode-fixtures.mjs";
 // @ts-expect-error plain JavaScript modules, no declarations
+import { HELD_OUT_2 } from "../../loadtest/vcode-fixtures2.mjs";
+// @ts-expect-error plain JavaScript modules, no declarations
 import { awaitCode, noteAccountStep, resetCodes } from "../../vcode.mjs";
 
 type Fx = { id: string; want: { refuse?: string; code?: string; link?: string } };
@@ -28,6 +30,19 @@ describe("verification codes: only the engine's own step, only the portal's own 
     }
   });
 
+  it("reads the second held-out set right (first reading: precision 7/8, recall 7/8: a phishing reply asking for the password accepted, a code written in two groups cut; see fc-mail2.md)", () => {
+    for (const f of HELD_OUT_2 as Fx[]) {
+      const { ask, mail, now } = askOf(f);
+      const v = judgeCodeMail(mail, ask, now);
+      if (f.want.refuse)
+        expect([f.id, v.ok, v.ok ? null : v.why]).toEqual([f.id, false, f.want.refuse]);
+      else
+        expect([f.id, v.ok ? (v.code ?? v.link) : v.why]).toEqual([
+          f.id,
+          f.want.code ?? f.want.link,
+        ]);
+    }
+  });
   it("tells a sending domain from a look-alike by the address alone, never the display name", () => {
     expect(fromPortal("acme@myworkday.com", "acme.wd5.myworkdayjobs.com")).toBe("yes");
     expect(fromPortal("x@mail.ultipro.com", "recruiting.ultipro.com")).toBe("yes");

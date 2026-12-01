@@ -167,7 +167,7 @@ export function fromPortal(
 const HUMAN_CHECK =
   /\b(?:re-?captcha|h-?captcha|captcha|(?:verify|prove|confirm) (?:that )?you(?:['’]re| are) (?:a )?(?:human|real person|not a (?:robot|bot))|i['’]?m not a robot|human verification|bot (?:check|detection)|press (?:and|&) hold)\b/i;
 const PHISHY =
-  /\b(?:reply (?:to this (?:e-?mail|message) )?with (?:the|your|this) code|send (?:us|me) (?:the|your|this) code|(?:confirm|enter|update|provide|verify|re-?enter) your (?:password|ssn|social security|bank|card number|credit card|routing|date of birth)|social security number|(?:account|mailbox) (?:will be|has been) (?:suspended|locked|deleted|closed|disabled)|gift ?cards?|wire transfer|bitcoin|crypto(?:currency)? wallet|unusual (?:sign-?in )?activity|verify (?:your )?(?:payment|billing))\b/i;
+  /\b(?:reply (?:to this (?:e-?mail|message) )?with (?:the|your|this) code|send (?:us|me) (?:the|your|this) code|(?:confirm|enter|update|provide|verify|re-?enter) your (?:password|ssn|social security|bank|card number|credit card|routing|date of birth)|social security number|(?:account|mailbox|profile) (?:will be|has been) (?:suspended|locked|deleted|closed|disabled)|(?:reply|respond|send|provide|share|e-?mail)\b[^.!?\n]{0,40}\b(?:your |the )?password|gift ?cards?|wire transfer|bitcoin|crypto(?:currency)? wallet|unusual (?:sign-?in )?activity|verify (?:your )?(?:payment|billing))\b/i;
 const CANDIDATE =
   /\b(?:candidate|careers?|applicant|application|apply|job|talent|recruit\w*|hiring|portal|job ?seeker)\b/i;
 const ACCOUNT =
@@ -193,17 +193,19 @@ export function codeIn(subject?: string | null, body?: string | null): string | 
     .replace(/https?:\/\/\S+/g, " ")
     .slice(0, 8000)}`;
   const pats = [
-    /\b(?:verification|security|confirmation|one[-\s]?time|access|sign[-\s]?in|log[-\s]?in|activation)\s+(?:pass\s*)?(?:code|password|pin)\b[^0-9]{0,80}?\b(\d{4,8})\b/i,
-    /\bpass\s*code\b[^0-9\n]{0,60}?\b(\d{4,8})\b/i,
-    /\b(?:your|the|this)\s+code\b[^0-9\n]{0,40}?\b(\d{4,8})\b/i,
-    /\bcode\s*(?:is|:)\s*(\d{4,8})\b/i,
-    /\b(\d{4,8})\s+is\s+your\s+(?:[a-z-]+\s+){0,3}(?:code|passcode|pin)\b/i,
-    /\benter\s+(?:the\s+|this\s+)?(?:following\s+)?code[^0-9\n]{0,80}?\b(\d{4,8})\b/i,
+    /\b(?:verification|security|confirmation|one[-\s]?time|access|sign[-\s]?in|log[-\s]?in|activation)\s+(?:pass\s*)?(?:code|password|pin)\b[^0-9]{0,80}?\b(\d{3,4}[ -]\d{3,4}(?!\d)|\d{4,8})\b/i,
+    /\bpass\s*code\b[^0-9\n]{0,60}?\b(\d{3,4}[ -]\d{3,4}(?!\d)|\d{4,8})\b/i,
+    /\b(?:your|the|this)\s+code\b[^0-9\n]{0,40}?\b(\d{3,4}[ -]\d{3,4}(?!\d)|\d{4,8})\b/i,
+    /\bcode\s*(?:is|:)\s*(\d{3,4}[ -]\d{3,4}(?!\d)|\d{4,8})\b/i,
+    /\b(\d{3,4}[ -]\d{3,4}(?!\d)|\d{4,8})\s+is\s+your\s+(?:[a-z-]+\s+){0,3}(?:code|passcode|pin)\b/i,
+    /\benter\s+(?:the\s+|this\s+)?(?:following\s+)?code[^0-9\n]{0,80}?\b(\d{3,4}[ -]\d{3,4}(?!\d)|\d{4,8})\b/i,
     /\b(?:verification|security|access)\s+code\b[^A-Z0-9\n]{0,40}?\b([A-Z0-9]{6,10})\b/,
   ];
   for (const p of pats) {
     const m = t.match(p);
-    if (m?.[1] && !/^[A-Z]+$/.test(m[1])) return m[1];
+    // Second held-out set: "7781 2045" is one code written in two groups.
+    const code = m?.[1]?.replace(/[ -]/g, "");
+    if (code && code.length >= 4 && code.length <= 10 && !/^[A-Z]+$/.test(code)) return code;
   }
   return null;
 }
@@ -240,7 +242,10 @@ export function linkIn(
       continue;
     }
     const path = u.slice(u.indexOf(host) + host.length).toLowerCase();
-    const isVerify = /verif|activat|confirm|validate|registration|token|emailconfirm/.test(path);
+    // A link whose own path says nothing, in a message that is only about activating or verifying, is that link.
+    const isVerify =
+      /verif|activat|confirm|validate|registration|token|emailconfirm/.test(path) ||
+      (urls.length === 1 && /\b(?:activate|verify|confirm)\b/i.test(String(body ?? "")));
     if (!isVerify) continue;
     if (mine(host) && !/(?:^|\.)xn--/.test(host))
       return { link: u.replace(/[.,;]+$/, ""), foreign: false };
