@@ -78,3 +78,12 @@ person's confirmation as designed.
 1. "In the setup's Employment preferences step, ask 'Where do you live?' (city and state, saved as Settings' home city saves it) with a 'Remote only' choice (search_config.remote_only = true). START already requires one of them; show it there so nobody reaches START without it."
 2. "In 'Confirm your information', show the two U.S. questions START requires ('Are you currently authorized to work in the United States?' and 'Will you now or in the future require employer sponsorship…?') as Yes/No buttons that call confirmWorkAuthorization; never pre-select an answer."
 3. "In 'Confirm your information', list the three one-time authorizations from getStanding (privacy_notice, site_terms, accuracy_attestation) with their exact labels as Yes/No, saved with setStanding; nothing pre-selected; say that without them applications whose form has such a box wait for the person."
+
+## Certification (fc/sec)
+- Local: `node unit.mjs` 1062/1062; `npx tsc --noEmit -p .` 0; engine eslint 0; vitest touched (google-state,
+  google-callback, gmail-headers, discover-token, visibility-public, visibility, enginekey, sealed, scope, sync-scripts and
+  every gmail.server/testfence test file) all pass; sec-isolation.test.sql ok locally and negative-checked.
+- GitHub: checks 46590109151 success (6a0f79e), 46592325963 success (f11cd71); loadtest 46590112423 success (6a0f79e,
+  sec-isolation step 22 ok lines), 46594033271 success (6568efd); e2e with_migrations=true 46592322363 success (f11cd71).
+- security-review skill could not diff this worktree (it reads origin/HEAD in the session's directory); the diff was
+  reviewed by hand.
