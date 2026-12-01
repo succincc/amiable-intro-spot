@@ -4,7 +4,7 @@ Status, 1 Dec 2026 (fin/eng): **steps 1 and 2 built and tested in
 isolation; step 3 drafted.** Nothing here is on main or in production.
 
 - Step 1, the database: `supabase/migrations/20261208110000_engine_identity.sql`
-  (Lovable activation #22). Empty list as created: every identity answer as
+  (Lovable activation #23). Empty list as created: every identity answer as
   before (40 of 40, `loadtest/engine-identity.test.sql`).
 - Step 2, the engine: `enginecreds.mjs`, used by every script that signs in.
   Inert until the owner sets `ENGINE_EMAIL` / `ENGINE_PASSWORD`: the owner's
@@ -267,7 +267,7 @@ service role; confirm with Lovable), and change the
    loadtest.yml.
 4. One full day with every workflow's line saying "sign-in: engine login".
 
-## 4. What the owner sets (after #22 is applied and step 2 is on main)
+## 4. What the owner sets (after #23 is applied and step 2 is on main)
 
 1. In Lovable Cloud (Users), create one user, for example
    `engine@<your domain>` (not a reserved test domain), with a long random
