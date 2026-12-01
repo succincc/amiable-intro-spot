@@ -117,23 +117,53 @@ export async function fillBox(page, el, kind, want, isCountry = false) {
   // for the street, never a country. What the page itself drew is left as it
   // is, and nothing is chosen for the person.
   if (isCountry) return { ok: false, how: before ? "the page's own choice left as it is" : "nothing chosen (no country asked of the record here)" };
-  await el.click({ timeout: 3000 }).catch(() => {});
-  await page.waitForTimeout(500);
   // Only lines drawn after the press, visible, whose words are exactly the answer.
   const where = (await el.ownerFrame().catch(() => null)) ?? page;
-  const lines = where.locator('[role="option"], [role="listbox"] li, [class*="option" i], [class*="menu-item" i], [class*="dropdown-item" i], ul[class*="select" i] li');
-  const n = Math.min(await lines.count().catch(() => 0), 400);
-  let pressed = false;
-  for (let i = 0; i < n && !pressed; i++) {
-    const line = lines.nth(i);
-    if (!(await line.isVisible().catch(() => false))) continue;
-    const text = String(await line.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
-    if (!sameChoice(text, want)) continue;
-    await line.click({ timeout: 3000 }).catch(() => {});
-    pressed = true;
+  const lines = where.locator('[role="option"], [role="listbox"] li, [class*="option" i], [class*="menu-item" i], [class*="dropdown-item" i], ul[class*="select" i] li, [id*="-option-"]');
+  let n = 0;
+  const pressExact = async () => {
+    n = Math.min(await lines.count().catch(() => 0), 400);
+    for (let i = 0; i < n; i++) {
+      const line = lines.nth(i);
+      if (!(await line.isVisible().catch(() => false))) continue;
+      const text = String(await line.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      if (!sameChoice(text, want)) continue;
+      await line.click({ timeout: 3000 }).catch(() => {});
+      return true;
+    }
+    return false;
+  };
+  // fc-thru3: the ways such a list is opened, one after another, each only while no exact line is shown (canary
+  // 46579476108: a work-history State list "offered no options" on a press): a press on the box; the arrow key;
+  // the frame's own open button; and, for a searchable list drawn only as letters are typed, the answer's own
+  // words typed (the full state name), its lines then read the same way. Only an exact line is ever pressed.
+  await el.click({ timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  let pressed = await pressExact();
+  if (!pressed) {
+    await el.press("ArrowDown").catch(() => {});
+    await page.waitForTimeout(400);
+    pressed = await pressExact();
+  }
+  if (!pressed) {
+    const opener = await el.evaluateHandle((n) => n.closest('[data-automation-id$="-input-base"], [class*="pcty-input-select"]')?.querySelector('button, [class*="indicator" i], [aria-label="open" i]') ?? null).catch(() => null);
+    const btn = opener?.asElement?.() ?? null;
+    if (btn) { await btn.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(400); pressed = await pressExact(); }
+  }
+  let typed = false;
+  if (!pressed) {
+    const words = stateName(stateCode(want) ?? "") || String(want);
+    await el.click({ timeout: 3000 }).catch(() => {});
+    await el.fill("").catch(() => {});
+    await el.type(words, { delay: 35 }).catch(() => {});
+    typed = true;
+    await page.waitForTimeout(600);
+    pressed = await pressExact();
   }
   if (!pressed) {
     await page.keyboard.press("Escape").catch(() => {});
+    // What was typed to search is taken back: a search box is never left holding words as if chosen.
+    if (typed) await el.fill("").catch(() => {});
     return { ok: false, how: `no line that is exactly the answer among ${n}` };
   }
   await page.waitForTimeout(400);

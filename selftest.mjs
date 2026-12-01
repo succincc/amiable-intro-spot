@@ -2204,6 +2204,26 @@ const cases = [
     },
   },
   {
+    name: "workday: work experience — each block's dates from its own role: the past role's To year from that role (never the latest role's), the current role's own 'I currently work here' ticked and no end date typed, a past role never said current",
+    job: { id: "selftest-wd-exp", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    // The person's own resume names both roles with their dates (apply 46579476108's workday lane: a past role's
+    // To was left without its year, then given a date before its From, and the posting was parked twice).
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL,
+      resume_text: "Sam Fixture\nsam.fixture@example.com\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
+    before: () => { wdGot = null; wdRefused.length = 0; },
+    check: () => {
+      const g = wdGot;
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => `${r.step}: ${r.empty.join(", ")}`))}`
+        : g.wx2to !== "12/2020" ? `the past role's To holds ${JSON.stringify(g.wx2to)}, not its own end (12/2020)`
+        : g.wx2current ? "the past role was said to be current"
+        : !/currently work here/i.test(g.wx1current ?? "") ? "the current role's own 'I currently work here' was not ticked"
+        : g.wx1to ? `an end date was typed for the current role: ${JSON.stringify(g.wx1to)}`
+        : g.wx1from !== "3/2021" || g.wx2from !== "6/2016" ? `a From date was changed: ${JSON.stringify([g.wx1from, g.wx2from])}`
+        : null;
+    },
+  },
+  {
     name: "workday: two screens in a row drawn with nothing but lists, the same heading over both, are told apart and the application goes on to Submit",
     job: { id: "selftest-wd-pickers", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=pickers`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     // The person said once, in the review, that their resume names every
@@ -2559,6 +2579,16 @@ const cases = [
       : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
       : PAYLOCITY_SEEN.got?.country !== "United States" ? `Country shows ${JSON.stringify(PAYLOCITY_SEEN.got?.country)}`
       : PAYLOCITY_SEEN.got?.first !== "Sam" || PAYLOCITY_SEEN.got?.city !== "Princeton" ? "the name or city boxes do not hold the person's"
+      : null,
+  },
+  {
+    name: "paylocity: a State list drawn only as letters are typed (no line on a press, lines with no role: canary 46579476108 'offered no options') — the state's own name typed, its exact line chosen, nothing left typed in the box, sent once",
+    job: { id: "selftest-paylocity-typed", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4415?mode=address-typed`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4415?mode=address-typed`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.state !== "New Jersey" ? `State shows ${JSON.stringify(PAYLOCITY_SEEN.got?.state)}`
+      : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" ? `Address Line 1 holds ${JSON.stringify(PAYLOCITY_SEEN.got?.line1)}`
       : null,
   },
   {

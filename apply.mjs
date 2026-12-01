@@ -35,6 +35,8 @@ import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
+import { signInRested, heldByRest, notTriedHere } from "./signinrest.mjs";
+import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workblock.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -632,6 +634,8 @@ const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
  */
 export function sameStopAgain(job, outcome) {
   if (!RETRYABLE_PARKED.includes(String(outcome?.help_reason ?? ""))) return false;
+  // fc-thru3: not tried at all (an earlier posting's sign-in refused this run): never a repeat of its own stop.
+  if (notTriedHere(outcome)) return false;
   const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").replace(NOT_PRESSED, "").trim();
   const now = String(outcome?.note ?? "").trim();
   // The note as it is kept: a stop on a held default fact named as the fact.
@@ -8734,6 +8738,32 @@ async function workHistory(profile, job) {
   return WORK;
 }
 
+// fc-thru3: postings told once that a work-experience date box was left (counts only).
+const BLOCK_DATE_SAID = new Set();
+/**
+ * The work-experience block a box sits in, as its own boxes hold it:
+ * { title, company }, or null where the box is in no such block (the first
+ * ancestor holding a job-title or company box; several of either: not one
+ * block). Read from the page; nothing is typed.
+ */
+async function experienceBlockOf(el) {
+  return el
+    .evaluate((n) => {
+      const said = (x) => `${x.id || ""} ${x.getAttribute("data-automation-id") || ""} ${x.getAttribute("name") || ""}`;
+      for (let p = n.parentElement, d = 0; p && d < 10; d++, p = p.parentElement) {
+        const ins = Array.from(p.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio])"));
+        const t = ins.filter((x) => /jobtitle/i.test(said(x)));
+        const c = ins.filter((x) => /companyname|\bcompany\b|--company/i.test(said(x)) && !/website|url/i.test(said(x)));
+        if (!t.length && !c.length) continue;
+        // A block has both boxes; one alone is some other question near the date.
+        if (t.length !== 1 || c.length !== 1) return null;
+        return { title: (t[0]?.value ?? "").trim(), company: (c[0]?.value ?? "").trim() };
+      }
+      return null;
+    })
+    .catch(() => null);
+}
+
 /**
  * The work-experience boxes an ATS asks for one at a time.
  *
@@ -12382,7 +12412,9 @@ async function applyToJobOnce(context, job, profile, answers) {
             // end date that does not exist.
             if (has(asks, "currently work", "current position", "i currently",
                            "present position", "current job", "still work")) {
-              const w = await workHistory(profile, job);
+              // fc-thru3: inside a work-experience block, only the block whose role is current (workblock.mjs).
+              const wb = await experienceBlockOf(el);
+              const w = wb ? roleForBlock(wb, rolesFor(profile)) : await workHistory(profile, job);
               if (w?.current && !(await el.isChecked().catch(() => false))) {
                 if (await checkBox(el, label)) filled++;
               }
@@ -12871,7 +12903,23 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
           }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
+          // fc-thru3: a date box of one work-experience block (workblock.mjs) is
+          // answered only from the role that block is, never from the latest
+          // role: none on the record, or a current role's end, and it is left.
+          let blockWant = null;
+          if (blockDateBox(label)) {
+            const wb = await experienceBlockOf(el);
+            if (wb) {
+              blockWant = blockDateValue(label, roleForBlock(wb, rolesFor(profile)));
+              if (blockWant == null) {
+                if (!BLOCK_DATE_SAID.has(job.id)) { BLOCK_DATE_SAID.add(job.id); console.log("    a work-experience date box left as it is: no role on the record is that block's, or the role is current (its own box says so)"); }
+                skips.no_answer++;
+                continue;
+              }
+            }
+          }
           const want =
+            blockWant ??
             answerQuestion(label, profile) ??
             fieldValue(label, profile) ??
             lookupSaved(label) ??
@@ -16726,6 +16774,8 @@ const main = async () => {
   // application is its own attempt, and a portal that asks one visitor to
   // prove themselves often lets the next through.
   const CHECKED = new Map();
+  // Boards resting after two "signed-in account only" answers in three days (signinrest.mjs restKey).
+  const SIGNIN_RESTED = new Set();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
     // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
@@ -16825,17 +16875,13 @@ const main = async () => {
   // board is the employer's, so two such answers from one employer in three
   // days rest that employer the same way, for the same three days. Its
   // postings stay queued; nothing is thrown away.
+  // fc-thru3: rested by employer and system (signinrest.mjs): the board that
+  // gave the answers, not the employer's postings on every other system.
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    const rows = (await db(`jobs?help_reason=eq.login&last_error=ilike.*only%20from%20a%20signed-in%20account*&updated_at=gte.%22${since}%22&select=company&limit=1000`).catch(() => null)) ?? [];
-    const seen = new Map();
-    for (const r of rows) {
-      const k = String(r.company ?? "").toLowerCase().trim();
-      if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
-    }
-    let resting = 0;
-    for (const [k, n] of seen) if (n >= 2) { CHECKED.set(k, Math.max(CHECKED.get(k) ?? 0, 3)); resting++; }
-    if (resting) console.log(`employers whose board twice took applications only from a signed-in account, resting for three days: ${resting}`);
+    const rows = (await db(`jobs?help_reason=eq.login&last_error=ilike.*only%20from%20a%20signed-in%20account*&updated_at=gte.%22${since}%22&select=company,ats,help_reason,last_error,updated_at&limit=1000`).catch(() => null)) ?? [];
+    for (const k of signInRested(rows)) SIGNIN_RESTED.add(k);
+    if (SIGNIN_RESTED.size) console.log(`employers whose board twice took applications only from a signed-in account, resting for three days on that board: ${SIGNIN_RESTED.size}`);
   }
   // ADP knows a person by one email across every employer. Once it has said,
   // three times, that an account exists under that email and applications
@@ -17442,6 +17488,8 @@ const main = async () => {
               // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
               // postings offered for door-email-step were passed over here round after round).
               if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
+              // fc-thru3: a board resting after two "signed-in account only" answers, on that board only.
+              if (heldByRest(row, SIGNIN_RESTED, SENT_TO.get(companyOf(row)) ?? 0)) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's
@@ -17744,6 +17792,8 @@ const main = async () => {
         patch.help_reason = null;
         if (!String(job.last_error ?? "").startsWith(PORTAL_DOWN_NOTE)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
       }
+      // fc-thru3: a posting whose sign-in was not tried (the portal refused an earlier one this run): its attempt given back.
+      if (!DRY_RUN && notTriedHere(outcome)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
       // The note is kept either way: on a dry run it is the only record of
       // what the applier saw on that form.
       if (outcome.note) patch.last_error = outcome.note;

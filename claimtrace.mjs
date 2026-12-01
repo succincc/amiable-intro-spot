@@ -16,6 +16,7 @@ process.env.LANES_IMPORT_ONLY = "1";
 const { laneOf } = await import("./lanes.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
 const { ruleOf, sightingKind, employerChecks, auditClass, ruleHeld, ruleEvidenceOffers, isSeen } = await import("./ruleheld.mjs");
+const { heldByRest } = await import("./signinrest.mjs");
 
 const WALL = /^Signed in at a wall|^Signed in with the saved account|^Account created for this portal|^The page was still being drawn/;
 
@@ -38,6 +39,8 @@ export function claimVerdict(j, ctx) {
   const posted = Date.parse(j?.posted_at ?? "");
   if (ats === "workday" ? Number.isFinite(posted) && posted < ctx.freshSince : !(Number.isFinite(posted) && posted >= ctx.freshSince)) return "outside the freshness rule";
   if ((ctx.checked.get(co) ?? 0) >= 3 && !((ctx.sentToday.get(co) ?? 0) > 0) && !(ctx.exemptReoffered && j?.reoffered_for)) return "employer resting: three human checks in three days";
+  // fc-thru3: as apply.mjs's claim, a board resting after two "signed-in account only" answers (signinrest.mjs).
+  if (ctx.signinRested?.size && heldByRest(ctx.exemptReoffered ? j : { ...j, reoffered_for: null }, ctx.signinRested, ctx.sentToday.get(co) ?? 0)) return "employer resting: its board twice took applications only from a signed-in account (three days)";
   if (!ats || ats === "none") return "held: own site or unknown system";
   if (ctx.held.has(ats)) return "held: hiring system held by name";
   if ((ctx.sentToday.get(co) ?? 0) >= ctx.perEmployer) return "employer at its day's limit";

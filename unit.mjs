@@ -9745,5 +9745,136 @@ if (process.features?.typescript) {
     [over.mode, over.why, called, pages.slice(0, 2), read.length, unreadable, endless, first.mode, second.mode, second.why, fetches, writes.length, writes.every((w) => w.cost_usd > 0)],
     ["smart", "this month's limit is reached", 0, [0, 1000], 1500, null, null, "premium", "smart", "the usage ledger cannot be read, so the limit could not be enforced", 1, 2, true]);
 }
+{
+  // fc-thru3: postings the claim never took because nothing measured them, or a rest the reports did not know.
+  // Made-up employers, postings and a made-up home; real towns as the list of towns holds them.
+  process.env.MEASURE_IMPORT_ONLY = "1";
+  const m = await import("./measure.mjs");
+  const pl = await import("./placing.mjs");
+  // 1. Remote by its own words (verify 46565688016: 17 of 25 "remote words only"): read as discovery reads it.
+  const yes = ["Remote", "Remote-NJ; Remote-NY; Remote-PA", "Remote, United States; Remote, NJ; Remote, New Jersey", "Remote - US", "US Remote", "Remote (NJ, NY only)", "Fully Remote", "Remote | Remote-CA", "United States - Remote", "Remote - NJ or NY", "Work from home - TX"];
+  const no = ["", "Hybrid", "Hybrid - Remote", "Remote; Princeton, NJ", "Remote - Princeton, NJ", "Remote - Canada", "Remote - Toronto, ON", "Remote-ON", "Remote - United Kingdom", "Remote, India", "Remote - EMEA", "Remote, North America", "2 Locations", "NJ", "Princeton, NJ", "Field", "Remote-Nj", "Remote (Onsite 2 days)"];
+  check("thru3: remote by its own words and nothing else; never a town, a country abroad, a count, hybrid or on-site",
+    [yes.map((l) => m.remoteByWords(l, "Analyst")), no.map((l) => m.remoteByWords(l, "Analyst")), m.remoteByWords("Remote", "Analyst (On-site)"), m.remoteByWords("Remote", "Hybrid Analyst")],
+    [yes.map(() => true), no.map(() => false), false, false]);
+  // 2. A count of places whose system's data is refused (wdplaces "failed 7": 403/404): the posting's own page, its structured data.
+  const ld = (town, region) => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","jobLocation":[{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"${town}","addressRegion":"${region}","addressCountry":"US"}}]}</script>`;
+  const url = "https://exampleco.wd5.myworkdayjobs.com/en-US/External/job/Multiple/Dock-Lead_R1";
+  const asked = [];
+  const refusedApi = (html) => async (u, accept) => { asked.push(accept); return /wday\/cxs/.test(u) ? null : html; };
+  const near = await pl.providerPlaces({ url, location: "3 Locations" }, refusedApi(ld("Princeton", "NJ")));
+  const none = await pl.providerPlaces({ url, location: "3 Locations" }, async () => null);
+  const bare = await pl.providerPlaces({ url, location: "3 Locations" }, async (u) => (/wday\/cxs/.test(u) ? null : `<script type="application/ld+json">{"@type":"JobPosting","jobLocation":{"address":{"addressLocality":"Springfield","addressCountry":"United States of America"}}}</script>`));
+  check("thru3: the system's data refused -> the posting's own page's structured data (one more read); nothing found, or a town with no state (never guessed) -> nothing",
+    [near?.from, near?.places, asked, none, bare], ["structured data", ["Princeton, NJ"], ["application/json", "text/html"], null, null]);
+  // Fewer places named than the count: the rest kept as unread, so a far one named is never the whole answer.
+  const home = { lat: 40.3573, lon: -74.6672 };
+  const g = await import("./geo.mjs");
+  const better = pl.betterLocation("3 Locations", { places: ["Princeton, NJ"], partial: true });
+  const far = pl.betterLocation("3 Locations", { places: ["Austin, TX"], partial: true });
+  const whole = pl.betterLocation("2 Locations", { places: ["Princeton, NJ", "Austin, TX"], partial: true });
+  check("thru3: fewer places named than the count: '+N more' kept; within reach is an answer, far is not",
+    [better, far, whole, pl.namesFewer(better), pl.namesFewer(whole), g.readLocation(far).unread, m.placesIn(far), pl.betterLocation("3 Locations", { places: ["Toronto"], country: "Canada", partial: true }), pl.betterLocation("3 Locations", { places: ["Austin, TX"] })],
+    ["Princeton, NJ +2 more", "Austin, TX +2 more", "Princeton, NJ; Austin, TX", true, false, ["2 more"], ["Austin, TX"], null, "Austin, TX"]);
+  const pmNear = await m.placeMore({ url, location: "3 Locations" }, g.readLocation("3 Locations"), home, { fetchFn: refusedApi(ld("Princeton", "NJ")), locateFn: async () => null });
+  check("thru3: placeMore: a count refused by the system, placed from the page within reach", [pmNear.location, pmNear.best?.miles <= 5], ["Princeton, NJ +2 more", true]);
+  // wdplaces: far by the places named with others not named -> the location only, no distance.
+  process.env.WDPLACES_IMPORT_ONLY = "1";
+  const wd = await import("./wdplaces.mjs");
+  const jf = wd.judge({ location: "3 Locations", title: "x" }, { places: ["Austin, TX"], partial: true }, home, { radius: 25 });
+  const jn = wd.judge({ location: "3 Locations", title: "x" }, { places: ["Princeton, NJ"], partial: true }, home, { radius: 25 });
+  check("thru3: wdplaces: far by part of the places -> unplaced, its location written, no distance; near -> within", [jf.verdict, jf.location, jf.best, jn.verdict], ["unplaced", "Austin, TX +2 more", null, "within"]);
+  // 3. The sign-in-only rest, by employer and board (signinrest.mjs).
+  const sr = await import("./signinrest.mjs");
+  const now = Date.parse("2026-12-01T06:00:00Z");
+  const at = (h) => new Date(now - h * 3_600_000).toISOString();
+  const NOTE = "This employer's board takes applications only from a signed-in account. Open the posting, sign in or register there, and apply.";
+  const stops = [
+    { company: "Alder Health", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(26) },
+    { company: "alder health ", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(30) },
+    { company: "Cedar Co", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(2) },
+    { company: "Cedar Co", ats: "ukg", help_reason: "login", last_error: NOTE, updated_at: at(100) },
+    { company: "Birch Inc", ats: "adp", help_reason: "login", last_error: "ADP says an account already exists", updated_at: at(1) },
+    { company: "Birch Inc", ats: "adp", help_reason: "login", last_error: "ADP says an account already exists", updated_at: at(1) },
+  ];
+  const rested = sr.signInRested(stops, { now });
+  check("thru3: the sign-in rest: two answers in three days on one employer's board; that board only, never its other systems",
+    [[...rested], sr.heldByRest({ company: "Alder Health", ats: "ukg" }, rested), sr.heldByRest({ company: "Alder Health", ats: "oracle" }, rested),
+     sr.heldByRest({ company: "Alder Health", ats: "ukg", reoffered_for: "fix" }, rested), sr.heldByRest({ company: "Alder Health", ats: "ukg" }, rested, 1), sr.heldByRest({ company: "Cedar Co", ats: "ukg" }, rested)],
+    [["alder health|ukg"], true, false, false, false, false]);
+  // A posting not tried at all (its portal refused an earlier posting's sign-in this run): never its own repeat stop;
+  // those already marked so are offered once (refixed.mjs walled-not-tried), never one with a press on record.
+  const rf = await import("./refixed.mjs");
+  const WALLED = "this portal's sign-in already refused an earlier job in this run; not trying it again";
+  const markedRow = (ats, extra = {}) => ({ status: "needs_help", ats, help_reason: "login", last_error: `${WALLED} ${rf.MARK}`, updated_at: "2026-12-01T05:00:00Z", ...extra });
+  check("thru3: a sign-in not tried (an earlier posting's refused this run) is not the posting's own stop; marked ones offered once, never pressed ones",
+    [sr.notTriedHere({ help_reason: "login", note: WALLED }), sr.notTriedHere({ help_reason: "login", note: `Could not get past the sign-in wall: ${WALLED}.` }), sr.notTriedHere({ help_reason: "login", note: "sign-in did not complete" }), sr.notTriedHere({ help_reason: "error", note: WALLED }),
+     rf.refixedStop(markedRow("workday"))?.key, rf.refixedStop(markedRow("workday", { reoffered_for: "walled-not-tried" })), rf.refixedStop(markedRow("workday", { updated_at: "2026-12-01T09:00:00Z" })), rf.markedOfferable(markedRow("workday", { submitted_at: "2026-12-01T04:00:00Z" }))],
+    [true, true, false, false, "walled-not-tried", null, null, false]);
+  const applySrc = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("thru3: apply.mjs: sameStopAgain passes over a not-tried stop; its attempt given back; the claim reads the rest by board",
+    [/export function sameStopAgain[\s\S]{0,400}if \(notTriedHere\(outcome\)\) return false;/.test(applySrc), /if \(!DRY_RUN && notTriedHere\(outcome\)\) patch\.attempts = Math\.max\(0, \(job\.attempts \?\? 1\) - 1\);/.test(applySrc), /heldByRest\(row, SIGNIN_RESTED, SENT_TO\.get\(companyOf\(row\)\) \?\? 0\)\) continue;/.test(applySrc), /CHECKED\.set\(k, Math\.max\(CHECKED\.get\(k\) \?\? 0, 3\)\)/.test(applySrc)],
+    [true, true, true, false]);
+  // The reports know the rest now: claimtrace's verdict and the watchdog's class.
+  process.env.CLAIMTRACE_IMPORT_ONLY = "1";
+  const ct = await import("./claimtrace.mjs");
+  const ctx = { radius: 28, freshSince: now - 30 * 86_400_000, checked: new Map(), sentToday: new Map(), held: new Set(), perEmployer: 10, exemptReoffered: true, signinRested: rested };
+  const q = (ats) => ({ company: "Alder Health", ats, distance_miles: 5, posted_at: at(24), attempts: 0 });
+  check("thru3: claimtrace: a posting on a resting board is 'employer resting', its employer's other system claimable",
+    [ct.claimVerdict(q("ukg"), ctx), ct.claimVerdict(q("oracle"), ctx)], ["employer resting: its board twice took applications only from a signed-in account (three days)", "claimable"]);
+  process.env.WATCHDOG_IMPORT_ONLY = "1";
+  const w = await import("./watchdog.mjs");
+  const queued = (id, company, ats, foundH) => ({ id, company, ats, status: "queued", attempts: 0, distance_miles: 5, posted_at: at(30), found_at: at(foundH), updated_at: at(foundH) });
+  const rows = [
+    ...stops.map((r, i) => ({ ...r, id: `s${i}`, status: "needs_help", attempts: 1 })),
+    queued("q1", "Alder Health", "ukg", 72), queued("q2", "Alder Health", "oracle", 72),
+    { id: "p1", company: "Elm Works", ats: "eightfold", status: "needs_help", help_reason: "captcha", last_error: "The portal's first step ran its own invisible human check (hcaptcha)", attempts: 1, updated_at: at(3) },
+    queued("q3", "Elm Works", "eightfold", 72),
+    { id: "t1", company: "Fir Ltd", ats: "workday", status: "needs_help", help_reason: "error", last_error: "x", attempts: 1, updated_at: at(1) },
+  ];
+  const wctx = w.contextFor({ rows, sent: [{ company: "Other", ats: "oracle", applied_at: at(2) }], profile: { autopilot: true }, config: { daily_cap: 300, radius_miles: 25 }, now, env: {} });
+  const sub = (id) => w.postingClass(rows.find((r) => r.id === id), wctx);
+  check("thru3: watchdog: a resting board's posting is a warranted cooldown; an employer whose posting stopped within a day is one-at-a-time; the rest is queue order",
+    [[sub("q1").cls, sub("q1").sub], sub("q2").sub, sub("q3").sub],
+    [["cooldown_warranted", "employer resting: its board twice took applications only from a signed-in account"], "queue order: claimable for over 48 hours, others taken first", "one at a time: its employer's postings stop each round (one is tried a round)"]);
+}
+{
+  // fc-thru3: a work-experience block's dates from its own role only (workblock.mjs).
+  const wb = await import("./workblock.mjs");
+  const rr = await import("./resumerecord.mjs");
+  const resume = "Sam Fixture\nsam.fixture@example.com\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n";
+  const roles = wb.rolesOf(rr.buildRecord({ resume_text: resume }));
+  const past = wb.roleForBlock({ title: "Dock Associate", company: "Prior Co, Inc." }, roles);
+  const now = wb.roleForBlock({ title: "", company: "current co" }, roles);
+  check("thru3: workblock: a block is the one role its employer (or title) names; never a guess between several or none",
+    [roles.length, past?.endYear, now?.current, wb.roleForBlock({ title: "Forklift Driver", company: "Other Co" }, roles), wb.roleForBlock({ title: "", company: "" }, roles), wb.roleForBlock({ title: "Dock Associate", company: "" }, roles)?.startYear],
+    [2, 2020, true, null, null, 2016]);
+  check("thru3: workblock: each date box from its own role, as a spinbutton takes it; a current role's end, an availability date and a part not written are left",
+    [wb.blockDateValue("year enddate-datesectionyear-input", past), wb.blockDateValue("month enddate-datesectionmonth-input", past), wb.blockDateValue("month startdate-datesectionmonth-input", past),
+     wb.blockDateValue("year enddate-datesectionyear-input", now), wb.blockDateValue("month startdate-datesectionmonth-input", now), wb.blockDateValue("year enddate-datesectionyear-input", null),
+     wb.blockDateBox("month earliest start date-datesectionmonth-input"), wb.blockDateBox("year date signed"), wb.blockDateValue("month startdate-datesectionmonth-input", { ...past, startMonth: null }),
+     JSON.stringify(wb.datesOf("2016 - 12/2020")), JSON.stringify(wb.datesOf("Sept 2019 to Present"))],
+    ["2020", "12", "6", null, "3", null, null, null, null,
+     JSON.stringify({ startMonth: null, startYear: 2016, endMonth: 12, endYear: 2020, current: false }), JSON.stringify({ startMonth: 9, startYear: 2019, endMonth: null, endYear: null, current: true })]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const pay = (await import("node:fs")).readFileSync(new URL("./paylocity.mjs", import.meta.url), "utf8");
+  check("thru3: paylocity: a pick-one's list opened by a press, the arrow key, its own open button, then the state's own words typed; only an exact line pressed; typed words taken back when none",
+    [/el\.press\("ArrowDown"\)/.test(pay), /\[aria-label="open" i\]/.test(pay), /stateName\(stateCode\(want\) \?\? ""\) \|\| String\(want\)/.test(pay), /if \(typed\) await el\.fill\(""\)/.test(pay), /if \(!sameChoice\(text, want\)\) continue;/.test(pay)], [true, true, true, true, true]);
+  check("thru3: apply.mjs: a block's date box answered before the latest-role reader, and its 'I currently work here' by the block's own role",
+    [/const want =\s*blockWant \?\?/.test(src), /const w = wb \? roleForBlock\(wb, rolesFor\(profile\)\) : await workHistory\(profile, job\);/.test(src)], [true, true]);
+}
+{
+  // fc-thru3: wdhistory.mjs (report only): which sent Workday applications the old work-history reader may have reached.
+  process.env.WDHISTORY_IMPORT_ONLY = "1";
+  const h = await import("./wdhistory.mjs");
+  const two = "Sam Fixture\nsam.fixture@example.com\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n";
+  const ended = two.replace("Mar 2021 - Present", "Mar 2021 - Jan 2025");
+  const sent = (o) => ({ applied_at: "2026-11-28T15:00:00Z", apply_mode: null, tailored_resume: null, last_error: null, ...o });
+  const t = h.tally([sent({}), sent({}), sent({ apply_mode: "by_hand" }), sent({ applied_at: "2026-11-20T10:00:00Z" }), sent({ applied_at: "2026-11-30T12:00:00Z", last_error: "Filled 29 fields, then the portal refused to move past this screen over: To Must end after start date" })], two);
+  const t2 = h.tally([sent({})], ended);
+  check("thru3: wdhistory: sent Workday applications by the old reader's preconditions; by hand and before the first commit apart; work-history stops and the log window counted; counts only",
+    [t.sent, t.byClass["2+ roles, latest current: any unticked block could have been ticked current"], t2.byClass["2+ roles, latest ended: empty date boxes of other blocks could have taken the latest role's dates"], t.byClass["not filled by the engine"], t.byClass["sent before the first commit on record (code not known)"], t.metWorkStop, t.inLogWindow, JSON.stringify(t).includes("Current Co")],
+    [5, 3, 1, 1, 1, 1, 1, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

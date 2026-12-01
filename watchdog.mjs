@@ -41,6 +41,7 @@ const { laneOf } = await import("./lanes.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
 const { ruleOf, sightingKind, ruleEvidenceOffers, isSeen } = await import("./ruleheld.mjs");
 const { claimVerdict, lastAttempt } = await import("./claimtrace.mjs");
+const { signInRested } = await import("./signinrest.mjs");
 const { waitingClass } = await import("./stuck.mjs");
 const { stopsOf, leftKind, machineStop } = await import("./answerpath.mjs");
 const { questionKey } = await import("./normalize.mjs");
@@ -123,6 +124,12 @@ export function contextFor({ rows = [], sent = [], profile = {}, config = {}, no
     if ((a ?? 0) >= day.getTime() || (s ?? 0) >= day.getTime()) pressedToday++;
   }
   const inHand = rows.filter((r) => r.status === "applying").length;
+  const stoppedDay = new Map();
+  for (const r of rows) {
+    if (r.status !== "needs_help" || ruleOf(r) || (ts(r.updated_at) ?? 0) < now - 86_400_000 || !(Number(r.attempts ?? 0) > 0)) continue;
+    const k = lc(r.company);
+    if (k) stoppedDay.set(k, (stoppedDay.get(k) ?? 0) + 1);
+  }
   // Activity: when a claim last happened, by lane (a posting tried, in hand, or pressed).
   const laneLast = new Map();
   let lastClaim = null;
@@ -153,6 +160,10 @@ export function contextFor({ rows = [], sent = [], profile = {}, config = {}, no
     laneLast,
     lastClaim,
     srLatestDays: srSeen.length ? Math.floor((now - Math.max(...srSeen)) / 86_400_000) : null,
+    // Boards resting after two "signed-in account only" answers in three days, as apply.mjs reads them (signinrest.mjs).
+    signinRested: signInRested(rows, { now }),
+    // Employers one of whose postings an attempt stopped within a day (not a rule's set-out, never a press).
+    stoppedDay,
     // Whether the database has jobs.reoffered_for (fc-thru): without it, as apply.mjs, no wall-second-pass and no reoffer marks.
     reofferColumn: reofferColumn !== false,
   };
@@ -220,7 +231,7 @@ export function postingClass(j, ctx) {
     if (WALL_SPENT.test(n) && ctx.reofferColumn !== false && j.reoffered_for !== "wall-second-pass" && !sentPerhaps(j) && mayOfferAgain(j)) return out("requeue_loop", "attempts spent on a sign-in wall", "wall-second-pass");
     return out("requeue_loop", `3 attempts spent (${lastAttempt(j)})`, "none");
   }
-  if (v.startsWith("employer resting")) return out("cooldown_warranted", "employer resting: three challenges seen in three days", "next round");
+  if (v.startsWith("employer resting")) return out("cooldown_warranted", /signed-in account/.test(v) ? "employer resting: its board twice took applications only from a signed-in account" : "employer resting: three challenges seen in three days", "next round");
   if (v !== "claimable") return out("never_claimed", `claim rule: ${v}`, v.startsWith("no distance") ? "next round" : "none");
   if (Number(j.attempts ?? 0) > 0 && /^requeued/.test(lastAttempt(j))) return out("requeue_loop", `requeued ${Number(j.attempts)} time(s): ${lastAttempt(j).replace(/^requeued:? ?/, "")}`, "next round");
   // Claimable by the rules: is anything claiming?
@@ -231,6 +242,9 @@ export function postingClass(j, ctx) {
   const lane = laneOf(j.ats);
   const laneAt = ctx.laneLast?.get(lane) ?? null;
   if (queuedFor > 6 && (laneAt == null || now - laneAt > STARVED_H * H)) return out("never_claimed", `lane starved: nothing claimed in the ${lane} lane in ${STARVED_H} hours while other lanes claimed`, "none");
+  // fc-thru3: an employer one of whose postings stopped within a day is taken one posting a round
+  // (apply.mjs: one application per employer at a time; an employer whose form stopped one is not taken again that run).
+  if (Number(j.attempts ?? 0) === 0 && queuedFor > 48 && (ctx.stoppedDay?.get(lc(j.company)) ?? 0) > 0) return out("never_claimed", "one at a time: its employer's postings stop each round (one is tried a round)", "next round");
   if (Number(j.attempts ?? 0) === 0 && queuedFor > 48) return out("never_claimed", "queue order: claimable for over 48 hours, others taken first", "next round");
   return out("claimable", "waiting for the next round", "next round");
 }
