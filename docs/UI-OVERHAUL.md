@@ -710,6 +710,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `provisionReport` | `@/lib/provision.functions` | none (owner only) | `{ ok: true, report: { providers: [{ name, state, perDay, docs }], poolPerDay, activePeople, sharePerPerson, peopleWithOwnKey, capacity, estimatedCostUsd: 0 } }` or `{ ok: false, message }`; never a key |
 | `resumeModeStatus`, `saveResumeMode`, `saveOpenAiKey`, `clearOpenAiKey` | `@/lib/resumemode.functions` | none; `{ mode, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ key }`; none | `{ ok: true, mode, scope, capUsd, model, priceIn, priceOut, keySaved, connectedAvailable, ledger, spentThisMonthUsd, callsThisMonth, tokensThisMonth }`; `{ ok, message? }`; never a key. Settings "Resumes" card (docs/completion/st-resume.md) |
 | `getCompanySummary`, `listCompanies`, `listFailedEmployers` | `@/lib/companies.functions` | none; `{ q?, filter?: "all" \| "monitored" \| "hiring" \| "paused" \| "errors", after?: { name, id } }`; `{ q?, status?: "failed" \| "pending", failureClass?, after?: { name, id } }` (owner only) | `{ ready, from: "summary" \| "live", asOf, owner, mine, catalogue }` (the catalogue for the owner only; every figure with its `source` and `as_of`); `{ ok, rows, next, total }` (50 a page by name; `total` on the first page); `{ ok, rows, next, total, classFilter }`. The Companies panel's counts and lists without the database's 1,000-row cut (section 18; `@/lib/companylist`) |
+| `getQueueWatch` | `@/lib/opswatch.functions` | none | `{ ready, owner, watchdog, daily, maintenance, note }`: why the person's eligible postings are not progressing (the queue watchdog's counts by class and reason, switches, what an existing path would recover, answer loops by kind), the day's figures, and the maintenance registry for the owner only; one `panel_summary` row (`@/lib/opswatch`, docs/MAINTENANCE.md) |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
 
@@ -717,7 +718,7 @@ Only `removeSiteAccount` has no control today (13.4 gives it one).
 
 `profile`, `search_config`, `jobs` (with the computed column
 `full_description`), `emails`, `answers`, `experience`, `companies`,
-`company_candidates`, `panel_summary` (read through `getCompanySummary` only), `runs`, `agent`, `email_sync`, `google_tokens` (read
+`company_candidates`, `panel_summary` (read through `getCompanySummary` and `getQueueWatch` only), `runs`, `agent`, `email_sync`, `google_tokens` (read
 only, never the tokens), `board_routes`, `discovery_rounds`,
 `discovery_sources`, `archive_ledger`, `members` (owner); views `v_stats`,
 `v_email_stats`, `v_candidate_stats`; database functions `applications_today`,
