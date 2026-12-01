@@ -20,13 +20,19 @@
 #             borrowers reporting 2+ jobs), nppes (NPI organisation records,
 #             type 2 only, facilities and groups), sec (EDGAR operating
 #             companies), cms_more (nursing homes, home health, dialysis),
-#             census_gov (NJ counties and municipalities). All U.S.
-#             government work. Each record carries a genuine-employer
+#             census_gov (NJ counties and municipalities), nces_ccd (school
+#             districts and their websites). All U.S. government work. Each record carries a genuine-employer
 #             signal (emp_signal, signal_kind); records that name the same
 #             business in the same city as one already held are folded into
 #             it (counted as corroboration, never as a new employer).
 #             county_area: an NJ record's county, from its city and ZIP3
 #             (Census 2020 codes), never from a street address.
+#   --enrich  websites for NJ employers with evidence of employees and none
+#             (njenrich.py): declared on the organisation's Form 990, or its
+#             own front page checked; a website already held by another
+#             employer merges the two. Employees reported on Form 990 as
+#             evidence. emp-NJ.parquet carries website_source/website_how,
+#             read back by the next run (found kept; tried skipped 30 days).
 # OpenStreetMap is not read here: ODbL share-alike would bind a published
 # derived database (release assets are published). It would go in its own
 # file with attribution, never mixed in.
@@ -564,7 +570,7 @@ def enrich(con, a, man, work, prev_dir=""):
 
     def apply(rows, source):
         if not rows:
-            rep["found"][source] = 0
+            rep["found"].setdefault(source, 0)
             return 0
         path = os.path.join(work, f"en-{source}.ndjson")
         with open(path, "w") as f:
