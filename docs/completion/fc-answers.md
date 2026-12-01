@@ -102,7 +102,8 @@ Measured from the public logs of 24 production apply rounds (30 Nov 23:07 to 1 D
 | vitest src/lib/resolveall.test.ts (+ workavailability, reviewplan) | 9 passed |
 | `tsc --noEmit` | clean |
 | loadtest/standing.test.sql, migration applied twice on the rebuilt production structure | passes (also a loadtest.yml step) |
-| e2e scenario `resolve-all` (loadtest/e2e/scenarios.mjs; synthetic stack, e2e.yml on fc/answers) | see hand-back |
+| e2e scenario `resolve-all` (loadtest/e2e/scenarios.mjs; synthetic stack, e2e.yml on fc/answers) | pass, 8 of 8 checks, twice: run 46560620938 (every migration applied) and 46561406564 (the production structure plus the submit guard and this migration). 4 people, 2 authorized the drug-screen answer; 16 postings parked on that question (per person: 2 open, 1 pressed, 1 held); the button's pass (exit 0, one record a person) put back exactly the 4 open ones of the 2 who authorized, none of the others', none pressed or held; the next round sent each of the 4 once with "Yes"; nothing twice, no one's details on another's posting |
+| e2e `held-fact`, `stop-at-submit` on fc/answers | pass (46561406564). With every migration applied (46560620938), held-fact stops at its own setup: a duplicate review_marks key, because migration 20261203120500 (M's, merged here through fc/int2) drops work_authorized's default, so the scenario's update to "Yes" is recorded as the person's confirmation by questionnaire_profile_saved before the scenario inserts its own (the scenario's fixture, not the pass; reported to M) |
 | eslint (engine config on the .mjs, the app config on src/lib) | clean |
 | answerbench.mjs development, heldout, heldout2, scale | as above |
 
@@ -114,7 +115,7 @@ Measured from the public logs of 24 production apply rounds (30 Nov 23:07 to 1 D
 | 2 | Deterministic answering: years total/term/role/management with merged periods; education; completeness-based prior employment; negation, conditionals, compound; ranges, numbers, dropdowns, multi-select | implemented, tested-synthetic |
 | 4 | Zero-cost: no model in the pass; verification; caching through answers rows as before | implemented, tested-synthetic ($0, 0 calls) |
 | 5 | Standing preferences with provenance; availability (T's) | implemented, tested-synthetic; needs migration 20261203130000 and the Lovable card |
-| 6 | resolveAll() + the same pass each round | implemented, tested-synthetic; e2e on the synthetic stack |
+| 6 | resolveAll() + the same pass each round | implemented, certified on the synthetic stack (e2e resolve-all 8/8, twice) |
 | 7 | Production backlog audit | ready; not run (production hold) |
 | 10 | Benchmark | done (synthetic) |
 | | Live | none until the coordinator ships |
