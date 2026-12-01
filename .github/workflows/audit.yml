@@ -73,6 +73,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           set -o pipefail
           node forusers.mjs audit.mjs | tee "$RUNNER_TEMP/audit.txt"
@@ -83,6 +85,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs benchmark.mjs
       - name: What postings ask for that the profile does not show, put to the person
         if: always() && github.event.inputs.only != 'supply' && github.event.inputs.only != 'review' && github.event.inputs.only != 'answers'
@@ -91,6 +95,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs gaps.mjs
       # Which sources and which employers the qualified postings came from.
       - name: Where the qualified postings come from
@@ -100,6 +106,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           set -o pipefail
           node forusers.mjs supply.mjs | tee "$RUNNER_TEMP/supply.txt"
@@ -110,6 +118,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           set -o pipefail
           node forusers.mjs review.mjs | tee "$RUNNER_TEMP/review.txt"
@@ -140,6 +150,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
         run: |
           if git fetch -q --depth=1 origin fc/thru2 2>/dev/null && git show FETCH_HEAD:ruleheld.mjs > "$RUNNER_TEMP/ruleheld.mjs" 2>/dev/null; then export RULEHELD_PATH="$RUNNER_TEMP/ruleheld.mjs"; fi

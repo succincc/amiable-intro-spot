@@ -29,6 +29,8 @@ jobs:
       SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
       APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
       APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+      ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+      ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

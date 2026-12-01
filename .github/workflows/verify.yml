@@ -68,6 +68,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs verify.mjs
       - name: How complete each record is, and what each gap holds up
         env:
@@ -75,6 +77,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs onboarding.mjs
       - name: The scorecard, from each person's own rows
         env:
@@ -82,6 +86,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs scorecard.mjs
       - name: Why postings at employers already read arrive old, by reader
         env:
@@ -89,6 +95,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs freshness.mjs
       - name: Submissions whose outcome is uncertain, against the employer's own word
         env:
@@ -96,6 +104,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs uncertain.mjs
       # fc-resilience: after an outage, every posting the dead rounds had in
       # hand accounted for against the employer's receipts (reconcile.mjs).
@@ -106,6 +116,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs reconcile.mjs
       - name: How long each step takes, posted to receipt, fresh apart from the backlog
         env:
@@ -113,6 +125,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           # The holds a timed round runs under (apply.yml), so the reporter
           # can say which queued postings a round leaves unopened and why.
           OWN_SITE_HOLD: "1"
@@ -124,6 +138,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs conversations.mjs
       - name: Which applications lead to interviews, and which employers answer
         env:
@@ -131,6 +147,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs effectiveness.mjs
       # The shared free-model pool (provision.mjs): each shared key's state
       # from a check that spends nothing (a list of its models), the pool's
@@ -143,6 +161,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -153,6 +173,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs modeluse.mjs
       - name: What became of the postings each hiring system was tried on
         env:
@@ -160,6 +182,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs attempts.mjs
       - name: Every hiring system from employers watched to the employer's receipt, and where confirmation emails come from
         env:
@@ -167,6 +191,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs platforms.mjs
       - name: What became of the postings a code fix was made for; SuccessFactors registrations; UKG recovery; ADP
         env:
@@ -174,6 +200,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           set -o pipefail
           node forusers.mjs recovered.mjs | tee "$RUNNER_TEMP/recovered.txt"
@@ -203,6 +231,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs reviewcount.mjs
       # The owner's decisions of 1 Dec (setupcount.mjs, docs/completion/fc-setup2.md):
       # per person, started or not and whether a home the geo code can place is
@@ -217,6 +247,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs setupcount.mjs
       - name: How fast postings are found per system, and what the quick reader asks for it
         env:
@@ -224,6 +256,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs discospeed.mjs
       - name: Which employer messages asking for an answer still do, time-sensitive first (counts only)
         env:
@@ -231,6 +265,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs actionable.mjs
       # Last: the accuracy safeguards of 29 Nov. Held default facts, sends
       # held by the database, and each person's private audit of past
@@ -241,6 +277,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs pastaudit.mjs
       # Discovery beyond the known systems (discover.mjs, report-only until the
       # owner sets DISCOVER_SAVE): per kind of source, what was listed, set
@@ -252,6 +290,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs discoreport.mjs
       # Where the postings worth applying to come from, per source (found, in
       # reach, qualified, sent, how old when found), and the postings held
@@ -264,6 +304,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           node forusers.mjs placeleft.mjs || echo "place not read: not reported this time"
           # Counts only (no APPLY): what the Workday postings whose location is a count of places resolve to.
@@ -280,6 +322,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           node forusers.mjs unsent.mjs || echo "unsent: not reported this time"
           # Each queued posting by the first claim rule that passes it over (claimtrace.mjs).
@@ -304,6 +348,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs assessreport.mjs
       # The assessment lane (assessrun.mjs, off unless started): what it would
       # do with each real open assessment, from the record; nothing opened.
@@ -313,6 +359,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs assesscover.mjs
       # Postings found on LinkedIn, Indeed, ZipRecruiter, Monster and
       # Glassdoor, per board: found, reaching the employer's own application
@@ -327,6 +375,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           ZIPRECRUITER: ${{ vars.ZIPRECRUITER }}
         run: node forusers.mjs boardreport.mjs
       # Last, so nothing above moves. Ordinary autopilot with no device of
@@ -343,6 +393,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           node autonomy.mjs live || echo "GitHub's record of runs could not be read this time"
           node forusers.mjs autonomy.mjs person
@@ -357,6 +409,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs coverage.mjs
       # The three former defaults ("do you meet the basic qualifications",
       # "is this pay acceptable", voluntary self-identification: intel.mjs,
@@ -370,6 +424,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           CANDIDATE_INTEL: ${{ vars.CANDIDATE_INTEL || '1' }}
         run: node forusers.mjs intelcount.mjs
       # The fall-back reader's trial (apply.yml's agent_trial, docs/AGENT-TRIAL.md):
@@ -385,6 +441,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs agenttrial.mjs
       # The answer path (answerpath.mjs) over each person's parked postings
       # and review: postings every question of which the record answers now,
@@ -399,6 +457,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs answerreach.mjs
       # Last, so nothing above moves (1 Dec): before the immediate notices are
       # switched on, the rows production recorded (urgent_notices, mode
@@ -417,6 +477,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: |
           node forusers.mjs noticecheck.mjs
           node forusers.mjs assessgap.mjs
@@ -430,6 +492,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs outboundreport.mjs
       # Which parked postings a trial of the fall-back reader would put back
       # for itself, by apply.yml lane, hiring system and the engine's stop;
@@ -441,6 +505,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs trialpool.mjs
       # The employer catalogue by hiring system, distance band and whether a
       # reader runs for the employer, with postings found in 30 days, the
@@ -453,6 +519,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs catalogue.mjs
       # Queued postings with no measured distance, which no claim takes: by
       # system, location shape, whether their own system can be asked for
@@ -464,6 +532,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs unplaced.mjs
       # Every item the person is asked, one by one (answeraudit.mjs): its
       # class (on file, derivable, calculable from dated jobs, written,
@@ -478,6 +548,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs answeraudit.mjs
       # What measure's runs read of postings' public text (descache.mjs, sealed): the
       # cohort report reads a posting's text only where it changed since.
@@ -493,6 +565,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           DESC_CACHE_DIR: .descache
           # apx/sec: the engine key (it can seal and send mail) never reaches a branch run, read-only path or not.
           DESC_CACHE_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}
@@ -512,6 +586,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node forusers.mjs receiptgap.mjs
       # The national employer catalogue (natcat.mjs): per way of finding
       # employers (the public lists, discovery's own finds, the index lists,
@@ -527,6 +603,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           CATALOGUE_READ_LISTS: always
         run: node natcat.mjs
       # Research, read-only (sysprobe.mjs): what ADP's two other career
@@ -542,4 +620,6 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
         run: node sysprobe.mjs

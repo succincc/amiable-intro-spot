@@ -34,7 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { guardLogs } from "./quiet.mjs";
 
-export const PROD_SECRETS = ["APPLYPILOT_EMAIL", "APPLYPILOT_PASSWORD", "ENGINE_API_KEY", "SEAL_KEY", "SEAL_KEY_PREVIOUS", "QUICK_STATE_KEY"];
+export const PROD_SECRETS = ["APPLYPILOT_EMAIL", "APPLYPILOT_PASSWORD", "ENGINE_EMAIL", "ENGINE_PASSWORD", "ENGINE_API_KEY", "SEAL_KEY", "SEAL_KEY_PREVIOUS", "QUICK_STATE_KEY"];
 /** The one workflow a branch run may take production secrets in: read-only (verify.yml's job env). */
 export const READ_ONLY_PATHS = ["verify.yml"];
 const TOP = new Set(["name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"]);
@@ -135,6 +135,12 @@ export function checkWorkflow(file, text, yaml) {
       if (!fenced(m[1])) errs.push(`fence: a production secret is handed to branch runs (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
     }
   }
+  // fin/eng (scoped engine credentials, docs/ENGINE-CREDENTIALS.md): wherever the owner's sign-in is
+  // passed, the engine login's two secrets are passed beside it, each main-only (fenced) even on the
+  // read-only path, so a job can never sign in with one and lack the other.
+  const count = (k) => (text.match(new RegExp(`\\bsecrets\\.${k}\\b`, "g")) ?? []).length;
+  const owners = count("APPLYPILOT_PASSWORD");
+  if (owners && (count("ENGINE_EMAIL") !== owners || count("ENGINE_PASSWORD") !== owners)) errs.push(`engine: the owner's sign-in is passed ${owners} times, the engine login's ENGINE_EMAIL ${count("ENGINE_EMAIL")} and ENGINE_PASSWORD ${count("ENGINE_PASSWORD")}`);
   if (prodRefs.length) {
     const c = doc.concurrency;
     const group = typeof c === "string" ? c : String(c?.group ?? "");

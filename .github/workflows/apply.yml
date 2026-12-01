@@ -269,6 +269,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           LANES_FILE: ${{ runner.temp }}/lanes.txt
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
           # Partitioned rounds (docs/SCALE.md): with the repository variable
@@ -336,6 +338,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           ATS_ONLY: ${{ matrix.lane }}
           RADIUS_MILES: ${{ github.event.inputs.radius || '' }}
           RESPECT_AUTOPILOT: ${{ github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true' }}
@@ -459,6 +463,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           OVERTURE_SECONDS: "200"
         run: |
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3 || true
@@ -471,6 +477,8 @@ jobs:
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           # Without these the applier still submits, but leaves every
           # open-ended question ("why do you want to work here") for a human.
           # answers.mjs reads them and silently writes nothing when absent.

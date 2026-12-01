@@ -65,6 +65,7 @@
 //
 // Pure parts are exported for unit.mjs; runAgent drives a Playwright page
 // with what the caller hands it (answers, resume upload, gate, model).
+import { memberActAs } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { fenceRefuses } from "./testfence.mjs";
 import crypto from "node:crypto";
@@ -219,7 +220,7 @@ export function trialDecision({ env = process.env, job, outcome } = {}) {
   const cap = trialCap(env.AGENT_TRIAL);
   if (!cap) return { take: false, why: "no trial" };
   if (env.RESPECT_AUTOPILOT === "true") return { take: false, why: "a timed round" };
-  if (env.AP_ACT_AS && env.AGENT_TRIAL_PEOPLE !== "everyone") return { take: false, why: "not the owner's round" };
+  if (memberActAs(env) && env.AGENT_TRIAL_PEOPLE !== "everyone") return { take: false, why: "not the owner's round" };
   const scope = trialScope(job);
   if (scope === "board") return { take: false, why: "a job board's posting" };
   if (!fallbackFits(outcome, job)) return { take: false, why: "not one of the entry conditions" };

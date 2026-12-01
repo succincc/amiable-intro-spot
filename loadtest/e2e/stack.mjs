@@ -130,6 +130,8 @@ export function roundEnv(extraEnv = {}) {
     GROQ_API_KEY: "",
     OPENROUTER_API_KEY: "",
     SEAL_KEY: "",
+    // E2E_ENGINE=1: the cut-over path, the engine login provisioned (seed.mjs lists it).
+    ...(process.env.E2E_ENGINE === "1" ? { ENGINE_EMAIL: "engine@example.test", ENGINE_PASSWORD: "synthetic-engine" } : {}),
     ...extraEnv,
   };
 }

@@ -16,6 +16,7 @@
  * Run for each person by forusers.mjs. Prints counts only.
  */
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { memberActAs, signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import fs from "node:fs";
 import { fastSince } from "./fastlane.mjs";
@@ -58,7 +59,7 @@ async function main() {
   try {
     const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+      body: signInBody(),
     });
     if (!sign.ok) throw new Error(`sign-in ${sign.status}`);
     const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
@@ -70,7 +71,7 @@ async function main() {
     // six seconds of nothing after half a minute of setting up. Anyone but
     // the owner is always held to the switch; the owner is where the round
     // says it is (a round started by hand may be a rehearsal that is not).
-    if (process.env.AP_ACT_AS || process.env.RESPECT_AUTOPILOT === "true") {
+    if (memberActAs() || process.env.RESPECT_AUTOPILOT === "true") {
       const who = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=autopilot&limit=1`, { headers });
       if (who.ok) {
         const [row] = await who.json();

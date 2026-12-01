@@ -8,6 +8,7 @@
 //   node forusers.mjs provisionreport.mjs
 //
 // The shared keys' states are checked once, in the owner's turn.
+import { ownerRound, signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { DOCUMENTED_FREE, poolPerDay, fairShare, usedTodayFromRuns } from "./provision.mjs";
 
@@ -55,7 +56,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
@@ -66,7 +67,7 @@ async function main() {
   const people = Math.max(1, Number(process.env.AP_PEOPLE) || 1);
   const present = { gemini: Boolean(process.env.GEMINI_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), openrouter: Boolean(process.env.OPENROUTER_API_KEY) };
   const perDay = poolPerDay(present);
-  if (!process.env.AP_ACT_AS) {
+  if (ownerRound()) {
     const states = {};
     for (const name of Object.keys(present)) states[name] = await check(name, process.env[`${name.toUpperCase()}_API_KEY`]);
     console.log(`shared free-model pool: ${Object.entries(states).map(([n, s]) => `${n} ${s} (${DOCUMENTED_FREE[n].perDay * DOCUMENTED_FREE[n].models}/day documented)`).join(", ")}; ${perDay} request(s) a day in all; ${people} person(s) sharing it; ${fairShare({ perDay, people })} each; estimated cost $0 (free tiers, billing never enabled)`);

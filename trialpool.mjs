@@ -10,6 +10,7 @@
 // So that a rehearsal is started on a lane where a form can actually be
 // filled: the line "a trial on lane L would put back N" names the input
 // (`-f ats=L`). Counts only: no posting, employer, question or person.
+import { ownerRound, signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
@@ -119,7 +120,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
@@ -137,7 +138,7 @@ async function main() {
   };
   const cols = "id,ats,url,apply_url,source,status,help_reason,last_error,applied_at,confirm_state,confirmed_at";
   const rows = (await all(`jobs?select=${cols},submitted_at&status=in.(needs_help,queued)&order=id.asc`).catch(() => null)) ?? (await all(`jobs?select=${cols}&status=in.(needs_help,queued)&order=id.asc`));
-  const owner = !process.env.AP_ACT_AS;
+  const owner = ownerRound();
   for (const line of poolLines(trialPool(rows, { owner }), { owner })) console.log(line);
   // What a trial on each kind of posting would be: a hiring system's posting
   // only where the engine's own way stopped at an entry condition.

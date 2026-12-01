@@ -15,6 +15,7 @@
 //
 // Reads only. Counts and portal names only; never an employer, title,
 // address or subject.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 // attempts.mjs runs its own report unless told it is only being read from.
 process.env.ATTEMPTS_IMPORT_ONLY = "1";
@@ -189,7 +190,7 @@ if (process.env.PLATFORMS_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

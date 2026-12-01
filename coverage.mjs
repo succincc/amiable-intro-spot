@@ -32,6 +32,7 @@
  *   node coverage.mjs check            fails where docs/COVERAGE.md is not what the code says
  *   node forusers.mjs coverage.mjs     per person: postings found, tried, sent and confirmed per tier (counts only)
  */
+import { hasLogin, signInBody } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import fs from "node:fs";
 import { resolve } from "node:path";
@@ -213,7 +214,7 @@ async function report() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const token = (await sign.json()).access_token;
@@ -236,7 +237,7 @@ async function report() {
 
 const startedHere = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href === import.meta.url : false;
 if (startedHere && process.env.COVERAGE_IMPORT_ONLY !== "1") {
-  const what = process.argv[2] ?? (process.env.SUPABASE_URL && process.env.APPLYPILOT_EMAIL ? "report" : "table");
+  const what = process.argv[2] ?? (process.env.SUPABASE_URL && hasLogin(process.env, { password: false }) ? "report" : "table");
   if (what === "report") report().catch((e) => { console.error(`coverage: ${String(e?.message ?? e).slice(0, 100)}`); process.exit(1); });
   else {
     const { rows, evidence } = rowsFromHere();

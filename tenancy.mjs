@@ -9,13 +9,14 @@
 // that looks like an address or an id is struck out before printing.
 
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { login, signInEmail } from "./enginecreds.mjs";
 import "./quiet.mjs";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 
 export const TENANT_TABLES = ["agent", "answers", "call_keys", "companies", "company_candidates", "email_sync", "emails", "experience", "google_tokens", "jobs", "outreach", "profile", "runs", "search_config", "site_accounts"];
 

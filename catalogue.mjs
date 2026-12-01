@@ -23,6 +23,7 @@
 //
 // Reads only. Counts and system names only: never an employer, a title, an
 // address or a source's own words.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 process.env.PLATFORMS_IMPORT_ONLY = "1";
 
@@ -184,7 +185,7 @@ if (process.env.CATALOGUE_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("cata
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

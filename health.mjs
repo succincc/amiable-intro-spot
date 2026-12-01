@@ -14,6 +14,7 @@
  * server answered with something the edge did not understand; 504 = a
  * gateway timed out. Those are the edge's words, not a diagnosis.
  */
+import { login } from "./enginecreds.mjs";
 import dns from "node:dns/promises";
 import { guardLogs } from "./quiet.mjs";
 
@@ -21,8 +22,7 @@ guardLogs();
 
 const URL_ = process.env.SUPABASE_URL;
 const KEY = process.env.SUPABASE_ANON_KEY;
-const EMAIL = process.env.APPLYPILOT_EMAIL;
-const PASS = process.env.APPLYPILOT_PASSWORD;
+const { email: EMAIL, password: PASS } = login();
 const ROUNDS = Number(process.env.HEALTH_ROUNDS || 3);
 const host = new URL(URL_).host;
 

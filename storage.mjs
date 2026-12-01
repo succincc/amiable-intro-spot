@@ -10,6 +10,7 @@
 // The rules and what is never touched are in the migration
 // 20261128030000_storage_and_retention.sql. Counts and sizes only are
 // printed: no row of anybody's data.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { MEASURED, simulate } from "./growth.mjs";
 
@@ -100,7 +101,7 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };

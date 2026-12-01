@@ -24,6 +24,7 @@
 //   node fastlane.mjs decide < runs.json  whether to start a fresh round
 //
 // Counts only: this log is public.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import fs from "node:fs";
 
@@ -163,7 +164,7 @@ async function count() {
   try {
     const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+      body: signInBody(),
     });
     if (!sign.ok) throw new Error(`sign-in ${sign.status}`);
     const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };

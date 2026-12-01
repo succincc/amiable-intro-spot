@@ -30,6 +30,7 @@
 // Reads only. Changes nothing, offers nothing, sends nothing. Counts, kinds
 // and employer-xxxxx aliases; never a name, an address, a note's words or a
 // value.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { aliasFor } from "./quiet.mjs";
 import { REFIXED, MARK, fixFor, markedOfferable, stopClass, RETRYABLE_PARKED } from "./refixed.mjs";
@@ -142,7 +143,7 @@ if (process.env.RECOVERED_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

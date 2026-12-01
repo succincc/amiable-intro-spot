@@ -10,6 +10,7 @@
 // 18", a citizenship of the United States answers sponsorship. Self-ID
 // answers are listed apart: blank there is a choice, and forms are given
 // "decline to self-identify" — never a guess.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 process.env.STUCK_IMPORT_ONLY = "1";
 const { stoppedOn } = await import("./stuck.mjs");
@@ -80,7 +81,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

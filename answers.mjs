@@ -25,6 +25,7 @@
 // This file runs standalone in GitHub Actions and cannot import the app's
 // TypeScript, so it keeps its own copy of the retry below.
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { memberActAs } from "./enginecreds.mjs";
 import { optionFromReply } from "./normalize.mjs";
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import "./quiet.mjs";
@@ -435,7 +436,7 @@ async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature 
   if (d.replaced || d.cut) { PRIVACY.deidentified++; PRIVACY.replaced += d.replaced; PRIVACY.cut += d.cut; }
   const sent = d.replaced ? `${PLACEHOLDER_RULE}\n\n${d.text}` : d.text;
   // The same request with the same settings, in this person's round, is answered once.
-  const key = temperature <= 0.3 ? cacheKey(process.env.AP_ACT_AS || "owner", sent, maxTokens, temperature) : null;
+  const key = temperature <= 0.3 ? cacheKey(memberActAs() || "owner", sent, maxTokens, temperature) : null;
   const hit = key ? cached(key) : null;
   if (hit !== null) { PRIVACY.cacheHits++; return reidentify(hit, d.map); }
   const reply = await geminiRouted(sent, apiKey, maxTokens, attempt, temperature, hops);

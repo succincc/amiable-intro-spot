@@ -17,6 +17,7 @@
 //                      fails this run (exit 1): it is the one thing that could send an application twice.
 //
 // A read that fails makes the run FAILED (exit 1), never "0 in hand". Counts only: this log is public.
+import { signInBody } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { allRows } from "./pages.mjs";
 
@@ -52,7 +53,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   const sign = await fetch(`${URL_}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   }).catch(() => null);
   if (!sign?.ok) fail(`sign-in ${sign?.status ?? "no answer"}`);
   const headers = { apikey: ANON, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

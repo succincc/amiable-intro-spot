@@ -15,6 +15,7 @@
 //
 // Addresses and anything shaped like a credential are struck out of what is
 // kept; a rebuild needing one says so in the comparison, never guesses it.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import fs from "node:fs";
 
@@ -159,7 +160,7 @@ async function exportLive() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/schema_export`, {

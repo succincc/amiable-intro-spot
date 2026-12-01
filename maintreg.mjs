@@ -28,6 +28,7 @@
  * JSON and the report as Markdown to the run's summary
  * (GITHUB_STEP_SUMMARY). Prints counts only.
  */
+import { signInBody } from "./enginecreds.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -332,7 +333,7 @@ async function main() {
   } catch { cache = null; }
 
   // The database: one sign-in, each person through x-act-as.
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const token = (await sign.json()).access_token;
   const base = { apikey: ANON, Authorization: `Bearer ${token}`, "Content-Type": "application/json" };

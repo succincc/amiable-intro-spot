@@ -14,6 +14,7 @@
 //
 // SYSPROBE_EACH (default 3) employers per kind; a pause between requests.
 
+import { hasLogin, memberActAs, signInBody } from "./enginecreds.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 guardLogs();
 process.env.BOARDS_IMPORT_ONLY = "1";
@@ -108,9 +109,9 @@ async function get(url) {
 }
 
 if (process.env.SYSPROBE_IMPORT_ONLY !== "1") {
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) { console.error("Missing sign-in settings."); process.exit(1); }
-  if (process.env.AP_ACT_AS) { console.log("sysprobe: the owner's round only (the catalogue is shared)"); process.exit(0); }
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) { console.error("Missing sign-in settings."); process.exit(1); }
+  if (memberActAs()) { console.log("sysprobe: the owner's round only (the catalogue is shared)"); process.exit(0); }
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
   const got = await (await fetch(`${SUPABASE_URL}/rest/v1/company_candidates?or=(note.ilike.*runs%20on%20adp*,note.ilike.*runs%20on%20paylocity*)&select=name,note,careers_url,resolved_url&limit=1000`, { headers })).json().catch(() => []);

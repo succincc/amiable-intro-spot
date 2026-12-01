@@ -11,6 +11,7 @@
  * Report only. Nothing is written, and nothing is printed but counts and the
  * names of this system's own sources and rules.
  */
+import { memberActAs, signInBody } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { employerKey } from "./samejob.mjs";
 import { isBlocked } from "./blocked.mjs";
@@ -79,7 +80,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
@@ -103,7 +104,7 @@ async function main() {
   const radius = Number(cfg?.radius_miles) || 25;
   // The person's own switches, said and never changed here.
   console.log(`sources switched on in this person's settings: ${JSON.stringify((cfg?.sources ?? []).map((x) => String(x).replace(/[^a-z0-9_-]/gi, "").slice(0, 20)))}`);
-  const who = process.env.AP_ACT_AS ? "another person" : "owner";
+  const who = memberActAs() ? "another person" : "owner";
   const digest = {};
 
   // 1. The employers on file.

@@ -8,6 +8,7 @@
 // marked failed; assessments by status; postings the shared Workday reader
 // saved in the last day; portal sign-ins and sessions sealed or not. No
 // address, no subject, no employer, no value.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -17,7 +18,7 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
   method: "POST",
   headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-  body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  body: signInBody(),
 });
 if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
 const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}`, Prefer: "count=exact" };

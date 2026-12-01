@@ -13,6 +13,7 @@
 //
 // Logs: counts and shapes only; employers as employer-xxxxx.
 
+import { hasLogin, signInBody } from "./enginecreds.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 guardLogs();
 
@@ -42,8 +43,8 @@ export function identityKind(url, html) {
 }
 
 if (process.env.UKGPROBE_IMPORT_ONLY !== "1") {
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) { console.error("Missing sign-in settings."); process.exit(1); }
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) { console.error("Missing sign-in settings."); process.exit(1); }
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}` };
   const res = await fetch(`${SUPABASE_URL}/rest/v1/jobs?ats=eq.ukg&select=company,url,apply_url&limit=60`, { headers });

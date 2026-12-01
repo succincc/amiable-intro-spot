@@ -11,6 +11,8 @@ const PORTAL = process.env.PORTAL_URL || "http://127.0.0.1:4010";
 const out = process.argv[4] || "/tmp/e2e-users.json";
 const id = (i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+/** The synthetic engine login (E2E_ENGINE=1). */
+export const ENGINE = { id: "00000000-0000-4000-8000-0000000e9e1e", email: "engine@example.test", password: "synthetic-engine" };
 
 const users = [];
 const sql = ["begin;"];
@@ -32,6 +34,13 @@ for (let i = 0; i < N; i++) {
       values (${q(uid)}, ${q(`${PORTAL}/apply/${n}${kind}`)}, ${q(`${PORTAL}/apply/${n}${kind}`)}, 'Store Associate', ${q(`Synthetic Employer ${n}`)}, 'Remote', true,
       'Synthetic Employer is hiring a Store Associate. Serve customers, keep the floor stocked. Retail experience preferred.', 'synthetic', 'none', 9, 'queued', now() - interval '1 day', now());`);
   }
+}
+// E2E_ENGINE=1 (scoped engine credentials, docs/ENGINE-CREDENTIALS.md): one non-person engine login,
+// listed in public.engine_identity where the database has it (migration 20261208110000), as the owner provisions it.
+if (process.env.E2E_ENGINE === "1") {
+  users.push({ id: ENGINE.id, email: ENGINE.email, password: ENGINE.password });
+  sql.push(`insert into auth.users (id, email) values (${q(ENGINE.id)}, ${q(ENGINE.email)});`);
+  sql.push(`do $$ begin if to_regclass('public.engine_identity') is not null then insert into public.engine_identity (login_id, note) values (${q(ENGINE.id)}, 'e2e engine') on conflict do nothing; end if; end $$;`);
 }
 sql.push("commit;");
 fs.writeFileSync(out, JSON.stringify(users));

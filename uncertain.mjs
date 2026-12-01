@@ -12,6 +12,7 @@
 // Reads only. Changes nothing, resends nothing. Prints counts, hours apart,
 // and the employer as employer-xxxxx (a hash), never a name, address,
 // subject or value.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { createHash } from "node:crypto";
 
@@ -22,7 +23,7 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
   method: "POST",
   headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-  body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+  body: signInBody(),
 });
 if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
 const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

@@ -8,6 +8,7 @@
 // Reads only. Prints counts and reason shapes (quoted words, numbers and
 // addresses taken out, the employer's name hidden), never a name, title,
 // address or answer.
+import { signInBody } from "./enginecreds.mjs";
 import { hideNames } from "./quiet.mjs";
 import { stopItems } from "./formkit.mjs";
 import { whoSent } from "./reporting.mjs";
@@ -52,7 +53,7 @@ if (process.env.ATTEMPTS_IMPORT_ONLY !== "1") {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

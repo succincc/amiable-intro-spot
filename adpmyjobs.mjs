@@ -27,6 +27,7 @@
 //
 // Free: a public-repo runner and public pages. Logs: counts only.
 
+import { hasLogin, signInBody } from "./enginecreds.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { FRESH_MS } from "./fresh.mjs";
 import { nearPattern } from "./near.mjs";
@@ -127,8 +128,8 @@ if (process.env.ADPMYJOBS_IMPORT_ONLY !== "1") {
   const ANON_KEY = process.env.SUPABASE_ANON_KEY;
   const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
   const SAVE = process.env.APPLY === "true" && process.env.ADP_MYJOBS_SAVE !== "0";
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) { console.error("Missing sign-in settings."); process.exit(1); }
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) { console.error("Missing sign-in settings."); process.exit(1); }
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
   const db = async (path, init = {}) => {

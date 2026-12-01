@@ -26,6 +26,7 @@
 //            evidence and its answers stay; mail bodies of no further use
 //            (alerts, confirmations, rejections) are let go after 30 days.
 // Counts and sizes only: no title, employer or address is printed.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import fs from "node:fs";
 import zlib from "node:zlib";
@@ -92,7 +93,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };

@@ -16,6 +16,7 @@
 //
 // People are counted, never named: this log is public.
 
+import { hasLogin, loginKind, signInBody } from "./enginecreds.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 // What this prints, and what every job it starts prints, goes through the
@@ -74,6 +75,9 @@ export function roundEnd(code) {
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 const [script, ...args] = process.argv.slice(2);
+
+/** The owner's round names the owner by id (the engine login is in use: enginecreds.mjs), not by sending no header. */
+export const ownerByIdEnv = (env = process.env) => loginKind(env, script) === "engine" && Boolean(env.AP_OWNER_ID);
 
 /** Jobs that build the shared list of employers: run for the owner only. */
 export const ONE_LIST = new Set(["resolve.mjs", "indexes.mjs", "crawl.mjs", "nearby.mjs", "feeds.mjs"]);
@@ -141,7 +145,7 @@ export function parallelFor(env, freeBytes, signals = {}) {
 
 /** How many of these people (null: the owner) have a model key of their own saved. */
 export async function ownKeyCount(ids, fetchImpl = fetch) {
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return 0;
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin(process.env, { password: false })) return 0;
   try {
     const sign = await roundSession(fetchImpl);
     if (!sign) return 0;
@@ -178,7 +182,10 @@ export async function pool(items, limit, fn) {
 export async function approvedMembers(fetchImpl, headers, { page = 100, most = 10_000 } = {}) {
   const out = [];
   for (let from = 0; from < most; from += page) {
-    const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id,email&order=created_at.asc&limit=${page}${from ? `&offset=${from}` : ""}`, { headers });
+    // The engine login reads the list through engine_members() (migration 20261208110000), never the table.
+    const res = loginKind() === "engine"
+      ? await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/engine_members`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ p_limit: page, p_offset: from }) })
+      : await fetchImpl(`${SUPABASE_URL}/rest/v1/members?status=eq.approved&select=user_id,email&order=created_at.asc&limit=${page}${from ? `&offset=${from}` : ""}`, { headers });
     if (!res.ok) return from ? out : null;
     const rows = await res.json();
     if (!Array.isArray(rows)) return from ? out : null;
@@ -211,12 +218,12 @@ export function capacityRoom(env, approved) {
 /** Today's applications and own daily cap for each person (null: the owner), for the fair order. */
 export async function servedToday(ids, fetchImpl = fetch) {
   const out = new Map();
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return out;
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin(process.env, { password: false })) return out;
   try {
     const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+      body: signInBody(),
     });
     if (!sign.ok) return out;
     const headers = { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
@@ -246,12 +253,12 @@ export function dbLines(bytes) {
 
 /** The database's size (storage_report, the owner's, read only), or null. */
 export async function databaseBytes(fetchImpl = fetch) {
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return null;
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin(process.env, { password: false })) return null;
   try {
     const sign = await fetchImpl(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+      body: signInBody(),
     });
     if (!sign.ok) return null;
     const res = await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/storage_report`, { method: "POST", headers: { apikey: ANON_KEY, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" }, body: "{}" });
@@ -279,11 +286,11 @@ export function keepSession(j, now = Date.now()) {
   SESSION.signIns++;
 }
 export async function roundSession(fetchImpl = fetch, now = Date.now()) {
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return null;
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) return null;
   const left = SESSION.reply ? Number(SESSION.reply.expires_at) - Math.floor(now / 1000) : -1;
   if (SESSION.reply && left > REFRESH_BEFORE_S) return SESSION.reply;
   const grant = SESSION.reply?.refresh_token && left > 60 ? "refresh_token" : "password";
-  const body = grant === "password" ? { email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD } : { refresh_token: SESSION.reply.refresh_token };
+  const body = grant === "password" ? JSON.parse(signInBody()) : { refresh_token: SESSION.reply.refresh_token };
   try {
     // fc-resilience: a password sign-in goes through signInWithRetry (the branch fence, the breaker, bounded
     // jittered retries); a refresh is refused from a branch or while the breaker is open, as a sign-in is.
@@ -325,12 +332,12 @@ export const ACTIVE = { others: 0 };
 
 export async function others(fetchImpl = fetch) {
   ACTIVE.others = 0;
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) return [];
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) return [];
   try {
     // fc-resilience: the round's first sign-in, with bounded jittered retries; an unreachable database suspends the round (below).
     let signed;
     try {
-      signed = await signInWithRetry({ fetchImpl, url: `${SUPABASE_URL}/auth/v1/token?grant_type=password`, headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }), log: (l) => console.log(l) });
+      signed = await signInWithRetry({ fetchImpl, url: `${SUPABASE_URL}/auth/v1/token?grant_type=password`, headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: signInBody(), log: (l) => console.log(l) });
     } catch (e) {
       if (e?.unreachable || /^refused: a run from a branch/.test(String(e?.message))) throw e;
       return [];
@@ -448,6 +455,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
   const run = async (actAs) => {
     const env = await withSession({ ...process.env, ...GUARD_ENV });
     if (actAs) env.AP_ACT_AS = actAs;
+    else if (ownerByIdEnv()) env.AP_ACT_AS = process.env.AP_OWNER_ID;
     else delete env.AP_ACT_AS;
     if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
     // provision.mjs: how many people share the free models today (the owner and those with START on).
@@ -488,6 +496,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     let begun = 0;
     const codes = await pool(people, PARALLEL, async (actAs, i) => { if (!roomFor(each, begun, people.length)) return 0; begun++; const env = await withSession({ ...process.env, ...GUARD_ENV, RUN_BUDGET_MIN: String(each) }); return new Promise((resolve) => {
       if (actAs) env.AP_ACT_AS = actAs;
+      else if (ownerByIdEnv()) env.AP_ACT_AS = process.env.AP_OWNER_ID;
       else delete env.AP_ACT_AS;
       if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
       env.AP_PEOPLE = String(1 + ACTIVE.others);

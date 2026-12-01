@@ -22,6 +22,7 @@
  * Without AP_SESSION (a script run on its own, or forusers' session failed)
  * it installs nothing and the script signs in as it always has.
  */
+import { signInBody, signInEmail } from "./enginecreds.mjs";
 import { secret } from "./quiet.mjs";
 
 /** Seconds a handed session must still have left to be used. */
@@ -64,6 +65,8 @@ export function installSession({ env = process.env, target = globalThis } = {}) 
   if (!real || !base || target.__apSession) return null;
   const counts = { handed: 0, kept: 0, signIns: 0, refreshes: 0 };
   let kept = handedSession(env);
+  // A session handed for another login (the engine's, to a job that keeps the owner's: enginecreds.mjs OWNER_RIGHTS) is not this script's.
+  if (kept?.user?.email && String(kept.user.email).toLowerCase() !== String(signInEmail(env) ?? "").toLowerCase()) kept = null;
   if (kept) secret(kept.access_token);
   // Read once, then gone from this process's environment: nothing it starts
   // (a browser, a helper) inherits the token.
@@ -72,7 +75,7 @@ export function installSession({ env = process.env, target = globalThis } = {}) 
   const usable = () => kept && secondsLeft(kept) > SESSION_MARGIN_S;
   const asResponse = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   const signIn = async (init) => {
-    const res = await real(`${tokenUrl}password`, { method: "POST", headers: init?.headers, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+    const res = await real(`${tokenUrl}password`, { method: "POST", headers: init?.headers, body: signInBody(env) });
     counts.signIns++;
     if (!res.ok) return res;
     const body = await res.json();
@@ -86,7 +89,7 @@ export function installSession({ env = process.env, target = globalThis } = {}) 
     const grant = url.slice(tokenUrl.length).split("&")[0];
     let body = {};
     try { body = JSON.parse(String(init?.body ?? "{}")); } catch { body = {}; }
-    if (grant === "password" && body.email && body.email === env.APPLYPILOT_EMAIL) {
+    if (grant === "password" && body.email && body.email === signInEmail(env)) {
       if (usable()) { counts[kept.refresh_token ? "kept" : "handed"]++; return asResponse(replyFrom(kept)); }
       return signIn(init);
     }

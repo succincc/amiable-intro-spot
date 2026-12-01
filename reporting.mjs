@@ -6,6 +6,7 @@
 //
 // Reads only. Nothing here writes, and nothing it prints names anyone.
 
+import { signInBody } from "./enginecreds.mjs";
 const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 
@@ -209,7 +210,7 @@ export async function signedIn(env = process.env, fetchImpl = fetch) {
   const sign = await fetchImpl(`${url}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: anon, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }),
+    body: signInBody(env),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: anon, ...actAs, Authorization: `Bearer ${(await sign.json()).access_token}` };

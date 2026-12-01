@@ -3365,7 +3365,7 @@ quiet.hideJob({ company: "ZQ" });
   ], [true, 0, true, true, true, true]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("applier: the lane's entry per shard and per posting's system; requests counted; a page's selects put to the model together; one-fact boxes and other employers' answers kept out", [
-    /const key = laneKey\(LANE_NAME, process\.env\.AP_ACT_AS\)/.test(src),
+    /const key = laneKey\(LANE_NAME, memberActAs\(\) \|\| undefined\)/.test(src),
     /const LANE_NAME = process\.env\.ATS_ONLY \|\| "all";\nif \(SHARD\) process\.env\.ATS_ONLY = SHARD\.lane;/.test(src),
     /TAG\.run\(mine, \(\) => JOB_ATS\.run\(String\(job\.ats \?\? "none"\)/.test(src),
     /onModelRequest\(\(e\) => \{ for \(const what of requestParts\(e\)\) used\(what\); \}\)/.test(src),
@@ -10244,7 +10244,7 @@ if (process.features?.typescript) {
       [WF.checkWorkflow("a.yml", wf({}), y), WF.checkWorkflow("a.yml", "{", y).length, WF.checkWorkflow("a.yml", wf({ jobs: { j: { steps: [{ run: "x", uses: "y@1" }] } } }), y).length >= 2,
         WF.checkWorkflow("a.yml", wf({ "run-name": "${{ inputs.b }}" }), y).some((e) => /input "b"/.test(e)), WF.checkWorkflow("a.yml", wf({ jobs: { j: { "runs-on": "u", steps: [{ if: "secrets.X != ''", run: "x" }] } } }), y).some((e) => /^rules:/.test(e)),
         WF.checkWorkflow("a.yml", wf({ concurrency: dev, jobs: job({ P: prod }) }), y).some((e) => /^fence:/.test(e)), WF.checkWorkflow("verify.yml", wf({ concurrency: dev, jobs: job({ P: prod }) }), y).some((e) => /^fence:/.test(e)),
-        WF.checkWorkflow("a.yml", wf({ concurrency: dev, jobs: job({ P: fenced }) }), y), WF.checkWorkflow("a.yml", wf({ concurrency: { group: "x" }, jobs: job({ P: fenced }) }), y).some((e) => /dev-prod/.test(e)),
+        WF.checkWorkflow("a.yml", wf({ concurrency: dev, jobs: job({ P: fenced, E: fenced.replace("APPLYPILOT_PASSWORD", "ENGINE_EMAIL"), F: fenced.replace("APPLYPILOT_PASSWORD", "ENGINE_PASSWORD") }) }), y), WF.checkWorkflow("a.yml", wf({ concurrency: { group: "x" }, jobs: job({ P: fenced }) }), y).some((e) => /dev-prod/.test(e)),
         WF.checkWorkflow("a.yml", wf({ concurrency: { ...dev, "cancel-in-progress": true }, jobs: job({ P: fenced }) }), y).some((e) => /never cancel/.test(e))],
       [[], 1, true, true, true, true, false, [], true, true]);
   }
@@ -11223,6 +11223,91 @@ if (process.features?.typescript) {
       // an opened list none of whose lines is the answer is closed, and neither keyboard fall-back runs at it
       /if \(!settled && !drawnUnmatched\) \{/.test(src), /!settled &&\n\s+!drawnUnmatched &&/.test(src)],
     ["function", true, true, true, true, true]);
+}
+{
+  // fin/eng, scoped engine credentials (docs/ENGINE-CREDENTIALS.md step 2): one module decides the login.
+  const EC = await import("./enginecreds.mjs");
+  const HERE = new URL(".", import.meta.url);
+  const fs = await import("node:fs");
+  const owner = "00000000-0000-4000-8000-00000000f001";
+  const member = "00000000-0000-4000-8000-00000000f002";
+  const base = { SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_ANON_KEY: "k", APPLYPILOT_EMAIL: "owner@example.test", APPLYPILOT_PASSWORD: "owner-pw" };
+  const eng = { ...base, ENGINE_EMAIL: " engine@example.test ", ENGINE_PASSWORD: "engine-pw" };
+  let spawned = 0;
+  const run = (out) => () => { spawned++; return { stdout: out }; };
+  const quiet = () => {};
+  // Unset (production until the owner provisions): the owner's login, nothing asked, nothing set.
+  const unset = { ...base };
+  const r0 = EC.settle(unset, { run: run("{}"), log: quiet });
+  check("engine login: with ENGINE_EMAIL/ENGINE_PASSWORD unset nothing is asked and the owner's login is used exactly as before",
+    [r0, spawned, EC.login(unset, "apply.mjs").kind, EC.signInBody(unset, "apply.mjs"), unset.AP_ENGINE, unset.AP_ACT_AS, EC.ownerRound(unset), EC.memberActAs(unset), EC.hasLogin({ ...unset, APPLYPILOT_PASSWORD: "" }, {}, "apply.mjs"), EC.hasLogin({ ...unset, APPLYPILOT_PASSWORD: "" }, { password: false }, "apply.mjs"),
+      EC.login({ ...base, ENGINE_EMAIL: "e@example.test" }, "apply.mjs").kind],
+    [null, 0, "owner", JSON.stringify({ email: "owner@example.test", password: "owner-pw" }), undefined, undefined, true, "", false, true, "owner"]);
+  // Set and accepted: the engine login, the owner's round named by id; once per job (children inherit).
+  const ok = { ...eng };
+  const lines = [];
+  EC.settle(ok, { run: run(JSON.stringify({ ok: true, owner })), log: (l) => lines.push(l) });
+  const again = EC.settle(ok, { run: run("{}"), log: quiet });
+  check("engine login: accepted, it signs in as the engine; the owner's round acts for the owner by id; asked once",
+    [ok.AP_ENGINE, ok.AP_OWNER_ID, ok.AP_ACT_AS, EC.login(ok, "apply.mjs").kind, EC.signInBody(ok, "apply.mjs"), EC.signInEmail(ok, "apply.mjs"), EC.ownerRound(ok), EC.memberActAs(ok), again, spawned, lines.length, /engine login/.test(lines[0]), /pw|owner@|engine@/.test(lines.join(" "))],
+    ["1", owner, owner, "engine", JSON.stringify({ email: "engine@example.test", password: "engine-pw" }), "engine@example.test", true, "", null, 1, 1, true, false]);
+  const asMember = { ...ok, AP_ACT_AS: member };
+  check("engine login: a member's round is the member's by id; the owner's id in any case is still the owner's round",
+    [EC.ownerRound(asMember), EC.memberActAs(asMember), EC.ownerRound({ ...ok, AP_ACT_AS: owner.toUpperCase() }), EC.memberActAs({ ...unset, AP_ACT_AS: member }), EC.ownerRound({ ...unset, AP_ACT_AS: owner })],
+    [false, member, true, member, false]);
+  // The allowlist of owner-only jobs: the owner's own login, and only in the owner's round.
+  check("engine login: OWNER_RIGHTS jobs keep the owner's login in the owner's round only; every other job and every member's round is the engine's",
+    [[...EC.OWNER_RIGHTS].sort().join(","), EC.loginKind(ok, "archive.mjs"), EC.loginKind(ok, "storage.mjs"), EC.loginKind(asMember, "storage.mjs"), EC.loginKind(ok, "forusers.mjs"), EC.loginKind(asMember, "apply.mjs")],
+    ["archive.mjs,compactcheck.mjs,rebuild.mjs,storage.mjs,tenancy.mjs,usage.mjs", "owner", "owner", "engine", "engine", "engine"]);
+  // Refused (wrong password, no row, a database without the migration, no answer): the owner's login, one line.
+  const outs = [JSON.stringify({ ok: false, why: "engine sign-in refused (400)" }), JSON.stringify({ ok: true, owner: "not-an-id" }), "", "garbage"];
+  const refused = outs.map((o) => { const e = { ...eng }; const l = []; EC.settle(e, { run: run(o), log: (x) => l.push(x) }); return [e.AP_ENGINE, e.AP_ACT_AS, e.AP_OWNER_ID, EC.login(e, "apply.mjs").kind, l.length, /not used/.test(l[0] ?? "")]; });
+  check("engine login: refused or unanswered, the owner's login exactly as before, said in one line",
+    refused, outs.map(() => ["0", undefined, undefined, "owner", 1, true]));
+  // The probe: what each answer of the database means.
+  const fake = (signStatus, ownerStatus, ownerBody) => async (url) => /\/auth\/v1\/token/.test(url)
+    ? { ok: signStatus === 200, status: signStatus, json: async () => ({ access_token: "t" }) }
+    : { ok: ownerStatus === 200, status: ownerStatus, json: async () => ownerBody };
+  const probes = await Promise.all([fake(400), fake(200, 404), fake(200, 200, null), fake(200, 200, owner), fake(200, 500)].map((f) => EC.probe(eng, f)));
+  check("engine login: the probe says refused, no list (no migration), not listed, accepted or an error, never more",
+    probes.map((p) => [p.ok, p.owner ?? null, /refused/.test(p.why ?? "") ? "refused" : /migration/.test(p.why ?? "") ? "no list" : /not in public\.engine_identity/.test(p.why ?? "") ? "not listed" : p.why ? "error" : "ok"]),
+    [[false, null, "refused"], [false, null, "no list"], [false, null, "not listed"], [true, owner, "ok"], [false, null, "error"]]);
+  // session.mjs: a session handed for another login is not answered to this script's sign-in.
+  const SS = await import("./session.mjs");
+  const calls = [];
+  const target = { fetch: async (u, init) => { calls.push(String(init?.body ?? "")); return new Response(JSON.stringify({ access_token: "own", expires_in: 3600, refresh_token: "r", user: { email: "owner@example.test" } }), { status: 200 }); } };
+  const handed = { access_token: "engine-tok", expires_at: Math.floor(Date.now() / 1000) + 3000, user: { email: "engine@example.test" } };
+  const saved = process.argv[1];
+  process.argv[1] = "/x/archive.mjs";
+  SS.installSession({ env: { ...ok, AP_ACT_AS: owner, AP_SESSION: JSON.stringify(handed) }, target });
+  const got = await (await target.fetch("http://127.0.0.1:1/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email: "owner@example.test", password: "owner-pw" }) })).json();
+  process.argv[1] = saved;
+  check("engine login: a job on the owner's login is never answered with the engine's handed session (it signs in itself)", [got.access_token, calls.length], ["own", 1]);
+  // Every sign-in goes through the module: no script reads the owner's secrets to sign in.
+  const signers = fs.readdirSync(HERE).filter((f) => f.endsWith(".mjs") && !["unit.mjs", "wfcheck.mjs", "enginecreds.mjs"].includes(f))
+    .filter((f) => /email:\s*(process\.)?env\.APPLYPILOT_EMAIL|APPLYPILOT_EMAIL:\s*EMAIL|=\s*process\.env\.APPLYPILOT_(EMAIL|PASSWORD);/.test(fs.readFileSync(new URL(f, HERE), "utf8")));
+  const owners = fs.readdirSync(HERE).filter((f) => f.endsWith(".mjs") && !["unit.mjs", "enginecreds.mjs", "agentbench.mjs"].includes(f))
+    .filter((f) => /!\s*(process\.)?env\.AP_ACT_AS\b|(process\.)?env\.AP_ACT_AS \|\| "(owner|self)"|\(\s*(process\.)?env\.AP_ACT_AS\s*\?\s*"(other|another person|")/.test(fs.readFileSync(new URL(f, HERE), "utf8")));
+  check("engine login: every script signs in through enginecreds.mjs; none decides 'the owner's round' by the header being absent", [signers, owners], [[], []]);
+  // wfcheck: the engine login travels with the owner's sign-in, main-only, even on the read-only path.
+  const WF = await import("./wfcheck.mjs");
+  const y = { load: (x) => JSON.parse(x) };
+  const dev = { group: "${{ github.ref == 'refs/heads/main' && 'x' || 'dev-prod' }}", "cancel-in-progress": false };
+  const wf = (env) => JSON.stringify({ name: "x", on: { workflow_dispatch: {} }, concurrency: dev, jobs: { j: { "runs-on": "ubuntu-latest", steps: [{ run: "node x.mjs", env }] } } });
+  const f = (k) => `\${{ github.ref == 'refs/heads/main' && secrets.${k} || '' }}`;
+  const errs = (name, env) => WF.checkWorkflow(name, wf(env), y);
+  check("wfcheck: the engine login is passed wherever the owner's sign-in is, and only from main (also on the read-only path)",
+    [errs("a.yml", { P: f("APPLYPILOT_PASSWORD") }).some((e) => /^engine:/.test(e)), errs("a.yml", { P: f("APPLYPILOT_PASSWORD"), E: f("ENGINE_EMAIL"), F: f("ENGINE_PASSWORD") }),
+      errs("verify.yml", { P: "${{ secrets.APPLYPILOT_PASSWORD }}", E: "${{ secrets.ENGINE_EMAIL }}", F: f("ENGINE_PASSWORD") }).some((e) => /^fence:/.test(e)),
+      errs("verify.yml", { P: "${{ secrets.APPLYPILOT_PASSWORD }}", E: f("ENGINE_EMAIL"), F: f("ENGINE_PASSWORD") }), WF.PROD_SECRETS.includes("ENGINE_EMAIL") && WF.PROD_SECRETS.includes("ENGINE_PASSWORD")],
+    [true, [], true, [], true]);
+  // The test fence and the portal password ask by person id too.
+  const TF = await import("./testfence.mjs");
+  const src = fs.readFileSync(new URL("./apply.mjs", HERE), "utf8");
+  check("engine login: the test fence treats the owner's round by id as the owner's; a portal password is never the engine's, and the owner's only in the owner's round",
+    [TF.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@example.test", AP_ACT_AS: owner, AP_OWNER_ID: owner } }), TF.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@example.test", AP_ACT_AS: member, AP_OWNER_ID: owner } }),
+      /const own = ownerRound\(\) \? String\(process\.env\.APPLYPILOT_PASSWORD \?\? ""\) : "";/.test(src), /portalPassword[\s\S]{0,400}AP_PASSWORD/.test(src.slice(src.indexOf("function portalPassword"), src.indexOf("function portalPassword") + 600))],
+    [true, false, true, false]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

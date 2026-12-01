@@ -6,12 +6,13 @@
 // before and after is printed.
 
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { login, memberActAs, signInEmail } from "./enginecreds.mjs";
 import "./quiet.mjs";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 
 let ACCESS = "";
 async function signIn() {
@@ -38,7 +39,7 @@ const ALLOWED = { same_state_only: ["true", "false"], include_unknown_location: 
 const key = String(process.env.SETTING ?? "");
 const value = String(process.env.VALUE ?? "");
 if (!ALLOWED[key] || !ALLOWED[key].includes(value)) { console.error(`not a switch this sets: ${key}=${value}`); process.exit(2); }
-if (process.env.AP_ACT_AS) { console.log("the owner's search only; nothing changed for anybody else"); process.exit(0); }
+if (memberActAs()) { console.log("the owner's search only; nothing changed for anybody else"); process.exit(0); }
 await signIn();
 const [before] = (await db(`search_config?id=eq.1&select=${key},radius_miles`)) ?? [];
 await db("search_config?id=eq.1", { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ [key]: value === "true" }) });

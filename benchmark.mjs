@@ -12,6 +12,7 @@
  *
  * Run for each person by forusers.mjs.
  */
+import { signInBody } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { requirementReport, unsupportedClaims, writingFindings, segmentPosting } from "./quality.mjs";
 import { requirementTerms, isNamedTerm, showsTerm, BENCHMARK_METHOD, methodFingerprint } from "./ats.mjs";
@@ -25,7 +26,7 @@ async function signIn() {
   const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!res.ok) throw new Error(`Sign-in failed ${res.status}`);
   ACCESS = (await res.json()).access_token;

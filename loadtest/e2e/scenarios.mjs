@@ -65,10 +65,12 @@ import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all"];
 // The scale switches (docs/SCALE.md): asked for by name, not part of "all".
 const SCALE = ["partition", "fair-order", "backpressure"];
+// Scoped engine credentials (docs/ENGINE-CREDENTIALS.md): the cut-over path end to end, asked for by name.
+const ENGINE_PATH = ["engine-login"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
-for (const w of WANT) if (!ALL.includes(w) && !SCALE.includes(w)) { console.error(`unknown scenario: ${w} (known: ${[...ALL, ...SCALE].join(", ")})`); process.exit(2); }
+for (const w of WANT) if (!ALL.includes(w) && !SCALE.includes(w) && !ENGINE_PATH.includes(w)) { console.error(`unknown scenario: ${w} (known: ${[...ALL, ...SCALE, ...ENGINE_PATH].join(", ")})`); process.exit(2); }
 
 // ---------------------------------------------------------------------------
 // Synthetic people, keys and secrets
@@ -1229,6 +1231,62 @@ SCENARIOS["signal-at-submit"] = async (n) => {
       roundComplete: r2.code === 0,
     },
   };
+};
+
+// The engine login provisioned (E2E_ENGINE=1: seed.mjs lists it in public.engine_identity), with the
+// migrations: every round signs in as the engine (asked once per job), the owner's round acts for the
+// owner by id, members' rounds for each member, every application goes to the right person once, and
+// the owner's own login signs nothing in. Then the engine's password is wrong: the round says so in one
+// line and runs on the owner's login exactly as before. Then the row is removed: the same.
+SCENARIOS["engine-login"] = async (n) => {
+  const was = process.env.E2E_ENGINE;
+  process.env.E2E_ENGINE = "1";
+  try {
+    await stack(n, 4);
+    const listed = Number(psql("select count(*) from public.engine_identity").trim() || 0);
+    const gate = async () => (await fetch(`${REST}/_stats`)).json();
+    const by = (g, email) => Number(g.signInsBy?.[email] ?? 0);
+    const ENGINE_EMAIL = "engine@example.test";
+    const OWNER_EMAIL = emailOf(0);
+    const log = `${TMP}/net-engine.jsonl`;
+    const g0 = await gate();
+    const r1 = await round(guarded(log, {}));
+    const g1 = await gate();
+    const c1 = await check(n);
+    const summaries = Number(psql("select count(*) from public.panel_summary").trim() || 0);
+    // A wrong engine password: the owner's login, as before (one line says so).
+    const r2 = await round(guarded(log, { ENGINE_PASSWORD: "not-the-engine-password" }));
+    const g2 = await gate();
+    // The row removed (the owner's roll back): the owner's login, as before.
+    psql("delete from public.engine_identity");
+    const r3 = await round(guarded(log, {}));
+    const g3 = await gate();
+    const c3 = await check(n);
+    const lines = (r, re) => (r.log.match(re) ?? []).length;
+    return {
+      counts: {
+        listed, exits: [r1.code, r2.code, r3.code], peopleRoundsInError: [roundErrors(r1), roundErrors(r2), roundErrors(r3)], crashLines: [crashes(r1), crashes(r2), crashes(r3)],
+        engineLines: [lines(r1, /sign-in: engine login \(/g), lines(r2, /sign-in: engine login not used/g), lines(r3, /sign-in: engine login not used/g)],
+        engineSignIns: [by(g1, ENGINE_EMAIL) - by(g0, ENGINE_EMAIL), by(g2, ENGINE_EMAIL) - by(g1, ENGINE_EMAIL), by(g3, ENGINE_EMAIL) - by(g2, ENGINE_EMAIL)],
+        ownerSignIns: [by(g1, OWNER_EMAIL) - by(g0, OWNER_EMAIL), by(g2, OWNER_EMAIL) - by(g1, OWNER_EMAIL), by(g3, OWNER_EMAIL) - by(g2, OWNER_EMAIL)],
+        ordinary: c1.ordinary, ordinaryApplied: c1.ordinaryApplied, perPerson: c1.perPerson, peopleWithAllTheirs: c1.peopleWithAllTheirs, panelSummaries: summaries,
+        sentTwice: c3.sentTwice, wrongPersonsDetails: c3.wrongPersonsDetails, recordedNotReceived: c3.recordedAppliedButNotReceived, receivedNotRecorded: c3.receivedButNotRecorded,
+      },
+      checks: {
+        engineListed: listed === 1,
+        roundsComplete: r1.code === 0 && r2.code === 0 && r3.code === 0 && roundErrors(r1) === 0,
+        engineUsedAndAskedOnce: lines(r1, /sign-in: engine login \(/g) === 1 && by(g1, ENGINE_EMAIL) > by(g0, ENGINE_EMAIL),
+        ownersLoginNotUsedWithTheEngine: by(g1, OWNER_EMAIL) === by(g0, OWNER_EMAIL),
+        everyoneAppliedForByTheEngine: c1.ordinary > 0 && c1.ordinaryApplied === c1.ordinary && c1.peopleWithAllTheirs === n,
+        rightPersonOnceEach: c3.sentTwice === 0 && c3.wrongPersonsDetails === 0 && c3.recordedAppliedButNotReceived === 0 && c3.receivedButNotRecorded === 0,
+        wrongPasswordFallsBackToTheOwner: lines(r2, /sign-in: engine login not used/g) === 1 && by(g2, ENGINE_EMAIL) === by(g1, ENGINE_EMAIL) && by(g2, OWNER_EMAIL) > by(g1, OWNER_EMAIL),
+        rowRemovedFallsBackToTheOwner: lines(r3, /sign-in: engine login not used/g) === 1 && by(g3, OWNER_EMAIL) > by(g2, OWNER_EMAIL),
+        noCrash: crashes(r1) + crashes(r2) + crashes(r3) === 0,
+      },
+    };
+  } finally {
+    if (was === undefined) delete process.env.E2E_ENGINE; else process.env.E2E_ENGINE = was;
+  }
 };
 
 // ---------------------------------------------------------------------------

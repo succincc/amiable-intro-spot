@@ -9,6 +9,7 @@
 //
 // Read only. Built for the throughput review of 1 Dec: "about forty postings
 // are ready, and rounds do not send them".
+import { signInBody } from "./enginecreds.mjs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { aliasFor, hideNames } from "./quiet.mjs";
@@ -64,7 +65,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

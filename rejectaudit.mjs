@@ -28,6 +28,7 @@
 // Never sends anything, never writes to an employer, never marks anything
 // sent, never resubmits. Counts only in this log: never an address, a
 // subject or a word of any message.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 
 const inc = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
@@ -203,7 +204,7 @@ async function main() {
   // Through the database's own function, which checks the rules again.
   const url = process.env.SUPABASE_URL;
   const anon = process.env.SUPABASE_ANON_KEY;
-  const sign = await fetch(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: anon, "Content-Type": "application/json", Authorization: `Bearer ${(await sign.json()).access_token}`, ...(process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {}) };
   const said = {};

@@ -33,6 +33,7 @@
  *
  * Counts only, never a posting, an employer or a person: the log is public.
  */
+import { memberActAs, signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import fs from "node:fs";
 import { laneWindow, fastSince } from "./fastlane.mjs";
@@ -136,7 +137,7 @@ async function main() {
   try {
     const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+      body: signInBody(),
     });
     if (!sign.ok) throw new Error(`sign-in ${sign.status}`);
     const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
@@ -146,7 +147,7 @@ async function main() {
       return res.json();
     };
     // One read for the person's switch and settings: the applier ends at once for a person whose autopilot is off.
-    if (process.env.AP_ACT_AS || process.env.RESPECT_AUTOPILOT === "true") {
+    if (memberActAs() || process.env.RESPECT_AUTOPILOT === "true") {
       const [p] = await get("profile?id=eq.1&select=autopilot");
       if (p && p.autopilot !== true) { console.log("peek: nothing claimable for this person (autopilot is switched off)"); write("none"); return; }
     }

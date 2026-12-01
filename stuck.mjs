@@ -6,6 +6,7 @@
 //
 // The classes (waitingClass) follow the evidence rules of review.mjs
 // stopClass for human checks, and extend them to every other reason.
+import { signInBody } from "./enginecreds.mjs";
 import { hideNames } from "./quiet.mjs";
 process.env.REVIEW_IMPORT_ONLY = "1";
 const { stopClass } = await import("./review.mjs");
@@ -82,7 +83,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
