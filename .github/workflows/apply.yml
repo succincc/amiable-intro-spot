@@ -240,11 +240,18 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           LANES_FILE: ${{ runner.temp }}/lanes.txt
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
+          # Partitioned rounds (docs/SCALE.md): with the repository variable
+          # SCALE_SHARDS at 2 to 8, every lane is split into that many parts
+          # by person (partition.mjs, a stable hash of the person's id), so
+          # each part's runner serves only its own people. Unset or 1: the
+          # lanes exactly as before.
+          SCALE_SHARDS: ${{ vars.SCALE_SHARDS || '1' }}
         run: |
           ALL='["workday@0of3","workday@1of3","workday@2of3","greenhouse@0of2","greenhouse@1of2","oracle","successfactors","ashby","lever","linkedin","indeed","ziprecruiter","other","none"]'
           node forusers.mjs lanes.mjs || true
           LANES=$(node lanes.mjs matrix 2>/dev/null || echo "$ALL")
           case "$LANES" in \[\"workday@0of3\"*) ;; *) LANES="$ALL" ;; esac
+          LANES=$(node partition.mjs lanes "$LANES" "$SCALE_SHARDS" 2>/dev/null || echo "$LANES")
           echo "starting: $LANES"
           echo "lanes=$LANES" >> "$GITHUB_OUTPUT"
 
@@ -472,8 +479,21 @@ jobs:
           # The fast lane alone (fastlane.mjs): a round the hand-on after
           # scoring started for fresh qualified postings.
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
+          # Scale switches (docs/SCALE.md), each off while its repository
+          # variable is unset: least served today first (FORUSERS_FAIR=1);
+          # no person's turn started without the job's time or the database's
+          # room for it (FORUSERS_BACKPRESSURE=1, against this job's own 330
+          # minutes); the people this configuration serves (FORUSERS_CAPACITY,
+          # a number or "auto"). They only ever start fewer turns.
+          FORUSERS_FAIR: ${{ vars.FORUSERS_FAIR || '' }}
+          FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
+          FORUSERS_CAPACITY: ${{ vars.FORUSERS_CAPACITY || '' }}
+          FORUSERS_JOB_MIN: "320"
         run: |
           set -o pipefail
+          # A lane named "kind#i/n" (SCALE_SHARDS above) serves part i of n
+          # of the people; a lane without "#" (the default) serves everyone.
+          case "$ATS_ONLY" in *"#"*) export FORUSERS_SHARD="${ATS_ONLY#*#}"; export ATS_ONLY="${ATS_ONLY%%#*}" ;; esac
           node forusers.mjs apply.mjs 2>&1 | tee "$RUNNER_TEMP/apply.txt"
 
       # The run again, in the few lines that say how it went: for whoever

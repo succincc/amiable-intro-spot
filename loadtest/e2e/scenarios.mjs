@@ -63,10 +63,12 @@ import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, sta
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 
 const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact"];
+// The scale switches (docs/SCALE.md): asked for by name, not part of "all".
+const SCALE = ["partition", "fair-order", "backpressure"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
-for (const w of WANT) if (!ALL.includes(w)) { console.error(`unknown scenario: ${w} (known: ${ALL.join(", ")})`); process.exit(2); }
+for (const w of WANT) if (!ALL.includes(w) && !SCALE.includes(w)) { console.error(`unknown scenario: ${w} (known: ${[...ALL, ...SCALE].join(", ")})`); process.exit(2); }
 
 // ---------------------------------------------------------------------------
 // Synthetic people, keys and secrets
@@ -620,6 +622,78 @@ SCENARIOS["fair-share"] = async (n) => {
       workLeftForNextRound: queuedPer.every((x) => x > 0),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
+    },
+  };
+};
+
+// Scale (docs/SCALE.md). A round in two parts by person (FORUSERS_SHARD):
+// part 0 serves the owner and its own people and nobody else; part 1 the
+// rest; between them everybody once, nothing twice.
+SCENARIOS["partition"] = async (n) => {
+  const { shardOf } = await import("../../partition.mjs");
+  await stack(n, 4);
+  const partOf = (i) => (i === 0 ? 0 : shardOf(uid(i), 2));
+  const appliedBy = () => new Set(jobsByPerson().filter((j) => j.kind === "ordinary" && j.status === "applied").map((j) => j.person - 1));
+  const r0 = await round(guarded(`${TMP}/net-part.jsonl`, { FORUSERS_SHARD: "0/2" }));
+  const after0 = appliedBy();
+  const r1 = await round(guarded(`${TMP}/net-part.jsonl`, { FORUSERS_SHARD: "1/2" }));
+  const after1 = appliedBy();
+  const c = await check(n);
+  const in0 = people(n).filter((i) => partOf(i) === 0);
+  return {
+    counts: { exit: [r0.code, r1.code], part0: in0.length, part1: n - in0.length, servedByPart0: after0.size, servedInAll: after1.size, ordinaryApplied: c.ordinaryApplied, ordinary: c.ordinary, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails },
+    checks: {
+      bothPartsHadPeople: in0.length > 0 && in0.length < n,
+      part0ServedOnlyItsOwn: [...after0].every((i) => partOf(i) === 0) && in0.every((i) => after0.has(i)),
+      everybodyOnceBetweenThem: people(n).every((i) => after1.has(i)) && c.ordinaryApplied === c.ordinary,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r0.code === 0 && r1.code === 0,
+    },
+  };
+};
+
+// Least served today first (FORUSERS_FAIR=1): a person already at their own
+// daily cap is not started at all; everybody else is served as before.
+SCENARIOS["fair-order"] = async (n) => {
+  const full = n - 1;
+  await stack(n, 4, { extraSql: `update search_config set daily_cap = 1 where user_id = ${q(uid(full))};
+    update jobs set status = 'applied', applied_at = now() where id = (select id from jobs where user_id = ${q(uid(full))} and url not like '%?%' order by url limit 1);` });
+  const r = await round(guarded(`${TMP}/net-fairorder.jsonl`, { FORUSERS_FAIR: "1" }));
+  const ordinary = jobsByPerson().filter((j) => j.kind === "ordinary");
+  const per = people(n).map((i) => ordinary.filter((j) => j.person === i + 1 && j.status === "applied").length);
+  const subs = await portalGet("/_stats");
+  const fullSent = subs.filter((s) => personOfPosting(s.posting) === full + 1).length;
+  return {
+    counts: { exit: r.code, saidOrder: /fair order: \d+ people, least served today first; 1 already at their own daily cap, not started/.test(r.log), appliedPerPerson: per, sentForTheOneAtCap: fullSent, sent: subs.length, sentTwice: subs.length - new Set(subs.map((s) => s.posting)).size },
+    checks: {
+      saidWhy: /1 already at their own daily cap, not started/.test(r.log),
+      atCapNotStarted: fullSent === 0 && per[full] === 1,
+      everyoneElseServed: per.every((x, i) => i === full || x === 2),
+      nothingTwice: subs.length === new Set(subs.map((s) => s.posting)).size,
+      roundComplete: r.code === 0,
+    },
+  };
+};
+
+// Backpressure (FORUSERS_BACKPRESSURE=1): with the database past its line, or
+// the job's time too short for a turn, no turn is started and the round says
+// why; with room, the same round goes on as before.
+SCENARIOS["backpressure"] = async (n) => {
+  await stack(n, 4);
+  const rDb = await round(guarded(`${TMP}/net-bp.jsonl`, { FORUSERS_BACKPRESSURE: "1", SCALE_DB_BYTES: String(1024 * 1024) }));
+  const sentDb = (await portalGet("/_stats")).length;
+  const rTime = await round(guarded(`${TMP}/net-bp.jsonl`, { FORUSERS_BACKPRESSURE: "1", FORUSERS_JOB_MIN: "10" }));
+  const sentTime = (await portalGet("/_stats")).length;
+  const rRoom = await round(guarded(`${TMP}/net-bp.jsonl`, { FORUSERS_BACKPRESSURE: "1" }));
+  const c = await check(n);
+  return {
+    counts: { exit: [rDb.code, rTime.code, rRoom.code], sentWithTheDatabaseFull: sentDb, sentWithNoTime: sentTime, ordinaryApplied: c.ordinaryApplied, ordinary: c.ordinary, sentTwice: c.sentTwice, inHand: Number(psql("select count(*) from jobs where status = 'applying'")) },
+    checks: {
+      databaseLineStopsAndSaysWhy: sentDb === 0 && /backpressure: stopped claiming after 0 of \d+ people's turns; database: /.test(rDb.log),
+      noTimeStopsAndSaysWhy: sentTime === 0 && /backpressure: stopped claiming after 0 of \d+ people's turns; runner time: /.test(rTime.log),
+      withRoomAsBefore: c.ordinaryApplied === c.ordinary && !/backpressure: stopped/.test(rRoom.log),
+      nothingTwiceNothingInHand: c.sentTwice === 0 && c.wrongPersonsDetails === 0 && Number(psql("select count(*) from jobs where status = 'applying'")) === 0,
+      roundsComplete: rDb.code === 0 && rTime.code === 0 && rRoom.code === 0,
     },
   };
 };
