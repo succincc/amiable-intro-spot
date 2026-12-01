@@ -13,7 +13,10 @@
 //
 // Test controls (loopback only): POST /_deliver {to, from, subject, body,
 // threadId?, hoursAgo?}, POST /_revoke {email}, POST /_expire {email},
-// GET /_sent, GET /_boxes, GET /_calls.
+// GET /_sent, GET /_boxes, GET /_calls; POST /_busy {email, busy:[{start,end}]}
+// sets a mailbox's calendar busy blocks, answered by POST /calendar/v3/freeBusy
+// (the only calendar call the code makes: calendar.freebusy scope; it can
+// neither read events nor book them). GET /_freebusy lists the asks.
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +30,8 @@ export function makeStub() {
   const revoked = new Set();
   const sent = [];
   const calls = {};
+  const busyOf = new Map(); // email -> [{start, end}]
+  const freebusy = []; // the asks: {email, timeMin, timeMax, items}
   let seq = 0;
   let hist = 1000;
   const box = (email) => {
@@ -86,6 +91,8 @@ export function makeStub() {
       if (p === "/_sent") return json(200, sent);
       if (p === "/_calls") return json(200, calls);
       if (p === "/_boxes") return json(200, Object.fromEntries([...boxes].map(([k, v]) => [k, v.messages.length])));
+      if (p === "/_busy") { const b = JSON.parse(raw); if (!TEST.test(b.email)) return json(400, { error: "not a test address" }); busyOf.set(String(b.email).toLowerCase(), b.busy ?? []); return json(200, { ok: true }); }
+      if (p === "/_freebusy") return json(200, freebusy);
       // --- OAuth ---
       if (p === "/token") {
         count("token");
@@ -104,6 +111,14 @@ export function makeStub() {
       const who = access.get(String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
       if (!who) { count("unauthorized"); return json(401, { error: { code: 401, message: "Request had invalid authentication credentials." } }); }
       if (p === "/userinfo") { count("userinfo"); return json(200, { email: who, verified_email: true }); }
+      if (p === "/calendar/v3/freeBusy" && req.method === "POST") {
+        count("freebusy");
+        const q = JSON.parse(raw || "{}");
+        freebusy.push({ email: who, timeMin: q.timeMin, timeMax: q.timeMax, items: q.items });
+        const [from, to] = [Date.parse(q.timeMin), Date.parse(q.timeMax)];
+        const busy = (busyOf.get(who) ?? []).filter((x) => Date.parse(x.end) > from && Date.parse(x.start) < to);
+        return json(200, { kind: "calendar#freeBusy", timeMin: q.timeMin, timeMax: q.timeMax, calendars: { primary: { busy } } });
+      }
       const g = p.replace(/^\/gmail\/v1\/users\/me/, "");
       const b = box(who);
       if (g === "/profile") { count("profile"); return json(200, { emailAddress: who, messagesTotal: b.messages.length, historyId: String(hist) }); }
@@ -140,7 +155,7 @@ export function makeStub() {
       return json(500, { error: String(e?.message ?? e).slice(0, 200) });
     }
   });
-  return { server, boxes, sent, calls, add };
+  return { server, boxes, sent, calls, add, busyOf, freebusy };
 }
 
 /**
