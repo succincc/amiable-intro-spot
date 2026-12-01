@@ -64,15 +64,29 @@ export function corpusScore(lib, corpus) {
 
 const pct = (a, b) => (b ? `${Math.round((1000 * a) / b) / 10}%` : "-");
 
+/** The 95% Wilson score interval of a share (a of b), as [low, high] in 0..1; null for none. */
+export function wilson(a, b, z = 1.96) {
+  if (!b) return null;
+  const p = a / b;
+  const d = 1 + (z * z) / b;
+  const c = (p + (z * z) / (2 * b)) / d;
+  const h = (z * Math.sqrt((p * (1 - p)) / b + (z * z) / (4 * b * b))) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+const ci = (a, b) => {
+  const w = wilson(a, b);
+  return w ? ` [${Math.round(w[0] * 1000) / 10}-${Math.round(w[1] * 1000) / 10}]` : "";
+};
+
 export function corpusLines(before, after, labels) {
-  const lines = [`corpus: ${after.n} fictional messages; read right before ${before ? pct(before.right, before.n) : "-"}, after ${pct(after.right, after.n)}`];
-  lines.push("  class: n | recall before -> after | precision before -> after | after, read as instead");
+  const lines = [`corpus: ${after.n} fictional messages; read right before ${before ? pct(before.right, before.n) : "-"}, after ${pct(after.right, after.n)}${ci(after.right, after.n)}`];
+  lines.push("  class: n | recall before -> after [95% Wilson] | precision before -> after [95% Wilson] | after, read as instead");
   for (const l of labels) {
     const a = after.per[l] ?? { n: 0, right: 0, as: {} };
     const b = before?.per[l] ?? { n: 0, right: 0 };
     const pa = after.said[l] ?? { n: 0, right: 0 };
     const pb = before?.said[l] ?? { n: 0, right: 0 };
-    lines.push(`  ${l}: ${a.n} | ${before ? pct(b.right, b.n) : "-"} -> ${pct(a.right, a.n)} | ${before ? pct(pb.right, pb.n) : "-"} -> ${pct(pa.right, pa.n)}${Object.keys(a.as).length ? ` | ${JSON.stringify(a.as)}` : ""}`);
+    lines.push(`  ${l}: ${a.n} | ${before ? pct(b.right, b.n) : "-"} -> ${pct(a.right, a.n)}${ci(a.right, a.n)} | ${before ? pct(pb.right, pb.n) : "-"} -> ${pct(pa.right, pa.n)}${ci(pa.right, pa.n)}${Object.keys(a.as).length ? ` | ${JSON.stringify(a.as)}` : ""}`);
   }
   return lines;
 }
@@ -80,9 +94,13 @@ export function corpusLines(before, after, labels) {
 async function corpusMain() {
   const sets = await import("./loadtest/mail-corpus.mjs");
   const { LABELS } = sets;
-  // node mailaudit.mjs corpus [tuned | heldout | heldout2]: the tuned set by default.
+  // node mailaudit.mjs corpus [tuned | heldout | heldout2 | heldout3 | heldout4 | heldout5]: the tuned set by default.
   const which = process.argv[3] ?? "tuned";
-  const corpus = which === "heldout2" ? sets.heldOut2Corpus() : which === "heldout" ? sets.heldOutCorpus() : sets.mailCorpus();
+  const corpus =
+    which === "heldout5" ? (await import("./loadtest/mail-corpus5.mjs")).heldOut5Corpus()
+    : which === "heldout4" ? (await import("./loadtest/mail-corpus4.mjs")).heldOut4Corpus()
+    : which === "heldout3" ? (await import("./loadtest/mail-corpus3.mjs")).heldOut3Corpus()
+    : which === "heldout2" ? sets.heldOut2Corpus() : which === "heldout" ? sets.heldOutCorpus() : sets.mailCorpus();
   const after = corpusScore(await import("./src/lib/classify.server.ts"), corpus);
   let before = null;
   const base = process.env.MAILAUDIT_BASE;

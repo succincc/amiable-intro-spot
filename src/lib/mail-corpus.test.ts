@@ -4,6 +4,12 @@ import { classifyEmail, emailKind, rejectionOf } from "./classify.server";
 import { mailCorpus, heldOutCorpus, heldOut2Corpus, LABELS } from "../../loadtest/mail-corpus.mjs";
 // @ts-expect-error plain JavaScript modules, no declarations
 import { corpusScore, readClass } from "../../mailaudit.mjs";
+// @ts-expect-error plain JavaScript modules, no declarations
+import { heldOut3Corpus, review4Corpus } from "../../loadtest/mail-corpus3.mjs";
+// @ts-expect-error plain JavaScript modules, no declarations
+import { heldOut4Corpus } from "../../loadtest/mail-corpus4.mjs";
+// @ts-expect-error plain JavaScript modules, no declarations
+import { heldOut5Corpus, review5Corpus } from "../../loadtest/mail-corpus5.mjs";
 
 // The labelled fictional corpus (loadtest/mail-corpus.mjs): 248 messages the
 // rules were tuned on, 43 written apart, and a second set of 125 written
@@ -12,12 +18,24 @@ import { corpusScore, readClass } from "../../mailaudit.mjs";
 // errors that matter most are held to none at all.
 type Entry = { id: number; label: string; subject: string; body: string };
 const lib = { classifyEmail, emailKind };
-const all: Entry[] = [...mailCorpus(), ...heldOutCorpus(), ...heldOut2Corpus()];
+const all: Entry[] = [
+  ...mailCorpus(),
+  ...heldOutCorpus(),
+  ...heldOut2Corpus(),
+  ...heldOut3Corpus(),
+  ...review4Corpus(),
+  ...heldOut4Corpus(),
+  ...heldOut5Corpus(),
+  ...review5Corpus(),
+];
 
 describe("the mail reader on the labelled corpus", () => {
   it("has 200 or more messages, every class among them, and a second held-out set of 100 or more", () => {
     expect(mailCorpus().length).toBeGreaterThanOrEqual(200);
     expect(heldOut2Corpus().length).toBeGreaterThanOrEqual(100);
+    expect(heldOut3Corpus().length).toBeGreaterThanOrEqual(200);
+    expect(heldOut4Corpus().length).toBeGreaterThanOrEqual(220);
+    expect(heldOut5Corpus().length).toBeGreaterThanOrEqual(120);
     for (const l of LABELS as string[]) expect(all.some((e) => e.label === l)).toBe(true);
   });
 
@@ -26,6 +44,18 @@ describe("the mail reader on the labelled corpus", () => {
     2083: "a reply in a thread with no hiring word of its own ('could you do Wednesday at 4 instead?')",
     2094: "an assessment reminder naming no hiring word: a bare 'assessment' is also a tax or a property's",
     2099: "a one-time passcode with nothing to say it is a candidate account's: a bank's code is not stored",
+    3110: "a thread reply naming only the role ('would 10am on Monday work for a call with our operations manager?'): no hiring word; its conversation files it",
+    3113: "a call moved in a thread reply ('could we move our call for QA Tester to Friday?'): no hiring word, as 2083",
+    3147: "an assessment reminder naming only the role and the employer, no hiring word: as 2094",
+    // Fourth held-out set (H4; first reading 77.9%, fc-mail2.md): what stays misread after its fixes.
+    4111: "a drug screen under review naming only the role, no hiring word: as 2094",
+    4125: "subject 'Video interview invitation' for a LIVE video interview: the subject reads as a one-way video (an assessment) before the body is asked",
+    4148: "a recruiter's first word naming only the role ('I'm looking for a ...'), no hiring word: not stored as hiring mail",
+    4169: "a typing test as the next step, naming only the role, no hiring word: as 2094",
+    4181: "a candidate account's password reset is filed as an account notice (action needed), not a verification code: no status either way",
+    // Fifth held-out set (H5; first reading 85.1%) and fifth review set.
+    5063: "a background check started, naming only the role, no hiring word: as 2094",
+    5505: "a person hiring a contractor for a kitchen ('would you be interested'): read as a recruiter's first word at low confidence, so filed with no application and never moving a status",
   };
 
   it("misreads only the known messages, each for its stated reason", () => {

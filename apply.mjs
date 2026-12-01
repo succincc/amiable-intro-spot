@@ -6227,11 +6227,35 @@ async function openVerificationLink(page, link) {
 /** The security code a portal has just emailed, polled the same way. */
 const USED_CODES = new Set();
 
+/** The strict way (vcode.mjs): the engine records its own step, then waits for that portal's own mail only. Counts are printed, never the code. */
+async function strictCodeOrLink(host, since, timeoutMs, want) {
+  const { noteAccountStep, awaitCode } = await import("./vcode.mjs");
+  const personId = process.env.AP_ACT_AS || "self";
+  const startedAt = Number(since) || Date.now();
+  noteAccountStep({ personId, portalDomain: host, at: startedAt });
+  const got = await awaitCode({ personId, portalDomain: host, startedAt, timeoutMs });
+  const verdicts = Object.entries(got.counts ?? {}).map(([k, n]) => `${k} ${n}`).join(", ");
+  if (!got.ok) { console.log(`    no acceptable ${want} from the portal's own mail (${got.why}${verdicts ? `; ${verdicts}` : ""})`); return null; }
+  const value = want === "code" ? got.code : got.link;
+  if (!value) { console.log(`    the portal's mail carried no ${want}`); return null; }
+  if (want === "code") {
+    if (USED_CODES.has(String(value))) return null;
+    USED_CODES.add(String(value));
+    used("emailed code read");
+  }
+  console.log(`    got the ${want} from the portal's own mail`);
+  return String(value);
+}
+
 // Employers whose portal has emailed a code in this run.
 const CODE_ASKED = new Set();
 async function waitForVerificationCode(host, company, attempts = 6, gapMs = 10_000, since = null) {
   CODE_ASKED.add(String(company ?? "").toLowerCase().trim());
   used("emailed code asked for");
+  // VCODE_STRICT=1 (off until the panel's strict verify-code is published): only
+  // a code from the portal's own sending domain, after this step the engine
+  // itself just started, inside its window (vcode.mjs awaitCode, src/lib/vcode.ts).
+  if (process.env.VCODE_STRICT === "1") return strictCodeOrLink(host, since, attempts * gapMs + 8000, "code");
   const base = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, "");
   const key = process.env.ENGINE_API_KEY;
   if (!key) {
@@ -6280,6 +6304,7 @@ async function waitForVerificationCode(host, company, attempts = 6, gapMs = 10_0
 }
 
 async function waitForVerificationLink(host, attempts = 8, gapMs = 8000, kind = "activate") {
+  if (process.env.VCODE_STRICT === "1" && kind !== "reset") return strictCodeOrLink(host, null, attempts * gapMs + 4000, "link");
   const base = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, "");
   const key = process.env.ENGINE_API_KEY;
   if (!key) {

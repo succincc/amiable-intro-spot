@@ -9086,6 +9086,27 @@ if (process.features?.typescript) {
     [pick("Bergen").verified_careers_pages, pick("Bergen").actively_hiring, pick("Bergen").actionable_vacancies, pick("Bergen").group], nc.njCountyOf("Township of Red Bank, New Jersey", { "red bank": "Monmouth" }), nc.njCountyOf("Austin, TX", {}),
   ], [["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"], [20000, 13000, 0.65, 6000, 1, 1, 0], [1, 1, 1, "rest"], "Monmouth", null]);
 }
+// fc-mail2: emailed codes for the engine's own account steps only (vcode.mjs; the judge, src/lib/vcode.ts, where Node reads TypeScript).
+{
+  const vc = await import("./vcode.mjs");
+  vc.resetCodes();
+  const t0 = Date.UTC(2026, 11, 2, 9, 0);
+  let asked = 0;
+  let clock = t0;
+  const deps = { ask: async () => { asked++; return { strict: true, code: "739104", link: null, message_id: "m1", counts: { accepted: 1 } }; }, sleep: async (ms) => { clock += ms; }, now: () => clock };
+  const none = await vc.awaitCode({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, deps);
+  vc.noteAccountStep({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", at: t0 });
+  const other = await vc.awaitCode({ personId: "q", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, deps);
+  const got = await vc.awaitCode({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, deps);
+  const loose = await vc.awaitCode({ personId: "p", portalDomain: "acme.wd5.myworkdayjobs.com", startedAt: t0, timeoutMs: 60_000 }, { ...deps, ask: async () => ({ code: "1" }) });
+  check("vcode: no code is asked for a step the engine did not record (any person, any portal); a strict panel's code once; a panel that does not judge strictly gives nothing", [none.why, other.why, got.ok, got.code, asked, loose.ok, loose.why], ["not the engine's own step", "not the engine's own step", true, "739104", 1, false, "the panel does not judge codes strictly yet (needs a publish)"]);
+  if (process.features?.typescript) {
+    const judge = await import("./src/lib/vcode.ts");
+    const fx = await import("./loadtest/vcode-fixtures.mjs");
+    const s = fx.score((m, a, n) => judge.judgeCodeMail(m, a, n));
+    check("vcode: fixtures (Workday, UKG, Paylocity, SuccessFactors, iCIMS, Greenhouse codes and links; look-alike, stale, late, expired, human-check, phishing-like, other-portal, bank, other-mailbox, not-the-engine's refused)", [s.precision, s.recall, s.wrong], [1, 1, []]);
+  }
+}
 {
   // fc-int2: the sign-in wall met again on the second pass is never signed into in that window (signinagain.mjs secondPassOutcome; selftest "workday sign-in step").
   const sa = await import("./signinagain.mjs");
@@ -9362,6 +9383,38 @@ if (process.features?.typescript) {
   check("dbeff: panel numbers: exact counts read from Content-Range; the cold tier's figures and as-of from its manifest, labelled; failure classes stored, estimated or unclassified; a member's row has no catalogue",
     [cs.countIn("0-0/3763"), cs.countIn("*/2400"), cs.countIn(""), cold.source, cold.as_of, cold.all.employers, cold.nj.employers_with_website, cs.coldFrom({}), tally.stored, tally.estimated, tally.unclassified, /estimate/.test(tally.source), cs.classTally([], null).source, body.mine.source, body.catalogue],
     [3763, 2400, null, "published-release manifest", "2026-11-30T23:58:54Z", 3305552, 165223, null, { dns_failure: 1 }, { access_denied: 1 }, 1, true, null, "production measurement", null]);
+}
+// fc-mail2: the refile migration's shape, and mail read again across every class (mailreconcile.mjs over src/lib/mailtransition.ts, where Node reads TypeScript).
+{
+  const fs = await import("node:fs");
+  const sql = fs.readFileSync(new URL("./supabase/migrations/20261204150000_mail_refile.sql", import.meta.url), "utf8");
+  check("mail refile migration: definer with an empty search_path, the caller's own rows, members only, closed to anonymous, no dynamic SQL or temp tables, interview or offer only",
+    [/security definer\s+set search_path = ''/.test(sql), /public\.app_uid\(\)/.test(sql), /public\.is_active_member\(\)/.test(sql),
+     /revoke all on function public\.mail_refile\(text, text, uuid, jsonb\) from public, anon;/.test(sql), /\bexecute\s+(?!on\b)/i.test(sql.replace(/grant execute|for each row execute/gi, "")), /\btemp(?:orary)? table\b/i.test(sql), /not in \('interview', 'offer'\)/.test(sql)],
+    [true, true, true, true, false, false, true]);
+  if (process.features?.typescript) {
+    const rc = await import("./mailreconcile.mjs");
+    const { planRejections } = await import("./rejectaudit.mjs");
+    const lib = await rc.libs();
+    const jobs = [
+      { id: "a1", user_id: "u1", company: "Bluefin Analytics", title: "Logistics Coordinator", status: "applied" },
+      { id: "r1", user_id: "u1", company: "Driftwood Logistics", title: "Planner", status: "rejected" },
+      { id: "x1", user_id: "u2", company: "Bluefin Analytics", title: "Analyst", status: "applied" },
+    ];
+    const mail = [
+      { message_id: "m1", category: "other", job_id: null, from_addr: "talent@bluefinanalytics.com", received_at: "2026-11-20T10:00:00Z", subject: "Interview invitation - Logistics Coordinator", body: "Thank you for applying to Bluefin Analytics. We would like to invite you to a 30-minute video interview. Please pick a time that works for you." },
+      { message_id: "m2", category: "other", job_id: null, from_addr: "hr@driftwoodlogistics.com", received_at: "2026-11-22T10:00:00Z", subject: "Interview invitation - Planner", body: "Thank you for applying to Driftwood Logistics. We would like to invite you to a phone interview for the Planner role. Please reply with your availability." },
+    ];
+    const plan = rc.planReconcile({ jobs, mail, events: [], own: "me@example.test", owner: "u1", lib, planRejections });
+    check("mailreconcile: a missed interview moves its only application (evidence: placement and confidence); one at an application on file as rejected is flagged, never moved; another person's application set aside",
+      [plan.refiles.map((d) => [d.job_id, d.to, d.evidence?.basis, d.evidence?.confidence]), Object.keys(plan.flags).some((k) => /rejection/.test(k)), plan.isolated],
+      [[["a1", "interview", "title", "high"]], true, 1]);
+  }
+  const ap = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("vcode wiring: with VCODE_STRICT=1 the applier's code and activation-link waits go only through the strict way (the engine records its own step first), and print counts, never the code",
+    [/if \(process\.env\.VCODE_STRICT === "1"\) return strictCodeOrLink\(host, since,/.test(ap), /if \(process\.env\.VCODE_STRICT === "1" && kind !== "reset"\) return strictCodeOrLink\(host, null,/.test(ap),
+     /noteAccountStep\(\{ personId, portalDomain: host, at: startedAt \}\);\n\s+const got = await awaitCode\(/.test(ap), /console\.log\([^\n]*\$\{value\}/.test(ap)],
+    [true, true, true, false]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
