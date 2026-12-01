@@ -32,8 +32,8 @@
 //              that nothing on file answers: never given the home address;
 //              the application waits for the person.
 //   "workhist" — as "address", with a Work History part: the employer's
-//              name, the title, and that employer's address block (ids
-//              suffixed "-wh0") — the part production met (rehearsal
+//              name, the title, and that employer's address block
+//              (production's ids, public-candidate-work-history-address-0-*) — the part production met (rehearsal
 //              46543365658: 6 required work-history address items). Its
 //              boxes are given only an address the person confirmed or
 //              their own town settled (employerhistory.mjs); `SEEN.got`
@@ -106,9 +106,9 @@ function paylocityRealShape(id, mode) {
   ${addressBlock("")}
   ${mode === "address2" ? `<h3>Address history</h3>${addressBlock("-h1")}` : ""}
   ${mode === "workhist" ? `<section class="work-history-item"><h3>Work History</h3>
-    <p><label for="wh0-employer">Employer Name</label><input id="wh0-employer" name="workHistory[0].employerName" type="text" required></p>
-    <p><label for="wh0-title">Job Title</label><input id="wh0-title" name="workHistory[0].jobTitle" type="text"></p>
-    ${addressBlock("-wh0")}
+    <p><label for="public-candidate-work-history-0-employer">Employer Name</label><input id="public-candidate-work-history-0-employer" name="workHistory[0].employerName" type="text" required></p>
+    <p><label for="public-candidate-work-history-0-title">Job Title</label><input id="public-candidate-work-history-0-title" name="workHistory[0].jobTitle" type="text"></p>
+    ${addressBlock("-wh0").replaceAll("public-site-address-", "public-candidate-work-history-address-0-").replaceAll("-wh0", "")}
   </section>` : ""}
   <p><button type="button" id="next">Next Step</button></p>
  </section>
@@ -133,6 +133,8 @@ function paylocityRealShape(id, mode) {
     frame.querySelector("button").addEventListener("click", open);
     if (menu) menu.addEventListener("click", (e) => { if (e.target.matches("li")) { shown.textContent = e.target.textContent; shown.removeAttribute("data-empty"); menu.hidden = true; } });
   }
+  // A work-history entry's boxes carry production's ids (rehearsal 46551627621): public-candidate-work-history-address-<n>-<box>.
+  const idOf = (base, b) => (b === "-wh0" ? base.replace("public-site-address-", "public-candidate-work-history-address-0-") : base + b);
   const shownOf = (id) => document.querySelector('[data-automation-id="' + id + '-input-base"] .pcty-input-select-value');
   const blocks = ["", ${mode === "address2" ? '"-h1"' : mode === "workhist" ? '"-wh0"' : ""}].filter((x) => x !== undefined);
   const missing = () => {
@@ -140,8 +142,8 @@ function paylocityRealShape(id, mode) {
     for (const n of ["info.firstname", "info.lastname", "info.email", "info.cellphone"]) if (!f.elements[n].value.trim()) out.push(n);
     if (!f.elements["Resume"].files.length) out.push("Resume");
     for (const b of blocks) {
-      for (const id of ["public-site-address-address-1", "public-site-address-city", "public-site-address-zip"]) if (!document.getElementById(id + b).value.trim()) out.push(id + b);
-      if (shownOf("public-site-address-us-state" + b).hasAttribute("data-empty")) out.push("state" + b);
+      for (const id of ["public-site-address-address-1", "public-site-address-city", "public-site-address-zip"]) if (!document.getElementById(idOf(id, b)).value.trim()) out.push(idOf(id, b));
+      if (shownOf(idOf("public-site-address-us-state", b)).hasAttribute("data-empty")) out.push("state" + b);
     }
     return out;
   };
@@ -158,17 +160,17 @@ function paylocityRealShape(id, mode) {
       line1: line.value, city: document.getElementById("public-site-address-city").value, zip: document.getElementById("public-site-address-zip").value,
       state: shownOf("public-site-address-us-state").textContent, country: shownOf("public-site-address-country").textContent,
       resume: f.elements["Resume"].files[0]?.name ?? null,
-      wh: document.getElementById("wh0-employer") ? {
-        employer: document.getElementById("wh0-employer").value,
-        line1: document.getElementById("public-site-address-address-1-wh0").value, city: document.getElementById("public-site-address-city-wh0").value,
-        zip: document.getElementById("public-site-address-zip-wh0").value, state: shownOf("public-site-address-us-state-wh0").textContent,
+      wh: document.getElementById("public-candidate-work-history-0-employer") ? {
+        employer: document.getElementById("public-candidate-work-history-0-employer").value,
+        line1: document.getElementById("public-candidate-work-history-address-0-address-1").value, city: document.getElementById("public-candidate-work-history-address-0-city").value,
+        zip: document.getElementById("public-candidate-work-history-address-0-zip").value, state: shownOf("public-candidate-work-history-address-0-us-state").textContent,
       } : null,
     }) }).then(() => { document.getElementById("react-root").innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been submitted successfully.</p>"; });
   });
   // What the work-history block holds whenever a box changes, for the test (made-up data only).
   f.addEventListener("input", () => {
     const g = (id) => document.getElementById(id)?.value ?? "";
-    if (document.getElementById("wh0-employer")) fetch("${PAYLOCITY_PATH}/wh-state", { method: "POST", body: JSON.stringify({ line1: g("public-site-address-address-1-wh0"), city: g("public-site-address-city-wh0"), zip: g("public-site-address-zip-wh0") }) });
+    if (document.getElementById("public-candidate-work-history-0-employer")) fetch("${PAYLOCITY_PATH}/wh-state", { method: "POST", body: JSON.stringify({ line1: g("public-candidate-work-history-address-0-address-1"), city: g("public-candidate-work-history-address-0-city"), zip: g("public-candidate-work-history-address-0-zip") }) });
   });
 </script>
 </body></html>`;

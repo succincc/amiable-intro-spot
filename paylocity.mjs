@@ -165,30 +165,68 @@ export function addressKind(id, label = "") {
   return null;
 }
 
+/** A work-history entry's number from a box's id or name ("public-candidate-work-history-address-1-city" -> "1"), or null. */
+export function historyEntry(idOrName) {
+  const m = String(idOrName ?? "").match(/work-?history[-_.\[]*(?:address[-_.]*)?(\d+)/i);
+  return m ? m[1] : null;
+}
+
 /**
- * Whether an element sits in a previous employer's block: the employer's name
- * typed in that block, and the town that block's own City box holds; null
- * where it is the home block or no employer box shares its part of the form.
+ * Which block an address box belongs to:
+ *   null                         the home block (public-site-address-*) or no block found;
+ *   { kind: "history", employer, city, entry }  a previous employer's block: the
+ *                                employer's name as typed in that entry (or "" where
+ *                                none is found) and that entry's own City box;
+ *   { kind: "other" }            another block (education, references): never given
+ *                                the home address; left as it is.
+ * Production ids (rehearsal 46551627621): the home block public-site-address-*,
+ * a work-history entry public-candidate-work-history-address-<n>-{country,
+ * address-1, address-2, city, county, us-state, zip}, and education blocks.
  */
 export async function historyBlockOf(el) {
   return el
     .evaluate((n) => {
-      if (/^public-site-address-(address-1|address-2|city|us-state|zip|country)$/.test(n.id ?? "")) return null;
-      const label = (x) => {
-        const id = x.getAttribute("id");
-        const l = (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) || x.closest("label");
-        return `${l?.innerText ?? ""} ${x.getAttribute("aria-label") ?? ""} ${x.getAttribute("name") ?? ""} ${id ?? ""}`.toLowerCase();
+      const id = n.id ?? "";
+      const name = n.getAttribute("name") ?? "";
+      if (/^public-site-address-/.test(id)) return null;
+      const labelOf = (x) => {
+        const xid = x.getAttribute("id");
+        const l = (xid && document.querySelector(`label[for="${CSS.escape(xid)}"]`)) || x.closest("label");
+        return `${l?.innerText ?? ""} ${x.getAttribute("aria-label") ?? ""} ${x.getAttribute("name") ?? ""} ${xid ?? ""}`.toLowerCase();
       };
+      const isEmployer = (x) => /\b(employer|company|organi[sz]ation|business)( ?name)?\b|employer-?name|company-?name/.test(labelOf(x)) && !/address|phone|email|city|state|zip|country|county|website|url|supervisor|manager|contact/.test(labelOf(x));
+      const boxes = [...document.querySelectorAll("input:not([type=hidden]), select")];
+      const entry = (`${id} ${name}`.match(/work-?history[-_.[]*(?:address[-_.]*)?(\d+)/i) ?? [])[1];
+      if (entry !== undefined) {
+        const sameEntry = (x) => {
+          const t = `${x.id ?? ""} ${x.getAttribute("name") ?? ""}`;
+          return /work-?history|employment|experience/i.test(t) && new RegExp(`(^|\\D)${entry}(\\D|$)`).test(t.replace(/address-[12]\b/gi, ""));
+        };
+        const emp = boxes.find((x) => x !== n && sameEntry(x) && isEmployer(x));
+        const city = boxes.find((x) => sameEntry(x) && /(^|-)city$|\bcity\b/.test(labelOf(x)) && /address/i.test(x.id ?? ""));
+        return { kind: "history", entry, employer: String(emp?.value ?? "").trim().slice(0, 120), city: String(city?.value ?? "").trim().slice(0, 60) };
+      }
+      if (/education|school|college|reference/i.test(`${id} ${name}`)) return { kind: "other" };
       let box = n.parentElement;
       for (let d = 0; box && d < 10; d++, box = box.parentElement) {
         if (box.querySelector("#public-site-address-address-1")) return null;
-        const boxes = [...box.querySelectorAll("input:not([type=hidden]), select")].filter((x) => x !== n);
-        const emp = boxes.find((x) => /\b(employer|company)( name)?\b/.test(label(x)) && !/address|phone|email|city|state|zip|country|website/.test(label(x)));
+        const near = [...box.querySelectorAll("input:not([type=hidden]), select")].filter((x) => x !== n);
+        const emp = near.find(isEmployer);
         if (!emp) continue;
-        const city = boxes.find((x) => /\bcity\b|-city/.test(label(x)));
-        return { employer: String(emp.value ?? "").trim().slice(0, 120), city: String(city?.value ?? "").trim().slice(0, 60) };
+        const city = near.find((x) => /\bcity\b|-city/.test(labelOf(x)));
+        return { kind: "history", entry: null, employer: String(emp.value ?? "").trim().slice(0, 120), city: String(city?.value ?? "").trim().slice(0, 60) };
       }
       return null;
     })
     .catch(() => null);
+}
+
+/** The ids of a work-history entry's boxes that are not its address, as shapes (digits as #), for the tracker. */
+export async function historyEntryShapes(page) {
+  return page
+    .evaluate(() => [...new Set([...document.querySelectorAll("input:not([type=hidden]), select, textarea")]
+      .map((x) => `${x.id || x.getAttribute("name") || ""}`)
+      .filter((t) => /work-?history|employment/i.test(t) && !/address/i.test(t))
+      .map((t) => t.replace(/\d+/g, "#").replace(/[^a-z#._-]/gi, "").slice(0, 60)))].slice(0, 30))
+    .catch(() => []);
 }

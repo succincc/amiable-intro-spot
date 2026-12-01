@@ -71,7 +71,7 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
-import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf } from "./paylocity.mjs";
+import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { useOwnKey } from "./ownkey.mjs";
@@ -9003,6 +9003,8 @@ const RETYPED = new Set();
 const HISTORY = { rows: undefined, roles: [], enriched: new Set() };
 // Why a posting's previous-employer address waits for the person, by job.
 const HISTORY_WAIT = new Map();
+// Jobs whose work-history block shape has been logged (once each).
+const HISTORY_SHAPES = new Set();
 
 /** For the self-test: the next case reads the person's roles and stored addresses afresh. */
 export function resetEmployerHistory() {
@@ -12530,10 +12532,14 @@ async function applyToJobOnce(context, job, profile, answers) {
           if (isPaylocityHost(hostOf(page.url())) && addressKind(await el.getAttribute("id").catch(() => null), label)) {
             const block = await historyBlockOf(el);
             const boxId = String((await el.getAttribute("id").catch(() => null)) ?? "");
-            // The shape of the form's other address boxes, for the tracker: ids with digits as #.
-            if (!block && !homeBox(boxId)) console.log(`    paylocity: an address box outside the home block, no employer's name box beside it (${boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id"})`);
-            else if (block) console.log(`    paylocity: a previous employer's address block (${boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id"}), its employer ${block.employer ? "named" : "not yet named"}`);
+            const idShape = boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id";
+            // Another block's address (education, references): never the home address; the person's.
+            if (block?.kind === "other") { console.log(`    paylocity: an address box of another block left as it is (${idShape})`); continue; }
             if (block) {
+              if (!HISTORY_SHAPES.has(job.id)) {
+                HISTORY_SHAPES.add(job.id);
+                console.log(`    paylocity: a previous employer's address block (${idShape}), its employer ${block.employer ? "named" : "not found"}; the entry's other boxes: ${JSON.stringify(await historyEntryShapes(page))}`);
+              }
               if (existing && existing.trim()) { skips.prefilled++; continue; }
               const got = await fillHistoryBox(page, el, block, label, profile, job);
               console.log(`    previous employer's address: "${label.slice(0, 20)}" ${got.how}`);

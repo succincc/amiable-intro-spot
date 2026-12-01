@@ -8001,6 +8001,9 @@ if (process.features?.typescript) {
   check("paylocity: an address block's boxes by kind (a previous employer's block shares the home block's names with a suffix)", [
     "public-site-address-address-1-wh0", "public-site-address-address-2-wh0", "public-site-address-city-wh0", "public-site-address-us-state-wh0", "public-site-address-zip-wh0", "public-site-address-country-wh0", "wh0-employer",
   ].map((id) => pl.addressKind(id)), ["line", "line2", "city", "pick", "zip", "country", null]);
+  check("paylocity: a work-history entry's number from production's ids; the home block and others have none", [
+    pl.historyEntry("public-candidate-work-history-address-1-city"), pl.historyEntry("public-candidate-work-history-address-0-address-1"), pl.historyEntry("workHistory[2].employerName"), pl.historyEntry("public-site-address-city"), pl.historyEntry("education-address-0-city"),
+  ], ["1", "0", "2", null, null]);
   process.env.ADPMYJOBS_IMPORT_ONLY = "1";
   const mj = await import("./adpmyjobs.mjs");
   const req = { reqId: "9001", jobTitle: "Clerk", publishedJobTitle: "Receiving Clerk", postingDate: "2026-11-28T00:00:00Z", canApply: true, jobDescription: "<p>Count stock.</p><p>Keep the dock.</p>", requisitionLocations: [{ primaryIndicator: true, address: { cityName: "Edison", countrySubdivisionLevel1: { codeValue: "NJ" }, postalCode: "08817" } }] };
