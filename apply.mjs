@@ -95,6 +95,7 @@ import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
 import { jobKey } from "./samejob.mjs";
 import { claimPages, stableOrder, pageWindow, passTally, nothingTriedTail } from "./claimpage.mjs";
+import { frameGoneOutcome } from "./framegone.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
@@ -17800,9 +17801,10 @@ const main = async () => {
           ),
         ]);
       } catch (e) {
-        outcome = { status: "needs_help", help_reason: "error",
+        // apx/ats (framegone.mjs): a frame that went away mid-read, before any press, goes back to the queue once.
+        outcome = frameGoneOutcome(e, { pressed: submitPressed(job), job }) ?? { status: "needs_help", help_reason: "error",
                     note: String(e?.message ?? e).slice(0, 300) };
-        tally.errors++;
+        if (outcome.status !== "queued") tally.errors++;
       } finally {
         clearTimeout(budget);
       }
@@ -17811,6 +17813,8 @@ const main = async () => {
       // unconfirmed, never an error a later round tries again.
       const pressed = submitPressed(job);
       outcome = settleAfterPress(outcome, pressed);
+      // apx/ats (framegone.mjs): the same throw caught deeper and filed as an error, before any press.
+      if (outcome?.status === "needs_help" && outcome.help_reason === "error") { const fg = frameGoneOutcome({ message: outcome.note }, { pressed, job }); if (fg) outcome = fg; }
       // Stopped on a required answer while list questions waited on a free
       // model that had none left to give: said so on the posting, which is
       // offered again once, later (requeueStaleParked). Nothing was guessed.

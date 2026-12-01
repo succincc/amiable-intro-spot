@@ -10565,5 +10565,21 @@ if (process.features?.typescript) {
   check("evidence: a page that cannot be read and a save that fails never throw (the press goes on, the submission state untouched)", [r === "failed" || r === "kept"], [true]);
   ev.resetEvidence();
 }
+{
+  // apx/ats: "frame.$$: Frame was detached" (iCIMS reloading its frame) before any press was filed as a program defect.
+  const fg = await import("./framegone.mjs");
+  const e = new Error("frame.$$: Frame was detached");
+  check("framegone: before a press, a frame gone mid-read goes back to the queue once; again, or after a press, or any other error, as before",
+    [fg.frameGoneOutcome(e, { pressed: false, job: { last_error: null } })?.status,
+      fg.frameGoneOutcome(e, { pressed: true, job: {} }),
+      fg.frameGoneOutcome(e, { pressed: false, job: { last_error: fg.FRAME_GONE_NOTE } }),
+      fg.frameGoneOutcome(new Error("Timeout 30000ms exceeded"), { pressed: false, job: {} }),
+      fg.frameGoneOutcome({ message: "Execution context was destroyed, most likely because of a navigation" }, {})?.status],
+    ["queued", null, null, null, "queued"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: the worker's catch and the filed error both pass through frameGoneOutcome, after the press is known",
+    [/outcome = frameGoneOutcome\(e, \{ pressed: submitPressed\(job\), job \}\) \?\?/.test(src), /outcome = settleAfterPress\(outcome, pressed\);\n.*\n\s+if \(outcome\?\.status === "needs_help" && outcome\.help_reason === "error"\) \{ const fg = frameGoneOutcome\(\{ message: outcome\.note \}, \{ pressed, job \}\); if \(fg\) outcome = fg; \}/.test(src)],
+    [true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
