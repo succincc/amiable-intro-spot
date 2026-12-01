@@ -6,7 +6,7 @@ again. Status words: implemented / tested (synthetic) / rehearsed in
 production / research / not done. Production evidence is public Actions logs,
 counts only, employers as employer-xxxxx, no street address anywhere.
 
-Runs (all dispatched on fc/platx, read-only or `submit=false`):
+Runs (all dispatched on fc/platx, read-only or `submit=false`; the last started 01:42 UTC, before the coordinator's production hold of ~02:10 UTC; nothing dispatched since):
 
 | Run | Workflow | What |
 |---|---|---|
