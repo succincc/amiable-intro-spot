@@ -19,8 +19,8 @@
  *
  * Who a script acts for is unchanged: it is the owner's session either way
  * and x-act-as on each request, so every row-level rule holds as before.
- * Without AP_SESSION (a script run on its own) it only keeps a sign-in made
- * in this process for the process's later sign-ins.
+ * Without AP_SESSION (a script run on its own, or forusers' session failed)
+ * it installs nothing and the script signs in as it always has.
  */
 import { secret } from "./quiet.mjs";
 
@@ -107,4 +107,6 @@ export function installSession({ env = process.env, target = globalThis } = {}) 
   return counts;
 }
 
-if (process.env.AP_SESSION_REUSE !== "0") installSession();
+// Installed only in a script forusers handed a session to (forusers itself
+// imports this file for handoffOf and holds its own session).
+if (process.env.AP_SESSION_REUSE !== "0" && process.env.AP_SESSION) installSession();
