@@ -10531,5 +10531,25 @@ if (process.features?.typescript) {
   check("resume held-out (made up, in-house first): 9 pages composed; no posting bait term, no hard fact outside the record, no unit the judge finds unsupported",
     [pages, traps, hard, unsupported, H.trapsOnPage("Operated a forklift; SAP cycle counts", ["SAP", "forklift"], "warehouse"), H.hardFactsMissing("Led 25 people; CPA", "led people")], [9, 0, 0, 0, ["SAP", "forklift"], ["number", "acronym"]]);
 }
+// apx-rec: cohorts by maturity, with the response rate beside the interview rate (Wilson 95%), never a rate from an immature cohort.
+{
+  const C = await import("./cohorts.mjs");
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const ago = (d) => new Date(now - d * 86_400_000).toISOString();
+  const jobs = [
+    ...Array.from({ length: 35 }, (_, i) => ({ id: `s${i}`, status: i < 2 ? "interview" : i < 8 ? "rejected" : "applied", company: `Co${i % 5}`, title: "Clerk", applied_at: ago(31 + i) })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `j${i}`, status: "applied", company: "Mid", title: "Clerk", applied_at: ago(15 + i) })),
+    ...Array.from({ length: 9 }, (_, i) => ({ id: `y${i}`, status: i === 0 ? "interview" : "applied", company: "New", title: "Clerk", applied_at: ago(1 + i) })),
+  ];
+  const lines = C.cohortReport({ jobs, emails: [], now, days: 365 });
+  const at = lines.findIndex((l) => /^  by maturity/.test(l));
+  const band = (re) => lines.slice(at + 1, at + 5).find((l) => re.test(l)) ?? "";
+  check("cohorts by maturity: the immature band counts only (even with an interview in it), the judging band under the floor says too few to tell for both rates, the settled band prints both rates with intervals",
+    [at > 0, /^    under 14 d \(immature\): 9 sent; so far: .*interview 1.*; no rate: too young to tell$/.test(band(/immature/)), /= \d/.test(band(/immature/)),
+     /^    14-29 d \(judging\): 12 sent.*interview rate: too few to tell \(12 old enough, fewer than 30\); response rate: too few to tell$/.test(band(/judging/)),
+     /^    30 d and over \(settled\): 35 sent.*interview rate 2\/35 = 5\.7% \[95% 1\.6%-18\.6%\]; response rate 8\/35 = 22\.9% \[95% 12\.1%-39%\]$/.test(band(/settled/)),
+     C.maturityOf(null), C.maturityOf(ago(13.9), now), C.maturityOf(ago(14), now)],
+    [true, true, false, true, true, "not dated", "under 14 d (immature)", "14-29 d (judging)"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

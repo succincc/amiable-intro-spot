@@ -10,6 +10,8 @@ import { heldOut3Corpus, review4Corpus } from "../../loadtest/mail-corpus3.mjs";
 import { heldOut4Corpus } from "../../loadtest/mail-corpus4.mjs";
 // @ts-expect-error plain JavaScript modules, no declarations
 import { heldOut5Corpus, review5Corpus } from "../../loadtest/mail-corpus5.mjs";
+// @ts-expect-error plain JavaScript modules, no declarations
+import { heldOut6Corpus } from "../../loadtest/mail-corpus6.mjs";
 
 // The labelled fictional corpus (loadtest/mail-corpus.mjs): 248 messages the
 // rules were tuned on, 43 written apart, and a second set of 125 written
@@ -27,6 +29,7 @@ const all: Entry[] = [
   ...heldOut4Corpus(),
   ...heldOut5Corpus(),
   ...review5Corpus(),
+  ...heldOut6Corpus(),
 ];
 
 describe("the mail reader on the labelled corpus", () => {
@@ -36,6 +39,7 @@ describe("the mail reader on the labelled corpus", () => {
     expect(heldOut3Corpus().length).toBeGreaterThanOrEqual(200);
     expect(heldOut4Corpus().length).toBeGreaterThanOrEqual(220);
     expect(heldOut5Corpus().length).toBeGreaterThanOrEqual(120);
+    expect(heldOut6Corpus().length).toBeGreaterThanOrEqual(75);
     for (const l of LABELS as string[]) expect(all.some((e) => e.label === l)).toBe(true);
   });
 
@@ -56,6 +60,11 @@ describe("the mail reader on the labelled corpus", () => {
     // Fifth held-out set (H5; first reading 85.1%) and fifth review set.
     5063: "a background check started, naming only the role, no hiring word: as 2094",
     5505: "a person hiring a contractor for a kitchen ('would you be interested'): read as a recruiter's first word at low confidence, so filed with no application and never moving a status",
+    // Sixth held-out set (H6, apx-rec; first reading 68/75, after its fixes 71/75): quiet classes only, none moves a status.
+    6035: "reference checks completed, a decision to follow: no review or timeline phrase the update rules know ('finalize our decision')",
+    6036: "'the status of your application ... has changed to In Review': read as a receipt (it acknowledges the application and asks for nothing); no status either way",
+    6057: "a work sample task attached with no deadline and no assessment word the rules know ('work sample task')",
+    6058: "'your online test ... has not been completed': read as an update with no decision; the assessment's deadline is still read (deadline.ts)",
   };
 
   it("misreads only the known messages, each for its stated reason", () => {

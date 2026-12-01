@@ -285,12 +285,15 @@ const CLOSED = re(
   // H4: "closed before any offers were made", "the client has pulled the contract", "the role is off the table"
   "\\b(?:requisition|req|position|role|opening|job|posting)\\b[^.!?]{0,40}\\b(?:has been|was) closed before any (?:offers?|selections?|hires?|hire)\\b",
   "\\b(?:client|company|employer|department|team) (?:has |have )?(?:pulled|withdrawn|withdrew|cancell?ed) the (?:role|position|contract|requisition|req|job|opening)\\b|\\b(?:role|position|job|contract) is off the table\\b",
+  // H6 (apx-rec): the employer by name ("Example Co has withdrawn the Store Manager opening due to budget changes");
+  // the job named before its noun, never an alert, a board or a fair; never "you have withdrawn".
+  "(?<!\\byou )\\b(?:has|have) (?:pulled|withdrawn|withdrew|cancell?ed) the\\b[^.!?]{0,40}?\\b(?:role|position|requisition|opening|vacancy|job posting)\\b(?! (?:alert|alerts|board|fair|newsletter))",
 );
 
 /** No decision yet: still reviewing, on hold for now, a timeline, a step in the review. */
 const STATUS_UPDATE = re(
   "\\b(?:still|currently) (?:reviewing|evaluating|considering|interviewing|assessing|in the process of)\\b",
-  "\\bstill in the (?:interview|hiring|review|selection|recruiting) process\\b|\\b(?:currently|still|is) being (?:reviewed|considered|evaluated)\\b|\\bonce the review is complete\\b",
+  "\\bstill in the (?:interview|hiring|review|selection|recruiting) process\\b|\\b(?:currently|still|is|is now) being (?:reviewed|considered|evaluated)\\b|\\bonce the review is complete\\b",
   "\\b(?:search|process|review) (?:has been|is) (?:delayed|paused)\\b|\\bresume reviewing\\b",
   "\\b(?:remains?|is still|still) (?:under|in) (?:review|consideration)\\b|\\bstill (?:active|being (?:reviewed|considered|evaluated))\\b|\\b(?:application|candidacy) remains (?:active|open)\\b",
   "\\btaking longer than (?:expected|anticipated)\\b",
@@ -772,7 +775,7 @@ export function classifyEmail(subject?: string | null, body?: string | null): Cl
   // availability, a booking.
   const isReceipt =
     (HIRING_WORDS.test(text) &&
-      /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|thank(?:s| you) for sending (?:over )?your (?:cv|resume|r.sum.|application)|we have your application|acknowledge (?:the )?receipt of your (?:application|resume|cv)|(?:passed|forwarded) (?:it|your (?:resume|r.sum.|cv|application)) (?:along |on )?to the hiring)\b/i.test(text)) ||
+      /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|your (?:application|submission) for (?:the |our )?[^.!?\n]{1,60}? (?:position|role|job|opening) (?:has been|was) received|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|thank(?:s| you) for sending (?:over )?your (?:cv|resume|r.sum.|application)|we have your application|acknowledge (?:the )?receipt of your (?:application|resume|cv)|(?:passed|forwarded) (?:it|your (?:resume|r.sum.|cv|application)) (?:along |on )?to the hiring)\b/i.test(text)) ||
     // "Job Application … : Application Update" — a portal's notice about an
     // application, by its subject.
     /\b(?:application (?:update|status|received|confirmation)|status of your application|update on your application)\b/i.test(subj);
@@ -860,7 +863,7 @@ const K_RESET = /(?:reset your password|password reset|change your password|forg
 const K_ASSESS =
   /(?:\b(?:assessment|skills? test|questionnaire|coding (?:challenge|test)|online test|one-way interview|video interview|one-way video|video (?:questions|platform)|take-?home|work sample|case study|coding (?:exercise|assignment)|(?:aptitude|cognitive|psychometric|personality|technical|typing|numerical|verbal|logical|integrity|pre-employment|data entry|ability|situational judg(?:e)?ment) test|job simulation|work[- ]style questionnaire|written exercise|writing (?:sample|exercise)|screening questions)\b|hackerrank|codility|codesignal|hirevue|karat|coderbyte|predictive index|wonderlic)/i;
 const K_RECEIPT =
-  /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|(?:has|have) received your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|confirms? (?:receipt|that we (?:have )?received))\b/i;
+  /\b(?:we(?:['’]ve| have)? (?:received|got) your (?:application|resume|submission)|(?:has|have) received your (?:application|resume|submission)|thank(?:s| you) for (?:applying|your application|your interest|submitting)|your application (?:has been |was |is )?(?:received|submitted|complete)|your (?:application|submission) for (?:the |our )?[^.!?\n]{1,60}? (?:position|role|job|opening) (?:has been|was) received|application (?:received|confirmation|submitted)|successfully (?:applied|submitted)|confirms? (?:receipt|that we (?:have )?received))\b/i;
 const K_TIME =
   /\b(?:(?:would|we['’]d|i['’]d|i would) like to (?:invite|schedule|set up|arrange)|are you (?:available|free)|(?:share|send|provide|let (?:me|us) know) (?:me |us )?your availability|what (?:times?|days?) (?:work|are you)|please (?:select|choose|pick|book|schedule) (?:a |an |your )?(?:time|slot|interview)|calendly\.com|book (?:a |some )?time|pick a time|invit(?:e|ing|ation) (?:you )?(?:to|for) (?:a |an )?(?:interview|phone|video|call)|schedul(?:e|ing) (?:a |an |your )?(?:interview|phone screen|call)|interview (?:is |has been )?(?:re)?(?:scheduled|confirmed)|(?:re)?scheduled (?:to|for) (?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*|tomorrow|today|next|\d+)|interview\b[^.!?\n]{0,60}\b(?:is|has been) (?:scheduled|confirmed|booked)|would you be (?:available|free)|(?:does|would|will) (?:that|this|it) (?:time )?(?:work|suit) (?:for )?you|confirm (?:it|this|that|the time) (?:suits|works for) you|(?:choose|select|pick|book) (?:a|another|a new|a different) (?:time|slot|time slot)|bring you in|your availability look|(?:next round|round) of interviews|phone screen|screening call|have you (?:come )?in for|(?:panel|in-person|onsite|on-site|technical|final) interview|shortlisted for (?:an? )?interview|interview\b[^.!?\n]{0,60}\b(?:is|will be) (?:tomorrow|today|on \w+day|at \d)|(?:times?|days?) (?:you['’]re|you are) (?:free|available)|(?:could|can) you (?:hop on|jump on|do|make|join))\b/i;
 
