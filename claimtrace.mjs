@@ -15,7 +15,7 @@ import { aliasFor, hideNames } from "./quiet.mjs";
 process.env.LANES_IMPORT_ONLY = "1";
 const { laneOf } = await import("./lanes.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
-const { ruleOf, sightingKind, employerChecks, auditClass } = await import("./ruleheld.mjs");
+const { ruleOf, sightingKind, employerChecks, auditClass, ruleHeld, ruleEvidenceOffers } = await import("./ruleheld.mjs");
 
 const WALL = /^Signed in at a wall|^Signed in with the saved account|^Account created for this portal|^The page was still being drawn/;
 
@@ -161,6 +161,27 @@ async function main() {
   console.log(`  every captcha row now waiting, by what it is: ${JSON.stringify(kinds)}`);
   console.log(`  employer-wide, per employer (set out / checks met on opened postings in 14 days / of them seen / captcha rows on record in 14 days): ${JSON.stringify([...byEmployer.entries()].sort((a, b) => b[1].setOut - a[1].setOut).slice(0, 25).map(([t, x]) => `${t} ${x.ats} ${x.setOut}/${x.sightings14}/${x.seen14}/${x.onRecord14}`))}`);
   console.log(`  employer-wide set-outs resting on fewer than two checks met on opened postings (offered again once by the fixed rule): ${back}`);
+  {
+    // As apply.mjs on this branch decides it (challenges seen, by trimmed name): what goes back.
+    const seenByName = new Map();
+    for (const r of caps.filter((x) => Date.parse(x.updated_at ?? "") >= since14 && sightingKind(x) === "seen")) { const k = String(r.company ?? "").trim(); if (k) seenByName.set(k, (seenByName.get(k) ?? 0) + 1); }
+    console.log(`  offered again once by the fixed rule (ruleEvidenceOffers): ${ruleEvidenceOffers(set, seenByName).length}`);
+  }
+  // The overlap with the answer audit (A1): postings parked on questions that a rule would hold the moment they are queued.
+  {
+    const parked = await get("jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=id,company,ats,status,help_reason,last_error&order=id.asc", 5000).catch(() => []);
+    const checks3 = employerChecks(caps.filter((r) => Date.parse(r.updated_at ?? "") >= Date.now() - 3 * 86_400_000));
+    const base = { checks14, checks3, sentToday, systemRule: { smartrecruiters: srDays != null && srDays <= 7 ? "set out" : "probe" }, handoff: new Set(["ashby", "bamboohr", "jazzhr"]), held };
+    const now = {};
+    const fixed = {};
+    for (const j of parked) {
+      const a = ruleHeld(j, { ...base, sightingsOnly: false });
+      const b = ruleHeld(j, { ...base, sightingsOnly: true });
+      if (a) now[a] = (now[a] ?? 0) + 1;
+      if (b) fixed[b] = (fixed[b] ?? 0) + 1;
+    }
+    console.log(`  parked on questions (${parked.length}) that a rule would hold once queued: as main counts ${JSON.stringify(now)}; as this branch counts ${JSON.stringify(fixed)} (counted once, in the rule audit)`);
+  }
 }
 
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();
