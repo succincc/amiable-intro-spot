@@ -7943,5 +7943,35 @@ if (process.features?.typescript) {
   const item = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply, Inc.?";
   check("answerpath: such a note reads as one question, not four", ap.stopsOf(`Filled 3 fields, then the portal refused to move past this screen over: ${item.replace(/[;|]/g, ",")}`).length, 1);
 }
+{
+  // setupcount.mjs: the owner's decisions of 1 Dec, per person, in counts (docs/completion/fc-setup2.md).
+  process.env.SETUPCOUNT_IMPORT_ONLY = "1";
+  const SC = await import("./setupcount.mjs");
+  const fsu = await import("node:fs");
+  const conf = (item, value) => ({ item, state: "confirmed", value });
+  check("setupcount: a home the geo code can place is a city (or a geocoded point) with its state", [
+    SC.placeableHome({ home_city: "Edison, NJ" }), SC.placeableHome({ home_city: "Edison" }), SC.placeableHome({ city: "Edison", state: "NJ" }),
+    SC.placeableHome({ home_city: "Edison", home_state: "NJ" }), SC.placeableHome({ home_lat: 40.5, home_lon: -74.4, home_state: "NJ" }), SC.placeableHome({ state: "NJ" }), SC.placeableHome({}),
+  ], [true, false, true, true, true, false, false]);
+  check("setupcount: only a self-identification column at its former default that nobody confirmed or chose would be cleared", [
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer", gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify" }, []),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran", disability_status: "Yes, I have a disability, or have had one in the past", gender: "Decline to self-identify", race_ethnicity: null },
+      [conf("fact:veteran_status", "I am not a protected veteran"), conf("selfid:gender", "ask")]),
+    SC.selfIdPlan({ veteran_status: "I am not a protected veteran" }, [conf("fact:veteran_status", "I am a protected veteran")]).veteran_status,
+  ], [
+    { veteran_status: "former default, never confirmed", disability_status: "former default, never confirmed", gender: "former default, never confirmed", race_ethnicity: "former default, never confirmed" },
+    { veteran_status: "theirs", disability_status: "theirs", gender: "theirs", race_ethnicity: "unknown" },
+    "former default, never confirmed",
+  ]);
+  const started = SC.setupCounts({ profile: { autopilot: true }, search: { remote_ok: true, remote_only: false } });
+  const remote = SC.setupCounts({ profile: { autopilot: false }, search: { remote_ok: true, remote_only: true } });
+  const older = SC.setupCounts({ profile: { autopilot: false, home_city: "Tampa, FL" }, search: { remote_ok: true } });
+  const lines = SC.setupLines(started).join("\n");
+  check("setupcount: started without a home is shown it (START stays on); remote only needs none; counts only; verify.yml runs it", [
+    started.attention, started.refusedNow, remote.attention, remote.refusedNow, older.remoteOnly, older.refusedNow,
+    /add your home city/.test(lines) && !/Edison|Tampa|@/.test(lines),
+    /^\s*run: node forusers\.mjs setupcount\.mjs\s*$/m.test(fsu.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8")),
+  ], [true, false, false, false, null, false, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
