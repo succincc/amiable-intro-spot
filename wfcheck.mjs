@@ -106,6 +106,15 @@ export function checkWorkflow(file, text, yaml) {
   }
   // This repository's isolation rules.
   const prodRefs = [...text.matchAll(/\$\{\{([^}]*\bsecrets\.([A-Z_0-9]+)[^}]*)\}\}/g)].filter((m) => PROD_SECRETS.some((k) => new RegExp(`\\bsecrets\\.${k}\\b`).test(m[1])));
+  // apx/sec (1 Dec 2026): on the read-only path only the sign-in may go unfenced;
+  // the engine, seal and state keys can write, seal or send mail, so they never do.
+  const SIGN_IN_ONLY = ["APPLYPILOT_EMAIL", "APPLYPILOT_PASSWORD"];
+  const writeKeys = (m) => PROD_SECRETS.filter((k) => !SIGN_IN_ONLY.includes(k)).some((k) => new RegExp(`\\bsecrets\\.${k}\\b`).test(m[1]));
+  if (prodRefs.length && READ_ONLY_PATHS.includes(base)) {
+    for (const m of prodRefs.filter(writeKeys)) {
+      if (!/^\s*github\.ref == 'refs\/heads\/main' && /.test(m[1])) errs.push(`fence: a production key that can write is handed to branch runs on the read-only path (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
+    }
+  }
   if (prodRefs.length && !READ_ONLY_PATHS.includes(base)) {
     for (const m of prodRefs) {
       if (!/^\s*github\.ref == 'refs\/heads\/main' && /.test(m[1])) errs.push(`fence: a production secret is handed to branch runs (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
