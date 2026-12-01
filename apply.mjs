@@ -99,6 +99,7 @@ import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
 import { jobKey } from "./samejob.mjs";
 import { claimPages, stableOrder, pageWindow, passTally, nothingTriedTail } from "./claimpage.mjs";
 import { frameGoneOutcome } from "./framegone.mjs";
+import { unseenCheckRefusal } from "./stoprecovery.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
@@ -175,6 +176,8 @@ export function originOf(outcome) {
   if (why === "incomplete") return "a required answer missing or not taken";
   if (why === "interrupted") return "a run that stopped mid-way";
   if (outcome?.status === "skipped") return "passed over by a rule";
+  // fin/run: the portal's own invisible check refused its first step, nothing shown to solve (iCIMS, Oracle email steps): its decision.
+  if (why === "error" && unseenCheckRefusal(outcome?.note)) return "a human check the portal ran unseen";
   return "this program's to fix";
 }
 const ORIGINS = {};

@@ -11224,5 +11224,51 @@ if (process.features?.typescript) {
       /if \(!settled && !drawnUnmatched\) \{/.test(src), /!settled &&\n\s+!drawnUnmatched &&/.test(src)],
     ["function", true, true, true, true, true]);
 }
+{
+  // fin/run: the hold report (holdreport.mjs) and the stop-recovery map (stoprecovery.mjs); the email step refused by the
+  // portal's own unseen check (iCIMS, Oracle; production 1 Dec: the Oracle lane's "8 this program's to fix") is external.
+  process.env.HOLDREPORT_IMPORT_ONLY = "1";
+  const hr = await import("./holdreport.mjs");
+  const sr = await import("./stoprecovery.mjs");
+  process.env.STUCK_IMPORT_ONLY = "1";
+  const st = await import("./stuck.mjs");
+  const oracle = "Oracle's first step did not move past the email after Next and showed no human check (an invisible recaptcha check's answer field on the page, nothing to solve; the notice box ticked; the page said: nothing). Open it to finish.";
+  const oracleBox = oracle.replace("the notice box ticked", "the notice box not ticked");
+  const icims = `The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve; the page said: nothing). Open it to finish.`;
+  const job = (help_reason, last_error, extra = {}) => ({ status: "needs_help", ats: "oracle", company: "Acme", help_reason, last_error, ...extra });
+  check("stop recovery: an email step refused by the portal's unseen check is external (not a defect) unless the program left the notice box unticked",
+    [sr.unseenCheckRefusal(oracle), sr.unseenCheckRefusal(icims), sr.unseenCheckRefusal(oracleBox), st.waitingClass(job("error", oracle)).group, st.waitingClass(job("error", oracleBox)).group, st.waitingClass(job("error", icims)).recover],
+    [true, true, false, "human check: the portal's unseen check refused the step (external)", "programming defect", "never"]);
+  check("stop recovery: every stop has a class and an action; a press is never resent; a rendered challenge is never re-attempted unchanged; a defect is requeued once after a fix",
+    [sr.stopRecovery(job("unconfirmed", "x")).cls, sr.stopRecovery(job("error", "boom", { submitted_at: "2026-12-01" })).cls,
+      sr.stopRecovery(job("captcha", "This portal asks for a human check: datadome widget 300x300 shown, unsolved")).cls,
+      sr.stopRecovery(job("captcha", "JazzHR: handed to you unopened. Its Submit ...")).cls,
+      sr.stopRecovery(job("error", "frame.$$: Frame was detached")).action.startsWith("transient"),
+      sr.stopRecovery(job("error", "TypeError: x is not a function")).action.startsWith("a defect: requeued once after a code change"),
+      sr.stopRecovery(job("login", "takes applications only from a signed-in account")).cls, sr.stopRecovery(job("incomplete", "stopped on: x")).cls],
+    ["never resent", "never resent", "external", "owner setting", true, true, "owner decision", "person"]);
+  check("hold report: a note is printed with links, addresses, ids and digits masked, never longer than 110",
+    [hr.noteShape("frame.$$: Frame was detached https://x.example/a/1 me@x.com 1234 deadbeefcafe"), hr.noteShape("y".repeat(300)).length, hr.noteShape(null)],
+    ["frame.$$: Frame was detached <link> <address> N <id>", 110, "(no note)"]);
+  const tag = (c) => `employer-${String(c).length}`;
+  const d = hr.defectLines([job("error", "boom 12", { updated_at: "2026-12-01T10:00:00Z", attempts: 2 }), job("error", oracle), { ...job("error", "x"), status: "queued" }], tag);
+  check("hold report: the programming defects one line each with system, tag, note shape, attempts and last try; the unseen-check refusal is not among them",
+    d.map((x) => [x.ats, x.employer, x.note, x.attempts, x.last, x.cls]), [["oracle", "employer-4", "boom N", 2, "2026-12-01", "internal"]]);
+  const audit = hr.ruleAudit([job("captcha", "JazzHR: handed to you unopened. x", { ats: "jazzhr" }), job("captcha", "Ashby: handed to you unopened. x", { ats: "ashby" }), job("captcha", "SmartRecruiters asks an automated visitor x", { ats: "smartrecruiters" })],
+    { hold: new Set(["jazzhr"]), handoff: new Set(["jazzhr"]), srDays: 9 });
+  check("hold report: a rule hold no setting names is called stale; the system-wide rule past its week is called stale",
+    audit.map((x) => `${x.ats}: ${x.setting.split(":")[0]}`).sort(), ["ashby: stale", "jazzhr: HANDOFF_SYSTEMS and HOLD_SYSTEMS name it (owner setting)", "smartrecruiters: stale"]);
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const ctx = { now, autopilot: true, capReached: false, cap: 300, pressedToday: 0, radius: 0, stoppedDay: new Map([["acme", 1]]), laneLast: new Map(), bar: 6, pages: 8,
+    laneRank: hr.laneRanks([{ id: 1, ats: "workday", company: "Acme", posted_at: "2026-11-30" }, { id: 2, ats: "workday", company: "Acme", posted_at: "2026-11-29" }], { radius: 0 }) };
+  const w = hr.claimWhy({ id: 2, ats: "workday", company: "Acme", attempts: 0, posted_at: "2026-11-29", score: 7 }, ctx);
+  check("hold report: a claimable posting's runner is its employer's shard, and the claim's lane-side reasons are named (employer busy, claim order, the lane's last claim)",
+    [w.runner === `workday@${(await import("./peek.mjs")).shardFor("acme", 3)}of3`, w.reasons.some((r) => r.startsWith("employer busy")), w.reasons.some((r) => r === "claim order: place 2 of 2 in its lane's query"), w.reasons.at(-1)],
+    [true, true, true, "lane workday: nothing claimed on record"]);
+  const wf = (await import("node:fs")).readFileSync(new URL("./.github/workflows/audit.yml", import.meta.url), "utf8");
+  check("audit.yml: only=holds runs the hold report alone, with apply.yml's HOLD_SYSTEMS and HANDOFF_SYSTEMS",
+    [/options: \["all", "supply", "review", "answers", "holds"\]/.test(wf), /if: github\.event\.inputs\.only == 'holds'[\s\S]*?HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"[\s\S]*?HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"[\s\S]*?node forusers\.mjs holdreport\.mjs/.test(wf)],
+    [true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

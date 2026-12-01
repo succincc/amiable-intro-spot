@@ -7,6 +7,7 @@
 // The classes (waitingClass) follow the evidence rules of review.mjs
 // stopClass for human checks, and extend them to every other reason.
 import { hideNames } from "./quiet.mjs";
+import { unseenCheckRefusal } from "./stoprecovery.mjs";
 process.env.REVIEW_IMPORT_ONLY = "1";
 const { stopClass } = await import("./review.mjs");
 
@@ -71,6 +72,9 @@ export function waitingClass(job) {
     // page is loaded"): may be with the employer, so never resent.
     if (/\bpage (is |has )?(now )?(loaded|loading)\b/i.test(n)) return out("sent, not confirmed (never resent)", `${ats}: submitted, then the page left the form`, "not to be resent");
     if (/try again later/i.test(n)) return out("portal said try again later", `${ats}`, "this program");
+    // fin/run: a portal's first step refused by its own invisible check, nothing shown to solve (iCIMS and Oracle
+    // email steps, inventory A7): the portal's decision, not a defect here; the person finishes it on their own device.
+    if (unseenCheckRefusal(n)) return out("human check: the portal's unseen check refused the step (external)", `${ats}: email step refused, nothing shown to solve`, "never");
     if (/no submit button|search for jobs page|not an application form|issues\)/i.test(n)) return out("programming defect", `${ats}: ${n.replace(/\[.*$/, "").replace(/\d+/g, "N").slice(0, 60).trim()}`, "this program");
     if (/\?\s*\*|\* \|/.test(n)) return out("missing candidate information", "a written question nothing on file answers", "the person's answer");
     return out("programming defect", `${ats}: error`, "this program");
