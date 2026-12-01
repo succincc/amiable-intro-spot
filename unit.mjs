@@ -8026,5 +8026,200 @@ if (process.features?.typescript) {
   const one30 = await fu.approvedMembers(async (url) => { few.push(url); return { ok: true, json: async () => many.slice(0, 30) }; }, {});
   check("forusers: approved people read a page of 100 at a time (a 101st is reached); 30 people is the one read as before", [got.length, calls.length, one30.length, few.length, /limit=100$/.test(few[0])], [250, 3, 30, 1, true]);
 }
+{
+  // monitor: the catalogue as a monitored network (shards by state/ZIP3, one look per domain, page cache, back-off, shares, routing).
+  const mo = await import("./monitor.mjs");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  check("monitor: one look per registrable domain (subdomains, www, a two-part suffix, US locality names)", ["https://careers.Acme.com/jobs", "www.acme.com", "shop.acme.co.uk", "twp.example.nj.us", "hs.k12.nj.us", "localhost", ""].map(mo.registrableDomain), ["acme.com", "acme.com", "acme.co.uk", "example.nj.us", "hs.k12.nj.us", null, null]);
+  const dd = mo.dedupByDomain([{ domain: "acme.com", promise: 50, name: "A1" }, { domain: "jobs.acme.com", promise: 80, name: "A2" }, { domain: "beta.com", promise: 10, name: "B" }, { domain: "", name: "C" }]);
+  check("monitor: domain dedup keeps the most promising record for the domain, counts the ones sharing it", [dd.rows.length, dd.shared, dd.dropped, dd.rows.find((r) => r.domain === "acme.com").name, dd.rows.find((r) => r.domain === "acme.com").members], [2, 1, 1, "A2", 2]);
+  const geo = [
+    { domain: "a.com", state: "NJ", zip3: "077" }, { domain: "b.com", state: "NJ", zip3: "077" }, { domain: "c.com", state: "NJ", zip3: "088" },
+    { domain: "d.com", state: "NJ", zip3: "079" }, { domain: "e.com", state: "NJ", zip3: "074" }, { domain: "f.com", state: "NY", zip3: "100" },
+    { domain: "g.com", state: "PA", zip3: "191" }, { domain: "h.com", state: "FL", zip3: "331" }, { domain: "i.com", state: "TX", zip3: null },
+  ];
+  check("monitor: priority by place — NJ's priority counties, around them, the rest of NJ, NY/PA, the East Coast, elsewhere", geo.map(mo.geoRank), [0, 0, 0, 1, 2, 3, 3, 4, 5]);
+  const plan = mo.planShards(geo, 3);
+  const assigned = geo.map((r) => mo.shardOf(r, plan));
+  const bigger = [...geo, ...Array.from({ length: 6 }, (_, i) => ({ domain: `nj${i}.com`, state: "NJ", zip3: "088" })), ...Array.from({ length: 4 }, (_, i) => ({ domain: `ny${i}.com`, state: "NY", zip3: "100" }))];
+  const bplan = mo.planShards(bigger, 3);
+  check("monitor: partitions (state and ZIP3) packed whole into at most n shards, the largest first to the emptiest (about equal sizes), every employer in exactly one", [plan.shards.length, assigned.every(Boolean), assigned[0] === assigned[1], plan.shards.reduce((n, s) => n + s.employers, 0), mo.planShards(geo, 50).shards.length <= mo.MAX_SHARDS, mo.partitionKey(geo[8]), bplan.shards.map((x) => x.employers), Object.values(bplan.of).length], [3, true, true, 9, true, "TX-xxx", [7, 6, 6], 8]);
+  check("monitor: the same list always gives the same plan (shards are stable between runs)", JSON.stringify(mo.planShards([...geo].reverse(), 3)), JSON.stringify(plan));
+  const a1 = mo.allocateLooks(100, { nj: 500, ny_pa: 500, east: 500, remote: 500 });
+  const a2 = mo.allocateLooks(100, { nj: 10, ny_pa: 500, east: 500, remote: 0 });
+  check("monitor: the owner's shares (60/20/15/5); a share a region cannot use goes to the others, none wasted", [a1, a2.nj, a2.remote, a2.ny_pa + a2.east + a2.nj, a2.ny_pa > a2.east], [{ nj: 60, ny_pa: 20, east: 15, remote: 5 }, 10, 0, 100, true]);
+  // Back-off: nothing found 7, 14, 30, 60, 60 days; hiring daily near somebody, else every 3 days; a refusal a month, then two; a change starts over.
+  let e = null;
+  const steps = [];
+  for (let n = 0; n < 5; n++) { e = { v: "N", k: mo.nextStep(e, "N", false), t: 0 }; steps.push(mo.intervalDays(e)); }
+  const r1 = { v: "R", k: mo.nextStep({ v: "C", k: 2 }, "R", true) };
+  const r2 = { v: "R", k: mo.nextStep(r1, "R", false) };
+  check("monitor: back-off 7, 14, 30, 60 days when nothing is found; daily when hiring near somebody (3 days elsewhere); a refusal 30 then 60; a change starts over", [steps, mo.intervalDays({ v: "B", k: 0 }, { near: true }), mo.intervalDays({ v: "J", k: 0 }), mo.intervalDays(r1), mo.intervalDays(r2), mo.intervalDays({ v: "X" }), mo.nextStep({ v: "C", k: 3 }, "C", true), mo.isDue(null, 5), mo.isDue({ v: "N", k: 0, t: 0 }, 6), mo.isDue({ v: "N", k: 0, t: 0 }, 7)], [[7, 14, 30, 60, 60], 1, 3, 30, 60, 60, 0, true, false, true]);
+  const page = (extra, stamp) => `<html><body><a href="/careers/eng">Engineering</a>${extra}<script>window.__b="${stamp}"</script><p>Built 20261201093011 nonce ab12cd34ef56</p></body></html>`;
+  check("monitor: the page fingerprint ignores build stamps and nonces, and sees a new link", [mo.pageHash(page("", "x1"), "https://a.test/c") === mo.pageHash(page("", "y2").replace("20261201093011", "20261202101500").replace("ab12cd34ef56", "99ff00aa11bb"), "https://a.test/c"), mo.pageHash(page("", "x1"), "https://a.test/c") === mo.pageHash(page('<a href="https://boards.greenhouse.io/acmeco">Jobs</a>', "x1"), "https://a.test/c")], [true, false]);
+  const ce = { u: "https://a.test/careers", e: '"v1"', m: "Mon, 30 Nov 2026 10:00:00 GMT", h: "abc" };
+  check("monitor: change detection — 304, the same ETag or the same fingerprint is unchanged; validators sent back only for the same page", [mo.changeOf(null, { status: 200 }), mo.changeOf(ce, { status: 304 }), mo.changeOf(ce, { status: 200, etag: '"v1"', hash: "zzz" }), mo.changeOf(ce, { status: 200, etag: null, hash: "abc" }), mo.changeOf(ce, { status: 200, etag: '"v2"', hash: "def" }), mo.condHeaders(ce, ce.u), mo.condHeaders(ce, "https://a.test/jobs")], ["new", "same", "same", "same", "changed", { "If-None-Match": '"v1"', "If-Modified-Since": "Mon, 30 Nov 2026 10:00:00 GMT" }, {}]);
+  const base = { feeds: [], others: new Map(), hosts: new Map(), postings: { count: 0, newest: null }, careersUrl: null, requests: 4, refused: null, robotsNo: false };
+  const since = Date.parse("2026-11-01");
+  check("monitor: verdicts — board with openings, board empty, a system with its own reader, an adapter's, another, own-site hiring, a careers page, refused, robots, no answer", [
+    mo.verdictOf({ ...base, feeds: [{ ats: "greenhouse", token: "x" }] }, { boardCount: 3, since }),
+    mo.verdictOf({ ...base, feeds: [{ ats: "greenhouse", token: "x" }] }, { boardCount: 0, since }),
+    mo.verdictOf({ ...base, others: new Map([["icims", 2]]) }, { since }),
+    mo.verdictOf({ ...base, others: new Map([["adp", 1], ["taleo", 3]]) }, { since }),
+    mo.verdictOf({ ...base, others: new Map([["taleo", 1]]) }, { since }),
+    mo.verdictOf({ ...base, postings: { count: 2, newest: "2026-11-20" }, careersUrl: "https://a.test/careers" }, { since }),
+    mo.verdictOf({ ...base, postings: { count: 2, newest: "2026-09-01" }, careersUrl: "https://a.test/careers" }, { since }),
+    mo.verdictOf({ ...base, refused: "HTTP 403" }, { since }),
+    mo.verdictOf({ ...base, robotsNo: true }, { since }),
+    mo.verdictOf({ ...base, answered: 0 }, { since }),
+    mo.verdictOf({ ...base }, { since }),
+  ], ["B", "b", "S", "O", "O", "J", "C", "R", "X", "D", "N"]);
+  check("monitor: routing — a board, a reader's system, an adapter's, hiring signs handed on when new or changed; never a careers page, a refusal or an unchanged look; the browser takes hiring signs first", [mo.handOn("B", "new"), mo.handOn("B", "same"), mo.handOn("S", "changed"), mo.handOn("A", "new"), mo.handOn("J", "new"), mo.handOn("C", "new"), mo.handOn("R", "new"), mo.handOn("O", "new"), ["C", "N", "b", "J"].sort((x, y) => mo.browserRank(x) - mo.browserRank(y)), ["C", "J", "b", "B", "S"].sort((x, y) => mo.handedRank(x) - mo.handedRank(y)), Object.keys(mo.ROUTES).length], [true, false, true, true, true, false, false, false, ["J", "b", "C", "N"], ["B", "S", "J", "b", "C"], 11]);
+  const cm = new Map([["acme.com", { u: "https://acme.com/careers", e: '"1"', v: "B", t: 20000, k: 0 }], ["beta.com", { v: "N", t: 19990, k: 2 }]]);
+  check("monitor: the cache file round-trips (one gzipped line a domain)", [...mo.decodeCache(mo.encodeCache(cm))], [...cm]);
+  // The looks themselves, against fake sites: acme shows a Greenhouse board, beta a careers page with nothing on it, gamma refuses.
+  const atsFromM = (raw) => {
+    let u;
+    try { u = new URL(raw); } catch { return null; }
+    if (u.hostname === "boards.greenhouse.io" && u.pathname.split("/")[1]) return { ats: "greenhouse", token: u.pathname.split("/")[1] };
+    return null;
+  };
+  const asked = [];
+  const sites = {
+    "https://acme.test/careers": '<a href="https://boards.greenhouse.io/acmeco">Open roles</a>',
+    "https://beta.test/careers": "<h1>Careers</h1><p>Send your resume.</p>",
+  };
+  const fetchCond = async (url, headers = {}) => {
+    asked.push([url, Boolean(headers["If-None-Match"])]);
+    if (url.startsWith("https://gamma.test/")) return { status: 403, url, text: "", etag: null, lastModified: null };
+    if (url.endsWith("/robots.txt")) return { status: 200, url, text: "User-agent: *\nDisallow: /private\n", etag: '"r"', lastModified: null };
+    const body = sites[url];
+    if (!body) return { status: 404, url, text: "", etag: null, lastModified: null };
+    const tag = `"${body.length}"`;
+    if (headers["If-None-Match"] === tag) return { status: 304, url, text: "", etag: tag, lastModified: null };
+    return { status: 200, url, text: body, etag: tag, lastModified: null };
+  };
+  let clock = Date.parse("2026-12-01T03:00:00Z");
+  const now = () => clock;
+  const rowsM = [
+    { name: "Acme", domain: "acme.test", careers_url: "https://acme.test/careers", state: "NJ", zip3: "077", promise: 90 },
+    { name: "Beta", domain: "beta.test", careers_url: "https://beta.test/careers", state: "NJ", zip3: "088", promise: 80 },
+    { name: "Gamma", domain: "gamma.test", careers_url: "https://gamma.test/careers", state: "NY", zip3: "100", promise: 70 },
+  ];
+  const run1 = await mo.runShard(rowsM, { fetchCond, atsFrom: atsFromM, listCount: async () => 4, concurrency: 3, now, browserRoom: 5, gapMs: 0 });
+  const v1 = Object.fromEntries([...run1.cache].map(([d, x]) => [d, x.v]).sort());
+  check("monitor: first run — the board is handed on with its plain look (no second ask), the careers page offered to the browser, the refusal honoured (one request) and handed on only for the ways that never touch the site", [v1, run1.found.map((f) => [f.domain, f.v, Boolean(f.probe)]), asked.filter(([u]) => u.startsWith("https://gamma.test/")).length, run1.stats.handed_on, run1.stats.to_browser, run1.stats.offsite, run1.cache.get("gamma.test").f], [{ "acme.test": "B", "beta.test": "C", "gamma.test": "R" }, [["acme.test", "B", true], ["beta.test", "C", false], ["gamma.test", "R", false]], 1, 1, 1, 1, "policy-refusal"]);
+  asked.length = 0;
+  const run2 = await mo.runShard(rowsM, { cache: run1.cache, fetchCond, atsFrom: atsFromM, listCount: async () => 4, concurrency: 3, now, relookAll: true, browserRoom: 5, gapMs: 0 });
+  check("monitor: a look again the same day costs one conditional request when nothing changed (304), hands nothing on twice, and never asks a refusing site early", [run2.stats.looked, run2.stats.unchanged, run2.stats.requests, asked.every(([, cond]) => cond), run2.found.length, asked.some(([u]) => u.startsWith("https://gamma.test/"))], [2, 2, 2, true, 0, false]);
+  // Fifteen days on: robots.txt is read again (conditionally), so two requests each; beta (C, unchanged once: 14 days) is due, acme (B: 3 days away from anyone) too; gamma (R) waits a month.
+  clock += 15 * 86_400_000;
+  asked.length = 0;
+  sites["https://beta.test/careers"] = '<h1>Careers</h1><a href="https://boards.greenhouse.io/betaco">Jobs</a>';
+  const run3 = await mo.runShard(rowsM, { cache: run2.cache, fetchCond, atsFrom: atsFromM, listCount: async () => 2, concurrency: 3, now, gapMs: 0 });
+  check("monitor: two weeks on — robots.txt and the page asked again with validators; a page that changed to show a board is handed on; the refusing site still left alone", [run3.stats.due, run3.stats.requests >= 4, run3.found.map((f) => [f.domain, f.v]), run3.cache.get("beta.test").k, asked.some(([u]) => u.startsWith("https://gamma.test/"))], [2, true, [["beta.test", "B"]], 0, false]);
+  const order = mo.orderLooks([
+    { domain: "n1", state: "NJ", zip3: "074", promise: 99 }, { domain: "n2", state: "NJ", zip3: "077", promise: 10 }, { domain: "y1", state: "NY", promise: 50 },
+    { domain: "h1", state: "PA", promise: 1 }, { domain: "f1", state: "FL", promise: 90 },
+  ], new Map([["h1", { v: "B", t: 0, k: 0 }]]), { today: 100 }).map((r) => r.domain);
+  check("monitor: the order of looks — hiring first wherever it is, then the priority counties first within NJ, the regions interleaved by the shares", order, ["h1", "n2", "y1", "f1", "n1"]);
+  const tmp = fs.mkdtempSync(`${os.tmpdir()}/mon-`);
+  fs.writeFileSync(`${tmp}/found-s0.ndjson`, run1.found.map((f) => JSON.stringify(f)).join("\n") + "\n");
+  fs.writeFileSync(`${tmp}/found-s1.ndjson`, JSON.stringify(run1.found[0]) + "\n");
+  const back = mo.readFound(tmp, fs);
+  check("monitor: the resolver reads what the shards handed on — once per domain, the plain look back in the probe's shape, a careers page with an empty look (not asked again before the browser), a refusing site marked so it is never opened", [back.length, back[0].probe.feeds, back[0].probe.others instanceof Map, back[1].probe.careersUrl, back[1].probe.feeds.length, Boolean(back[2].probe.refused)], [3, [{ ats: "greenhouse", token: "acmeco" }], true, "https://beta.test/careers", 0, true]);
+  // A site with nothing on it, looked at in full again and again: unchanged each time, so it backs off.
+  const bare = [{ name: "Delta", domain: "delta.test", careers_url: "https://delta.test/careers", state: "NJ", zip3: "077", promise: 5 }];
+  let dc = new Map();
+  const ks = [];
+  for (let n = 0; n < 3; n++) { dc = (await mo.runShard(bare, { cache: dc, fetchCond, atsFrom: atsFromM, concurrency: 1, now, gapMs: 0 })).cache; ks.push([dc.get("delta.test").v, dc.get("delta.test").k, dc.get("delta.test").p ?? 0]); clock += 70 * 86_400_000; }
+  check("monitor: no careers page twice is gone for good (not looked at again), not reset each time", [ks, mo.isDue(dc.get("delta.test"), 99999, { caps: mo.capsNow() }), mo.isDue(dc.get("delta.test"), 99999, { caps: mo.capsNow({ intel: true }) })], [[["N", 0, 0], ["N", 1, 1], ["N", 1, 1]], false, true]);
+  // Resilient access: retries only for timeouts and 5xx, Retry-After up to 120 s, a circuit per host, walls named.
+  {
+    const slept = [];
+    const net = mo.newNet();
+    const script = { "https://t.test/a": ["timeout", "timeout", { status: 200 }], "https://f.test/a": [{ status: 403 }], "https://d.test/a": ["dns"], "https://w.test/a": [{ status: 503, retryAfter: "30" }, { status: 200 }], "https://l.test/a": [{ status: 503, retryAfter: "600" }], "https://c.test/a": [{ status: 503, wall: "cloudflare" }], "https://r.test/a": [{ status: 429, retryAfter: "7200" }, { status: 200 }] };
+    const calls = {};
+    const fake = async (url) => {
+      calls[url] = (calls[url] ?? 0) + 1;
+      const step = script[url]?.shift() ?? { status: 200 };
+      if (step === "timeout") throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
+      if (step === "dns") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+      return { url, text: "", ...step };
+    };
+    const rf = mo.resilient(fake, { net, sleep: async (ms) => { slept.push(ms); }, random: () => 0.5, breakAfter: 3 });
+    const ok = await rf("https://t.test/a");
+    const no = await rf("https://f.test/a");
+    let dnsKind = null;
+    try { await rf("https://d.test/a"); } catch (e) { dnsKind = mo.errorKind(e); }
+    const waited = await rf("https://w.test/a");
+    const later = await rf("https://l.test/a");
+    const wall = await rf("https://c.test/a");
+    const r429 = await rf("https://r.test/a");
+    let circuit = null;
+    try { await rf("https://r.test/b"); } catch (e) { circuit = mo.errorKind(e); }
+    check("monitor: retries with jitter only for timeouts (two, then the answer); a 403, a DNS failure and a wall's challenge never retried; a 503's Retry-After of 30 s waited for, of 10 min deferred; a 429 closes the host for the round", [ok.status, calls["https://t.test/a"], no.status, calls["https://f.test/a"], dnsKind, calls["https://d.test/a"], waited.status, slept.includes(30_000), later.deferMs, calls["https://l.test/a"], wall.status, calls["https://c.test/a"], r429.deferMs, circuit, net.retries, net.walls], [200, 3, 403, 1, "dns", 1, 200, true, 600_000, 1, 503, 1, 7_200_000, "circuit", 3, { cloudflare: 1 }]);
+    const brk = mo.resilient(async () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); }, { sleep: async () => {}, breakAfter: 3 });
+    const kinds = [];
+    for (let n = 0; n < 4; n++) { try { await brk("https://down.test/x"); } catch (e) { kinds.push(mo.errorKind(e)); } }
+    check("monitor: a host's circuit opens after three failures in a row; the fourth request is not sent", [kinds, brk.net.circuit_opened, brk.net.requests], [["refused", "refused", "refused", "circuit"], 1, 3]);
+    check("monitor: bot walls told apart by header and page (counts only); a plain 403 is the site's own say", [
+      mo.wallOf(403, { "cf-mitigated": "challenge", server: "cloudflare" }, ""),
+      mo.wallOf(403, { server: "cloudflare" }, "<title>Attention Required! | Cloudflare</title>"),
+      mo.wallOf(403, { server: "AkamaiGHost" }, "<H1>Access Denied</H1> Reference&#32;&#35;18"),
+      mo.wallOf(403, { "x-iinfo": "1-2-3" }, ""),
+      mo.wallOf(403, { "x-datadome": "protected" }, ""),
+      mo.wallOf(403, {}, "<div id=px-captcha>"),
+      mo.wallOf(403, { server: "nginx" }, "Forbidden"),
+      mo.wallOf(200, { "cf-mitigated": "challenge" }, ""),
+      ["ENOTFOUND", "CERT_HAS_EXPIRED", "UND_ERR_CONNECT_TIMEOUT", "ECONNRESET"].map((code) => mo.errorKind(Object.assign(new TypeError("fetch failed"), { cause: { code } }))),
+    ], ["cloudflare", "cloudflare", "akamai", "imperva", "datadome", "perimeterx", null, null, ["dns", "tls", "connect-timeout", "reset"]]);
+  }
+  // The cache and the hand-on sealed: unreadable without the key; an old unsealed cache read once.
+  {
+    const key = "test-secret-not-real";
+    const cm2 = new Map([["acme.test", { u: "https://acme.test/careers", v: "C", t: 1 }]]);
+    const sealedCache = mo.encodeCache(cm2, key);
+    const plainOld = mo.encodeCache(cm2);
+    const tmp2 = fs.mkdtempSync(`${os.tmpdir()}/mon2-`);
+    fs.writeFileSync(`${tmp2}/found-s0.bin`, mo.sealFound([{ name: "Acme", domain: "acme.test", careers_url: "https://acme.test/careers", v: "B", probe: { feeds: [{ ats: "greenhouse", token: "acmeco" }], others: [], hosts: [] } }], key));
+    check("monitor: the cache and the hand-on are sealed (no domain in the bytes), open only with the key; an unsealed cache from before is read once", [sealedCache.includes(Buffer.from("acme.test")), [...mo.decodeCache(sealedCache, key)].length, mo.decodeCache(sealedCache, "another-key").size, [...mo.decodeCache(plainOld, key)].length, fs.readFileSync(`${tmp2}/found-s0.bin`).includes(Buffer.from("acme")), mo.readFound(tmp2, fs, key).length, mo.readFound(tmp2, fs, "another-key").length, mo.sealFound([{ name: "x" }], "")], [false, 1, 0, 1, false, 1, 0, null]);
+  }
+  // Discovery knowledge: from the resolver's notes; repeated failures counted; gone for good; reconsidered when something new can help.
+  {
+    const dk = await import("./discoknow.mjs");
+    const notes = [
+      { status: "ok", ats: "greenhouse", note: "found by the cheap pass (12 openings); list: cold-monitor NJ", resolved_url: "https://acme.test/careers" },
+      { status: "ok", note: "probe: runs on icims at careers-acme.icims.com, read by its own job" },
+      { status: "failed", note: "probe: runs on adp at workforcenow.adp.com, queued for its adapter" },
+      { status: "failed", note: "browser: the careers site refused the visit (HTTP 403)" },
+      { status: "failed", note: "browser: the careers site refused the visit (robots.txt says no)" },
+      { status: "failed", note: "browser: no application system recognised after 4 page(s)" },
+      { status: "failed", note: "browser: the careers site did not finish loading in time" },
+    ].map((x) => dk.knowledgeFromNote(x));
+    check("discoknow: the record read from the notes the resolver writes (method, system, how to submit, failure with its stage and confidence)", notes.map((k) => [k.method, k.system, k.submit, k.fail?.cat ?? null, k.fail?.stage ?? null, k.fail?.conf ?? null]), [
+      ["probe", "greenhouse", "adapter", null, null, null], ["probe", "icims", "reader", null, null, null], ["probe", "adp", "queued-adapter", "adapter-pending", "submission", "high"],
+      ["browser", null, null, "policy-refusal", "careers-page", "high"], ["browser", null, null, "robots-no", "careers-page", "high"], ["browser", null, null, "no-system", "platform", "medium"], ["browser", null, null, "timeout", "careers-page", "low"],
+    ]);
+    const caps0 = { mask: dk.maskOf(["probe", "browser", "byname"]), systems: ["greenhouse", "icims"] };
+    const r1k = dk.nextKnowledge(null, notes[3], { caps: caps0, today: "2026-12-01", nextDays: 7 });
+    const r2k = dk.nextKnowledge(r1k, notes[3], { caps: caps0, today: "2026-12-08", nextDays: 7 });
+    const nsys = dk.nextKnowledge(null, notes[5], { caps: caps0, today: "2026-12-01", nextDays: 7 });
+    check("discoknow: a refusal twice is gone for good (no next look); a failure that is not final keeps a dated next look", [r1k.perm, r1k.next, r2k.perm, r2k.fail.n, r2k.next.at, nsys.perm, nsys.next], [false, { action: "look again", at: "2026-12-08" }, true, 2, null, false, { action: "look again", at: "2026-12-08" }]);
+    const capsIntel = { mask: dk.maskOf(["probe", "browser", "byname", "intel"]), systems: ["greenhouse", "icims"] };
+    const capsCC = { mask: dk.maskOf(["probe", "browser", "byname", "commoncrawl"]), systems: ["greenhouse", "icims"] };
+    const adpK = dk.nextKnowledge(null, notes[2], { caps: caps0, today: "2026-12-01" });
+    const goneNoPage = { fail: { cat: "no-careers-page", n: 2 }, perm: true, tried: caps0.mask };
+    check("discoknow: reconsidered automatically — a system now supported; a new method for a site with no careers page; for a refusing site only a method that never touches it; nothing new, nothing reconsidered", [
+      dk.reconsider(adpK, caps0).yes, dk.reconsider(adpK, { ...caps0, systems: [...caps0.systems, "adp"] }).yes,
+      dk.reconsider(goneNoPage, caps0).yes, dk.reconsider(goneNoPage, capsIntel).yes,
+      dk.reconsider(r2k, capsIntel).yes, dk.reconsider(r2k, capsCC).yes, dk.reconsider(r2k, capsCC).offsite,
+      dk.worthALook(r2k, caps0), dk.worthALook(nsys, caps0),
+    ], [false, true, false, true, false, true, true, false, true]);
+  }
+  check("monitor: an employer in logs is employer-xxxxx", /^employer-[0-9a-f]{5}$/.test(mo.label("acme.test")), true);
+  check("monitor: a published sitemap's shape (an index of sitemaps or a list of pages) counted, nothing in it named", [mo.sitemapShape("<sitemapindex><sitemap><loc>https://x.test/a.xml</loc></sitemap><sitemap><loc>https://x.test/b.xml</loc></sitemap></sitemapindex>"), mo.sitemapShape("<urlset><url><loc>https://x.test/j/1</loc></url></urlset>"), Object.keys(mo.PLATFORM_HOSTS).length], [{ index: true, locs: 2 }, { index: false, locs: 1 }, 11]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
