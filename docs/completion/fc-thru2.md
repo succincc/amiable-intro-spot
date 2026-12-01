@@ -19,6 +19,22 @@ No Lovable prompt was written for the availability card (A1's now). The engine w
 
 | # | Task | Acceptance | Status | Evidence / tests |
 |---|------|------------|--------|------------------|
-| 1 | Exhaustive classification of the owner's unsent postings (unsent.mjs nested breakdown, every level adding up) | every level sums to its parent | in progress | verify on fc/thru2 |
-| 2 | Why claimable postings do not send (claimtrace.mjs; 12 round logs) | posting by posting, hashed | in progress | |
-| 2a | A pass that signed in at a wall goes on to the application in the same window, once (signinagain.mjs, apply.mjs applyToJobFree) | once; never after a press or a hold; only inside half the time budget | tested-synthetic | unit 3 checks; selftest sign-in 5/5 |
+| 1 | Exhaustive classification of the owner's unsent postings (unsent.mjs: the whole breakdown, each level adding up) | every level sums to its parent | production-verified (report) | verify 46554776792: 554 = person's answer 201 + rule set-out 157 + this program 71 + next round 39 + nobody here 35 + never resent 26 + measuring 25 |
+| 2 | Why claimable postings do not send (claimtrace.mjs; 11 timed rounds 20:22-00:56 UTC parsed posting by posting) | each claim rule named; hashed employers | production-verified (report) | 267 owner attempts, 0 sent: 51 wall requeues at 12 employers (one 13 times in 8 rounds); 95 of 192 named stops on prior employment alone; eightfold 11 passed over by the claim's employer rest (all offered once for a fix); every other round fast-lane only (by design); 1 time-budget stop |
+| 2a | A pass that signed in at a wall goes on to the application in the same window, once (signinagain.mjs, apply.mjs applyToJobFree) | once; never after a press or a hold; only inside half the time budget | tested-synthetic | unit 3 checks; selftest sign-in 5/5; new fixture "workday sign-in step, then the application in the same window" passes (a portal keeping its session is applied to in the same run) |
+| 2b | Postings whose three attempts went on a sign-in wall get one more, once (wallSpentBack) | never pressed/receipted; once (reoffered_for "wall-second-pass") | tested-synthetic | unit 2 checks |
+| 2c | The claim's employer rest never passes over a posting offered once for a fix (as the set-out rule) | eightfold 11 claimable again | tested-synthetic | unit; claimtrace shows all 11 resting with reoffered_for set |
+| 3 | The 157 rule-held postings (owner's audit): rules count challenges seen on opened postings only (ruleheld.mjs isSeen) in the 3-day claim rest and the 14-day employer-wide set-out; set-outs on fewer than two seen challenges offered again once (ruleEvidenceOffers, reoffered_for "rule-evidence") | genuine checks honoured; nothing bypassed; never a pressed posting | tested-synthetic; production audit blocked by the 522 hold | unit 6 checks; verify 46556805700 and rehearsals 46557150607, 46558304352 failed at sign-in (Supabase 522) |
+| 3a | SmartRecruiters rehearsal sample: a hand-started rehearsal on smartrecruiters (submit off) opens up to 3 fresh set-out postings, the rule not applied in that run | nothing sent | built; production run blocked (522) | dispatch below |
+
+## The 157 (verify 46554776792)
+
+- 122 SmartRecruiters, system-wide rule (walls.mjs systemWall): set out while an opened posting met the check within 7 days, dated from the event log; then one posting is opened as a probe; offered again once one goes through. Evidence on record (owner, 30 days): 2 SmartRecruiters postings ever opened, both met the check; 27 Nov note "four employers out of four". Class (b) while the evidence is inside the week; the rehearsal below re-tests it per posting.
+- 21 handed over unopened at Submit (HANDOFF_SYSTEMS: ashby 15, jazzhr 6): the owner's setting. Class (b).
+- 14 employer-wide (eightfold 9, oracle 5): the rule counted its own set-outs and unproven checks as evidence. Class (c) unless the employer has two challenges seen on opened postings in two weeks; the fixed rule offers those set-outs again once.
+
+## Production trials for the coordinator (after "production hold lifted")
+
+1. SmartRecruiters sample, read-only: `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/apply.yml/dispatches -f ref=fc/thru2 -f 'inputs[ats]=smartrecruiters' -f 'inputs[submit]=false' -f 'inputs[max_jobs]=3' -f 'inputs[quick]=true'`
+2. Workday rehearsal of the second pass: `... -f ref=fc/thru2 -f 'inputs[ats]=workday' -f 'inputs[submit]=false' -f 'inputs[max_jobs]=6' -f 'inputs[quick]=true'` (log line "going on to the application now (once)").
+3. One verify on fc/thru2 for the rule audit (claimtrace.mjs "set out unopened by a rule").
