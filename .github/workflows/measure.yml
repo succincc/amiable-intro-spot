@@ -49,6 +49,14 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Scale switches (docs/SCALE.md), read by forusers.mjs; each off while
+    # its repository variable is unset: the people this configuration serves
+    # (FORUSERS_CAPACITY, a number or "auto"), and no person's turn started
+    # without the job's time or the database's room for it (FORUSERS_BACKPRESSURE=1).
+    env:
+      FORUSERS_CAPACITY: ${{ vars.FORUSERS_CAPACITY || '' }}
+      FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
+      FORUSERS_JOB_MIN: "27"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

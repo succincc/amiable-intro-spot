@@ -73,3 +73,20 @@ export function balance(parts) {
   const mean = total / Math.max(1, sizes.length);
   return { min: Math.min(...sizes), max: Math.max(...sizes), spread: mean ? Number((Math.max(...sizes) / mean).toFixed(2)) : 1 };
 }
+
+/**
+ * A round's lanes split into parts by person: each lane "L" becomes "L#i/n"
+ * for i in 0..n-1 when 2 <= n <= 8 (14 lanes x 8 is within a matrix's 256);
+ * otherwise the lanes unchanged. apply.yml's gate (SCALE_SHARDS).
+ */
+export function splitLanes(lanes, n) {
+  const parts = Math.floor(Number(n));
+  if (!Array.isArray(lanes) || !(parts >= 2 && parts <= 8)) return lanes;
+  return lanes.flatMap((l) => Array.from({ length: parts }, (_, i) => `${l}#${i}/${parts}`));
+}
+
+// node partition.mjs lanes '<json array>' <n>: the lanes, split (apply.yml's gate).
+if (import.meta.url === `file://${process.argv[1]}` && process.argv[2] === "lanes") {
+  const lanes = JSON.parse(process.argv[3]);
+  console.log(JSON.stringify(splitLanes(lanes, process.argv[4])));
+}
