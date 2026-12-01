@@ -15,7 +15,7 @@ import { aliasFor, hideNames } from "./quiet.mjs";
 process.env.LANES_IMPORT_ONLY = "1";
 const { laneOf } = await import("./lanes.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
-const { ruleOf, sightingKind, employerChecks, auditClass } = await import("./ruleheld.mjs");
+const { ruleOf, sightingKind, employerChecks, auditClass, ruleHeld, ruleEvidenceOffers, isSeen } = await import("./ruleheld.mjs");
 
 const WALL = /^Signed in at a wall|^Signed in with the saved account|^Account created for this portal|^The page was still being drawn/;
 
@@ -82,15 +82,22 @@ async function main() {
   const [cfg] = (await get("search_config?id=eq.1&select=radius_miles", 1000).catch(() => [])) ?? [];
   const radius = Number(cfg?.radius_miles ?? 0) > 0 ? Number(cfg.radius_miles) + 3 : 0;
   const since3 = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
-  const checkedRows = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since3}%22&select=company`, 2000).catch(() => []);
+  const checkedRows = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since3}%22&select=company,help_reason,last_error`, 2000).catch(() => []);
+  // As the claim on this branch counts (apply.mjs, ruleheld.mjs isSeen): challenges seen on opened postings only; main counted every row.
   const checked = new Map();
-  for (const r of checkedRows) { const k = String(r.company ?? "").toLowerCase().trim(); if (k) checked.set(k, (checked.get(k) ?? 0) + 1); }
+  const checkedMain = new Map();
+  for (const r of checkedRows) {
+    const k = String(r.company ?? "").toLowerCase().trim();
+    if (!k) continue;
+    checkedMain.set(k, (checkedMain.get(k) ?? 0) + 1);
+    if (isSeen(r)) checked.set(k, (checked.get(k) ?? 0) + 1);
+  }
   const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   const sentRows = await get(`jobs?applied_at=gte.${encodeURIComponent(today.toISOString())}&select=company`, 2000).catch(() => []);
   const sentToday = new Map();
   for (const r of sentRows) { const k = String(r.company ?? "").toLowerCase().trim(); if (k) sentToday.set(k, (sentToday.get(k) ?? 0) + 1); }
   const held = new Set(String(process.env.HOLD_SYSTEMS || "ashby,bamboohr,jazzhr").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
-  const ctx = { radius, freshSince: Date.now() - FRESH_DAYS * 86_400_000, checked, sentToday, held, perEmployer: Number(process.env.PER_EMPLOYER_DAILY || 10) };
+  const ctx = { radius, freshSince: Date.now() - FRESH_DAYS * 86_400_000, checked, sentToday, held, perEmployer: Number(process.env.PER_EMPLOYER_DAILY || 10), exemptReoffered: true };
   const by = {};
   const lastOf = {};
   const attemptsOf = {};
@@ -116,7 +123,7 @@ async function main() {
   for (const [sys, v] of Object.entries(by).sort((a, b) => Object.values(b[1]).reduce((x, y) => x + y, 0) - Object.values(a[1]).reduce((x, y) => x + y, 0))) console.log(`  ${sys}: ${JSON.stringify(v)}`);
   console.log(`  claimable, what their last attempt was: ${JSON.stringify(lastOf)}; their attempts so far: ${JSON.stringify(attemptsOf)}`);
   console.log(`  passed over as the employer rests after human checks: ${[...resting.values()].reduce((a, b) => a + b, 0)} at ${resting.size} employer(s) ${JSON.stringify([...resting.entries()].slice(0, 12))}; of them offered once for a fix (reoffered_for) ${reoffered}`);
-  console.log(`  employers with three or more human checks in three days: ${[...checked.values()].filter((n) => n >= 3).length}; checks on record in three days ${checkedRows.length}`);
+  console.log(`  employers resting (three or more in three days): as this branch counts, challenges seen ${[...checked.values()].filter((n) => n >= 3).length}; as main counted, every captcha row ${[...checkedMain.values()].filter((n) => n >= 3).length}; captcha rows in three days ${checkedRows.length}`);
 
   // The postings set out unopened by an employer- or system-wide rule, one by one, in the owner's five classes (ruleheld.mjs).
   const caps = await get("jobs?help_reason=eq.captcha&select=id,company,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state&order=id.asc", 5000).catch(() => []);
@@ -161,6 +168,27 @@ async function main() {
   console.log(`  every captcha row now waiting, by what it is: ${JSON.stringify(kinds)}`);
   console.log(`  employer-wide, per employer (set out / checks met on opened postings in 14 days / of them seen / captcha rows on record in 14 days): ${JSON.stringify([...byEmployer.entries()].sort((a, b) => b[1].setOut - a[1].setOut).slice(0, 25).map(([t, x]) => `${t} ${x.ats} ${x.setOut}/${x.sightings14}/${x.seen14}/${x.onRecord14}`))}`);
   console.log(`  employer-wide set-outs resting on fewer than two checks met on opened postings (offered again once by the fixed rule): ${back}`);
+  {
+    // As apply.mjs on this branch decides it (challenges seen, by trimmed name): what goes back.
+    const seenByName = new Map();
+    for (const r of caps.filter((x) => Date.parse(x.updated_at ?? "") >= since14 && sightingKind(x) === "seen")) { const k = String(r.company ?? "").trim(); if (k) seenByName.set(k, (seenByName.get(k) ?? 0) + 1); }
+    console.log(`  offered again once by the fixed rule (ruleEvidenceOffers): ${ruleEvidenceOffers(set, seenByName).length}`);
+  }
+  // The overlap with the answer audit (A1): postings parked on questions that a rule would hold the moment they are queued.
+  {
+    const parked = await get("jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=id,company,ats,status,help_reason,last_error&order=id.asc", 5000).catch(() => []);
+    const checks3 = employerChecks(caps.filter((r) => Date.parse(r.updated_at ?? "") >= Date.now() - 3 * 86_400_000));
+    const base = { checks14, checks3, sentToday, systemRule: { smartrecruiters: srDays != null && srDays <= 7 ? "set out" : "probe" }, handoff: new Set(["ashby", "bamboohr", "jazzhr"]), held };
+    const now = {};
+    const fixed = {};
+    for (const j of parked) {
+      const a = ruleHeld(j, { ...base, sightingsOnly: false });
+      const b = ruleHeld(j, { ...base, sightingsOnly: true });
+      if (a) now[a] = (now[a] ?? 0) + 1;
+      if (b) fixed[b] = (fixed[b] ?? 0) + 1;
+    }
+    console.log(`  parked on questions (${parked.length}) that a rule would hold once queued: as main counts ${JSON.stringify(now)}; as this branch counts ${JSON.stringify(fixed)} (counted once, in the rule audit)`);
+  }
 }
 
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();

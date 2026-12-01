@@ -33,7 +33,7 @@ import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { signInWithRetry } from "./signinretry.mjs";
 import { secondPassAfterSignIn } from "./signinagain.mjs";
-import { isSighting, ruleOf } from "./ruleheld.mjs";
+import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -910,7 +910,7 @@ async function requeueStaleParked() {
  */
 /**
  * fc-thru2: postings the employer-wide rule set out unopened whose employer
- * has fewer than two checks met on opened postings in the two weeks (the rule
+ * has fewer than two challenges seen on opened postings in the two weeks (the rule
  * as it now counts, ruleheld.mjs), back in the queue once: never opened, so
  * never sent; never one with a press or a receipt on record, and never one
  * offered for this before (jobs.reoffered_for, where the column is there).
@@ -921,10 +921,7 @@ async function ruleEvidenceBack(sightings) {
   if (DRY_RUN || !LEADS_THE_ROUND) return 0;
   const KEY = "rule-evidence";
   const rows = (await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&last_error=like.*asked%20for%20a%20human%20check%20on*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,company,help_reason,last_error,attempts${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&limit=1000`).catch(() => null)) ?? [];
-  const ids = rows
-    .filter((r) => ruleOf(r) === "employer-wide" && (sightings.get(String(r.company ?? "").trim()) ?? 0) < 2)
-    .filter((r) => !sentPerhaps(r) && mayOfferAgain(r) && (!REOFFER_COLUMN.on || r.reoffered_for !== KEY))
-    .map((r) => r.id);
+  const ids = ruleEvidenceOffers(rows, sightings, { key: KEY, sentPerhaps, mayOfferAgain, reofferColumn: REOFFER_COLUMN.on });
   let back = 0;
   for (let i = 0; i < ids.length; i += 50) {
     const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help&help_reason=eq.captcha`, {
@@ -934,7 +931,35 @@ async function ruleEvidenceBack(sightings) {
     }).catch(() => null)) ?? [];
     back += done.length;
   }
-  if (back) { console.log(`set out by the employer-wide rule on fewer than two checks met on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
+  if (back) { console.log(`set out by the employer-wide rule on fewer than two challenges seen on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
+  return back;
+}
+
+/**
+ * fc-thru2: postings that spent their three attempts meeting a sign-in wall
+ * and being put back ("Signed in at a wall…", "Signed in with the saved
+ * account…", "Account created…"), from before a pass went on to the
+ * application in the same window (signinagain.mjs). The claim takes only
+ * attempts below three, so they waited in the queue for ever. One more
+ * attempt each, once (jobs.reoffered_for, where the column is there); never
+ * one with a press or a receipt on record.
+ */
+export const WALL_SPENT = /^(Signed in at a wall|Signed in with the saved account|Account created for this portal)/;
+async function wallSpentBack() {
+  if (DRY_RUN || !LEADS_THE_ROUND || !REOFFER_COLUMN.on) return 0;
+  const KEY = "wall-second-pass";
+  const rows = (await db(`jobs?status=eq.queued&attempts=gte.3&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,help_reason,attempts,reoffered_for&limit=500`).catch(() => null)) ?? [];
+  const ids = rows.filter((r) => WALL_SPENT.test(String(r.last_error ?? "")) && r.reoffered_for !== KEY && !sentPerhaps(r) && mayOfferAgain(r)).map((r) => r.id);
+  let back = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const done = (await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.queued&attempts=gte.3`, {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ attempts: 2, reoffered_for: KEY, reoffered_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+    }).catch(() => null)) ?? [];
+    back += done.length;
+  }
+  if (back) { console.log(`spent their attempts meeting a sign-in wall, one more attempt each now that a pass goes on in the same window: ${back}`); used("posting whose attempts went on a sign-in wall, given one more", back); }
   return back;
 }
 
@@ -16260,11 +16285,11 @@ const main = async () => {
   const CHECKED = new Map();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    // fc-thru2: only a check met on an opened posting counts (ruleheld.mjs); a rule's own set-outs are no evidence.
+    // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
     const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
     for (const r of rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
-      if (k && isSighting(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
+      if (k && isSeen(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }
     const walled = [...CHECKED.values()].filter((n) => n >= 3).length;
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
@@ -16313,13 +16338,14 @@ const main = async () => {
   if (LEADS_THE_ROUND && !DRY_RUN) {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-      // fc-thru2: counted on checks met on opened postings only (ruleheld.mjs): the rule's own set-outs
-      // had been counted as evidence, so two old checks could hold an employer for as long as it posted.
+      // fc-thru2: counted on challenges seen on opened postings only (ruleheld.mjs isSeen): the rule's own
+      // set-outs had been counted as evidence, so two old checks could hold an employer for as long as it
+      // posted; and an unproven check (its cause not shown) is not evidence enough to set an employer out.
       const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=2000`).catch(() => null)) ?? [];
       const times = new Map();
       for (const r of rows) {
         const name = String(r.company ?? "").trim();
-        if (name && isSighting(r)) times.set(name, (times.get(name) ?? 0) + 1);
+        if (name && isSeen(r)) times.set(name, (times.get(name) ?? 0) + 1);
       }
       await ruleEvidenceBack(times).catch(() => {});
       let setOut = 0;
@@ -16625,6 +16651,7 @@ const main = async () => {
   await allRoles();
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
+  if (!DRY_RUN && LEADS_THE_ROUND) await wallSpentBack().catch(() => 0); // fc-thru2
   if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
