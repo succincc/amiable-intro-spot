@@ -2217,12 +2217,13 @@ const cases = [
     },
   },
   {
-    name: "former default: workday disclosures the form insists on, and no standing choice made — nothing is declined or chosen for the person, and the application waits for them",
+    name: "former default: workday disclosures the form insists on, no standing choice made, and the owner's decline switch off (SELFID_DECLINE_UNCHOSEN=0) — nothing is declined or chosen for the person, and the application waits for them",
     job: wdNoChoice,
     // The columns as a person who never opened Settings has them: defaults, which are no choice.
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...withChoices({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer" }, []) },
-    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
-    after: strict.after,
+    // The owner's decision of 1 Dec (granted) declines a self-identification nobody chose; its off switch keeps the rule before it.
+    before: () => { strict.before(); wdGot = null; wdRefused.length = 0; process.env.SELFID_DECLINE_UNCHOSEN = "0"; },
+    after: () => { delete process.env.SELFID_DECLINE_UNCHOSEN; return strict.after(); },
     expect: (o) => {
       const last = wdRefused[wdRefused.length - 1];
       return o.status === "applied" || wdGot ? "it was sent with a choice nobody made"
@@ -2238,7 +2239,7 @@ const cases = [
     },
   },
   {
-    name: "former default: workday disclosures that may be left empty, and no standing choice made — left empty, and sent",
+    name: "former default: workday disclosures, no standing choice made — the form's own decline chosen for each (the owner's decision of 1 Dec), nothing substantive, and sent",
     job: { id: "selftest-wd-optional", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=optional`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=optional`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...withChoices({ gender: "Decline to self-identify", race_ethnicity: "Decline to self-identify", veteran_status: "I am not a protected veteran", disability_status: "I do not wish to answer" }, []) },
     before: () => { strict.before(); wdGot = null; wdRefused.length = 0; },
@@ -2247,7 +2248,7 @@ const cases = [
       const g = wdGot;
       return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
         : wdRefused.length ? `a screen was refused on the way: ${JSON.stringify(wdRefused.map((r) => `${r.step}: ${r.empty.length}`))}`
-        : g.gender || g.veteranStatus || g.ethnicity || g.disabilityStatus ? `something was chosen for the person: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity, g.disabilityStatus])}`
+        : [g.gender, g.veteranStatus, g.ethnicity].some((v) => !/do not wish|decline|prefer not/i.test(v ?? "")) || !/do not want to answer|do not wish/i.test(g.disabilityStatus ?? "") ? `a disclosure was not the form's own decline: ${JSON.stringify([g.gender, g.veteranStatus, g.ethnicity, g.disabilityStatus])}`
         : !g.agreementCheckbox || g.name !== "Sam Fixture" ? "the rest of the screens were not answered"
         : null;
     },
