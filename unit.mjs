@@ -8001,6 +8001,16 @@ if (process.features?.typescript) {
   check("paylocity: an address block's boxes by kind (a previous employer's block shares the home block's names with a suffix)", [
     "public-site-address-address-1-wh0", "public-site-address-address-2-wh0", "public-site-address-city-wh0", "public-site-address-us-state-wh0", "public-site-address-zip-wh0", "public-site-address-country-wh0", "wh0-employer",
   ].map((id) => pl.addressKind(id)), ["line", "line2", "city", "pick", "zip", "country", null]);
+  process.env.ADPMYJOBS_IMPORT_ONLY = "1";
+  const mj = await import("./adpmyjobs.mjs");
+  const req = { reqId: "9001", jobTitle: "Clerk", publishedJobTitle: "Receiving Clerk", postingDate: "2026-11-28T00:00:00Z", canApply: true, jobDescription: "<p>Count stock.</p><p>Keep the dock.</p>", requisitionLocations: [{ primaryIndicator: true, address: { cityName: "Edison", countrySubdivisionLevel1: { codeValue: "NJ" }, postalCode: "08817" } }] };
+  const mr = mj.myjobsRow(req, "https://myjobs.adp.com/fixturesite");
+  const mjPages = { 10: { jobRequisitions: Array.from({ length: 10 }, (_, i) => ({ reqId: `b${i}` })) }, 20: { jobRequisitions: [{ reqId: "c0" }, { reqId: "a0" }] } };
+  const pt = await mj.pageThrough("https://x.test/l/job-requisitions/apply-custom-filters?$select=a&$top=10", { count: 22, jobRequisitions: Array.from({ length: 10 }, (_, i) => ({ reqId: `a${i}` })) }, async (u) => mjPages[new URL(u).searchParams.get("$skip")] ?? null);
+  check("adpmyjobs: a site's address from a myjobs page, a requisition as a queue row (published title, its primary place, its page by reqId), and the list paged by $skip to its count, each once", [
+    mj.siteBase("https://myjobs.adp.com/fixturesite/cx/job-listing"), mj.siteBase("https://evil.test/fixturesite/cx"), mr.title, mr.location, mr.href, mr.posted_at, mr.description, mj.myjobsRow({ reqId: "1" }, "s"),
+    pt.asked, pt.total, pt.requisitions.length,
+  ], ["https://myjobs.adp.com/fixturesite", null, "Receiving Clerk", "Edison, NJ", "https://myjobs.adp.com/fixturesite/cx/job-details?reqId=9001", "2026-11-28T00:00:00.000Z", "Count stock.\nKeep the dock.", null, 2, 22, 21]);
   process.env.PLATXPROBE_IMPORT_ONLY = "1";
   const px = await import("./platxprobe.mjs");
   const sc = px.systemCounts(["browser: runs on adp at myjobs.adp.com, read by its own job", "runs on paylocity at recruiting.paylocity.com", "runs on adp at workforcenow.adp.com", "runs on icims at careers-acme.icims.com", "no system"]);
