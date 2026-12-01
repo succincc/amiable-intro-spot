@@ -73,11 +73,12 @@ on:
   # cold tier (NJ first), then the resolver takes what they hand on. The
   # plan job counts the runs already going and uses fewer shards (down to
   # one) when the account is busy: applying rounds come first.
-  schedule:
-    - cron: "17 9 * * *"
-    - cron: "47 20 * * *"
-    - cron: "41 2 * * *"
-    - cron: "41 14 * * *"
+  # TEMPORARY database-load hold (1 Dec): schedule paused; restore these lines to lift it.
+  # schedule:
+  #   - cron: "17 9 * * *"
+  #   - cron: "47 20 * * *"
+  #   - cron: "41 2 * * *"
+  #   - cron: "41 14 * * *"
 
 # The monitor's own two clock runs (02:41, 14:41) hand on to the database
 # only once this says "true": the coordinator dispatches the first applying

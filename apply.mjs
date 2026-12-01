@@ -32,7 +32,7 @@ import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { signInWithRetry } from "./signinretry.mjs";
-import { secondPassAfterSignIn } from "./signinagain.mjs";
+import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
@@ -2672,7 +2672,15 @@ export function signInWallNote(account) {
   return `Could not get past the sign-in wall: ${account?.reason}.`;
 }
 
+// fc-int2: postings on their second pass in the same window (signinagain.mjs); true once it met the account code.
+const SECOND_PASS = new Map();
+
 async function ensureAccount(page, profile, job) {
+  if (job?.id && SECOND_PASS.has(job.id)) {
+    SECOND_PASS.set(job.id, true);
+    console.log("    the sign-in wall again on the second pass: not signed into in this window; put back as the first pass left it");
+    return SECOND_PASS_WALL;
+  }
   const host = hostOf(page.url());
   if (!host) return { ok: false, reason: "no host" };
   // SAP's portals have their own two screens and their own way of telling
@@ -10920,9 +10928,14 @@ async function applyToJobFree(context, job, profile, answers) {
     if (secondPassAfterSignIn(first, { elapsedMs: Date.now() - began, pressed: submitPressed(job) })) {
       console.log("    signed in at the wall in this window; going on to the application now (once)");
       used("second pass in the same window after signing in at a wall");
-      first = await applyToJobOnce(context, job, profile, answers);
+      // fc-int2: the wall again on the second pass is never signed into here (signinagain.mjs secondPassOutcome).
+      SECOND_PASS.set(job.id, false);
+      const second = await applyToJobOnce(context, job, profile, answers);
+      first = secondPassOutcome(first, second, { wallAgain: SECOND_PASS.get(job.id) === true, pressed: submitPressed(job) });
+      if (first !== second) used("second pass met the sign-in wall again; put back as the first pass left it");
     }
   } finally {
+    SECOND_PASS.delete(job?.id);
     seenOff();
   }
   // Pressed once: never a second way in for the same posting. (A human
