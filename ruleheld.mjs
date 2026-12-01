@@ -19,7 +19,7 @@
  * out themselves included: once two were on record, each new posting set
  * out added one more, and the rule could hold an employer as long as it had
  * postings, whatever the portal did. Counted here, and by apply.mjs from
- * this module, only a check seen on a posting that was opened.
+ * this module (isSeen), only a challenge seen on a posting that was opened.
  *
  * Pure; every input a posting's own record. Exports for the reports and for
  * the answer audit (A1): ruleOf, sightingKind, isSighting, employerChecks,
@@ -56,6 +56,14 @@ export function sightingKind(job) {
 
 /** Whether a captcha row is evidence of a check on an opened posting (seen or unproven), never a rule's own set-out. Pure. */
 export const isSighting = (job) => ["seen", "unproven"].includes(sightingKind(job));
+/**
+ * Whether a captcha row is a challenge seen on an opened posting: what the
+ * employer-wide rules count (apply.mjs). An unproven one (a check's field
+ * present, the cause not shown) may be this program's own defect, as the
+ * door-email-step fix found: it is not evidence enough to set an employer
+ * out. Pure.
+ */
+export const isSeen = (job) => sightingKind(job) === "seen";
 
 /**
  * Per employer (lower-cased name), the captcha rows on record split by what
@@ -94,7 +102,8 @@ export function ruleHeld(job, ctx = {}) {
   if (ctx.handoff?.has(ats)) return "handed over at Submit";
   if (ctx.held?.has(ats)) return "system held by name";
   if (ats === "smartrecruiters" && ctx.systemRule?.smartrecruiters === "set out") return "system-wide";
-  const count = (m) => { const e = m?.get(co); return e ? (ctx.sightingsOnly ? e.sightings : e.all) : 0; };
+  // As apply.mjs counts on this branch: challenges seen on opened postings (sightingsOnly), or every captcha row (main before it).
+  const count = (m) => { const e = m?.get(co); return e ? (ctx.sightingsOnly ? e.seen : e.all) : 0; };
   if (count(ctx.checks14) >= 2) return "employer-wide";
   if (count(ctx.checks3) >= 3 && !((ctx.sentToday?.get(co) ?? 0) > 0)) return "employer resting at the claim";
   return null;

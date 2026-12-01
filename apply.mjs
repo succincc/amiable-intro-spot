@@ -32,7 +32,7 @@ import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { secondPassAfterSignIn } from "./signinagain.mjs";
-import { isSighting, ruleOf } from "./ruleheld.mjs";
+import { isSeen, ruleOf } from "./ruleheld.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -909,7 +909,7 @@ async function requeueStaleParked() {
  */
 /**
  * fc-thru2: postings the employer-wide rule set out unopened whose employer
- * has fewer than two checks met on opened postings in the two weeks (the rule
+ * has fewer than two challenges seen on opened postings in the two weeks (the rule
  * as it now counts, ruleheld.mjs), back in the queue once: never opened, so
  * never sent; never one with a press or a receipt on record, and never one
  * offered for this before (jobs.reoffered_for, where the column is there).
@@ -933,7 +933,7 @@ async function ruleEvidenceBack(sightings) {
     }).catch(() => null)) ?? [];
     back += done.length;
   }
-  if (back) { console.log(`set out by the employer-wide rule on fewer than two checks met on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
+  if (back) { console.log(`set out by the employer-wide rule on fewer than two challenges seen on opened postings, offered again once: ${back}`); used("posting set out by the employer-wide rule on no evidence of its own, offered again", back); }
   return back;
 }
 
@@ -16287,11 +16287,11 @@ const main = async () => {
   const CHECKED = new Map();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    // fc-thru2: only a check met on an opened posting counts (ruleheld.mjs); a rule's own set-outs are no evidence.
+    // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
     const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
     for (const r of rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
-      if (k && isSighting(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
+      if (k && isSeen(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }
     const walled = [...CHECKED.values()].filter((n) => n >= 3).length;
     if (walled) console.log(`employers whose portal asked for a human check three times in three days, resting until one of those days has passed: ${walled}`);
@@ -16340,13 +16340,14 @@ const main = async () => {
   if (LEADS_THE_ROUND && !DRY_RUN) {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-      // fc-thru2: counted on checks met on opened postings only (ruleheld.mjs): the rule's own set-outs
-      // had been counted as evidence, so two old checks could hold an employer for as long as it posted.
+      // fc-thru2: counted on challenges seen on opened postings only (ruleheld.mjs isSeen): the rule's own
+      // set-outs had been counted as evidence, so two old checks could hold an employer for as long as it
+      // posted; and an unproven check (its cause not shown) is not evidence enough to set an employer out.
       const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=2000`).catch(() => null)) ?? [];
       const times = new Map();
       for (const r of rows) {
         const name = String(r.company ?? "").trim();
-        if (name && isSighting(r)) times.set(name, (times.get(name) ?? 0) + 1);
+        if (name && isSeen(r)) times.set(name, (times.get(name) ?? 0) + 1);
       }
       await ruleEvidenceBack(times).catch(() => {});
       let setOut = 0;

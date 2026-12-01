@@ -8015,7 +8015,7 @@ if (process.features?.typescript) {
     ["c", "b", "a", "d", "b", "c"]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("ruleheld: both employer rules in apply.mjs count sightings only, and the no-evidence set-outs are offered again once",
-    [/if \(k && isSighting\(r\)\) CHECKED\.set/.test(src), /if \(name && isSighting\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /!sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src)],
+    [/if \(k && isSeen\(r\)\) CHECKED\.set/.test(src), /if \(name && isSeen\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /!sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src)],
     [true, true, true, true]);
 }
 {
