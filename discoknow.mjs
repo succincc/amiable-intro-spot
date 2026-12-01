@@ -154,3 +154,36 @@ export function worthALook(k, caps) {
   if (!k?.perm) return true;
   return reconsider(k, caps).yes;
 }
+
+/**
+ * Days a failed employer is left before the browser looks again, by what
+ * failed and how many times in a row (apx-cov): a system the applier does
+ * not handle, or a board waiting for its adapter, does not change week to
+ * week (reconsider brings it back the day its system is supported); a site
+ * where nothing was recognised, or whose board did not match, is looked at
+ * after one week, then two, then four. Everything else keeps the weekly look
+ * (and failclass.mjs retryDays where it says sooner). null: no rule here.
+ */
+export const RELOOK_DAYS = {
+  "unsupported-system": [60, 60, 60],
+  "adapter-pending": [60, 60, 60],
+  "no-system": [7, 14, 28],
+  "board-mismatch": [7, 14, 28],
+  "board-empty": [7, 14, 28],
+};
+
+/**
+ * Whether a failed employer is due a browser look today: gone for good only
+ * when reconsidered (worthALook); a new method or a newly supported system
+ * always; otherwise once its category's days (RELOOK_DAYS) have passed since
+ * it was last judged. No record (the column not there): due, as before.
+ */
+export function dueForLook(k, caps, today) {
+  if (!k) return true;
+  if (k.perm) return reconsider(k, caps).yes;
+  if (reconsider(k, caps).yes) return true;
+  const steps = RELOOK_DAYS[k.fail?.cat];
+  if (!steps || !k.fresh || !today) return true;
+  const n = Math.max(1, Math.min(steps.length, Number(k.fail?.n) || 1));
+  return Date.parse(`${today}T00:00:00Z`) >= Date.parse(`${k.fresh}T00:00:00Z`) + steps[n - 1] * 86_400_000;
+}

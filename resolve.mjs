@@ -27,7 +27,7 @@ import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue, robotsRules, allowed, UA_PROBE } from "./careersprobe.mjs";
 import { readFound, handedRank } from "./monitor.mjs";
-import { knowledgeFromNote, nextKnowledge, worthALook, maskOf } from "./discoknow.mjs";
+import { knowledgeFromNote, nextKnowledge, worthALook, dueForLook, maskOf } from "./discoknow.mjs";
 import { visitFailedNote, failureClass, netCode } from "./failclass.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
@@ -923,7 +923,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
           : `company_candidates?or=(status.eq.pending,and(status.eq.failed,checked_at.lt.${weekAgo}),and(status.eq.failed,note.ilike.*HTTP%2040*,checked_at.lt.${FRONT_PAGE_TRIED_FROM}))`) +
           `&select=id,name,careers_url,note,status,checked_at${HAS_DISCOVERY ? ",discovery" : ""}&order=checked_at.asc.nullsfirst&limit=${process.env.ONLY_SYSTEM ? MAX : MAX * 3}`,
       // Should the database not take the question as put, the plain one is asked: everything not yet placed.
-      ).catch(() => db(`company_candidates?status=in.(failed,pending)&select=id,name,careers_url,note&order=checked_at.asc.nullsfirst&limit=${MAX}`))) ?? [];
+      ).catch(() => db(`company_candidates?status=in.(failed,pending)&select=id,name,careers_url,note,status,checked_at&order=checked_at.asc.nullsfirst&limit=${MAX}`))) ?? [];
     // Gone for good (the domain does not resolve twice, no careers page twice,
     // a refusal twice, a robots.txt "no") is not looked at again, unless a way
     // that can help has been added since it was judged (reconsider).
@@ -931,6 +931,14 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     const before = list.length;
     list = list.filter((c) => c.status !== "failed" || worthALook(c.discovery ?? null, CAPS));
     if (before !== list.length) console.log(`discovery knowledge: ${before - list.length} employer(s) gone for good left alone`);
+    // A failure that does not change week to week is not due a look every
+    // week (discoknow.mjs dueForLook): it goes behind everything that is, and
+    // is looked at only with room left over (so it never holds the oldest
+    // places in the list against what is due). A run asked for one system
+    // looks at all of them.
+    const today = new Date().toISOString().slice(0, 10);
+    const notDue = new Set(process.env.ONLY_SYSTEM ? [] : list.filter((c) => c.status === "failed" && !dueForLook(c.discovery ?? null, CAPS, today)).map((c) => c.id));
+    if (notDue.size) console.log(`discovery knowledge: ${notDue.size} employer(s) not due another look yet (same failure, backing off): only with room left over`);
     // The monitor's finds, when they are not among the oldest already asked for.
     if (MONITOR_SEEDS.size) {
       const more = (await db(`company_candidates?status=eq.pending&note=like.${encodeURIComponent("list: cold-monitor*")}&select=id,name,careers_url,note,status,checked_at&limit=${MAX}`).catch(() => [])) ?? [];
@@ -941,7 +949,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     // The monitor's finds lead: those settled without a browser, then hiring signs, then careers pages.
     const seedOf = (c) => MONITOR_SEEDS.get(String(c.careers_url ?? "").replace(/\/+$/, "").toLowerCase());
     const ordered = orderForResolver(list);
-    list = [...ordered.filter(seedOf).sort((a, b) => handedRank(seedOf(a).v) - handedRank(seedOf(b).v)), ...ordered.filter((c) => !seedOf(c))].slice(0, MAX);
+    list = [...ordered.filter(seedOf).sort((a, b) => handedRank(seedOf(a).v) - handedRank(seedOf(b).v)), ...ordered.filter((c) => !seedOf(c) && !notDue.has(c.id)), ...ordered.filter((c) => !seedOf(c) && notDue.has(c.id))].slice(0, MAX);
   }
   hideNames(list.map((c) => c.name));
   // The plain look the monitor already made, kept for the employers it handed on.

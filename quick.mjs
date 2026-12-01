@@ -60,8 +60,76 @@ export const PROVIDERS = ["workday", "greenhouse", "lever", "ashby"];
 const MAX_PAGES = Number(process.env.QUICK_MAX_PAGES || 5);
 /** Descriptions asked for at one Greenhouse employer in one read, at most (only for postings someone keeps). */
 const DETAILS_PER_EMPLOYER = 5;
+/**
+ * A board new to the catalogue (resolve.mjs or natcat.mjs added it since the
+ * last run) is read back over the whole freshness window on its first read,
+ * not the three days a cold start takes: its postings of the last month are
+ * as new to everyone as yesterday's, and without this the older ones waited
+ * for the sweep's title rotation (three titles every six hours, days for a
+ * Workday board). At most BACKFILL_MAX boards in one run are taken this way;
+ * more than that at once is a state lost or a person back after days away,
+ * and is read as a cold start. A Workday back-read reads up to
+ * BACKFILL_PAGES pages of twenty, newest first.
+ */
+export const BACKFILL_MAX = Number(process.env.QUICK_BACKFILL_MAX || 400);
+const BACKFILL_PAGES = Number(process.env.QUICK_BACKFILL_PAGES || 25);
+/** Reads of one new board that go back the whole window, at most (when its postings did not all fit). */
+const BACKFILL_TRIES = 3;
+/** The share of a run's requests back-reads may spend; the rest wait for the next run. */
+const BACKFILL_SHARE = Number(process.env.QUICK_BACKFILL_SHARE || 0.4);
+/** Days a board is remembered as part of the catalogue after it was last listed. */
+const CATALOGUE_MEMORY_DAYS = 30;
+
+/**
+ * Which of the boards just listed are new to the catalogue and should be
+ * read back over the freshness window. Pure, so it is tested.
+ *
+ *   known    the board keys known before this run (state.c), a Set
+ *   listed   the board keys listed now
+ *   e        the employers' state (state.e)
+ *   cold     whether this run started without state
+ *
+ * Answers { keys, skipped }: none on a cold start or with nothing known
+ * before (every board would look new), none when more than BACKFILL_MAX are
+ * new at once (skipped says how many).
+ */
+export function newBoards(known, listed, e, cold, max = BACKFILL_MAX) {
+  if (cold || !known?.size) return { keys: [], skipped: 0 };
+  const keys = [...new Set(listed)].filter((k) => !known.has(k) && !e?.[k]);
+  if (keys.length > max) return { keys: [], skipped: keys.length };
+  return { keys, skipped: 0 };
+}
+
+/**
+ * A board's state marked for a back-read: due at once (its last read is
+ * forgotten, and its validators, so a full list is read whole), what it has
+ * seen kept (so nothing offered before is offered again), at its real cost.
+ */
+export function markBack(e, key) {
+  const next = { ...(e ?? {}), back: 1, cost: String(key).startsWith("workday|") ? BACKFILL_PAGES : 1 };
+  delete next.last;
+  delete next.val;
+  delete next.wait;
+  return next;
+}
+
+/** A backfill date asked for: YYYY-MM-DD within the last 30 days, else null. */
+export function sinceDate(v, now = Date.now()) {
+  const s = String(v ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isFinite(t) && t <= now && now - t <= CATALOGUE_MEMORY_DAYS * DAY ? s : null;
+}
+
+/** Which saving share a posting is in: "back" for one a back-read found older than a cold start takes, else "fresh". */
+export function shareOf(p, back, now) {
+  return back && !(Number.isFinite(p?.posted) && now - p.posted <= COLD_DAYS * DAY) ? "back" : "fresh";
+}
+
 /** Postings saved for one person in one run, at most: a cold start of a new board is spread over runs. */
 const SAVE_PER_PERSON = Number(process.env.QUICK_SAVE_PER_PERSON || 150);
+/** Postings from back-reads saved for one person in one run, at most: their own share, so a new board never crowds out the hour's fresh postings. */
+const BACKFILL_SAVE_PER_PERSON = Number(process.env.QUICK_BACKFILL_SAVE || 100);
 /** New postings a run keeps for the report, at most. */
 const SAMPLES = 400;
 
@@ -90,13 +158,17 @@ export const read = {
   /** Workday: the employer's list, newest first mostly, a page of twenty at a time. */
   async workday(c, e, client, now) {
     const seen = new Set(Object.keys(e?.seen ?? {}));
-    const sorted = (e?.sorted ?? 0) >= 2;
-    const window = sorted ? COLD_DAYS : windowDays(e, now);
+    // A board new to the catalogue is read back over the freshness window.
+    const back = !!e?.back;
+    const sorted = !back && (e?.sorted ?? 0) >= 2;
+    const window = back ? FRESH_DAYS : sorted ? COLD_DAYS : windowDays(e, now);
+    const keepDays = back ? FRESH_DAYS : COLD_DAYS;
+    const pages = back ? BACKFILL_PAGES : MAX_PAGES;
     const out = [];
     const ages = [];
     let requests = 0;
     let total = Infinity;
-    for (let page = 0; page < MAX_PAGES; page++) {
+    for (let page = 0; page < pages; page++) {
       requests++;
       const r = await client.get(`https://${c.token}.${c.pod ?? "wd1"}.myworkdayjobs.com/wday/cxs/${c.token}/${c.site}/jobs`, {
         method: "POST",
@@ -112,7 +184,7 @@ export const read = {
       const days = list.map((p) => postedDays(p.postedOn));
       const ids = list.map((p) => postingId(p.externalPath));
       ages.push(...days);
-      const verdict = judgePage({ days, ids, seen, window, sorted, full: list.length >= 20 && (page + 1) * 20 < total });
+      const verdict = judgePage({ days, ids, seen, window, keepDays, sorted, full: list.length >= 20 && (page + 1) * 20 < total });
       for (const i of verdict.fresh) {
         const p = list[i];
         if (!p.externalPath) continue;
@@ -222,6 +294,9 @@ export function afterRead(e, result, now, relevant = () => true, provider = "wor
     return { e: next, fresh: [], samples: [] };
   }
   const cold = !Number.isFinite(was.last) || !Object.keys(was.seen ?? {}).length;
+  // A board new to the catalogue (newBoards): its first read takes the whole
+  // freshness window; its rate and latency count only what a cold start would.
+  const back = !!was.back;
   const fresh = [];
   const samples = [];
   for (const p of result.postings ?? []) {
@@ -232,11 +307,11 @@ export function afterRead(e, result, now, relevant = () => true, provider = "wor
     if (age !== null && age > FRESH_DAYS * DAY) continue;
     // A cold start knows nothing, so everything on the list looks new: only
     // the last three days are taken, and none of it is counted as found now.
-    if (cold && (age === null || age > COLD_DAYS * DAY)) continue;
+    if (cold && (age === null || age > (back ? FRESH_DAYS : COLD_DAYS) * DAY)) continue;
     fresh.push(p);
     const rel = relevant(p);
-    if (rel) next.hits.push(cold ? Math.max(now - COLD_DAYS * DAY, p.posted ?? now) : now);
-    if (!cold && samples.length < SAMPLES) {
+    if (rel && !(back && (age === null || age > COLD_DAYS * DAY))) next.hits.push(cold ? Math.max(now - COLD_DAYS * DAY, p.posted ?? now) : now);
+    if (!cold && !(back && (age === null || age > COLD_DAYS * DAY)) && samples.length < SAMPLES) {
       const s = splitLatency({ posted: p.posted, found: now, before: was.last, precision: p.precision });
       samples.push([provider, p.precision, s.wait, s.late, s.gap, p.days ?? null, rel ? 1 : 0]);
     }
@@ -252,6 +327,7 @@ export function afterRead(e, result, now, relevant = () => true, provider = "wor
   next.last = now;
   next.err = 0;
   delete next.wait;
+  delete next.back;
   return { e: next, fresh, samples };
 }
 
@@ -291,9 +367,9 @@ const tallyOf = () => ({ employers: 0, requests: 0, conditional: 0, not_modified
  *              the number saved, or { saved, retry: [ids not saved] }
  *   budget     requests this run may spend; parallel: employers at once
  */
-export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, budget = 1500, parallel = 6, deadline = Infinity, night, k }) {
+export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity }) {
   const byKey = new Map(employers.map((c) => [c.key, c]));
-  const planned = plan([...byKey.keys()], state, now, { budget, night, k });
+  const planned = plan([...byKey.keys()], state, now, { budget, night, k, backBudget });
   const by = {};
   const samples = [];
   let i = 0;
@@ -314,12 +390,15 @@ export async function sweepDue({ employers, state, client, now = Date.now(), rel
       t.relevant += after.fresh.filter((p) => relevant(c, p)).length;
       for (const s of after.samples) if (samples.length < SAMPLES) samples.push(s);
       if (after.fresh.length) {
-        const got = await onFresh(c, after.fresh, view);
+        const got = await onFresh(c, after.fresh, view, { back: !!e?.back });
         t.saved += typeof got === "number" ? got : got?.saved ?? 0;
         // What could not be saved is found again next run.
         // (and its list is asked for whole, not "if changed", so that it is).
         for (const id of got?.retry ?? []) delete state.e[c.key].seen[id];
         if (got?.retry?.length) delete state.e[c.key].val;
+        // A back-read whose postings did not all fit is read back again next
+        // run (what was saved is known, and skipped), three times at most.
+        if (got?.retry?.length && e?.back && e.back < BACKFILL_TRIES) state.e[c.key].back = e.back + 1;
       }
       // The read's requests, the texts asked for what was kept among them.
       t.requests += mine.requests ?? 0;
@@ -386,6 +465,13 @@ async function main() {
   const coldStart = !state;
   if (!state) state = emptyState();
   state.c ??= {};
+  // The catalogue's boards as this reader has known them (last listed),
+  // kept apart from who reads them, so a board is "new" only when the
+  // catalogue gained it, not when the state let go of a person's boards.
+  const hadMemory = !!state.k;
+  state.k ??= {};
+  const knownBoards = new Set([...Object.keys(state.k), ...Object.keys(state.c)]);
+  const listedNow = [];
   console.log(coldStart ? `quick: no state from the last run (${STATE_KEY ? "none kept, or not readable" : "no key to keep it with"}); starting cold.` : `quick: state from the last run, ${Object.keys(state.e).length} employers known.`);
 
   process.env.FORUSERS_IMPORT_ONLY = "1";
@@ -423,13 +509,15 @@ async function main() {
         const key = boardKey(c);
         state.c[key] = { name: c.name, ats: c.ats, token: c.token, pod: c.pod ?? null, site: c.site ?? null };
         boards.push(key);
+        listedNow.push(key);
+        state.k[key] = started;
       }
       state.people[tag] = { at: started, last: started, count: Number.isFinite(count) ? count : rows.length, sources: sources.join(","), boards };
     }
     people.push({
       db, label, tag, state: me?.home_state || me?.state || "", boards: new Set(boards),
       titles: (cfg?.titles ?? []).filter(Boolean), excludes: (cfg?.exclude_titles ?? []).filter(Boolean),
-      held: null, heldFor: new Map(), saved: 0, kept: 0,
+      held: null, heldFor: new Map(), saved: 0, kept: 0, backSaved: 0,
     });
   }
   // A person out of the line for three days (gone, or their autopilot off)
@@ -437,6 +525,33 @@ async function main() {
   // could not see the line for a moment loses nothing.
   for (const [tag, p] of Object.entries(state.people)) if (!people.some((x) => x.tag === tag) && !(started - (p.last ?? p.at ?? 0) < 3 * DAY)) delete state.people[tag];
   if (!people.length) { console.log("quick: nobody to read for."); return finish(state, null, started, { people: 0 }); }
+
+  // Boards new to the catalogue since the last run: read back over the
+  // freshness window on their first read (newBoards), first in line as any
+  // board never read is.
+  // (A state from before this memory was kept knows only the boards it read:
+  // nothing is taken as new from it on its first run.)
+  const added = newBoards(knownBoards, listedNow, state.e, coldStart || !hadMemory);
+  for (const k of added.keys) state.e[k] = markBack(undefined, k);
+  for (const [k, at] of Object.entries(state.k)) if (!(started - at < CATALOGUE_MEMORY_DAYS * DAY)) delete state.k[k];
+  // Asked once (quick.yml backfill_since): the boards the catalogue gained
+  // since a date, already read as a cold start before this reader could
+  // read back, are read back now. What was offered then is known, and skipped.
+  for (const [d, at] of Object.entries(state.bf ?? {})) if (!(started - at < 2 * CATALOGUE_MEMORY_DAYS * DAY)) delete state.bf[d];
+  const since0 = sinceDate(process.env.QUICK_BACKFILL_SINCE, started);
+  if (since0 && !(state.bf ??= {})[since0]) {
+    const rows = await allRows(dbFor(null), `companies?enabled=eq.true&created_at=gte.${since0}&select=ats,token,site`, 5000).catch(() => null);
+    if (rows) {
+      const listed = new Set(people.flatMap((p) => [...p.boards]));
+      const keys = [...new Set(rows.map(boardKey))].filter((k) => listed.has(k) && !state.e[k]?.back);
+      if (keys.length <= BACKFILL_MAX) {
+        for (const k of keys) state.e[k] = markBack(state.e[k], k);
+        state.bf[since0] = started;
+      }
+      console.log(`quick: ${keys.length} board(s) added to the catalogue since ${since0}${keys.length > BACKFILL_MAX ? `: more than ${BACKFILL_MAX}, none read back` : ", read back"}.`);
+    } else console.log("quick: the boards added since the date asked could not be read; asked again next time.");
+  }
+  if (added.keys.length || added.skipped) console.log(`quick: ${added.keys.length} board(s) new to the catalogue, read back ${FRESH_DAYS} days${added.skipped ? `; ${added.skipped} new at once is more than ${BACKFILL_MAX}, read as a cold start` : ""}.`);
 
   const keep = new Set(Object.values(state.people).flatMap((p) => p.boards ?? []));
   for (const k of Object.keys(state.e)) if (!keep.has(k)) delete state.e[k];
@@ -474,14 +589,16 @@ async function main() {
   // What is new is saved for each person who would keep it. A posting that
   // could not be saved for someone (the save failed, or their share of this
   // run was used up) is not counted as seen, so the next run finds it again.
-  const onFresh = async (c, postings, view = client) => {
+  const onFresh = async (c, postings, view = client, { back = false } = {}) => {
     let saved = 0;
     let details = 0;
     const retry = new Set();
     for (const person of people) {
       if (!person.boards.has(c.key)) continue;
-      const keep = [];
-      const ids = [];
+      // Each posting's share: one a back-read found that is older than a
+      // cold start would take is the back-read's; anything newer is the
+      // hour's own, wherever it was found.
+      const groups = { fresh: { keep: [], ids: [] }, back: { keep: [], ids: [] } };
       for (const p of postings) {
         if (judgeFor(person, p) === null) continue;
         const held = await heldAt(person, c);
@@ -491,23 +608,29 @@ async function main() {
           details++;
           p.description = await greenhouseText(c, p.ref, view).catch(() => null);
         }
-        keep.push({
+        const g = groups[shareOf(p, back, started)];
+        g.keep.push({
           url: p.url, apply_url: p.apply_url ?? p.url, title: p.title, company: c.name, location: p.where || null, remote: !!p.remote,
           description: p.description ?? null, source: c.ats, ats: c.ats, posted_at: Number.isFinite(p.posted) ? new Date(p.posted).toISOString() : null, status: "new",
         });
-        ids.push({ id: p.id, k });
+        g.ids.push({ id: p.id, k });
       }
-      person.kept += keep.length;
-      if (!APPLY || !keep.length) continue;
-      const room = Math.max(0, SAVE_PER_PERSON - person.saved);
-      for (const x of ids.slice(room)) retry.add(x.id);
-      if (!room) continue;
-      const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep.slice(0, room)) }).catch(() => null);
-      if (rows === null) { for (const x of ids.slice(0, room)) retry.add(x.id); continue; }
-      const held = await heldAt(person, c);
-      for (const x of ids.slice(0, room)) if (x.k) held.add(x.k);
-      person.saved += rows.length;
-      saved += rows.length;
+      person.kept += groups.fresh.keep.length + groups.back.keep.length;
+      if (!APPLY) continue;
+      for (const which of ["fresh", "back"]) {
+        const { keep, ids } = groups[which];
+        if (!keep.length) continue;
+        const room = which === "back" ? Math.max(0, BACKFILL_SAVE_PER_PERSON - person.backSaved) : Math.max(0, SAVE_PER_PERSON - (person.saved - person.backSaved));
+        for (const x of ids.slice(room)) retry.add(x.id);
+        if (!room) continue;
+        const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep.slice(0, room)) }).catch(() => null);
+        if (rows === null) { for (const x of ids.slice(0, room)) retry.add(x.id); continue; }
+        const held = await heldAt(person, c);
+        for (const x of ids.slice(0, room)) if (x.k) held.add(x.k);
+        person.saved += rows.length;
+        if (which === "back") person.backSaved += rows.length;
+        saved += rows.length;
+      }
     }
     return { saved, retry: [...retry] };
   };
@@ -515,6 +638,7 @@ async function main() {
   const run = await sweepDue({
     employers, state, client, now: started, relevant, onFresh,
     budget: Number(process.env.QUICK_REQUESTS || 1500), parallel: 6, deadline: started + BUDGET_MS,
+    backBudget: Math.round(Number(process.env.QUICK_REQUESTS || 1500) * BACKFILL_SHARE),
     // Hours at one relevant posting a week (cadence.mjs intervalFor): 2 as
     // first shipped; quick.yml sets 1.4 since 30 Nov, so an employer with a
     // relevant posting every week or two is read every two hours, not three
@@ -531,7 +655,7 @@ async function main() {
   console.log(`quick: ${JSON.stringify(summary)} in ${Math.round((Date.now() - started) / 1000)}s${APPLY ? "" : " (report only: nothing saved)"}`);
   console.log(`quick, by system: ${JSON.stringify(run.by)}`);
   console.log(`quick, employers by interval: ${JSON.stringify(run.tiers)}`);
-  for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}`);
+  for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}`);
   return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples });
 }
 
