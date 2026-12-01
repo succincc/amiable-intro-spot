@@ -133,8 +133,22 @@ These counts are too few to say what causes any outcome.
   day. The
   catalogue's size is not the limit.
 - **Sweep:** 368 new postings stored from 43,000 employer reads.
-- **Resolver run** 46675280583: catalogue monitor on NJ plus up to 400
-  careers pages. Result to be read (section 7).
+- **NJ catalogue monitor** (resolve 46675280583, one shard, 43 min). It
+  reads employers' own websites with plain requests and writes nothing to
+  the database per site.
+  - 6,042 of NJ's 147,806 employer websites read: 8,473 an hour, 6.8 web
+    requests each.
+  - Handed on to the resolver: 230 (3.8%): 48 with a job board, 115 on a
+    system with an adapter, 57 on a system with its own reader, 10 others.
+  - On a system the applier does not handle: 194.
+  - Undecided, waiting for a browser look: 2,002.
+  - Nothing found, to look at again later: 2,494.
+  - Refused: 279, and 92 that ask not to be read (robots.txt). Both are
+    left alone.
+  - **Throughput:** one shard covers NJ in about 17 hours; the six allowed
+    shards in about 3 hours.
+  - The resolver's browser part was still running at 11:05 AM ET. Read its
+    log for careers pages and postings found (section 7).
 
 ## 4. Retained submission evidence (implemented, not a design)
 
