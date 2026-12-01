@@ -9210,6 +9210,61 @@ if (process.features?.typescript) {
     hg.codeAllowed({ startedByEngine: true, host: "login.board.test", since: Date.now(), kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: false, host: "login.board.test", since: Date.now(), kind: "sign_up" }).ok,
     hg.codeAllowed({ startedByEngine: true, host: "", since: Date.now(), kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: true, host: "login.board.test", kind: "sign_up" }).ok, hg.codeAllowed({ startedByEngine: true, host: "login.board.test", since: 1, kind: "password_reset" }).ok,
   ], [true, false, false, false, false]);
+  const step = { startedByEngine: true, host: "login.board.test", since: 1_700_000_000_000, kind: "sign_up", personId: "p1" };
+  const calls = [];
+  const fake = { noteAccountStep: (x) => calls.push(["note", x.portalDomain]), awaitCode: async (x) => (calls.push(["await", x.personId, x.timeoutMs]), { ok: true, code: "482913" }) };
+  check("humangate: the emailed code comes through agent MAIL's awaitCode when the build has it (feature-detected), only for a step the engine started; without it nothing looser is tried", [
+    (await hg.awaitEmailedCode(step, { load: async () => fake, timeoutMs: 90_000 })).ok, JSON.stringify(calls),
+    (await hg.awaitEmailedCode(step, { load: async () => { throw new Error("no module"); } })).why,
+    (await hg.awaitEmailedCode({ ...step, startedByEngine: false }, { load: async () => fake })).ok, calls.length,
+    (await hg.awaitEmailedCode({ ...step, personId: "" }, { load: async () => fake })).ok,
+  ], [true, '[["note","login.board.test"],["await","p1",90000]]', "the mail interface (vcode.mjs awaitCode) is not in this build", false, 2, false]);
+}
+{
+  // failclass.mjs (fc/cov, the owner's "Failed 3,763"): a dead name is not a refusal; each failure a class with its evidence.
+  const fc = await import("./failclass.mjs");
+  const f = (note, more = {}) => fc.failureClass({ status: "failed", note, ...more });
+  const old = (code) => `browser: the careers site refused the visit (page.goto: net::${code} at https://careers.example.test/jobs)`;
+  check("failclass: ERR_NAME_NOT_RESOLVED / ENOTFOUND is a DNS failure (dead or wrong address), never a refusal; refused/timed-out/reset and 5xx are temporary; TLS its own; 404/410 a careers address gone; 401/403 a restriction only with a challenge page on record", [
+    f(old("ERR_NAME_NOT_RESOLVED")).cls, f("getaddrinfo ENOTFOUND careers.example.test").cls, f(old("ERR_CONNECTION_REFUSED")).group, f(old("ERR_CONNECTION_TIMED_OUT")).cls, f("fetch failed: ECONNRESET").cls,
+    f("browser: the careers site refused the visit (HTTP 503)").cls, f(old("ERR_CERT_DATE_INVALID")).cls, f("browser: the careers site refused the visit (HTTP 404)").cls, f("browser: the careers site refused the visit (HTTP 410)").group,
+    f("browser: the careers site refused the visit (HTTP 403)").cls, f("browser: the careers site refused the visit (HTTP 403) cloudflare just a moment").cls, f("browser: the careers site refused the visit (HTTP 429)").cls,
+    f("browser: the careers site refused the visit (robots.txt says no)").cls, f("this domain is for sale: parked").cls,
+    f("probe: runs on paycom at www.paycomonline.net, which the applier does not handle yet").evidence.system, f("browser: no application system recognised after 4 page(s)").cls,
+    f("browser: the careers site did not finish loading in time").cls, f("TypeError: Cannot read properties of undefined").group, f("something new").cls, fc.failureClass({ status: "ok", note: "x" }),
+    f("x", { rootcause: { cls: "dns_unresolved" } }).cls, f("x", { rootcause: { cls: "bot_wall_cloudflare" } }).evidence.wall,
+  ], ["dns_failure", "dns_failure", "temporary", "connection_temporary", "connection_temporary", "server_error", "tls_error", "careers_not_found", "dead", "access_denied", "restricted_challenge", "rate_limited",
+      "robots_disallow", "parked_or_for_sale", "paycom", "no_system_found", "load_timeout", "ours", "unclassified", null, "dns_failure", "cloudflare"]);
+  check("failclass: the resolver's new note says what the failure was, its code only (never the address the browser's message carried); the old word counted against the new class", [
+    fc.visitFailedNote("page.goto: net::ERR_NAME_NOT_RESOLVED at https://careers.example.test/"), fc.visitFailedNote("page.goto: net::ERR_CONNECTION_RESET at https://x.test/"), fc.visitFailedNote("HTTP 403"), fc.visitFailedNote("page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://x.test/"),
+    f(fc.visitFailedNote("page.goto: net::ERR_NAME_NOT_RESOLVED at https://careers.example.test/")).cls,
+    fc.failureCounts([{ status: "failed", note: old("ERR_NAME_NOT_RESOLVED") }, { status: "failed", note: old("ERR_NAME_NOT_RESOLVED") }, { status: "failed", note: "browser: the careers site refused the visit (HTTP 403)" }, { status: "ok" }]),
+    fc.storedFailure({ status: "failed", note: old("ERR_NAME_NOT_RESOLVED") }),
+  ], ["browser: the careers site's name does not resolve (ERR_NAME_NOT_RESOLVED)", "browser: the careers site could not be reached (ERR_CONNECTION_RESET)", "browser: the careers site refused the visit (HTTP 403)", "browser: the careers site's secure connection failed (ERR_CERT_AUTHORITY_INVALID)", "dns_failure",
+      { failed: 3, by_class: { dns_failure: 2, access_denied: 1 }, by_group: { dead: 2, restricted: 1 }, old_vs_new: { refused: { dns_failure: 2, access_denied: 1 } } },
+      { cls: "dns_failure", group: "dead", ev: { code: "ERR_NAME_NOT_RESOLVED" } }]);
+  const dk = await import("./discoknow.mjs");
+  const k = (note) => dk.knowledgeFromNote({ status: "failed", note });
+  check("failclass in discoknow: a dead name is 'domain-gone' (gone for good only after two), a dropped connection or 5xx 'unreachable' (never permanent), a 404 'no-careers-page' (not a policy refusal); the class and evidence stored beside it", [
+    k(old("ERR_NAME_NOT_RESOLVED")).fail.cat, k(old("ERR_CONNECTION_REFUSED")).fail.cat, k("browser: the careers site refused the visit (HTTP 502)").fail.cat, k("browser: the careers site refused the visit (HTTP 404)").fail.cat,
+    k("browser: the careers site refused the visit (HTTP 403)").fail.cat, k(old("ERR_NAME_NOT_RESOLVED")).fail.cls, k(old("ERR_NAME_NOT_RESOLVED")).fail.ev, k(fc.visitFailedNote("net::ERR_CONNECTION_TIMED_OUT at https://x.test/")).fail.group,
+  ], ["domain-gone", "unreachable", "unreachable", "no-careers-page", "policy-refusal", "dns_failure", { code: "ERR_NAME_NOT_RESOLVED" }, "temporary"]);
+  const fa = await import("./failaudit.mjs");
+  const rows = [{ id: 1, status: "failed", note: old("ERR_NAME_NOT_RESOLVED"), careers_url: "https://a.test/jobs" }, { id: 2, status: "failed", note: old("ERR_CONNECTION_RESET"), careers_url: "https://b.test/" }, { id: 3, status: "failed", note: old("ERR_CONNECTION_RESET"), careers_url: "https://b.test/other" }, { id: 4, status: "failed", note: "browser: the careers site refused the visit (HTTP 403)", careers_url: "https://c.test/" }, { id: 5, status: "failed", note: "browser: no application system recognised after 2 page(s)", careers_url: "https://d.test/" }];
+  check("failaudit: the optional re-check takes only the DNS and temporary classes, one per host, within its budget; the writer is off unless FAILAUDIT_WRITE=1 and paced", [
+    fa.recheckPick(rows, 10).map((x) => [x.id, x.cls]), fa.recheckPick(rows, 1).length, fa.plan({}), fa.plan({ FAILAUDIT_BUDGET: "99999", FAILAUDIT_RATE: "50", FAILAUDIT_WRITE: "1" }),
+  ], [[[1, "dns_failure"], [2, "connection_temporary"]], 1, { budget: 300, perSecond: 5, write: false }, { budget: 2000, perSecond: 10, write: true }]);
+  const ha = await import("./holdaudit.mjs");
+  const h = (id, ats, last_error, more = {}) => ({ id, status: "needs_help", help_reason: "captcha", ats, last_error, updated_at: "2026-11-30T12:00:00Z", ...more });
+  const bench = ha.benchmark([
+    h(1, "smartrecruiters", "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 4 opened posting(s), the latest 3 day(s) ago). Open the posting and apply by hand."),
+    h(2, "smartrecruiters", "SmartRecruiters: held while one posting is opened to see whether its human check still stands. Nothing has been sent."),
+    h(3, "icims", "The portal's first step ran its own invisible human check (hcaptcha, its answer field present, the email refused twice; the page said: nothing)"),
+    h(4, "greenhouse", "human check: recaptcha checkbox, shown at Submit and not done."), h(5, "ashby", "Ashby: handed to you unopened. Its Submit is answered by its own human check"),
+  ], [{ status: "applied", reoffered_for: "hc2", confirmed_at: "x", help_reason: null }, { status: "needs_help", help_reason: "captcha", reoffered_for: "hc2-rules", last_error: "human check: hcaptcha widget, on the first screen." }, { status: "queued", reoffered_for: "hc2" }, { status: "applied", reoffered_for: "other" }]);
+  check("holdaudit: the benchmark — (a) holds on no rendered challenge or a rule's unopened set-out offered once more, (b) of those offered, sent and confirmed or held again with a rendered challenge, (c) genuine ones by system; the owner's handoff setting kept", [
+    [bench.before.rule, bench.before.false, bench.before.rendered, bench.before.setting], bench.offer, bench.recovered, bench.genuine_by_system,
+  ], [[2, 1, 1, 1], { "hc2-rules": 2, hc2: 1 }, { offered: 3, sent: 1, confirmed: 1, held_again_rendered: 1, held_again_other: 0, waiting: 1 }, { greenhouse: 1 }]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -14,6 +14,7 @@
 import { guardLogs } from "./quiet.mjs";
 import { employerKey } from "./samejob.mjs";
 import { isBlocked } from "./blocked.mjs";
+import { failureCounts } from "./failclass.mjs";
 guardLogs();
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -122,8 +123,10 @@ async function main() {
     console.log(`  still waiting to be looked at: ${pending.length}; of those, by where they came from ${JSON.stringify(count(pending, (c) => origin(c) ?? "other"))}; never looked at ${pending.filter((c) => !c.checked_at).length}`);
     console.log(`  placed on a system: ${JSON.stringify(top(count(cands.filter((c) => c.status === "ok"), (c) => c.ats ?? (String(c.note ?? "").match(/runs on ([a-z0-9]+)/i) ?? [])[1]?.toLowerCase() ?? "its own site"), 16))}`);
     const failed = cands.filter((c) => c.status === "failed");
-    const whyNot = (c) => { const n = String(c.note ?? ""); return /refused the visit/i.test(n) ? "site refused the visit" : /no application system recognised/i.test(n) ? "site read, no system recognised" : /did not finish loading/i.test(n) ? "site too slow" : /returned nothing/i.test(n) ? "board seen, list empty" : /does not look like/i.test(n) ? "board seen, not this employer's" : /runs on/i.test(n) ? "on a system with no reader" : n ? "another note" : "no note"; };
+    const whyNot = (c) => { const n = String(c.note ?? ""); return /name does not resolve|could not be reached|secure connection failed/i.test(n) ? "site unreachable (dns, connection or certificate)" : /refused the visit/i.test(n) ? "site refused the visit" : /no application system recognised/i.test(n) ? "site read, no system recognised" : /did not finish loading/i.test(n) ? "site too slow" : /returned nothing/i.test(n) ? "board seen, list empty" : /does not look like/i.test(n) ? "board seen, not this employer's" : /runs on/i.test(n) ? "on a system with no reader" : n ? "another note" : "no note"; };
     console.log(`  not placed (${failed.length}): ${JSON.stringify(top(count(failed, whyNot)))}`);
+    // The same, by structured failure class (failclass.mjs): a dead name is not a refusal, a dropped connection is temporary.
+    { const fc = failureCounts(failed); console.log(`  not placed, by failure class: ${JSON.stringify(top(fc.by_class, 20))}; by group ${JSON.stringify(fc.by_group)}`); }
     // How the visit was refused, and which systems nothing here reads: the
     // two lists a next piece of work would be chosen from.
     const refusal = (c) => { const n = String(c.note ?? ""); return (n.match(/HTTP (\d{3})/) ?? [])[1] ? `HTTP ${(n.match(/HTTP (\d{3})/) ?? [])[1]}` : (n.match(/ERR_[A-Z0-9_]+/) ?? [])[0] ?? (/timeout/i.test(n) ? "timeout" : "another way"); };

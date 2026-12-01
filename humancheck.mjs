@@ -12,6 +12,18 @@ export async function visibleCaptcha(page) {
 }
 
 /**
+ * A challenge that blocks the visitor now: rendered and not already passed
+ * (a Turnstile or reCAPTCHA widget that passed by itself holds its token and
+ * blocks nothing). What a stop BEFORE any press is held for: an invisible
+ * check, a script tag, an empty widget box or a passed widget never holds a
+ * posting (humangate.mjs).
+ */
+export async function blockingCaptcha(page) {
+  if (!page || page.isClosed?.()) return null;
+  return captchaSeen(page, { unsolvedOnly: true });
+}
+
+/**
  * The human check on the screen, as evidence: whose it is and what kind
  * ("recaptcha checkbox", "hcaptcha widget", "turnstile widget", "a
  * challenge frame"), or null where none a person would have to operate is
@@ -48,6 +60,10 @@ export async function captchaSeen(page, { unsolvedOnly = false } = {}) {
           // picture challenge. Anything else it loads is plumbing.
           if (/recaptcha/.test(src) && !/anchor|bframe/.test(src)) continue;
           if (!big(e)) continue;
+          // A widget's box that drew nothing (its script never ran: no frame
+          // inside it) is no challenge, however it is named or sized
+          // (humangate.mjs, the owner's rule of 1 Dec: rendered, or none).
+          if (e.tagName !== "IFRAME" && !e.querySelector("iframe")) continue;
           // Done already: the widget's own answer field holds its token (a
           // check that passed by itself, as Turnstile often does). Only that
           // widget's field counts, not an invisible badge's elsewhere.

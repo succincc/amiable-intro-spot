@@ -25,7 +25,7 @@ import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
-import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit } from "./humancheck.mjs";
+import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit, blockingCaptcha } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -2647,11 +2647,11 @@ async function icimsDoor(page, profile) {
     // stops in the week to 30 Nov read that way).
     for (let waited = 0; waited < 10_000; waited += 500) {
       await page.waitForTimeout(500);
-      if (waited >= 2500 && (await visibleCaptcha(page))) break;
+      if (waited >= 2500 && (await blockingCaptcha(page))) break;
       const box = await frame.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
       if (waited >= 2500 && (!box || !(await box.isVisible().catch(() => false)))) break;
     }
-    if (await visibleCaptcha(page)) {
+    if (await blockingCaptcha(page)) {
       console.log("    icims: after the email step the portal asks for a human check; this application waits for the owner");
       return { stop: { status: "needs_help", help_reason: "captcha", note: `Entered the email on the portal's first step; it then asked for a human check (${(await captchaSeen(page).catch(() => null)) ?? "a check frame"}, seen). Open it to finish — the resume for this posting is ready.` } };
     }
@@ -6064,7 +6064,7 @@ async function oracleStart(page, profile, job) {
     }
   }
 
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
+  if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
 
   const press = async (re) => {
     for (const b of await page.$$("button, [role=button], input[type=submit]").catch(() => [])) {
@@ -6087,7 +6087,7 @@ async function oracleStart(page, profile, job) {
     went = (await press(/^(next|continue)$/i)) ?? went;
     await page.waitForTimeout(4000);
   }
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
+  if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
 
   const codeBox = async () => {
     for (const el of await page.$$('input[autocomplete="one-time-code"], input[id*="pin" i], input[id*="code" i], input[maxlength="1"]').catch(() => [])) {
@@ -11618,7 +11618,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // were abandoned before a single field was looked at. Only a widget a
     // person would actually have to operate counts; if one appears later, the
     // submit path reports it then.
-    if (await visibleCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
+    if (await blockingCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
     // The form is usually behind an Apply button, and often inside an iframe.
     // Everything below works against the frame that actually holds it.
     // The posting, then the resume written to it, before anything reads the
@@ -16619,7 +16619,10 @@ const main = async () => {
   // same check. They are real openings, and they are kept: set out for the
   // person, with the reason, and not opened by a browser again. The owner's
   // instruction of 28 Nov: keep finding them, stop the repeated attempts.
-  if (LEADS_THE_ROUND && !DRY_RUN) {
+  // Owner (1 Dec, Overdrive): a hold needs a challenge rendered on THAT posting; an employer's other postings are
+  // not set out unopened on its earlier ones (humangate.mjs). The rule runs only with SYSTEM_WALLS=1, and the
+  // postings it set out before are offered once more (humangate.mjs CAPABILITIES "hc2-rules").
+  if (LEADS_THE_ROUND && !DRY_RUN && process.env.SYSTEM_WALLS === "1") {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
       // fc-thru2: counted on challenges seen on opened postings only (ruleheld.mjs isSeen): the rule's own

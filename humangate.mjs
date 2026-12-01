@@ -30,7 +30,12 @@ export async function screenSnapshot(page) {
       .evaluate(() => {
         const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); let op = true; for (let p = e; p; p = p.parentElement) if (getComputedStyle(p).opacity === "0") { op = false; break; } return { w: Math.round(r.width), h: Math.round(r.height), visible: r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none" && op && r.bottom + window.scrollY > 0 && r.right + window.scrollX > 0 }; };
         return {
-          frames: Array.from(document.querySelectorAll("iframe")).map((e) => ({ src: e.getAttribute("src") || "", title: e.getAttribute("title") || "", ...vis(e) })),
+          // A frame inside a widget whose own answer field holds its token is a check that passed (Turnstile often passes by itself).
+          frames: Array.from(document.querySelectorAll("iframe")).map((e) => {
+            const box = e.closest(".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]");
+            const tok = box?.querySelector("textarea[name='g-recaptcha-response'], textarea[name='h-captcha-response'], input[name='cf-turnstile-response']");
+            return { src: e.getAttribute("src") || "", title: e.getAttribute("title") || "", solved: Boolean(tok && String(tok.value || "").trim()), ...vis(e) };
+          }),
           widgets: Array.from(document.querySelectorAll(".g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey], .grecaptcha-badge, #px-captcha, [id*=captcha i], [class*=captcha i]")).map((e) => {
             const tok = e.querySelector("textarea[name='g-recaptcha-response'], textarea[name='h-captcha-response'], input[name='cf-turnstile-response']");
             return { cls: String(e.className || e.id || ""), size: e.getAttribute("data-size") || "", badge: Boolean(e.closest(".grecaptcha-badge")), solved: Boolean(tok && String(tok.value || "").trim()), inner: e.querySelectorAll("iframe").length, ...vis(e) };
@@ -87,6 +92,7 @@ export function challengeFrom(s = {}) {
     if (/recaptcha/i.test(src) && !/anchor|bframe/i.test(src)) { signals.add("check script loaded"); continue; }
     if (/size=invisible/i.test(src)) { signals.add("invisible check"); continue; }
     if (!big(fr)) { signals.add("invisible check"); continue; }
+    if (fr.solved && !/bframe/i.test(src)) { signals.add("solved check"); continue; }
     const vendor = vendorOf(src || fr.title);
     const kind = vendor === "recaptcha" ? (/bframe/i.test(src) ? "picture challenge" : "checkbox") : vendor === "an unnamed" ? "challenge frame" : "widget";
     return { challenge: true, vendor, kind, evidence: `${vendor} ${kind} frame ${fr.w}x${fr.h} shown`, signals: [...signals] };
@@ -166,7 +172,7 @@ export function holdClass(job) {
   if (String(job?.help_reason ?? "") !== "captcha") return null;
   const n = String(job?.last_error ?? "");
   if (/handed to you unopened\./.test(n)) return { cls: "setting", why: "HANDOFF_SYSTEMS (owner's setting)" };
-  if (/asked for a human check on \d+ applications|^SmartRecruiters (asks an automated visitor|: held while one posting)/i.test(n)) return { cls: "rule", why: "set out unopened by a rule" };
+  if (/asked for a human check on \d+ applications|^SmartRecruiters(?: asks an automated visitor|: held while one posting)/i.test(n)) return { cls: "rule", why: "set out unopened by a rule" };
   if (/try again later|too many (requests|attempts)/i.test(n)) return { cls: "not a check", why: "a rate limit or the portal's own refusal" };
   if (/invisible human check|ran its own human check on the visit|human checks? loaded|its answer field present/i.test(n)) return { cls: "false", why: "an invisible check's field or script; nothing rendered" };
   if (/human check: (recaptcha|hcaptcha|turnstile|arkose|friendlycaptcha|datadome|perimeterx|an unnamed) (checkbox|picture challenge|widget|challenge frame)|frame [0-9]+x[0-9]+ shown|challenge response|answered with a captcha challenge \((recaptcha|hcaptcha|turnstile|an unnamed)|asked for a human check \((recaptcha|hcaptcha|turnstile|an unnamed) [a-z ]+, seen\)/i.test(n)) return { cls: "rendered", why: "a challenge shown on this posting" };
@@ -269,4 +275,24 @@ export function codeAllowed(step = {}) {
   if (!Number.isFinite(Number(step.since))) return { ok: false, why: "no time the step was started (an older code is never taken)" };
   if (!["sign_up", "sign_in", "verify_email", "apply"].includes(String(step.kind ?? ""))) return { ok: false, why: "not an account or application step" };
   return { ok: true, why: "an account step the engine started on this board" };
+}
+
+/**
+ * The emailed code for an account step the engine started, through agent
+ * MAIL's vcode.mjs awaitCode when this build carries it (feature-detected:
+ * a build without it gives { ok: false } and the step goes to the person,
+ * never to a looser lookup). The code is returned to the caller only, never
+ * printed. load: injected for tests.
+ */
+export async function awaitEmailedCode(step = {}, { load = () => import("./vcode.mjs"), timeoutMs = 120_000 } = {}) {
+  const allowed = codeAllowed(step);
+  if (!allowed.ok) return { ok: false, why: allowed.why };
+  const mod = await Promise.resolve().then(load).catch(() => null);
+  if (!mod || typeof mod.awaitCode !== "function") return { ok: false, why: "the mail interface (vcode.mjs awaitCode) is not in this build" };
+  const personId = String(step.personId ?? "");
+  if (!personId) return { ok: false, why: "no person to read the mailbox of" };
+  if (typeof mod.noteAccountStep === "function") mod.noteAccountStep({ personId, portalDomain: step.host, at: Number(step.since) });
+  const got = await mod.awaitCode({ personId, portalDomain: step.host, startedAt: Number(step.since), timeoutMs: Math.min(Number(timeoutMs) || 120_000, 20 * 60_000) }).catch(() => null);
+  if (!got?.ok || !got.code) return { ok: false, why: got?.why ?? "no code from the portal's own mail" };
+  return { ok: true, code: String(got.code) };
 }

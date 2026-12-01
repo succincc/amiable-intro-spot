@@ -28,6 +28,7 @@ import { guardLogs, hideNames } from "./quiet.mjs";
 import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue, robotsRules, allowed, UA_PROBE } from "./careersprobe.mjs";
 import { readFound, handedRank } from "./monitor.mjs";
 import { knowledgeFromNote, nextKnowledge, worthALook, maskOf } from "./discoknow.mjs";
+import { visitFailedNote, failureClass, netCode } from "./failclass.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 import { chromium } from "playwright";
@@ -572,6 +573,7 @@ export function census(rows) {
     else if (r.status === "ok") add(out.found, r.ats ?? on ?? "other");
     else if (r.status === "pending") out.waiting++;
     else if (on) add(out.not_found, `on ${on}, no reader`);
+    else if (/name does not resolve|could not be reached|secure connection failed/i.test(note)) add(out.not_found, `${failureClass({ status: "failed", note })?.cls ?? "unreachable"} (${netCode(note) ?? "other"})`);
     else if (/refused the visit/i.test(note)) add(out.not_found, `refused (${(note.match(/HTTP (\d{3})/) ?? note.match(/(ERR_[A-Z0-9_]+)/) ?? note.match(/(timeout)/i) ?? [])[1] ?? "other"})`);
     else if (/no application system recognised/i.test(note)) add(out.not_found, "site read, no system recognised");
     else if (/did not finish loading/i.test(note)) add(out.not_found, "site too slow");
@@ -1210,11 +1212,13 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
 
       if (seen.blocked) tally.blocked++;
       else tally.nothing++;
-      lines.push(`  ?  ${c.name} — ${seen.blocked ? `refused (${seen.blocked})` : `nothing recognised on ${seen.pages} page(s)`}`);
+      lines.push(`  ?  ${c.name} — ${seen.blocked ? visitFailedNote(seen.blocked).replace(/^browser: /, "") : `nothing recognised on ${seen.pages} page(s)`}`);
       await save(c, {
         status: "failed", resolved_url: seen.final,
+        // A refusal only where the site answered (failclass.mjs): a dead name, a dropped connection or a
+        // certificate is said as what it is, its code only (never the address the browser's message carried).
         note: seen.blocked
-          ? `browser: the careers site refused the visit (${seen.blocked})`
+          ? visitFailedNote(seen.blocked)
           : `browser: no application system recognised after ${seen.pages} page(s)${seen.unfamiliar?.length ? `; unfamiliar: ${seen.unfamiliar.slice(0, 2).join(", ")}` : ""}${pr?.postings?.count ? `; own careers page with ${pr.postings.count} JobPosting(s), newest ${pr.postings.newest ?? "undated"}` : ""}`,
       });
     }
