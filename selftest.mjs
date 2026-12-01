@@ -1012,6 +1012,12 @@ let hiddenStepsEarly = 0;
 // the prompt's own numbered lists, "oracle" or "adversary" by the case.
 let agentStub = "oracle";
 const agentAsked = { agent: 0, other: 0 };
+// Employer-history cases: the person's roles (experience rows) and their stored
+// employer addresses; null addresses = the table is not there yet. Made up.
+const HIST = { experience: [], addresses: [], saved: [] };
+const histReset = (experience = [], addresses = []) => { HIST.experience = experience; HIST.addresses = addresses; HIST.saved = []; };
+const FIXTURE_ROLE = { company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025", details: "" };
+const histRow = (over = {}) => ({ employer_key: "fixture goods", employer: "Fixture Goods LLC", branch_key: "toms river|NJ", role_city: "Toms River", role_state: "NJ", status: "confirmed", street: "200 Fixture Way", street2: null, city: "Toms River", region: "NJ", postal_code: "08753", source: "person", reason: null, options: [], ...over });
 const server = http.createServer((req, res) => {
   if (serveAgentFixture(req, res, server.address().port)) return;
   const url = new URL(req.url, "http://x");
@@ -1299,6 +1305,18 @@ const server = http.createServer((req, res) => {
       JSON.stringify({ access_token: "selftest", refresh_token: "selftest", expires_in: 3600, user: { id: "selftest" } }),
     );
   }
+  // The person's roles and stored employer addresses for the employer-history cases (employerhistory.mjs).
+  if (url.pathname === "/rest/v1/experience") return send("application/json", JSON.stringify(HIST.experience));
+  if (url.pathname === "/rest/v1/employer_addresses") {
+    if (HIST.addresses === null) return send("application/json", JSON.stringify({ code: "PGRST205", message: "Could not find the table 'public.employer_addresses' in the schema cache" }), 404);
+    if (req.method === "POST") {
+      let b = "";
+      req.on("data", (d) => (b += d));
+      req.on("end", () => { try { HIST.saved.push(JSON.parse(b)); } catch { /* none */ } send("application/json", "", 201); });
+      return;
+    }
+    return send("application/json", JSON.stringify(HIST.addresses));
+  }
   if (url.pathname.startsWith("/rest/v1/")) return send("application/json", "[]");
   if (url.pathname.startsWith("/api/")) return send("application/json", "{}");
   return send("text/plain", "not found", 404);
@@ -1334,7 +1352,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory } = await import("./apply.mjs");
 const { PAY_FLOOR_QUESTION } = await import("./pay.mjs");
 const { selfIdPrefs, maskSelfId, SELFID_ITEM } = await import("./selfid.mjs");
 const { noteWithAsks } = await import("./intel.mjs");
@@ -2378,6 +2396,63 @@ const cases = [
     expect: (o) =>
       o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
       : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    name: "paylocity: work history — a previous employer's address the person confirmed is typed into that employer's block (street, city, state by its exact line, zip), the home block keeps the home address, sent once",
+    job: { id: "selftest-paylocity-wh-confirmed", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4421?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4421?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], [histRow()]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.wh?.line1 !== "200 Fixture Way" ? `the work-history block's line holds ${JSON.stringify(PAYLOCITY_SEEN.got?.wh?.line1)}`
+      : PAYLOCITY_SEEN.got?.wh?.city !== "Toms River" || PAYLOCITY_SEEN.got?.wh?.zip !== "08753" || PAYLOCITY_SEEN.got?.wh?.state !== "New Jersey" ? `the work-history block holds ${JSON.stringify(PAYLOCITY_SEEN.got?.wh)}`
+      : PAYLOCITY_SEEN.got?.line1 !== "1 Main St" || PAYLOCITY_SEEN.got?.city !== "Princeton" ? "the home block does not hold the home address"
+      : null,
+  },
+  {
+    name: "paylocity: work history — an exact branch (the only published location in the town the person's own history names, stored as resolved) is typed, sent once",
+    job: { id: "selftest-paylocity-wh-resolved", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4422?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4422?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], [histRow({ status: "resolved", source: "employer_site", street: "12 Harbor Rd", postal_code: "08754" })]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.wh?.line1 !== "12 Harbor Rd" || PAYLOCITY_SEEN.got?.wh?.zip !== "08754" ? `the work-history block holds ${JSON.stringify(PAYLOCITY_SEEN.got?.wh)}`
+      : null,
+  },
+  {
+    name: "paylocity: work history — an ambiguous branch (asked of the person, two published locations offered) is never typed: the block stays empty, the posting waits for the person with the reason, nothing sent",
+    job: { id: "selftest-paylocity-wh-asked", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4423?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4423?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], [histRow({ status: "asked", street: null, city: null, region: null, postal_code: null, source: null, reason: "2 published locations in the town on the person's history", options: [{ id: "o1", street: "12 Harbor Rd", city: "Toms River", state: "NJ", zip: "08754", source: "employer_site" }, { id: "o2", street: "90 Mill St", city: "Toms River", state: "NJ", zip: "08753", source: "employer_site" }] })]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
+      : /12 Harbor|90 Mill/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? "an offered location was typed before the person chose"
+      : null,
+  },
+  {
+    name: "paylocity: work history — never a guess: with the address table not there yet, or a confirmed address on file only for another employer, the block is left empty (never the home address), the posting waits, nothing sent",
+    job: { id: "selftest-paylocity-wh-guess", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4424?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4424?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE, { company: "Other Works Inc", title: "Clerk", location: "Trenton, NJ", start_date: "2016", end_date: "2018" }], [histRow({ employer_key: "other works", employer: "Other Works Inc", branch_key: "trenton|NJ", role_city: "Trenton", street: "5 Other Ave", city: "Trenton", postal_code: "08608" })]); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : /5 Other|Trenton|1 Main|Princeton|08540/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? `the work-history block was given ${JSON.stringify(PAYLOCITY_SEEN.wh)}`
+      : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
+      : null,
+  },
+  {
+    name: "paylocity: work history — with the private address table not there yet (migration not applied), the block stays the person's: nothing typed, nothing sent",
+    job: { id: "selftest-paylocity-wh-notable", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4425?mode=workhist`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4425?mode=workhist`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
+    before: () => { resetPaylocitySeen(); resetEmployerHistory(); histReset([FIXTURE_ROLE], null); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      o.status === "applied" || PAYLOCITY_SEEN.submits ? `it was sent (${PAYLOCITY_SEEN.submits})`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
+      : /\d/.test(String(PAYLOCITY_SEEN.wh?.line1 ?? "")) || PAYLOCITY_SEEN.wh?.zip ? `the work-history block was given ${JSON.stringify(PAYLOCITY_SEEN.wh)}`
       : null,
   },
   {

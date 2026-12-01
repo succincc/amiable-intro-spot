@@ -8998,6 +8998,16 @@ const HISTORY = { rows: undefined, roles: [], enriched: false };
 // Why a posting's previous-employer address waits for the person, by job.
 const HISTORY_WAIT = new Map();
 
+/** For the self-test: the next case reads the person's roles and stored addresses afresh. */
+export function resetEmployerHistory() {
+  HISTORY.rows = undefined;
+  HISTORY.roles = [];
+  HISTORY.enriched = false;
+  HISTORY_WAIT.clear();
+  ROLES = undefined;
+  ROLE_ROWS = [];
+}
+
 /** The employer's own site from the catalogue (never a hiring system's host), or null. */
 async function employerSite(role) {
   const name = String(role?.employer ?? "").replace(/[%*,()]/g, " ").trim();
