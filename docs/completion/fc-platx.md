@@ -121,6 +121,121 @@ which every Paylocity application reuses it. The County box (seen on 2 of the
 entries) is named as an address box in 76c2239, after this rehearsal; here it
 was already left empty for the person.
 
+## UKG accounts (owner decision 5: investigate; enable only after certification)
+
+Status: **researched in production (read-only); built and certified
+synthetically; OFF** (`UKG_ACCOUNTS` unset everywhere; no real account made).
+
+What the boards show a visitor (ukgprobe.mjs, icims.yml `probe=ukg`, runs
+46554966494 and 46555431299; 93 UKG postings on file across 63 boards; 3 boards
+looked at; links followed, every non-GET request aborted in the browser,
+nothing typed):
+
+- The posting offers only "Sign In" (and a third party's "Apply With
+  LinkedIn"); a Cloudflare Turnstile mark is on the posting page itself.
+- "Sign In" leads off the board to **one shared sign-in host for all three
+  boards**: an Auth0 Universal Login tenant (`/u/login`, its public
+  OpenID configuration on the same host). Sign-in: email + password,
+  "Sign in", "Sign up", "Create or reset your password", "Continue with
+  Google". Sign-up: email + password, "Continue", "Continue with Google".
+  Reset: email, "Continue".
+- **Every one of the three pages (sign-in, sign-up, reset) carries the
+  identity service's human-check machinery**: marks of reCAPTCHA, hCaptcha,
+  Arkose Labs, Cloudflare Turnstile, Friendly Captcha and Auth0's own
+  captcha (auth0-v2). Where they come from (46555431299): **only the
+  page's own inline code** (one inline script naming every provider); on
+  first view no challenge is drawn (0 captcha frames or widgets, 0 challenge
+  boxes, 0 captcha scripts loaded by address). That is Auth0 bot detection
+  configured on the tenant: risk-based, so a challenge can be drawn after
+  Continue on any attempt. Whether it fires on a submitted sign-up cannot be
+  known without submitting one, which is the owner's to approve.
+- No password rule and no "verify your email" wording on the first screen;
+  the earlier production logs (27 Nov, now expired) and the code's own
+  comments show a registration step on the board after sign-up
+  (`/AuthCode/Register`: first name, last name, terms).
+
+Is account creation a supported candidate flow? Yes in kind: UKG's own
+documentation identifies candidate job-board accounts by email address
+("Candidate Email Addresses in Recruiting and in UKG Pro", library.ukg.com;
+UKG's developer reference requires a unique email per candidate), and the
+board's sign-up is email + password on UKG's identity tenant. The candidate
+help pages themselves could not be read from here (library.ukg.com is not
+reachable from this sandbox).
+
+Why the accounts made earlier did not persist (two boards, eight tries,
+27 Nov): the logs are gone (Actions keeps 53 apply runs, oldest 30 Nov), so
+this is inferred, not proven. The sign-up is on a tenant with bot detection
+configured; the old flow logged "human checks loaded on its sign-up" and
+went on regardless, did not handle an emailed **code** (it waited only for a
+link), and read success from the board's next page. A sign-up silently
+refused by risk-based bot detection, or left at an unentered code, leaves
+exactly what was seen: no account, no mail, the sign-in refused. The one
+identity host shared by every UKG board also means the second board's
+sign-up meets "the user already exists" for the same email, which the flow
+then treats as a recovery case.
+
+Built (all behind `UKG_ACCOUNTS=1`, which stays off; `ukgflow.mjs`, apply.mjs
+`ukgAccount`):
+
+| Rule | Status |
+|---|---|
+| `UKG_ACCOUNTS=1` is the only switch: a hand-started `ats=ukg` lane no longer turns account-making on by itself (it did: `ATS_ONLY === "ukg"`) | implemented, tested (unit) |
+| Never in a rehearsal (`submit=false`), never without the person's `create_accounts` | implemented, tested (unit) |
+| A human check on the sign-in, sign-up, code or registration screen stops the flow before anything is typed (help_reason `captcha`): a captcha frame, widget, challenge box or captcha script loaded by address, or the screen's own words; the provider names inside the identity page's inline code alone do not stop it (on the real pages they are always there) | implemented, tested (synthetic) |
+| A locked/blocked account stops: no reset, no new sign-up, no retry | implemented, tested (synthetic) |
+| An emailed code read only from the person's own connected mailbox (existing verify-code path, `since` the sign-up), typed once; a refused or missing code stops | implemented, tested (synthetic) |
+| Never a third party's or single-sign-on button (Google/LinkedIn/Microsoft/Apple/SSO), even when it reads "Continue …" | implemented, tested (synthetic, unit) |
+| A password generated for each board alone (20 characters, never the person's own), saved sealed in `site_accounts` before it is sent | existing, tested (synthetic: the board got a 16+ character password that is not the person's, saved active) |
+
+Selftests (`SELFTEST_ONLY="ukg account"`; `slow`, run by name):
+6 of 6 PASS — sign-up with the emailed code and the board's
+registration, then the application sent once; sign-in with the saved account,
+sent once; a wrong code (typed once, stops); a locked account (no reset, no
+new sign-up, stops); a human check on the sign-in (nothing typed, `captcha`);
+switched off (nothing typed, no account). They are written as their own endings (`expect`), so
+UKG stays "2 working reader" in COVERAGE.md: the path is not proven in
+production.
+
+Security review of the flow:
+
+- Credentials: per-board generated passwords (`generatePassword`, 20
+  characters), registered as secrets so no log prints them, sealed at rest
+  where SEAL_KEY is set (`sealed.mjs`, existing) in `site_accounts` (own rows, RLS); the person's own
+  ApplyNow password is never used for UKG (unlike `portalPassword`, which
+  the owner allowed for other portals).
+- The emailed code is read through the panel's verify-code endpoint with the
+  engine key, from the person's own connected mailbox only, filtered by the
+  sign-in host and the time the sign-up was sent, never printed, used once
+  (`USED_CODES`).
+- Human checks: none is ever solved, clicked or waited out; any mark on the
+  screen stops the flow. No stealth, no proxy, no solving service.
+- Shared identity: one UKG identity host serves every board, so one account
+  per person per email is what UKG holds; the board key in `site_accounts`
+  is that host. A leaked UKG password exposes that UKG identity only.
+- Account recovery stays behind the person's own switch (`account_recovery`)
+  and `UKG_RESET=1`, at most once a week a board (unchanged).
+- Abuse limits: one attempt per posting per run (`UKG_SIGNED`), postings at
+  UKG one at a time; a stop is recorded and the employer rests (existing).
+- Residual risk: Auth0 bot detection is risk-based, so a challenge can appear
+  on any attempt; when it does, the posting is the person's. Terms of use of
+  each employer's board are the employer's and UKG's; automated account
+  creation on them has not been reviewed by counsel.
+
+What production certification would need (owner to approve first; not done):
+
+1. The owner's go-ahead to create **one** real account for the owner (not a
+   member) on **one** UKG board, with `UKG_ACCOUNTS=1` set for that single
+   hand-started run, `submit=false`, `max_jobs=1`. Creating the account is a
+   real-world action on a real employer's site even in a rehearsal; this
+   branch never does it.
+2. Watch, in that run's log: whether a human check is drawn at sign-up (then
+   UKG accounts stay the person's, permanently); whether the emailed code
+   arrives in the connected mailbox and is accepted; whether the board's
+   registration completes and the posting then offers Apply; whether a
+   second board signs in with the same account.
+3. Only if all of that holds: the coordinator asks the owner before
+   `UKG_ACCOUNTS` is turned on for anyone.
+
 ## Migration
 
 `supabase/migrations/20261203100000_employer_addresses.sql` — one table,
@@ -162,16 +277,20 @@ What the card shows:
 
 ## Tests (local, this branch)
 
-- `node unit.mjs`: all 855 passed (fc/int d469595 alone: 843; + P's fc/plat checks; + 12 here: employer history ×9, paylocity address kinds, platxprobe, adpmyjobs).
-- `APPLY_SELFTEST=1 SELFTEST_ONLY="paylocity: "`: 10 of 10 PASS (P's 5 unchanged; new: confirmed typed; exact branch typed; ambiguous asked and never typed; never a guess; table not there yet).
+- `node unit.mjs`: all 861 passed (fc/int d469595 alone: 843; + P's fc/plat checks; + 18 here: employer history ×9, paylocity address kinds and work-history entries, platxprobe, adpmyjobs, ukgflow ×4, ukgprobe). One check outside my block changed: the coverage check's UKG row now counts 8 selftest forms that end with the person (was 2), because the UKG account fixtures are written as their own endings.
+- `APPLY_SELFTEST=1 SELFTEST_ONLY="paylocity: "`: 10 of 10 PASS (P's 5; new: confirmed typed; exact branch typed; ambiguous asked and never typed; never a guess; table not there yet), the work-history fixture on production's ids.
+- `APPLY_SELFTEST=1 SELFTEST_ONLY="ukg account"`: 6 of 6 PASS (sign-up + emailed code + registration; sign-in; wrong code; locked; human check; switched off). UKG_ALL
 - vitest `src/lib/employeraddresses.test.ts`: 7 of 7.
+- Migration applied twice to a scratch Postgres 16 (idempotent); RLS checked: own rows only, another person sees 0 and changes 0, anon refused, a typed row without a street refused, rows gone with the login.
+- `node schemacheck.mjs`: 0 errors (employer_addresses "behind" in the generated types.ts, as every new table is until types are regenerated).
 - eslint: engine config clean on every touched .mjs; app config clean on the three new `src/lib` files; `tsc --noEmit` reports nothing in them.
-- `node coverage.mjs write`: Paylocity row now selftest 4 sent, 5 ending with the person.
+- `node coverage.mjs write`: Paylocity selftest 4 sent / 5 ending with the person; UKG stays "2 working reader".
 
 ## Owner decisions
 
-1. Apply the migration `20261203100000_employer_addresses.sql`. Until then every previous employer's address on Paylocity stays the person's and those postings wait.
-2. Whether an address `resolved` from the person's own town (one published location there) may be typed without the person's tap, as built, or should also wait for a one-time confirmation.
+1. Apply the migration `20261203100000_employer_addresses.sql` and give Lovable the prompt above. Until then every previous employer's address on Paylocity stays the person's and those postings wait (rehearsal 2).
+2. Whether an address `resolved` from the person's own town (the employer's only published location there) may be typed without the person's tap, as built, or should also wait for a one-time confirmation.
 3. Whether to add Overture places (read at runtime on the runner) as a second public source for employers whose own site publishes no schema.org address.
-4. Whether to queue ADP myjobs postings (`ADP_MYJOBS_SAVE=1`): they are read, but the application is ADP's sign-in, which stays the person's.
-5. iCIMS portal search pages answer every runner with a human check; no iCIMS board reader is possible within the rules. Postings keep coming from employers' own JobPosting pages.
+4. Whether to queue ADP myjobs postings (`ADP_MYJOBS_SAVE=1`): 1,256 read, 36 fresh and in reach; the application is ADP's sign-in, which stays the person's.
+5. iCIMS portal pages answer every runner with a human check; no iCIMS board reader is possible within the rules. Postings keep coming from employers' own JobPosting pages.
+6. UKG accounts: approve (or not) one real account for the owner on one UKG board, in one hand-started `submit=false` run with `UKG_ACCOUNTS=1`, to see whether Auth0's bot detection draws a challenge at sign-up and whether the emailed code arrives. Until then `UKG_ACCOUNTS` stays off.
