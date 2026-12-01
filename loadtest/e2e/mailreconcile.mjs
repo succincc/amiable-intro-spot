@@ -6,6 +6,8 @@
 //
 //   PGHOST=... PGPORT=... POSTGREST_BIN=... E2E_MIGRATIONS=1 node loadtest/e2e/mailreconcile.mjs
 import { spawnSync } from "node:child_process";
+
+import "../../quiet.mjs";
 const { ROOT, REST, stack, stopAll, psql } = await import("./stack.mjs");
 await stack(2, 1, {});
 const P1 = "00000000-0000-4000-8000-000000000001", P2 = "00000000-0000-4000-8000-000000000002";
