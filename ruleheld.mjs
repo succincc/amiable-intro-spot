@@ -19,7 +19,7 @@
  * out themselves included: once two were on record, each new posting set
  * out added one more, and the rule could hold an employer as long as it had
  * postings, whatever the portal did. Counted here, and by apply.mjs from
- * this module, only a check seen on a posting that was opened.
+ * this module (isSeen), only a challenge seen on a posting that was opened.
  *
  * Pure; every input a posting's own record. Exports for the reports and for
  * the answer audit (A1): ruleOf, sightingKind, isSighting, employerChecks,
@@ -56,6 +56,14 @@ export function sightingKind(job) {
 
 /** Whether a captcha row is evidence of a check on an opened posting (seen or unproven), never a rule's own set-out. Pure. */
 export const isSighting = (job) => ["seen", "unproven"].includes(sightingKind(job));
+/**
+ * Whether a captcha row is a challenge seen on an opened posting: what the
+ * employer-wide rules count (apply.mjs). An unproven one (a check's field
+ * present, the cause not shown) may be this program's own defect, as the
+ * door-email-step fix found: it is not evidence enough to set an employer
+ * out. Pure.
+ */
+export const isSeen = (job) => sightingKind(job) === "seen";
 
 /**
  * Per employer (lower-cased name), the captcha rows on record split by what
@@ -94,7 +102,8 @@ export function ruleHeld(job, ctx = {}) {
   if (ctx.handoff?.has(ats)) return "handed over at Submit";
   if (ctx.held?.has(ats)) return "system held by name";
   if (ats === "smartrecruiters" && ctx.systemRule?.smartrecruiters === "set out") return "system-wide";
-  const count = (m) => { const e = m?.get(co); return e ? (ctx.sightingsOnly ? e.sightings : e.all) : 0; };
+  // As apply.mjs counts on this branch: challenges seen on opened postings (sightingsOnly), or every captcha row (main before it).
+  const count = (m) => { const e = m?.get(co); return e ? (ctx.sightingsOnly ? e.seen : e.all) : 0; };
   if (count(ctx.checks14) >= 2) return "employer-wide";
   if (count(ctx.checks3) >= 3 && !((ctx.sentToday?.get(co) ?? 0) > 0)) return "employer resting at the claim";
   return null;
@@ -129,4 +138,20 @@ export function auditClass(job, ctx = {}) {
   }
   if (rule === "handed over at Submit") return { cls: "b", why: "the system is named in HANDOFF_SYSTEMS (its Submit meets a check): the owner's setting" };
   return { cls: "c", why: "set out with no evidence on record" };
+}
+
+/**
+ * Of the postings the employer-wide rule set out unopened, those to offer
+ * again once: their employer has fewer than two challenges seen on opened
+ * postings in the window (seen: Map of trimmed company name -> count, as
+ * apply.mjs counts it), never one offered for this before, and never one
+ * the guards say may have been sent (sentPerhaps, mayOfferAgain from
+ * submitgate.mjs, passed in). Pure.
+ */
+export function ruleEvidenceOffers(rows, seen, { key = "rule-evidence", sentPerhaps = () => false, mayOfferAgain = () => true, reofferColumn = true } = {}) {
+  return (rows ?? [])
+    .filter((r) => ruleOf(r) === "employer-wide" && !r.applied_at && !r.confirm_state && !r.submitted_at)
+    .filter((r) => (seen?.get(String(r.company ?? "").trim()) ?? 0) < 2)
+    .filter((r) => !sentPerhaps(r) && mayOfferAgain(r) && (!reofferColumn || r.reoffered_for !== key))
+    .map((r) => r.id);
 }
