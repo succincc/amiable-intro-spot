@@ -227,7 +227,8 @@ export function coverage(resumeText, terms) {
 /**
  * Whether the page itself names every word of a term (by a plain stem: the
  * word, or its root without a common ending, opening a word of the page).
- * "inventory management" is named by "managed the store's inventory";
+ * "inventory management" is named by "managed the store's inventory",
+ * "team leadership" by "team leader";
  * "Microsoft Excel" is not named by "spreadsheets", nor "logistics" by
  * "shipping": those are inferences, not the person's words.
  */
@@ -237,7 +238,7 @@ export function namesTerm(text, term) {
   const content = words.filter((w) => !["to", "of", "and", "the", "for", "in", "with", "a"].includes(w));
   if (!content.length) return false;
   return content.every((w) => {
-    const root = w.length > 6 ? w.replace(/(ations?|ments?|ings?|ions?|ed|es|s)$/, "") : w;
+    const root = w.length > 6 ? w.replace(/ship$/, "").replace(/(ations?|ments?|ings?|ions?|ers?|ed|es|s)$/, "") : w;
     return toks.some((t) => t === w || (root.length >= 4 && t.startsWith(root)));
   });
 }
