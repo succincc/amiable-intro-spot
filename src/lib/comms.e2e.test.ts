@@ -105,12 +105,16 @@ describe.skipIf(!REST)(`what cannot wait, for ${N} people at once`, () => {
     expect(sent).toEqual([]);
   });
 
-  it("as shipped the database says notices are not live: each person's urgent mail is recorded under them, measured, and nothing is sent", async () => {
+  it("recorded, not sent: each person's urgent mail is recorded under them, measured, and nothing is sent (as the database says: live once 20261201150000 is applied)", async () => {
     if (!migrated) return;
     sent.length = 0;
     const { noticesLive } = await import("@/lib/urgent.server");
-    expect(await noticesLive(admin)).toBe(false);
-    const counts = (await everyone((i) => pass(i, now))) as any[];
+    // Every migration applied (E2E_MIGRATIONS=1) includes the switch-on, so the
+    // database says live; the stack's own structure stops before it.
+    const live = await noticesLive(admin);
+    expect(live).toBe(process.env["E2E_MIGRATIONS"] === "1");
+    // This pass records only, either way: the next test is the first that sends.
+    const counts = (await everyone((i) => pass(i, now, live ? false : undefined))) as any[];
     for (const c of counts) expect(c).toMatchObject({ state: "done", live: false, noticed: 0, reminded: 0 });
     expect(sent).toEqual([]);
     for (let i = 0; i < N; i++) {
