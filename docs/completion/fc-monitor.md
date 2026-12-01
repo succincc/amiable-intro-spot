@@ -90,9 +90,9 @@ All three runs: `resolve.yml` dispatched on `fc/monitor` with `apply=false`, `re
 | Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | 711 refused (6.1%: 530 behind a wall, 147 without one, 34 rate limits), 195 robots.txt no (1.7%) |
 | Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | about 120 |
 
-Run 3 found the same shape on the next 11,668 domains: B 25 (0.2%), b 4, S 46, A 64, O 81, J 4, C 2,472 (21.2%), N 5,399 (46.3%), D 2,667 (22.9%), R 711 (6.1%), X 195 (1.7%); 543 handed on (143 found + 200 careers pages + 200 off-site).
-
 What the plain look found in run 1 (17,198 NJ domains, the priority counties first in s0; most are small businesses): a board the applier reads with openings on its own list (B) 113 (0.66%), such a board empty or unconfirmed (b) 13, a system with its own reader (S) 132, ADP/Paylocity/UKG (A) 229, another system (O) 356, own-site JobPosting within 30 days (J) 6, a careers page with nothing recognised (C) 4,553 (26.5%), nothing (N) 7,561 (44.0%), no answer (D) 3,026 (17.6%), refused (R) 946, robots.txt no (X) 263. Settled without a browser (B, b, S, A, O, J, R, X): 2,058 (12.0%); handed on to the resolver when it runs with apply=true: 493 (2.9%) plus at most 50 careers pages and 50 refused/robots sites a shard a run. The top-300 bench of agent C (natcold run 46539447244: boards 8%, other systems 34%) was the most promising 300 of the shortlist; the whole cold tier is far thinner, which is why the monitor hands on by evidence rather than by count.
+
+Run 3 found the same shape on the next 11,668 domains: B 25 (0.2%), b 4, S 46, A 64, O 81, J 4, C 2,472 (21.2%), N 5,399 (46.3%), D 2,667 (22.9%), R 711 (6.1%), X 195 (1.7%); 543 handed on (143 found + 200 careers pages + 200 off-site).
 
 These are counts of looks, not employers verified: a B is "a board seen whose own list answered with openings"; it becomes a verified careers page only once the resolver's name check (bestFeed) accepts it with apply=true, which none of these runs did.
 
