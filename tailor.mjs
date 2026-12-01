@@ -392,7 +392,7 @@ export function structureResume(text, profile = {}) {
     // apx-rec: "Title / Employer / City, ST / dates" as well as "Title / City, ST / Employer / dates":
     // a place is "City, ST" (or Remote/Hybrid). Before, the employer was printed as the place and the
     // city as the employer. Swapped only when exactly one of the two reads as a place.
-    const PLACE = /^(?:remote|hybrid|[A-Z][A-Za-z .'-]+,\s*[A-Z]{2}(?:\s+\d{5})?)$/;
+    const PLACE = /^(?:[Rr]emote|REMOTE|[Hh]ybrid|HYBRID|[A-Z][A-Za-z .'-]+,\s*(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|PR|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])(?:\s+\d{5})?)$/;
     if (PLACE.test(org) && !PLACE.test(place)) [place, org] = [org, place];
     if (DEGREE.test(title)) {
       education.push({ school: org, degree: title, dates: lines[d] });

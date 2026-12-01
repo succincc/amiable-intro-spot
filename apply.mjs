@@ -11469,8 +11469,9 @@ async function ownResumeFile(profile) {
 async function ensureTailored(job, profile) {
   // Their own resume, as it is: nothing is written for the posting.
   if (profile.tailor_resumes === false) { TAILORED.general++; return true; }
-  // apx-rec: a page written ahead (pretailor.mjs, tailor.yml) carries no record of who wrote it (the in-house page
-  // or the model's): its resume_submissions row says so ("smart-pretailored"), never "written by AI" by default.
+  // apx-rec: a page written before this attempt (pretailor.mjs in tailor.yml, or an earlier attempt that saved it)
+  // carries no record of who wrote it (the in-house page or the model's): its resume_submissions row says so
+  // ("smart-pretailored": written earlier, author not recorded), never "written by AI" by default.
   if (job.tailored_resume) { TAILORED.already++; job.resume_mode ??= "smart-pretailored"; return true; }
   // Mode D (resumemode.mjs): only where the person chose it, on their own key, within their own limit.
   const premium = await premiumIfChosen({ job, profile, roles: await allRoles(), db, log: console.log });

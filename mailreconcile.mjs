@@ -156,7 +156,8 @@ export function readBack(applyText = "", afterText = "") {
   const written = {};
   for (const o of answers) for (const [k, n] of Object.entries(o)) inc(written, k, Number(n) || 0);
   const answered = Object.values(written).reduce((a, b) => a + b, 0);
-  const refused = Object.entries(written).filter(([k]) => /refused|not on the database|unreadable/.test(k)).reduce((a, [, n]) => a + n, 0);
+  // A function that answered "held: ..." or "not found" wrote nothing: not a write.
+  const refused = Object.entries(written).filter(([k]) => /refused|not on the database|unreadable|held|not found/.test(k)).reduce((a, [, n]) => a + n, 0);
   const peopleApplied = (applyText.match(/^mailreconcile, \d+ days, APPLY:/gm) ?? []).length;
   const peopleAfter = (afterText.match(/^mailreconcile, \d+ days, report only:/gm) ?? []).length;
   const leftMoves = [...afterText.matchAll(/status changes the rules allow \(one an application\): (\d+)/g)].reduce((a, m) => a + Number(m[1]), 0);

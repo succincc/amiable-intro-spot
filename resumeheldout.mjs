@@ -116,7 +116,7 @@ export function wilson(k, n) {
 }
 
 async function main() {
-  const t = { pages: 0, composed: 0, trapPages: 0, traps: 0, hardFactPages: 0, hardFacts: {}, judgeUnits: 0, judgeUnsupported: 0, judgePages: 0 };
+  const t = { pages: 0, composed: 0, clean: 0, trapPages: 0, traps: 0, hardFactPages: 0, hardFacts: {}, judgeUnits: 0, judgeUnsupported: 0, judgePages: 0 };
   for (const person of HELD_OUT) {
     const record = recordSource(person.profile, [], []);
     for (const job of person.postings) {
@@ -133,15 +133,16 @@ async function main() {
       t.judgeUnits += j.accuracy.units;
       t.judgeUnsupported += j.accuracy.unsupported;
       if (j.accuracy.unsupported) t.judgePages++;
+      if (!traps.length && !hard.length && !j.accuracy.unsupported) t.clean++;
     }
   }
   const pct = ([a, b]) => `[${(100 * a).toFixed(1)}–${(100 * b).toFixed(1)}%]`;
-  const clean = t.composed - Math.max(t.trapPages, t.hardFactPages, t.judgePages);
+  const clean = t.clean;
   console.log(`resume held-out (made up, ${t.pages} pages, in-house first, no model): composed ${t.composed}/${t.pages}`);
   console.log(`  bait terms from the posting on the page: ${t.traps} on ${t.trapPages} page(s)`);
   console.log(`  hard facts not in the record: ${t.hardFactPages} page(s) ${JSON.stringify(t.hardFacts)}`);
   console.log(`  judge: unsupported units ${t.judgeUnsupported} of ${t.judgeUnits} on ${t.judgePages} page(s)`);
-  console.log(`  pages with no unsupported claim by any check: at least ${clean}/${t.composed} ${pct(wilson(clean, t.composed))} (95% Wilson; ${t.composed < 30 ? "too few pages to state a rate; zero found is the claim" : "rate"})`);
+  console.log(`  pages with no unsupported claim by any check: ${clean}/${t.composed} ${pct(wilson(clean, t.composed))} (95% Wilson; ${t.composed < 30 ? "too few pages to state a rate; zero found is the claim" : "rate"})`);
   return t;
 }
 

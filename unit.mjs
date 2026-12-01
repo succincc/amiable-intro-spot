@@ -10478,10 +10478,11 @@ if (process.features?.typescript) {
   const refused = readBack(`${per("APPLY", 2, 2)}\n  applied: {"rejection moved":1,"rejection refused 500":1}`, per("report only", 0, 0));
   const missing = readBack(`${per("APPLY", 2, 2)}\n  applied: {"mail_reconcile not on the database: nothing written":1}`, per("report only", 0, 0));
   const onePersonOnly = readBack(applyLog, per("report only", 0, 0));
+  const held = readBack(`${per("APPLY", 2, 2)}\n  applied: {"rejection moved":1,"rejection held: application not found":1}`, per("report only", 0, 0));
   check("mailreconcile read-back: DONE only when every planned write was answered, none refused, the function present, every person read again, and nothing left",
-    [done.ok, done.planned, done.answered, left.ok, left.leftMoves, refused.ok, refused.refused, missing.ok, onePersonOnly.ok, readBack("", "").ok,
+    [done.ok, done.planned, done.answered, left.ok, left.leftMoves, refused.ok, refused.refused, missing.ok, onePersonOnly.ok, readBack("", "").ok, held.ok, held.refused,
      /const pastInterview = filed && full\.reason === "an interview older than \(or undated against\) the rejection"\n\s+&& Date\.parse\(m\.received_at \?\? ""\) < Date\.parse\(rejectedAt\.get\(full\.job_id\) \?\? ""\);\n\s+if \(full\.action === "flag" && !pastInterview\) inc\(flags, full\.reason\);/.test(src)],
-    [true, 3, 3, false, 1, false, 1, false, false, false, true]);
+    [true, 3, 3, false, 1, false, 1, false, false, false, false, 1, true]);
   if (process.features?.typescript) {
     const rc = await import("./mailreconcile.mjs");
     const { planRejections } = await import("./rejectaudit.mjs");
@@ -10509,10 +10510,13 @@ if (process.features?.typescript) {
   const two = structureResume(tpl("Lakeport, PA", "Example Distribution Co."));
   const firm = structureResume(tpl("Smith & Jones, PA", "Lakeport, PA"));
   const both = structureResume(tpl("Harbor Point, PA", "Lakeport, PA"));
+  const remote = structureResume(tpl("Example Apps Inc", "Remote"));
+  const lawPc = structureResume(tpl("Remote", "Doe Law, PC"));
   check("resume reader: employer and place apart in either order (swapped only when exactly one reads as a place); a role stops at a section heading; an undated school under Education is education",
     [one.experience[0].company, one.experience[0].location, two.experience[0].company, two.experience[0].location, firm.experience[0].company, both.experience[0].company,
-     one.experience.at(-1).bullets.some((b) => /college/i.test(b)), one.education[0]?.school, one.education[0]?.degree],
-    ["Example Distribution Co.", "Lakeport, PA", "Example Distribution Co.", "Lakeport, PA", "Smith & Jones, PA", "Lakeport, PA", false, "Lakeport Community College", "Some college coursework"]);
+     one.experience.at(-1).bullets.some((b) => /college/i.test(b)), one.education[0]?.school, one.education[0]?.degree,
+     remote.experience[0].company, remote.experience[0].location, lawPc.experience[0].company, lawPc.experience[0].location],
+    ["Example Distribution Co.", "Lakeport, PA", "Example Distribution Co.", "Lakeport, PA", "Smith & Jones, PA", "Lakeport, PA", false, "Lakeport Community College", "Some college coursework", "Example Apps Inc", "Remote", "Doe Law, PC", "Remote"]);
   const H = await import("./resumeheldout.mjs");
   const { tailorFirst, recordSource } = await import("./inhousefirst.mjs");
   const { judgeResume } = await import("./resumejudge.mjs");

@@ -287,7 +287,8 @@ const CLOSED = re(
   "\\b(?:client|company|employer|department|team) (?:has |have )?(?:pulled|withdrawn|withdrew|cancell?ed) the (?:role|position|contract|requisition|req|job|opening)\\b|\\b(?:role|position|job|contract) is off the table\\b",
   // H6 (apx-rec): the employer by name ("Example Co has withdrawn the Store Manager opening due to budget changes");
   // the job named before its noun, never an alert, a board or a fair; never "you have withdrawn".
-  "(?<!\\byou )\\b(?:has|have) (?:pulled|withdrawn|withdrew|cancell?ed) the\\b[^.!?]{0,40}?\\b(?:role|position|requisition|opening|vacancy|job posting)\\b(?! (?:alert|alerts|board|fair|newsletter))",
+  // Never an interview, a call or a test cancelled "for the X role": that is not the job withdrawn.
+  "(?<!\\byou )\\b(?:has|have) (?:pulled|withdrawn|withdrew|cancell?ed) the\\b(?:(?!\\b(?:interview|interviews|screen|screening|call|meeting|chat|conversation|appointment|assessment|test|visit|session|for)\\b)[^.!?]){0,40}?\\b(?:role|position|requisition|opening|vacancy|job posting)\\b(?! (?:alert|alerts|board|fair|newsletter))",
 );
 
 /** No decision yet: still reviewing, on hold for now, a timeline, a step in the review. */
