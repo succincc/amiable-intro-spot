@@ -200,7 +200,14 @@ jobs:
           # --with-deps installs system libraries, which live outside the
           # cached directory and so are needed even on a hit; the browser
           # download itself is skipped when it is already there.
-          npx playwright install --with-deps chromium
+          # Ubuntu's package servers time out now and then (1 Dec: two lanes of
+          # a round lost to "Could not wait for server fd"); three tries, a pause between.
+          for try in 1 2 3; do
+            if npx playwright install --with-deps chromium; then break; fi
+            if [ "${try}" = 3 ]; then exit 1; fi
+            echo "browser install failed (try ${try} of 3); again in $((try * 30)) s"
+            sleep $((try * 30))
+          done
           # pdftotext: the resume PDF is read back as a parser would read it.
           command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
           # apply.mjs runs from the repo root and imports "playwright", so the
@@ -350,7 +357,14 @@ jobs:
           # --with-deps installs system libraries, which live outside the
           # cached directory and so are needed even on a hit; the browser
           # download itself is skipped when it is already there.
-          npx playwright install --with-deps chromium
+          # Ubuntu's package servers time out now and then (1 Dec: two lanes of
+          # a round lost to "Could not wait for server fd"); three tries, a pause between.
+          for try in 1 2 3; do
+            if npx playwright install --with-deps chromium; then break; fi
+            if [ "${try}" = 3 ]; then exit 1; fi
+            echo "browser install failed (try ${try} of 3); again in $((try * 30)) s"
+            sleep $((try * 30))
+          done
           # pdftotext: the resume PDF is read back as a parser would read it.
           command -v pdftotext >/dev/null || sudo apt-get install -y -q poppler-utils >/dev/null 2>&1 || true
           # apply.mjs runs from the repo root and imports "playwright", so the
