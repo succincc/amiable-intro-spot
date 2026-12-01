@@ -310,7 +310,27 @@ R.push(
   ["interview", "Interview update", "We regret to inform you that your interview has been rescheduled to Friday at 10 AM. The video link is unchanged."],
   ["receipt", "Application received - {role}", "We regret that we are not able to respond to each applicant personally. Thank you for applying; your application has been received."],
   ["interview", "Your interview on Monday", "We regret to inform you that we are unable to proceed with your interview on Monday because the manager is ill. Please pick another time using the link below."],
-  ["offer", "Offer: {role}", "Hi Sam, we are delighted to extend an offer for the {role} position. If you decide not to accept, please let us know by Friday."],
+  ["offer", "Offer: {role}", "Hi Sam, we are delighted to extend an offer for the {role} position. If you decide not to accept, please let us know by Friday."],  // Third review (1 Dec 2026): look-alikes written to attack the phrases added for the
+  // second held-out set, measured before those phrases were narrowed (the first version
+  // read 4 of 17 right; f08f6b6 read 10; main 13). The first is an offer the older reader
+  // read as a rejection that would close an application at interview.
+  ["offer", "Good news", "Hi Sam, we will be extending you an offer for the {role} role. Details to follow."],
+  ["interview", "Next steps", "We will be offering you an interview for the {role} position next week. Please send your availability."],
+  ["receipt", "Application received", "Thank you for applying. Once we have filled this position, we will notify all applicants of the outcome."],
+  ["receipt", "Thanks for applying to {co}", "Thank you for applying. If you wish to be removed from consideration at any time, reply to this email."],
+  ["receipt", "Your application", "Thank you for your application. Please note we are not in a position to offer visa sponsorship for this role."],
+  ["other", "We missed you!", "Sorry you did not make it to our career fair. Thank you for registering; here is the recording."],
+  ["other", "Payment", "Thank you for your order. You did not proceed with the payment, so your cart is saved."],
+  ["receipt", "Application received", "Thank you for applying. Positions will not be filled until the posting closes on 15 January."],
+  ["receipt", "Thanks for applying", "Thank you for applying. If selected for an interview, a recruiter will contact you."],
+  ["other", "Showroom", "Thanks for your interest! We'd love to have you in for a tour of our new showroom this weekend."],
+  ["other", "20% off", "We're pleased to offer you 20% off your next order. Thank you for being a customer."],
+  ["other", "Upgrade", "We'd love to offer you the chance to upgrade to Premium. Thank you for your interest."],
+  ["other", "Your fitness challenge is ready", "Your 30-day fitness challenge is ready! Start today."],
+  ["other", "Typing test", "Take our free typing test and see how fast you are."],
+  ["recruiter_inquiry", "Opportunity", "Hi Sam, I came across your profile and I'm hiring for a {role} at {co}. Are you open to a quick chat? If not, no worries, I'll be in touch about future roles."],
+  ["other", "Exchange rates", "The exchange rate is not in your favor this week. Thank you for using our service."],
+  ["receipt", "Application received", "Thank you for applying. We will not be hiring for this role until the new year, but your application has been received."],
 );
 
 // HELD OUT: written after the rules above were tuned on R, and measured once
