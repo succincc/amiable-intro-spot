@@ -204,6 +204,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AP_DB_MAX_REQUESTS: "200"
         run: node forusers.mjs catsummary.mjs || echo "the panel's numbers not kept this time; it counts them itself"
+      # The queue watchdog (watchdog.mjs, fc/ops): why each eligible posting is
+      # not progressing, per person, in counts, and the per-person summary kept
+      # in panel_summary (beside the Companies numbers) for the panel. Runs only
+      # while the repository variable WATCHDOG_SAVE is 1 (off until the first
+      # report-only pass, stuck.yml part=watchdog, has been read). Never
+      # recovers anything from here (--apply is by hand only).
+      - name: Queue watchdog, per person (counts; the summary kept)
+        if: always() && vars.WATCHDOG_SAVE == '1'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          WATCHDOG_SAVE: ${{ vars.WATCHDOG_SAVE || '0' }}
+          AP_DB_MAX_REQUESTS: "60"
+        run: node forusers.mjs watchdog.mjs || echo "watchdog not reported this time"
       - name: Hand on to applying
         if: always() && github.event.inputs.then_apply == 'true'
         env:

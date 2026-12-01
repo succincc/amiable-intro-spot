@@ -6,9 +6,15 @@ name: stuck
 
 on:
   workflow_dispatch:
+    inputs:
+      part:
+        description: "all (every step), watchdog (the queue watchdog alone), or maintenance (the registry and the day's report alone)"
+        required: false
+        default: "all"
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   stuck:
@@ -20,6 +26,7 @@ jobs:
         with:
           node-version: "20"
       - name: What each waiting posting is waiting for
+        if: ${{ github.event.inputs.part == 'all' || github.event.inputs.part == '' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -27,9 +34,38 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs stuck.mjs
       - name: What the records say to improve next, with the evidence
+        if: ${{ github.event.inputs.part == 'all' || github.event.inputs.part == '' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs improve.mjs
+      # The queue watchdog (watchdog.mjs, fc/ops): every eligible posting not
+      # sent, by why it is not progressing, per person. Report only: recovery
+      # (--apply) is never passed from a workflow. Counts and classes only.
+      - name: Queue watchdog, per person (counts only; changes nothing)
+        if: ${{ github.event.inputs.part != 'maintenance' }}
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          # Each person's process at most this many database requests (dbuse.mjs); about 8 a person.
+          AP_DB_MAX_REQUESTS: "60"
+        run: node forusers.mjs watchdog.mjs
+      # The maintenance registry and the day's operations report (maintreg.mjs,
+      # fc/ops): GitHub's record of production's runs and each person's stored
+      # outcomes, in counts; the registry as JSON and the report as Markdown in
+      # this run's summary. Performs nothing.
+      - name: Maintenance registry and the day's operations report (counts only; changes nothing)
+        if: ${{ github.event.inputs.part != 'watchdog' }}
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          # The whole process at most this many database requests (dbuse.mjs); about 17 a person.
+          AP_DB_MAX_REQUESTS: "600"
+        run: node --import ./quiet.mjs --import ./dbuse.mjs maintreg.mjs --daily

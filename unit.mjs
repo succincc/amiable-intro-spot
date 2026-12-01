@@ -8345,5 +8345,87 @@ if (process.features?.typescript) {
     [cs.countIn("0-0/3763"), cs.countIn("*/2400"), cs.countIn(""), cold.source, cold.as_of, cold.all.employers, cold.nj.employers_with_website, cs.coldFrom({}), tally.stored, tally.estimated, tally.unclassified, /estimate/.test(tally.source), cs.classTally([], null).source, body.mine.source, body.catalogue],
     [3763, 2400, null, "published-release manifest", "2026-11-30T23:58:54Z", 3305552, 165223, null, { dns_failure: 1 }, { access_denied: 1 }, 1, true, null, "production measurement", null]);
 }
+{
+  // fc/ops: the queue watchdog (watchdog.mjs). Every class on its synthetic fixtures (loadtest/ops/watchdog-fixtures.json):
+  // class, sub-reason and recovery as the claim's own rules and the applier's own paths say; nothing past begin_submit is
+  // ever offered for recovery; the answer loops by kind only; the panel_summary part merged beside the others, ids kept out.
+  process.env.WATCHDOG_IMPORT_ONLY = "1";
+  const w = await import("./watchdog.mjs");
+  const { fixtureRows, fixtureSent } = await import("./loadtest/ops/fixtures.mjs");
+  const fx = JSON.parse((await import("node:fs")).readFileSync(new URL("./loadtest/ops/watchdog-fixtures.json", import.meta.url), "utf8"));
+  const now = Date.parse(fx.now);
+  const rows = fixtureRows(fx, now);
+  const ctx = w.contextFor({ rows, sent: fixtureSent(fx, now), profile: fx.context.profile, config: fx.context.config, now, env: {} });
+  const got = fx.rows.map((r) => { const c = w.postingClass(rows.find((x) => x.id === r.id), ctx); return [r.id.slice(-2), c.cls, c.sub.startsWith(r.want[1]), c.recover]; });
+  check("ops: watchdog: every fixture posting in its class, with its sub-reason and recovery", got, fx.rows.map((r) => [r.id.slice(-2), r.want[0], true, r.want[2]]));
+  check("ops: watchdog: every class is exercised by a fixture", w.CLASSES.filter((c) => !fx.rows.some((r) => r.want[0] === c)), []);
+  // The person's switches: autopilot off, the day's cap, and no claim at all in a day are what hold a claimable posting.
+  const claimable = rows.find((r) => r.id.endsWith("25"));
+  const off = w.contextFor({ rows, sent: [], profile: { autopilot: false }, config: fx.context.config, now, env: {} });
+  const capped = w.contextFor({ rows, sent: Array.from({ length: 30 }, () => ({ company: "x", ats: "workday", applied_at: new Date(now - 3_600_000).toISOString() })), profile: { autopilot: true }, config: fx.context.config, now, env: {} });
+  const idle = w.contextFor({ rows: rows.filter((r) => r.status === "queued" && !r.attempts && r.status !== "applying"), sent: [], profile: { autopilot: true }, config: fx.context.config, now, env: {} });
+  check("ops: watchdog: a claimable posting is held by the person's switch, the cap, or no claim in 24 hours",
+    [w.postingClass(claimable, off).sub, w.postingClass(claimable, capped).sub, w.postingClass(claimable, idle).sub.startsWith("no claim for this person in 24 hours")],
+    ["autopilot off (the person's switch)", "the day's cap reached", true]);
+  const s = w.summarize(rows, ctx, { resume_pending: 4 });
+  const patches = w.recoveryPatches(s.ids, { now: "T", staleBefore: "S" });
+  const pressedIds = rows.filter((r) => w.pastBeginSubmit(r) || r.help_reason === "submitting").map((r) => r.id);
+  check("ops: watchdog: recovery only through the existing paths, never a posting past begin_submit, every PATCH guarded by its own filter",
+    [Object.keys(s.recoverable_now).sort(), patches.some((p) => pressedIds.some((id) => p.path.includes(id))), patches.every((p) => /submitted_at=is\.null/.test(p.path)), patches.find((p) => p.key === "left-in-hand")?.body.status, patches.find((p) => p.key === "wall-second-pass")?.body.attempts, Object.keys(w.RECOVERY).sort()],
+    [["left-in-hand", "mail-wait", "model-allowance", "rule-evidence", "wall-second-pass"], false, true, "queued", 2, ["left-in-hand", "mail-wait", "model-allowance", "rule-evidence", "wall-second-pass"]]);
+  const loops = w.answerLoops(rows);
+  check("ops: watchdog: a question holding three postings is one repeated answer-resolution failure, by kind only",
+    [loops.questions, loops.stops, Object.keys(loops.byKind), JSON.stringify(loops).includes("sponsorship for employment")], [1, 3, ["topic sponsorship"], false]);
+  const saved = w.savedPart(s);
+  const body = w.mergedBody({ v: 1, mine: { employer_records: 3 }, watchdog: { old: true } }, "watchdog", saved);
+  const lines = w.reportLines(s).join("\n");
+  check("ops: watchdog: the kept part has counts and no ids, merged beside the Companies numbers; the log names no employer and no question",
+    [Object.keys(saved).includes("ids"), body.mine.employer_records, body.watchdog.eligible, body.watchdog.old, JSON.stringify(saved).length < 65536, /Alder|Cedar|Juniper|sponsorship for/.test(lines + JSON.stringify(saved)), s.headline, saved.resume_pending],
+    [false, 3, 31, undefined, true, false, "requeue_loop: 6 of 31", 4]);
+  // Without jobs.reoffered_for (as apply.mjs): no wall-second-pass, no reoffer marks written; a hold on a stale claim is never moved.
+  const noMark = w.contextFor({ rows, sent: fixtureSent(fx, now), profile: fx.context.profile, config: fx.context.config, now, env: {}, reofferColumn: false });
+  const wall = rows.find((r) => r.id.endsWith("18"));
+  const s2 = w.summarize(rows, noMark);
+  const p2 = w.recoveryPatches(s2.ids, { now: "T", staleBefore: "S", reofferColumn: false });
+  check("ops: watchdog: without the reoffer column no wall-second-pass and no reoffer marks; every recovery filter refuses a held posting",
+    [w.postingClass(wall, noMark).recover, p2.some((p) => p.key === "wall-second-pass"), p2.some((p) => "reoffered_for" in p.body), patches.every((p) => /send_hold=is\.null/.test(p.path))],
+    ["none", false, false, true]);
+  process.env.CATSUMMARY_IMPORT_ONLY = "1";
+  const cs = await import("./catsummary.mjs");
+  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily"]);
+}
+{
+  // fc/ops: the maintenance registry and the day's report (maintreg.mjs): cron schedules read and counted (commented-out
+  // ones are not schedules), a timed workflow whose cron never fired, failing workflows, broken adapters, mail, credentials
+  // (counts only), stale claims with their existing automatic path, thresholds configurable; the report labels each figure.
+  process.env.MAINTREG_IMPORT_ONLY = "1";
+  const m = await import("./maintreg.mjs");
+  const day = Date.parse("2026-11-30T00:00:00Z"), to = day + 86_400_000;
+  check("ops: maintenance: cron fields and firings", [m.expectedFirings("7,37 * * * *", day, to), m.expectedFirings("26 */3 * * *", day, to), m.expectedFirings("49 0,4,8,12,16,20 * * *", day, to), m.expectedFirings("17 5 * * 0", day, to), m.cronMatches("0-10/5 1 * * *", new Date("2026-11-30T01:05:00Z")), m.schedulesIn('on:\n  schedule:\n    - cron: "7,37 * * * *"\n  #   - cron: "17 9 * * *"\n')], [48, 8, 6, 0, true, ["7,37 * * * *"]]);
+  const at = (h) => new Date(day + h * 3_600_000).toISOString();
+  const runs = [
+    ...Array.from({ length: 6 }, (_, i) => ({ path: ".github/workflows/health.yml", event: "workflow_dispatch", status: "completed", conclusion: "success", created_at: at(i), run_started_at: at(i), updated_at: at(i + 0.05) })),
+    ...Array.from({ length: 8 }, (_, i) => ({ path: ".github/workflows/apply.yml", event: "schedule", status: "completed", conclusion: i < 3 ? "failure" : i === 3 ? "cancelled" : "success", created_at: at(i * 3), updated_at: at(i * 3 + 1) })),
+    { path: ".github/workflows/mail.yml", event: "schedule", status: "completed", conclusion: "success", created_at: at(1), updated_at: at(1.1) },
+  ];
+  const crons = new Map([["health.yml", ["7,37 * * * *"]], ["apply.yml", ["26 */3 * * *"]], ["mail.yml", ["17 * * * *"]]]);
+  const wf = m.workflowStats(runs, crons, { from: day, to });
+  const person = { stale_claims: 2, interrupted: 1, login_stops: 1, stops_by_ats: { oracle: 7 }, sent_by_ats: { workday: 3 }, queued: 40, queued_untouched: 5, companies: 10, companies_failing: 1, mail: { status: "error", hours_since: 1 }, google_error: true, accounts_by_status: { active: 3, failed: 1 } };
+  const e = m.registryEntries({ workflows: wf, people: [person, { ...person, google_error: false, stale_claims: 0 }] });
+  const by = Object.fromEntries(e.map((x) => [x.id, x]));
+  check("ops: maintenance: registry entries by severity, cause, recoverability and people touched; nothing performed",
+    [by["scheduler:health.yml"]?.severity, by["scheduler:mail.yml"]?.severity, by["scheduler:apply.yml"], by["workflow-failing:apply.yml"]?.severity, by["workflow-interrupted:apply.yml"]?.recoverability, by["queue:stale-claims"]?.affected_people, /leftInHand/.test(by["queue:stale-claims"]?.auto), by["adapter:oracle"]?.severity, by["credentials:mailbox"]?.affected_people, by["mail:processing"]?.affected_people, by["signin:accounts"]?.evidence.accounts, e[0].severity, e.every((x) => x.severity && x.cause && x.recoverability && x.recommendation)],
+    ["high", "medium", undefined, "high", "automatic (existing path)", 1, true, "high", 1, 2, 2, "high", true]);
+  check("ops: maintenance: cron's own day rules (7 is Sunday; both day fields restricted: either)", [m.expectedFirings("0 5 * * 7", day, to), m.cronMatches("0 5 1 * 1", new Date("2026-12-07T05:00:00Z")), m.cronMatches("0 5 1 * 1", new Date("2026-12-01T05:00:00Z")), m.cronMatches("0 5 1 * 1", new Date("2026-12-02T05:00:00Z"))], [0, true, true, false]);
+  const nulls = m.dailyMarkdown({ date: "2026-11-30", window_h: 24, people: [{ sent: null, confirmed: null, queued: null }], workflows: {}, entries: [] });
+  check("ops: daily report: a count nobody's round took reads not measured, never 0", [/\| Applications submitted by ApplyNow \| not measured \| not measured \|/.test(nulls), /\| Qualified opportunities queued \| not measured/.test(nulls)], [true, true]);
+  check("ops: maintenance: thresholds are configurable", [m.thresholds({}).adapterStops, m.thresholds({ MAINT_ADAPTER_STOPS: "10" }).adapterStops, m.registryEntries({ workflows: {}, people: [person] }, { MAINT_ADAPTER_STOPS: "10" }).some((x) => x.id === "adapter:oracle")], [5, 10, false]);
+  const md = m.dailyMarkdown({ date: "2026-11-30", window_h: 24, people: [{ sent: 3, confirmed: 2, queued: 40, summary: { watchdog: { by_class: { answer_wait: 5, claimable: 2 }, answer_loops: { questions: 1 }, resume_pending: 7 }, mine: { employer_records: 120 } } }, { sent: 0, confirmed: 0, queued: 1, summary: null }], workflows: wf, entries: e, prev: { employers: 100 }, premiumCalls: 0 });
+  check("ops: daily report: production, estimate and not-measured labels; figures from the counts; no synthetic figure",
+    [/\| Applications submitted by ApplyNow \| 3 \| production \|/.test(md), /\| Candidate interventions needed \(answers, held sends\) \| 5 \| production \|/.test(md), /\| Employer records \(discovery\) \| 120 \(\+20 since the last report\)/.test(md), /\| Mail accuracy \| not measured/.test(md), /\| Database answering, share of probes \(estimate: probes passed \/ probes\) \| 100% \| estimate \|/.test(md), /synthetic/i.test(md.replace("Nothing synthetic is included.", "")), /too few to tell/.test(md)],
+    [true, true, true, true, true, false, true]);
+  const blind = m.dailyMarkdown({ date: "2026-11-30", window_h: 24, people: [], workflows: {}, entries: [], github: false });
+  check("ops: daily report: without GitHub's record, workflow failures and database health are not measured, never zero", [/\| Workflow failures \| not measured/.test(blind), /\| Database health \(health\.yml probes passed\) \| not measured/.test(blind)], [true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
