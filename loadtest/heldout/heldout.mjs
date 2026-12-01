@@ -13,9 +13,8 @@
 // Pure functions only: no database, no network, no browser. Run:
 //   node loadtest/heldout/heldout.mjs
 // Every case here PASSES on main 8c1c978; unit.mjs runs this file (its last block).
-// Cases that FAIL on main (defects)
-// are in loadtest/heldout/defects.mjs, which no workflow and no unit check
-// runs; defects.mjs is not run by unit.mjs or checks.yml.
+// Cases that FAIL on main (defects) are in loadtest/heldout/defects.mjs,
+// which no workflow and no unit check runs.
 import { sponsorshipAnswer, compoundAnswer, personOnly, machineAssumed } from "../../screening.mjs";
 import { statementAnswer, PERSON_TOPIC } from "../../factgate.mjs";
 import { sponsorshipNowOrLater } from "../../options.mjs";

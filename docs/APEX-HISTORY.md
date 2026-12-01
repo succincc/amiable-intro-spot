@@ -141,6 +141,13 @@ actually claim (apply.mjs ~17500-17670):
 3. **Different moments.** The watchdog's 204 (11:32 AM verify) is larger than the whole queue later
    reported (168), so part of the gap is time; a single read giving both numbers is needed.
 
+**Corroborated independently by agent ATS** (branch `apx/ats` a2965ab, read-only review by QA): ATS
+found the same mechanism in production logs ("54 postings at three resting employers (the newest)
+filled the page and 96 others the rules take were never reached", verify 46692452587) and pages
+past held rows (`claimpage.mjs`, `CLAIM_PAGES`), with a per-rule count in the lane's last line in
+place of "nothing was waiting". QA's mismatch 2 (trialScope vs claimVerdict on `ats` values such as
+`jobposting`/`unknown`) is not covered by that change.
+
 Exact read-only production request (for the coordinator): one `verify.yml` run on main with its
 watchdog report (read-only, the same as 46692452587; about 5 requests, ~600 rows read, 0 written),
 started within 5 minutes after a scheduled apply round, and that round's "other" and "workday"
