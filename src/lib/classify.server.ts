@@ -100,7 +100,7 @@ const RECRUITING = re(
 // Rejections and cancellations, read on the sentences that decide something
 // ---------------------------------------------------------------------------
 //
-// A corpus of 213 fictional messages (loadtest/mail-corpus.mjs) found the
+// A corpus of 222 fictional messages (loadtest/mail-corpus.mjs) found the
 // older single rule missing more than half of the ways employers say no ("we
 // have chosen to move ahead with another candidate", "the role has been
 // offered to another candidate", "your application was not shortlisted",
@@ -159,13 +159,15 @@ const REJECT = re(
   // "you were not selected", "your application was not shortlisted", "Status: Not Selected"
   "\\b(?:you|your (?:application|candidacy|profile|resume|r.sum.|submission))\\b[^.!?]{0,50}\\bnot (?:been )?(?:selected|shortlisted|chosen|successful|considered further|progressed|advanced|among)\\b",
   "\\b(?:status|decision|outcome)\\b[^.!?\\n]{0,50}(?::|to|is)\\s*(?:not selected|not moving forward|rejected|declined|unsuccessful|no longer under consideration|not hired)\\b",
-  "\\b(?:were|was|been|is) (?:unsuccessful|not successful)\\b",
+  "\\b(?:you|application|candidacy|submission|applicant)\\b[^.!?]{0,40}\\b(?:were|was|been|is|has been) (?:unsuccessful|not successful)\\b|\\bnot been successful\\b",
   "\\bunsuccessful (?:in|on) (?:being|this|your)\\b",
   "\\bnot among (?:them|those|the (?:candidates|applicants|finalists))\\b",
   // "we will not be moving forward", "we won't be progressing your application", "we are not able to move you forward"
-  "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:moving|proceeding|progressing|advancing|continuing|taking|considering|inviting|offering|pursuing|extending|scheduling|able to (?:offer|move|proceed|progress|advance|consider|invite))\\b",
-  "\\b(?:are|were|am|['’]re|is) (?:not|unable) (?:able )?to (?:move|progress|proceed|continue|advance|offer|invite)\\b|\\bnot able to (?:move|progress|proceed|offer|advance) (?:you|your|forward|with)\\b",
-  "\\bunable to (?:offer|move|proceed|progress|advance|invite|extend)\\b",
+  "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:moving|proceeding|progressing|advancing|continuing) (?:forward|ahead|further|with (?:you|your)|you|your|(?:on )?(?:to|into) the (?:next|final|interview))\\b",
+  "\\b(?:will not|won['’]?t|will no longer|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be (?:taking|considering|inviting|offering|pursuing|extending|progressing|advancing) (?:you|your|it further)\\b|\\bbe (?:offering|extending) (?:you )?an? (?:offer|interview|position)\\b",
+  "\\b(?:will not|won['’]?t|cannot|can['’]?t|can not|are not|aren['’]?t|is not|isn['’]?t) be able to (?:offer you|move (?:you|your|forward)|proceed with your|progress your|advance your|invite you|consider your)\\b",
+  "\\b(?:are|were|am|['’]re|is) (?:not|unable) (?:able )?to (?:move (?:you|your|forward|ahead)|progress (?:you|your)|proceed with (?:you|your)|continue with (?:you|your)|advance (?:you|your)|offer you|invite you)\\b|\\bnot able to (?:move|progress|proceed|advance) (?:you|your|forward|with your)\\b",
+  "\\bunable to (?:offer you|move (?:you|your|forward|ahead)|proceed with (?:you|your)|progress (?:you|your)|advance (?:you|your)|invite you|extend (?:you )?an offer)\\b",
   "\\bnot (?:to )?(?:move|moving|proceed|proceeding|progress|progressing|advance|advancing|continue|continuing)(?:ing)? (?:you|your|forward|ahead|further|with your)\\b",
   "\\bnot (?:be )?(?:taking|take) (?:it|your application|this) (?:any )?further\\b",
   "\\bnot (?:be )?consider(?:ed|ing)? (?:your application |you )?(?:any )?further\\b",
@@ -177,10 +179,10 @@ const REJECT = re(
   "\\bwe (?:regret|are sorry|['’]re sorry) (?:to (?:inform|share|let you know|tell you|advise|say)|that)\\b",
   "\\b(?:i|i['’]m|i am) (?:sorry|afraid) to (?:share|say|let you know|tell you|inform)\\b",
   "\\bi wish i had better news\\b",
-  "\\bunfortunately\\b[^.!?]{0,100}\\b(?:not|won['’]?t|n['’]t|unable to (?:offer|move|proceed|progress)|another candidate|other (?:candidates|applicants)|someone else|been filled|pass\\b|declined|unsuccessful|decided)",
+  "\\bunfortunately\\b[^.!?]{0,100}\\b(?:not (?:be )?(?:moving|proceeding|progressing|selected|successful|shortlisted|advancing|offer(?:ing)? you)|won['’]?t be (?:moving|progressing|proceeding|offering|inviting)|another candidate|other (?:candidates|applicants)|someone else|been filled|(?:going|decided) to pass|declined|unsuccessful|decided)",
   "\\b(?:going|decided|have|need|will) to pass\\b|\\bpass (?:on your|at this time)\\b",
   "\\b(?:go|going|move|moving|went) (?:in )?(?:a different|another) (?:direction|way)\\b|\\bgo another way\\b",
-  "\\b(?:keep|continue) (?:looking|searching)\\b|\\bcontinue (?:our|the) search\\b",
+  "\\b(?:decided|chosen|chose|going|plans?|planning|opted) to (?:keep|continue) (?:looking|searching|interviewing|our search|the search)\\b",
   "\\b(?:does|do|did) not (?:meet|match) (?:the |our )?(?:minimum |basic )?(?:qualifications|requirements|criteria)\\b",
   "\\bnot (?:closely )?(?:enough|sufficiently)\\b[^.!?]{0,40}\\b(?:match|aligned?|suited)\\b|\\bdoes not match the requirements\\b|\\bclosely enough to proceed\\b",
   "\\b(?:candidates?|applicants?|others|profiles?)\\b[^.!?]{0,40}\\b(?:more closely|better|closer|more directly) (?:match|align|suit|fit|meet|suited|aligned|qualified)",
@@ -222,6 +224,8 @@ const STATUS_UPDATE = re(
   "\\b(?:will|we['’]ll) (?:update you|let you know the outcome|be in touch regarding next steps|reach out about next steps|update you on next steps)\\b",
   "\\b(?:withdrawn|withdrew) your application\\b|\\byou have withdrawn\\b",
   "\\binterview (?:has been |was )?(?:rescheduled|postponed)\\b|\\b(?:move|reschedule|postpone) your interview\\b",
+  "\\b(?:interview|call|meeting|appointment)\\b[^.!?]{0,60}\\b(?:has been|was) (?:cancell?ed|postponed)\\b",
+  "\\bwill not be scheduling interviews until\\b|\\bnot (?:be )?(?:scheduling|holding) interviews (?:until|before)\\b",
   "\\b(?:working through|reviewing) (?:them|applications|all applications)\\b",
 );
 
@@ -250,10 +254,10 @@ export function isColdInquiry(subject?: string | null, body?: string | null): bo
 
 /** A job board's alert, a newsletter, an event: mail about jobs, not about an application. */
 const JOB_ALERT = re(
-  "\\bjob alert\\b|\\bnew jobs?(?: for you| near you)?\\b|\\bjobs? (?:you (?:may|might) (?:like|be interested in))\\b",
+  "\\bjob alert\\b|\\b(?:\\d+ )?new jobs\\b|\\bnew jobs? (?:for you|near you|alert)\\b|\\bjobs? (?:you (?:may|might) (?:like|be interested in))\\b",
   "\\brecommended (?:jobs?|roles?|for you)\\b|\\bsimilar (?:jobs|roles)\\b|\\bjob digest\\b|\\b(?:picked|recommended) for you\\b",
   "\\b(?:joining|joined|welcome to) (?:our|the)\\b[^.!?]{0,30}\\btalent (?:community|network)\\b",
-  "\\bnewsletter\\b|\\bwebinar\\b|\\bcareer fair\\b|\\b(?:virtual )?hiring event\\b|\\bdownload (?:the|our) (?:report|guide)\\b",
+  "\\b(?:our|this month['’]s|the|monthly|weekly) newsletter\\b|\\bwebinar\\b|\\bcareer fair\\b|\\b(?:virtual )?hiring event\\b|\\bdownload (?:the|our) (?:report|guide)\\b",
   "\\bexplore \\d+ open (?:positions|roles|jobs)\\b",
 );
 
@@ -268,6 +272,9 @@ function unquoted(text: string): string {
   return text.replace(/(^|[\s:(])["“'‘][^"”'’\n]{12,240}["”'’](?=[\s.,;:!?)]|$)/g, "$1 ");
 }
 
+/** A sentence about an interview or a call being cancelled or moved: news of the interview, not of the job. */
+const INTERVIEW_MOVED = /^(?:\W*(?:hi|hello|dear)\b[^,]{0,40},\s*)?(?:unfortunately,?\s*)?(?:your|the|our|this)\s+(?:scheduled\s+|upcoming\s+)?(?:interview|call|meeting|appointment|phone screen|video call|conversation)\b[^.!?]{0,80}\b(?:cancell?ed|postponed|rescheduled|moved)\b/i;
+
 /** The sentences of a message that decide something: hypothetical and other people's set aside. */
 function decidingText(text: string): string {
   const unwrapped = unquoted(String(text ?? ""))
@@ -275,7 +282,7 @@ function decidingText(text: string): string {
     .replace(/([^\n.!?])[ \t]*\n[ \t]*(?=[^\n])/g, "$1 ");
   return unwrapped
     .split(/(?<=[.!?])\s+|\n+/)
-    .filter((s) => !NOT_A_DECISION.test(s))
+    .filter((s) => !NOT_A_DECISION.test(s) && !INTERVIEW_MOVED.test(s.trim()))
     .join(" \n ");
 }
 
@@ -294,7 +301,8 @@ export type Rejection = {
 export function rejectionOf(subject?: string | null, body?: string | null): Rejection | null {
   const subj = String(subject ?? "").slice(0, 500);
   const words = `${subj}\n${withoutLinks(body).slice(0, 6000)}`;
-  const deciding = decidingText(words);
+  // The subject is its own sentence: a soft wrap must not join it to the first line.
+  const deciding = decidingText(`${subj}\n\n${withoutLinks(body).slice(0, 6000)}`);
   const afterInterview =
     /\b(?:thank(?:s| you) for (?:taking the time to )?(?:interviewing|meeting|speaking|coming in|the conversation|your time with)|(?:after|following) (?:our|your) (?:interview|conversation|meeting)s?|interview(?:ing|ed)? with (?:us|our team|the team)|(?:final|second|third|last) round)\b/i.test(words);
   const hiring = RECRUITING.test(words) || /\b(?:opening|vacancy|role|hire)\b/i.test(words);

@@ -289,6 +289,20 @@ const R = [
   ["other", "Your interview tips are here", "Download our free guide: 10 questions to ask at the end of every interview."],
 ];
 
+// Tricky negatives added in a review of the rules' broadest phrases, measured
+// before the rules were narrowed for them.
+R.push(
+  ["receipt", "Thanks for applying to {co}", "We have received your application for {role}. Unfortunately, we are not able to respond to every applicant individually, but we review every application."],
+  ["receipt", "Application received", "Thank you for applying. Please note that we are unable to offer visa sponsorship for this position. Our team will review your application shortly."],
+  ["other", "Payment unsuccessful", "Thank you for your order. Your payment was unsuccessful; please update your card to keep your subscription."],
+  ["status_update", "Interview cancelled", "Hi Sam, your interview for the {role} position has been cancelled because the hiring manager is travelling. We will send new times next week."],
+  ["offer", "Welcome aboard!", "Hi Sam, we are pleased to offer you the {role} position. We can't wait for you to start your new job with the team."],
+  ["assessment", "Complete your assessment", "Thank you for applying to {co}. Please complete the online assessment within 5 days.\n\nSign up for our careers newsletter to hear about new roles."],
+  ["receipt", "Thank you for your application", "We have received your application for {role}. In the meantime, feel free to continue searching our open roles."],
+  ["status_update", "Hiring timeline for {role}", "Thank you for your patience. We will not be scheduling interviews until January, when the hiring team returns. Your application is still under review."],
+  ["receipt", "{co} application confirmation", "Your application has been submitted. We are not able to offer relocation assistance for this role. A recruiter will be in touch if your background matches."],
+);
+
 // HELD OUT: written after the rules above were tuned on R, and measured once
 // before any rule was changed for them (docs/completion/fc-mail.md gives
 // that first reading). New wordings only; none is a rewording of R.
