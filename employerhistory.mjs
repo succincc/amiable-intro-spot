@@ -73,6 +73,18 @@ export function placeOf(location) {
   return state ? { city: m[1].trim(), state } : { city: "", state: "" };
 }
 
+/**
+ * A full street address the person wrote for a role ("200 Fixture Way, Toms
+ * River, NJ 08753"), or null: their own words, so it is their address for it.
+ */
+export function streetOf(location) {
+  const s = clean(location, 160);
+  const m = s.match(/^(\d+[A-Za-z]?(?:-\d+)?\s+[A-Za-z0-9 .'#-]{2,80}?),\s*([A-Za-z][A-Za-z .'-]{1,60}?),\s*([A-Za-z .]{2,30}?)(?:\s+(\d{5}(?:-\d{4})?))?(?:,\s*(?:US|USA|United States))?$/);
+  if (!m || /\bp\.?\s*o\.?\s*box\b/i.test(m[1])) return null;
+  const state = stateCode(m[3].trim());
+  return state ? { street: m[1].trim(), city: m[2].trim(), state, zip: m[4] ?? "", source: "person" } : null;
+}
+
 /** The branch key a stored address is filed under: the town and state the person gave, or "" for none. */
 export const branchKey = (city, state) => (city && state ? `${flat(city)}|${String(state).toUpperCase()}` : "");
 
@@ -88,19 +100,24 @@ export function rolesFrom(roleRows = [], resumeWork = []) {
     const employer = clean(r.employer, 120);
     const key = employerKey(employer);
     if (!key) return;
-    const { city, state } = placeOf(r.location);
+    const given = streetOf(r.location);
+    const { city, state } = given ?? placeOf(r.location);
+    // What the person wrote about the role, where a branch may be named (its location, title and their own lines).
+    const text = clean([r.location, r.title, r.details].filter(Boolean).join(" | "), 600);
     const id = `${key}|${flat(r.title)}`;
     const same = out.find((x) => `${x.key}|${flat(x.title)}` === id);
     if (same) {
       if (!same.city && city) Object.assign(same, { city, state });
+      if (!same.given && given) same.given = given;
+      if (text && !same.text.includes(text)) same.text = clean(`${same.text} | ${text}`, 600);
       return;
     }
     if (seen.has(id)) return;
     seen.add(id);
-    out.push({ employer, key, title: clean(r.title, 120), start: clean(r.start, 20), end: clean(r.end, 20), city, state, source });
+    out.push({ employer, key, title: clean(r.title, 120), start: clean(r.start, 20), end: clean(r.end, 20), city, state, given: given ?? null, text, source });
   };
-  for (const r of roleRows ?? []) add({ employer: r?.company, title: r?.title, start: r?.start_date, end: r?.end_date, location: r?.location }, "settings");
-  for (const w of resumeWork ?? []) add({ employer: w?.name ?? w?.company, title: w?.position ?? w?.title, start: w?.startDate ?? "", end: w?.endDate ?? "", location: w?.location }, "resume");
+  for (const r of roleRows ?? []) add({ employer: r?.company, title: r?.title, start: r?.start_date, end: r?.end_date, location: r?.location, details: r?.details }, "settings");
+  for (const w of resumeWork ?? []) add({ employer: w?.name ?? w?.company, title: w?.position ?? w?.title, start: w?.startDate ?? "", end: w?.endDate ?? "", location: w?.location, details: [].concat(w?.highlights ?? []).join(" ") }, "resume");
   return out;
 }
 
@@ -127,13 +144,15 @@ export function postalAddress(a, source = "employer_site") {
  */
 export function addressesFromHtml(html) {
   const out = [];
-  const visit = (node, depth) => {
+  const visit = (node, depth, name = "") => {
     if (!node || depth > 6) return;
-    if (Array.isArray(node)) { for (const n of node.slice(0, 200)) visit(n, depth + 1); return; }
+    if (Array.isArray(node)) { for (const n of node.slice(0, 200)) visit(n, depth + 1, name); return; }
     if (typeof node !== "object") return;
     const type = [].concat(node["@type"] ?? []).join(" ");
-    if (/PostalAddress/i.test(type)) { const a = postalAddress(node); if (a) out.push(a); return; }
-    for (const k of ["address", "location", "department", "subOrganization", "@graph", "hasPOS", "branchOf"]) if (node[k]) visit(node[k], depth + 1);
+    if (/PostalAddress/i.test(type)) { const a = postalAddress(node); if (a) out.push(name ? { ...a, name } : a); return; }
+    // The location's own name, kept with its address: a branch a resume may name.
+    const own = typeof node.name === "string" ? clean(node.name, 80) : "";
+    for (const k of ["address", "location", "department", "subOrganization", "@graph", "hasPOS", "branchOf"]) if (node[k]) visit(node[k], depth + 1, k === "address" ? own : "");
     if (node.address === undefined && node.streetAddress) { const a = postalAddress(node); if (a) out.push(a); }
   };
   for (const m of String(html ?? "").matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
@@ -153,23 +172,82 @@ export function dedupe(list) {
 }
 
 /**
- * The branch for a role, from the employer's published addresses:
- *   { status: "resolved", address }  the person's own town and state for the
- *                                    role, and exactly one published address there;
- *   { status: "ask", reason, options } anything else: the person chooses
- *                                    (options: the published addresses that
- *                                    could be it, nearest first; may be none).
+ * The branch for a role (owner's decision 2: resolve automatically wherever
+ * the person's own role information establishes the workplace; ask only when
+ * it is ambiguous). In order:
+ *   1. an address the person wrote for the role            -> resolved (source "person");
+ *   2. a branch the person's role text names (the published
+ *      location's own name, or its street, in their words)  -> resolved;
+ *   3. exactly one published location in the role's town     -> resolved;
+ *   4. a single-location employer, and the role's town (when
+ *      given) is that location's                             -> resolved;
+ *   otherwise { status: "ask", reason, options }: never a guess between
+ *   branches, never the person's home address.
  */
 export function resolveBranch(role, published) {
+  if (role?.given?.street) return { status: "resolved", address: role.given, how: "the person's own address for the role" };
   const list = dedupe(published ?? []);
   const inState = role?.state ? list.filter((a) => a.state === role.state) : list;
+  const named = branchNamed(role?.text, role?.employer, inState.length ? inState : list);
+  if (named.length === 1) return { status: "resolved", address: named[0], how: "the branch the person's role names" };
   if (role?.city && role?.state) {
     const here = inState.filter((a) => flat(a.city) === flat(role.city));
-    if (here.length === 1) return { status: "resolved", address: here[0] };
+    if (here.length === 1) return { status: "resolved", address: here[0], how: "the only published location in the role's town" };
     if (here.length > 1) return { status: "ask", reason: `${here.length} published locations in the town on the person's history`, options: here.slice(0, 12) };
     return { status: "ask", reason: list.length ? "no published location in the town on the person's history" : "no published address found", options: inState.slice(0, 12) };
   }
+  if (list.length === 1 && (!role?.state || list[0].state === role.state)) return { status: "resolved", address: list[0], how: "the employer's only published location" };
   return { status: "ask", reason: list.length ? "the person's history gives no town for this role" : "no published address found and no town on the person's history", options: inState.slice(0, 12) };
+}
+
+/** The published locations a role's own words name: by the location's distinctive name, or by its street. */
+export function branchNamed(text, employer, list) {
+  const t = ` ${flat(text)} `;
+  if (t.trim().length < 3) return [];
+  const own = new Set(flat(employerKey(employer)).split(" "));
+  return (list ?? []).filter((a) => {
+    const street = flat(a.street);
+    if (street.length >= 6 && t.includes(` ${street} `)) return true;
+    const distinct = flat(a.name).split(" ").filter((w) => w && !own.has(w) && !/^(inc|llc|co|the|of|and|store|location|branch|office)$/.test(w)).join(" ");
+    return distinct.length >= 4 && t.includes(` ${distinct} `);
+  });
+}
+
+/**
+ * The employer's own site and Overture's places, cross-referenced (owner's
+ * decision 3). Each address is kept once, with where it came from:
+ *   agreed       on both: verified;
+ *   site         the employer's own site only: verified when the site was
+ *                read now and the address is complete (street, town, state, ZIP);
+ *   overture     Overture only: a public record, offered, never resolved on its own.
+ * Where the two conflict in the role's town (each has addresses there and they
+ * share none), the employer's own site wins only where it is complete and
+ * current; otherwise every candidate is offered and the person asked.
+ */
+export function crossReference(site = [], overture = [], { siteCurrent = true } = {}) {
+  const key = (a) => `${flat(a.street).replace(/\b(street|st|road|rd|avenue|ave|boulevard|blvd|drive|dr|lane|ln|highway|hwy|route|rte|suite|ste)\b/g, "").replace(/\s+/g, " ").trim()}|${flat(a.city)}|${a.state}`;
+  const o = new Map(dedupe(overture).map((a) => [key(a), a]));
+  const out = [];
+  for (const a of dedupe(site)) {
+    const both = o.get(key(a));
+    const complete = !!(a.street && a.city && a.state && a.zip);
+    out.push({ ...a, zip: a.zip || both?.zip || "", verified: !!both || (complete && siteCurrent), sources: both ? ["employer_site", "overture"] : ["employer_site"] });
+    if (both) o.delete(key(a));
+  }
+  for (const a of o.values()) out.push({ ...a, verified: false, sources: ["overture"] });
+  return out;
+}
+
+/** The branch from cross-referenced addresses: resolved only from verified ones; a conflict, or Overture alone, is asked. */
+export function resolveVerified(role, places) {
+  const verified = (places ?? []).filter((a) => a.verified);
+  const res = resolveBranch(role, verified);
+  if (res.status === "resolved") return res;
+  // Everything there is to offer, the verified first.
+  const all = dedupe([...verified, ...(places ?? []).filter((a) => !a.verified)]);
+  const inState = role?.state ? all.filter((a) => a.state === role.state) : all;
+  const here = role?.city ? inState.filter((a) => flat(a.city) === flat(role.city)) : [];
+  return { status: "ask", reason: res.reason, options: (here.length ? here : inState).slice(0, 12) };
 }
 
 /** A stored row may be typed: confirmed by the person, or resolved from their own town. */
@@ -199,12 +277,17 @@ export function addressFor(rows, roles, employerName, formCity = "") {
 
 const rowAddress = (r) => ({ street: r.street, street2: r.street2 ?? "", city: r.city, state: stateCode(r.region), zip: r.postal_code ?? "", country: "US" });
 
+/** Cached places (employer_places rows) as cross-referenced places. */
+export function placesFromCache(rows) {
+  return (rows ?? []).map((r) => ({ street: r.street, city: r.city, state: r.region, zip: r.postal_code ?? "", name: r.name ?? undefined, verified: !!r.verified, sources: r.sources ?? [], source: (r.sources ?? []).includes("employer_site") ? "employer_site" : "business_record" }));
+}
+
 /** The row to store for a role and its resolution (an "asked" row carries the options). */
 export function rowFor(role, resolution) {
   const base = { employer_key: role.key, employer: role.employer.slice(0, 120), branch_key: branchKey(role.city, role.state), role_city: role.city || null, role_state: role.state || null, role_title: role.title || null };
   if (resolution.status === "resolved") {
     const a = resolution.address;
-    return { ...base, status: "resolved", street: a.street, city: a.city, region: a.state, postal_code: a.zip || null, country: "US", source: a.source, reason: "the only published location in the town on the person's history", options: [] };
+    return { ...base, status: "resolved", street: a.street, city: a.city, region: a.state, postal_code: a.zip || null, country: "US", source: ["employer_site", "business_record", "person"].includes(a.source) ? a.source : "employer_site", reason: resolution.how ?? "the only published location in the town on the person's history", options: [] };
   }
   return { ...base, status: "asked", street: null, city: null, region: null, postal_code: null, source: null, reason: resolution.reason, options: resolution.options.map((a, i) => ({ id: `o${i + 1}`, street: a.street, city: a.city, state: a.state, zip: a.zip, source: a.source })) };
 }
@@ -274,23 +357,34 @@ export async function loadStored(db) {
  * asked. Returns counts only. `siteOf(role)` -> the employer's own site or
  * null (from the catalogue); `fetchText` as above; `save(row)` writes.
  */
-export async function enrich(roles, stored, { siteOf, fetchText, save, max = 6, only = null, log = () => {} }) {
-  const counts = { roles: roles.length, stored: 0, resolved: 0, asked: 0, noSite: 0, pagesRead: 0 };
+export async function enrich(roles, stored, { siteOf, fetchText, save, cacheOf = async () => [], max = 6, only = null, log = () => {} }) {
+  const counts = { roles: roles.length, stored: 0, resolved: 0, asked: 0, noSite: 0, pagesRead: 0, fromCache: 0 };
   const have = new Set((stored ?? []).map((r) => `${r.employer_key}#${r.branch_key ?? ""}`));
   for (const role of (only ? roles.filter((r) => r.key === only) : roles).slice(0, max)) {
     if (have.has(`${role.key}#${branchKey(role.city, role.state)}`) || have.has(`${role.key}#`)) { counts.stored++; continue; }
-    const site = await Promise.resolve(siteOf(role)).catch(() => null);
-    let published = [];
-    if (site) {
-      const got = await findPublished(site, fetchText);
-      counts.pagesRead += got.read;
-      published = got.addresses;
-    } else counts.noSite++;
-    const res = resolveBranch(role, published);
+    // The shared cache first (cross-referenced before a round, employerprep.mjs); else the employer's own site now.
+    const cached = await Promise.resolve(cacheOf(role.key)).catch(() => []);
+    let places;
+    if (cached?.length) {
+      counts.fromCache++;
+      places = placesFromCache(cached);
+    } else {
+      const site = await Promise.resolve(siteOf(role)).catch(() => null);
+      let published = [];
+      let read = 0;
+      if (site) {
+        const got = await findPublished(site, fetchText);
+        counts.pagesRead += got.read;
+        read = got.read;
+        published = got.addresses;
+      } else counts.noSite++;
+      places = crossReference(published, [], { siteCurrent: read > 0 });
+    }
+    const res = resolveVerified(role, places);
     const row = rowFor(role, res);
     await save(row);
     counts[res.status === "resolved" ? "resolved" : "asked"]++;
-    log(`    employer history: ${employerTag(role.employer)} ${res.status === "resolved" ? "resolved from the person's own town" : `asked (${res.options.length} published location(s) offered)`}`);
+    log(`    employer history: ${employerTag(role.employer)} ${res.status === "resolved" ? `resolved (${res.how})` : `asked (${res.options.length} location(s) offered)`}`);
   }
   return counts;
 }

@@ -9132,8 +9132,9 @@ async function historyAddresses(profile, job, employerName = "") {
   if (key && !HISTORY.enriched.has(key) && HISTORY.roles.some((r) => r.key === key)) {
     HISTORY.enriched.add(key);
     const save = (row) => db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) });
-    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, only: key, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
-    if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own town, ${c.asked} asked of the person, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
+    const cacheOf = async (k) => (await db(`employer_places?employer_key=eq.${encodeURIComponent(k)}&select=street,city,region,postal_code,name,sources,verified&limit=60`).catch(() => [])) ?? [];
+    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, cacheOf, only: key, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
+    if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own role information, ${c.asked} asked of the person, ${c.fromCache} from the shared cache, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
     HISTORY.rows = (await loadStored(db).catch(() => HISTORY.rows)) ?? HISTORY.rows;
   }
   return HISTORY;

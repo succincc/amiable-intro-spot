@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // The person's previous employers' street addresses (employerhistory.mjs,
-// migration 20261203100000_employer_addresses.sql): what the review shows and
+// migration 20261203110000_employer_addresses.sql): what the review shows and
 // what the person's answer saves.
 //
 // Some applications (Paylocity first) ask each previous employer's street

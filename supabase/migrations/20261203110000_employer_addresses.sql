@@ -20,7 +20,17 @@
 --
 -- Private and per person: row-level security, own rows only, active members
 -- only; rows go with the login (on delete cascade), so removing a person
--- removes them. One table, nothing else changes. Idempotent.
+-- removes them.
+--
+-- employer_places: the employers' own published addresses, cross-referenced
+-- (owner's decision 3): the employer's own site (schema.org PostalAddress)
+-- and Overture Maps places (CDLA-Permissive-2.0, read at runtime on a
+-- runner). Employer facts, not personal data: no person's id, nothing of the
+-- person's history. Cached permanently: members' engines add rows (insert
+-- only), nobody but the service changes or removes one. Readable only by
+-- active members; never printed in a public log.
+--
+-- Two tables, nothing else changes. Idempotent.
 -- ============================================================================
 
 set lock_timeout = '5s';
@@ -71,3 +81,35 @@ create policy own_rows_remove on public.employer_addresses for delete to authent
 revoke all on public.employer_addresses from public, anon;
 grant select, insert, update, delete on public.employer_addresses to authenticated;
 grant all on public.employer_addresses to service_role;
+
+create table if not exists public.employer_places (
+  id bigint generated always as identity primary key,
+  employer_key text not null check (length(employer_key) between 1 and 120),
+  street text not null check (length(street) between 3 and 120),
+  city text not null check (length(city) between 1 and 60),
+  region text not null check (region ~ '^[A-Z]{2}$'),
+  postal_code text check (postal_code is null or postal_code ~ '^\d{5}(-\d{4})?$'),
+  name text check (name is null or length(name) <= 80),
+  sources text[] not null check (cardinality(sources) between 1 and 2 and sources <@ array['employer_site', 'overture']::text[]),
+  verified boolean not null default false,
+  site_host text check (site_host is null or length(site_host) <= 120),
+  overture_id text check (overture_id is null or length(overture_id) <= 64),
+  licence text check (licence is null or licence = 'CDLA-Permissive-2.0'),
+  attribution text check (attribution is null or length(attribution) <= 200),
+  checked_at timestamptz not null default now(),
+  constraint employer_places_overture_attributed check (not ('overture' = any (sources)) or (licence is not null and attribution is not null)),
+  constraint employer_places_one unique (employer_key, street, city, region)
+);
+
+create index if not exists idx_employer_places_key on public.employer_places (employer_key);
+
+alter table public.employer_places enable row level security;
+drop policy if exists members_read on public.employer_places;
+drop policy if exists members_add on public.employer_places;
+create policy members_read on public.employer_places for select to authenticated
+  using ((select public.is_active_member()));
+create policy members_add on public.employer_places for insert to authenticated
+  with check ((select public.is_active_member()));
+revoke all on public.employer_places from public, anon;
+grant select, insert on public.employer_places to authenticated;
+grant all on public.employer_places to service_role;
