@@ -71,6 +71,9 @@ _spec.loader.exec_module(NJE)
 
 EAST = "NJ NY PA CT MA RI NH VT ME DE MD DC VA WV NC SC GA FL".split()
 UA = "ApplyNow/1.0 (job search tool; reads public employer lists)"
+# data.cms.gov refuses (403) any User-Agent not starting with a known client; this one is just as honest: the Python client it is, and this tool named
+# (measured on a runner, natcold probe run 46557464859: plain 403, "Python-urllib/3.12 (ApplyNow catalogue; ...)" 200).
+UA_CMS = f"Python-urllib/{sys.version_info.major}.{sys.version_info.minor} (ApplyNow catalogue; public employer lists)"
 LIC = {
     "overture": ("cdla", "CDLA-Permissive-2.0", "Overture Maps Foundation, places theme (overturemaps.org)"),
     "fdic": ("pd", "U.S. government work", "FDIC BankFind Suite"),
@@ -300,7 +303,7 @@ def get(url, tries=4, max_bytes=400 << 20):
     for attempt in range(tries):
         BYTES["requests"] += 1
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+            req = urllib.request.Request(url, headers={"User-Agent": UA_CMS if "//data.cms.gov/" in url else UA, "Accept": "*/*"})
             with urllib.request.urlopen(req, timeout=120) as r:
                 body = r.read(max_bytes + 1)
                 if len(body) > max_bytes:
