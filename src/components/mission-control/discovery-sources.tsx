@@ -35,7 +35,7 @@ export function DiscoverySources() {
     setError(null); setBusy(true);
     try {
       validateDiscoverySource(draft.url.trim(), draft.label);
-      const row = { ...draft, url: draft.url.trim(), label: draft.label || null, field_map: discoveryFieldMap(draft.field_map) as Json };
+      const row = { ...draft, url: draft.url.trim(), label: draft.label || null, field_map: discoveryFieldMap(draft.field_map) as NonNullable<Json> };
       const result = id ? await supabase.from("discovery_sources").update(row).eq("id", id) : await supabase.from("discovery_sources").insert(row);
       if (result.error) throw result.error;
       setId(null); setDraft(blank); await q.refetch();

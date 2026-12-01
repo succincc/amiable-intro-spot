@@ -666,6 +666,48 @@
       "when": 1796088544548,
       "tag": "0094_20261202140000_resume_modes",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796126676586,
+      "tag": "0095_20261203100000_work_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796126711313,
+      "tag": "0096_20261203120000_remote_only_choice",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796126770461,
+      "tag": "0097_20261203120500_sensitive_facts_unknown",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796126847752,
+      "tag": "0098_20261203120500_sensitive_facts_unknown_exact",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796126891467,
+      "tag": "0099_20261204100000_dbe_fit_ranks",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796126911400,
+      "tag": "0100_20261204100500_dbe_indexes",
+      "breakpoints": true
     }
   ]
 }

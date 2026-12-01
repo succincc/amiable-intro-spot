@@ -1,3 +1,12 @@
+# OVERDRIVE ordered rollout
+- [x] Confirm cc81c03 ancestry and apply migrations 1–5 with Drizzle mirrors (0095–0100, including exact replay 0098 after a transcription correction; no affected confirmed disability facts found).
+- [ ] Apply migrations 6–16: blocked on engineer-supplied Cloud-compatible new-table migrations; 6, 10, 12, 14 and 16 reference managed auth users, and table grants follow RLS instead of preceding it.
+- [ ] Regenerate and retain types after the remaining migrations; partial regeneration removed required computed-column typing and was restored to the previous file.
+- [ ] Build only B, C, E, D, Resume sent, and Queue watch interface changes after the ordered schema step completes.
+- [x] Clear two baseline compilation errors with type-only frontend corrections; build OK, unit 1166 passed, wiring 0 dangling, basic security scan 0 findings; urgent_notices_live reads false.
+- [ ] Complete verification and publish with live marker verification after the schema blocker is resolved; urgent notices remain unapplied.
+- [ ] Engineer follow-up: sync-scripts.test.ts cannot recognize the baseline full_description computed type; Vitest 1063 passed, 1 failed, 40 skipped; schema 0 errors, 11 behind pending the rollout.
+
 # Gmail Settings
 - [x] Confirm c2ca97a is present.
 - [x] Apply the three requested migrations in order and regenerate types.

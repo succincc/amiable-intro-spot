@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Tables, TablesUpdate } from "@/integrations/supabase/types";
 
 export type Job = Tables<"jobs"> & { full_description?: string | null };
 export type Agent = Tables<"agent">;
@@ -150,7 +150,7 @@ export function useAnswersNeedingCount() {
   });
 }
 
-export async function setJobStatus(id: string, status: string, extra: Partial<Tables<"jobs">> = {}) {
+export async function setJobStatus(id: string, status: string, extra: TablesUpdate<"jobs"> = {}) {
   const { error } = await supabase.from("jobs").update({ status, ...extra }).eq("id", id);
   if (error) throw error;
 }
