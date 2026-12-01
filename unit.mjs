@@ -11155,5 +11155,33 @@ if (process.features?.typescript) {
   check("held-out safeguards (Apex QA): every case passes", [r.status, /heldout: \d+ passed, 0 failed/.test(said)], [0, true]);
   if (r.status !== 0) console.log(said.split("\n").filter((l) => /FAIL/.test(l)).slice(0, 10).join("\n"));
 }
+// brk-req: one --apply settles the mailbox (production run 46723334373 left 2 writes for the next run).
+{
+  const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/e2e.yml", import.meta.url), "utf8");
+  check("e2e.yml runs the panel tests no workflow ran (assessments, assess-permitted, journey), with every migration",
+    [/E2E_MIGRATIONS: "1"\n\s+run: \|\n\s+set -o pipefail\n\s+node loadtest\/e2e\/paneltests\.mjs/.test(yml)], [true]);
+  if (process.features?.typescript) {
+    const rc = await import("./mailreconcile.mjs");
+    const { planRejections } = await import("./rejectaudit.mjs");
+    const lib = await rc.libs();
+    const no = (co, title) => `Thank you for your interest in the ${title} position at ${co}. After careful consideration, we have decided to move forward with other candidates whose qualifications more closely match our needs. We wish you the best in your search.`;
+    const args = {
+      jobs: [{ id: "k1", user_id: "u1", company: "Kestrel Freight", title: "Dispatcher", status: "applied" }],
+      mail: [
+        { message_id: "old", category: "other", job_id: null, from_addr: "careers@kestrelfreight.com", received_at: "2026-11-20T10:00:00Z", subject: "Your application - Dispatcher", body: no("Kestrel Freight", "Dispatcher") },
+        { message_id: "new", category: "other", job_id: null, from_addr: "careers@kestrelfreight.com", received_at: "2026-11-24T10:00:00Z", subject: "Dispatcher application update", body: no("Kestrel Freight", "Dispatcher") },
+      ],
+      events: [], own: "me@example.test", owner: "u1", lib, planRejections,
+    };
+    const once = rc.planReconcile(args);
+    const all = rc.planSettled(args);
+    const line = rc.reconcileLines(all).find((l) => /writes with --apply/.test(l));
+    check("mailreconcile: two rejections on one application: the newest moves it, and the older one is filed in the SAME run (planned after the first, counted in the report), not left for the next",
+      [once.rejectWrites.map((d) => d.message_id), all.moves.map((m) => [m.message_id, m.to]), all.follow.rejectWrites.map((d) => d.message_id), all.follow.refiles.length, /mail_reconcile 2, mail_refile 0/.test(line)],
+      [["new"], [["new", "rejected"]], ["old"], 0, true]);
+    const calm = rc.planSettled({ ...args, mail: [args.mail[1]] });
+    check("mailreconcile: with one message an application nothing follows", [calm.rejectWrites.length, calm.follow.rejectWrites.length + calm.follow.refiles.length], [1, 0]);
+  }
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

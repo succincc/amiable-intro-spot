@@ -123,6 +123,44 @@ export function planReconcile({ jobs = [], mail = [], events = [], own = "", own
   return { reject, moves, refiles, rejectWrites, flags, walkBack, isolated, byId };
 }
 
+/**
+ * brk-req: everything one --apply must write, so the report straight after it plans nothing.
+ * Production run 46723334373 answered 15 writes and the next report still planned 2: an application with two
+ * rejections on file as something else. Only the newest moves the status, and the older one was left out of the
+ * plan until the status had moved, then planned ("filed") by the NEXT run. Here the plan is carried forward on a
+ * copy of the rows as the writes leave them (the message filed, the status moved, the move's event), and planned
+ * again, until nothing more is planned (4 rounds at most). The database function still checks every write itself.
+ * Pure: `args` are planReconcile's; returns the first plan with `follow` = the later rounds' writes, in order.
+ */
+export function planSettled(args, rounds = 4) {
+  const first = planReconcile(args);
+  first.follow = { rejectWrites: [], refiles: [] };
+  let plan = first;
+  let jobs = args.jobs ?? [], mail = args.mail ?? [], events = args.events ?? [];
+  const seen = new Set();
+  for (let i = 1; i < rounds; i++) {
+    const writes = [...plan.rejectWrites.map((d) => `r:${d.message_id}`), ...plan.refiles.map((d) => `f:${d.message_id}`)];
+    if (!writes.length || writes.every((w) => seen.has(w))) break;
+    for (const w of writes) seen.add(w);
+    const at = new Date().toISOString();
+    const to = new Map(plan.moves.map((m) => [m.job_id, m.to]));
+    const rej = new Map(plan.rejectWrites.map((d) => [d.message_id, d]));
+    const ref = new Map(plan.refiles.map((d) => [d.message_id, d]));
+    jobs = jobs.map((j) => (to.has(j.id) ? { ...j, status: to.get(j.id) } : j));
+    events = [...events, ...plan.moves.map((m) => ({ job_id: m.job_id, kind: m.to, at }))];
+    mail = mail.map((m) => {
+      const r = rej.get(m.message_id), f = ref.get(m.message_id);
+      if (r) return { ...m, category: "rejection", kind: r.kind, job_id: r.had ?? r.target ?? null };
+      if (f) return { ...m, category: f.to, job_id: f.job_id };
+      return m;
+    });
+    plan = planReconcile({ ...args, jobs, mail, events });
+    first.follow.rejectWrites.push(...plan.rejectWrites.filter((d) => !seen.has(`r:${d.message_id}`)));
+    first.follow.refiles.push(...plan.refiles.filter((d) => !seen.has(`f:${d.message_id}`)));
+  }
+  return first;
+}
+
 /** The plan in counts. */
 export function reconcileLines(plan) {
   const lines = [];
@@ -136,7 +174,9 @@ export function reconcileLines(plan) {
   lines.push(`  interviews and offers missed before: ${plan.refiles.length} ${JSON.stringify(missed)}`);
   lines.push(`  status changes the rules allow (one an application): ${plan.moves.length} ${JSON.stringify(trans)}`);
   lines.push(`  evidence of interview/offer moves (placement/confidence): ${JSON.stringify(evidence)}`);
-  lines.push(`  writes with --apply: mail_reconcile ${plan.rejectWrites.length}, mail_refile ${plan.refiles.length}`);
+  const later = plan.follow ?? { rejectWrites: [], refiles: [] };
+  lines.push(`  writes with --apply: mail_reconcile ${plan.rejectWrites.length + later.rejectWrites.length}, mail_refile ${plan.refiles.length + later.refiles.length}`);
+  if (later.rejectWrites.length + later.refiles.length) lines.push(`  of those, filed only once the first writes are in (a second message on an application whose status another message moves): ${later.rejectWrites.length + later.refiles.length}`);
   lines.push(`  flagged for the person, no change: ${Object.values(plan.flags).reduce((a, b) => a + b, 0)} ${JSON.stringify(plan.flags)}`);
   lines.push(`  interview/offer on file now read as something else (counted only, never walked back here): ${Object.values(plan.walkBack).reduce((a, b) => a + b, 0)} ${JSON.stringify(plan.walkBack)}`);
   lines.push(`  another person's applications set aside: ${plan.isolated}`);
@@ -187,7 +227,7 @@ async function main() {
   const events = (await reader.all("job_events?select=job_id,kind,at&kind=in.(interview,offer,rejected)&order=id.asc")) ?? [];
   const [profile] = (await reader.rows("profile?select=email,user_id&limit=1")) ?? [];
   const lib = await libs();
-  const plan = planReconcile({ jobs, mail, events, own: profile?.email ?? "", owner: profile?.user_id ?? null, lib, planRejections });
+  const plan = planSettled({ jobs, mail, events, own: profile?.email ?? "", owner: profile?.user_id ?? null, lib, planRejections });
   console.log(`mailreconcile, ${days} days, ${apply ? "APPLY" : "report only"}: applications ${jobs.length}, inbound messages ${mail.length}`);
   for (const l of reconcileLines(plan)) console.log(l);
   if (!apply) return;
@@ -199,18 +239,30 @@ async function main() {
   const headers = { apikey: anon, "Content-Type": "application/json", Authorization: `Bearer ${(await sign.json()).access_token}`, ...(process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {}) };
   const rpc = (fn, body) => fetch(`${url}/rest/v1/rpc/${fn}`, { method: "POST", headers, body: JSON.stringify(body) });
   const said = {};
-  for (const d of plan.rejectWrites) {
+  const later = plan.follow ?? { rejectWrites: [], refiles: [] };
+  const writeRejection = async (d) => {
     const res = await rpc("mail_reconcile", { p_message_id: d.message_id, p_kind: d.kind, p_job: d.had ? null : d.target, p_rule: `mailreconcile: ${d.why}; ${d.how}` });
-    if (res.status === 404) { inc(said, "mail_reconcile not on the database: nothing written"); break; }
+    if (res.status === 404) { inc(said, "mail_reconcile not on the database: nothing written"); return false; }
     const out = res.ok ? await res.json().catch(() => null) : null;
     inc(said, `rejection ${res.ok ? String(out?.result ?? "ok") : `refused ${res.status}`}`);
-  }
-  for (const d of plan.refiles) {
+    return true;
+  };
+  const writeRefile = async (d) => {
     const ev = d.evidence ?? {};
     const res = await rpc("mail_refile", { p_message_id: d.message_id, p_category: d.to, p_job: d.job_id, p_evidence: { class: ev.class, kind: ev.kind, rule: ev.rule, basis: ev.basis, confidence: ev.confidence } });
-    if (res.status === 404) { inc(said, "mail_refile not on the database (migration 20261204150000): nothing written"); break; }
+    if (res.status === 404) { inc(said, "mail_refile not on the database (migration 20261204150000): nothing written"); return false; }
     const out = res.ok ? await res.json().catch(() => null) : null;
     inc(said, `${d.to} ${res.ok ? String(out?.result ?? "ok") : `refused ${res.status}`}`);
+    return true;
+  };
+  // The first round's writes, then the ones that follow from them, each kind stopping where its function is missing.
+  // In the order planned: a later write is planned on the rows as the first round leaves them.
+  let rejections = true, refiles = true;
+  for (const [list, write] of [[plan.rejectWrites, writeRejection], [plan.refiles, writeRefile], [later.rejectWrites, writeRejection], [later.refiles, writeRefile]]) {
+    for (const d of list) {
+      if (write === writeRejection ? !rejections : !refiles) break;
+      if (!(await write(d))) { if (write === writeRejection) rejections = false; else refiles = false; }
+    }
   }
   console.log(`  applied: ${JSON.stringify(said)}`);
 }

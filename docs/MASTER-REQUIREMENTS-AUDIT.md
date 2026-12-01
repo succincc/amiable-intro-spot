@@ -1,0 +1,680 @@
+# Master requirements audit (Operation Breakthrough, 1 Dec 2026)
+
+The authoritative input for the independent Codex audit. Written by agent REQ on branch `brk/req`
+from main `8be7ddd`. Nothing was dispatched against production and nothing was read from it; every
+production number below is quoted from a recorded run, with its run id.
+
+## 1. How to read this
+
+**Sources.** docs/APEX-HISTORY.md (operations and Overdrive's 27 workstreams), docs/APEX-FINAL-REPORT.md
+(inventory statuses A-H, section 15 defects), docs/APEX-INVENTORY.md (96 open items, ids A1..H8, I1..I34,
+J1..J15), docs/APEX-DECISIONS.md, docs/APEX-EQUALITY-AUDIT.md, docs/COMPETITIVE-MATRIX.md,
+docs/FINAL-ACTIVATION-REPORT.md, docs/completion/*.md (57 trackers), docs/COMPLETION.md, AGENTS.md, and
+the code on `8be7ddd`.
+
+**The ten classification labels (the owner's), and the short code used in the last column:**
+
+| Code | Label | Meaning here |
+|---|---|---|
+| PROVEN | Fully implemented and production proven | A production run id shows the behaviour itself, not just the job running |
+| UNPROVEN | Implemented but not production proven | Wired into its production caller and tested in isolation; no production run shows the behaviour yet |
+| DISCONNECTED | Implemented but disconnected | Code exists; no production caller, workflow or UI reaches it |
+| DISABLED | Implemented but disabled | Wired, behind a switch that is off (the switch and its default are named) |
+| PARTIAL | Partially implemented | Part of the request works; the missing part is named |
+| INCORRECT | Incorrectly implemented | Does something other than the request (a defect is named) |
+| MISSING | Missing | Not built |
+| REGRESSED | Regressed | Worked, and no longer does |
+| EXT | Externally blocked | An outside party refuses or does not offer it |
+| OWNER | Awaiting genuine owner authorization | Only the owner can decide; engineering is ready or deliberately stopped |
+
+**"Connected" column.** `V:` means REQ traced the caller by grep on `8be7ddd` today (import or workflow
+line named). `T:` means taken from the tracker or report named, not re-traced. About 45 rows are `V`.
+A row is never marked PROVEN or UNPROVEN because a function exists: UNPROVEN requires a traced
+production caller.
+
+**Deployment words.** *main* = on `8be7ddd`; *live* = panel release 2026-12-01-2630c383c903 or later
+published by Lovable, engine running from main; *branch* = on an agent branch only.
+
+**Counts by classification (167 rows in section 2; a requirement that appears under two operations is
+counted in each):** PARTIAL 39 · UNPROVEN 37 · MISSING 23 · PROVEN 20 · OWNER 12 · DISABLED 12 ·
+INCORRECT 9 · EXT 8 · DISCONNECTED 6 · REGRESSED 1.
+
+**Sections:** 1 how to read · 2 matrix · 3 hidden gaps · 4 remediation queue · 5 owner decisions ·
+6 scorecard (18 categories) · 7 built but under-used · 8 intervention taxonomy. A CRITICAL security
+finding found during Breakthrough (the outreach route) is described in section 6.
+
+**Standing facts as of this writing (1 Dec, ~3:30 PM ET):**
+
+- Lovable published 16 interface changes and migrations 19 (`daily_cap_optional`) and 20 (`access_gate`)
+  (commit 5869497). Migration `20261201150000_urgent_notices_live` remains unapplied, as instructed.
+- **0 applications sent on 1 Dec.**
+- The lane-paging fix is proven in production as a mechanism: apply 46729012098, the "other" lane tried
+  24 postings (before the fix it reported "nothing was waiting"). It sent 0: 7 SmartRecruiters (DataDome
+  human check), 7 UKG (signed-in only), 6 iCIMS (invisible check), 2 Paylocity ("how did you hear"
+  rejected), 2 Pinpoint (self-ID dropdowns not operated). The Paylocity and Pinpoint stops are **internal defects**
+  being fixed by agent THRU on `brk/thru`; the other 20 are external or owner-gated.
+- Submission evidence is proven in production: 2 `application_evidence` rows kept.
+- Mailbox reconciliation `--apply` ran once (mail 46723334373): 15 writes answered (13 "rejection
+  moved", 2 "rejection filed"); the report after it still planned 2 writes, so the read-back said NOT
+  DONE (section 3.9; fix on this branch).
+
+## 2. Traceability matrix
+
+Columns: **Requested** · **Implemented (files / functions)** · **Connected (caller)** · **Migrations /
+flags** · **Tests** · **Deployed** · **Production evidence** · **Defects / limits** · **Satisfies?** ·
+**Class**.
+
+### 2.1 Original requirements (AGENTS.md, COMPLETION.md, early trackers ans, comms, disc, div, eng, sec)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| O1 | Apply unattended on employer sites for each approved person | apply.mjs (lanes), forusers.mjs (per person), lanes.mjs | V: apply.yml cron -> forusers.mjs apply.mjs | `RESPECT_AUTOPILOT`, `MAX_JOBS`, `RUN_BUDGET_MIN` | selftest.mjs, e2e run.mjs | live | 42 sent, 33 employer-confirmed in 7 days (verify 46663994183); **0 sent 1 Dec** (apply 46729012098: 24 tried) | Throughput collapsed since release B; see A1, T1-T4 | partly | PARTIAL |
+| O2 | Never send the same application twice; never resend an uncertain one | submitgate.mjs, `begin_submit`, `send_hold` | V: apply.mjs and agent.mjs import submitgate.mjs | begin_submit migrations | unit, scenarios stop/cap/uncertain/killed-at-submit (15/15, e2e 46673278506), heldout 200/200 | live | watchdog class "held: Submit was or may have been pressed 32", none resent (verify 46692452587) | none known | yes | PROVEN |
+| O3 | STOP (autopilot off) honoured at once | apply.mjs autopilot read; begin_submit | T: eng.md; scenario start-stop, stop-at-submit | `RESPECT_AUTOPILOT` true on schedule (V: apply.yml 341, 564) | scenarios | live | Member 2's autopilot off: 3,560 eligible never claimed (registry slot 4) | E5: a hand run for the owner sends whatever the owner's autopilot says | yes | PROVEN |
+| O4 | Daily cap per person | begin_submit / send_hold / claim SQL; apply.mjs | T: apx-perf.md | migration 19 `daily_cap_optional` (live) | loadtest/dailycap.sh, cap-at-submit scenario | live | Cap never reached in production (0-42 sends) | Owner's own cap stays 300 until the owner chooses otherwise | yes | UNPROVEN |
+| O5 | Geography and preferences kept (radius, state, remote only, types) | apply.mjs distance gates; remoteonly.mjs | V: apply.mjs references remoteonly.mjs | none | unit | live | "no distance" 13 unmeasured (verify 46692452587); remote-only: neither person has it chosen | Remote-only gate ends the round if the choice cannot be read twice (fail closed) | yes | UNPROVEN |
+| O6 | Per-person isolation (RLS) | supabase policies, `app_uid()`, scope.server.ts OWN_TABLES | T: fc-sech.md, apx-sec.md | baseline + migrations | scope.test.ts, loadtest dbsec, tenancy.mjs | live | tenancy.yml is hand-dispatch only; no run id cited today | P1: owner login with `x-act-as` becomes any member | partly | PARTIAL |
+| O7 | Never guess legal / sensitive answers; provenance kept | factgate.mjs, screening.mjs, options.mjs, knowledge.mjs | V: apply.mjs imports factgate, screening | none | heldout 200/200 (unit block), answerbench | live | 15 "question the record does not hold" stops on 1 Dec, none guessed | QA-D1, QA-D2 fixed in Apex (tested, not production proven); whether either reached a real application: APEX-FINAL-REPORT 15 | yes | UNPROVEN |
+| O8 | SSN and DOB never typed | apply.mjs sensitive-field rules | T: sec.md | none | selftest, heldout | live | none (absence cannot be shown by a run) | QA-D3 residue: an SSN typed in free text would be kept in retained evidence | partly | PARTIAL |
+| O9 | Never bypass CAPTCHA / human checks / login walls | humangate.mjs, ruleheld.mjs | V: apply.mjs imports both | `HOLD_SYSTEMS`, `HANDOFF_SYSTEMS` = ashby,bamboohr,jazzhr (V: apply.yml) | selftest, humangatebench | live | 7 SmartRecruiters DataDome and 6 iCIMS invisible checks stopped honestly (apply 46729012098) | Costs throughput by design | yes | PROVEN |
+| O10 | Submission verification and receipt matching | reconcile.mjs, uncertain.mjs, mail pipeline | V: verify.yml runs reconcile.mjs, uncertain.mjs | none | mail-pipeline.e2e (7, e2e) | live | 33 employer-confirmed (verify 46663994183) | verify.yml is hand-dispatch only (no cron, not in watch.yml: V) ; uncertain.mjs has no test naming it | partly | PARTIAL |
+| O11 | Zero mandatory cost; free AI only | provider pool (Gemini, Groq, OpenRouter free) | V: secrets in workflows | `PREMIUM_RESUMES` unset | n/a | live | B8: free allowance refuses most requests (17 of 21 when spent) | No per-person fair share of the allowance | yes | PROVEN |
+| O12 | Public logs carry counts only | quiet.mjs, employer-xxxxx naming | T: sec.md, fc-sech.md | none | unit log checks | live | F7: verify.yml leaked the engine key to branch runs where QUICK_STATE_KEY was unset; fenced in Apex | Medium open: verify.yml gives branch runs the owner's read sign-in | partly | PARTIAL |
+| O13 | Assisted mode (extension, "apply yourself") | extension/ 1.4.5, apply-yourself card | T: COMPLETION.md 1b' | none | panel tests | live | hand-offs recorded | Auto-resume after a cleared check not wired (A6); `loop()` dead code | partly | PARTIAL |
+| O14 | Up to 30 approved people | forusers.mjs, members, access gate | V: apply.yml -> forusers.mjs | migration 20 `access_gate` (live) | e2e sizes to 30 (46672414775) | live | 2 real people; 30 only synthetic | Works at 30 only in synthetic tests | partly | UNPROVEN |
+
+### 2.2 Maximum Performance (29-30 Nov; mx-* trackers)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| M1 | Assessment lane (permitted tests only) | assessrun.mjs, assessagent.server.ts | V: assess.yml only (hand-dispatch; `ASSESS_LANE` = input) | assessments tables | assesstest.mjs (e2e); assesslane.e2e.mjs run by nothing; assess-permitted.e2e and assessments.e2e never run in CI | main | none | A19: off unless started by hand | partly | DISABLED |
+| M2 | Catalogue growth, saving off by default | natcat.mjs, growth.mjs | V: natcat.yml; held in watch.yml `held_for_db_load` | `CATALOGUE_GROWTH` default **on** (V: natcat.yml 127) | loadtest natcat | main | natcat 46674976254 (NJ 232,930 -> 350,167) | Default is on, not off as the tracker said; job held | partly | INCORRECT |
+| M3 | Outcome analytics | convert.mjs, cohort reports | V: convert.mjs imported by natcat.mjs only | none | unit | main | none (too few outcomes) | Report only | partly | UNPROVEN |
+| M4 | Written answers checked for unsupported terms (B9) | prose.mjs standsUp / writtenSound | T: APEX-FINAL-REPORT B9 | none | unit, prose bench | live | none | fallbackaudit.mjs (old fallback in sent applications) never run (F-1) | partly | UNPROVEN |
+| M5 | Speed: empty lanes stop early | peek.mjs | V: apply.yml runs peek.mjs | `PEEK_LANES` var | peekbench (e2e) | live | "19x fewer requests" is isolated only | lanes.mjs gate does not use the peek rule | partly | UNPROVEN |
+| M6 | More applicant systems (mx-systems) | per-system code in apply.mjs, ukgflow.mjs, adpmyjobs.mjs | V: apply.mjs imports ukgflow; adp.yml via watch.yml | `UKG_ACCOUNTS` (ukg.yml dry-run only) | selftest fixtures | main | see 2.10 row 8 | A13-A15 | partly | PARTIAL |
+
+### 2.3 Stress Test (30 Nov; st-* trackers)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S1 | Synthetic benchmark to 30 people | loadtest/e2e/bench.mjs, run.mjs | V: e2e.yml, loadtest.yml | inputs | e2e 46672414775 | main | none (synthetic by definition) | Works only in synthetic tests | yes (as a test) | UNPROVEN |
+| S2 | Mock candidate journey | loadtest/e2e/mock.mjs, mock2.mjs | V: **no workflow runs either** | needs local template `cmp_tpl2` | mock2 85/85 by hand | main | none | Not in certification; 8 gated tests depend on them (3.7) | partly | DISCONNECTED |
+| S3 | CMS source | natcat sources | T: st-catalog | none | - | main | CMS answers 403 (J10) | - | no | EXT |
+| S4 | Resume modes C (ChatGPT sign-in) and D (own key) | resumemode.mjs | V: apply.mjs, pretailor.mjs import it | `PREMIUM_RESUMES` unset; set by no workflow (V) | unit | main | none | Mode C needs a partner trial (I30) | no | OWNER |
+
+### 2.4 Recruiter Advantage (st-resume, fc-resume2, fc-resume3)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R1 | In-house-first tailoring | resumecraft, resumemode.mjs | V: apply.mjs | `RESUME_INHOUSE_FIRST` default on, passed by no workflow | resumecompare; slot 5 46593402455 (fictional pages) | live | Effect on real applications not measured (E1) | - | partly | UNPROVEN |
+| R2 | DOCX | resume docx path | T: fc-resume3 | none | unit | live | none cited | - | yes | UNPROVEN |
+| R3 | Exact resume version recorded per application | `resume_submissions`, resumesent.functions.ts | T: APEX-FINAL-REPORT E3 | `RESUME_SUBMISSIONS` feature-detect | panel tests | live | First real row not cited by a run id | resumesent.functions.ts has no test of its own | partly | UNPROVEN |
+| R4 | Resume parser accuracy | resumeread.mjs | T: apx-rec | none | held-out 9/9 | live | none | resumeread.mjs named by no test file | yes | UNPROVEN |
+| R5 | Resume A/B per person | - | - | - | - | - | none | Too few outcomes per person | no | MISSING |
+
+### 2.5 Limitless Coverage (fc-monitor, fc-universal, fc-scale)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| L1 | Employer monitor and root cause | monitor.mjs, rootcause.mjs, resolve.mjs, careersprobe.mjs | V: resolve.yml (cron lines exist; **held** in watch.yml `held_for_db_load`) | `SCALE_SHARDS` | loadtest discover | main | resolve 46675280583: 6,042 sites, 230 handed on; 51 employers / 25,817 openings verified | Held for a day of yield measurement | partly | DISABLED |
+| L2 | Universal reader for unknown forms | agent.mjs, trialpool.mjs | V: apply.yml passes `AGENT_TRIAL_PEOPLE`, `AGENT_FALLBACK` | E4: owner-only unless "everyone" | agentbench | main | trial counts only | Owner-only by default | partly | PARTIAL |
+| L3 | Scale switches | fairshare.mjs, backpressure, capacity | V: forusers.mjs imports fairshare | `FORUSERS_FAIR`, `FORUSERS_CAPACITY`, `FORUSERS_BACKPRESSURE` vars unset | scale.mjs, fair-share scenario | main | none | G9: dynamic runaway bound not built | partly | DISABLED |
+| L4 | Opportunity expansion (WS15 / C6) | - | - | - | - | - | none | Not started | no | MISSING |
+
+### 2.6 Absolute Autonomy (fc-answers, fc-prose, fc-mail, fc-int2, fc-setup2, fc-mock2)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AA1 | Answer intelligence: one-time answers reused | answerback.mjs, resolveall.mjs, knowledge.mjs | V: apply.mjs imports answerback, resolveall; answers.yml, audit.yml | resolve_passes | answerbench 159 held-out: 14 (1 wrong) -> 34 (0 wrong), synthetic | live | 0 postings released by engine answers (Final Activation 3.3) | Needs the owner's 11 one-time answers (B1) | partly | OWNER |
+| AA2 | Resolve All | resolveall.mjs, panel | V as AA1 | - | panel tests | live | resolve pass restored | `releasableNow`, `unlockTable` exported, never called (V) | partly | UNPROVEN |
+| AA3 | Old fallback audit in sent applications (slot b) | fallbackaudit.mjs | V: **no importer, no workflow** | - | none | main | none | Never run | no | DISCONNECTED |
+| AA4 | Questions stored whole | apply.mjs label handling, stopwords.mjs | V: apply.mjs imports stopwords | - | stopbench | live | none | Old rows clear on the next visit | yes | UNPROVEN |
+| AA5 | Parked with no question (B6) | - | - | - | - | - | 3 rows | Needs production split (slot P3) | no | MISSING |
+| AA6 | New-user setup without the extension | setup.functions.ts, lifecycle | T: fc-setup2 | - | lifecycle.e2e (7, e2e), noextension.mjs | live | none with a real new member | setup.functions.ts has no own test | partly | UNPROVEN |
+
+### 2.7 NJ Dominance (fc-njsrc, fc-njsrc2, fc-cov, fc-catconv)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| N1 | NJ employer catalogue (target 1M records) | natcat.mjs, natcold | V: natcat.yml (held), natcold.yml (hand only) | `CATALOGUE_RELEASE`, merge off | restore 58/58 | main | 46674976254: NJ 350,167; yield 11 eligible per 1,000 added | 1M unreachable without paid data (I18) | partly | PARTIAL |
+| N2 | NJ-first allocation | discover allocation | T: C11 | - | - | main | 94 of 143 added were NJ | - | yes | PROVEN |
+| N3 | Website merges | merge code | T: C3 | merge off (owner: 11.3% false) | - | main | n/a | - | n/a | DISABLED |
+| N4 | SEC source | natcat sources | T: C14 | needs a contact header | - | main | 403 | Contact address is the owner's (I17) | no | OWNER |
+| N5 | NJ employers with no website (C10) | - | - | - | - | - | none | Open | no | MISSING |
+| N6 | Newly verified boards read at once | quick.mjs back-read | V: quick.yml cron | `QUICK_BACKFILL_*` (code defaults; no workflow sets them) | discobench | main | Slot P1 not yet run | - | partly | UNPROVEN |
+
+### 2.8 Database Efficiency (fc-dbeff)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| DB1 | One sign-in per round; fewer reads | forusers.mjs session reuse | V: apply.yml | `AP_SESSION_REUSE` | loadtest dbe | live | measure 46592079484, apply 46592881316: 1 sign-in a round | - | yes | PROVEN |
+| DB2 | Batched rank writes | fitwrite.mjs | V: measure.yml runs fitwrite.mjs | `FIT_RANK_WRITE` var; `FIT_RANK_BATCH` code default 50 (no workflow) | fitrank.test.sql | live | as DB1 | +34% WAL accepted (I7) | yes | PROVEN |
+| DB3 | Heavy measure reads cut (G11) | - | measure.yml | - | - | - | 13.5 MB a run measured | Cuts not done | no | MISSING |
+
+### 2.9 Production Resilience (fc-resilience, CI-AUDIT, DR, RESILIENCE)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| PR1 | Database breaker and budgets | breaker.mjs, dblimits.mjs, budget.mjs | V: breaker.mjs run by 14 workflows; dblimits imported by forusers, budget | `AP_DB_LIMITS` (first env line everywhere) | outage.mjs (e2e) | live | Opened once (46622715523), crash A4 fixed (71f423b), closed all day 1 Dec, 0 database errors | - | yes | PROVEN |
+| PR2 | Engine routes answer 503 when the database is down | src/routes/api | T: G5 | - | panel tests | live after publish | none | - | yes | UNPROVEN |
+| PR3 | Off-site copy of rows (G13) | - | - | - | DR.md sample restore | - | none | Zero cost limits it | no | MISSING |
+| PR4 | Held jobs restored | watch.yml | V: `held_for_db_load=" resolve.yml natcat.yml "` (line 313) | - | - | main | sweep, discover, crawl, indexes, nearby restored and measured (nearby 46705319592) | resolve, natcat still held on purpose | partly | PARTIAL |
+| PR5 | tick.ts resilience step (G7) | - | - | - | - | - | none | Open | no | MISSING |
+
+### 2.10 Overdrive: the 27 workstreams
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| W1 | Reconcile all operations | APEX-INVENTORY, APEX-HISTORY, this file | n/a | - | - | main | n/a | - | yes | PROVEN |
+| W2 | Throughput recovery | claimpage.mjs (page past held rows) | V: apply.mjs imports claimpage; loop at apply.mjs ~17531 | `CLAIM_PAGES` (code default; no workflow sets it) | unit, selftest | live | 46729012098: other lane tried 24 (was "nothing waiting"); **0 sent** | Sends not recovered: T1-T4 in section 4 | partly | PARTIAL |
+| W3 | Absolute Autonomy completion | see 2.6 | - | - | - | live | audit 46611453061 | AA3 | partly | PARTIAL |
+| W4 | Database efficiency | see 2.8 | - | - | - | live | 46592079484 | DB3 | yes | PROVEN |
+| W5 | Production resilience | see 2.9 | - | - | - | live | 46622715523 | PR3 | partly | PARTIAL |
+| W6 | Elite resume intelligence | see 2.4 | - | - | - | live | 46593402455 (fictional) | R1 effect unmeasured | partly | UNPROVEN |
+| W7 | Coverage and NJ dominance | see 2.5, 2.7 | - | - | - | main | 46674976254, 46675280583 | low yield | partly | PARTIAL |
+| W8 | Platform expansion: ADP, Paylocity, UKG, iCIMS | adpmyjobs.mjs, ukgflow.mjs, Paylocity and iCIMS code in apply.mjs, icims.mjs | V: adp.yml and icims.yml from watch.yml; ukg.yml | `UKG_ACCOUNTS` only in ukg.yml; `ADP_MYJOBS_SAVE` code default on | selftest fixtures, selftest-ukg | main | 46729012098: UKG 7 stopped (signed-in only), iCIMS 6 (invisible check), Paylocity 2 ("how did you hear"), Pinpoint 2 (dropdowns) | Paylocity and Pinpoint are internal defects (THRU fixing); UKG needs I9; iCIMS external | partly | PARTIAL |
+| W9 | Email intelligence; reconcile mail | mailreconcile.mjs, rejectaudit.mjs, `mail_reconcile`, `mail_refile` | V: mail.yml runs mailreconcile.mjs (audit input), cron for mail | migrations 20261202150000, 20261204150000 (live) | loadtest/e2e/mailreconcile.mjs, mailreconcile2.mjs (e2e) | live | mail 46723334373: 15 writes answered, then 2 planned again -> NOT DONE | Plan and database disagree on one case (3.9); fixed on brk/req, not yet on main | partly | INCORRECT |
+| W10 | Recruiter visibility | visibility.server.ts, visibility.functions.ts | T: fc-mail2 row 10 | `PUBLIC_PORTFOLIO_PAGES` off | panel tests | live, off | none | `authorizeIntroduction` has **no UI by design**: it records an authorisation and no sender exists (I4) | partly | DISABLED |
+| W11 | Certification and release management | certify.mjs, release.mjs, wfcheck.mjs | V: checks.yml, release.yml | - | scenarios 15/15 | main | release 2026-12-01-2630c383c903 | 17 gated tests outside certification (3.7) | partly | PARTIAL |
+| W12 | Production endurance | endurance.yml (cron) | V: cron | - | - | main | rounds in FINAL-ACTIVATION-REPORT 3.1 | measures 0 sends | yes | PROVEN |
+| W13 | Continuous improvement engine | improve.mjs (predates Overdrive) | V: stuck.yml only (hand-dispatch) | - | - | main | none | Not started as a workstream | no | MISSING |
+| W14 | Conversion intelligence | convert.mjs | V: natcat.mjs only | - | unit | main | none | Not started as a workstream | no | MISSING |
+| W15 | Opportunity expansion | - | - | - | - | - | none | C6 | no | MISSING |
+| W16 | Maintenance registry | maintreg.mjs | V: summary.yml (cron), stuck.yml | `MAINT_SAVE` var default 0 | loadtest/ops/watch.mjs (e2e) | main | report only | Summary not saved | partly | DISABLED |
+| W17 | Recruitment lifecycle | mailstage, booklink.mjs, assess | V: booklinks.yml hand-dispatch only | `BOOK_FROM_LINKS`, `BOOK_LINK_PROVIDERS` vars | panel tests | main | 0 interviews in 7 days | Follow-ups and introductions not sent (I3, I4) | partly | PARTIAL |
+| W18 | Infrastructure portability | PORTABILITY.md | - | - | - | - | none | Design only | no | MISSING |
+| W19 | Release registry and Lovable prompts | RELEASES.md, release.mjs, LOVABLE-*.md | V: release.yml | - | sync-scripts inventory test | main | 16 interface changes + migrations 19, 20 published (5869497) | - | yes | PROVEN |
+| W20 | Backup and disaster recovery | rebuild.mjs, DR.md | V: rebuild.yml hand only | - | schema rebuild 2.3 s | main | none | No off-site rows (PR3) | partly | PARTIAL |
+| W21 | Security and privacy review | fc-sech, apx-sec | T | S1-S4, S6, S10 published | dbsec, scope tests | live | 4ded796 live | S5 real address verification blocked; P1 open | partly | PARTIAL |
+| W22 | Owner dashboard metrics | Companies panel | T: fc-dbeff row 12 | - | - | live | panel | Extended metrics not started (G12) | partly | PARTIAL |
+| W23 | CI/CD reliability audit | CI-AUDIT.md, fetchpin.mjs, install retries | V: e2e.yml, apply.yml | - | - | main | browser-install retries seen working | G4 phones time limit, G6 Node 20 warning | partly | PARTIAL |
+| W24 | Queue watchdog | watchdog.mjs, claimtrace.mjs | V: measure.yml, stuck.yml; claimtrace by verify.yml | `WATCHDOG_SAVE` var default 0 | ops/watch.mjs | main | verify 46692452587 ("claimable 204", over-counted; corrected in Apex) | trialScope vs claimVerdict still disagree on own-site `ats` values; save off | partly | PARTIAL |
+| W25 | Integration certification process | certify.mjs, e2e.yml | V | - | - | main | 46672414775, 46673278506 | 17 of 40 gated tests never run (3.7) | partly | PARTIAL |
+| W26 | New-user readiness | access gate, setup steps | T: registry release H | migration 20 live | mock2 85/85 by hand | live | none with a real new person | Works only in synthetic tests so far | partly | UNPROVEN |
+| W27 | Telemetry and daily reporting | summary.yml, reporting.mjs | V: summary.yml cron | `MAINT_SAVE` 0 | ops/watch.mjs | main | report only | D12 daily report sources open | partly | PARTIAL |
+
+### 2.11 Final Activation (FINAL-ACTIVATION-REPORT.md)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| FA1 | Live build equals main | release.mjs marker | V: release.yml | - | - | live | verify 46692452587; marker 2630c383c903 | - | yes | PROVEN |
+| FA2 | All migrations applied | supabase/migrations | Lovable | through 20261205120000 + 19, 20 | applied twice cleanly (isolated) | live | commit 5869497 | urgent_notices_live deliberately unapplied | yes | PROVEN |
+| FA3 | Applications flowing | - | - | - | - | - | 0 of 21, then 0 of 24 | see section 4 P0 | no | REGRESSED |
+| FA4 | Mailbox reconcile `--apply` | see W9 | - | - | - | live | 46723334373: NOT DONE | 3.9 | partly | INCORRECT |
+| FA5 | "40 skipped tests run in e2e.yml" | - | - | - | - | - | 23 ran | Claim inaccurate: 17 never ran (3.7) | no | INCORRECT |
+| FA6 | Urgent notices (D5, H3) | urgent notices code | T | migration unapplied by instruction (I14) | comms.e2e (8) | main, off | none | - | n/a | OWNER |
+
+### 2.12 Apex (docs/APEX-FINAL-REPORT.md section 2; inventory ids)
+
+Applying (A):
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A1 | Sends resume after release B | claimpage.mjs | V (W2) | `CLAIM_PAGES` | unit | live | 46729012098: 24 tried, 0 sent | Lane starvation fixed; stops remain | partly | PARTIAL |
+| A2 | Workday work history from the latest role | apply.mjs Workday history (2b6bdb0) | T: slot 6 | - | selftest | live | overnight slot 6 | Review of up to 97 past applications is the owner's (I8) | yes | UNPROVEN |
+| A3 | Paylocity boxes not emptied | apply.mjs (1dbbcd6) | T: fc-thru3 | - | selftest | live | 46729012098: 2 Paylocity stopped at "how did you hear" | New internal defect on the same system (THRU) | partly | INCORRECT |
+| A4 | Breaker refusal does not crash a lane | 71f423b | V (PR1) | - | outage.mjs | live | no uncaught breaker error in any lane since | - | yes | PROVEN |
+| A5 | Human-check holds recovered | - | - | - | - | - | none | Open | no | MISSING |
+| A6 | Resume after a check is cleared | humangate.mjs `checkCleared` | V: no caller in apply.mjs or extension/ (APEX-HISTORY F-3) | - | unit | main | none | Built, called by nothing | no | DISCONNECTED |
+| A7 | Oracle / iCIMS email step with an invisible check | honest stop | T | - | - | live | 6 iCIMS stops (46729012098) | - | n/a | EXT |
+| A8 | One employer, two spellings, two workers | employerKey (within a lane) | T: apx-ats | - | unit | live | none | Across lanes open | partly | PARTIAL |
+| A9 | Login loop, wrong repeats | fix (fc-thru3) | T | - | selftest | live | none | - | yes | UNPROVEN |
+| A10 | Distance measured | remoteByWords | T | - | unit | live | 13 still unmeasured (46692452587) | - | partly | PARTIAL |
+| A11 | Requeue loops | framegone.mjs (iCIMS detached frame) | V: apply.mjs imports framegone | - | unit | live | none | Other loops open | partly | PARTIAL |
+| A12 | Wait for an emailed code | apply.mjs ~6316 | V: `VCODE_STRICT` read by apply.mjs, **passed by no workflow** | `VCODE_STRICT` | unit | main | none | Cannot be switched on by a variable alone; owner decision I1 | no | DISCONNECTED |
+| A13 | UKG applications | ukgflow.mjs | V: apply.mjs; `UKG_ACCOUNTS` only in ukg.yml | `UKG_ACCOUNTS` | selftest-ukg | main | 7 UKG stops "signed-in only" (46729012098) | Needs the authorised account test (I9) | no | OWNER |
+| A14 | ADP "account already exists" | - | - | - | - | - | - | - | no | EXT |
+| A15 | Systems with no applier (Dayforce, Paycom, ...) | - | - | - | - | - | ADP 142, UKG 83, Paylocity 39 employers seen (46675280583) | Open | no | MISSING |
+| A16 | Ashby, BambooHR, JazzHR | held by name | V: apply.yml `HOLD_SYSTEMS` | `HOLD_SYSTEMS`, `HANDOFF_SYSTEMS` | - | live | 8/8 Ashby presses met reCAPTCHA | Owner setting (I33) | n/a | DISABLED |
+| A17 | Own-site applications | apply.mjs trialScope | V: apply.yml `OWN_SITE_HOLD` "1" on schedule | `OWN_SITE_HOLD` | selftest | live, held | none | Deliberate hold (I34) | no | DISABLED |
+| A18 | ADP myjobs routes | adpmyjobs.mjs | V: adp.yml from watch.yml | `ADP_MYJOBS_SAVE` default on | unit | main | per inventory | - | partly | UNPROVEN |
+| A20 | Ashby "unconfirmed" receipt link | - | - | - | - | - | - | Open | no | MISSING |
+| QA-D4 | Final button worded "Submit ›" goes through the gate | apply.mjs finalWords | T: apx-ats | - | heldout | live | none | A mid-form "Submit and Continue" may end as sent-unconfirmed | yes | UNPROVEN |
+| QA-D5 | Confirmation words count as press evidence | pressEvidence | T | - | heldout | live | none | "Thanks for applying!", "We have received your application" still not read | partly | PARTIAL |
+| AE | Retained submission evidence | formstate.mjs `keepable`, appevidence.ts, `application_evidence` | V: apply.mjs imports formstate; appevidence.functions.ts | migration 20261205120000 (live); `APPLICATION_EVIDENCE` feature-detect | evidence.test.sql, appevidence.test.ts | live | **2 rows kept** (first round on release 2) | QA-D3 residue: SSN-shaped free text | yes | PROVEN |
+
+Answers (B), Discovery (C), Mail (D), Resume (E), Security (F), Infrastructure (G), Panel (H):
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B1 | Owner's one-time answers | Resolve All ordered "frees most first" | T | - | - | live | 11 answers would free 46 | Waiting for the owner (I15) | no | OWNER |
+| B2 | Misclassified question rows | stopwords.mjs | V | - | stopbench | live | none | - | yes | UNPROVEN |
+| B3 | Form intelligence (aria, ambiguity) | apply.mjs | T: apx-ans | - | selftest | live | Pinpoint dropdowns unchosen (46729012098) | Dropdown defect (THRU) | partly | PARTIAL |
+| B5 | Repeated answer failures | QA-D1, QA-D2 fixes (screening.mjs, factgate.mjs) | V | - | heldout | live | none | - | partly | UNPROVEN |
+| B7 | Answer save over the time limit | migration 17 | T | migration 17 (live) | - | live | no save refused 1 Dec | - | yes | PROVEN |
+| B8 | Free AI allowance | provider pool, `MODEL_PACE`, `MODEL_POOL_PER_DAY` vars | V: vars in workflows | unset | - | live | 17 of 21 refused when spent | Per-person fair share not built | no | EXT |
+| C5 | Failed employers back off | discoknow.dueForLook | T | - | unit | main | none | - | yes | UNPROVEN |
+| C7 | iCIMS search | icims.mjs | V: icims.yml | - | none names icims.mjs | main | refuses runners | - | no | EXT |
+| C9 | Settle without a browser | careersprobe.mjs | V: resolve, monitor, rootcause import it | - | unit | main | slots Q2-Q5 not run | - | partly | UNPROVEN |
+| C12 | OpenStreetMap nearby | nearby.mjs | V: watch.yml (restored) | - | - | main | 46705319592: 2 database calls, map answered 502 | Licence decision I21 | partly | UNPROVEN |
+| C13 | Web archive index | crawl | V: watch.yml | `COMMONCRAWL` | - | main | 1,927 boards | - | yes | PROVEN |
+| C15 | Job boards (LinkedIn, Indeed ...) | never automated | - | rule | - | - | - | By rule | n/a | EXT |
+| C16 | Board copies per person at 30 people | - | - | - | - | - | - | Open (I28) | no | MISSING |
+| D1 | Status reading | classify.server.ts, mailstatus.ts, mailtransition.ts | T: apx-rec | - | held-out H6 71/75 | live | 33 employer-confirmed | "You have cancelled the job alert" read as a closed position (not fixed) | partly | INCORRECT |
+| D3 | Mailbox catch-up cursor | mailcatchup.mjs | V: mail.yml | - | - | live | not confirmed by a cited run | RESILIENCE.md was stale | partly | UNPROVEN |
+| D6 | Strict emailed-code path | as A12 | - | - | - | - | - | - | no | DISCONNECTED |
+| D7 | Follow-ups after silence | drafts only | T: fc-mail2 | no sender | - | main | none | I3 | no | OWNER |
+| D8 | Introductions | `authorizeIntroduction` (visibility.functions.ts:77) | V: server function exists; no UI calls it, by design | - | visibility tests | live | none | Records an authorisation only; no sender exists (I4) | no | OWNER |
+| D10 | Rejection across two applications at one employer | flagged, not filed | T | - | mailreconcile2 twins case | live | - | Open | no | MISSING |
+| D11 | Auto-reply and calling | switches | T | person's switches off | - | live | none | - | n/a | DISABLED |
+| D12 | Daily report sources | - | - | - | - | - | - | Open | no | MISSING |
+| E4 | Quality / outcome analytics with intervals | convert.mjs cohorts | V (W14) | - | unit | main | too few to tell | - | partly | UNPROVEN |
+| F1 | Access requests verified by email | access gate (limits, reference) | T: apx-sec | migration 20 (live) | panel tests | live | none | Real address verification impossible: no mail path on Lovable Cloud | partly | EXT |
+| F2 | Engine key cannot unseal | 4ded796 | T | `SEAL_UNSEAL_KEY` unset | seal-rotation.e2e (scenario) | live | published | - | yes | UNPROVEN |
+| F7 | Branch runs fenced from production secrets | wfcheck.mjs, workflow conditions | V: checks.yml runs wfcheck | - | wfcheck | main | - | Medium open: verify.yml gives branch runs the owner's read sign-in | partly | PARTIAL |
+| G3 | Claims at 30 workers | loadtest | T: apx-sec | - | every posting once at 2/8/16/30 | main | none (2 real people) | Synthetic only | yes | UNPROVEN |
+| G4 | phones.yml time limit | - | - | - | - | - | - | Open | no | MISSING |
+| G8 | Watchdog summaries saved | watchdog.mjs | V | `WATCHDOG_SAVE` 0 | - | main | - | Off | no | DISABLED |
+| G12 | Owner dashboard | - | - | - | - | - | - | Open | no | MISSING |
+| G14 | Portability | design | - | - | - | - | - | - | no | MISSING |
+| G15 | GitHub scheduler misses | watch.yml catch-up | V | - | - | main | misses observed | Outside | partly | EXT |
+| H1 | Panel rollout published | Lovable | - | - | panel tests 1066 | live | 5869497: 16 interface changes | - | yes | PROVEN |
+| H4 | Gmail connect after S2 | - | - | - | - | live | owner check on the live site not recorded | - | partly | OWNER |
+| H7 | Auto-resume in the extension | as A6 | - | - | - | - | - | - | no | DISCONNECTED |
+| H8 | Journeys re-run on the published panel | scripts (apx-ux) | - | - | - | - | not run since the publish | - | no | MISSING |
+
+### 2.13 Competitive Dominance (docs/COMPETITIVE-MATRIX.md, 25 capabilities)
+
+Only the rows where the matrix says inferior, partial or unproven; the other rows are covered above.
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| CM8 | Review the filled form before it is sent | review queue for postings only | T | - | panel | live | none | No per-application preview | partly | PARTIAL |
+| CM11 | Person sees retained form answers | appevidence.functions.ts + Lovable step 1 | V | migration 18 | appevidence.test.ts | live | 2 rows | - | yes | PROVEN |
+| CM13 | Interview scheduling replies | scheduling, calendar.server | T | switches | comms.e2e | live | 0 interviews in 7 days | Unproven on a real interview | partly | UNPROVEN |
+| CM15 | Recruiter outreach | visibility page only | V (D8) | off | - | live | none | Sender not built (I4) | no | OWNER |
+| CM17 | Per-person analytics / resume A/B | - | - | - | - | - | - | R5 | no | MISSING |
+| CM22 | Mobile app or installable web app | responsive web | T | - | - | live | - | No manifest | partly | PARTIAL |
+| CM23 | Self-service export and deletion request | `exportMyData` (myexport.ts), removeMember | T: apx-ux | - | myexport.test | live (UI published in the 16) | none | Deletion is owner-performed | partly | UNPROVEN |
+| CM24 | LinkedIn profile optimisation | - | - | - | - | - | - | Out of scope by rule | no | MISSING |
+
+### 2.14 Universal Performance Equality (docs/APEX-EQUALITY-AUDIT.md)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| E1 | Same cap rule for owner and members | migration 19: no number = no personal limit | T: apx-perf | `daily_cap_optional` (live) | dailycap.sh | live | none (cap never reached) | - | yes | UNPROVEN |
+| E2 | Middle (review) band sent for everyone or no one | apply.mjs 17176 | V: `SEND_REVIEW !== "false" && ... && !process.env.AP_ACT_AS` | `SEND_REVIEW` (no workflow sets it) | - | live | - | **Owner only**: members' review band waits for their yes | no | INCORRECT |
+| E3 | Owner not always first | fairshare.mjs `fairOrder` | V: forusers.mjs; apply.yml passes `vars.FORUSERS_FAIR \|\| ''` | `FORUSERS_FAIR` unset | fair-share scenario | main, off | - | Owner runs first by default | no | DISABLED |
+| E4 | Universal reader for everyone | trialpool.mjs | V: apply.yml `AGENT_TRIAL_PEOPLE` | owner unless "everyone" | agentbench | main | - | Owner-only default | no | INCORRECT |
+| E5 | Hand runs respect autopilot equally | apply.mjs ~16608 | T | `RESPECT_AUTOPILOT` | - | live | - | Kept by design (consent) | n/a | PARTIAL |
+| P1 | Owner cannot read members' private rows | `app_uid()` honours `x-act-as` for the owner | V: mailreconcile.mjs, rejectaudit.mjs send `x-act-as` from `AP_ACT_AS`; forusers sets it | scoped credentials not built | dbsec | live | - | The engine depends on it; owner decision (scoped engine credentials) | no | OWNER |
+| P2 | Archive not owner-readable | archive.sql `is_app_owner()` | T | `ARCHIVE_*` vars | archive.test.sql | main | - | Same remedy as P1 | no | OWNER |
+
+### 2.15 Adaptive Application Capacity (apx-perf.md)
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AC1 | Optional personal cap | migration 19; panel control | Lovable published | migration 19 | dailycap.sh | live | none | Owner's stays 300 until chosen | yes | UNPROVEN |
+| AC2 | Runaway circuit (600 presses an hour) | in apply.mjs / formstate.mjs (no separate module) | T: apx-perf | constant 600 | unit | live | never reached | Static bound; dynamic bound not built | partly | PARTIAL |
+| AC3 | Capacity adapts to load | `FORUSERS_CAPACITY`, `FORUSERS_BACKPRESSURE` | V: vars read in apply.yml | unset | scale.mjs | main, off | none | - | no | DISABLED |
+| AC4 | Model pacing across lanes | `MODEL_PACE` | V: var in workflows | unset | - | main | none | Not built across lanes | no | PARTIAL |
+
+### 2.16 Absolute Dominance and Breakthrough (in progress on brk/* branches)
+
+No tracker or document named "Absolute Dominance" exists in docs/ (grep: no hit); its requirements are
+those of Breakthrough below, said plainly rather than inferred.
+
+| # | Requested | Implemented | Connected | Migrations / flags | Tests | Deployed | Production evidence | Defects / limits | Satisfies? | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| BT1 | Applications sent again | claimpage (live) + THRU fixes (branch) | V for claimpage | - | - | partly live | 46729012098: 24 tried, 0 sent | Paylocity "how did you hear" and Pinpoint dropdowns: internal, THRU (brk/thru) | no | PARTIAL |
+| BT2 | Master requirements audit | this file | n/a | - | - | brk/req | n/a | - | yes | UNPROVEN |
+| BT3 | The 17 never-run tests wired into e2e.yml | loadtest/e2e/paneltests.mjs + one e2e.yml step: 10 of 17 | V: e2e.yml step | `E2E_MIGRATIONS=1` | 10/10 pass isolated | brk/req | n/a | mock-mail (7) not wired (3.7) | partly | PARTIAL |
+| BT4 | Mailbox reconciliation read-back says DONE | mailreconcile.mjs fix (brk/req) | - | no migration | mailreconcile2.mjs case | brk/req | 46723334373 NOT DONE before the fix | Needs one production re-run after merge | partly | INCORRECT |
+| BT5 | Security items | agent SEC (brk/sec) | - | - | - | branch | - | see the SEC hand-back | partly | PARTIAL |
+
+## 3. Hidden gaps (each verified by grep or trace on 8be7ddd unless marked T)
+
+### 3.1 Dead or unused exports and modules
+
+- Exported, used nowhere (13, APEX-HISTORY 3.2, spot-checked): `resolveall.releasableNow`,
+  `resolveall.unlockTable`, `benchforms.unseenWrong`, `boardroute.DIRECT_VIAS`, `employerintel.LAYERS`,
+  `growth.CODEC_RATIO`, `monitor.pickForBrowser`, `natcat.WEIGHED`, `outbound.typedIn`,
+  `prose.__compose`, `signinretry.SIGNIN_WAITS`, `standing.standingDemand`, `sysread.answerText`.
+- `humangate.checkCleared`: built, no caller in apply.mjs or extension/ (A6).
+- Root modules imported by nothing and run by no workflow: `fallbackaudit.mjs`, `assesslane.e2e.mjs`,
+  `archivebench.mjs` (by-hand benchmark).
+- `extension/background.js` `loop()` / `applyToJob()`: dead; `running` is never set true.
+- `authorizeIntroduction` (src/lib/visibility.functions.ts:77 -> visibility.server.ts:186): **no UI by
+  design**. It records an authorisation; no sender exists; owner decision I4. Not a defect.
+
+### 3.2 Switches: every one that gates intended behaviour, its default, and who sets it
+
+Method: `grep -ohE "process\.env\.[A-Z0-9_]+" *.mjs` gives 353 distinct names; workflows define 183 env
+names and read 32 repository variables and 17 secrets. About 250 names read by code are set by no
+workflow; most are `*_IMPORT_ONLY` test guards, runner variables, test inputs or tuning constants on
+code defaults. The ones that block or change intended behaviour:
+
+| Switch | Read by | Default | Set by a workflow? | Effect |
+|---|---|---|---|---|
+| `VCODE_STRICT` | apply.mjs | off | **no** | Emailed-code wait unreachable (A12, I1) |
+| `SEND_REVIEW` | apply.mjs 17176 | on, owner only | **no** | E2 owner-only review band |
+| `CLAIM_PAGES` | apply.mjs 381, claimpage.mjs | code default | **no** | Paging depth cannot be tuned by a variable |
+| `SYSTEM_WALLS` | apply.mjs, humangate.mjs, srevidence.mjs | off | **no** | Off everywhere (I6, decided) |
+| `PREMIUM_RESUMES` | resumemode.mjs | off | **no** | Mode D off (I30) |
+| `ADP_MYJOBS_SAVE` | adpmyjobs.mjs | on | **no** | ADP myjobs saves by default |
+| `APPLICATION_EVIDENCE`, `RESUME_SUBMISSIONS` | apply.mjs | feature-detect | no | Kill switches only |
+| `SELFID_DECLINE_UNCHOSEN` | apply.mjs | code default | no | Owner decision "choose decline" lives in code only |
+| `PER_EMPLOYER_DAILY` | apply.mjs | code default | no | Per-employer daily limit is a constant |
+| `QUICK_BACKFILL_*` | quick.mjs | code defaults | no (input `backfill_since` only) | Back-read bounds |
+| `FORUSERS_FAIR` | fairshare.mjs, forusers.mjs | off | apply.yml `vars.FORUSERS_FAIR \|\| ''` (variable unset) | E3 owner first |
+| `FORUSERS_CAPACITY`, `FORUSERS_BACKPRESSURE`, `SCALE_SHARDS`, `MODEL_PACE`, `MODEL_POOL_PER_DAY` | forusers.mjs and others | off | variables unset | Scale switches off (G9) |
+| `AGENT_TRIAL_PEOPLE`, `AGENT_FALLBACK`, `AGENT_MAX_MODEL_CALLS` | agent.mjs, trialpool.mjs | owner only | apply.yml | E4 |
+| `WATCHDOG_SAVE` | watchdog.mjs | 0 | measure.yml `vars.WATCHDOG_SAVE \|\| '0'` | Summaries not saved (G8) |
+| `MAINT_SAVE` | maintreg.mjs | 0 | summary.yml | Registry not saved |
+| `CATALOGUE_GROWTH` | natcat.yml shell | **on** | natcat.yml `(vars.CATALOGUE_GROWTH \|\| 'on')` | Growth saves by default; trackers said off |
+| `OWN_SITE_HOLD` | apply.mjs | "1" on schedule | apply.yml, verify.yml | Own-site applications held (I34) |
+| `HOLD_SYSTEMS`, `HANDOFF_SYSTEMS` | apply.mjs, claimtrace.mjs | ashby,bamboohr,jazzhr | apply.yml, verify.yml | Three systems never tried (I33) |
+| `UKG_ACCOUNTS` | apply.mjs, ukgflow.mjs | off | ukg.yml dry-run only | UKG account creation off (I9) |
+| `ASSESS_LANE` | assessrun.mjs | off | assess.yml input | Assessment lane by hand only |
+| `RESPECT_AUTOPILOT` | apply.mjs, lanes.mjs | true on schedule | apply.yml | E5 |
+| `PEEK_LANES`, `FIT_RANK_WRITE`, `LOCAL_AI_*`, `BOARD_*`, `BOOK_*`, `CANDIDATE_INTEL`, `DISCOVER_SAVE`, `ARCHIVE_*`, `RESTORE_*`, `AP_DB_*`, `ZIPRECRUITER` | various | per workflow | repository variables | Not re-checked one by one; values live in repository settings, which REQ cannot read |
+| `SEAL_UNSEAL_KEY` | panel | unset | secret | Unseal refused (I12) |
+| `PUBLIC_PORTFOLIO_PAGES` | visibility.server.ts | off | panel host | I2 |
+
+Codex should confirm the live values of the repository variables; this audit can only state code and
+workflow defaults.
+
+### 3.3 Hardcoded limits
+
+- Lane window: 30 rows a page (40 x shards), now paged up to `CLAIM_PAGES` (apply.mjs ~17531).
+- apply.mjs 17335: queue shape read `limit=3000`.
+- Runaway circuit: 600 presses an hour (static).
+- `coalesce(c.daily_cap, 50)` in the older SQL functions was replaced by migration 19; Codex should
+  grep later migrations for any remaining `50`.
+- Model answers and labels: labels were cut to 60/70/90 characters (fixed in Apex, B4); `p_rule` and
+  `classify_why` are cut to 200 in `mail_reconcile`.
+- natcat front-page checks 12,000 a run (I23); natcat max 400 on the clock.
+- e2e certification scenarios run at 5 people by default; 30 people takes about 3.5 hours.
+
+### 3.4 Owner-only differences
+
+E2 (review band, apply.mjs 17176), E3 (owner first, forusers.mjs; `FORUSERS_FAIR` off), E4 (reader
+trial), E5 (hand runs), P1 (`x-act-as`), P2 (archive). See 2.14. E2 and E3 are the two remaining
+capability differences; P1 is the remaining privacy difference.
+
+### 3.5 Workflows never scheduled or dispatched by another workflow
+
+Verified by `grep -c cron:` and by the name's presence in watch.yml: hand-dispatch only are
+answers, assess, block, booklinks, cleanup, crumbs, deps, holdfail, localai, natcold, rebuild, seal,
+setting, storagebench, stuck, tenancy, titles, universal, **verify**, plus the CI ones (checks on push,
+e2e, loadtest, release). Consequences: reconcile.mjs and uncertain.mjs (in verify.yml), improve.mjs
+(stuck.yml), tenancy.mjs and booklinks run only when a person starts them. Held in watch.yml:
+resolve.yml, natcat.yml.
+
+### 3.6 Suppressed errors on writes that matter
+
+apply.mjs has 661 `.catch(() => {})` / `.catch(() => null)`; most are page interactions. Writes whose
+failure is swallowed (line numbers on 8be7ddd):
+
+- 17862: `patchJob(job.id, { status: "queued", attempts: ..., help_reason: null, last_error })`: a
+  failed requeue leaves the posting in its previous state with no log line.
+- 17604, 17614, 17640, 17722: `patchJob(..., { status: "skipped", skip_reason })`: a failed skip leaves
+  the row queued; it is read again every round (cost, not a wrong send).
+- 11358, 14806, 14996, 17955: `recordUnknowns(...)`: a failed write loses the question the person must
+  answer, so the posting stops again next round with nothing shown to the person.
+- 11488, 11504: tailored resume save: a failed save means the exact text sent is not on the row
+  (`resume_submissions` is the separate record).
+- 16573: `post(row)`.
+- 11682, 11822: apply_url / ats / posted_at corrections.
+
+None is in the submit path (submitgate.mjs has no swallowed write). Recommended: count and log each
+(counts only) so the watchdog can see them.
+
+### 3.7 Features proven only in synthetic tests; tests that never run
+
+- 30 people at once, claims at 30 workers, new-member journey, interview scheduling, the assessment
+  lane, the cap being reached, fair share: synthetic only.
+- 17 of the 40 env-gated panel tests run in no workflow on main: journey.e2e (6), assessments.e2e (3)
+  (gate: `E2E_REST_URL` + `E2E_JWT_SECRET` + `E2E_DB`; no driver existed), mock-mail.e2e (7) (gate
+  `E2E_MOCK=1`, driver loadtest/e2e/mock.mjs), assess-permitted.e2e (1) (gate `E2E_MOCK2=1`, driver
+  mock2.mjs). **On brk/req, 10 of the 17 are wired**: a new driver, loadtest/e2e/paneltests.mjs, and one
+  added e2e.yml step run assessments (3), assess-permitted (1) and journey (6) on the e2e stack with
+  every migration; a skipped test fails the step. Found while wiring: journey.e2e assumes a database
+  with no owner yet, so the driver removes the stack's synthetic owner before it (the test is unchanged).
+  **mock-mail.e2e (7) is still not run**: it needs mock.mjs (five candidates applied through the engine,
+  the Gmail stand-in answering from the driver's own process), and mock.mjs creates its database from
+  the local-only template `cmp_tpl2`. Continuation: in e2e.yml build `cmp_tpl2` as the "Queue watchdog"
+  step builds `ops_tpl` (rebuild.mjs sql + loadtest/supabase-shim.sql + migrations >= 20261128060000 and
+  < 20261129110000), then add a step `node loadtest/e2e/mock.mjs` (ports via `E2E_*`, `GMAIL_STUB_PORT`);
+  run it once on a branch before relying on it.
+- `loadtest/heldout/defects.mjs` runs in no CI job (by design: it reproduces open defects).
+- Modules no test names: APEX-HISTORY section 4 (18 root modules, 13 panel modules; `uncertain.mjs`
+  and `workauth.functions.ts` are the safety-relevant ones).
+
+### 3.8 Stale or inaccurate documentation claims
+
+| Claim | Where | Fact |
+|---|---|---|
+| "40 skipped tests run in e2e.yml" | FINAL-ACTIVATION-REPORT section 2; Apex rules | 23 run; 17 do not |
+| Catalogue growth "off by default" | APEX-INVENTORY C4, mx-catalog row 7, natcat.yml header | on by default |
+| "Restored: sweep, natcat, resolve" | Apex rules | natcat and resolve are still in `held_for_db_load` |
+| sec.md row 6 extension loop "blocked (owner decision)" | sec.md | The loop cannot start (dead code) |
+| RESILIENCE.md "reconcile / catch-up not built" | RESILIENCE.md | Both run (verify.yml, mail.yml); docs corrected in Apex per the report (T) |
+| fc-int2.md "Nothing here is live" | fc-int2.md | Merged in release D |
+| "Mailbox reconcile ready, idempotent (tested twice, identical)" | APEX-FINAL-REPORT D2 | Production 46723334373: not idempotent in one case (3.9) |
+| COMPETITIVE-MATRIX row 9 "owner 300/day" as the cap rule | COMPETITIVE-MATRIX | Cap is optional since migration 19 |
+| Inventory B9 "not started" | APEX-INVENTORY | Already on main (standsUp / writtenSound) |
+
+### 3.9 Mailbox reconciliation: why "rejection filed" was planned again
+
+Production run mail 46723334373 answered 15 writes (13 moved, 2 filed) and the following report
+planned 2 `mail_reconcile` writes. A write the database answers "filed" is not itself planned again
+(after it the message is a rejection under its application, and the plan's `write` test is false).
+The shape that does leave writes behind, reproduced on
+an isolated database with fictional mail (loadtest/e2e/mailreconcile2.mjs, case "two"): **one
+application with two rejection messages on file as something else.** Only the newest may move the
+status, so the plan left the older one out entirely (it "lost" the one-move-an-application choice).
+Once the first run had moved the status, the older message's ruling became "already rejected", it was
+no longer a losing move, and the next plan asked for it to be filed: answered "rejection filed" by the
+run after. Before the fix the isolated run showed exactly production's pattern (first `--apply` 8
+writes, second `--apply` 1 more "rejection filed", second apply not identical). So the 2 writes the
+production report still planned are most likely 2 such older messages (not the 2 already answered
+"filed"); production data was not read to confirm which messages they are.
+
+Fix (brk/req, mailreconcile.mjs `planSettled`, no migration, no change to the database function): the
+plan is carried forward on a copy of the rows as its own writes leave them and planned again until
+nothing more is planned (4 rounds at most); the follow-on writes are counted in the report's "writes
+with --apply" line and written in the same run, after the first round's. After the fix: first
+`--apply` 10 planned, 10 answered; second `--apply` plans 0 and changes nothing; read-back DONE.
+In production, the next `--apply` on main will answer the 2 outstanding writes and its read-back
+should then say DONE (coordinator slot; not run by REQ).
+
+## 4. Prioritised remediation queue
+
+**P0: throughput (0 sent on 1 Dec)**
+
+| # | Item | Exact continuation |
+|---|---|---|
+| T1 | Paylocity "how did you hear" unanswered (2 of 24) | Agent THRU, brk/thru: answer from the posting's discovery source (owner decision already given). Certify with the Paylocity selftest fixture; then one apply round on main and read the "other" lane's last line |
+| T2 | Pinpoint dropdowns not chosen (2 of 24) | THRU: fixture reproducing the dropdown, fix, `SELFTEST_ONLY=<pinpoint fixture>`; same production check |
+| T3 | Owner's 11 one-time answers free 46 postings | Owner answers in Resolve All (I15); then verify.yml watchdog should show "missing candidate information" fall from 265 |
+| T4 | UKG: 7 of 24 and 11 queued need a signed-in account | Owner authorises the single controlled test (I9); coordinator runs ukg.yml dry-run, then enables `UKG_ACCOUNTS` for rounds |
+| T5 | SmartRecruiters 104 queued, set out by the system-wide rule; 7 of 24 met DataDome | Owner decision X1 (evidence only; no bypass). Nothing to build |
+| T6 | Own-site hold | Coordinator: a hand-started rehearsal without submit showing outbound protection, then lift `OWN_SITE_HOLD` (I34) |
+| T7 | natcat and resolve held | After a day of measured yield: remove them from `held_for_db_load` (watch.yml 313); decide `CATALOGUE_GROWTH` first |
+| T8 | trialScope vs claimVerdict disagree | Make claimtrace.mjs `claimVerdict` import the same own-site test apply.mjs uses; unit block comparing both on the `ats` values jobposting, unknown, other, custom, site, employer_site |
+
+**P1: security and privacy**
+
+| # | Item | Exact continuation |
+|---|---|---|
+| S1 | P1 `x-act-as` and verify.yml giving branch runs the owner's read sign-in | Owner decision: scoped least-privilege engine credentials. Design: a service role limited to engine RPCs; remove `x-act-as` from `app_uid()` for interactive sessions |
+| S2 | QA-D3 residue: SSN-shaped free text kept in evidence | formstate.mjs `keepable`: test values, not just labels, against SSN / DOB shapes; add the cases from loadtest/heldout/defects.mjs to heldout.mjs |
+| S3 | S5 real address verification | Blocked on a mail path (Lovable Cloud) |
+| S4 | The 9 signed-in security checks on the published panel | Re-run after the publish (scripts in apx-sec.md) |
+
+**P2: correctness**
+
+| # | Item | Exact continuation |
+|---|---|---|
+| C1 | Mailbox reconciliation not idempotent in one case | Merge the brk/req fix; coordinator re-runs `mail.yml audit=mailreconcile-apply confirm=apply-mail-reconcile` on main; read-back must say DONE |
+| C2 | E2 owner-only review band | Make it a per-person switch read from the person's settings (needs a Lovable control); until then document it |
+| C3 | E3 owner first | Set repository variable `FORUSERS_FAIR=1` (coordinator, after one fair-share scenario pass on main) |
+| C4 | E4 reader trial owner-only | Default `AGENT_TRIAL_PEOPLE` to everyone behind the same budget |
+| C5 | "You have cancelled the job alert" read as a closed position | classify.server.ts: exclude job-alert wording from position_closed; add to the H6 held-out set |
+| C6 | QA-D5 residue: two confirmation phrasings | pressEvidence: add "Thanks for applying", "We have received your application"; heldout cases |
+| C7 | 7 tests still outside certification (mock-mail) | Merge brk/req (wires 10); then 3.7's continuation for mock.mjs; cite per-file counts in the certification line |
+| C8 | `VCODE_STRICT` unreachable | If the owner says yes (I1): add `VCODE_STRICT: ${{ vars.VCODE_STRICT \|\| '' }}` to apply.yml's two apply steps |
+| C9 | Swallowed writes (3.6) | Replace with a counted catch; print counts in the lane's last line |
+| C10 | `CATALOGUE_GROWTH` default | Decide; change natcat.yml 127 to `\|\| 'off'` or correct the documents |
+
+**P3: the rest**
+
+A5, A6/H7 (wire `checkCleared`), A8 across lanes, A11 remainder, A15, A20, AA3 (run fallbackaudit.mjs
+once, read-only, as a coordinator slot), AA5/B6 (slot P3 `audit.yml only=answers`), C6, C10, C16, D10,
+D12, DB3/G11, G4, G6, G7, G12, G13, G14, W13, W14, W18, H8 (re-run journeys on the published panel),
+remove or use the 13 dead exports, tests for `uncertain.mjs` and `workauth.functions.ts`, put
+verify.yml on a schedule (it carries reconcile.mjs and uncertain.mjs).
+
+## 5. Remaining owner decisions (APEX-DECISIONS.md, updated)
+
+Still genuinely the owner's (14 + 1 new):
+
+| # | Decision | State now |
+|---|---|---|
+| I15 | The one-time answers (11 free 46 postings) | open; the largest single unblock |
+| X1 | SmartRecruiters system-wide rule (104 queued) | open |
+| I8 | Review up to 97 Workday applications | open; nothing resent |
+| I9 | The single controlled UKG account test | open; 7 of the 24 tried on 46729012098 were UKG |
+| I29 | Member 2's autopilot | the member's own switch |
+| I14 | Urgent notices switch-on | unapplied by instruction |
+| I1 | `VCODE_STRICT` | open; also needs the apply.yml line (C8) |
+| I3 | Follow-ups after silence | open; no sender |
+| I4 | Introduction sender | open; `authorizeIntroduction` records only, no UI by design |
+| I30 | ChatGPT partner trial; mode D | open |
+| I17 | SEC contact address | open |
+| I22 | County demand across people | open |
+| I21 | OpenStreetMap licence | open (nearby runs weekly as before the hold) |
+| I18 | NJ catalogue target | open |
+| new | Scoped engine credentials (P1, verify.yml Medium) | open; the one Medium security finding |
+| new | The owner's own daily cap ("Unlimited" or a number) | control published in the 16 interface changes; stays 300 until chosen |
+| new | E2: should the review band be sent for members too | open |
+| new | `CATALOGUE_GROWTH` default before natcat returns to the clock | open |
+
+Answered and binding (not to be asked again): merges off; in-house-first; batched ranking; mailbox
+reconciliation approved; portfolios opt-in only; iCIMS partnership to be investigated; access requests
+need email verification (blocked); self-ID decline; "how did you hear" = the discovery source; Common
+Crawl within its terms; cap 300/day for the owner; Ashby / BambooHR / JazzHR held.
+
+Outside parties: iCIMS (refuses runners), UKG and Ashby human checks, ADP existing account, the free
+AI allowance, CMS and SEC refusals, GitHub's scheduler, Lovable Cloud mail path, USAJOBS key (I32),
+platform sitemaps (I26), trusted runner network (I27).
+
+## 6. Scorecard (18 categories; evidence only, no percentages)
+
+The owner's verdict, which the evidence below supports: **security improved but a Critical remained;
+autonomy partial; throughput unsuccessful (0 sent on 1 Dec); readiness incomplete; dominance not
+demonstrated.** "Breakthrough corrected" names the branch where the work is not yet on main; the
+coordinator fills the final commit and run ids.
+
+Breakthrough facts used below:
+
+- **CRITICAL `lov_finding_78e9fe5431274fd8`**: `POST /api/public/email/outreach` took caller-controlled
+  to / cc / subject / body under the shared engine key. Sends were suspended on main `7ca6c63` at 20:35
+  UTC, before the 20:41 scheduled run. Fix on branch `brk/out` `fa35ca9` (src/lib/outreachgate.ts + test):
+  a note is bound to one SENT application of the person, once per application; employer and subject are
+  derived on the server; the recipient must be on the site it was found on, and that site must be the
+  posting's, on file, or named after the employer, never a mailbox provider or a hiring-system host; the
+  text carries no foreign address or link; PDF only; a separate `OUTREACH_SEND_KEY` is required (unset =
+  no sends); refusals are recorded. checks 46740107022 and e2e 46740157408 were running at this writing.
+  **Not yet published; a clean deep rescan is still needed.** It was the only route taking a
+  caller-supplied recipient (summary / moments / dial send to the person's own mailbox; replies go to the
+  thread's sender). Historical: 20 notes in 30 days (17 owner, 3 member), consistent with the scheduled
+  job; stored recipients not yet reviewed row by row; engine-key rotation is an owner decision.
+- **Throughput root cause, production** (apply 46729012098, on `10f9c45`): the lane-paging fix works
+  (other lane tried 24, before 0); 0 sent; stops: 7 SmartRecruiters DataDome (external), 7 UKG signed-in
+  only (owner: UKG account creation off), 6 iCIMS invisible check (external), 2 Paylocity "how did you
+  hear" rejected (internal, THRU), 2 Pinpoint self-ID dropdowns not operated (internal, THRU; 22 Pinpoint
+  queued). "Fresh" rounds take only the 48-hour fast lane, so "nothing waiting" there is correct.
+- Agent SEC (`brk/sec`): classification of 64 advisories, redaction of free text in retained evidence,
+  first step of scoped engine credentials. Agent THRU (`brk/thru`): Pinpoint and Paylocity fixes. Agent
+  REQ (`brk/req`): this audit, 10 never-run tests wired, mailbox reconciliation settling in one run.
+
+| # | Category | Originally requested | Apex accomplished | Remained deficient | Breakthrough corrected | Measured before -> after | Production evidence | Remaining limits | Exact next steps |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Security | Per-person isolation; no secrets in public logs; outbound protection; access by approval | Evidence privacy fix shipped before any row (58e7cf5); branch runs fenced (F7); access gate (migration 20); deep audit "no High or Critical open" | **That audit missed a Critical**: the outreach route sent to caller-supplied recipients under the shared key; P1 `x-act-as`; verify.yml Medium; SSN-shaped free text kept | Sends suspended on main 7ca6c63; gate on brk/out fa35ca9 (not on main, not published); SEC: redaction and scoped-credential first step (brk/sec) | Routes taking a caller-supplied recipient: 1 -> 0 sending (suspended) | none for the fix (checks 46740107022, e2e 46740157408 are isolated) | Not published; no clean rescan; 20 historical notes' recipients not reviewed row by row; engine key not rotated | Merge brk/out after its runs pass; publish; deep rescan; review the 20 stored recipients; owner decides key rotation and scoped credentials |
+| 2 | Absolute autonomy | Apply with no person in the loop except genuine consent or knowledge | Answer intelligence (held-out 14 -> 34 from the record, 0 wrong, synthetic); Resolve All ordered by what frees most | 265 "missing candidate information"; 0 postings released by engine answers; auto-resume after a cleared check not wired | THRU: two internal stop classes (brk/thru) | Interventions on 46729012098: 24 of 24 tried stopped (20 external or owner-gated, 4 internal) | apply 46729012098; verify 46692452587 | Owner's 11 one-time answers; A5, A6; taxonomy in section 8 | Owner answers (I15); merge THRU; wire `checkCleared` |
+| 3 | Application throughput | Applications sent every round up to the cap | Lane starvation fixed (claimpage.mjs) | **0 sent on 1 Dec** | Root cause split per system (above); Paylocity, Pinpoint fixes on brk/thru | Other lane tried 0 -> 24; sent 0 -> 0 | apply 46729012098 | SmartRecruiters 104 held by rule; UKG needs an account; iCIMS external; own-site hold | Section 4 P0 T1-T8 |
+| 4 | Application quality | Truthful, complete, correct forms | QA-D1, QA-D2 fixed; labels whole; resume parser fix; QA-D4 gate | "How did you hear" rejected on Paylocity; Pinpoint dropdowns; job-alert mail misread | THRU fixes (branch) | Held-out safeguards 200 of 200; H6 mail set 71 of 75 | 33 employer-confirmed in 7 days (verify 46663994183) | No per-application preview; Workday history review (I8) | Merge THRU; C5, C6 in section 4 |
+| 5 | Computational power utilization | Use the free runners and free models fully | Peek lanes; 1 sign-in a round; batched ranks | Scale and pacing switches off (section 7); free model allowance spent (17 of 21 refused) | none | Requests for an empty lane: 19x fewer (isolated only) | measure 46592079484 | Shared free allowance; runner limits | Section 7: certify then set `FORUSERS_FAIR`, `MODEL_PACE` |
+| 6 | Processing speed | Fast rounds; no wasted browser installs | Peek before install; careersprobe settles without a browser | Measure reads 13.5 MB a run; 5k-10k browser path unmeasured end to end | none | Schema rebuild 2.3 s (isolated) | apply 46592881316 | G11 cuts not done | Slots Q2-Q5; DB3 |
+| 7 | System intelligence | Understand any form and question | aria references, ambiguity rule, stopwords, universal reader trial | Reader trial owner-only; `AGENT_FALLBACK` variable unset | none | Held-out answers 14 -> 34 (synthetic) | none for the new answers | Free models refuse when spent | C4; decide `AGENT_FALLBACK` |
+| 8 | Resume intelligence | Best truthful resume per posting | In-house first; exact version recorded; parser fix | Effect on real outcomes unmeasured; no per-person A/B | none | Comparison passed on fictional pages | slot 5 46593402455 (fictional) | Too few outcomes to tell | Read outcomes by cohort when enough mature |
+| 9 | Employer discovery | Find every eligible employer, NJ first | Catalogue read (NJ 232,930 -> 350,167); 51 employers / 25,817 openings verified; back-read of new boards | natcat and resolve held from the clock; yield 11 eligible per 1,000 added | none | as left | natcat 46674976254; resolve 46675280583 | SEC, CMS refuse; 1M target unreachable free | T7; slot P1 back-read; I17, I18 |
+| 10 | Recruitment platform coverage | Every major applicant system | Greenhouse, Lever, Workday, SmartRecruiters, Paylocity, eightfold, Pinpoint lanes; ADP myjobs | UKG signed-in only; iCIMS refuses; Ashby, BambooHR, JazzHR held; Dayforce, Paycom none | Pinpoint, Paylocity fixes (brk/thru) | Of 24 tried: 0 completed on any system | apply 46729012098 | Human checks are never bypassed | I9; A15; iCIMS partnership investigation |
+| 11 | Recruiter intelligence | Mail read, statuses kept, recruiters reached | Status reading measured; reconcile approved and run | Reconcile read-back NOT DONE; introductions and follow-ups have no sender | REQ: reconcile settles in one run (brk/req) | Second `--apply` writes 1 -> 0 (isolated) | mail 46723334373 (15 writes; NOT DONE) | Outreach suspended (Critical) | C1 re-run on main; I3, I4 |
+| 12 | Continuous improvement | The engine learns from failures | improve.mjs, convert.mjs exist | Not started as workstreams (W13, W14); stuck.yml hand-only | none | none | none | - | Schedule stuck.yml or fold improve.mjs into summary.yml |
+| 13 | Universal user equality | Owner and members treated alike | Optional cap for everyone (migration 19) | E2 review band owner-only; E3 owner first; E4 trial owner-only; P1 | SEC first step on scoped credentials (branch) | Cap rule differences 1 -> 0; capability differences 5 -> 3 open (E2, E3, E4) | none | E5 kept by design | C2, C3, C4; S1 |
+| 14 | Unlimited capacity | No artificial ceiling | Optional personal cap; runaway circuit 600 an hour | Capacity never exercised: 0 sent; scale switches off | none | none | none (cap never reached) | Supply and answers bound it, not the cap | Throughput first |
+| 15 | Infrastructure reliability | Survive database and scheduler trouble | Breaker proven; install retries; 0 database errors on 1 Dec | No off-site rows; verify.yml hand-only; GitHub scheduler misses | none | Crashes from breaker refusals 1 -> 0 | canary 46622715523 | Zero cost limits backups | PR3 decision; schedule verify.yml |
+| 16 | User experience | A new person can set up and follow everything | 16 interface changes published (5869497); export; evidence view | Journeys not re-run on the published panel; no installable app | REQ: journey, assessments tests now run in e2e (brk/req) | Gated panel tests run in CI 23 -> 33 of 40 (after merge) | none | mock-mail 7 still not run | H8; 3.7 continuation |
+| 17 | Final product readiness | Certified, published, proven | Certification 15 of 15 scenarios; unit 1176; live marker matches main | A Critical found after "no Critical open"; 0 sent; 17 tests outside certification; read-back NOT DONE | Each addressed on a branch; none published yet | see rows 1, 3, 11, 16 | 46673278506 (isolated certification) | Readiness incomplete | Merge, certify, publish, rescan, then one production round and one mail read-back |
+| 18 | Competitive superiority | Better than every rival on evidence | Matrix of 25 capabilities with sources | Inferior on volume, review-before-send, outreach, mobile, analytics; superior only on safety and price | none | none | 42 sent / 33 confirmed in 7 days before the stall (verify 46663994183) | **Not demonstrated** while 0 are sent | Throughput first; then measure against the matrix again |
+
+## 7. Built but under-used (utilization)
+
+Each verified by grep on `8be7ddd` (workflow line or code line named). "Needs" = what turning it on
+takes: owner decision / certification / nothing.
+
+| Capability | Switch and where | State | Needs |
+|---|---|---|---|
+| Model pacing | `MODEL_PACE: ${{ vars.MODEL_PACE \|\| '' }}` apply.yml 523 | off (variable unset, as far as defaults show) | certification (one e2e ai-quota scenario with it on), then the variable |
+| Fair order between people | `FORUSERS_FAIR` apply.yml 345, 593 | off | certification (fair-share scenario), then the variable; resolves E3 |
+| Capacity and backpressure | `FORUSERS_CAPACITY`, `FORUSERS_BACKPRESSURE` apply.yml 346-347, measure.yml 68-69 | off | certification |
+| Shards | `SCALE_SHARDS \|\| '1'` apply.yml 279 | 1 | certification at the target size |
+| Emailed-code wait | `VCODE_STRICT` read by apply.mjs; in no workflow | unreachable | owner decision I1 **and** an apply.yml env line |
+| UKG account creation | `UKG_ACCOUNTS` only in ukg.yml | off for rounds | owner decision I9 |
+| System-wide walls | `SYSTEM_WALLS` apply.mjs, humangate.mjs; in no workflow | off | decided off (I6); nothing |
+| Watchdog summaries | `WATCHDOG_SAVE \|\| '0'` measure.yml 288 | off | nothing (a variable); the panel's queue watch stays empty until then |
+| Maintenance registry | `MAINT_SAVE \|\| '0'` summary.yml 123 | off | nothing (a variable) |
+| Universal reader fall-back | `AGENT_FALLBACK: ${{ vars.AGENT_FALLBACK }}` apply.yml 496; `AGENT_TRIAL_PEOPLE` | variable-dependent; owner-only people | certification; equality fix C4 |
+| Local model first | `LOCAL_AI_FIRST`, `LOCAL_AI_URL`, `LOCAL_AI_MODEL` apply.yml 493 | unset | infrastructure (a model host): none exists at zero cost |
+| Catalogue growth | `CATALOGUE_GROWTH \|\| 'on'` natcat.yml 127 | on, but natcat is held | owner or coordinator: decide the default, then restore natcat |
+| natcat, resolve on the clock | watch.yml 313 `held_for_db_load` | held | coordinator, after a day of measured yield |
+| Resumes prepared ahead | pretailor.mjs, tailor.yml 81 (cron) | **on** | nothing; listed because it is the one "ahead" capability that runs |
+| Peek lanes | `vars.PEEK_LANES != '0'` apply.yml 332 | **on** | nothing |
+| Candidate intelligence | `CANDIDATE_INTEL \|\| '1'` apply.yml 239 | **on** | nothing |
+| Batched rank writes | `FIT_RANK_WRITE \|\| '1'` measure.yml 236 | **on** | nothing |
+| Wider boards | `BOARD_WIDER` apply.yml 500, major-boards.yml 69 | variable-dependent | not checked |
+| Discovery saving | `DISCOVER_SAVE` discover.yml 98 | variable-dependent | not checked |
+| Archive packs | `ARCHIVE_PACKS \|\| '0'` storage.yml 167 | off | certification (storage bench) |
+| Interview booking from links | `vars.BOOK_FROM_LINKS == '1'` booklinks.yml 44; hand-dispatch only | off | owner decision (acts in the person's name) and a schedule |
+| Assessment lane | `ASSESS_LANE` assess.yml input | by hand only | owner decision per person (written permission) |
+| Own-site applications | `OWN_SITE_HOLD` "1" apply.yml | held | coordinator rehearsal (I34) |
+| Ashby, BambooHR, JazzHR | `HOLD_SYSTEMS` apply.yml | held | owner setting (I33); human checks are never bypassed |
+| Premium resume modes | `PREMIUM_RESUMES` resumemode.mjs; in no workflow | off | owner (I30); optional spend |
+| Portfolio pages | `PUBLIC_PORTFOLIO_PAGES` visibility.server.ts | off | owner (I2), per-person opt-in kept |
+| Outreach notes | suspended on main 7ca6c63; `OUTREACH_SEND_KEY` on brk/out | off | merge, publish, rescan, then the owner sets the key |
+| Auto-resume after a cleared check | humangate.mjs `checkCleared`, no caller | disconnected | engineering (A6) |
+| Old-fallback audit | fallbackaudit.mjs, no workflow | never run | one read-only coordinator slot |
+
+## 8. Intervention taxonomy (autonomy)
+
+Every `help_reason` the applier writes when a posting goes to the person (grep of `help_reason` /
+reason literals in apply.mjs, agent.mjs, ukgflow.mjs, humangate.mjs; the count is the number of code
+sites writing it, not a production rate). failclass.mjs classifies discovery failures (`ours`,
+`irrelevant`, `unclassified`, network codes), not applications, so it is not the source here.
+Production counts are quoted where a run gives them.
+
+| help_reason (code sites) | What it means | Class | Production today |
+|---|---|---|---|
+| `incomplete` (7) with a question the record does not hold | A required answer is missing and may not be guessed | **missing candidate knowledge** | 15 of 21 (first round); "missing candidate information 265" (verify 46692452587) |
+| `incomplete` where the question was cut short or mislabelled | Our own truncation or a wrong label match | **question misread** | fixed at the root in Apex (B4, B2); old rows clear on the next visit |
+| `incomplete` where a control was not operated (dropdown, self-ID, "how did you hear") | The field was understood and not filled | **form parsing** | 2 Pinpoint + 2 Paylocity (46729012098); THRU |
+| `no_form` (4) | No application form found on the page | **form parsing** (or missing integration for an unknown system) | not split in a cited run |
+| `error` (21) | An exception or an unexpected page | **software defect** until shown otherwise | "programming defect 32" (verify 46692452587); 1 on 1 Dec's first round |
+| `unconfirmed` (7) | Submit was or may have been pressed; no receipt yet | **external** (awaiting the employer's receipt); never resent | "held: Submit was or may have been pressed 32" |
+| `captcha` (12), `human_check` (3) | A human check | **external** | 7 SmartRecruiters DataDome + 6 iCIMS (46729012098); "genuine human check 30" |
+| `login` (10), `registered` (3), `security_questions` (2), `recovery_off` (1) | A portal account, its sign-in or its recovery | **external** where the portal refuses; **genuine consent** where an account must be created in the person's name (UKG: 7) | 7 UKG "signed-in only"; 2 portal sign-ins (first round) |
+| `email_verification` (9) | A code sent to the person's mailbox | **missing integration** (the strict code wait is built and unreachable: `VCODE_STRICT`) and **genuine consent** (mailbox reading, I1) | not counted in a cited run |
+| `owner_signin` (1) | The engine's own sign-in failed | **software defect / infrastructure** | 0 on 1 Dec |
+| `assessment` (2) | The employer asks for a test | **genuine consent** (written permission per test) | lane off |
+| `apply_yourself` (1) | Job-board posting that is never automated | **missing integration by rule** (LinkedIn, Indeed and the like are never automated) | hand-off list |
+| `refused` (1) | The employer or portal refused the application | **external** | not counted |
+| `dry_run` (4) | A rehearsal without submit | not an intervention | - |
+| Held before opening: system-wide rule, own-site hold, held systems | Never reaches needs_help; stays queued or set out | **external** (SmartRecruiters 104) or **genuine consent / owner setting** (own-site, Ashby, BambooHR, JazzHR) | queue of 168: SmartRecruiters 104 |
+
+Reading: on 1 Dec the engine's own defects accounted for 4 of the 24 stops in the timed round; 13 were
+human checks (external), 7 need the owner's authorisation (UKG). Missing candidate knowledge is the
+largest standing class (265) and only the person can clear it.
