@@ -33,7 +33,6 @@ export const resolveAll = createServerFn({ method: "POST" })
     const repo = process.env["GITHUB_REPO"];
     let started = false;
     if (token && repo && !testClaims((context as { claims?: unknown }).claims)) {
-      await markRequested(context.supabase);
       try {
         const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
           method: "POST",
@@ -48,6 +47,8 @@ export const resolveAll = createServerFn({ method: "POST" })
           signal: AbortSignal.timeout(15_000),
         });
         started = res.status === 204;
+        // Marked only once the pass is on its way, so the page never waits on one that never started.
+        if (started) await markRequested(context.supabase);
       } catch {
         started = false;
       }
