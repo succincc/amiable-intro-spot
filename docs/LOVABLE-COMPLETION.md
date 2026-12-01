@@ -57,8 +57,20 @@ Then:
   - An employer's written permission for AI is understood.
 - **Facts:** `factgate`, `review.ts`. "Over 18" counts as shown when the
   person's own years of experience are 18 or more.
+- **Sensitive answers are never confirmed in bulk:** `bulkconfirm.ts`,
+  `review.functions.ts`.
+  - `confirmShownFacts` never confirms veteran status, disability, gender
+    or race as a group.
+  - A new account's veteran column default could otherwise be confirmed
+    with one click as if the person had said it.
+- **PDF upload fallback:** `resume-parse.ts`. When the PDF worker's address
+  cannot be resolved, it falls back to pdf.js's own worker instead of
+  failing with "Invalid `workerSrc` type."
+- **Calendar test stand-in:** `calendar.server.ts`. It only switches to a
+  stand-in on the isolated test stack (`APN_TEST_STACK=1` and a loopback
+  address); production is unchanged.
 
-## 3. Six interface changes
+## 3. Nine interface changes
 
 Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`
 (apart from part 1), `extension/` or any `*.mjs`.
@@ -115,6 +127,27 @@ Do not modify any file in `src/lib`, `src/routes/api`, `supabase/`
      refetch `["resume-mode"]` on success.
    - Loading: a skeleton. Error: the error line with "Try again".
 
+7. **Sensitive items in the review card.** In
+   `src/components/mission-control/review-card.tsx`:
+   - Leave items with `item.sensitive === true` out of "These are all
+     correct — confirm all": filter them out of `confirmableCount` and out
+     of the `confirmAssumedFacts` payload.
+   - For sensitive items, do not show the "On file, not sent until you
+     confirm: …" line or the "Keep: …" button. Show only the answer options
+     and "Skip (I prefer not to say)".
+8. **Keep the resume step open after an upload.** In setup step 1
+   (`journey-home.tsx` / `resume-upload.tsx`), after a successful upload
+   keep the step open until the person presses a "Continue" button, so
+   they see "saved {file} · N words" and "read from your resume: N job
+   titles… check them below".
+9. **Home city first in setup step 3.** In `search-essentials.tsx` inside
+   onboarding:
+   - Put "home city" first, with the note "On-site jobs are only found near
+     where you live."
+   - When titles were filled from the resume, show "N titles added from
+     your resume — remove any you would not take" above the titles, with a
+     "Clear and type my own" button.
+
 Change nothing else.
 
 ## 4. Before and after publishing
@@ -133,3 +166,6 @@ Change nothing else.
   - that the live site shows no AI-key step in onboarding;
   - that Settings shows the Resumes card with B selected for a person who
     has never chosen.
+  - after one real account uploads a PDF resume, that it saves;
+  - that "confirm all" leaves veteran, disability, gender and race listed
+    for the person to answer.
