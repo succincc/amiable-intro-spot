@@ -6575,7 +6575,7 @@ quiet.hideJob({ company: "ZQ" });
     const y = rd(p);
     // Each curl with its continuation lines (a line ending in a backslash).
     const curls = [...y.matchAll(/curl(?:[^\n\\]|\\(?!\n)|\\\n)*/g)].map((m) => m[0]).filter((c) => /\/api\/public\/cron\/tick/.test(c));
-    return curls.length > 0 && curls.every((c) => /-H "x-engine-key: \$\{ENGINE_API_KEY\}"/.test(c)) && /ENGINE_API_KEY: \$\{\{ secrets\.ENGINE_API_KEY \}\}/.test(y);
+    return curls.length > 0 && curls.every((c) => /-H "x-engine-key: \$\{ENGINE_API_KEY\}"/.test(c)) && /ENGINE_API_KEY: \$\{\{ (?:github\.ref == 'refs\/heads\/main' && )?secrets\.ENGINE_API_KEY(?: \|\| '')? \}\}/.test(y);
   });
   const crumbs = rd("crumbs.mjs");
   const crumbsYml = rd(".github/workflows/crumbs.yml");
@@ -6589,7 +6589,7 @@ quiet.hideJob({ company: "ZQ" });
   });
   check("clock route: every scheduler sends the engine's key in a header; the extension never asks; every engine route checks it first", [
     ...callers,
-    /headers: \{ "x-engine-key": process\.env\.ENGINE_API_KEY \}/.test(crumbs) && /ENGINE_API_KEY: \$\{\{ secrets\.ENGINE_API_KEY \}\}/.test(crumbsYml),
+    /headers: \{ "x-engine-key": process\.env\.ENGINE_API_KEY \}/.test(crumbs) && /ENGINE_API_KEY: \$\{\{ (?:github\.ref == 'refs\/heads\/main' && )?secrets\.ENGINE_API_KEY(?: \|\| '')? \}\}/.test(crumbsYml),
     /cron\/tick/.test(ext),
     /[?&]x-engine-key=|engine_key=/i.test(rd(".github/workflows/watch.yml") + rd(".github/workflows/mail.yml") + crumbs),
     guarded,
@@ -8127,7 +8127,6 @@ if (process.features?.typescript) {
   // answer answers no other country's question; who said each sensitive fact, from evidence (provenance.mjs,
   // its panel copy src/lib/provenance.ts held to it).
   const PV = await import("./provenance.mjs");
-  const PT = await import("./src/lib/provenance.ts").catch(() => null);
   const SCR = await import("./screening.mjs");
   const OP = await import("./options.mjs");
   const FGT = await import("./factgate.mjs");
@@ -8146,7 +8145,6 @@ if (process.features?.typescript) {
     PV.factProvenance("work_authorized", { work_authorized: "Yes" }, [], answers, fieldOf),
     PV.confirmedFact("work_authorized", { work_authorized: "Yes", citizenship: "United States only" }, []),
     PV.confirmedFact("citizenship", { citizenship: "United States only", work_authorized: "Yes" }, [conf("fact:work_authorized", "Yes")]),
-    PT ? fixtures.map(([p, m]) => JSON.stringify(PT.provenanceOf(p, m)) === JSON.stringify(PV.provenanceOf(p, m))) : "the panel copy could not be read here",
   ], [
     [
       { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "user_entered", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "unknown", hispanic_latino: "unknown" },
@@ -8154,8 +8152,16 @@ if (process.features?.typescript) {
       { work_authorized: "user_entered", needs_sponsorship: "user_entered", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "user_confirmed", race_ethnicity: "unknown", hispanic_latino: "unknown" },
       { work_authorized: "unknown", needs_sponsorship: "unknown", citizenship: "unknown", veteran_status: "unknown", disability_status: "unknown", gender: "unknown", race_ethnicity: "user_entered", hispanic_latino: "user_entered" },
     ],
-    "user_entered", "unknown", null, "United States only", [true, true, true, true],
+    "user_entered", "unknown", null, "United States only",
   ]);
+  if (process.features?.typescript) {
+    // The panel's copy (src/lib/provenance.ts) held to provenance.mjs. It reads the panel's own TypeScript, so
+    // it runs on Node 22 (checks.yml "applier on Node 22", where a TypeScript block that cannot run fails the
+    // build) and not on Node 20, where the import is impossible; it was the one failing check of run 46569641235.
+    const PT = await import("./src/lib/provenance.ts");
+    check("provenance: the panel's copy gives the same provenance as the engine's for every fixture",
+      fixtures.map(([p, m]) => JSON.stringify(PT.provenanceOf(p, m)) === JSON.stringify(PV.provenanceOf(p, m))), [true, true, true, true]);
+  }
   const citizen = { citizenship: "United States only", work_authorized: null, needs_sponsorship: null };
   const said = { citizenship: "Another country", work_authorized: "Yes", needs_sponsorship: "Yes" };
   const yn = ["Yes", "No"];
@@ -8271,8 +8277,8 @@ if (process.features?.typescript) {
   // Staged restoration.
   const cn = { s: "canary", f: 0, t, n: 0 };
   check("resilience: restoration in stages, each moving on only when the last finished healthy; a probe that fails opens it again",
-    [BR.duringWait(cn, { verdict: "wait", now: t + 300, draw }).state.s, BR.duringWait(cn, { verdict: "next", now: t + 300, draw, startedAt: t }).state.s,
-      BR.duringWait({ s: "lanes", f: 0, t, n: 0 }, { verdict: "next", now: t + 300, draw, startedAt: t }).state.s, BR.duringWait({ s: "heavy", f: 0, t, n: 0 }, { verdict: "next", now: t + 300, draw, startedAt: t }).state.s,
+    [BR.duringWait(cn, { verdict: "wait", now: t + 300, draw }).state.s, BR.duringWait({ ...cn, h: 3 }, { verdict: "next", now: t + 300, draw, startedAt: t, healthyN: 3 }).state.s,
+      BR.duringWait({ s: "lanes", f: 0, t, n: 0, h: 3 }, { verdict: "next", now: t + 300, draw, startedAt: t, healthyN: 3 }).state.s, BR.duringWait({ s: "heavy", f: 0, t, n: 0, h: 3 }, { verdict: "next", now: t + 300, draw, startedAt: t, healthyN: 3 }).state.s,
       BR.duringWait(cn, { verdict: "again", now: t + 300, draw }).state.f, BR.duringWait({ s: "lanes", f: 0, t, n: 0 }, { health: down, now: t + 300, draw }).state.s,
       RS.judge([]), RS.judge([{ status: "in_progress", healthy: false }]), RS.judge([{ status: "completed", healthy: true }]), RS.judge([{ status: "completed", healthy: false }, { status: "completed", healthy: true }])],
     ["canary", "lanes", "heavy", "closed", 1, "open", "wait", "wait", "next", "again"]);
@@ -8365,6 +8371,126 @@ if (process.features?.typescript) {
       [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), script, \.\.\.args\]/.test(fu), /process\.exit\(roundEnd\(/.test(fu), /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
         /await claimGate\(/.test(ap), /process\.exit\(SUSPENDED_EXIT\);\n\}\);/.test(ap), /jq -e '\(\.ok == true\)/.test(mail)],
       [true, true, true, true, true, true]);
+  }
+}
+{
+  // fc-resilience, 1 Dec overnight (docs/RESILIENCE.md): widening only after N healthy measurements in a row;
+  // the heavy readers only while the database answers well; health.yml at every stage and its record read by
+  // the clock; the read-only verify path; the workflow checks (wfcheck.mjs); the mailbox catch-up's runner;
+  // the reconciliation after an outage; the clock's breaker filter as watch.yml writes it.
+  const BR = await import("./breaker.mjs");
+  const RS = await import("./restore.mjs");
+  const BG = await import("./budget.mjs");
+  const WF = await import("./wfcheck.mjs");
+  const MC = await import("./mailcatchup.mjs");
+  const RC = await import("./reconcile.mjs");
+  const DH = await import("./dbhealth.mjs");
+  const SR = await import("./signinretry.mjs");
+  const t = 1_764_554_520;
+  const draw = SR.rng("unit-n");
+  const up = { state: "up", reason: "ok" };
+  const slow = { state: "degraded", reason: "slow" };
+  let st = { s: "canary", f: 0, t, n: 0 };
+  const steps = [];
+  for (const [h, v] of [[up, "next"], [up, "next"], [slow, "next"], [up, "next"], [up, "next"], [up, "next"]]) {
+    st = BR.duringWait(st, { health: h, verdict: v, now: t + 60, draw, startedAt: t, healthyN: 3 }).state;
+    steps.push(`${st.s}${st.h ? `.${st.h}` : ""}`);
+  }
+  check("resilience: a stage widens only after its runs are healthy AND N measurements in a row said up (a slow one starts the count again)",
+    [steps, BR.decode(BR.encode({ s: "lanes", f: 0, t, n: 0, h: 2 })), BR.encode({ s: "lanes", f: 0, t, n: 0 }), RS.measured(2, slow), RS.measured(2, null), RS.HEALTHY_N >= 2],
+    [["canary.1", "canary.2", "canary", "canary.1", "canary.2", "lanes"], { s: "lanes", f: 0, t, n: 0, h: 2 }, `lanes.0.${t}.0`, 0, 2, true]);
+  check("resilience: heavy readers run only while the database answers well; health.yml runs at every stage; the clock's list follows",
+    [RS.allowed("sweep.yml", "closed", { health: "degraded" }).ok, RS.allowed("sweep.yml", "closed", { health: "up" }).ok, RS.allowed("apply.yml", "closed", { health: "degraded" }).ok,
+      RS.allowed("health.yml", "open").ok, RS.allowed("health.yml", "canary").ok, BR.allowList("closed", ["apply.yml", "sweep.yml"], "degraded"), BR.allowList("closed", ["apply.yml", "sweep.yml"], "up"), BR.allowList("canary", ["health.yml", "quick.yml"])],
+    [false, true, true, true, true, ["apply.yml"], null, ["health.yml"]]);
+  {
+    const rec = DH.parseRecord(DH.recordText({ state: "up", dbStatus: 200, dbMs: 120, authStatus: 200, authMs: 90 }, new Date((t + 600) * 1000)));
+    const slowRec = { ...rec, state: "degraded" };
+    const open = { s: "open", f: 2, t, n: t + 900 };
+    check("resilience: the clock reads health.yml's record: it stands in for a probe not yet due only if made after the breaker opened; it only ever makes the heavy verdict worse",
+      [BR.withRecord(open, null, rec).health?.state, BR.withRecord({ ...open, t: t + 9999 }, null, rec).health, BR.withRecord({ s: "closed", f: 0, t: 0, n: 0 }, up, slowRec).heavy, BR.withRecord({ s: "closed", f: 0, t: 0, n: 0 }, slow, rec).heavy, BR.withRecord({ s: "closed", f: 0, t: 0, n: 0 }, up, null).heavy,
+        DH.trendVerdict([rec, rec]).state, DH.trendVerdict([rec, { ...rec, dbMs: 9000 }], 4000).state, DH.trendVerdict([rec, { ...rec, state: "down" }]).state, DH.trendVerdict([]).state],
+      ["up", null, "degraded", "degraded", "up", "green", "amber", "red", "unknown"]);
+  }
+  {
+    const base = "https://inqhfkshqndkxyztzita.supabase.co";
+    const ro = { AP_PROD_READONLY: "1" };
+    check("resilience: the read-only verify path refuses every table write to production and lets reads, sign-in and functions through; off by default",
+      [BG.readOnlyRefusal(`${base}/rest/v1/jobs?id=eq.1`, "PATCH", base, ro) !== null, BG.readOnlyRefusal(`${base}/rest/v1/jobs`, "POST", base, ro) !== null, BG.readOnlyRefusal(`${base}/rest/v1/jobs?id=eq.1`, "DELETE", base, ro) !== null,
+        BG.readOnlyRefusal(`${base}/rest/v1/jobs?select=id`, "GET", base, ro), BG.readOnlyRefusal(`${base}/auth/v1/token?grant_type=password`, "POST", base, ro), BG.readOnlyRefusal(`${base}/rest/v1/rpc/applications_today`, "POST", base, ro),
+        BG.readOnlyRefusal(`${base}/rest/v1/jobs`, "POST", base, {}), BG.readOnlyRefusal("http://127.0.0.1:3102/rest/v1/jobs", "POST", "http://127.0.0.1:3102", ro),
+        BG.limitsFrom({ AP_DB_STOP_P95_MS: "6000", AP_DB_SLOW_ERR: "0.1", AP_DB_STOP_ERR: "7" }).stopP95, BG.limitsFrom({ AP_DB_SLOW_ERR: "0.1" }).slowErr, BG.limitsFrom({ AP_DB_STOP_ERR: "7" }).stopErr],
+      [true, true, true, null, null, null, null, null, 6000, 0.1, 0.25]);
+  }
+  {
+    // wfcheck's rules on made-up workflows (JSON is YAML; the strict YAML parser is js-yaml in checks.yml).
+    const y = { load: (x) => JSON.parse(x) };
+    const wf = (o) => JSON.stringify({ name: "x", on: { workflow_dispatch: { inputs: { a: {} } } }, jobs: { j: { "runs-on": "ubuntu-latest", steps: [{ run: "echo" }] } }, ...o });
+    const prod = "${{ secrets.APPLYPILOT_PASSWORD }}";
+    const fenced = "${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}";
+    const job = (env, extra = {}) => ({ j: { "runs-on": "ubuntu-latest", steps: [{ run: "node x.mjs", env }], ...extra } });
+    const dev = { group: "${{ github.ref == 'refs/heads/main' && 'x' || 'dev-prod' }}", "cancel-in-progress": false };
+    check("wfcheck: a duplicated key, a bad shape, an undeclared input, a secret in an if, a production secret handed to branch runs, a production workflow outside dev-prod or cancelling: each caught",
+      [WF.checkWorkflow("a.yml", wf({}), y), WF.checkWorkflow("a.yml", "{", y).length, WF.checkWorkflow("a.yml", wf({ jobs: { j: { steps: [{ run: "x", uses: "y@1" }] } } }), y).length >= 2,
+        WF.checkWorkflow("a.yml", wf({ "run-name": "${{ inputs.b }}" }), y).some((e) => /input "b"/.test(e)), WF.checkWorkflow("a.yml", wf({ jobs: { j: { "runs-on": "u", steps: [{ if: "secrets.X != ''", run: "x" }] } } }), y).some((e) => /^rules:/.test(e)),
+        WF.checkWorkflow("a.yml", wf({ concurrency: dev, jobs: job({ P: prod }) }), y).some((e) => /^fence:/.test(e)), WF.checkWorkflow("verify.yml", wf({ concurrency: dev, jobs: job({ P: prod }) }), y).some((e) => /^fence:/.test(e)),
+        WF.checkWorkflow("a.yml", wf({ concurrency: dev, jobs: job({ P: fenced }) }), y), WF.checkWorkflow("a.yml", wf({ concurrency: { group: "x" }, jobs: job({ P: fenced }) }), y).some((e) => /dev-prod/.test(e)),
+        WF.checkWorkflow("a.yml", wf({ concurrency: { ...dev, "cancel-in-progress": true }, jobs: job({ P: fenced }) }), y).some((e) => /never cancel/.test(e))],
+      [[], 1, true, true, true, true, false, [], true, true]);
+  }
+  {
+    const MJ = await import("./mailcatchup.mjs");
+    check("mail catch-up runner: a failed or missing answer is never a success; no mailbox and an unpublished route are not failures; more is asked again",
+      [MJ.verdict(200, { ok: true, more: false }), MJ.verdict(200, { ok: true, more: true }), MJ.verdict(200, { ok: true, more: true, stopped_at_unrecorded: true }), MJ.verdict(200, { ok: false, error: "no Gmail connection" }),
+        MJ.verdict(200, { ok: false, error: "x" }), MJ.verdict(500, null), MJ.verdict(0, null), MJ.verdict(404, null), /listed 3, already on file 1, read 2, filed 2, errors 0/.test(MJ.said({ ok: true, listed: 3, already: 1, read: 2, filed: 2, errors: 0 }))],
+      ["done", "more", "done", "none", "failed", "failed", "failed", "missing", true]);
+    void MC;
+  }
+  {
+    const now = Date.parse("2026-12-01T12:00:00Z");
+    const ago = (m) => new Date(now - m * 60_000).toISOString();
+    const jobs = [
+      { id: 1, status: "applying", updated_at: ago(10) },
+      { id: 2, status: "applying", updated_at: ago(120), submitted_at: ago(121) },
+      { id: 3, status: "needs_help", help_reason: "unconfirmed", send_hold: "uncertain", submitted_at: ago(300), updated_at: ago(200) },
+      { id: 4, status: "needs_help", help_reason: "interrupted", updated_at: ago(200) },
+      { id: 5, status: "queued", submitted_at: ago(50), updated_at: ago(40) },
+      { id: 6, status: "applied", applied_at: ago(30), updated_at: ago(30) },
+    ];
+    check("reconcile: in hand, past the 90-minute rule, held with and without a receipt, and a pressed posting not held counted as resend risk",
+      RC.reconcile(jobs, new Set([3]), { now, since: now - 60 * 60_000 }),
+      { inHand: 2, inHandPastRule: 1, heldReceipted: 1, heldNoWord: 1, resendRisk: 2, touchedSince: 3, sentSince: 1 });
+  }
+  {
+    // The clock's breaker filter, cut from watch.yml and run under bash: what each stage lets it start.
+    const { spawnSync } = await import("node:child_process");
+    const fsx = await import("node:fs");
+    const y = fsx.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8").split("\n");
+    const a = y.findIndex((l) => /# The breaker: the run it started itself/.test(l));
+    const b = y.findIndex((l, i) => i > a && /^\s*fi\s*$/.test(l) && /esac/.test(y[i - 1]));
+    const snippet = y.slice(a, b + 1).join("\n").replace(/>> "\$GITHUB_STEP_SUMMARY"/g, ">/dev/null");
+    const run = (allow, skip) => {
+      const sh = `BREAKER_ACT=x; BREAKER_ALLOW="${allow}"; BREAKER_SKIP="${skip}"\nfor wf in apply.yml sweep.yml health.yml quick.yml; do\n${snippet}\necho "go $wf"\ndone`;
+      const r = spawnSync("bash", ["-c", sh], { encoding: "utf8" });
+      return (r.stdout.match(/^go (\S+)/gm) ?? []).map((l) => l.slice(3));
+    };
+    check("watch.yml: the breaker's filter as the clock runs it (closed: all; open: health only; canary: the lead not started twice; degraded: no heavy readers)",
+      [a > 0 && b > a, run("*", ""), run("health.yml", ""), run("apply.yml health.yml", "apply.yml"), run("apply.yml health.yml quick.yml", "")],
+      [true, ["apply.yml", "sweep.yml", "health.yml", "quick.yml"], ["health.yml"], ["health.yml"], ["apply.yml", "health.yml", "quick.yml"]]);
+  }
+}
+{
+  // TypeScript blocks: unit.mjs's blocks that read the panel's own TypeScript run only where Node strips types
+  // (22.18 and later). On Node 20 they are counted and named as not run here; UNIT_REQUIRE_TS=1 (checks.yml's
+  // Node 22 job) fails the build if any of them could not run, so no such block is ever certified by a skip.
+  const fsT = await import("node:fs");
+  const src = fsT.readFileSync(new URL(import.meta.url), "utf8");
+  const guards = (src.match(/^\s*if \(process\.features\?\.typescript\) \{/gm) ?? []).length;
+  if (!process.features?.typescript) {
+    console.log(`unit: ${guards} TypeScript blocks not run on Node ${process.versions.node} (they run in checks.yml's Node 22 job)`);
+    if (process.env.UNIT_REQUIRE_TS === "1") check("TypeScript blocks run on this Node (UNIT_REQUIRE_TS=1)", false, true);
+  } else {
+    check("TypeScript blocks: every guarded block ran on this Node", guards >= 3, true);
   }
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

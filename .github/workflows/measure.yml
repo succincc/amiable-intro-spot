@@ -58,14 +58,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # fc-resilience: the database breaker's gate (breaker.mjs, docs/RESILIENCE.md):
+      # suspended (exit 75) while the database is unreachable, held while the
+      # clock restores it in stages, a heavy reader held while it answers
+      # slowly. Two anonymous requests; no sign-in.
+      - name: The database breaker's gate
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+        run: node breaker.mjs gate measure.yml
       # Before anything is measured, rated or written for: whatever was found
       # at an employer the owner has blocked is set aside, for every person.
       - name: The owner's blocks, carried out
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs block.mjs || echo "the blocks could not be carried out this time; the applier refuses those employers itself"
       # Workday postings whose location is only "N Locations": their own
@@ -79,16 +92,16 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs wdplaces.mjs || echo "postings in several places not placed this time; measure.mjs tries them as before"
       - name: Measure
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           # Off unless asked for by name (measure.mjs: "done when asked for by name").
           REVISIT_STATE_RULE: ${{ github.event.inputs.revisit_state_rule == 'true' && '1' || '0' }}
@@ -102,8 +115,8 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
         run: node forusers.mjs employment.mjs
       # After the measuring, so a posting out of reach is set aside before
       # the model is asked about it (the sweep hands its scoring on to here).
@@ -111,7 +124,7 @@ jobs:
         if: always() && github.event.inputs.then_score == 'true'
         env:
           APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
-          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
         run: |
           set -uo pipefail
           safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
@@ -156,8 +169,8 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           FIT_RANK_WRITE: ${{ vars.FIT_RANK_WRITE || '1' }}
         run: node forusers.mjs fitwrite.mjs || echo "fit order not written this time; the claim orders by the rating as before"
@@ -167,8 +180,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           FASTLANE_FILE: ${{ runner.temp }}/fastlane.txt
         run: |
           set -uo pipefail

@@ -25,6 +25,13 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The one production path a branch run may take (docs/RESILIENCE.md,
+    # "Development isolation"): read-only. From a branch the sign-in fence is
+    # lifted for this job alone and every table write to production is
+    # refused in the guard (budget.mjs readOnlyRefusal); from main, as before.
+    env:
+      AP_PROD_FROM_BRANCH: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
+      AP_PROD_READONLY: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,6 +92,16 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
         run: node forusers.mjs uncertain.mjs
+      # fc-resilience: after an outage, every posting the dead rounds had in
+      # hand accounted for against the employer's receipts (reconcile.mjs).
+      # Reads only; resends nothing; fails only on a pressed posting not held.
+      - name: In hand, held and receipted after an outage (reconcile)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+        run: node forusers.mjs reconcile.mjs
       - name: How long each step takes, posted to receipt, fresh apart from the backlog
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co

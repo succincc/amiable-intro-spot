@@ -46,8 +46,8 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event.inputs.apply || github.event.client_payload.apply || 'true' }}
           # The wider reading (docs/BOARDS.md), off unless these repository
           # variables are "on": BOARD_WIDER (a redirect read more widely, the
@@ -66,7 +66,7 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
-          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          SEAL_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY || '' }}
         run: node forusers.mjs measure.mjs || true

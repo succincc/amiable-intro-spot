@@ -45,7 +45,7 @@ export type InboundMessage = {
   received_at?: string | null;
 };
 
-export async function ingestMessages(supabase: any, messages: InboundMessage[]) {
+export async function ingestMessages(supabase: any, messages: InboundMessage[], opts: { handled?: string[] } = {}) {
   const startedAt = Date.now();
   const stats = {
     received: messages.length,
@@ -56,6 +56,9 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
     errors: 0,
     removed: 0,
   };
+  // fc-resilience (mailcatchup.server.ts): the message ids this reading dealt with for good — filed, or left
+  // out on purpose (the system's own mail, personal mail) — so a catch-up advances its cursor only past them.
+  const handled: string[] = opts.handled ?? [];
 
   if (messages.length) {
     const { data: profile } = await supabase.from("profile").select("*").limit(1).maybeSingle();
@@ -192,6 +195,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       // from an employer and is not filed as any.
       if (selfSent && /^\s*(?:applypilot|applynow):/i.test(String(m.subject ?? ""))) {
         stats.skipped++;
+        handled.push(m.message_id);
         if (prior.has(m.message_id)) dropped.push(m.message_id);
         continue;
       }
@@ -227,6 +231,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       // classify as "other" with no job match, and stop at this line.
       if (!jobId && verdict.category === "other") {
         stats.skipped++;
+        handled.push(m.message_id);
         // Rules get corrected; rows written under the old ones do not fix
         // themselves. A message stored by a looser classifier — the
         // promotions and prize draws that a bare "expires in 3 days" once
@@ -330,6 +335,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
       }
       if (!error) {
         stats.stored += pending.length;
+        for (const p of pending) handled.push(String(p.row["message_id"]));
         for (const p of pending) if (p.draft) toDraft.push(p.draft);
       } else {
         for (const p of pending) {
@@ -337,6 +343,7 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[]) 
           if (one) stats.errors++;
           else {
             stats.stored++;
+            handled.push(String(p.row["message_id"]));
             if (p.draft) toDraft.push(p.draft);
           }
         }

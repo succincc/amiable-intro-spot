@@ -13,9 +13,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to the same branch supersedes the older one's checks there
+# (cancelled at once). On main every push is checked to the end: a newer one
+# waits (GitHub keeps only the newest waiting run), so a commit that ships is
+# never left unproved by a cancellation (9 main checks were cancelled this
+# way on 30 Nov - 1 Dec, docs/CI-AUDIT.md).
 concurrency:
   group: applypilot-checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -78,6 +83,48 @@ jobs:
         run: |
           set -o pipefail
           node agentbench.mjs 2>&1 | grep -E "^(held |WRONG|hostile|  refused|  WRONG|stand-in)" | cut -c1-600
+
+  # The same unit checks on Node 22, where Node strips TypeScript types: the
+  # blocks that read the panel's own TypeScript (unit.mjs, guarded by
+  # process.features.typescript) cannot run on Node 20 above and run here.
+  # UNIT_REQUIRE_TS=1 fails this job if any of them could not run, so a
+  # TypeScript block is never certified by a skip.
+  applier-node22:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Node strips TypeScript here
+        run: |
+          node -e 'const t = process.features?.typescript; console.log("node", process.versions.node, "typescript", t || "none"); process.exit(t ? 0 : 1)'
+      - name: Restore Playwright + Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.63.0-${{ runner.os }}
+      - name: Install Playwright + Chromium
+        run: |
+          set -euo pipefail
+          PW_DIR="$HOME/pw"
+          mkdir -p "$PW_DIR"
+          cd "$PW_DIR"
+          if [ ! -d node_modules/playwright ]; then
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright@1.63.0
+          fi
+          npx playwright install --with-deps chromium
+          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: Every script parses
+        run: for f in *.mjs; do node --check "$f"; done
+      - name: Unit checks, every TypeScript block included
+        env:
+          UNIT_REQUIRE_TS: "1"
+        run: node unit.mjs
 
   # Every fixture application (selftest.mjs), in four parts at once on this
   # runner (shards.mjs): each part its own process, browser and fixture
@@ -193,6 +240,11 @@ jobs:
       # here is then what the host installs.
       - name: Install, exactly as locked
         run: bun install --frozen-lockfile
+      # Every workflow file read as GitHub reads it (a duplicated key made
+      # natcat.yml unreadable on 1 Dec: runs with no jobs), with the
+      # structural checks and this repository's own rules (wfcheck.mjs).
+      - name: Every workflow file is valid
+        run: node wfcheck.mjs
       - name: Types
         run: bunx tsc --noEmit -p .
       - name: No name in the engine's scripts that nothing defines

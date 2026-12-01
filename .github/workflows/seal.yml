@@ -46,10 +46,10 @@ jobs:
       - name: Ask the panel
         env:
           APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
-          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
           MODE: ${{ github.event.inputs.mode }}
-          SEAL_KEY: ${{ secrets.SEAL_KEY }}
-          SEAL_KEY_PREVIOUS: ${{ secrets.SEAL_KEY_PREVIOUS }}
+          SEAL_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY || '' }}
+          SEAL_KEY_PREVIOUS: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY_PREVIOUS || '' }}
         run: |
           set -euo pipefail
           safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }

@@ -25,7 +25,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { prodFence } from "./signinretry.mjs";
+import { prodFence, PROD_HOST } from "./signinretry.mjs";
 
 export const LIMITS = {
   perMinute: 600,
@@ -53,7 +53,9 @@ export const LIMITS = {
 };
 export function limitsFrom(env = process.env) {
   const n = (k, d) => (Number(env[k]) > 0 ? Number(env[k]) : d);
-  return { ...LIMITS, perMinute: n("AP_DB_PER_MIN", LIMITS.perMinute), pagePauseMs: env.AP_DB_PAGE_PAUSE_MS === "0" ? 0 : n("AP_DB_PAGE_PAUSE_MS", LIMITS.pagePauseMs), slowMs: n("AP_DB_SLOW_MS", LIMITS.slowMs), trip: n("AP_DB_TRIP", LIMITS.trip), coolMs: n("AP_DB_COOL_MS", LIMITS.coolMs), rowsPerMin: n("AP_DB_ROWS_PER_MIN", LIMITS.rowsPerMin), inFlight: n("AP_DB_IN_FLIGHT", LIMITS.inFlight) };
+  // The degraded/failed thresholds (docs/RESILIENCE.md, "Thresholds"): repository variables where set.
+  const f = (k, d) => (Number(env[k]) > 0 && Number(env[k]) < 1 ? Number(env[k]) : d);
+  return { ...LIMITS, slowP95: n("AP_DB_SLOW_P95_MS", LIMITS.slowP95), stopP95: n("AP_DB_STOP_P95_MS", LIMITS.stopP95), slowErr: f("AP_DB_SLOW_ERR", LIMITS.slowErr), stopErr: f("AP_DB_STOP_ERR", LIMITS.stopErr), perMinute: n("AP_DB_PER_MIN", LIMITS.perMinute), pagePauseMs: env.AP_DB_PAGE_PAUSE_MS === "0" ? 0 : n("AP_DB_PAGE_PAUSE_MS", LIMITS.pagePauseMs), slowMs: n("AP_DB_SLOW_MS", LIMITS.slowMs), trip: n("AP_DB_TRIP", LIMITS.trip), coolMs: n("AP_DB_COOL_MS", LIMITS.coolMs), rowsPerMin: n("AP_DB_ROWS_PER_MIN", LIMITS.rowsPerMin), inFlight: n("AP_DB_IN_FLIGHT", LIMITS.inFlight) };
 }
 
 /** A token bucket: `take()` resolves when a request may go. */
@@ -219,6 +221,24 @@ export function rowsInRange(h) {
   return m ? Number(m[2]) - Number(m[1]) + 1 : 0;
 }
 
+/**
+ * The read-only path (verify.yml from a branch: AP_PROD_READONLY=1): a table
+ * write (POST, PATCH, PUT, DELETE on /rest/v1/<table>) to production is
+ * refused before it leaves the process. Sign-in and database functions
+ * (/rest/v1/rpc/, which the reports call to count) still go; a function that
+ * writes is not told apart by its method, so the read-only path runs only
+ * report scripts (docs/RESILIENCE.md, "Development isolation").
+ */
+export function readOnlyRefusal(url, method, base, env = process.env) {
+  if (env.AP_PROD_READONLY !== "1") return null;
+  if (["GET", "HEAD", "OPTIONS"].includes(method)) return null;
+  let host = "";
+  try { host = new URL(url).host; } catch { return null; }
+  if (host !== PROD_HOST) return null;
+  if (url.startsWith(base + "/auth/") || url.startsWith(base + "/rest/v1/rpc/")) return null;
+  return "refused: this run is read-only (AP_PROD_READONLY=1); it writes nothing to production";
+}
+
 /** Install the guard on globalThis.fetch for the database's host. Returns its state. */
 export function installGuard({ env = process.env, target = globalThis } = {}) {
   if (target.__apDbGuard) return target.__apDbGuard;
@@ -242,6 +262,11 @@ export function installGuard({ env = process.env, target = globalThis } = {}) {
       if (fenced) throw new Error(fenced);
     }
     const write = !signIn && !["GET", "HEAD"].includes(method);
+    const ro = readOnlyRefusal(url, method, base, env);
+    if (ro) {
+      state.readOnlyRefused = (state.readOnlyRefused ?? 0) + 1;
+      throw new Error(ro);
+    }
     if (!breaker.allow()) {
       stats.record(0, "suspended", write);
       state.unreachable = true;

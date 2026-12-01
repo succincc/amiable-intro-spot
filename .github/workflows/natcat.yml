@@ -55,20 +55,19 @@ on:
         required: false
         default: "overture,fdic,ipeds,ncua,cms"
 
-concurrency:
-  # The bulk cold read writes no database: it never holds up the catalogue's own runs.
-  group: applypilot-natcat${{ github.event.inputs.bulk == 'true' && format('-bulk-{0}', github.ref) || '' }}
-  cancel-in-progress: false
-
 permissions:
+  actions: read
   contents: read
 
-# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
-# production waits its turn in one group shared by every such run (dev-prod),
-# so development and certification never reconnect to production together.
-# On main the group is as it was.
+# One concurrency key (a second one made the file unreadable to GitHub: runs
+# named ".github/workflows/natcat.yml" with no jobs, 1 Dec). The bulk cold
+# read writes no database: it never holds up the catalogue's own runs and
+# never waits in dev-prod. Otherwise, on main the group is as it was; a run
+# from a branch that may touch production waits its turn in the one group
+# shared by every such run (dev-prod, docs/RESILIENCE.md), so development
+# and certification never reconnect to production together.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && format('{0}-{1}', github.workflow, github.run_id) || 'dev-prod' }}
+  group: ${{ github.event.inputs.bulk == 'true' && format('applypilot-natcat-bulk-{0}', github.ref) || (github.ref == 'refs/heads/main' && 'applypilot-natcat' || 'dev-prod') }}
   cancel-in-progress: false
 
 jobs:
@@ -96,12 +95,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # fc-resilience: the database breaker's gate (breaker.mjs, docs/RESILIENCE.md):
+      # suspended (exit 75) while the database is unreachable, held while the
+      # clock restores it in stages, a heavy reader held while it answers
+      # slowly. Two anonymous requests; no sign-in.
+      - name: The database breaker's gate
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+        run: node breaker.mjs gate natcat.yml
       - name: Grow the catalogue
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           # Growth is on unless the repository variable CATALOGUE_GROWTH says off
           # (30 Nov 2026: the first 200 imported employers went through the
           # resolver); each run still adds at most its max, with a backlog cap.

@@ -31,7 +31,8 @@ concurrency:
 jobs:
   mail:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    # The ask takes seconds; the catch-up (below) up to a few minutes a person.
+    timeout-minutes: 15
     steps:
       # For quiet.mjs, which makes the panel's answers safe to print.
       - uses: actions/checkout@v4
@@ -39,7 +40,7 @@ jobs:
       - name: Ask the panel whether anything is due
         env:
           APP_URL: https://applynow.lol
-          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
         run: |
           set -uo pipefail
           code=$(curl -sS -o /tmp/tick.json -w '%{http_code}' --max-time 90 \
@@ -67,3 +68,22 @@ jobs:
             404) echo "the panel does not have this yet: it needs a publish."; exit 0 ;;
             *) exit 1 ;;
           esac
+      # fc-resilience: the mailbox catch-up (owner's approval, 1 Dec 2026;
+      # mailcatchup.mjs, src/lib/mailcatchup.server.ts). The ordinary reading
+      # sees only the last six hours (at most 30 messages); after an outage or
+      # a mailbox that failed for longer, the catch-up reads from each
+      # person's cursor, oldest first, files each message once by its Gmail
+      # id and moves the cursor only past what is recorded. Only after the ask
+      # above went through (the database answers). Counts only.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Catch up each person's mailbox
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          APP_URL: https://applynow.lol
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
+        run: node forusers.mjs mailcatchup.mjs

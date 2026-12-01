@@ -353,6 +353,10 @@ await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password").catch((e) => 
   console.log(e.why ? `suspended: database unreachable (${e.why}); nothing was claimed or changed` : e.message);
   process.exit(SUSPENDED_EXIT);
 });
+// fc-resilience: reads of the queue that failed, so a round that could not read is never reported as an empty
+// queue ("applied 0" and "No queued ... left"): all failed is a FAILED round (exit 1), some failed a degraded
+// one (exit 75), each said in its own words (docs/RESILIENCE.md, "No false success").
+const QUEUE_READ = { ok: 0, failed: 0, last: "ok" };
 async function token() {
   if (Date.now() > EXPIRES) await auth({ refresh_token: REFRESH }, "refresh_token");
   return ACCESS;
@@ -16986,7 +16990,7 @@ const main = async () => {
                   // Never a posting whose Submit was ever pressed.
                   (SUBMIT.column ? "&submitted_at=is.null" : "") +
                   `&attempts=lt.3&order=${win.order}&limit=${SHARD ? 40 * SHARD.n : 30}&select=*`,
-              ).catch(() => null)) ?? [];
+              ).then((r) => { QUEUE_READ.ok++; QUEUE_READ.last = "ok"; return r; }, () => { QUEUE_READ.failed++; QUEUE_READ.last = "failed"; return null; })) ?? [];
             for (const row of rows) {
               // One application per employer at a time.
               //
@@ -17084,7 +17088,7 @@ const main = async () => {
               CLAIMING.delete(companyOf(row));
             }
           }
-          if (want && !job) console.log(`No queued ${want} jobs left${FRESH_ONLY ? " in the fast lane" : ""}.`);
+          if (want && !job) console.log(QUEUE_READ.last === "failed" ? `the ${want} queue could not be read (the read failed): this is not an empty queue` : `No queued ${want} jobs left${FRESH_ONLY ? " in the fast lane" : ""}.`);
 
           // Hold the ones we pass over until a match is found, then give
           // them all back at once.
@@ -17474,9 +17478,14 @@ const main = async () => {
       }
     }
 
+    const readFailed = QUEUE_READ.failed > 0;
+    const roundFailed = readFailed && QUEUE_READ.ok === 0;
     const message =
+      (roundFailed ? `FAILED: the queue could not be read (${QUEUE_READ.failed} read(s) failed, none succeeded); ` : readFailed ? `degraded: ${QUEUE_READ.failed} of ${QUEUE_READ.failed + QUEUE_READ.ok} queue reads failed; ` : "") +
       `applied ${tally.applied}, need you ${tally.needs_help ?? 0}, skipped ${tally.skipped ?? 0}` +
       (ranOut ? " (stopped on time budget)" : "");
+    if (roundFailed) console.log(`round FAILED: the queue could not be read (${QUEUE_READ.failed} read(s) failed, none succeeded); applied ${tally.applied} is not "nothing waiting"`);
+    else if (readFailed) console.log(`round degraded: ${QUEUE_READ.failed} of ${QUEUE_READ.failed + QUEUE_READ.ok} queue reads failed`);
     // What the other lanes of this round have already written about
     // themselves stays: each lane used to write the whole of this over.
     let lanesSoFar = {};
@@ -17484,7 +17493,7 @@ const main = async () => {
     await db(`runs?id=eq.${run.id}`, {
       method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
-        status: "done", processed: tally.applied, errors: tally.errors,
+        status: roundFailed ? "error" : "done", processed: tally.applied, errors: tally.errors,
         detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}) }, message, ended_at: new Date().toISOString(),
       }),
     }).catch(() => {});
@@ -17637,7 +17646,8 @@ const main = async () => {
   // length of those tails is what says the cause is abandoned work rather
   // than a fixed timeout somewhere. Eight scheduled runs a day were each
   // paying six idle minutes for it.
-  process.exit(0);
+  // A round whose queue could not be read is not a success (QUEUE_READ above).
+  process.exit(QUEUE_READ.failed ? (QUEUE_READ.ok ? SUSPENDED_EXIT : 1) : 0);
 };
 
 // The self-test imports this file to run applyToJob against fixture pages,

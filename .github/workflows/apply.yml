@@ -148,6 +148,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # fc-resilience: the database breaker's gate (breaker.mjs, docs/RESILIENCE.md):
+      # suspended (exit 75) while the database is unreachable, held while the
+      # clock restores it in stages, a heavy reader held while it answers
+      # slowly. Two anonymous requests; no sign-in.
+      - name: The database breaker's gate
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+          MAX_JOBS: ${{ github.event.inputs.max_jobs || github.event.client_payload.max_jobs || '' }}
+          FRESH_ONLY: ${{ github.event.inputs.fresh_only || github.event.client_payload.fresh_only || 'false' }}
+        run: node breaker.mjs gate apply.yml
       # Asked for by hand only: the proof that a failed check stops the lanes.
       - name: Fail on purpose
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.prove_gate == 'true' }}
@@ -240,8 +255,8 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           LANES_FILE: ${{ runner.temp }}/lanes.txt
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
         run: |
@@ -363,8 +378,8 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           # Without these the applier still submits, but leaves every
           # open-ended question ("why do you want to work here") for a human.
           # answers.mjs reads them and silently writes nothing when absent.
@@ -372,14 +387,14 @@ jobs:
           # It asks the panel for a portal's verification link, over the same
           # key the sweep workflow uses.
           APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
-          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
           ATS_ONLY: ${{ matrix.lane || github.event.inputs.ats || github.event.client_payload.ats || '' }}
           # A test run may widen or narrow the commuting radius without
           # touching the saved setting. Empty means use the panel's.
           RADIUS_MILES: ${{ github.event.inputs.radius || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Opens secrets stored sealed (sealed.mjs); empty until the owner sets it, which changes nothing.
-          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          SEAL_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY || '' }}
           # A model on the runner itself, where the runner is one's own machine
           # with Ollama or the like on it. Unset on GitHub's runners.
           LOCAL_AI_URL: ${{ vars.LOCAL_AI_URL }}

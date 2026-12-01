@@ -5,6 +5,8 @@ import { createFileRoute } from "@tanstack/react-router";
  *
  *   POST /api/public/email/sync     header  x-engine-key: <ENGINE_API_KEY>
  *   { "query": "in:inbox newer_than:3d", "max": 50 }     both optional
+ *   { "catchup": true }     the mailbox catch-up instead (mailcatchup.server.ts): from the person's cursor,
+ *                           oldest first, the cursor moved only past what is recorded; counts only
  *
  * Syncing Gmail was something a person had to press, which means the
  * confirmations for an unattended run sat unread until someone happened to
@@ -23,7 +25,7 @@ export const Route = createFileRoute("/api/public/email/sync")({
         const { engineKeyOk, unauthorized } = await import("@/lib/enginekey.server");
         if (!engineKeyOk(request.headers)) return unauthorized();
 
-        let body: { query?: string; max?: number } = {};
+        let body: { query?: string; max?: number; catchup?: boolean } = {};
         try {
           body = ((await request.json()) as typeof body) ?? {};
         } catch {
@@ -47,6 +49,14 @@ export const Route = createFileRoute("/api/public/email/sync")({
               return { sent: 0, failed: 0, error: String((e as Error)?.message ?? e).slice(0, 120) };
             }
           };
+
+          // fc-resilience: the catch-up (after an outage or a mailbox that failed longer than the ordinary
+          // window). Approved replies go as with any reading.
+          if (body.catchup === true) {
+            const { catchUp } = await import("@/lib/mailcatchup.server");
+            const result = await catchUp(supabaseAdmin);
+            return Response.json({ ...result, catchup: true, replies: await flush() });
+          }
 
           const max = Math.min(Math.max(Math.trunc(body.max ?? 40), 1), 200);
           const messages = await fetchMessages(

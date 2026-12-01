@@ -57,6 +57,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -120,28 +121,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # fc-resilience: the database breaker's gate (breaker.mjs, docs/RESILIENCE.md):
+      # suspended (exit 75) while the database is unreachable, held while the
+      # clock restores it in stages, a heavy reader held while it answers
+      # slowly. Two anonymous requests; no sign-in.
+      - name: The database breaker's gate
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+        run: node breaker.mjs gate storage.yml
       - name: Before lean storage, nothing it does not yet ask about points at what it would remove
         if: github.event.inputs.mode == 'compact'
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
         run: node forusers.mjs compactcheck.mjs
       - name: Measure, and keep lean when asked
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           MODE: ${{ github.event.inputs.mode || 'report' }}
         run: node storage.mjs
       - name: Adaptive archival, reported; done weekly and when asked, once the safeguards passed (off switch ARCHIVE_ADAPTIVE_APPLY=0)
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           MODE: adaptive
           ARCHIVE_APPLY: ${{ (needs.safeguards.result == 'success' && (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY != '0'))) && '1' || '0' }}
           ARCHIVE_CODEC: ${{ vars.ARCHIVE_CODEC || 'br' }}
@@ -152,6 +166,6 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
         run: node usage.mjs

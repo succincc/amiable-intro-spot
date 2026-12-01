@@ -39,7 +39,7 @@ jobs:
       - name: Ask the panel for the day's summary
         env:
           APP_URL: https://applynow.lol
-          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
           DRY: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry || 'false' }}
         run: |
           set -uo pipefail
@@ -78,12 +78,25 @@ jobs:
             # goes through the nets all the same.
             head -c 400 /tmp/summary.json 2>/dev/null | safe || true
             echo
+            # fc-resilience (docs/RESILIENCE.md, "No false success"): a 200
+            # whose answer says it did not go through is not a success, for
+            # the owner or for anybody after them.
+            if [ "${code}" = "200" ] && jq -e '.ok == false' /tmp/summary.json >/dev/null 2>&1; then
+              echo "person $((PERSON + 1)): the panel answered 200, but the summary did not go through"
+              code=200-failed
+            fi
             if [ "${PERSON}" = "0" ]; then
               case "${code}" in
                 200) first=0 ;;
                 404) echo "the panel does not have this yet: it needs a publish."; exit 0 ;;
                 *) first=1; break ;;
               esac
+            elif [ "${code}" != "200" ]; then
+              others_failed=$(( ${others_failed:-0} + 1 ))
             fi
           done
+          if [ "${others_failed:-0}" -gt 0 ]; then
+            echo "summaries that did not go through for ${others_failed} other person(s); this run is not a success"
+            exit 1
+          fi
           exit "${first}"

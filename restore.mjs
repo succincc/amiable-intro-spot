@@ -16,7 +16,22 @@
  * clock starts its round again), never skipped.
  */
 export const STAGES = ["open", "canary", "lanes", "heavy", "closed"];
-export const CANARY_MAX_JOBS = 5;
+const envNum = (k, d, env = process.env) => (Number(env?.[k]) > 0 ? Number(env[k]) : d);
+/** The canary round's size (repository variable RESTORE_CANARY_MAX_JOBS, default 5). */
+export const CANARY_MAX_JOBS = envNum("RESTORE_CANARY_MAX_JOBS", 5);
+/**
+ * Widening needs evidence twice over: the stage's runs finished healthy AND
+ * the last HEALTHY_N health measurements in a row said "up" (not degraded,
+ * not down). Repository variable RESTORE_HEALTHY_N (default 3: about 15
+ * minutes of good answers at one probe every RESTORE_PROBE_S, 300 s).
+ */
+export const HEALTHY_N = envNum("RESTORE_HEALTHY_N", 3);
+export const PROBE_EVERY_S = envNum("RESTORE_PROBE_S", 300);
+/** One health measurement taken while restoring: the consecutive "up" count, reset by anything else. */
+export function measured(h, health) {
+  if (!health) return h | 0;
+  return health.state === "up" ? (h | 0) + 1 : 0;
+}
 /** The heavy readers: many rows read or written a run. */
 export const HEAVY = new Set(["sweep.yml", "natcat.yml", "natcold.yml", "resolve.yml", "measure.yml", "storage.yml", "indexes.yml", "crawl.yml", "nearby.yml", "rebuild.yml", "storagebench.yml"]);
 /** What a stage's health is judged by: the runs of these, started since the stage began. */
@@ -26,8 +41,19 @@ export const LEADS = { canary: { wf: "apply.yml", give: `as_scheduled=true,max_j
 /** A heavy stage with nothing to judge closes after this long. */
 export const HEAVY_QUIET_MIN = 120;
 
-/** Whether a workflow may run at a stage: { ok, why }. */
-export function allowed(wf, stage, { maxJobs = null, freshOnly = false } = {}) {
+/**
+ * Whether a workflow may run at a stage: { ok, why }. `health` is the last
+ * probe's verdict where known: a heavy reader runs only while it is "up"
+ * (disk-I/O-aware scheduling: a slow or unwell database is not given a
+ * whole-table read on top of its load, whatever the stage).
+ */
+/** Read-only probes that run at every stage: they are how an outage and a recovery are seen. */
+export const ALWAYS = new Set(["health.yml"]);
+export function allowed(wf, stage, { maxJobs = null, freshOnly = false, health = null } = {}) {
+  if (ALWAYS.has(wf)) return { ok: true, why: "" };
+  if ((stage === "closed" || stage === "heavy") && HEAVY.has(wf) && health && health !== "up") {
+    return { ok: false, why: `held: the database is ${health}; the heavy readers run only while it answers well` };
+  }
   if (stage === "closed" || stage === "heavy") return { ok: true, why: "" };
   if (stage === "open") return { ok: false, why: "suspended: database unreachable" };
   if (stage === "canary") {

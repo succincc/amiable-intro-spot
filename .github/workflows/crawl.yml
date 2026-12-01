@@ -20,6 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -31,12 +32,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # fc-resilience: the database breaker's gate (breaker.mjs, docs/RESILIENCE.md):
+      # suspended (exit 75) while the database is unreachable, held while the
+      # clock restores it in stages, a heavy reader held while it answers
+      # slowly. Two anonymous requests; no sign-in.
+      - name: The database breaker's gate
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+        run: node breaker.mjs gate crawl.yml
       - name: Read the archive's index
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           APPLY: ${{ github.event.inputs.apply == 'true' }}
           MAX_CHECK: "300"
         run: node forusers.mjs crawl.mjs

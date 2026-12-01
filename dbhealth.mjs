@@ -81,6 +81,20 @@ export function spread(ms) {
   return { n: s.length, p50: at(50), p95: at(95) };
 }
 
+/**
+ * The trend's verdict: "red" if the newest record is down or a third of the window was; "amber" if the
+ * answering p95 is over the degraded threshold or the newest record is degraded; else "green".
+ */
+export function trendVerdict(recs, slowMs = PROBE.slowMs) {
+  if (!recs.length) return { state: "unknown", why: "no records yet" };
+  const newest = recs[recs.length - 1];
+  const down = recs.filter((r) => r.state === "down").length;
+  const s = spread(recs.filter((r) => r.state !== "down").map((r) => r.dbMs));
+  if (newest.state === "down" || down * 3 >= recs.length) return { state: "red", why: `${down} of ${recs.length} records down${newest.state === "down" ? ", the newest among them" : ""}` };
+  if (s.p95 > slowMs || newest.state === "degraded") return { state: "amber", why: `p95 ${s.p95} ms (threshold ${slowMs} ms)${newest.state === "degraded" ? "; the newest record degraded" : ""}` };
+  return { state: "green", why: `p95 ${s.p95} ms under ${slowMs} ms; ${down} down` };
+}
+
 async function gh(p) {
   const res = await fetch(`https://api.github.com/${p}`, { headers: { Authorization: `Bearer ${process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? ""}`, Accept: "application/vnd.github+json", "User-Agent": "engine" }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);
@@ -106,6 +120,10 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     const up = recs.filter((r) => r.state !== "down");
     const s = spread(up.map((r) => r.dbMs));
     console.log(`database health over the last ${recs.length} record(s): down ${recs.length - up.length}, degraded ${recs.filter((r) => r.state === "degraded").length}; data API when answering p50 ${s.p50} ms, p95 ${s.p95} ms`);
+    // Query-latency monitoring: the probe's p95 against the degraded threshold (AP_DB_SLOW_PROBE_MS, 4 s).
+    const v = trendVerdict(recs, Number(process.env.AP_DB_SLOW_PROBE_MS) || PROBE.slowMs);
+    console.log(`latency verdict: ${v.state}: ${v.why}`);
+    if (v.state !== "green") console.log(`::warning title=database latency::${v.why}`);
     for (const r of recs) console.log(`  ${r.at} ${r.state} data API ${r.dbStatus} in ${r.dbMs} ms, sign-in service ${r.authStatus} in ${r.authMs} ms`);
     process.exit(0);
   }

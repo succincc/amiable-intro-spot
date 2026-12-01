@@ -196,6 +196,52 @@ export async function fetchMessages(
   return out;
 }
 
+/**
+ * fc-resilience (mailcatchup.server.ts): every message id a search matches, page by page (Gmail answers at
+ * most 500 a page), up to `cap`. Ids only: nothing of a message is read here.
+ */
+export async function listMessageIds(supabase: any, query: string, cap = 500): Promise<{ ids: string[]; more: boolean } | null> {
+  const token = await getAccessToken(supabase);
+  if (!token) return null;
+  const ids: string[] = [];
+  let page = "";
+  for (;;) {
+    const list = await gmail(token, `/messages?q=${encodeURIComponent(query)}&maxResults=${Math.min(500, cap)}${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+    for (const m of list.messages ?? []) ids.push(String(m.id));
+    page = list.nextPageToken ?? "";
+    if (!page) return { ids: ids.slice(0, cap), more: ids.length > cap };
+    if (ids.length >= cap) return { ids: ids.slice(0, cap), more: true };
+  }
+}
+
+/** fc-resilience: the given messages, read in full, in the shape ingestMessages() expects; an unreadable one is left out. */
+export async function fetchMessagesById(supabase: any, ids: string[]): Promise<FetchedMessage[]> {
+  const token = await getAccessToken(supabase);
+  if (!token) return [];
+  const out: FetchedMessage[] = [];
+  const BATCH = 10;
+  for (let i = 0; i < ids.length; i += BATCH) {
+    const settled = await Promise.allSettled(
+      ids.slice(i, i + BATCH).map(async (id): Promise<FetchedMessage> => {
+        const msg = await gmail(token, `/messages/${id}?format=full`);
+        const payload = msg.payload;
+        return {
+          message_id: id,
+          thread_id: msg.threadId,
+          from_addr: parseAddress(header(payload, "From")),
+          from_name: String(header(payload, "From") ?? "").replace(/<[^>]*>/g, " ").replace(/["']/g, "").trim().slice(0, 120),
+          to_addr: parseAddress(header(payload, "To")),
+          subject: header(payload, "Subject"),
+          body: extractText(payload).slice(0, 20000),
+          received_at: new Date(Number(msg.internalDate ?? Date.now())).toISOString(),
+        };
+      }),
+    );
+    for (const r of settled) if (r.status === "fulfilled") out.push(r.value);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Verification codes
 // ---------------------------------------------------------------------------

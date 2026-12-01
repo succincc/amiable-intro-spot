@@ -35,11 +35,21 @@ name: watch
 #
 # Free: a public-repo runner and GitHub's own command line.
 
+# The run's title carries the database breaker's state, which the clock
+# hands on from run to run (docs/RESILIENCE.md): "watch [breaker=...]". A run
+# the panel woke keeps its own title (tick, backfill), which is how a
+# backfill is told apart below.
+run-name: ${{ github.event_name == 'repository_dispatch' && github.event.action || (github.event.inputs.breaker != '' && github.event.inputs.breaker != null && format('watch [breaker={0}]', github.event.inputs.breaker) || 'watch') }}
+
 on:
   workflow_dispatch:
     inputs:
       link:
         description: "Set by the run before this one in the chain; leave empty"
+        required: false
+        default: ""
+      breaker:
+        description: "The database breaker's state, handed on by the run before (breaker.mjs); leave empty"
         required: false
         default: ""
   # Kept so the panel can still wake it; nothing relies on it.
@@ -63,6 +73,8 @@ on:
 permissions:
   actions: write
   contents: read
+  # The breaker reads health.yml's latest record (an annotation on its run).
+  checks: read
   # Only to say so, once, when the panel's clock had stopped (below).
   issues: write
 
@@ -92,7 +104,17 @@ jobs:
           FORCE: ${{ github.event.action == 'backfill' }}
           APP_URL: https://applynow.lol
           # The engine's key: the panel's clock route answers only the engine (tick.ts).
-          ENGINE_API_KEY: ${{ secrets.ENGINE_API_KEY }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
+          # The database breaker (breaker.mjs): two anonymous requests, no sign-in.
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          BREAKER_IN: ${{ github.event.inputs.breaker }}
+          # Restoration's thresholds (docs/RESILIENCE.md, "Thresholds"): the
+          # repository variables where the owner set them, else the code's defaults.
+          RESTORE_HEALTHY_N: ${{ vars.RESTORE_HEALTHY_N }}
+          RESTORE_PROBE_S: ${{ vars.RESTORE_PROBE_S }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
         run: |
           set -uo pipefail
           # A first full reading (START's backfill) at most every 30 minutes:
@@ -163,6 +185,24 @@ jobs:
           fi
           [ "${LINK}" = "true" ] && echo "started by the run before it; this run is the clock." || echo "no clock was running; this run becomes it."
           touch "$RUNNER_TEMP/is-clock"
+          # The database breaker (breaker.mjs clock): one health check (two
+          # anonymous requests), the stage the clock acts on, and what it lets
+          # run. Open: nothing that needs the database is started and the
+          # panel is not asked; restoring: the canary, then the lanes, then
+          # the heavy readers, each only after its runs finished healthy and
+          # RESTORE_HEALTHY_N measurements in a row said the database answers
+          # well; closed but slow: the heavy readers wait. If the breaker
+          # cannot be read at all the clock goes on as before (the guards in
+          # every job still hold).
+          BREAKER_ACT=closed; BREAKER_STATE=""; BREAKER_HANDON_NOW=0; BREAKER_MAIL=1; BREAKER_ALLOW="*"; BREAKER_SKIP=""; BREAKER_RERUN_AFTER=0
+          if BREAKER_ENV="$RUNNER_TEMP/breaker.env" node breaker.mjs clock; then
+            # shellcheck disable=SC1091
+            . "$RUNNER_TEMP/breaker.env"
+          else
+            echo "breaker: could not be read this run; the clock goes on as before"
+            : > "$RUNNER_TEMP/breaker.env"
+          fi
+          echo "Breaker: ${BREAKER_ACT} (${BREAKER_STATE:-no state})." >> "$GITHUB_STEP_SUMMARY"
           now=$(date -u +%s)
           # workflow file | hours between runs | what to give it when started
           # here, so that it runs as its timer would have ("-" for nothing) |
@@ -208,7 +248,12 @@ jobs:
           # with its hand-start default, fresh=false, and the reader counted
           # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
           # 253 within reach, 0 saved).
+          # health.yml every run (0: whenever the clock looks, about every 25
+          # minutes): GitHub's own timer never started it (its cron had made
+          # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
+          # counts only; the breaker reads its latest record (breaker.mjs).
           jobs_list="
+          health.yml|0|-
           quick.yml|1|apply=true
           sweep.yml|4|fresh=true
           tailor.yml|1|-
@@ -266,6 +311,20 @@ jobs:
               echo "$wf: held while the database load is verified"
               continue;;
             esac
+            # The breaker: the run it started itself (the stage's lead) is
+            # not started twice; a workflow its stage does not let run waits.
+            if [ -n "${BREAKER_SKIP}" ] && [ "$wf" = "${BREAKER_SKIP}" ]; then
+              echo "| $wf | - | - | started by the breaker (stage ${BREAKER_ACT}) |" >> "$GITHUB_STEP_SUMMARY"
+              echo "$wf: started by the breaker for stage ${BREAKER_ACT}"
+              continue
+            fi
+            if [ "${BREAKER_ALLOW}" != "*" ]; then
+              case " ${BREAKER_ALLOW} " in *" $wf "*) ;; *)
+                echo "| $wf | - | - | held: breaker ${BREAKER_ACT} |" >> "$GITHUB_STEP_SUMMARY"
+                echo "$wf: held by the breaker (${BREAKER_ACT})"
+                continue;;
+              esac
+            fi
             only_hour=$(echo "$line" | cut -s -d'|' -f4)
             if [ -n "$only_hour" ] && [ "$(date -u +%-H)" != "$only_hour" ]; then
               echo "| $wf | - | - | not its hour |" >> "$GITHUB_STEP_SUMMARY"
@@ -298,7 +357,10 @@ jobs:
             action="not due"
             if [ "$status" != "completed" ]; then
               action="running now"
-            elif { [ "$how" = "failure" ] || [ "$how" = "timed_out" ]; } && [ "$attempt" -lt 2 ] && [ "$age_m" -lt 480 ]; then
+            # A failed run is started again only once the breaker is closed,
+            # and only one begun after it closed: no burst of reruns from the
+            # outage window when the database comes back.
+            elif { [ "$how" = "failure" ] || [ "$how" = "timed_out" ]; } && [ "$attempt" -lt 2 ] && [ "$age_m" -lt 480 ] && [ "$(date -u -d "$at" +%s)" -ge "${BREAKER_RERUN_AFTER:-0}" ]; then
               if gh run rerun "$id" --failed --repo "$REPO" >/dev/null 2>&1; then
                 action="failed; started again"
                 restarted=$((restarted + 1))
@@ -347,7 +409,14 @@ jobs:
             # Which things were done and a few counts; never the mail.
             echo "mail: the panel answered ${code} $(head -c 300 /tmp/tick.json 2>/dev/null | safe || true)"
           }
-          ask '{"patient":true}'
+          # The breaker says whether the mailbox may be read (it needs the
+          # database: not while open or during the canary).
+          if [ "${BREAKER_MAIL:-1}" = "1" ]; then
+            ask '{"patient":true}'
+          else
+            echo "mail: not asked this run (breaker ${BREAKER_ACT}); the mailbox is read again once the lanes are restored"
+            rm -f /tmp/tick.json
+          fi
           left() {
             said=$(jq -r '.people // empty' "$1" 2>/dev/null || true)
             [ -n "$said" ] && [ "${said%% of *}" -lt "${said##* of }" ] 2>/dev/null
@@ -407,6 +476,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          RESTORE_HEALTHY_N: ${{ vars.RESTORE_HEALTHY_N }}
+          RESTORE_PROBE_S: ${{ vars.RESTORE_PROBE_S }}
+          RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
         run: |
           set -uo pipefail
           if [ ! -f "$RUNNER_TEMP/is-clock" ]; then
@@ -414,12 +489,24 @@ jobs:
             exit 0
           fi
           started=$(cat "$RUNNER_TEMP/started" 2>/dev/null || date -u +%s)
+          # The breaker's state from the look (breaker.env), then its wait:
+          # while open it probes on backoff, while restoring it measures and
+          # judges the stage's runs; on a change it hands on early.
+          BREAKER_STATE=""; BREAKER_HANDON_NOW=0; BREAKER_EARLY=0
+          # shellcheck disable=SC1091
+          [ -f "$RUNNER_TEMP/breaker.env" ] && . "$RUNNER_TEMP/breaker.env"
+          if [ -n "${BREAKER_STATE}" ] && [ "${BREAKER_HANDON_NOW}" != "1" ]; then
+            BREAKER_ENV="$RUNNER_TEMP/breaker.env" STARTED="$started" KEEP_S=1500 node breaker.mjs wait \
+              && . "$RUNNER_TEMP/breaker.env" || echo "breaker: the wait could not be kept; the state is handed on as it was"
+          fi
           left=$(( started + 25 * 60 - $(date -u +%s) ))
-          if [ "$left" -gt 0 ]; then
+          if [ "${BREAKER_HANDON_NOW}" = "1" ] || [ "${BREAKER_EARLY:-0}" = "1" ]; then
+            echo "the breaker's stage changed; handing on now"
+          elif [ "$left" -gt 0 ]; then
             echo "waiting ${left} s, then starting the next run"
             sleep "$left"
           fi
-          if gh api -X POST "repos/$REPO/actions/workflows/watch.yml/dispatches" -f ref=main -f "inputs[link]=true" >/dev/null; then
+          if gh api -X POST "repos/$REPO/actions/workflows/watch.yml/dispatches" -f ref=main -f "inputs[link]=true" -f "inputs[breaker]=${BREAKER_STATE}" >/dev/null; then
             echo "handed on: the next run is started"
           else
             echo "the next run could not be started; GitHub's own timer and the panel are the way back in"

@@ -10,6 +10,9 @@ on:
 
 permissions:
   contents: read
+  # fc-resilience: to read the earlier runs' latency records (dbhealth.mjs trend).
+  actions: read
+  checks: read
 
 # fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
 # production waits its turn in one group shared by every such run (dev-prod),
@@ -32,6 +35,22 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
         run: node health.mjs
+      # fc-resilience (docs/RESILIENCE.md): the breaker's own probe, kept as
+      # an annotation on this run (the record over time), then the trend of
+      # the last 12 records (six hours): p50/p95 against the degraded threshold.
+      - name: The breaker's probe, recorded
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+        run: node dbhealth.mjs record
+      - name: Query latency over the last six hours
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+        run: node dbhealth.mjs trend 12

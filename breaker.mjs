@@ -27,20 +27,25 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rng, jobSeed, backoffDelay, prodFence, SUSPENDED_EXIT } from "./signinretry.mjs";
-import { probe, line as healthLine } from "./dbhealth.mjs";
-import { STAGES, allowed, mailAt, judge, after, healthyRun, JUDGED_BY, LEADS, HEAVY_QUIET_MIN } from "./restore.mjs";
+import { probe, line as healthLine, parseRecord } from "./dbhealth.mjs";
+import { STAGES, allowed, mailAt, judge, after, healthyRun, measured, JUDGED_BY, LEADS, HEAVY_QUIET_MIN, HEALTHY_N, PROBE_EVERY_S } from "./restore.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CLOSED = Object.freeze({ s: "closed", f: 0, t: 0, n: 0 });
 /** Probes while open: the n-th failed probe waits up to min(cap, base * 2^(n-1)), full jitter, never under the floor. */
 export const PROBE_BACKOFF = { base: 60, cap: 1200, floor: 30 };
 
+/** stage.f.t.n, and .h (healthy measurements in a row while restoring) where there are any. */
 export function encode(st) {
-  return `${st.s}.${Math.max(0, st.f | 0)}.${Math.max(0, Math.floor(st.t))}.${Math.max(0, Math.floor(st.n))}`;
+  const base = `${st.s}.${Math.max(0, st.f | 0)}.${Math.max(0, Math.floor(st.t))}.${Math.max(0, Math.floor(st.n))}`;
+  return st.h > 0 ? `${base}.${st.h | 0}` : base;
 }
 export function decode(s) {
-  const m = /(?:breaker=)?\b(open|canary|lanes|heavy|closed)\.(\d+)\.(\d+)\.(\d+)\b/.exec(String(s ?? ""));
-  return m ? { s: m[1], f: Number(m[2]), t: Number(m[3]), n: Number(m[4]) } : null;
+  const m = /(?:breaker=)?\b(open|canary|lanes|heavy|closed)\.(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?\b/.exec(String(s ?? ""));
+  if (!m) return null;
+  const st = { s: m[1], f: Number(m[2]), t: Number(m[3]), n: Number(m[4]) };
+  if (m[5] !== undefined && Number(m[5]) > 0) st.h = Number(m[5]);
+  return st;
 }
 /** Seconds to the next probe after `f` failed probes in a row. */
 export function probeWait(f, draw, B = PROBE_BACKOFF) {
@@ -66,24 +71,36 @@ export function atStart(prev, health, now, draw) {
   if (health?.state === "down") {
     return { act: "open", state: { s: "open", f: 1, t: now, n: now + probeWait(1, draw) }, handOnNow: false, why: `suspended: database unreachable (${health.reason}); nothing that needs it is started` };
   }
-  return { act: st.s, state: st, handOnNow: false, why: st.s === "closed" ? `the database answers (${health?.reason ?? "not asked"})` : `restoring: stage ${st.s} (${health?.reason ?? "not asked"})` };
+  if (st.s !== "closed" && health) {
+    const h = measured(st.h, health);
+    const next = { ...st };
+    if (h > 0) next.h = h; else delete next.h;
+    return { act: st.s, state: next, handOnNow: false, why: `restoring: stage ${st.s} (${health.reason}); ${h} healthy measurement(s) in a row of ${HEALTHY_N} needed to widen` };
+  }
+  return { act: st.s, state: st, handOnNow: false, why: st.s === "closed" ? `the database answers (${health?.reason ?? "not asked"})${health?.state === "degraded" ? "; degraded: the heavy readers wait" : ""}` : `restoring: stage ${st.s} (${health?.reason ?? "not asked"})` };
 }
 
 /**
  * The clock's wait, once: open → probe when due; a restoring stage → its
  * runs judged. Returns { state, handOnNow, why }.
  */
-export function duringWait(st, { health = null, verdict = null, now, draw, startedAt = 0 }) {
+export function duringWait(st, { health = null, verdict = null, now, draw, startedAt = 0, healthyN = HEALTHY_N }) {
   if (st.s === "open") {
     if (!health) return { state: st, handOnNow: false, why: "" };
     if (health.state === "down") { const f = st.f + 1; return { state: { ...st, f, n: now + probeWait(f, draw) }, handOnNow: false, why: `probe: still unreachable (${health.reason}); ${f} in a row` }; }
     return { state: { s: "canary", f: 0, t: now, n: 0 }, handOnNow: true, why: `probe: the database answers again (${health.reason}); handing on to start the canary` };
   }
   if (health?.state === "down") return { state: { s: "open", f: 1, t: now, n: now + probeWait(1, draw) }, handOnNow: false, why: `probe: unreachable again (${health.reason}); the breaker opens` };
-  if (st.s === "closed" || !verdict) return { state: st, handOnNow: false, why: "" };
+  if (st.s !== "closed" && health) {
+    const h = measured(st.h, health);
+    st = { ...st };
+    if (h > 0) st.h = h; else delete st.h;
+  }
+  if (st.s === "closed" || !verdict) return { state: st, handOnNow: false, why: health && st.s !== "closed" ? `probe: ${health.state} (${health.reason}); ${st.h ?? 0} healthy in a row` : "" };
   if (verdict === "next") {
+    if ((st.h ?? 0) < healthyN) return { state: st, handOnNow: false, why: `stage ${st.s}: its runs finished healthy; ${st.h ?? 0} of ${healthyN} healthy measurements in a row so far, so it does not widen yet` };
     const s = after(st.s);
-    return { state: { s, f: 0, t: now, n: 0 }, handOnNow: now - startedAt >= 180, why: `stage ${st.s} finished healthy; next: ${s}` };
+    return { state: { s, f: 0, t: now, n: 0 }, handOnNow: now - startedAt >= 180, why: `stage ${st.s} finished healthy with ${st.h} healthy measurements in a row; next: ${s}` };
   }
   if (verdict === "again") return { state: { ...st, f: st.f + 1, t: now }, handOnNow: false, why: `stage ${st.s}: a run failed while the database answers (${st.f + 1} time(s)); its round is started again by the next run` };
   if (verdict === "quiet") return { state: { s: "closed", f: 0, t: now, n: 0 }, handOnNow: false, why: `stage heavy: nothing to judge in ${HEAVY_QUIET_MIN} min; the breaker closes` };
@@ -91,9 +108,9 @@ export function duringWait(st, { health = null, verdict = null, now, draw, start
 }
 
 /** Workflows a stage lets the clock start (null: all). */
-export function allowList(stage, files) {
-  if (stage === "closed" || stage === "heavy") return null;
-  return files.filter((wf) => allowed(wf, stage, { maxJobs: 60 }).ok);
+export function allowList(stage, files, health = null) {
+  if ((stage === "closed" || stage === "heavy") && (!health || health === "up" || health === "unknown")) return null;
+  return files.filter((wf) => allowed(wf, stage, { maxJobs: 60, health }).ok);
 }
 
 // --- GitHub, by REST only --------------------------------------------------
@@ -132,6 +149,41 @@ export async function stageVerdict(st, now) {
   if (v === "wait" && !list.length && st.s === "heavy" && now - st.t >= HEAVY_QUIET_MIN * 60) return "quiet";
   return v;
 }
+/**
+ * The newest record health.yml kept (dbhealth.mjs record: an annotation on its run), if it is younger than
+ * `maxAgeS`: { at, state, dbStatus, dbMs, ... } or null. The clock starts health.yml every run (watch.yml).
+ */
+export async function latestHealthRecord(now = nowS(), maxAgeS = 45 * 60) {
+  const since = new Date((now - maxAgeS) * 1000).toISOString();
+  const runs = (await gh(`repos/${REPO()}/actions/workflows/health.yml/runs?branch=main&status=completed&per_page=3&created=%3E%3D${encodeURIComponent(since)}`)).workflow_runs ?? [];
+  for (const r of runs) {
+    const jobs = (await gh(`repos/${REPO()}/actions/runs/${r.id}/jobs?per_page=5`)).jobs ?? [];
+    for (const j of jobs) {
+      const ann = await gh(`repos/${REPO()}/check-runs/${j.id}/annotations`).catch(() => []);
+      for (const a of ann) { const rec = parseRecord(a.message); if (rec && Date.parse(rec.at) / 1000 >= now - maxAgeS) return rec; }
+    }
+  }
+  return null;
+}
+const RANK = { up: 0, unknown: 0, degraded: 1, down: 2 };
+/** The worse of two verdicts' states (for the heavy readers: either saying slow holds them). */
+export function worse(a, b) {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return (RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a;
+}
+/**
+ * The health run's record used by the clock: where its own probe was not due (open, before the next probe),
+ * a record made after the breaker opened stands in for it; otherwise it only makes the heavy readers' verdict
+ * worse, never better.
+ */
+export function withRecord(st, health, rec) {
+  if (!rec) return { health, heavy: health?.state ?? null };
+  const after = Date.parse(rec.at) / 1000 > (st?.t ?? 0);
+  const stand = !health && st?.s === "open" && after ? { state: rec.state, reason: `health.yml's record of ${rec.at}: data API ${rec.dbStatus} in ${rec.dbMs} ms` } : health;
+  return { health: stand, heavy: worse(stand?.state ?? null, rec.state) };
+}
+
 async function startRun(wf, give, ref = "main") {
   const inputs = {};
   for (const pair of String(give).split(",").filter(Boolean)) { const [k, v] = pair.split("="); inputs[k] = v; }
@@ -156,8 +208,12 @@ async function clock() {
   let from = "the run before";
   if (!prev) { prev = (await readClock().catch(() => ({ state: null }))).state; from = prev ? "the clock's last titled run" : "nothing (closed)"; }
   const due = !prev || prev.s !== "open" || now >= prev.n;
-  const health = due ? await probe() : null;
-  if (health) console.log(healthLine(health));
+  const own = due ? await probe() : null;
+  if (own) console.log(healthLine(own));
+  // health.yml's latest verdict (the clock starts it every run): a second measurement.
+  const rec = await latestHealthRecord(now).catch(() => null);
+  if (rec) console.log(`breaker: health.yml's latest record: ${rec.state}, data API ${rec.dbStatus} in ${rec.dbMs} ms at ${rec.at}`);
+  const { health, heavy } = withRecord(prev ?? CLOSED, own, rec);
   const d = atStart(prev, health, now, draw);
   console.log(`breaker: ${d.act === "open" ? "OPEN" : d.act}: ${d.why} (state read from ${from})`);
   let skip = "";
@@ -165,7 +221,8 @@ async function clock() {
     const lead = LEADS[d.act];
     try { await startRun(lead.wf, lead.give); skip = lead.wf; console.log(`breaker: stage ${d.act}: its round started (${lead.wf}, ${lead.give})`); } catch (e) { console.log(`breaker: stage ${d.act}: its round could not be started (${String(e?.message ?? e).slice(0, 40)})`); }
   }
-  const list = d.handOnNow ? [] : d.act === "open" ? [] : allowList(d.act, workflowFiles());
+  const files = workflowFiles();
+  const list = d.handOnNow || d.act === "open" ? files.filter((wf) => allowed(wf, "open").ok) : allowList(d.act, files, heavy);
   const file = process.env.BREAKER_ENV ?? path.join(process.env.RUNNER_TEMP ?? "/tmp", "breaker.env");
   fs.writeFileSync(file, "");
   out(file, {
@@ -187,6 +244,7 @@ async function wait() {
   const draw = rng(`${jobSeed()}|wait`);
   const file = process.env.BREAKER_ENV ?? path.join(process.env.RUNNER_TEMP ?? "/tmp", "breaker.env");
   let early = false;
+  let lastProbe = nowS();
   while (nowS() < until && st.s !== "closed") {
     const now = nowS();
     let health = null;
@@ -194,6 +252,8 @@ async function wait() {
     if (st.s === "open") {
       if (now >= st.n) health = await probe();
     } else {
+      // While restoring: one measurement every PROBE_EVERY_S, counted towards the healthy run of HEALTHY_N.
+      if (now - lastProbe >= PROBE_EVERY_S) { health = await probe(); lastProbe = now; }
       verdict = await stageVerdict(st, now).catch(() => null);
     }
     if (health) console.log(healthLine(health));
@@ -234,7 +294,7 @@ async function gate(wf) {
     console.log(`::error title=held::${why}`);
     process.exit(SUSPENDED_EXIT);
   }
-  const ok = allowed(wf, stage === "open" ? "canary" : stage, { maxJobs: process.env.MAX_JOBS ?? null, freshOnly: process.env.FRESH_ONLY === "true" });
+  const ok = allowed(wf, stage === "open" ? "canary" : stage, { maxJobs: process.env.MAX_JOBS ?? null, freshOnly: process.env.FRESH_ONLY === "true", health: health.state === "unknown" ? null : health.state });
   // An open state with a database that answers now: the clock has not seen it yet. Only a canary may go.
   if (!ok.ok) {
     console.log(`${ok.why} (${wf})`);
