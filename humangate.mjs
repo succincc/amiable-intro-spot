@@ -207,7 +207,9 @@ export function holdAudit(rows = []) {
 export const CAP_MARK = "[hc2]";
 export const CAPABILITIES = [
   { key: "hc2", why: "human checks counted only when rendered on the posting (humangate.mjs)", reasons: ["captcha"], classes: ["false", "unknown"], ats: /.*/, mark: CAP_MARK },
-  { key: "hc2-rules", why: "system-wide rules evidence-only; postings set out unopened by a rule before it", reasons: ["captcha"], classes: ["rule"], ats: /.*/, at: "2026-12-01T05:00:00Z" },
+  // hc2-rules: a rule's set-out written before the release window closes (main still writes them until this ships);
+  // after it, rule set-outs exist only where SYSTEM_WALLS=1 was chosen and stay as that choice made them.
+  { key: "hc2-rules", why: "system-wide rules evidence-only; postings set out unopened by a rule before it", reasons: ["captcha"], classes: ["rule"], ats: /.*/, at: "2026-12-02T12:00:00Z" },
   { key: "ukg-rendered", why: "UKG's sign-in no longer stopped by a check's script loaded and not shown", reasons: ["captcha", "login"], note: /human check|human_check|captcha/i, ats: /^ukg$/i, mark: CAP_MARK },
 ];
 
