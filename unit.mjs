@@ -10508,5 +10508,12 @@ if (process.features?.typescript) {
   check("workflows: the browser install survives two mirror timeouts, and a third fails the step (no endless retry)",
     [Boolean(m), run(0), run(2), run(3)], [true, [0, 1, true], [0, 3, true], [1, 3, false]]);
 }
+{
+  // apx/sec: every workflow says what its run's token may do; the four left use the token for more than
+  // reading (dispatches, run listings) and are named here until each gets its own least set.
+  const fsm = await import("node:fs");
+  const none = fsm.readdirSync(".github/workflows").filter((f) => f.endsWith(".yml") && !/^permissions:/m.test(fsm.readFileSync(`.github/workflows/${f}`, "utf8"))).sort();
+  check("workflows: a top-level permissions block everywhere but the four named", none, ["apply.yml", "resolve.yml", "summary.yml", "tailor.yml"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

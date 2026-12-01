@@ -37,6 +37,10 @@ concurrency:
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
 
+# apx/sec (1 Dec 2026): this workflow never uses the run's token for more than reading the repository.
+permissions:
+  contents: read
+
 jobs:
   icims:
     runs-on: ubuntu-latest
