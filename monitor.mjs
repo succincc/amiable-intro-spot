@@ -274,7 +274,8 @@ export function orderLooks(rows, cache, { today, budget = Infinity, shares = SHA
     const e = cache.get(r.domain);
     // relookAll (the benchmark's second run only): every cached employer again, nothing new.
     // A refusal and a robots.txt "no" are never asked again early, benchmark or not.
-    if (relookAll ? Boolean(e) && !["R", "X", "D"].includes(e.v) && !e.p : isDue(e, today, { near: near(r), caps })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
+    // (Nothing-found entries are left out of it: their look again is the full pass, measured by the first run.)
+    if (relookAll ? Boolean(e) && !["R", "X", "D", "N"].includes(e.v) && !e.p : isDue(e, today, { near: near(r), caps })) due.push({ r, active: e && ACTIVE.has(e.v) ? 1 : 0, fresh: e ? 0 : 1, g: geoRank(r), p: Number(r.promise) || 0 });
   }
   due.sort((a, b) => b.active - a.active || a.g - b.g || b.fresh - a.fresh || b.p - a.p);
   // Hiring employers first, wherever they are (a look again at one is a conditional request or two).
@@ -983,7 +984,7 @@ async function main() {
   if (process.argv.includes("--report")) {
     const dir = arg("--report");
     const all = [];
-    for (const f of fs.readdirSync(dir, { recursive: true })) if (String(f).endsWith("stats.json")) all.push(JSON.parse(fs.readFileSync(`${dir}/${f}`, "utf8")));
+    for (const f of fs.readdirSync(dir, { recursive: true })) if (/(^|\/)stats-[^/]*\.json$/.test(String(f))) all.push(JSON.parse(fs.readFileSync(`${dir}/${f}`, "utf8")));
     const sum = {};
     const add = (into, from) => {
       for (const [k, v] of Object.entries(from)) {
