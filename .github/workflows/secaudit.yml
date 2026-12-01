@@ -1,0 +1,51 @@
+name: secaudit
+
+# Read-only security checks (secaudit.mjs), started by hand from main only:
+#   portal    members' portal accounts holding the owner's panel password (hotfix 970c0e5), counts only;
+#             run it BEFORE the owner changes the panel password
+#   outreach  every follow-up note recorded as sent, judged again by today's rules, masked
+#   booking   whether migration 20261208120000 (booking_transitions) is live, by two refused requests
+# Nothing is written; the log carries counts, person-xxxxx and employer-xxxxx only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "portal, outreach or booking"
+        required: true
+        default: "booking"
+        type: choice
+        options: [portal, outreach, booking]
+
+# A branch run waits in dev-prod and gets no production secret (the fence below).
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'applypilot-secaudit' || 'dev-prod' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  secaudit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
+          # Only the portal check opens saved passwords (in this process, never printed).
+          SEAL_KEY: ${{ github.ref == 'refs/heads/main' && github.event.inputs.check == 'portal' && secrets.SEAL_KEY || '' }}
+          SEAL_KEY_PREVIOUS: ${{ github.ref == 'refs/heads/main' && github.event.inputs.check == 'portal' && secrets.SEAL_KEY_PREVIOUS || '' }}
+          CHECK: ${{ github.event.inputs.check }}
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types secaudit.mjs "$CHECK"

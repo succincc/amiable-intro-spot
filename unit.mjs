@@ -11382,9 +11382,10 @@ if (process.features?.typescript) {
   // The test fence and the portal password ask by person id too.
   const TF = await import("./testfence.mjs");
   const src = fs.readFileSync(new URL("./apply.mjs", HERE), "utf8");
-  check("engine login: the test fence treats the owner's round by id as the owner's; a portal password is never the engine's, and the owner's only in the owner's round",
+  check("engine login: the test fence treats the owner's round by id as the owner's; a portal password is never the engine's nor the owner's panel password, in any round",
     [TF.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@example.test", AP_ACT_AS: owner, AP_OWNER_ID: owner } }), TF.fenceFor({ env: { APPLYPILOT_EMAIL: "owner@example.test", AP_ACT_AS: member, AP_OWNER_ID: owner } }),
-      /const own = ownerRound\(\) \? String\(process\.env\.APPLYPILOT_PASSWORD \?\? ""\) : "";/.test(src), /portalPassword[\s\S]{0,400}AP_PASSWORD/.test(src.slice(src.indexOf("function portalPassword"), src.indexOf("function portalPassword") + 600))],
+      // cl/sec: stronger than "the owner's only in the owner's round": the panel password in nobody's round.
+      /const own = "";/.test(src.slice(src.indexOf("function portalPassword"), src.indexOf("function portalPassword") + 800)), /APPLYPILOT_PASSWORD|AP_PASSWORD/.test(src.slice(src.indexOf("function portalPassword"), src.indexOf("function generatePassword")).replace(/\/\/.*$/gm, ""))],
     [true, false, true, false]);
 }
 {
@@ -11539,6 +11540,47 @@ if (process.features?.typescript) {
   check("engine login: readAnswer takes fd 3 first, stdout only when there is no fd 3; nothing parses as no answer",
     [EC.readAnswer({ output: [null, "x", null, `{"ok":true,"owner":"${owner}"}\n`], stdout: '{"ok":false}' })?.owner, EC.readAnswer({ stdout: '{"ok":false,"why":"w"}' })?.why, EC.readAnswer({ output: [null, null, null, ""] })],
     [owner, "w", null]);
+}
+{
+  // cl/sec: secaudit.mjs, read-only security checks (portal password, outreach history, booking guard): pure parts.
+  const SA = await import("./secaudit.mjs");
+  const { seal, sealKeys, openOrNull } = await import("./sealed.mjs");
+  const keys = await sealKeys({ SEAL_KEY: Buffer.alloc(32, 9).toString("base64") });
+  const open = (v) => openOrNull(v, "site_accounts.password", keys);
+  const panel = "Owner-Panel-Pass-123!";
+  const rows = [
+    { host: "a.example", password: await seal(panel, "site_accounts.password", keys), created_at: "2026-11-28T00:00:00Z" },
+    { host: "b.example", password: await seal("Made-For-B-000000001!", "site_accounts.password", keys), created_at: "2026-11-28T00:00:00Z" },
+    { host: "c.example", password: panel, created_at: "2026-12-02T00:00:00Z" },
+    { host: "d.example", password: await seal(panel, "site_accounts.session_state", keys), created_at: "2026-11-28T00:00:00Z" },
+    { host: "e.example", password: null, created_at: "2026-11-20T00:00:00Z" },
+  ];
+  const c = await SA.countPortal(rows, panel, open);
+  const printed = JSON.stringify(c);
+  check("secaudit: portal accounts counted against the panel password by window, sealed and plain, unopenable apart; nothing printable holds a password",
+    [c.accounts, c.panelPassword, c.plain, c.unopenable, c.hosts.length, c.hosts.every((h) => /^employer-[0-9a-f]{5}$/.test(h)), printed.includes(panel), printed.includes("example"),
+      SA.sameSecret("x", "x", "k"), SA.sameSecret("x", "y", "k"), SA.sameSecret("", "", "k"), SA.windowOf("2026-11-27T02:41:55Z"), SA.windowOf("2026-12-01T22:48:03Z"), SA.windowOf("nope")],
+    [5, { before: 0, inside: 1, after: 1, unknown: 0 }, 1, 1, 2, true, false, false, true, false, false, "before", "inside", "unknown"]);
+  const r = (status, code, message) => ({ status, code, message });
+  check("secaudit: the booking check reads live, older guard, no guard, nothing to try, and an accepted write as STOP",
+    [SA.bookingVerdict(r(400, "BK001", "a booking request keeps its person, its message and its link"), r(400, "BK001", "a booking request moves one step at a time (requested to confirming is not a step)")),
+      SA.bookingVerdict(r(400, "BK001", "a booking request keeps its person, its message and its link"), r(400, "BK001", "not one of the times this person may be booked into")),
+      SA.bookingVerdict(r(403, "42501", "new row violates row-level security policy"), null), SA.bookingVerdict(null, null), SA.bookingVerdict(r(204, "", ""), null)].map((v) => v.split(":")[0].split(" (")[0]),
+    ["migration 20261208120000 is live", "the older guard is live, migration 20261208120000 is not", "the booking guard is not live", "no booking request in state requested", "STOP"]);
+  check("secaudit: masks are person-xxxxx and employer-xxxxx; every reason the gate gives has words of this program's",
+    [/^person-[0-9a-f]{5}$/.test(SA.personAlias("00000000-0000-4000-8000-000000000001")), /^employer-[0-9a-f]{5}$/.test(SA.domainAlias("jobs@acme.example")), SA.whyWords("the application was not sent"), SA.whyWords("something new")],
+    [true, true, "the application was not sent", "another reason"]);
+  if (process.features?.typescript) {
+    const { authorizeOutreach } = await import("./src/lib/outreachgate.ts");
+    const job = { id: "j1", company: "Acme Stores Inc", title: "Clerk", status: "applied", url: "https://acme.example/jobs/1", apply_url: null };
+    const note = { to_addr: "careers@acme.example", found_on: "https://acme.example/contact", body: "Thank you for considering my application for the clerk role. I look forward to hearing from you." };
+    const ctx = { job, earlier: false, knownSites: [], ownAddresses: ["me@example.test"], ownLinks: [] };
+    check("secaudit: notes judged by today's outreach rules: authorized, not sent, not theirs, a second note, a mailbox provider, an address off the site found on",
+      [SA.judgeNote(authorizeOutreach, note, ctx), SA.judgeNote(authorizeOutreach, note, { ...ctx, job: { ...job, status: "needs_help" } }).why, SA.judgeNote(authorizeOutreach, note, { ...ctx, job: null }).why,
+        SA.judgeNote(authorizeOutreach, note, { ...ctx, earlier: true }).why, SA.judgeNote(authorizeOutreach, { ...note, to_addr: "x@gmail.com", found_on: "https://gmail.com/" }, ctx).why,
+        SA.judgeNote(authorizeOutreach, { ...note, found_on: "https://other.example/" }, ctx).why],
+      [{ ok: true, why: "", applied: true, theirs: true }, "the application was not sent", "no application of this person's is named", "a note for this application was already sent", "the address is not on a site known to be this employer's", "the address is not on the site it was found on"]);
+  }
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

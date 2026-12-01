@@ -2268,9 +2268,11 @@ async function buildResumePdf(context, text, profile, jobId) {
 let EMPLOYMENT_WANT = { types: null, unknown: true };
 
 function portalPassword(rules = {}) {
-  // The owner's own panel password (never the engine login's), and only in
-  // the owner's own round: a member's portal account gets its own password.
-  const own = ownerRound() ? String(process.env.APPLYPILOT_PASSWORD ?? "") : "";
+  // cl/sec: never the panel password, in anybody's round. The panel promises
+  // "a password generated for that one employer, never the password you use
+  // here"; reusing the owner's put it in every portal account the owner has
+  // (and, before 970c0e5, in members' accounts they can read back).
+  const own = "";
   // Sixteen at least: a Workday portal refused a shorter one in its own
   // words, "password must include a minimum of 16 characters", twice a
   // round for three rounds. One made here is twenty, unless the portal
