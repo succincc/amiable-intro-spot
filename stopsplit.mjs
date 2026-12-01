@@ -78,6 +78,9 @@ export function splitStops(jobs = [], ctx = {}) {
     const raws = rawItems(j.last_error).filter((r) => r.cause);
     const causeOf = (q) => raws.find((r) => r.said === q || r.said.startsWith(q) || String(q).startsWith(r.said))?.cause ?? "cut short";
     for (const i of plan.items) {
+      // Counted above already (the answer path normally leaves these out; never twice).
+      const said = String(i.question ?? "");
+      if (LIST_REFUSED.test(said) || PRIVATE.test(said) || FILE.test(said) || PROFILE.test(said)) continue;
       out.items++;
       if (i.cut && i.source === "person") {
         mine++;
