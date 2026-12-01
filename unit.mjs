@@ -9208,5 +9208,18 @@ if (process.features?.typescript) {
       /\} finally \{\n\s+SECOND_PASS\.delete\(job\?\.id\);/.test(src)],
     [true, true, true]);
 }
+{
+  // fc-resume3: resume quality and outcome analytics from the exact version sent (counts only; never a cause).
+  const K = await import("./cohorts.mjs");
+  const subs = [
+    { job_id: "j1", file_kind: "pdf", mode: "smart-inhouse", model_requests: 0, checks: { read: { ok: true, claims: 0 }, ess: [3, 4] } },
+    { job_id: "j2", file_kind: "pdf", mode: "smart-written", model_requests: 1, checks: { read: { ok: false, claims: 1 }, ess: [2, 4] } },
+    { job_id: "j2", file_kind: "docx", mode: "smart-written", model_requests: 1, checks: {} },
+  ];
+  const recs = K.resumeRecordsFromSubmissions(subs, { j1: { mode: "smart", family: "ops" }, j3: { mode: "original" } });
+  const lines = K.resumeQualityLines(subs);
+  check("resume analytics: the last file attached is the version sent (exact), over the run's record; counts only", [recs.j1.mode, recs.j1.family, recs.j1.exact, recs.j2.fileKind, recs.j3.exact, recs.j1.read.ok, lines[0], /read back clean 1\/2, claims found 1; essential requirements shown 5\/8; shared-model requests for these resumes 2 \(2 file\(s\)/.test(lines[1]), K.resumeQualityLines([])[0].startsWith("resume versions (resume_submissions): none")],
+    ["smart-inhouse", "ops", true, "docx", undefined, true, "resume versions (resume_submissions): 3 file(s) attached to 2 application(s); mode: smart-written 2, smart-inhouse 1; file: pdf 2, docx 1", true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
