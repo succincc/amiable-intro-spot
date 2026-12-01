@@ -75,3 +75,9 @@ not a production rate.
    pick the next option-matching fixes in options.mjs `fitAnswer`.
 2. Remove QA-D1 and QA-D2 from agent QA's `loadtest/heldout/defects.mjs` once merged: their cases are in
    unit.mjs here.
+
+## Tests and CI (isolated)
+
+- Local: unit.mjs 1194/1194 on Node 22 (the TS agreement block ran). tsc clean, eslint clean, wfcheck 0 problems. vitest: answerpath, questionnaire, resolveall, review and reviewplan, 184 passed. optioneval 398/398 with 0 wrong. stopbench as above. Targeted selftests passed: the 6 fixtures that end "incomplete".
+- checks.yml on this branch: run 46703950618 (dd6060f) succeeded and run 46707113892 (f16214e) succeeded. All five jobs passed in each: applier (Node 20), applier-node22, panel, fixtures (full selftest) and window.
+- Agent QA's repro (`loadtest/heldout/defects.mjs`, run from a copy): QA-D1 and QA-D2 cases all ok. D3–D5 belong to other agents.
