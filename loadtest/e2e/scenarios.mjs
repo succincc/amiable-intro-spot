@@ -608,16 +608,25 @@ SCENARIOS["fair-share"] = async (n) => {
   const took = people(n).map((i) => all.filter((j) => j.person === i + 1 && j.status !== "queued").length);
   const want = (i) => (i === capped ? CAP : MAX);
   const uncapped = per.filter((_, i) => i !== capped);
+  // A round takes min(MAX_JOBS, cap - sent today) postings for a person (apply.mjs, `limit`, since 25 Nov): the
+  // capped person's round takes CAP. With the fit order (E2E_FIT_RANK, random ids) a human-check or broken
+  // posting can be one of them: it is taken and set out (never pressed, so not counted as sent), and the
+  // person's ordinary applications are CAP less those. Counted per person, so a pressed-but-unsent ordinary
+  // posting (a real fault) still fails the check below.
+  const setOut = people(n).map((i) => all.filter((j) => j.person === i + 1 && j.status !== "queued" && j.kind !== "ordinary").length);
+  const ordinaryNotSent = people(n).map((i) => all.filter((j) => j.person === i + 1 && j.kind === "ordinary" && !["queued", "applied"].includes(j.status)).length);
   return {
     counts: {
       exit: r.code, roundSeconds: Math.round(r.ms / 1000), queuedEach: ordinary.length / n, roundAllowsEach: MAX, dailyCapOfOne: CAP,
       appliedPerPerson: { min: Math.min(...uncapped), max: Math.max(...uncapped), capped: per[capped] }, tookPerPerson: took, stillQueuedPerPerson: { min: Math.min(...queuedPer), max: Math.max(...queuedPer) },
       starved: per.filter((x) => x === 0).length, overTheirCap: per.filter((x, i) => x > want(i)).length, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+      humanCheckOrBrokenTaken: setOut, ordinaryTakenNotSent: ordinaryNotSent, cappedPersonsPostings: tallyBy(all.filter((j) => j.person === capped + 1 && j.status !== "queued").map((j) => ({ ...j, status: `${j.kind}:${j.status}` }))),
     },
     checks: {
       noOneStarved: per.every((x) => x > 0),
-      // Each uncapped person: the round's whole share taken; the capped one: exactly their cap sent.
-      eachAFairShare: took.every((x, i) => (i === capped ? per[i] === CAP && x <= MAX : x === MAX)),
+      // Each uncapped person: the round's whole share taken; the capped one: exactly their cap taken, and every
+      // ordinary one of those sent (none taken and left unsent).
+      eachAFairShare: took.every((x, i) => (i === capped ? x === CAP && per[i] === CAP - setOut[i] && ordinaryNotSent[i] === 0 : x === MAX && ordinaryNotSent[i] === 0)),
       capsRespected: per.every((x, i) => x <= want(i)),
       workLeftForNextRound: queuedPer.every((x) => x > 0),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
