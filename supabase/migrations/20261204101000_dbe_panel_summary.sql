@@ -17,16 +17,22 @@
 
 set lock_timeout = '5s';
 
+-- Lovable Cloud's rules for a new table (2 Dec 2026): it may not reference the
+-- managed sign-in users table, and its grants come before row level security is
+-- enabled. The person is therefore referenced through the application's own
+-- public.profile (user_id is its primary key; one row per person, made by
+-- ensure_workspace at their first sign-in, itself removed with the login), so
+-- ownership, isolation and removal with the login are as before.
 create table if not exists public.panel_summary (
-  user_id uuid primary key references auth.users (id) on delete cascade,
+  user_id uuid primary key references public.profile (user_id) on delete cascade,
   body jsonb not null default '{}'::jsonb,
   as_of timestamptz not null default now()
 );
 
-alter table public.panel_summary enable row level security;
 revoke all on public.panel_summary from anon, authenticated;
 grant select on public.panel_summary to authenticated;
 grant all on public.panel_summary to service_role;
+alter table public.panel_summary enable row level security;
 
 drop policy if exists own_summary on public.panel_summary;
 create policy own_summary on public.panel_summary for select to authenticated
@@ -49,6 +55,11 @@ begin
   end if;
   if not exists (select 1 from public.app_owner o where o.user_id = who)
      and not exists (select 1 from public.members m where m.user_id = who and m.status = 'approved') then
+    return false;
+  end if;
+  -- The row hangs from the person's own profile row (made at their first
+  -- sign-in): nothing is kept for a person who has none yet.
+  if not exists (select 1 from public.profile p where p.user_id = who) then
     return false;
   end if;
   if p_body is null or jsonb_typeof(p_body) <> 'object' or octet_length(p_body::text) > 65536 then

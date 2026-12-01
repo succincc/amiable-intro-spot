@@ -1,7 +1,8 @@
 -- Removing a person (src/lib/members.functions.ts removeMember) on made-up
 -- rows, on the production structure (cmp_tpl2 + every migration from
 -- 20261129110000). removeMember deletes the login (auth.users), which
--- cascades through every table whose user_id references it; the tables whose
+-- cascades through every table whose user_id references it, directly or
+-- through the person's own public.profile row; the tables whose
 -- user_id has no such reference (MEMBER_LEFTOVER_TABLES in
 -- src/lib/memberremoval.ts) are emptied of that person by removeMember
 -- itself. An exception fails the run.
@@ -27,6 +28,15 @@ begin
     insert into public.job_events (user_id, job_id, kind) values (u, j, 'attempted');
     insert into public.assessments (user_id, job_id, message_id) values (u, j, 'm-' || u);
     insert into public.posting_seen (user_id, url_hash, why) values (u, 42, 'far');
+    -- The tables that hang from the person's own profile row (Lovable Cloud: a new
+    -- table does not reference the managed users table): a row in each, where it exists.
+    insert into public.profile (id, user_id, full_name) values (1, u, 'Person') on conflict (user_id) do nothing;
+    if to_regclass('public.panel_summary') is not null then insert into public.panel_summary (user_id) values (u); end if;
+    if to_regclass('public.resolve_passes') is not null then insert into public.resolve_passes (user_id, source) values (u, 'button'); end if;
+    if to_regclass('public.recruiter_visibility') is not null then insert into public.recruiter_visibility (user_id) values (u); end if;
+    if to_regclass('public.recruiter_intro_auth') is not null then insert into public.recruiter_intro_auth (user_id, draft_hash, recipient_domain) values (u, repeat('a', 64), 'example.test'); end if;
+    if to_regclass('public.employer_addresses') is not null then insert into public.employer_addresses (user_id, employer_key, employer) values (u, 'example freight', 'Example Freight'); end if;
+    if to_regclass('public.resume_submissions') is not null then insert into public.resume_submissions (user_id, job_id, text_sha256, mode) values (u, j, repeat('b', 64), 'original'); end if;
   end loop;
 end $$;
 
@@ -54,7 +64,13 @@ begin
     and not exists (
       select 1 from pg_constraint k join pg_attribute a on a.attrelid = k.conrelid and a.attnum = any (k.conkey)
       where k.contype = 'f' and k.conrelid = format('public.%I', c.table_name)::regclass and a.attname = 'user_id'
-        and k.confrelid = 'auth.users'::regclass and k.confdeltype = 'c');
+        and k.confdeltype = 'c'
+        and (k.confrelid = 'auth.users'::regclass
+             -- or through the person's own profile row, which itself goes with the login
+             or (k.confrelid = 'public.profile'::regclass and exists (
+                   select 1 from pg_constraint pk join pg_attribute pa on pa.attrelid = pk.conrelid and pa.attnum = any (pk.conkey)
+                   where pk.contype = 'f' and pk.conrelid = 'public.profile'::regclass and pa.attname = 'user_id'
+                     and pk.confrelid = 'auth.users'::regclass and pk.confdeltype = 'c'))));
   if missing is not null then raise exception 'FAIL: user_id not removed with the login and not emptied by removeMember: %', missing; end if;
 end $$;
 

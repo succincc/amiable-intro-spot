@@ -16234,6 +16234,12 @@ const NOT_A_QUESTION =
 let PROVENANCE = null;
 const provenanceKnown = () => (PROVENANCE ??= db("answers?select=provenance&limit=1").then(() => true).catch(() => false));
 
+// fc-fix: confirmed answers the database did not keep this round (see the save in refreshAnswers).
+const ANSWER_SAVES = { refused: 0, skipped: 0 };
+/** Whether a failed save is the database refusing or not answering (5xx, cancelled, unreachable), not a rule of ours. Pure. */
+export function answerSaveRefused(e) {
+  return /^DB 5\d\d\b|fetch failed|57014|statement timeout/i.test(String(e?.message ?? e ?? ""));
+}
 async function refreshAnswers(profile) {
   const flat = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   // Each write below says who it is (a rule's or an assumption), so the
@@ -16349,11 +16355,23 @@ async function refreshAnswers(profile) {
       leftKinds[kind] = (leftKinds[kind] ?? 0) + 1;
       return;
     }
-    await db(`answers?id=eq.${row.id}`, {
-      method: "PATCH",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({ answer: want, confirmed: true, ...(assumed ? { generated: true } : {}), ...(known ? { provenance: assumed ? "assumed" : "rule" } : {}) }),
-    });
+    // A confirmed answer saved makes the database look again at every parked
+    // posting (questionnaire_reconsider). Where that takes longer than the
+    // database allows one statement (measured 2 Dec 2026: about 8 s each, ten
+    // a round, none kept), two such refusals are enough: the rest of this
+    // round's are not asked, and say so, instead of spending a minute and a
+    // half of the database's time on saves it will not keep.
+    if (ANSWER_SAVES.refused >= 2) { ANSWER_SAVES.skipped++; return; }
+    try {
+      await db(`answers?id=eq.${row.id}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ answer: want, confirmed: true, ...(assumed ? { generated: true } : {}), ...(known ? { provenance: assumed ? "assumed" : "rule" } : {}) }),
+      });
+    } catch (e) {
+      if (answerSaveRefused(e)) ANSWER_SAVES.refused++;
+      throw e;
+    }
     answered++;
   };
   // Lists the model may choose from, put to it together (chooseOptions).
@@ -16459,6 +16477,7 @@ async function refreshAnswers(profile) {
   leftSaid.sort((x, y) => y.n - x.n);
   const blocking = leftSaid.filter((x) => x.n > 0);
   console.log(`Answers page: of those left, ${blocking.length} are named in ${blocking.reduce((t, x) => t + x.n, 0)} stopped application(s)' notes; the rest stopped nothing on record.`);
+  if (ANSWER_SAVES.refused) console.log(`Answers page: ${ANSWER_SAVES.refused} settled answer(s) the database did not keep (it refused or cancelled the save), ${ANSWER_SAVES.skipped} more not asked this round after that; they are settled again next round`);
   for (const x of leftSaid.slice(0, 70)) console.log(`    still waiting${x.n ? ` (stops ${x.n})` : ""}: ${x.line}`);
   // A run made only to go through the answers follows a change — to the
   // profile, or to how forms are answered — and either is a reason to offer

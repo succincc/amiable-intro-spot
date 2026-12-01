@@ -408,3 +408,43 @@ jobs:
             psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
+      # Lovable Cloud applied the first five of the overnight migrations and stopped at the sixth (2 Dec 2026).
+      # This builds exactly that state, then applies the remaining ones in the order docs/LOVABLE-OVERDRIVE.md
+      # gives Lovable (read from the document itself), each twice; no new table may reference the managed users
+      # table, and each one's grants come before its row level security. Then: removal with the login, each
+      # person's own rows, and the reconsider step deciding what the function it replaces decided.
+      - name: The partly migrated production schema takes the remaining migrations in the documented order, twice; Cloud's new-table rules; removal, isolation and the reconsider step hold
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-part.sql"
+          APPLIED="20261203100000_work_availability.sql 20261203120000_remote_only_choice.sql 20261203120500_sensitive_facts_unknown.sql 20261204100000_dbe_fit_ranks.sql 20261204100500_dbe_indexes.sql"
+          REMAINING=$(sed -n '/<!-- remaining:start -->/,/<!-- remaining:end -->/p' docs/LOVABLE-OVERDRIVE.md | grep -oE '`[0-9]{14}_[a-z_]+\.sql`' | tr -d '`')
+          test "$(echo "$REMAINING" | wc -l)" -eq 12
+          # Every migration after the production line is either applied already or in the document: none forgotten.
+          for m in $(ls supabase/migrations | awk '$0 > "20261202140000_resume_modes.sql"'); do
+            echo "$APPLIED $REMAINING" | tr ' ' '\n' | grep -qx "$m" || { echo "not in the rollout: $m"; exit 1; }
+          done
+          for f in $REMAINING; do
+            if grep -vE '^\s*--' "supabase/migrations/$f" | grep -q 'auth\.users'; then echo "FAILED: $f references the managed users table"; exit 1; fi
+            awk -v f="$f" 'tolower($0) ~ /^alter table public\.[a-z_]+ enable row level security/ { t = $3; sub(/^public\./, "", t); if (!(t in g)) { print "FAILED: " f ": row level security on " t " before its grants"; bad = 1 } }
+                           tolower($0) ~ /^grant .* on public\.[a-z_]+ to / { for (i = 1; i <= NF; i++) if ($i == "on") { t = $(i + 1); sub(/^public\./, "", t); g[t] = 1 } }
+                           END { exit bad }' "supabase/migrations/$f"
+          done
+          for db in apn_part apn_part_rm apn_part_memo; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-part.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 <= "20261202140000_resume_modes.sql"' | grep -v 20261201150000); do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+            for m in $APPLIED; do psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"; done
+            for pass in 1 2; do
+              for m in $REMAINING; do psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"; done
+            done
+          done
+          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
+          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
+          psql -U postgres -d apn_part_rm -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql 2>&1 | grep -E "NOTICE|FAIL"
+          awk '/create or replace function public.questionnaire_reconsider/,/^\$\$;/' supabase/migrations/20261129170000_fact_gate.sql | sed 's/public\.questionnaire_reconsider(/public.questionnaire_reconsider_old(/' | psql -U postgres -d apn_part_memo -q -v ON_ERROR_STOP=1
+          psql -U postgres -d apn_part_memo -v ON_ERROR_STOP=1 -qtA -f loadtest/reconsider-memo.test.sql

@@ -366,6 +366,24 @@ export function readTypes(ts) {
     if (!computed.has(m[2])) computed.set(m[2], new Set());
     computed.get(m[2]).add(m[1]);
   }
+  // The generator's newer writing of the same thing (seen 2 Dec 2026): the
+  // one argument is the row without its computed fields,
+  //   Args: { j: Omit<Database["public"]["Tables"]["jobs"]["Row"], Database["public"]["Tables"]["jobs"]["ComputedFields"]> }
+  // and the table itself lists them, `ComputedFields: "a" | "b"`, with each
+  // also written into its Row. Read both: the function is a computed column
+  // of that table, and a computed field is not one of the table's own columns.
+  for (const m of fns.matchAll(/\n\s{6}(\w+): \{\s*\n\s*Args: \{\s*\w+\??: Omit<\s*Database\["public"\]\["(?:Tables|Views)"\]\["(\w+)"\]\["Row"\],\s*Database\["public"\]\["(?:Tables|Views)"\]\["\2"\]\["ComputedFields"\]\s*>\s*\}/g)) {
+    if (!computed.has(m[2])) computed.set(m[2], new Set());
+    computed.get(m[2]).add(m[1]);
+  }
+  for (const part of ["Tables", "Views"]) {
+    for (const m of section(part).matchAll(/\n\s{6}(\w+): \{\s*\n\s*Row: \{[\s\S]*?\n\s{8}\}\s*\n\s{8}ComputedFields: ([^\n]+)/g)) {
+      for (const f of m[2].matchAll(/"(\w+)"/g)) {
+        tables.get(m[1])?.delete(f[1]);
+        if (functions.has(f[1])) { if (!computed.has(m[1])) computed.set(m[1], new Set()); computed.get(m[1]).add(f[1]); }
+      }
+    }
+  }
   return { tables, functions, computed };
 }
 

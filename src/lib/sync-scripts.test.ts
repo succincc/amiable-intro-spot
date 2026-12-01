@@ -212,6 +212,12 @@ describe("the schema check (schemacheck.mjs)", () => {
       `export type Database = {\n  public: {\n    Tables: {\n      jobs: {\n        Row: {\n          id: string\n          url: string\n          description: string | null\n          submitted_at: string | null\n        }\n      }\n    }\n    Views: {\n    }\n    Functions: {\n      full_description: {\n        Args: { j: Database["public"]["Tables"]["jobs"]["Row"] }\n        Returns: string\n      }\n      is_owner: { Args: never; Returns: boolean }\n    }\n  }\n}`,
     );
     expect([...typed.computed.get("jobs")]).toEqual(["full_description"]);
+    // The generator's newer writing (2 Dec 2026): Omit<Row, ComputedFields> as the argument, the computed fields listed on the table and in its Row.
+    const newer = schema.readTypes(
+      `export type Database = {\n  public: {\n    Tables: {\n      jobs: {\n        Row: {\n          id: string\n          url: string\n          full_description: string | null\n        }\n        ComputedFields: "compact_kind" | "full_description"\n        Insert: {\n          id?: string\n        }\n      }\n    }\n    Views: {\n    }\n    Functions: {\n      compact_kind: {\n        Args: {\n          j: Omit<\n            Database["public"]["Tables"]["jobs"]["Row"],\n            Database["public"]["Tables"]["jobs"]["ComputedFields"]\n          >\n        }\n        Returns: string\n      }\n      full_description: {\n        Args: {\n          j: Omit<\n            Database["public"]["Tables"]["jobs"]["Row"],\n            Database["public"]["Tables"]["jobs"]["ComputedFields"]\n          >\n        }\n        Returns: string\n      }\n      is_owner: { Args: never; Returns: boolean }\n    }\n  }\n}`,
+    );
+    expect([...newer.computed.get("jobs")].sort()).toEqual(["compact_kind", "full_description"]);
+    expect([...newer.tables.get("jobs")].sort()).toEqual(["id", "url"]);
     const r = schema.check(
       schema.referencesIn(
         `sb.from("jobs").select("id, description:full_description, kind_of, site, never_added").eq("submitted_at", x);`,

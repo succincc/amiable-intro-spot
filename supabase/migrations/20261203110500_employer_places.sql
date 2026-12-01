@@ -31,6 +31,12 @@
 
 set lock_timeout = '5s';
 
+-- Lovable Cloud's rules for a new table (2 Dec 2026): it may not reference the
+-- managed sign-in users table, and its grants come before row level security is
+-- enabled. The person is therefore referenced through the application's own
+-- public.profile (user_id is its primary key; one row per person, made by
+-- ensure_workspace at their first sign-in, itself removed with the login), so
+-- ownership, isolation and removal with the login are as before.
 create table if not exists public.employer_places (
   id bigint generated always as identity primary key,
   employer_key text not null check (length(employer_key) between 1 and 120),
@@ -54,6 +60,9 @@ create table if not exists public.employer_places (
 
 create index if not exists idx_employer_places_key on public.employer_places (employer_key);
 
+revoke all on public.employer_places from public, anon, authenticated;
+grant select, insert on public.employer_places to authenticated;
+grant all on public.employer_places to service_role;
 alter table public.employer_places enable row level security;
 drop policy if exists members_read on public.employer_places;
 drop policy if exists members_add on public.employer_places;
@@ -62,9 +71,6 @@ create policy members_read on public.employer_places for select to authenticated
   using ((select public.is_active_member()));
 create policy engine_adds on public.employer_places for insert to authenticated
   with check ((select public.is_app_owner()));
-revoke all on public.employer_places from public, anon;
-grant select, insert on public.employer_places to authenticated;
-grant all on public.employer_places to service_role;
 
 comment on table public.employer_places is
   'Employers'' published workplace addresses (employer site JSON-LD; Overture Maps places, CDLA-Permissive-2.0, attributed per row). Cached permanently; members read, only the engine''s login adds.';

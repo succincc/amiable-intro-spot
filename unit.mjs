@@ -10370,5 +10370,61 @@ if (process.features?.typescript) {
   }
   check("resilience: every script preloaded with dbuse.mjs outside forusers also has the guard (budget.mjs, AP_DB_GUARD=1)", bare, []);
 }
+{
+  // fc-fix (2 Dec 2026): a statement the database cancelled as too long is an answer from a live database (never "unreachable"), named by what was asked; a run the database stops answering ends suspended, not crashed.
+  const b = await import("./budget.mjs");
+  const q = await import("./quiet.mjs");
+  const st = new b.DbStats(2000);
+  st.record(8100, "statement", true, "PATCH answers");
+  st.record(8200, "statement", true, "PATCH answers");
+  st.record(90, 200, false, "GET jobs");
+  st.record(2500, 200, false, "GET jobs");
+  st.record(40, 522, true, "POST rpc/claim_next_job");
+  const sum = st.summary();
+  check("budget: a cancelled statement is counted apart from 5xx, its write as not persisted, and trouble is named by method and table only",
+    [sum.stmtTimeouts, sum.e5xx, sum.writesFailed, sum.trouble["PATCH answers"], sum.trouble["GET jobs"], sum.trouble["POST rpc/claim_next_job"].n, st.window().errRate > 0 && st.window().errRate < 0.3],
+    [2, 1, 3, { n: 2, most: 8200 }, { n: 1, most: 2500 }, 1, true]);
+  const merged = b.mergeLedgers([{ ...sum, tripped: 0 }, { calls: 3, stmtTimeouts: 1, writesFailed: 1, trouble: { "PATCH answers": { n: 1, most: 9000 } }, samples: [] }]);
+  check("budget: the round's line says how many statements were cancelled and what was slow or failed; the verdict says why writes were lost",
+    [merged.stmtTimeouts, merged.trouble["PATCH answers"], /statements the database cancelled as too long 3; slow or failed, by what was asked: PATCH answers 3 \(longest 9000 ms\)/.test(b.timingLine(merged)),
+      b.roundVerdict({ writesFailed: 2, stmtTimeouts: 2 }).why.includes("cancelled them as too long"), b.roundVerdict({ writesFailed: 2, stmtTimeouts: 0 }).why.includes("did not answer"), b.troubleWords({})],
+    [3, { n: 3, most: 9000 }, true, true, true, ""]);
+  check("budget: what was asked is the method and the table or function, never a filter or a value; 57014 is told from other 5xx bodies",
+    [b.kindOf("https://x.example.test/rest/v1/answers?id=eq.123&select=answer", "PATCH", "https://x.example.test"), b.kindOf("https://x.example.test/rest/v1/rpc/claim_next_job", "POST", "https://x.example.test"), b.kindOf("https://x.example.test/auth/v1/token", "POST", "https://x.example.test"),
+      b.statementCancelled('{"code":"57014","details":null,"message":"canceling statement due to statement timeout"}'), b.statementCancelled('{"code":"PGRST002","message":"Could not query the database"}'), b.statementCancelled("")],
+    ["PATCH answers", "POST rpc/claim_next_job", "", true, false, false]);
+  // The guard itself: three cancelled statements in a row do not open the breaker; three 522s do.
+  const mk = (answers) => {
+    let i = 0;
+    const target = { fetch: async () => { const a = answers[Math.min(i++, answers.length - 1)]; return { status: a.status, headers: { get: () => null }, clone: () => ({ text: async () => a.body ?? "" }) }; } };
+    const state = b.installGuard?.({ env: { SUPABASE_URL: "https://x.example.test", AP_DB_GUARD: "1" }, target });
+    return { target, state };
+  };
+  if (typeof b.installGuard === "function") {
+    const cancelled = mk([{ status: 500, body: '{"code":"57014","message":"canceling statement due to statement timeout"}' }]);
+    for (let k = 0; k < 6; k++) await cancelled.target.fetch("https://x.example.test/rest/v1/answers?id=eq.1", { method: "PATCH" });
+    const down = mk([{ status: 522, body: "" }]);
+    let refused = 0;
+    for (let k = 0; k < 8; k++) await down.target.fetch("https://x.example.test/rest/v1/answers?id=eq.1", { method: "PATCH" }).catch((e) => { if (e?.cause?.code === "DB_SUSPENDED") refused++; });
+    check("budget: cancelled statements never open the run's breaker; a database that answers 522 does", [cancelled.state?.open?.() ?? null, down.state?.open?.() ?? null, refused > 0], [false, true, true]);
+  }
+  check("quiet: the database gone mid-run is told from a defect (breaker open, ceiling reached, DB 5xx); anything else stays an error nobody caught",
+    [q.databaseGone(new TypeError("fetch failed", { cause: { code: "DB_SUSPENDED" } })), q.databaseGone(new TypeError("fetch failed", { cause: { code: "DB_BUDGET" } })), q.databaseGone(new Error("DB 522: no answer")), q.databaseGone(new Error("DB 409: conflict")), q.databaseGone(new TypeError("x is not a function")), q.databaseGone(new TypeError("fetch failed"))],
+    ["its breaker was open", "the run's request ceiling was reached", "it answered 522", null, null, null]);
+  const { spawnSync } = await import("node:child_process");
+  const run = (body) => spawnSync(process.execPath, ["--input-type=module", "-e", `import { guardLogs } from "./quiet.mjs"; guardLogs(); ${body}`], { cwd: new URL(".", import.meta.url).pathname, encoding: "utf8" });
+  const gone = run(`Promise.reject(new TypeError("fetch failed", { cause: { code: "DB_SUSPENDED" } }));`);
+  const defect = run(`Promise.reject(new TypeError("x is not a function"));`);
+  check("quiet: a run the database stops answering ends suspended (exit 75) in one plain line with no stack; a defect still ends 1 with its stack",
+    [gone.status, /^suspended: the database stopped answering during this run \(its breaker was open\)/m.test(gone.stderr), /nobody caught|\n\s+at /.test(gone.stderr), defect.status, /stopped by an error nobody caught: TypeError: x is not a function/.test(defect.stderr)],
+    [75, true, false, 1, true]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const refusedRe = /export function answerSaveRefused\(e\) \{\n\s+return (\/.+\/i)\.test/.exec(src);
+  const re = refusedRe ? new RegExp(refusedRe[1].slice(1, refusedRe[1].lastIndexOf("/")), "i") : /$^/;
+  check("apply: after two confirmed-answer saves the database refused, the round asks no more of them and says so; a rule's own refusal is not counted",
+    [re.test("DB 500: {\"code\":\"57014\"}"), re.test("fetch failed"), re.test("DB 409: duplicate"), re.test("refused: a job board's sign-in is never stored"),
+      /if \(ANSWER_SAVES\.refused >= 2\) \{ ANSWER_SAVES\.skipped\+\+; return; \}/.test(src), /settled answer\(s\) the database did not keep/.test(src)],
+    [true, true, false, false, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

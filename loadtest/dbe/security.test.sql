@@ -14,6 +14,11 @@ insert into public.app_owner (user_id) values ('00000000-0000-4000-8000-00000000
 insert into public.members (user_id, email, full_name, status) values
   ('00000000-0000-4000-8000-0000000000a2', 'member@example.test', 'Member Example', 'approved'),
   ('00000000-0000-4000-8000-0000000000a3', 'pending@example.test', 'Pending Example', 'pending');
+-- A person's own tables hang from their public.profile row (made at their first sign-in), not from the managed users table.
+insert into public.profile (id, user_id, full_name) values
+  (1, '00000000-0000-4000-8000-0000000000a1', 'Owner Example'),
+  (1, '00000000-0000-4000-8000-0000000000a2', 'Member Example')
+on conflict (user_id) do nothing;
 insert into public.jobs (url, title, status, score, user_id, submitted_at, description) values
   ('https://example.test/o/q1', 't', 'queued', 8, '00000000-0000-4000-8000-0000000000a1', null, 'Owner text one. Required: Excel.'),
   ('https://example.test/o/q2', 't', 'queued', 8, '00000000-0000-4000-8000-0000000000a1', null, 'Owner text two.'),

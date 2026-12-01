@@ -16,6 +16,13 @@ insert into public.members (user_id, email, full_name, status) values
   ('00000000-0000-4000-8000-0000000000e3', 'pending-vis@example.test', 'Pending Example', 'pending'),
   ('00000000-0000-4000-8000-0000000000e4', 'other-vis@example.test', 'Other Example', 'approved')
 on conflict do nothing;
+-- A person's own tables hang from their public.profile row (made at their first
+-- sign-in by ensure_workspace), not from the managed users table (Cloud's rule).
+insert into public.profile (id, user_id, full_name) values
+  (1, '00000000-0000-4000-8000-0000000000e2', 'Member Example'),
+  (1, '00000000-0000-4000-8000-0000000000e3', 'Pending Example'),
+  (1, '00000000-0000-4000-8000-0000000000e4', 'Other Example')
+on conflict (user_id) do nothing;
 insert into public.recruiter_visibility (user_id, enabled, public_page, slug, published, fields) values
   ('00000000-0000-4000-8000-0000000000e4', true, true, 'othersslugabcdefghij', '{"headline":"x"}', '{"headline":true}');
 

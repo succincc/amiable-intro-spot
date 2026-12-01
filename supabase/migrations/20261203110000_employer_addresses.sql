@@ -25,9 +25,15 @@
 
 set lock_timeout = '5s';
 
+-- Lovable Cloud's rules for a new table (2 Dec 2026): it may not reference the
+-- managed sign-in users table, and its grants come before row level security is
+-- enabled. The person is therefore referenced through the application's own
+-- public.profile (user_id is its primary key; one row per person, made by
+-- ensure_workspace at their first sign-in, itself removed with the login), so
+-- ownership, isolation and removal with the login are as before.
 create table if not exists public.employer_addresses (
   id bigint generated always as identity primary key,
-  user_id uuid not null default public.app_uid() references auth.users (id) on delete cascade,
+  user_id uuid not null default public.app_uid() references public.profile (user_id) on delete cascade,
   employer_key text not null check (length(employer_key) between 1 and 120),
   employer text not null check (length(employer) between 1 and 120),
   branch_key text not null default '' check (length(branch_key) <= 100),
@@ -54,6 +60,9 @@ create table if not exists public.employer_addresses (
 
 create index if not exists idx_employer_addresses_user_status on public.employer_addresses (user_id, status);
 
+revoke all on public.employer_addresses from public, anon;
+grant select, insert, update, delete on public.employer_addresses to authenticated;
+grant all on public.employer_addresses to service_role;
 alter table public.employer_addresses enable row level security;
 drop policy if exists own_rows_read on public.employer_addresses;
 drop policy if exists own_rows_add on public.employer_addresses;
@@ -68,6 +77,3 @@ create policy own_rows_change on public.employer_addresses for update to authent
   with check (user_id = (select public.app_uid()) and (select public.is_active_member()));
 create policy own_rows_remove on public.employer_addresses for delete to authenticated
   using (user_id = (select public.app_uid()) and (select public.is_active_member()));
-revoke all on public.employer_addresses from public, anon;
-grant select, insert, update, delete on public.employer_addresses to authenticated;
-grant all on public.employer_addresses to service_role;

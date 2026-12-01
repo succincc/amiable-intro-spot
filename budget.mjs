@@ -121,13 +121,27 @@ export class DbStats {
     this.suspended = 0;
     this.e4xx = 0;
     this.rows = 0;
+    this.stmtTimeouts = 0;
+    this.trouble = {};
   }
-  /** outcome: a status number, or "timeout" / "none" (no answer) / "suspended" (the breaker refused it). */
-  record(ms, outcome, write = false) {
+  /**
+   * outcome: a status number, or "timeout" / "none" (no answer) / "suspended"
+   * (the breaker refused it) / "statement" (the database answered that it
+   * cancelled this one statement as too long: alive, so never a reason to
+   * call it unreachable; a write so cancelled was still not persisted).
+   * `kind` is the method and the table or function asked ("PATCH answers"),
+   * never a value: what was slow or failed is counted by it.
+   */
+  record(ms, outcome, write = false, kind = "") {
     this.calls++;
     if (outcome === "suspended") { this.suspended++; if (write) this.writesFailed++; this.push(0, false); return; }
     if (this.ms.length < this.keep) this.ms.push(ms);
     if (ms > this.slowMs) this.slow++;
+    if (kind && (ms > this.slowMs || outcome === "statement" || outcome === "timeout" || outcome === "none" || outcome >= 500)) {
+      const t = (this.trouble[kind] ??= { n: 0, most: 0 });
+      t.n++; t.most = Math.max(t.most, Math.round(ms));
+    }
+    if (outcome === "statement") { this.stmtTimeouts++; if (write) this.writesFailed++; this.push(ms, false); return; }
     let bad = false;
     if (outcome === "timeout") { this.timeouts++; bad = true; }
     else if (outcome === "none") { this.noAnswer++; bad = true; }
@@ -147,16 +161,17 @@ export class DbStats {
   }
   summary() {
     const s = [...this.ms].sort((a, b) => a - b);
-    return { calls: this.calls, p50: percentile(s, 50), p95: percentile(s, 95), slow: this.slow, e5xx: this.e5xx, timeouts: this.timeouts, noAnswer: this.noAnswer, writesFailed: this.writesFailed, suspended: this.suspended, e4xx: this.e4xx, rows: this.rows, samples: s.length <= 2000 ? s : s.filter((_, i) => i % Math.ceil(s.length / 2000) === 0) };
+    return { calls: this.calls, p50: percentile(s, 50), p95: percentile(s, 95), slow: this.slow, e5xx: this.e5xx, timeouts: this.timeouts, noAnswer: this.noAnswer, writesFailed: this.writesFailed, suspended: this.suspended, e4xx: this.e4xx, rows: this.rows, stmtTimeouts: this.stmtTimeouts, trouble: this.trouble, samples: s.length <= 2000 ? s : s.filter((_, i) => i % Math.ceil(s.length / 2000) === 0) };
   }
 }
 
 /** Merged numbers of several processes' ledgers. */
 export function mergeLedgers(list) {
-  const out = { calls: 0, slow: 0, e5xx: 0, timeouts: 0, noAnswer: 0, writesFailed: 0, suspended: 0, e4xx: 0, rows: 0, rowsPacedMs: 0, inFlightMost: 0, tripped: 0, unreachable: 0, processes: list.length };
+  const out = { calls: 0, slow: 0, e5xx: 0, timeouts: 0, noAnswer: 0, writesFailed: 0, suspended: 0, e4xx: 0, rows: 0, rowsPacedMs: 0, stmtTimeouts: 0, inFlightMost: 0, tripped: 0, unreachable: 0, trouble: {}, processes: list.length };
   const ms = [];
   for (const l of list) {
-    for (const k of ["calls", "slow", "e5xx", "timeouts", "noAnswer", "writesFailed", "suspended", "e4xx", "rows", "rowsPacedMs"]) out[k] += Number(l?.[k] ?? 0);
+    for (const k of ["calls", "slow", "e5xx", "timeouts", "noAnswer", "writesFailed", "suspended", "e4xx", "rows", "rowsPacedMs", "stmtTimeouts"]) out[k] += Number(l?.[k] ?? 0);
+    for (const [k, t] of Object.entries(l?.trouble ?? {})) { const o = (out.trouble[k] ??= { n: 0, most: 0 }); o.n += Number(t?.n ?? 0); o.most = Math.max(o.most, Number(t?.most ?? 0)); }
     out.inFlightMost = Math.max(out.inFlightMost, Number(l?.inFlightMost ?? 0));
     if (l?.tripped) out.tripped++;
     if (l?.unreachable) out.unreachable++;
@@ -174,7 +189,21 @@ export function readLedgers(dir) {
 }
 /** The round's one line of database timing, counts only. */
 export function timingLine(m) {
-  return `database this round: ${m.calls} call(s), p50 ${m.p50} ms, p95 ${m.p95} ms, slow ${m.slow}, 5xx ${m.e5xx}, timeouts ${m.timeouts}, no answer ${m.noAnswer}, refused while the breaker was open ${m.suspended}; rows read ${m.rows ?? 0} (paced ${Math.round((m.rowsPacedMs ?? 0) / 1000)} s for the read budget), most in flight at once ${m.inFlightMost ?? 0}; writes that could not be persisted ${m.writesFailed}`;
+  return `database this round: ${m.calls} call(s), p50 ${m.p50} ms, p95 ${m.p95} ms, slow ${m.slow}, 5xx ${m.e5xx}, timeouts ${m.timeouts}, no answer ${m.noAnswer}, refused while the breaker was open ${m.suspended}; rows read ${m.rows ?? 0} (paced ${Math.round((m.rowsPacedMs ?? 0) / 1000)} s for the read budget), most in flight at once ${m.inFlightMost ?? 0}; writes that could not be persisted ${m.writesFailed}${m.stmtTimeouts ? `; statements the database cancelled as too long ${m.stmtTimeouts}` : ""}${troubleWords(m.trouble)}`;
+}
+/** What was slow or failed, by method and table or function, the five most; names of tables only. */
+export function troubleWords(trouble) {
+  const top = Object.entries(trouble ?? {}).sort((a, b) => b[1].n - a[1].n || b[1].most - a[1].most).slice(0, 5);
+  return top.length ? `; slow or failed, by what was asked: ${top.map(([k, t]) => `${k} ${t.n} (longest ${t.most} ms)`).join(", ")}` : "";
+}
+/** The method and the table or function of a database request: "PATCH answers", "POST rpc/claim_next_job". Never a filter or a value. */
+export function kindOf(url, method, base = "") {
+  const m = /\/rest\/v1\/((?:rpc\/)?[A-Za-z_][A-Za-z0-9_]*)/.exec(String(url).slice(String(base).length));
+  return m ? `${method} ${m[1]}` : "";
+}
+/** Whether a 5xx answer's body says the database cancelled one statement as too long (SQLSTATE 57014). The database answered: it is alive. */
+export function statementCancelled(body) {
+  return /"code"\s*:\s*"57014"|canceling statement due to statement timeout/i.test(String(body ?? "").slice(0, 2000));
 }
 /**
  * Whether a round may be called a success: not when a write could not be
@@ -182,7 +211,7 @@ export function timingLine(m) {
  * 75) is never green.
  */
 export function roundVerdict(m) {
-  if (m.writesFailed > 0) return { ok: false, word: "degraded", why: `${m.writesFailed} write(s) could not be persisted (the database did not answer); nothing pressed was lost: every press is written before it is made` };
+  if (m.writesFailed > 0) return { ok: false, word: "degraded", why: `${m.writesFailed} write(s) could not be persisted (${m.stmtTimeouts && m.stmtTimeouts >= m.writesFailed ? "the database cancelled them as too long" : "the database did not answer"}); nothing pressed was lost: every press is written before it is made` };
   if (m.tripped > 0 || m.unreachable > 0) return { ok: false, word: "degraded", why: "the database became unreachable during the round; work stopped early and the rest waits for the next round" };
   return { ok: true, word: "ok", why: "" };
 }
@@ -263,13 +292,14 @@ export function installGuard({ env = process.env, target = globalThis } = {}) {
       if (fenced) throw new Error(fenced);
     }
     const write = !signIn && !["GET", "HEAD"].includes(method);
+    const kind = kindOf(url, method, base);
     const ro = readOnlyRefusal(url, method, base, env);
     if (ro) {
       state.readOnlyRefused = (state.readOnlyRefused ?? 0) + 1;
       throw new Error(ro);
     }
     if (!breaker.allow()) {
-      stats.record(0, "suspended", write);
+      stats.record(0, "suspended", write, kind);
       state.unreachable = true;
       throw new TypeError("fetch failed", { cause: { code: "DB_SUSPENDED", message: "suspended: database unreachable (this run's breaker is open)" } });
     }
@@ -282,14 +312,18 @@ export function installGuard({ env = process.env, target = globalThis } = {}) {
     } catch (e) {
       gate.leave();
       const timedOut = /timeout|abort/i.test(String(e?.name ?? "") + String(e?.cause?.code ?? ""));
-      stats.record(Date.now() - t0, timedOut ? "timeout" : "none", write);
+      stats.record(Date.now() - t0, timedOut ? "timeout" : "none", write, kind);
       breaker.result(true);
       if (breaker.isOpen()) state.unreachable = true;
       throw e;
     }
     gate.leave();
-    stats.record(Date.now() - t0, res.status, write);
-    breaker.result(res.status >= 500);
+    // One statement the database cancelled as too long (57014) is an answer from a live database:
+    // counted and named, the write not persisted, but never a step towards "unreachable".
+    let cancelled = false;
+    if (res.status >= 500 && typeof res.clone === "function") cancelled = statementCancelled(await res.clone().text().catch(() => ""));
+    stats.record(Date.now() - t0, cancelled ? "statement" : res.status, write, kind);
+    if (!cancelled) breaker.result(res.status >= 500);
     if (breaker.isOpen()) state.unreachable = true;
     const rows = method === "GET" ? rowsInRange(res.headers?.get?.("content-range")) : 0;
     if (rows) {

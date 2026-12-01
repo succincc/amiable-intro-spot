@@ -509,6 +509,17 @@ export function install() {
   // An error nobody caught is printed by the runtime itself, past every
   // net. Caught here, it is printed through them, and the run still fails.
   const fatal = (e) => {
+    // The database stopped answering mid-run (the run's breaker opened, its
+    // request ceiling was reached, or it answered 5xx to something nothing
+    // could go on without): not a defect of this program and not a crash.
+    // The run ends "suspended" (exit 75, as a run that could not sign in),
+    // in one plain line. Nothing more is claimed or pressed; a posting in
+    // hand goes back by the left-in-hand rule, one whose Submit was pressed
+    // is held and never resent (docs/RESILIENCE.md).
+    if (databaseGone(e)) {
+      try { console.error(`suspended: the database stopped answering during this run (${databaseGone(e)}); nothing more is claimed or pressed, and the next round goes on from the database's own record`); } catch { /* the exit code says it */ }
+      process.exit(75);
+    }
     try { console.error(`stopped by an error nobody caught: ${e instanceof Error ? String(e.stack ?? e.message) : String(e)}`.slice(0, 1500)); } catch { /* the exit code says it */ }
     process.exit(1);
   };
@@ -550,4 +561,18 @@ if (String(process.argv[1] ?? "").split(/[\\/]/).pop() === "quiet.mjs") {
   const out = all.split("\n").map((l) => (l ? asPublic(l) : l)).join("\n");
   // The stream has the nets under it already on a runner; twice is the same as once.
   process.stdout.write(out.endsWith("\n") || !out ? out : `${out}\n`);
+}
+
+/**
+ * Whether an error is the database not answering, and in which way: the
+ * run's breaker open ("DB_SUSPENDED"), its request ceiling reached
+ * ("DB_BUDGET"), or the engine's own "DB 5xx: ..." for an answer of 500 and
+ * above. Null for anything else (a defect stays a defect). Pure.
+ */
+export function databaseGone(e) {
+  const code = e?.cause?.code;
+  if (code === "DB_SUSPENDED") return "its breaker was open";
+  if (code === "DB_BUDGET") return "the run's request ceiling was reached";
+  const m = /^(?:Error: )?DB (5\d\d)\b/.exec(String(e?.message ?? ""));
+  return m ? `it answered ${m[1]}` : null;
 }

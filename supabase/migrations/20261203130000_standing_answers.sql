@@ -52,8 +52,14 @@ end $$;
 comment on column public.profile.standing_answers is
   'The person''s own one-time answers to common screening questions (standing.mjs keys), each { value, at }: used only where a form question asks the same thing. A missing key is no answer.';
 
+-- Lovable Cloud's rules for a new table (2 Dec 2026): it may not reference the
+-- managed sign-in users table, and its grants come before row level security is
+-- enabled. The person is therefore referenced through the application's own
+-- public.profile (user_id is its primary key; one row per person, made by
+-- ensure_workspace at their first sign-in, itself removed with the login), so
+-- ownership, isolation and removal with the login are as before.
 create table if not exists public.resolve_passes (
-  user_id uuid not null default public.app_uid() references auth.users (id) on delete cascade,
+  user_id uuid not null default public.app_uid() references public.profile (user_id) on delete cascade,
   source text not null check (source in ('round', 'button')),
   at timestamptz not null default now(),
   resolved integer not null default 0 check (resolved >= 0),
@@ -67,15 +73,15 @@ create table if not exists public.resolve_passes (
   primary key (user_id, source)
 );
 
+revoke all on public.resolve_passes from public;
+revoke all on public.resolve_passes from anon;
+grant select, insert, update, delete on public.resolve_passes to authenticated;
+grant all on public.resolve_passes to service_role;
 alter table public.resolve_passes enable row level security;
 drop policy if exists own_rows on public.resolve_passes;
 create policy own_rows on public.resolve_passes for all to authenticated
   using (user_id = (select public.app_uid()) and (select public.is_active_member()))
   with check (user_id = (select public.app_uid()) and (select public.is_active_member()));
-revoke all on public.resolve_passes from public;
-revoke all on public.resolve_passes from anon;
-grant select, insert, update, delete on public.resolve_passes to authenticated;
-grant all on public.resolve_passes to service_role;
 
 comment on table public.resolve_passes is
   'The last Resolve All pass per person and source (round or button): questions settled, postings put back in the queue, the consolidated questions left (resolveall.mjs).';

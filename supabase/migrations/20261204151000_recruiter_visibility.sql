@@ -37,8 +37,14 @@
 
 set lock_timeout = '5s';
 
+-- Lovable Cloud's rules for a new table (2 Dec 2026): it may not reference the
+-- managed sign-in users table, and its grants come before row level security is
+-- enabled. The person is therefore referenced through the application's own
+-- public.profile (user_id is its primary key; one row per person, made by
+-- ensure_workspace at their first sign-in, itself removed with the login), so
+-- ownership, isolation and removal with the login are as before.
 create table if not exists public.recruiter_visibility (
-  user_id uuid primary key default public.app_uid() references auth.users (id) on delete cascade,
+  user_id uuid primary key default public.app_uid() references public.profile (user_id) on delete cascade,
   enabled boolean not null default false,
   fields jsonb not null default '{}'::jsonb check (jsonb_typeof(fields) = 'object' and pg_column_size(fields) <= 4096),
   public_page boolean not null default false,
@@ -52,18 +58,18 @@ create table if not exists public.recruiter_visibility (
   updated_at timestamptz not null default now()
 );
 
+revoke all on public.recruiter_visibility from anon;
+grant select, insert, update, delete on public.recruiter_visibility to authenticated;
+grant all on public.recruiter_visibility to service_role;
 alter table public.recruiter_visibility enable row level security;
 drop policy if exists own_rows on public.recruiter_visibility;
 create policy own_rows on public.recruiter_visibility for all to authenticated
   using (user_id = (select public.app_uid()) and (select public.is_active_member()))
   with check (user_id = (select public.app_uid()) and (select public.is_active_member()));
-revoke all on public.recruiter_visibility from anon;
-grant select, insert, update, delete on public.recruiter_visibility to authenticated;
-grant all on public.recruiter_visibility to service_role;
 
 create table if not exists public.recruiter_intro_auth (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null default public.app_uid() references auth.users (id) on delete cascade,
+  user_id uuid not null default public.app_uid() references public.profile (user_id) on delete cascade,
   draft_hash text not null check (draft_hash ~ '^[0-9a-f]{64}$'),
   recipient_domain text not null check (recipient_domain ~ '^[a-z0-9.-]{3,253}$'),
   authorized_at timestamptz not null default now(),
@@ -72,13 +78,13 @@ create table if not exists public.recruiter_intro_auth (
   unique (user_id, draft_hash)
 );
 
+revoke all on public.recruiter_intro_auth from anon;
+grant select, insert, update, delete on public.recruiter_intro_auth to authenticated;
+grant all on public.recruiter_intro_auth to service_role;
 alter table public.recruiter_intro_auth enable row level security;
 drop policy if exists own_rows on public.recruiter_intro_auth;
 create policy own_rows on public.recruiter_intro_auth for all to authenticated
   using (user_id = (select public.app_uid()) and (select public.is_active_member()))
   with check (user_id = (select public.app_uid()) and (select public.is_active_member()));
-revoke all on public.recruiter_intro_auth from anon;
-grant select, insert, update, delete on public.recruiter_intro_auth to authenticated;
-grant all on public.recruiter_intro_auth to service_role;
 
 notify pgrst, 'reload schema';
