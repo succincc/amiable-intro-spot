@@ -1000,6 +1000,8 @@ let acctGot = null;
 let acctThirdParty = 0;
 let acctDeclined = 0;
 let wdsiThirdParty = 0;
+/** What the wdsk posting's apply page served, in order: "wall" before a session, "form" after (fc-thru2). */
+const wdskSeen = [];
 let wdsiEmail = 0;
 let leverGot = null;
 let leverChoiceGot = null;
@@ -1108,7 +1110,8 @@ const server = http.createServer((req, res) => {
     req.on("end", () => {
       const f = new URLSearchParams(body);
       acctCreated = { email: f.get("email"), same: Boolean(f.get("password")) && f.get("password") === f.get("confirm"), long: String(f.get("password") ?? "").length >= 12 };
-      res.writeHead(302, { Location: "/acct/apply" });
+      // A session, as a real portal keeps one: only the wdsk fixture reads it (fc-thru2).
+      res.writeHead(302, { Location: "/acct/apply", "Set-Cookie": "wdsk=1; Path=/" });
       res.end();
     });
     return;
@@ -1282,6 +1285,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/cas/badge/job") return send("text/html", casPage("badge"));
   if (url.pathname === "/wdsi/job") return send("text/html", WDSI_JOB);
   if (url.pathname === "/wdsi/apply/applyManually") return send("text/html", WDSI_CHOOSER);
+  if (url.pathname === "/wdsk/job") return send("text/html", WDSI_JOB.replace("/wdsi/apply/applyManually", "/wdsk/apply/applyManually"));
+  if (url.pathname === "/wdsk/apply/applyManually") {
+    wdskSeen.push(/(^|;\s*)wdsk=1/.test(String(req.headers.cookie ?? "")) ? "form" : "wall");
+    return send("text/html", wdskSeen.at(-1) === "form" ? ACCT_APPLY : WDSI_CHOOSER);
+  }
   if (url.pathname === "/acct/job") return send("text/html", ACCT_JOB);
   if (url.pathname === "/acct/signin") return send("text/html", ACCT_SIGNIN);
   if (url.pathname === "/acct/privacy") return send("text/html", ACCT_PRIVACY);
@@ -1905,6 +1913,20 @@ const cases = [
       : acctCreated.email !== "sam.fixture@example.com" ? `the account was made for ${JSON.stringify(acctCreated.email)}`
       : !acctCreated.same ? "the password and its confirmation differ"
       : !acctCreated.long ? "the password is short"
+      : !acctGot ? "the application after the account was never sent"
+      : acctGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(acctGot.first)}`
+      : null,
+  },
+  {
+    name: "workday sign-in step, then the application in the same window: a portal that keeps the session after the account is made is applied to in that run, not requeued to meet the wall again",
+    job: { id: "selftest-wdsk", url: `${WORKDAY}/wdsk/job`, apply_url: `${WORKDAY}/wdsk/job`, title: "Receiving Lead", company: "Example Freight Two", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, vendor deliveries, inventory counts." },
+    profile: { create_accounts: true },
+    before: () => { acctCreated = null; acctGot = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; wdskSeen.length = 0; },
+    check: () =>
+      wdsiThirdParty ? "a third party's sign-in was pressed"
+      : !acctCreated ? `no account was made (apply page served ${JSON.stringify(wdskSeen)})`
+      : !wdskSeen.includes("wall") ? `the sign-in step was never met (${JSON.stringify(wdskSeen)})`
+      : !wdskSeen.includes("form") ? `the application was not reached in the same run (${JSON.stringify(wdskSeen)})`
       : !acctGot ? "the application after the account was never sent"
       : acctGot.first !== "Sam" ? `the first name box holds ${JSON.stringify(acctGot.first)}`
       : null,

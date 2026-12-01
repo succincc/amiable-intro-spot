@@ -89,6 +89,14 @@ async function main() {
   const employers = [...new Set((await allRows(get, "jobs?status=in.(queued,applying,applied,interview,offer,rejected)&select=company", 10000)).map((j) => j.company).filter(Boolean))];
   const r = buildReview({ profile, jobs, answers, marks, employers });
   for (const line of reviewLines(r)) console.log(line);
+  // The smallest set of one-time confirmations, most freeing first (reviewplan.ts): kinds and counts only.
+  {
+    const { greedyConfirmations } = await import("./src/lib/reviewplan.ts");
+    const g = greedyConfirmations(r.plan, 25);
+    const label = (st) => (st.source === "statement" || st.source === "fact" ? st.key.replace(/^(statement|fact):/, `${st.source} `) : `${st.source}${st.reason === "selfid_preference" ? " (self-identification choice)" : ""}${st.sensitive ? ", sensitive" : ""}`);
+    console.log(`one-time confirmations, most freeing first: postings waiting ${g.waiting}; freeable by answers at all ${g.freeable}`);
+    g.steps.forEach((st, i) => console.log(`  ${i + 1}. ${label(st)}: frees ${st.frees} more (${st.freedSoFar} in all), holds up ${st.blocks}`));
+  }
 
   // What rests on facts nobody confirmed. No form's answers are kept per
   // application, so an application counts as resting on one where it was

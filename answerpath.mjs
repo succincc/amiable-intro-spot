@@ -41,6 +41,7 @@
  * (loadtest/answer-path.json).
  */
 import { commutableAnswer } from "./commutable.mjs";
+import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
@@ -597,6 +598,21 @@ export function planAnswer(question, options = [], ctx = {}) {
   {
     const c = commutableAnswer(question, ctx.posting ?? null, ctx.search?.radius_miles);
     if (c && (!lines.length || fits(c))) return { source: "derived", answer: lines.length ? fits(c) : c, ask: null, modelCalls: 0, why: "the posting is measured inside the person's own radius" };
+  }
+  // When the person can work (days, shifts, hours, overtime, travel,
+  // full or part time): from their own confirmed availability only
+  // (availprofile.mjs, decision 1 of 1 Dec); not confirmed, theirs to say.
+  {
+    const av = workAvailability(p);
+    if (av && asksAvailability(question)) {
+      if (lines.length) {
+        const picks = availabilityPicks(question, lines, av);
+        if (picks?.length) return { source: "verified", answer: picks.join(", "), ask: null, modelCalls: 0, why: "the person's confirmed availability" };
+      } else {
+        const v = availabilityAnswer(question, av);
+        if (v) return { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed availability" };
+      }
+    }
   }
   // A held default fact, named on a parked posting as its own question
   // (factgate.mjs FACT_ITEM): answered from the fact once the person has

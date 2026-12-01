@@ -1449,8 +1449,9 @@ quiet.hideJob({ company: "ZQ" });
   check("submit: the once-a-round requeues and the human-check probe take nothing with a press on its record", [
     /help_reason=eq\.dry_run&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(engine),
     /password%20rejected%20by%20portal\*&updated_at=lt\.2026-11-28T02:00:00Z&applied_at=is\.null&confirm_state=is\.null/.test(engine),
+    // Three reads of the postings set out unopened, each guarded: the probe, the offer once the check is gone, and the hand-started rehearsal's sample (fc-thru2).
     (engine.match(/ats=eq\.smartrecruiters&\$\{UNOPENED\}&applied_at=is\.null&confirm_state=is\.null/g) ?? []).length,
-  ], [true, true, 2]);
+  ], [true, true, 3]);
   // Told to stop (SIGTERM, SIGINT): Playwright closes the browsers, so no
   // press may be written down after it, a press written down as it came is
   // taken off (no click can follow), and the process ends once no press is
@@ -7942,6 +7943,150 @@ if (process.features?.typescript) {
   const ap = await import("./answerpath.mjs");
   const item = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply, Inc.?";
   check("answerpath: such a note reads as one question, not four", ap.stopsOf(`Filled 3 fields, then the portal refused to move past this screen over: ${item.replace(/[;|]/g, ",")}`).length, 1);
+}
+{
+  // fc-thru2: a pass put back for having just got past a sign-in wall goes on to the application in the same window, once (signinagain.mjs).
+  const sa = await import("./signinagain.mjs");
+  const reg = { status: "queued", help_reason: "registered", note: "Signed in at a wall that had rendered no fields. Requeued to apply." };
+  check("signinagain: once after a wall, inside half the budget; never after a press, a hold, another requeue or past half the budget",
+    [sa.secondPassAfterSignIn(reg, { elapsedMs: 60_000, budgetMs: 420_000 }), sa.secondPassAfterSignIn(reg, { elapsedMs: 300_000, budgetMs: 420_000 }),
+      sa.secondPassAfterSignIn(reg, { elapsedMs: 1000, budgetMs: 420_000, pressed: true }), sa.secondPassAfterSignIn({ ...reg, heldAtSubmit: true }, { elapsedMs: 1000, budgetMs: 420_000 }),
+      sa.secondPassAfterSignIn({ status: "queued", help_reason: null }, { elapsedMs: 1000, budgetMs: 420_000 }), sa.secondPassAfterSignIn({ status: "needs_help", help_reason: "incomplete" }, { elapsedMs: 1000, budgetMs: 420_000 })],
+    [true, false, false, false, false, false]);
+  check("signinagain: the budget as apply.mjs reads it", [sa.jobBudgetMs({}), sa.jobBudgetMs({ ATS_ONLY: "oracle" }), sa.jobBudgetMs({ JOB_BUDGET_SEC: "30" })], [420_000, 720_000, 60_000]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("signinagain: asked in applyToJobFree right after the first pass, with the time spent and the press", /first = await applyToJobOnce\(context, job, profile, answers\);\n\s+\/\/ fc-thru2[^\n]*\n\s+if \(secondPassAfterSignIn\(first, \{ elapsedMs: Date\.now\(\) - began, pressed: submitPressed\(job\) \}\)\)/.test(src), true);
+}
+{
+  // fc-thru2: decision 1 of 1 Dec: availability only from the person's own confirmed profile (availprofile.mjs).
+  const av = await import("./availprofile.mjs");
+  const conf = (a) => ({ work_availability: a, work_availability_at: "2026-12-01T02:00:00Z" });
+  const weekdaysDays = { days: ["mon", "tue", "wed", "thu", "fri"], shifts: ["morning", "afternoon"], overtime: true, full_time: true, part_time: false, travel: "none", hours: { min: 35, max: 40 } };
+  const every = { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], shifts: ["morning", "afternoon", "evening", "overnight"] };
+  check("availprofile: nothing without a confirmation; a saved shape without the confirmed time is not confirmed",
+    [av.workAvailability({}), av.workAvailability({ work_availability: every }), av.workAvailability(conf(every)) === every, av.availabilityPicks("What days are you available to work?", ["Any Day", "Monday"], null)],
+    [null, null, true, null]);
+  check("availprofile: Workday's days and times lists, from what the person said (never Any Day / Any Time unless they work every day / every time)",
+    [av.availabilityPicks("What days are you available to work?", ["Any Day", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], av.workAvailability(conf(weekdaysDays))),
+      av.availabilityPicks("What times are you available to work?", ["Any Time", "Morning", "Afternoon", "Evening", "Overnight"], av.workAvailability(conf(weekdaysDays))),
+      av.availabilityPicks("What days are you available to work?", ["Any Day", "Monday", "Saturday"], av.workAvailability(conf(every))),
+      av.availabilityPicks("What shift(s) are you available to work? (choose all that apply)", ["1st Shift", "2nd Shift", "3rd Shift", "Rotating"], av.workAvailability(conf(weekdaysDays)))],
+    [["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], ["Morning", "Afternoon"], ["Any Day"], ["1st Shift"]]);
+  check("availprofile: yes/no and hours from the profile; a start date is not availability; unsaid parts answer nothing",
+    [av.availabilityAnswer("Are you available to work weekends?", weekdaysDays), av.availabilityAnswer("Are you available to work Monday through Friday?", weekdaysDays),
+      av.availabilityAnswer("Are you willing to work overtime?", weekdaysDays), av.availabilityAnswer("Are you willing to travel?", weekdaysDays),
+      av.availabilityAnswer("Desired hours (per week)", weekdaysDays), av.availabilityAnswer("Are you available to work nights?", weekdaysDays),
+      av.availabilityAnswer("When are you available to start?", weekdaysDays), av.availabilityAnswer("Are you available to work a rotating schedule?", weekdaysDays),
+      av.availabilityAnswer("Are you seeking full-time employment?", weekdaysDays)],
+    ["No", "Yes", "Yes", "No", "35-40", "No", null, null, "Yes"]);
+  check("availprofile: a Workday day row of time slots, and a box saying not available",
+    [av.boxDecision("Any Time", "Saturday", weekdaysDays), av.boxDecision("Morning", "Monday", weekdaysDays), av.boxDecision("Evening", "Monday", weekdaysDays), av.boxDecision("Not Available", "Saturday", weekdaysDays), av.boxDecision("Any Time", "Monday", every), av.boxDecision("Morning", "Monday", null)],
+    [false, true, false, true, true, null]);
+  const ap = await import("./answerpath.mjs");
+  const note = "Filled 7 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Are you available to work weekends?; Are you willing to work overtime?";
+  const job = { status: "needs_help", help_reason: "incomplete", company: "Acme", last_error: note };
+  check("availprofile: a parked posting held only by availability questions goes back once the person confirms, not before",
+    [ap.answerableNow(job, { profile: conf(weekdaysDays) }), ap.answerableNow(job, { profile: { work_availability: weekdaysDays } }), ap.answerableNow(job, { profile: {} })], [true, false, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("availprofile: the applier no longer ticks Any Time or every option by assumption",
+    [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src), /availabilityAnswer\(label, workAvailability\(p\)\)/.test(src)],
+    [false, false, true, true]);
+}
+{
+  // fc-thru2: the employer- and system-wide human-check rules rest on checks met on opened postings, never on their own set-outs (ruleheld.mjs).
+  const rh = await import("./ruleheld.mjs");
+  const setOut = { company: "Acme", help_reason: "captcha", last_error: "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand." };
+  const seen = { company: "Acme", help_reason: "captcha", last_error: "human check: recaptcha checkbox, before the form" };
+  const unproven = { company: "Acme", help_reason: "captcha", last_error: "The portal's first step ran its own invisible human check (recaptcha) and did not let the email through." };
+  const sr = { company: "Beta", ats: "smartrecruiters", help_reason: "captcha", last_error: "SmartRecruiters asks an automated visitor to prove it is a person before it shows the application (met on 4 opened posting(s), the latest 4 day(s) ago). Open the posting and apply by hand." };
+  check("ruleheld: what each captcha row is as evidence",
+    [rh.sightingKind(setOut), rh.sightingKind(seen), rh.sightingKind(unproven), rh.sightingKind(sr), rh.ruleOf(setOut), rh.ruleOf(sr), rh.isSighting(setOut), rh.isSighting(seen)],
+    ["rule", "seen", "unproven", "rule", "employer-wide", "system-wide", false, true]);
+  const m = rh.employerChecks([setOut, setOut, setOut, seen]);
+  check("ruleheld: an employer's own set-outs do not count as checks", m.get("acme"), { all: 4, sightings: 1, seen: 1 });
+  const ctx = { checks14: m, checks3: m, sentToday: new Map(), systemRule: { smartrecruiters: "set out" }, handoff: new Set(["ashby"]), held: new Set(), sightingsOnly: true };
+  check("ruleheld: held by a rule now or once queued (the answer audit's predicate)",
+    [rh.ruleHeld({ company: "Acme", ats: "workday", status: "needs_help", help_reason: "incomplete" }, ctx), rh.ruleHeld({ company: "Acme", ats: "workday" }, { ...ctx, sightingsOnly: false }),
+      rh.ruleHeld({ company: "Beta", ats: "smartrecruiters" }, ctx), rh.ruleHeld({ company: "C", ats: "ashby" }, ctx), rh.ruleHeld(setOut, ctx)],
+    [null, "employer-wide", "system-wide", "handed over at Submit", "employer-wide"]);
+  check("ruleheld: the owner's five classes",
+    [rh.auditClass(setOut, { checks14: m }).cls, rh.auditClass(setOut, { checks14: rh.employerChecks([seen, seen]) }).cls, rh.auditClass(seen).cls, rh.auditClass(unproven).cls,
+      rh.auditClass(sr, { systemEvidence: { smartrecruiters: { seen: 4, latestDays: 4 } } }).cls, rh.auditClass(sr, { systemEvidence: { smartrecruiters: { seen: 4, latestDays: 9 } } }).cls],
+    ["c", "b", "a", "d", "b", "c"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("ruleheld: both employer rules in apply.mjs count sightings only, and the no-evidence set-outs are offered again once",
+    [/if \(k && isSeen\(r\)\) CHECKED\.set/.test(src), /if \(name && isSeen\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /ruleEvidenceOffers\(rows, sightings, \{ key: KEY, sentPerhaps, mayOfferAgain, reofferColumn: REOFFER_COLUMN\.on \}\)/.test(src)],
+    [true, true, true, true]);
+}
+{
+  // fc-thru2: the claim's employer rest never passes over a posting offered once for a fix (as the set-out rule).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("claim: an employer resting after checks still lets a posting offered once for a fix be tried",
+    /\(CHECKED\.get\(companyOf\(row\)\) \?\? 0\) >= 3 && !\(SENT_TO\.get\(companyOf\(row\)\) > 0\) && !row\.reoffered_for\) continue;/.test(src), true);
+  process.env.CLAIMTRACE_IMPORT_ONLY = "1";
+  const ct = await import("./claimtrace.mjs");
+  const ctx = { radius: 28, freshSince: Date.now() - 30 * 86_400_000, checked: new Map([["acme", 3]]), sentToday: new Map(), held: new Set(["ashby"]), perEmployer: 10 };
+  const fresh = new Date().toISOString();
+  check("claimtrace: the first claim rule that passes a queued posting over",
+    [ct.claimVerdict({ ats: "eightfold", company: "Acme", distance_miles: 3, posted_at: fresh }, ctx), ct.claimVerdict({ ats: "workday", company: "B", distance_miles: 3, attempts: 3 }, ctx),
+      ct.claimVerdict({ ats: "workday", company: "B", distance_miles: null }, ctx), ct.claimVerdict({ ats: "workday", company: "B", distance_miles: 3 }, ctx),
+      ct.claimVerdict({ ats: "greenhouse", company: "B", distance_miles: 3 }, ctx), ct.claimVerdict({ ats: "ashby", company: "B", distance_miles: 3, posted_at: fresh }, ctx)],
+    ["employer resting: three human checks in three days", "tried 3 times (attempts)", "no distance measured (and not remote)", "claimable", "outside the freshness rule", "held: hiring system held by name"]);
+}
+// The engine's sign-in to the database retries only an unreachable database
+// (no answer, or a 5xx from its edge), a bounded number of times (signinretry.mjs).
+{
+  const { signInWithRetry } = await import("./signinretry.mjs");
+  const reply = (status, body = "{}") => ({ ok: status === 200, status, json: async () => JSON.parse(body), text: async () => body, body: null });
+  const run = async (answers) => {
+    const asked = [];
+    const slept = [];
+    let err = null; let got = null;
+    try {
+      got = await signInWithRetry({
+        fetchImpl: async () => { asked.push(1); const a = answers.shift(); if (a instanceof Error) throw a; return a; },
+        url: "https://db.example.test/auth/v1/token", headers: {}, body: "{}",
+        sleep: async (ms) => { slept.push(ms); }, log: () => {},
+      });
+    } catch (e) { err = e.message; }
+    return { tries: asked.length, slept, got, err };
+  };
+  const once522 = await run([reply(522), reply(200, '{"access_token":"t"}')]);
+  const noAnswer = await run([Object.assign(new Error("x"), { cause: { code: "ECONNRESET" } }), reply(200, '{"access_token":"t"}')]);
+  const wrong = await run([reply(400, '{"error":"invalid_grant"}')]);
+  const down = await run([reply(522), reply(520), reply(522)]);
+  check("sign-in retry: an unreachable database is asked again (twice at most, 10 s then 30 s); a refusal is not; the third failure says so plainly", [
+    [once522.tries, once522.slept, once522.got?.access_token],
+    [noAnswer.tries, noAnswer.got?.access_token],
+    [wrong.tries, wrong.slept.length, /^Sign-in failed 400/.test(wrong.err ?? "")],
+    [down.tries, down.slept, /after 3 tries: the database could not be reached/.test(down.err ?? "")],
+  ], [[2, [10000], "t"], [2, "t"], [1, 0, true], [3, [10000, 30000], true]]);
+}
+{
+  // fc-thru2: postings whose three attempts went on a sign-in wall get one more, once, never one with a press.
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const spent = /^(Signed in at a wall|Signed in with the saved account|Account created for this portal)/;
+  check("wall: the notes of a pass put back at a wall, and nothing else",
+    [spent.test("Signed in at a wall that had rendered no fields. Requeued to apply."), spent.test("Signed in with the saved account for this portal. Requeued to apply."), spent.test("Account created for this portal and saved in Settings → applying. Requeued to apply with it."), spent.test("Filled 14 fields, then the portal refused to move past this screen over: x")],
+    [true, true, true, false]);
+  check("wall: one more attempt, once, guarded as every other offer, and only where the offer can be written down",
+    [/export const WALL_SPENT = \/\^\(Signed in at a wall\|Signed in with the saved account\|Account created for this portal\)\//.test(src),
+      /if \(DRY_RUN \|\| !LEADS_THE_ROUND \|\| !REOFFER_COLUMN\.on\) return 0;\n  const KEY = "wall-second-pass";/.test(src),
+      /r\.reoffered_for !== KEY && !sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src),
+      /status=eq\.queued&attempts=gte\.3&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
+      /await wallSpentBack\(\)\.catch\(\(\) => 0\); \/\/ fc-thru2/.test(src)],
+    [true, true, true, true, true]);
+}
+{
+  // fc-thru2: which employer-wide set-outs go back once (ruleheld.mjs ruleEvidenceOffers).
+  const rh = await import("./ruleheld.mjs");
+  const note = "This employer's portal asked for a human check on 3 applications in the last two weeks, so this one was set out for you without being opened. Open the posting and apply by hand.";
+  const row = (id, company, more = {}) => ({ id, company, help_reason: "captcha", last_error: note, ...more });
+  const rows = [row(1, "Acme"), row(2, "Beta"), row(3, "Acme", { reoffered_for: "rule-evidence" }), row(4, "Acme", { submitted_at: "2026-12-01T00:00:00Z" }), row(5, "Acme", { confirm_state: "matched" }), { id: 6, company: "Acme", help_reason: "captcha", last_error: "human check: recaptcha checkbox, before the form" }];
+  const seen = new Map([["Beta", 2]]);
+  check("ruleheld: set-outs at an employer with fewer than two seen challenges go back once; never one offered before, pressed, receipted, held by the guards, or a check seen on the posting itself",
+    [rh.ruleEvidenceOffers(rows, seen), rh.ruleEvidenceOffers(rows, seen, { sentPerhaps: (r) => r.id === 1 }), rh.ruleEvidenceOffers(rows, new Map([["Acme", 2], ["Beta", 2]]))],
+    [[1], [], []]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
