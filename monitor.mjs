@@ -489,11 +489,11 @@ export function jsonFetch({ timeoutMs = 12_000 } = {}) {
  * (with the plain look's answer, so the resolver does not ask again).
  *   listCount(feed) -> openings on the board's own list, or null
  */
-export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0 } = {}) {
+export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, listCount = async () => null, concurrency = 24, budgetMs = 30 * 60_000, now = () => Date.now(), maxLooks = Infinity, near = () => false, relookAll = false, browserRoom = 0, gapMs = 1500 } = {}) {
   const started = now();
   const today = dayOf(started);
   const order = orderLooks(rows, cache, { today, budget: maxLooks, near, relookAll });
-  const pf = paced(fetchCond);
+  const pf = paced(fetchCond, { gapMs });
   const stats = { listed: rows.length, due: order.length, looked: 0, relooks: 0, full: 0, requests: 0, unchanged: 0, changed: 0, fresh: 0, refused: 0, robots_no: 0, verdicts: {}, handed_on: 0, browser_wanted: 0, board_lists: 0, by_region: {} };
   const found = [];
   let i = 0;
@@ -507,6 +507,7 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       let change = "new";
       let entry = { ...(prev ?? {}) };
       let res = null;
+      let fullPass = false;
       try {
         // A look again: the known page, conditionally.
         const again = prev?.u && !["R", "X", "D", "N"].includes(prev.v) ? await relook(prev, { fetchCond: pf, atsFrom, today }) : null;
@@ -525,6 +526,7 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
         } else {
           // The full plain pass (careersprobe.probe), the validators of the page that answered kept.
           stats.full++;
+          fullPass = true;
           const pages = new Map();
           let answered = 0;
           const rec = async (u) => {
@@ -539,7 +541,7 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
           const pg = res.careersUrl ? pages.get(res.careersUrl) : null;
           entry = { u: res.careersUrl ?? null, e: pg?.e ?? null, m: pg?.m ?? null, rd: today, ra: res.robotsNo && !res.careersUrl ? 0 : 1, re: null };
           entry.h = pg?.h ?? null;
-          change = !prev ? "new" : prev.h && entry.h === prev.h && prev.v ? "same" : "changed";
+          if (prev?.hb != null && prev.v === "C" && entry.h === prev.h) entry.hb = prev.hb;
         }
         if (res) {
           let count = null;
@@ -552,7 +554,9 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
             }
           }
           verdict = verdictOf(res, { boardCount: count, since: started - 30 * DAY });
+          // Unchanged: the same verdict and the same page (a full pass that finds nothing again is unchanged, and backs off).
           if (!prev) change = "new";
+          else if (fullPass) change = prev.v === verdict && (prev.h ?? null) === (entry.h ?? null) ? "same" : "changed";
           else if (prev.v !== verdict) change = "changed";
           entry.s = res.feeds[0] ? `${res.feeds[0].ats}` : res.others.size ? [...res.others.entries()].sort((a, b) => b[1] - a[1])[0][0] : null;
           entry.n = count ?? res.postings?.count ?? 0;
