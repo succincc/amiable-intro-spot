@@ -199,6 +199,16 @@ export async function servedToday(ids, fetchImpl = fetch) {
   return out;
 }
 
+/**
+ * The database lines for backpressure when the plan is not the free 500 MB
+ * (SCALE_DB_BYTES: a larger plan the owner has chosen): stop at 85% of it,
+ * say so from 70%. Unset: backpressure.mjs's free-plan lines.
+ */
+export function dbLines(bytes) {
+  const b = Number(bytes);
+  return Number.isFinite(b) && b > 0 ? { dbLimitBytes: b, dbStopBytes: Math.floor(b * 0.85), dbWarnBytes: Math.floor(b * 0.7) } : {};
+}
+
 /** The database's size (storage_report, the owner's, read only), or null. */
 export async function databaseBytes(fetchImpl = fetch) {
   if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) return null;
@@ -317,7 +327,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       modelLeft: process.env.MODEL_POOL_LEFT,
       modelPolicy: process.env.BACKPRESSURE_MODEL,
       dbBytes: pressure.db,
-    }, { ...LIMITS, minTurnMin: script === "apply.mjs" ? LIMITS.minTurnMin : 1 });
+    }, { ...LIMITS, minTurnMin: script === "apply.mjs" ? LIMITS.minTurnMin : 1, ...dbLines(process.env.SCALE_DB_BYTES) });
     if (!pressure.said && d.notes.length) console.log(`backpressure: ${d.notes.join("; ")}`);
     if (d.claim) return true;
     pressure.stopped++;
