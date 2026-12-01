@@ -16964,7 +16964,10 @@ const main = async () => {
               // three days, and has sent nothing through in that time. Its
               // postings stay queued and are tried again as those days pass;
               // every other employer goes on as before.
-              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0)) continue;
+              // fc-thru2: never a posting offered once for a fix (jobs.reoffered_for): its employer's checks may be
+              // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
+              // postings offered for door-email-step were passed over here round after round).
+              if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's

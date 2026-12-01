@@ -37,7 +37,7 @@ export function claimVerdict(j, ctx) {
   }
   const posted = Date.parse(j?.posted_at ?? "");
   if (ats === "workday" ? Number.isFinite(posted) && posted < ctx.freshSince : !(Number.isFinite(posted) && posted >= ctx.freshSince)) return "outside the freshness rule";
-  if ((ctx.checked.get(co) ?? 0) >= 3 && !((ctx.sentToday.get(co) ?? 0) > 0)) return "employer resting: three human checks in three days";
+  if ((ctx.checked.get(co) ?? 0) >= 3 && !((ctx.sentToday.get(co) ?? 0) > 0) && !(ctx.exemptReoffered && j?.reoffered_for)) return "employer resting: three human checks in three days";
   if (!ats || ats === "none") return "held: own site or unknown system";
   if (ctx.held.has(ats)) return "held: hiring system held by name";
   if ((ctx.sentToday.get(co) ?? 0) >= ctx.perEmployer) return "employer at its day's limit";

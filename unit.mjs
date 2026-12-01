@@ -8018,5 +8018,20 @@ if (process.features?.typescript) {
     [/if \(k && isSighting\(r\)\) CHECKED\.set/.test(src), /if \(name && isSighting\(r\)\) times\.set/.test(src), /await ruleEvidenceBack\(times\)/.test(src), /reoffered_for: KEY/.test(src) && /!sentPerhaps\(r\) && mayOfferAgain\(r\)/.test(src)],
     [true, true, true, true]);
 }
+{
+  // fc-thru2: the claim's employer rest never passes over a posting offered once for a fix (as the set-out rule).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("claim: an employer resting after checks still lets a posting offered once for a fix be tried",
+    /\(CHECKED\.get\(companyOf\(row\)\) \?\? 0\) >= 3 && !\(SENT_TO\.get\(companyOf\(row\)\) > 0\) && !row\.reoffered_for\) continue;/.test(src), true);
+  process.env.CLAIMTRACE_IMPORT_ONLY = "1";
+  const ct = await import("./claimtrace.mjs");
+  const ctx = { radius: 28, freshSince: Date.now() - 30 * 86_400_000, checked: new Map([["acme", 3]]), sentToday: new Map(), held: new Set(["ashby"]), perEmployer: 10 };
+  const fresh = new Date().toISOString();
+  check("claimtrace: the first claim rule that passes a queued posting over",
+    [ct.claimVerdict({ ats: "eightfold", company: "Acme", distance_miles: 3, posted_at: fresh }, ctx), ct.claimVerdict({ ats: "workday", company: "B", distance_miles: 3, attempts: 3 }, ctx),
+      ct.claimVerdict({ ats: "workday", company: "B", distance_miles: null }, ctx), ct.claimVerdict({ ats: "workday", company: "B", distance_miles: 3 }, ctx),
+      ct.claimVerdict({ ats: "greenhouse", company: "B", distance_miles: 3 }, ctx), ct.claimVerdict({ ats: "ashby", company: "B", distance_miles: 3, posted_at: fresh }, ctx)],
+    ["employer resting: three human checks in three days", "tried 3 times (attempts)", "no distance measured (and not remote)", "claimable", "outside the freshness rule", "held: hiring system held by name"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
