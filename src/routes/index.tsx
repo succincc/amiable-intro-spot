@@ -114,14 +114,22 @@ function LoginPage() {
       setConfirm("");
       return;
     }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        setBusy(false);
+        const isNetwork = /failed to fetch|networkerror|load failed/i.test(error.message);
+        toast.error(isNetwork ? "Can't reach ApplyNow right now. Check your connection and try again." : error.message);
+        return;
+      }
+      await enter();
       setBusy(false);
-      toast.error(error.message);
-      return;
+    } catch (err) {
+      setBusy(false);
+      const msg = err instanceof Error ? err.message : "";
+      const isNetwork = /failed to fetch|networkerror|load failed/i.test(msg);
+      toast.error(isNetwork ? "Can't reach ApplyNow right now. Check your connection and try again." : (msg || "Could not sign in. Please try again."));
     }
-    await enter();
-    setBusy(false);
   }
 
   if (checking) {

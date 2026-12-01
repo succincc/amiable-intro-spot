@@ -26,6 +26,35 @@ export const Route = createFileRoute("/_authenticated/jobs")({
 });
 
 const STATUSES = ["new", "review", "queued", "applying", "applied", "needs_help", "interview", "offer", "rejected", "skipped", "failed"];
+const STATUS_LABELS: Record<string, string> = {
+  new: "New",
+  review: "Review",
+  queued: "Queued",
+  applying: "Applying",
+  applied: "Applied",
+  needs_help: "Needs you",
+  interview: "Interview invited",
+  offer: "Offer",
+  rejected: "Rejected",
+  skipped: "Skipped",
+  failed: "Failed",
+};
+const HELP_REASON_LABELS: Record<string, string> = {
+  no_form: "No application form on this page",
+  captcha: "A human check stopped us; apply yourself",
+  login: "This employer requires signing in; apply yourself",
+  incomplete: "Waiting on an answer from you",
+  unknown_question: "Waiting on an answer from you",
+  private_detail: "Needs a personal detail only you can enter",
+  email_verification: "Waiting on an email verification code",
+  assessment: "Employer sent an assessment for you to complete",
+  unconfirmed: "Submitted, but no confirmation was seen",
+  interrupted: "Stopped before finishing; check whether it was sent",
+  apply_yourself: "Apply on the job board yourself",
+  error: "Could not submit automatically",
+  dry_run: "Checked in test mode only",
+  submitting: "Submitting application",
+};
 const PAGE = 50;
 
 function JobsPage() {
@@ -95,7 +124,7 @@ function JobsPage() {
         {[undefined, ...STATUSES].map((s) => (
           <button key={s ?? "all"} onClick={() => { setPage(0); void navigate({ search: { status: s } }); }}
             className={`whitespace-nowrap border px-2 py-1 ${status === s ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
-            {s ?? "all"}
+            {s ? (STATUS_LABELS[s] ?? s) : "All"}
           </button>
         ))}
       </div>
@@ -107,22 +136,27 @@ function JobsPage() {
           {q.data.rows.map((j) => (
             <div key={j.id} className="border-b border-border last:border-b-0">
               <button onClick={() => setOpen(open === j.id ? null : j.id)} className="flex h-9 w-full items-center gap-2 px-2 text-left hover:bg-accent">
-                <span className={`w-5 ${scoreClass(j.score)}`}>{j.score ?? "--"}</span>
+                <span className={`w-16 shrink-0 ${scoreClass(j.score)}`}>{j.score != null ? `${j.score} match` : "--"}</span>
                 <span className="min-w-0 flex-1 truncate">{j.title}</span>
                 <EmploymentTypeTags types={j.employment_type} className="hidden lg:inline-flex" />
                 <span className="hidden w-32 truncate text-muted-foreground sm:block">{j.company}</span>
                 <span className="hidden w-32 truncate text-muted-foreground md:block">{j.location}</span>
                 <span className="w-14 text-right text-muted-foreground">{distanceLabel(j)}</span>
-                <span className="w-20 truncate text-cyan">{j.status}</span>
+                <span className="w-28 truncate text-cyan">{STATUS_LABELS[j.status] ?? j.status}</span>
                 <span className="w-8 text-right text-muted-foreground">{relTime(j.found_at)}</span>
               </button>
+              {j.status === "needs_help" ? (
+                <div className="px-2 pb-2 text-xs text-warning">
+                  {HELP_REASON_LABELS[j.help_reason ?? ""] ?? j.help_reason ?? "Needs your attention"}
+                </div>
+              ) : null}
               {open === j.id ? (
                 <div className="space-y-2 bg-card px-2 py-3">
                   <div className="text-muted-foreground">{j.company} · {j.location} · {j.salary_text ?? "salary not listed"} · {j.source}</div>
                   <EmploymentTypeTags types={j.employment_type} />
                   {j.score_reason ? <div><span className="text-muted-foreground">score:</span> {j.score_reason}</div> : null}
                   {j.skip_reason ? <div className="text-warning">skipped: {j.skip_reason}</div> : null}
-                  {j.help_reason === "apply_yourself" ? <div className="text-warning">Apply on the job board yourself</div> : null}
+                  {j.help_reason ? <div className="text-warning">{HELP_REASON_LABELS[j.help_reason] ?? j.help_reason}</div> : null}
                   {j.last_error ? <div className={["applied", "interview", "offer", "rejected"].includes(j.status) ? "text-muted-foreground break-words" : "text-destructive"}>{j.last_error}</div> : null}
                   <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border p-2">{j.full_description ?? j.description}</pre>
                   {j.tailored_resume ? (

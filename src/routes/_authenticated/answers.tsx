@@ -10,9 +10,9 @@ export const Route = createFileRoute("/_authenticated/answers")({
   head: () => ({
     meta: [
       { title: "Answers · ApplyNow" },
-      { name: "description", content: "Screening-question memory the agent answers from." },
+      { name: "description", content: "Screening-question answers ApplyNow reuses across applications." },
       { property: "og:title", content: "Answers · ApplyNow" },
-      { property: "og:description", content: "Screening-question memory the agent answers from." },
+      { property: "og:description", content: "Screening-question answers ApplyNow reuses across applications." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -55,7 +55,7 @@ function Answers() {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">the agent answers from this list first. anything it could not answer lands here — fill it once and it is used forever. before every round it goes back through what is waiting: whatever your profile and its own rules can now answer is answered and moved to saved (where you can change it), and anything that was never a real question is removed. what is left here is yours.</p>
+      <p className="text-xs text-muted-foreground">ApplyNow answers from this list first. Questions it couldn't answer appear here; answer once and it's reused.</p>
       <div className="flex gap-1 text-xs">
         <button onClick={() => setTab("need")} className={`border px-2 py-1 ${tab === "need" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>needs answer {needCount}</button>
         <button onClick={() => setTab("saved")} className={`border px-2 py-1 ${tab === "saved" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>saved</button>

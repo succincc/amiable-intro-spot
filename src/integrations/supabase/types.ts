@@ -1343,6 +1343,7 @@ export type Database = {
           description: string | null
           distance_miles: number | null
           employment_type: string[] | null
+          fit_rank: number | null
           found_at: string | null
           help_reason: string | null
           id: string
@@ -1394,6 +1395,7 @@ export type Database = {
           description?: string | null
           distance_miles?: number | null
           employment_type?: string[] | null
+          fit_rank?: number | null
           found_at?: string | null
           help_reason?: string | null
           id?: string
@@ -1445,6 +1447,7 @@ export type Database = {
           description?: string | null
           distance_miles?: number | null
           employment_type?: string[] | null
+          fit_rank?: number | null
           found_at?: string | null
           help_reason?: string | null
           id?: string
@@ -1769,10 +1772,16 @@ export type Database = {
           portfolio_url: string | null
           postal_code: string | null
           preferred_name: string | null
+          premium_cap_usd: number
+          premium_model: string | null
+          premium_price_in: number
+          premium_price_out: number
+          premium_scope: string
           race_ethnicity: string | null
           resume_error: string | null
           resume_file_name: string | null
           resume_file_path: string | null
+          resume_mode: string
           resume_text: string | null
           resume_word_count: number | null
           salary_expectation: number | null
@@ -1830,10 +1839,16 @@ export type Database = {
           portfolio_url?: string | null
           postal_code?: string | null
           preferred_name?: string | null
+          premium_cap_usd?: number
+          premium_model?: string | null
+          premium_price_in?: number
+          premium_price_out?: number
+          premium_scope?: string
           race_ethnicity?: string | null
           resume_error?: string | null
           resume_file_name?: string | null
           resume_file_path?: string | null
+          resume_mode?: string
           resume_text?: string | null
           resume_word_count?: number | null
           salary_expectation?: number | null
@@ -1891,10 +1906,16 @@ export type Database = {
           portfolio_url?: string | null
           postal_code?: string | null
           preferred_name?: string | null
+          premium_cap_usd?: number
+          premium_model?: string | null
+          premium_price_in?: number
+          premium_price_out?: number
+          premium_scope?: string
           race_ethnicity?: string | null
           resume_error?: string | null
           resume_file_name?: string | null
           resume_file_path?: string | null
+          resume_mode?: string
           resume_text?: string | null
           resume_word_count?: number | null
           salary_expectation?: number | null
@@ -1941,6 +1962,42 @@ export type Database = {
           updated_at?: string
           user_id?: string
           verified_facts?: boolean
+        }
+        Relationships: []
+      }
+      resume_usage: {
+        Row: {
+          at: string
+          cost_usd: number
+          id: number
+          input_tokens: number
+          job_id: string | null
+          model: string
+          output_tokens: number
+          provider: string
+          user_id: string
+        }
+        Insert: {
+          at?: string
+          cost_usd?: number
+          id?: never
+          input_tokens?: number
+          job_id?: string | null
+          model: string
+          output_tokens?: number
+          provider: string
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          cost_usd?: number
+          id?: never
+          input_tokens?: number
+          job_id?: string | null
+          model?: string
+          output_tokens?: number
+          provider?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -2281,18 +2338,21 @@ export type Database = {
         Row: {
           gemini_key: string | null
           groq_key: string | null
+          openai_key: string | null
           updated_at: string
           user_id: string
         }
         Insert: {
           gemini_key?: string | null
           groq_key?: string | null
+          openai_key?: string | null
           updated_at?: string
           user_id?: string
         }
         Update: {
           gemini_key?: string | null
           groq_key?: string | null
+          openai_key?: string | null
           updated_at?: string
           user_id?: string
         }

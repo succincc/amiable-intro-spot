@@ -32,9 +32,10 @@ function Tags({ value, onChange, placeholder }: { value: string[]; onChange: (v:
 
 const SOURCES = ["greenhouse", "lever", "ashby", "workday", "smartrecruiters", "remotive", "remoteok", "workable", "usajobs", "ziprecruiter"];
 
-export function SearchEssentials({ initial, profile, open = false, technical = false }: { initial: SearchConfig; profile: Profile; open?: boolean; technical?: boolean }) {
+export function SearchEssentials({ initial, profile, open = false, technical = false, onboarding = false }: { initial: SearchConfig; profile: Profile; open?: boolean; technical?: boolean; onboarding?: boolean }) {
   const eligible = useServerFn(addEligibleTitles);
   const [eligibleNote, setEligible] = useState<string | null>(null);
+  const [clearedResumeTitles, setClearedResumeTitles] = useState(false);
   const qc = useQueryClient();
   const [s, setS] = useState<SearchConfig>(initial);
   const [homeCity, setHomeCity] = useState(profile.home_city ?? "");
@@ -46,22 +47,51 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
   const homeState = profile.home_state ?? profile.state ?? "home state";
   const autoPct = scoreToPercent(s.auto_apply_score, 6);
   const reviewPct = scoreToPercent(s.review_score, 4);
+  const showResumeTitlesBanner = onboarding && titles.length > 0 && Boolean(profile.resume_text?.trim()) && !clearedResumeTitles;
+  const homeCityField = (
+    <Field
+      label="home city"
+      {...(onboarding ? { note: "On-site jobs are only found near where you live." } : {})}
+    >
+      <TownField className={inputCls} value={homeCity} onType={setHomeCity} onChoose={(place) => setHomeCity([place.city, place.state].filter(Boolean).join(", "))} />
+    </Field>
+  );
+  const titlesField = (
+    <Field label="job titles to search" note="leave empty to let scoring judge everything — it costs more AI quota.">
+      {showResumeTitlesBanner ? (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">
+            {titles.length} {titles.length === 1 ? "title" : "titles"} added from your resume — remove any you would not take
+          </span>
+          <Btn onClick={() => { set("titles", []); setClearedResumeTitles(true); }}>Clear and type my own</Btn>
+        </div>
+      ) : null}
+      <Tags value={titles} onChange={(v) => set("titles", v)} placeholder="e.g. customer success, account manager" />
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+        <Btn onClick={async () => {
+          setEligible("reading your resume…");
+          const r = await eligible().catch(() => ({ ok: false as const, message: "Could not read the resume just now." }));
+          if (!r.ok) return setEligible(r.message);
+          set("titles", r.titles);
+          setEligible(r.added ? `added ${r.added} roles your resume shows you could be hired for. remove any you do not want.` : "every role your resume shows is already on the list.");
+        }}>+ ADD ELIGIBLE ROLES</Btn>
+        <span className="text-muted-foreground">{eligibleNote ?? "reads your resume and adds every role you could be hired for"}</span>
+      </div>
+    </Field>
+  );
   return (
     <Block title={technical ? "search rules" : "search"} open={open}>
-      <Field label="job titles to search" note="leave empty to let scoring judge everything — it costs more AI quota.">
-        <Tags value={titles} onChange={(v) => set("titles", v)} placeholder="e.g. customer success, account manager" />
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-          <Btn onClick={async () => {
-            setEligible("reading your resume…");
-            const r = await eligible().catch(() => ({ ok: false as const, message: "Could not read the resume just now." }));
-            if (!r.ok) return setEligible(r.message);
-            set("titles", r.titles);
-            setEligible(r.added ? `added ${r.added} roles your resume shows you could be hired for. remove any you do not want.` : "every role your resume shows is already on the list.");
-          }}>+ ADD ELIGIBLE ROLES</Btn>
-          <span className="text-muted-foreground">{eligibleNote ?? "reads your resume and adds every role you could be hired for"}</span>
-        </div>
-      </Field>
-      <Field label="home city"><TownField className={inputCls} value={homeCity} onType={setHomeCity} onChoose={(place) => setHomeCity([place.city, place.state].filter(Boolean).join(", "))} /></Field>
+      {onboarding ? (
+        <>
+          {homeCityField}
+          {titlesField}
+        </>
+      ) : (
+        <>
+          {titlesField}
+          {homeCityField}
+        </>
+      )}
       <Field label={`search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} {...(stats.isPending ? {} : { note: `${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit` })}>
         <input type="range" min={0} max={100} className="w-full accent-primary" value={radius} onChange={(e) => set("radius_miles", Number(e.target.value))} />
       </Field>
