@@ -35,7 +35,7 @@ import { fenced, FENCE_RULE } from "./untrusted.mjs";
 import { API_SYSTEMS, apiFor, ownsBoard, tokensFor } from "./ats-apis/endpoints.mjs";
 
 export const UA_INTEL = "ApplyNow/1.0 (job search tool; reads public job lists and careers pages; respects robots.txt)";
-export const LAYERS = ["ats_api", "sitemap", "jsonld", "feed", "navigation", "commoncrawl", "ai_recognition", "browser"];
+export const LAYERS = ["ats_api", "sitemap", "careers_page", "feed", "navigation", "commoncrawl", "ai_recognition", "browser"];
 const GAP_MS = 1500;
 const RETRY_AFTER_MAX_S = 120;
 const CAREERISH = /(^|[/._-])(careers?|jobs?|employment|join-?us|work-?with-?us|opportunities|openings|vacancies|hiring)([/._?#-]|$)/i;
@@ -359,13 +359,20 @@ export async function verifyFeeds(client, employer, feeds, { how = "page", spend
  */
 export async function discoverEmployer(employer, opts = {}) {
   const started = Date.now();
-  const client = clientFor(opts.fetch);
+  const shared = clientFor(opts.fetch);
   const budget = { requests: 40, ms: 90_000, ...(opts.budget ?? {}) };
-  const before = client.stats.requests;
-  const spent = () => client.stats.requests - before;
+  // This employer's own requests (the client and its pacing are shared by the run).
+  const mine = { n: 0 };
+  const client = {
+    get: (u, o) => { mine.n++; return shared.get(u, o); },
+    page: (u) => { mine.n++; return shared.page(u); },
+    robotsFor: (o) => shared.robotsFor(o),
+    deferred: shared.deferred,
+  };
+  const spent = () => mine.n;
   const spend = () => spent() < budget.requests && Date.now() - started < budget.ms;
   const atsFrom = opts.atsFrom ?? null;
-  const ev = { layers: [], refused: null, robotsNo: false, net: null, jsShell: false, jsonld: 0, jsonldNewest: null, feedItems: 0, sitemapCareers: 0, ccCareers: 0, ccBoards: 0, others: {}, emptyBoard: false, tried: [], careersFound: false, finalHost: null, aiSystem: null };
+  const ev = { layers: [], statuses: [], refused: null, robotsNo: false, net: null, jsShell: false, jsonld: 0, jsonldNewest: null, feedItems: 0, sitemapCareers: 0, ccCareers: 0, ccBoards: 0, others: {}, emptyBoard: false, tried: [], careersFound: false, finalHost: null, aiSystem: null };
   const out = (status, extra = {}) => ({ status, layer: extra.layer ?? null, feed: extra.feed ?? null, count: extra.count ?? null, jobs: extra.jobs ?? [], system: extra.system ?? null, careersUrl: extra.careersUrl ?? ev.careersUrl ?? null, evidence: ev, requests: spent(), ms: Date.now() - started, handBack: status === "verified" ? null : "browser" });
   let start;
   try { start = new URL(employer.careers_url); } catch { return out("none", { layer: null }); }
@@ -377,6 +384,7 @@ export async function discoverEmployer(employer, opts = {}) {
   const readOwn = async (url) => {
     if (!spend()) return null;
     const r = await client.page(url);
+    if (r.status) ev.statuses.push(r.status);
     if (r.robotsNo) { ev.robotsNo = true; return null; }
     if (r.deferred) { ev.refused ??= r.deferred; return null; }
     if (r.error) { ev.net ??= r.error; return null; }
@@ -385,6 +393,8 @@ export async function discoverEmployer(employer, opts = {}) {
     try { ev.finalHost ??= new URL(r.url).hostname.toLowerCase(); } catch { /* keep */ }
     const p = { url: r.url, text: r.text };
     pages.push(p);
+    // The caller's own look at the page (rootcause.mjs): the page is data, never instructions.
+    if (typeof opts.onPage === "function") { try { opts.onPage(p); } catch { /* the walk goes on */ } }
     const { feeds, others } = boardsIn([r.url, ...addressesOf(r.text, r.url)], atsFrom);
     addFeeds(feeds);
     addOthers(others);
@@ -399,6 +409,7 @@ export async function discoverEmployer(employer, opts = {}) {
     const v = await verifyFeeds(client, employer, feedsSeen.filter((f) => !ev.tried.some((t) => t.key === `${f.ats}|${f.token}|${f.site ?? ""}`)), { how, spend });
     for (const f of feedsSeen) if (!ev.tried.some((t) => t.key === `${f.ats}|${f.token}|${f.site ?? ""}`)) ev.tried.push({ key: `${f.ats}|${f.token}|${f.site ?? ""}`, layer });
     if (v.emptyBoard) ev.emptyBoard = true;
+    for (const t of v.tried) (ev.boardChecks ??= []).push({ ats: t.ats, answered: t.answered, status: t.status, count: t.count, owner: t.owner, layer });
     return v;
   };
 
@@ -450,13 +461,13 @@ export async function discoverEmployer(employer, opts = {}) {
   if (v.verified) return out("verified", { layer: "sitemap", ...v });
 
   // 3. JSON-LD JobPosting on the careers page (the listed address, then a sitemap's careers address).
-  ev.layers.push("jsonld");
+  ev.layers.push("careers_page");
   if (!ev.refused) {
     await readOwn(start.href);
     if (!ev.careersFound && careersCandidates[0]) await readOwn(careersCandidates[0]);
   }
-  v = await tryVerify("jsonld");
-  if (v.verified) return out("verified", { layer: "jsonld", ...v });
+  v = await tryVerify("careers_page");
+  if (v.verified) return out("verified", { layer: "careers_page", ...v });
 
   // 4. RSS/Atom job feeds the pages announce.
   ev.layers.push("feed");
