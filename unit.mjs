@@ -7326,10 +7326,10 @@ if (process.features?.typescript) {
     companies: [{ name: "Example Bank", ats: "workday", token: "exbank", enabled: true }],
     jobs: [{ company: "Example Bank", score: 9 }, { company: "Example Bank", score: 3 }, { company: "Uncatalogued Co", score: 9 }], bar: 7,
   });
-  check("natcat: discovery's effort by region — the owner's starting split (NJ 35%, NY+PA 25%, rest of the Northeast 15%, Mid-Atlantic and Southeast 15%, the rest 10%) after discovery's own finds, room a region cannot fill going to the best left; the split moved by the people's places and eligible supply, half at most; the catalogue counted five ways apart", [
+  check("natcat: what goes forward by region — the owner's split (NJ 60%, NY+PA 20%, the rest of the East Coast 15%, national/remote 5%) after discovery's own finds, room a region cannot fill going to the best left; the split moved by the people's places and eligible supply, half at most; the catalogue counted five ways apart", [
     pick.map((r) => r.state), N.sharesFrom([]), moved, N.regionOf("nj"), N.regionOf("Pennsylvania"), N.regionOf(null), fr,
-  ], [["TX", "NJ", "NJ", "NJ", "NY", "PA", "MA", "VA", "NJ", "FL"], N.INITIAL_SHARE,
-      { nj: 0.175, ny_pa: 0.125, northeast: 0.075, midatlantic_southeast: 0.075, other: 0.55 }, "nj", "ny_pa", "other",
+  ], [["TX", "NJ", "NJ", "NJ", "NJ", "NY", "MA", "PA", "VA", "FL"], N.INITIAL_SHARE,
+      { nj: 0.3, ny_pa: 0.1, east_coast: 0.075, other: 0.525 }, "nj", "ny_pa", "other",
       { records: 4, unique_employers: 2, verified_careers_pages: 2, actively_hiring: 1, vacancies: 2, eligible: 1 }]);
   const twenty = N.budget(20000);
   check("natcat: priority only orders reading — an employer far away is read rarely, not dropped; one answering 429s or failing is read less; 20,000 employers fit the free plans", [
@@ -7776,6 +7776,41 @@ if (process.features?.typescript) {
     bar: 7, paths: { greenhouse: { tier: 3, own: 1 } }, held: new Set(["ashby"]),
   });
   check("natcat: four numbers apart by region — cold records, verified careers pages, actively hiring, and actionable vacancies (eligible, not yet sent, on a dedicated adapter; a held system and another state's posting not counted)", [rep.NJ.business_locations, rep.NJ.verified_careers_pages, rep.NJ.actively_hiring, rep.NJ.actionable_vacancies, rep.east_coast.actionable_vacancies], [10, 2, 2, 1, 1]);
+}
+// fc-njsrc: NJ sources in the cold tier (njsources.py) and the 60/20/15/5 allocation with NJ's priority counties.
+{
+  process.env.NATCAT_IMPORT_ONLY = "1";
+  const nc = await import("./natcat.mjs");
+  const { spawnSync } = await import("node:child_process");
+  const py = spawnSync("python3", ["-I", "njsources.py", "--selftest"], { encoding: "utf8" });
+  let st = null;
+  try { st = JSON.parse(py.stdout); } catch { st = null; }
+  check("njsources: the selftest runs (pure Python, no network)", [py.status, st != null], [0, true]);
+  if (st) {
+    check("njsources: IRS exempt organisations — kept with revenue (signal by revenue, NTEE kind), dropped without revenue (no paid staff likely), other states not read", [st.irs, st.drops.irs_eo], [[["SHORE HEALTH INC", "nonprofit_health", 0.95]], { "revenue under $100,000 or not reported (likely no paid staff)": 1 }]);
+    check("njsources: PPP — one record per business (first/second draw folded, larger jobs count kept, ZIP3 only), sole proprietors and 0-1 jobs dropped", [st.ppp, st.drops.sba_ppp], [[["ACME TOOL CORPORATION", 45, 0.8, "088"]], { "same business, another loan (first/second draw)": 1, "sole proprietor, self-employed or independent contractor": 1, "jobs reported 0-1 (no employees beyond the owner)": 1 }]);
+    check("njsources: NPPES — entity type 1 (individuals) never parsed, a single practitioner's organisation and a deactivated NPI dropped, a hospital kept", [st.nppes, st.drops.nppes], [[["SHORE HEALTH INC", "hospital", 0.9]], { "single practitioner's organisation (individual specialty taxonomy)": 1, "deactivated NPI": 1 }]);
+    check("njsources: SEC — an operating company with a recent 10-K kept, an individual filer never", [st.sec, st.drops.sec], [[["Big Pharma Co", "pharmaceutical_preparations", 0.9], null], { "not an operating company (individual, fund or other)": 1 }]);
+    check("njsources: the dedup key — legal suffixes, case and punctuation removed; municipal words off city names", st.norm, ["acme tool", "acme tool", "smith and jones", "toms river", "red bank"]);
+    check("njsources: county_area from city and ZIP3 only — a name in two counties settled by ZIP3, a CDP by its county, a one-county ZIP3 alone, never a guess", st.county, ["Monmouth", "Gloucester", "Bergen", "Middlesex", "Essex", null, "Ocean"]);
+    check("njsources: counties and municipalities as public employers, with their county", st.gov, [["Monmouth County government", "county_government", "Monmouth"], ["Middletown township (municipal government)", "municipal_government", "Monmouth"], ["Red Bank borough (municipal government)", "municipal_government", "Monmouth"]]);
+    check("njsources: the genuine-employer signal — revenue, jobs reported, facility taxonomy; none for no revenue, one job, an individual specialty", st.signal, [0.85, 0, 0.8, 0, ["nursing_care_facility", 0.85], [null, 0]]);
+  }
+  // Allocation: NJ 60 / NY+PA 20 / rest of the East Coast 15 / other 5, NJ's own part by county group.
+  const row = (state, county, score) => ({ source: "cold-overture", state, county, prio: { score } });
+  const q = [row("NJ", "Bergen", 99), row("NJ", "Sussex", 98), row("NJ", "Essex", 97), row("NJ", "Monmouth", 90), row("NJ", "Ocean", 89), row("NJ", "Union", 88), row("NJ", "Mercer", 87), row("NJ", "Middlesex", 86), row("NJ", "Somerset", 85), row("NJ", "Morris", 84), row("NJ", "Warren", 83), row("NJ", "Cape May", 82), row("NJ", "Salem", 81), row("NJ", "Sussex", 80),
+    ...Array.from({ length: 6 }, (_, i) => row(i % 2 ? "NY" : "PA", null, 70 - i)), ...Array.from({ length: 6 }, (_, i) => row("VA", null, 60 - i)), row("CA", null, 50), row("TX", null, 49)];
+  const got = nc.allocate(q, 20);
+  const regions = {};
+  for (const r of got) regions[nc.regionOf(r.state)] = (regions[nc.regionOf(r.state)] ?? 0) + 1;
+  const njCounties = got.filter((r) => r.state === "NJ").map((r) => r.county);
+  check("natcat: 20 places — NJ 12, NY+PA 4, rest of the East Coast 3, other 1; NJ's 12 by county group: the six priority counties first (7 of 12 by share, all 6 held), then around them (Essex, Morris), then the rest", [regions, njCounties.slice(0, 6), njCounties.includes("Essex"), njCounties.includes("Morris")], [{ nj: 12, ny_pa: 4, east_coast: 3, other: 1 }, ["Monmouth", "Ocean", "Union", "Mercer", "Middlesex", "Somerset"], true, true]);
+  const withDemand = nc.allocate(q, 20, nc.INITIAL_SHARE, { demand: new Set(["Bergen"]) }).filter((r) => r.state === "NJ").map((r) => r.county);
+  check("natcat: demand moves a county into the first group (people living there, eligible postings found there): Bergen first", withDemand[0], "Bergen");
+  check("natcat: demand from the people's places and eligible postings, through the cold tier's city -> county table; other states and unknown places ignored", [...nc.njDemand(["Red Bank, NJ", "Township of Edison, New Jersey", "Austin, TX", "Nowhere, NJ", "Red Bank, NJ"], { "red bank": "Monmouth", edison: "Middlesex" })], [["Monmouth", 2], ["Middlesex", 1]]);
+  check("natcat: discovery's own finds still first and never limited by the split", nc.allocate([{ source: "found", state: "CA", prio: { score: 1 } }, ...q], 5).map((r) => r.source)[0], "found");
+  const cold = nc.coldEmployers([JSON.stringify({ name: "Example Shore Health", domain: "shorehealth.test", state: "NJ", source: "overture", class: "health", locations: 3, size: 0, promise: 80, county: "Monmouth", signal: 0.95 })]);
+  check("natcat: the shortlist's county and employer signal carried to the allocation", [cold[0].county, cold[0].signal, nc.countyGroup("Monmouth County"), nc.countyGroup("Hudson"), nc.countyGroup(null)], ["Monmouth", 0.95, "priority", "around", "rest"]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
