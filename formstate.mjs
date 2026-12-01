@@ -72,13 +72,50 @@ export function readFormState(root) {
 }
 
 /** The fields as kept: never a secret, every string capped, empty labels and values dropped. Pure. */
+/**
+ * A label as words: camelCase, snake_case, dots and dashes split, letters
+ * spaced out one by one joined ("S.S.N." -> "ssn"), so "socialSecurityNumber",
+ * "ssn_field", "Social-Security Number" and "S.S.N." all read as what they are.
+ */
+export function labelWords(label) {
+  return String(label ?? "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_\-.:/\\|()[\]{}]+/g, " ")
+    .replace(/\b(?:[a-z] ){1,}[a-z]\b/gi, (m) => m.replace(/ /g, ""))
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Words a label must never carry for its value to be kept (read over the WHOLE label, not its first 300 characters). */
+const NEVER_KEPT_WORDS = /\b(ssn|social ?security|social ?insurance|sin number|tax ?id|tin|itin|date ?of ?birth|dateofbirth|birth ?date|birthdate|birthday|dob|bank ?account|routing ?number|account ?number|credit ?card|debit ?card|card ?number|cvv|cvc|iban|swift|password|passcode|pin|one ?time ?code|verification ?code|security ?code|driver'?s? ?licen[cs]e ?number|passport ?number)\b/;
+
+/** A value that is itself a secret whatever its label says: an SSN shape, nine digits alone, or a payment card number (Luhn). */
+export function secretValue(value) {
+  const v = String(value ?? "").trim();
+  if (/^\d{3}[- ]?\d{2}[- ]?\d{4}$/.test(v)) return true;
+  const digits = v.replace(/[\s-]/g, "");
+  if (/^\d{13,19}$/.test(digits)) {
+    let sum = 0;
+    for (let i = 0; i < digits.length; i++) {
+      let d = Number(digits[digits.length - 1 - i]);
+      if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+      sum += d;
+    }
+    if (sum % 10 === 0) return true;
+  }
+  return false;
+}
+
 export function keepable(fields) {
   const out = [];
   for (const f of Array.isArray(fields) ? fields : []) {
-    const q = String(f?.q ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+    const whole = String(f?.q ?? "").replace(/\s+/g, " ").trim();
+    const q = whole.slice(0, 300);
     const a = String(f?.a ?? "").trim().slice(0, 4000);
     if (!q && !a) continue;
-    if (NEVER_KEPT.test(q)) continue;
+    if (NEVER_KEPT.test(whole) || NEVER_KEPT_WORDS.test(labelWords(whole))) continue;
+    if (secretValue(a)) continue;
     out.push({ q, a, t: String(f?.t ?? "").slice(0, 12) });
   }
   return out.slice(0, 150);

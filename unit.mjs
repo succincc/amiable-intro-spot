@@ -10460,5 +10460,15 @@ if (process.features?.typescript) {
   check("apply: the form's state is kept just before the submit gate (between the gate's mark and the click, still the click alone), never on a rehearsal",
     /if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);\n\s+await submit\.scrollIntoViewIfNeeded\(\{ timeout: 3000 \}\)\.catch\(\(\) => \{\}\);\n\s+await submit\.click\(\{ trial: true, timeout: 4000 \}\)\.catch\(\(\) => \{\}\);\n\s+\{\n\s+const gate = await beforeFinalSubmit\(job, "form"\);/.test(src), true);
 }
+{
+  // formstate.mjs, QA-D3 (held-out): secrets are never kept whatever the label's spelling or length, and a value that is itself a secret is never kept.
+  const ev = await import("./formstate.mjs");
+  const labels = ["Social-Security Number", "ssn_field", "socialSecurityNumber", "dateOfBirth", "S.S.N.", "Birthday", "x".repeat(320) + " SSN", "Tax ID", "Bank routing_number", "PIN"];
+  const values = [{ q: "Notes", a: "123-45-6789" }, { q: "Reference", a: "4111 1111 1111 1111" }, { q: "Reference", a: "123456789" }];
+  const ordinary = [{ q: "Phone", a: "(555) 010-2345" }, { q: "Start date", a: "2027-01-04" }, { q: "Years of experience", a: "6" }, { q: "Postal code", a: "07102" }, { q: "Pinterest profile", a: "none" }, { q: "Martin's team?", a: "Yes" }];
+  check("evidence: secret labels in any spelling, and secret values under any label, are never kept; ordinary answers are",
+    [ev.keepable(labels.map((q) => ({ q, a: "1990-01-01" }))).length, ev.keepable(values).length, ev.keepable(ordinary).length, ev.labelWords("S.S.N."), ev.labelWords("socialSecurityNumber"), ev.secretValue("4111111111111112")],
+    [0, 0, 6, "ssn", "social security number", false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
