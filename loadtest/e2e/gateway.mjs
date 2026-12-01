@@ -20,6 +20,7 @@ export function token(sub, email) {
 }
 
 let signIns = 0;
+const signInsBy = {};
 let proxied = 0;
 // As the real edge does when the database behind it is down (fc-resilience,
 // loadtest/e2e/outage.mjs): 522, "the edge could not reach the server", for
@@ -46,6 +47,7 @@ http
         const u = users.find((x) => x.email === email && x.password === password);
         if (!u) return res.writeHead(400, { "content-type": "application/json" }).end('{"error":"invalid_grant"}');
         signIns++;
+        signInsBy[u.email] = (signInsBy[u.email] ?? 0) + 1;
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: token(u.id, u.email), refresh_token: `rt-${u.id}`, token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: u.id, email: u.email, aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: new Date(0).toISOString() } }));
       }
       // The signed-in person, as Supabase's /auth/v1/user answers (the panel's server functions ask it).
@@ -74,7 +76,7 @@ http
         r.headers.forEach((v, k) => { if (!["content-encoding", "transfer-encoding", "connection"].includes(k)) h[k] = v; });
         return res.writeHead(r.status, h).end(out);
       }
-      if (req.url === "/_stats") return res.writeHead(200).end(JSON.stringify({ signIns, proxied, edge522 }));
+      if (req.url === "/_stats") return res.writeHead(200).end(JSON.stringify({ signIns, proxied, edge522, signInsBy }));
       res.writeHead(404).end();
     } catch (e) {
       res.writeHead(500).end(String(e?.message ?? e));

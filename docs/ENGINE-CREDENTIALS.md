@@ -1,8 +1,17 @@
 # Scoped engine credentials (owner decision: investigate least privilege)
 
-Status, 1 Dec 2026: **design, plus a tested draft of the first database
-step.** Nothing here is in `supabase/migrations`, on main or in production.
-The draft is `docs/drafts/engine_identity.draft.sql` with its test beside it.
+Status, 1 Dec 2026 (fin/eng): **steps 1 and 2 built and tested in
+isolation; step 3 drafted.** Nothing here is on main or in production.
+
+- Step 1, the database: `supabase/migrations/20261208110000_engine_identity.sql`
+  (Lovable activation #23). Empty list as created: every identity answer as
+  before (40 of 40, `loadtest/engine-identity.test.sql`).
+- Step 2, the engine: `enginecreds.mjs`, used by every script that signs in.
+  Inert until the owner sets `ENGINE_EMAIL` / `ENGINE_PASSWORD`: the owner's
+  login is used exactly as before.
+- Step 3, the owner's login loses x-act-as: `docs/drafts/engine_cutover.draft.sql`
+  with its test and rollback beside it. Apply only after the cut-over
+  (section 5) and its preconditions.
 
 ## 1. Today
 
@@ -64,14 +73,14 @@ login**. Not the owner, not a member, no workspace, never used in the panel.
   still serious. Table-level narrowing (step 3) reduces that; it does not
   remove it.
 
-## 3. Steps
+## 3. Steps (the original design; section 3b is what was built)
 
-| Step | What | State |
+| Step | What | State (fin/eng) |
 |---|---|---|
-| 1 | Database: `engine_identity` + the two helpers gain the engine branch. Changes nothing while the table is empty | **draft, tested locally** |
-| 2 | Engine: sign in with `ENGINE_EMAIL` / `ENGINE_PASSWORD` when set; the owner's own round sends `x-act-as: <owner id>` | designed, not built |
-| 3 | Database: the engine's allowlist for owner-only work | designed, not built |
-| 4 | Database: the owner's login loses `x-act-as` | draft below; apply only after cut-over |
+| 1 | Database: `engine_identity` + the two helpers gain the engine branch. Changes nothing while the table is empty | **built**: migration `20261208110000_engine_identity.sql`, tested in isolation |
+| 2 | Engine: sign in with `ENGINE_EMAIL` / `ENGINE_PASSWORD` when set; the owner's own round sends `x-act-as: <owner id>` | **built**: `enginecreds.mjs`, inert until the secrets exist |
+| 3 | Database: the engine's allowlist for owner-only work | **built** in the same migration (section 3b); maintenance stays on the owner's login (`OWNER_RIGHTS`) |
+| 4 | Database: the owner's login loses `x-act-as` | **draft**: `docs/drafts/engine_cutover.draft.sql` (+ test, rollback); apply only after cut-over |
 
 ### Step 1: the draft migration
 
@@ -180,16 +189,104 @@ owner's session (the panel's "act as" goes through server routes with the
 service role; confirm with Lovable), and change the
 `sec-isolation.test.sql` checks "the owner acting for A" to the engine.
 
-## 4. What the owner sets (only when step 2 is built)
+## 3b. As built (fin/eng)
 
-1. In Lovable Cloud's auth, create one user, for example
-   `engine@<your domain>`, with a long random password. Do not approve it as
-   a member. Do not sign in to the panel with it.
-2. In the SQL editor: `insert into public.engine_identity (login_id, note)
-   values ('<that user's id>', 'engine');`
-3. In GitHub, repository secrets: `ENGINE_EMAIL`, `ENGINE_PASSWORD`.
-4. After step 4 is applied: change the owner's own password, and remove
-   `APPLYPILOT_EMAIL` / `APPLYPILOT_PASSWORD` from the repository.
+### The database (step 1 with the allowlist, one migration)
+
+- `public.engine_identity (login_id uuid primary key, note, created_at)`:
+  service role only, row level security with no rule, grants before row
+  level security, no reference to the managed users table (an engine login
+  has no profile row).
+- `public.is_engine()`: a listed login that is **not** also the owner or a
+  member (a person listed by mistake gains nothing).
+- `app_uid()`: production's body with one `or` branch: a listed engine may
+  name an approved member or the owner. `is_active_member()`: one branch: a
+  listed engine validly acting for somebody. A listed engine naming nobody,
+  a pending person, an unknown id or junk is nobody (reads nothing personal).
+- The allowlist (each refused to members, allowed to a listed engine; tested):
+  `engine_owner()` (the owner's person id, so the owner's round is named by
+  id), `engine_members()` (approved members' id and address, never the
+  table), the shared catalogue's writes (`company_candidates.catalogue_owner`,
+  `employer_places.engine_adds`), `save_panel_summary` (still only for the
+  person acted for), `storage_report` (read only: sizes for the round's
+  guard). Everything else owner-only stays the owner's and is refused to the
+  engine (tested: `admin_overview`, `admin_reset_workspace`, `storage_usage`).
+  `is_app_owner()` is never true for the engine.
+
+### The engine (step 2)
+
+- `enginecreds.mjs` decides the login. 103 scripts that signed in by reading
+  `APPLYPILOT_EMAIL` / `APPLYPILOT_PASSWORD` now call `signInBody()` /
+  `login()` / `hasLogin()` (unit check: no script signs in any other way).
+- `ENGINE_EMAIL` and `ENGINE_PASSWORD` unset: the owner's login, nothing
+  asked, nothing changed (unit check).
+- Both set: the first process of a job runs a short probe (engine sign-in,
+  then `rpc/engine_owner`). An answer: `AP_ENGINE=1`, `AP_OWNER_ID`, and the
+  owner's round sends `x-act-as: <owner id>`; one line "sign-in: engine
+  login". No answer (wrong password, no row, database without the
+  migration, a branch run fenced from production): the owner's login as
+  before, one line "engine login not used (why)". Children inherit the
+  answer: asked once per job.
+- The owner's round is decided by person id (`ownerRound()`,
+  `memberActAs()`), never by the header being absent: agent trial, answer
+  and description cache keys, lane keys, review mail, audit and review
+  digests, catalogue and setting jobs, trial pool, UKG test, test fence (unit
+  check: no "no AP_ACT_AS" test left).
+- `OWNER_RIGHTS` (the explicit engine-side allowlist): `archive.mjs`,
+  `storage.mjs`, `usage.mjs`, `rebuild.mjs`, `tenancy.mjs` call owner-only
+  maintenance functions (archive, retention, compaction, storage detail and
+  usage, schema export and report). They keep the owner's own login, in the
+  owner's round only; a member's round never runs on the owner's login. A
+  session handed by `forusers.mjs` for the engine is never used for them.
+- `forusers.mjs` reads the member list through `engine_members()` on the
+  engine login.
+- Portal passwords: a member's new portal account no longer gets the owner's
+  panel password (it was, in members' rounds: a member could read the
+  owner's password from their own saved account); the engine's password is
+  never one.
+- Workflows: every job given the owner's sign-in is given `ENGINE_EMAIL` and
+  `ENGINE_PASSWORD` beside it, main-only, also on the read-only verify path
+  (`wfcheck.mjs` rule "engine").
+- Not changed: `src/lib/enginekey.server.ts` (the panel's routes use the
+  engine key and the service role, not this login); owner-as-person uses of
+  `APPLYPILOT_EMAIL` (own addresses in mail, USAJOBS key address, the test
+  fence's owner address) and the public-log name key in `quiet.mjs`
+  (derived from `APPLYPILOT_PASSWORD`; it changes the `employer-xxxxx` labels
+  if that secret is ever removed).
+
+### Before step 3 (the owner's login loses x-act-as)
+
+1. `storage.mjs` acts for each person on the owner's login (its per-person
+   storage reports): move that part to the engine login (it reads only), or
+   keep step 3 back.
+2. Confirm with Lovable that the panel never sends `x-act-as` with the
+   owner's own session (its "act as" uses server routes with the service
+   role).
+3. Change `loadtest/sec-isolation.test.sql`'s "the owner acting for A" checks
+   to the engine, and add `docs/drafts/engine_cutover.draft.test.sql` to
+   loadtest.yml.
+4. One full day with every workflow's line saying "sign-in: engine login".
+
+## 4. What the owner sets (after #23 is applied and step 2 is on main)
+
+1. In Lovable Cloud (Users), create one user, for example
+   `engine@<your domain>` (not a reserved test domain), with a long random
+   password (32+ characters). Do not approve it as a member, do not make it
+   the owner, never sign in to the panel with it.
+2. Copy that user's id. In the SQL editor:
+   `insert into public.engine_identity (login_id, note) values ('<that id>', 'engine');`
+3. Check: `select public.is_engine()` is false for you in the SQL editor
+   (nobody is signed in there), and
+   `select count(*) from public.engine_identity` is 1.
+4. In GitHub (Settings, Secrets, Actions): `ENGINE_EMAIL`, `ENGINE_PASSWORD`.
+5. Verify: the next round's log says `sign-in: engine login (the owner's
+   round acts for the owner by id)`; one verify round on main (read only).
+   A round that says "engine login not used (...)" ran on the owner's login
+   as before; the reason says what to fix.
+6. After a full day and the preconditions above: apply step 3
+   (`docs/drafts/engine_cutover.draft.sql`) as a migration, then change the
+   owner's own password. Keep `APPLYPILOT_EMAIL` / `APPLYPILOT_PASSWORD` in
+   GitHub while `OWNER_RIGHTS` jobs need them.
 
 ## 5. Cut-over with no downtime
 

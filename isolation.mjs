@@ -19,6 +19,7 @@
  * PASS or FAIL with counts; no id, name or value is printed (public logs).
  * Exits 1 on any failure. Run by tenancy.yml.
  */
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -33,7 +34,7 @@ export function subjectOf(token) {
 async function main() {
   const results = [];
   const record = (name, ok, said) => { results.push({ name, ok }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${said ? ` (${said})` : ""}`); };
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const token = (await sign.json()).access_token;
   const owner = subjectOf(token);

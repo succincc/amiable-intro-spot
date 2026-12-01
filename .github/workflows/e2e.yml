@@ -33,7 +33,7 @@ on:
         required: false
         default: "false"
       scenarios:
-        description: "Certification scenarios after the sizes (loadtest/e2e/scenarios.mjs): none, all, or names, comma-separated: ai-quota, signin-refused, session-expired, start-stop, key-rotation, backup-restore, fair-share, sustained, stop-at-submit, cap-at-submit, uncertain-after-submit, killed-mid-submit, signal-at-submit"
+        description: "Certification scenarios after the sizes (loadtest/e2e/scenarios.mjs): none, all, or names, comma-separated: ai-quota, signin-refused, session-expired, start-stop, key-rotation, backup-restore, fair-share, sustained, stop-at-submit, cap-at-submit, uncertain-after-submit, killed-mid-submit, signal-at-submit; by name only: engine-login"
         required: false
         default: "none"
       scenario_people:
@@ -54,6 +54,10 @@ on:
         default: "false"
       with_migrations:
         description: "Every migration since the baseline applied first, as production has them, with a spread of fit adjustments on every posting (ranking certification): true or false"
+        required: false
+        default: "false"
+      engine_login:
+        description: "Scoped engine credentials: every round with the engine login provisioned (needs with_migrations; the cut-over path, docs/ENGINE-CREDENTIALS.md): true or false"
         required: false
         default: "false"
 
@@ -81,6 +85,7 @@ jobs:
       POSTGREST_BIN: ${{ github.workspace }}/../postgrest
       E2E_MIGRATIONS: ${{ github.event.inputs.with_migrations == 'true' && '1' || '' }}
       E2E_FIT_RANK: ${{ github.event.inputs.with_migrations == 'true' && '1' || '' }}
+      E2E_ENGINE: ${{ github.event.inputs.engine_login == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       # 22: the app's test runner (vitest 5) needs it; the engine runs on it too.

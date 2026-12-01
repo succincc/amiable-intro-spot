@@ -10,6 +10,7 @@
 //
 // Read only. Built for the throughput review of 30 Nov (no application was
 // sent by a timed round after 20:30 UTC): where the unsent ones stand.
+import { signInBody } from "./enginecreds.mjs";
 import { hideNames } from "./quiet.mjs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -178,7 +179,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

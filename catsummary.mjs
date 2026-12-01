@@ -20,6 +20,7 @@
  * Writes only with APPLY=true, through save_panel_summary; feature-detected:
  * on a database without it, it counts and says so. Prints counts only.
  */
+import { login, ownerRound } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -90,7 +91,8 @@ export function summaryBody({ asOf, mine, catalogue = null }) {
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();
 if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
   const env = process.env;
-  const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON, APPLYPILOT_EMAIL: EMAIL, APPLYPILOT_PASSWORD: PASSWORD } = env;
+  const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
+  const { email: EMAIL, password: PASSWORD } = login(env);
   if (!SUPABASE_URL || !ANON || !EMAIL || !PASSWORD) { console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD."); process.exit(1); }
   const APPLY = env.APPLY === "true";
   const ACT_AS = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};
@@ -121,7 +123,7 @@ if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
     applications_submitted: await count(`jobs?select=id&${SENT}`),
   };
   let catalogue = null;
-  if (!env.AP_ACT_AS) {
+  if (ownerRound(env)) {
     // The owner's round: the shared catalogue.
     const [stats] = (await db("v_candidate_stats?select=total,pending,resolved,failed,skipped").catch(() => null)) ?? [];
     const candidates = {

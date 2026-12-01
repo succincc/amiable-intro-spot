@@ -43,6 +43,7 @@
  *
  * Counts only in the log: never a question, an answer or an employer.
  */
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
@@ -788,7 +789,7 @@ export async function signedIn() {
   let sign = null;
   // The sign-in is asked again on a gateway's timeout (5xx), waiting longer each time.
   for (let i = 0; i < 2; i++) {
-    sign = await fetch(`${URL0}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }), signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    sign = await fetch(`${URL0}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: signInBody(), signal: AbortSignal.timeout(60_000) }).catch(() => null);
     if (sign?.ok || (sign && sign.status < 500)) break;
     if (i < 1) await new Promise((r) => setTimeout(r, 15_000));
   }

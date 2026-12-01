@@ -20,6 +20,7 @@
 //
 // Free: a public-repo runner, public feeds, the free Gemini tier.
 
+import { login, signInEmail } from "./enginecreds.mjs";
 import { normalizeEmployment, employmentVerdict } from "./employment.mjs";
 import { isBlocked } from "./blocked.mjs";
 import { useOwnKey } from "./ownkey.mjs";
@@ -34,8 +35,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 const MAX = Number(process.env.MAX || 30);
 const GAP_MS = Number(process.env.GAP_SECONDS || 8) * 1000;
 const WRITE = process.env.WRITE !== "false"; // false: look and report only

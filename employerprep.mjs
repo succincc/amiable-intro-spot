@@ -16,6 +16,7 @@
 // owner's, which every runner signs in with); members read it.
 // Logs: counts only; employers as employer-xxxxx; no address ever printed.
 
+import { hasLogin, signInBody } from "./enginecreds.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -56,8 +57,8 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   const SUPABASE_URL = process.env.SUPABASE_URL;
   const ANON_KEY = process.env.SUPABASE_ANON_KEY;
   const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) { console.error("Missing sign-in settings."); process.exit(1); }
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) { console.error("Missing sign-in settings."); process.exit(1); }
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) { console.log(`employer history: not signed in (${sign.status}); nothing done`); process.exit(0); }
   const ACCESS = (await sign.json()).access_token;
   const db = async (path, init = {}) => {

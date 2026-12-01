@@ -9,6 +9,7 @@
  *
  * Run for each person by forusers.mjs, as crumbs.mjs is.
  */
+import { memberActAs, signInBody } from "./enginecreds.mjs";
 import { allRows } from "./pages.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { evidence } from "./evidence.mjs";
@@ -24,7 +25,7 @@ async function signIn() {
   const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!res.ok) throw new Error(`Sign-in failed ${res.status}`);
   ACCESS = (await res.json()).access_token;
@@ -78,9 +79,9 @@ async function main() {
     // ordered. Under the lower bar nothing should ever go.
     const band = sent.filter((j) => j.score != null && j.score < cfg.auto_apply_score && j.score >= (cfg.review_score ?? 0));
     const below = sent.filter((j) => j.score != null && cfg.review_score != null && j.score < cfg.review_score);
-    console.log(`the bar for sending unasked is ${cfg.auto_apply_score}, for holding to review ${cfg.review_score}; sent from the held band: ${band.length} of ${sent.length}${process.env.AP_ACT_AS ? "" : " (the owner's standing order sends it)"}; sent from under both: ${below.length}`);
+    console.log(`the bar for sending unasked is ${cfg.auto_apply_score}, for holding to review ${cfg.review_score}; sent from the held band: ${band.length} of ${sent.length}${memberActAs() ? "" : " (the owner's standing order sends it)"}; sent from under both: ${below.length}`);
     if (below.length) { console.log(`WRONG: ${below.length} job(s) sent that were rated under the bar for even a look`); process.exitCode = 1; }
-    if (band.length && process.env.AP_ACT_AS) {
+    if (band.length && memberActAs()) {
       const fresh = band.filter((j) => Date.now() - new Date(j.applied_at ?? 0).getTime() < 24 * 3_600_000).length;
       // Their own press of "queue" sends one too, so this is said, not failed.
       if (fresh) console.log(`  ${fresh} of those in the last day: by this person's own yes, or something to look into`);
@@ -162,7 +163,7 @@ async function main() {
       if (!L || typeof L !== "object") continue;
       rounds++;
       for (const [who, v] of Object.entries(L)) {
-        if ((process.env.AP_ACT_AS ? "other" : "owner") !== who.split(":")[0]) continue;
+        if ((memberActAs() ? "other" : "owner") !== who.split(":")[0]) continue;
         lanes++;
         if (v?.local_model) withLocal++;
         sent += Number(v?.sent) || 0;
@@ -201,7 +202,7 @@ async function main() {
   }
 
   // One line that says it all, for whoever reads only the end.
-  console.log(`DIGEST ${process.env.AP_ACT_AS ? "another person" : "owner"}: ${JSON.stringify(digest)}`);
+  console.log(`DIGEST ${memberActAs() ? "another person" : "owner"}: ${JSON.stringify(digest)}`);
   if (failures.length) {
     for (const f of failures) console.log(`WRONG: ${f}`);
     process.exitCode = 1;

@@ -28,6 +28,7 @@
  * JSON and the report as Markdown to the run's summary
  * (GITHUB_STEP_SUMMARY). Prints counts only.
  */
+import { actAsFor, signInBody } from "./enginecreds.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -332,19 +333,19 @@ async function main() {
   } catch { cache = null; }
 
   // The database: one sign-in, each person through x-act-as.
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const token = (await sign.json()).access_token;
   const base = { apikey: ANON, Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
   const db = async (p, actAs, init = {}) => {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/${p}`, { ...init, headers: { ...base, ...(actAs ? { "x-act-as": actAs } : {}), ...(init.headers || {}) } });
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/${p}`, { ...init, headers: { ...base, ...(actAsFor(actAs) ? { "x-act-as": actAsFor(actAs) } : {}), ...(init.headers || {}) } });
     if (!r.ok) throw new Error(`DB ${r.status}`);
     const t = await r.text();
     return t ? JSON.parse(t) : null;
   };
   const count = async (p, actAs) => {
     try {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/${p}`, { method: "HEAD", headers: { ...base, ...(actAs ? { "x-act-as": actAs } : {}), Prefer: "count=exact" } });
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/${p}`, { method: "HEAD", headers: { ...base, ...(actAsFor(actAs) ? { "x-act-as": actAsFor(actAs) } : {}), Prefer: "count=exact" } });
       return r.ok ? Number(String(r.headers.get("content-range") ?? "").split("/")[1]) : null;
     } catch { return null; }
   };

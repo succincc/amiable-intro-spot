@@ -18,6 +18,7 @@
 // person "First Name".
 // ============================================================================
 
+import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
 import { employmentVerdict } from "./employment.mjs";
 import { postedFrom } from "./postdate.mjs";
@@ -118,8 +119,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 const MAX_JOBS = parseInt(process.env.MAX_JOBS || "25", 10);
 
 // A lane may be one of several runners working the same kind of portal at
@@ -2267,10 +2268,9 @@ async function buildResumePdf(context, text, profile, jobId) {
 let EMPLOYMENT_WANT = { types: null, unknown: true };
 
 function portalPassword(rules = {}) {
-  // The owner's own panel password only in the owner's own round (no AP_ACT_AS): a
-  // member's portal account always gets a password made for it, never the owner's,
-  // which the member could otherwise read back from their own saved account.
-  const own = process.env.AP_ACT_AS ? "" : String(AP_PASSWORD ?? "");
+  // The owner's own panel password (never the engine login's), and only in
+  // the owner's own round: a member's portal account gets its own password.
+  const own = ownerRound() ? String(process.env.APPLYPILOT_PASSWORD ?? "") : "";
   // Sixteen at least: a Workday portal refused a shorter one in its own
   // words, "password must include a minimum of 16 characters", twice a
   // round for three rounds. One made here is twenty, unless the portal
@@ -6307,7 +6307,7 @@ const USED_CODES = new Set();
 /** The strict way (vcode.mjs): the engine records its own step, then waits for that portal's own mail only. Counts are printed, never the code. */
 async function strictCodeOrLink(host, since, timeoutMs, want) {
   const { noteAccountStep, awaitCode } = await import("./vcode.mjs");
-  const personId = process.env.AP_ACT_AS || "self";
+  const personId = memberActAs() || "self";
   const startedAt = Number(since) || Date.now();
   noteAccountStep({ personId, portalDomain: host, at: startedAt });
   const got = await awaitCode({ personId, portalDomain: host, startedAt, timeoutMs });
@@ -9550,7 +9550,7 @@ let PICKS_TABLE = true;
 const AI_LEFT = new Map();
 const AI_SPENT_MARK = "[waiting on the free model allowance]";
 function pickKeyFor(q, options, job) {
-  return pickKey({ question: q, options, company: job?.company ?? "", person: process.env.AP_ACT_AS || "owner", employerSpecific: isEmployerSpecific(q, job?.company) });
+  return pickKey({ question: q, options, company: job?.company ?? "", person: memberActAs() || "owner", employerSpecific: isEmployerSpecific(q, job?.company) });
 }
 async function loadPicks(since) {
   const rows = await allRows(db, `answer_picks?created_at=gte.${encodeURIComponent(new Date(since).toISOString())}&select=pick_key,answer&order=pick_key.asc`, 8000).catch(() => { PICKS_TABLE = false; return []; });
@@ -16667,7 +16667,7 @@ const main = async () => {
   // try something is the owner's own decision about the owner's own
   // applications. It was also going down the line and filling forms, ready
   // to submit, for a person whose autopilot was off.
-  if (process.env.RESPECT_AUTOPILOT === "true" || process.env.AP_ACT_AS) {
+  if (process.env.RESPECT_AUTOPILOT === "true" || memberActAs()) {
     // A rehearsal, started by hand, on the boards that ask for no account
     // and mail nothing until a form is sent: forms are filled and read, and
     // nothing is submitted, so what would stop this person's applications
@@ -16706,7 +16706,7 @@ const main = async () => {
   {
     const cap = trialCap(process.env.AGENT_TRIAL);
     if (cap) {
-      const mine = !process.env.AP_ACT_AS || process.env.AGENT_TRIAL_PEOPLE === "everyone";
+      const mine = ownerRound() || process.env.AGENT_TRIAL_PEOPLE === "everyone";
       const timed = process.env.RESPECT_AUTOPILOT === "true";
       console.log(`fall-back reader trial: at most ${cap} posting(s) in this run${timed ? "; not in a timed round, so none here" : mine ? "" : "; in the owner's own round only, so none in this one"}${DRY_RUN ? " (a rehearsal: filled, never sent)" : ""}`);
       if (mine && !timed) used(COUNTED.trialCap, cap);
@@ -17230,7 +17230,7 @@ const main = async () => {
   // round that sends for real.
   // It is the owner's order about the owner's own search. Anyone else's
   // middle band stays held for their yes: their bar is theirs.
-  if (process.env.SEND_REVIEW !== "false" && !DRY_RUN && LEADS_THE_ROUND && !process.env.AP_ACT_AS) {
+  if (process.env.SEND_REVIEW !== "false" && !DRY_RUN && LEADS_THE_ROUND && ownerRound()) {
     const moved =
       (await db("jobs?status=eq.review", {
         method: "PATCH",
@@ -18214,7 +18214,7 @@ const main = async () => {
       // before another's write and wrote after it erased that lane's entry.
       // So: write, wait past the time another lane's read and write take,
       // read back, and write again while this lane's entry is missing.
-      const key = laneKey(LANE_NAME, process.env.AP_ACT_AS);
+      const key = laneKey(LANE_NAME, memberActAs() || undefined);
       let kept = false;
       for (let i = 0; i < 5 && !kept; i++) {
         const [cur] = (await db(`runs?id=eq.${run.id}&select=detail`).catch(() => [])) ?? [];

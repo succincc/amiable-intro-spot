@@ -34,6 +34,7 @@
 // as forusers.mjs does; people are counted, never named. Counts and sizes
 // only are printed: an archive's contents go only to the person's own path
 // in the private store.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -877,7 +878,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const session = await sign.json();

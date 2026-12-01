@@ -33,6 +33,7 @@
 // for it is asked for the same role (boardtenant.mjs). Switched off, the
 // pass still counts what the wider reading would have found, and changes
 // nothing by it.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
 import { employerKey, employerForms } from "./samejob.mjs";
@@ -147,7 +148,7 @@ export function routeRow(job, route, record = null) {
 }
 
 async function main() {
-  await auth({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }, "password");
+  await auth(JSON.parse(signInBody()), "password");
   const there = await db("board_routes?select=job_id&limit=1").then(() => true, () => false);
   if (!there) {
     console.log("board routes: the table is not in this database yet (migration 20261130110000); nothing changed");

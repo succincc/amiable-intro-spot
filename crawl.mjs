@@ -15,6 +15,7 @@
 // request at a time, as the archive asks. Nothing is printed but counts.
 
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { login, signInEmail } from "./enginecreds.mjs";
 import { allRows } from "./pages.mjs";
 import "./quiet.mjs";
 process.env.FEEDS_IMPORT_ONLY = "1";
@@ -25,8 +26,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 const APPLY = process.env.APPLY === "true";
 const MAX_CHECK = Number(process.env.MAX_CHECK || 300);
 const UA = "ApplyNow/1.0 (job search tool; a few index pages a day)";

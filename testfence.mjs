@@ -17,6 +17,8 @@
 /** Reserved by RFC 2606 / RFC 6761: never a real mailbox or a real site. */
 const RESERVED = /(^|\.)(test|example|invalid|localhost)$|^example\.(com|net|org)$/i;
 
+import { ownerRound } from "./enginecreds.mjs";
+
 const listOf = (s) => String(s ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
 
 /** The domain part of an address ("" where none). */
@@ -63,7 +65,7 @@ export function fenceFor({ env = process.env, signInEmail = null, profileEmail =
   if (env.AP_TEST_ACCOUNT === "1") return true;
   if (isTestEmail(signInEmail, env) || isTestEmail(profileEmail, env)) return true;
   // The runner's own login, when it is the one whose round this is.
-  return !env.AP_ACT_AS && isTestEmail(env.APPLYPILOT_EMAIL, env);
+  return ownerRound(env) && isTestEmail(env.APPLYPILOT_EMAIL, env);
 }
 
 /** The process's hold, and what it refused (counts only). */

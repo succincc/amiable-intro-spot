@@ -48,6 +48,7 @@
  *
  * Counts only in what it prints: see quiet.mjs.
  */
+import { memberActAs, signInBody } from "./enginecreds.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -987,7 +988,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
@@ -1025,7 +1026,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
 
   // What the last run knew, sealed. What every person's round shares (the
   // robots files, kept a day) is kept apart from what is each person's own.
-  const file = STATE_DIR ? `${STATE_DIR}/discover-${tagOf(process.env.AP_ACT_AS)}.bin` : "";
+  const file = STATE_DIR ? `${STATE_DIR}/discover-${tagOf(memberActAs() || undefined)}.bin` : "";
   const robotsFile = STATE_DIR ? `${STATE_DIR}/discover-robots.bin` : "";
   let state = file && STATE_KEY && fs.existsSync(file) ? unseal(fs.readFileSync(file), STATE_KEY) : null;
   if (!state) state = { v: 1 };
@@ -1160,7 +1161,7 @@ async function round({ started, db, count, record, dbKbSoFar }) {
         await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ ats: r.ats, token: r.token, pod: r.pod ?? null, site: r.site ?? null, name: site?.name ?? r.token, enabled: true, careers_url: site?.url ?? null, last_error: null }]) });
         handed.board++;
         known();
-      } else if (h.id && process.env.AP_ACT_AS) {
+      } else if (h.id && memberActAs()) {
         // The shared list is the owner's to write (its row-level security):
         // the owner's round, first in every run, hands it on for everyone.
         handed.owners++;

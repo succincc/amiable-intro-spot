@@ -14,6 +14,7 @@
 //
 // Free: a public-repo runner and public pages.
 
+import { login, signInEmail } from "./enginecreds.mjs";
 import { guardLogs, hideNames, shape } from "./quiet.mjs";
 import { FRESH_MS } from "./fresh.mjs";
 import { nearPattern } from "./near.mjs";
@@ -26,8 +27,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 const APPLY = process.env.APPLY === "true"; // off: look and report, write nothing
 const MAX_EMPLOYERS = Number(process.env.MAX_EMPLOYERS || 60);
 const TITLES_PER_EMPLOYER = Number(process.env.TITLES_PER_EMPLOYER || 5);

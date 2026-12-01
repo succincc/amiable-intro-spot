@@ -18,6 +18,7 @@
  *
  * Run by audit.yml with only=review.
  */
+import { memberActAs, ownerRound, signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { employerKey, jobKey } from "./samejob.mjs";
 
@@ -94,7 +95,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, ...ACT_AS, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
@@ -227,7 +228,7 @@ async function main() {
   // 3b. Each other person's list of boards against the owner's: every board
   // the owner's list gains is meant to be copied into everyone's (the panel's
   // tick calls catalogue_sync, and ignores its failure). Owner's round only.
-  if (!process.env.AP_ACT_AS) {
+  if (ownerRound()) {
     try {
       const keyOf = (c) => `${c.ats}|${String(c.token ?? "").toLowerCase()}|${String(c.site ?? "").toLowerCase()}`;
       const mineRows = await all("companies?enabled=not.is.false&select=id,ats,token,site,created_at");
@@ -303,7 +304,7 @@ async function main() {
   //    searched for? If so, one page per employer per round catches every
   //    new posting whatever its title, where the title search reaches each
   //    title only once in several days. Shapes only: no employer is named.
-  if (!process.env.AP_ACT_AS) try {
+  if (ownerRound()) try {
     const wd = (await db("companies?ats=eq.workday&enabled=eq.true&select=token,pod,site&order=last_pulled.desc.nullslast&limit=12")) ?? [];
     const daysOf = (s) => { const m = String(s ?? "").toLowerCase().match(/(today|yesterday|(\d+)(\+)?\s+days?\s+ago)/); return !m ? null : m[1] === "today" ? 0 : m[1] === "yesterday" ? 1 : Number(m[2]) + (m[3] ? 1 : 0); };
     const res = [];
@@ -321,7 +322,7 @@ async function main() {
     digest.workday_newest_first = res.filter((r) => r.newest_first).length + " of " + res.filter((r) => r.page).length;
   } catch (e) { console.log(`Workday order: not read (${String(e?.message ?? e).slice(0, 60)})`); }
 
-  console.log(`REVIEW ${process.env.AP_ACT_AS ? "another person" : "owner"}: ${JSON.stringify(digest)}`);
+  console.log(`REVIEW ${memberActAs() ? "another person" : "owner"}: ${JSON.stringify(digest)}`);
 }
 
 if (process.env.REVIEW_IMPORT_ONLY !== "1") main().catch((e) => { console.error(`review failed: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

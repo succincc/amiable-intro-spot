@@ -18,6 +18,7 @@
 //
 //   RESOLVE_RUN_FROM=2026-11-30T23:39:55Z RESOLVE_RUN_TO=2026-12-01T00:30:05Z node rootcause.mjs
 
+import { actAsFor, hasLogin, signInBody } from "./enginecreds.mjs";
 import { aliasFor, guardLogs, hideNames } from "./quiet.mjs";
 import { discoverEmployer, makeClient, verifyFeeds, netError } from "./employerintel.mjs";
 import { baseDomain } from "./atsid.mjs";
@@ -178,16 +179,16 @@ async function main() {
   const CONC = Math.max(1, Number(process.env.ROOTCAUSE_CONCURRENCY || 32));
   const BUDGET_MS = Number(process.env.BUDGET_MINUTES || 40) * 60_000;
   const CC_MAX = Number(process.env.CC_MAX || 150);
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) {
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) {
     console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD.");
     process.exit(1);
   }
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`sign-in failed ${sign.status}`);
   // One sign-in: the run is shorter than a token's life.
   const token = (await sign.json()).access_token;
   const db = async (path, init = {}, actAs = null) => {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(actAs ? { "x-act-as": actAs } : {}), ...(init.headers ?? {}) } });
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(actAsFor(actAs) ? { "x-act-as": actAsFor(actAs) } : {}), ...(init.headers ?? {}) } });
     if (!res.ok) throw new Error(`DB ${res.status}`);
     const text = await res.text();
     return text ? JSON.parse(text) : null;

@@ -19,6 +19,7 @@
 //
 // The log is public: counts only; never an employer's name, domain or note.
 
+import { hasLogin, signInBody } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { failureClass, failureCounts, storedFailure, CLASSES } from "./failclass.mjs";
 guardLogs();
@@ -51,11 +52,11 @@ export function recheckPick(rows, budget) {
 }
 
 async function main() {
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL) { console.error("failaudit: SUPABASE_URL, SUPABASE_ANON_KEY and the owner's sign-in are needed"); process.exit(2); }
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin(process.env, { password: false })) { console.error("failaudit: SUPABASE_URL, SUPABASE_ANON_KEY and the owner's sign-in are needed"); process.exit(2); }
   const mode = process.argv[2] ?? "report";
   const cfg = plan();
   const started = Date.now();
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON_KEY, "Content-Type": "application/json" }, body: signInBody() });
   if (!sign.ok) throw new Error(`sign-in ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
   const db = async (path, init = {}) => {

@@ -31,6 +31,7 @@
 //
 // Counts only in the log: never a link, an employer, a question or a value.
 // ============================================================================
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence } from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
@@ -238,7 +239,7 @@ export function laneLines(c) {
 export async function restDb(env = process.env, fetchImpl = fetch) {
   const url = env.SUPABASE_URL;
   const anon = env.SUPABASE_ANON_KEY;
-  const sign = await fetchImpl(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetchImpl(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`sign-in failed ${sign.status}`);
   const headers = { apikey: anon, ...(env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {}), Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
   const req = async (path, init = {}) => {

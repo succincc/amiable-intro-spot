@@ -31,6 +31,7 @@
 //
 // Free: a public-repo runner, public pages, the free Gemini tier.
 
+import { login, signInEmail } from "./enginecreds.mjs";
 import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untrusted.mjs";
 import { allRows } from "./pages.mjs";
 import { useOwnKey } from "./ownkey.mjs";
@@ -44,8 +45,8 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 const APP_URL = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, "");
 const ENGINE_KEY = process.env.ENGINE_API_KEY;
 // SUSPENDED (1 Dec 2026, security finding lov_finding_78e9fe5431274fd8): nothing is sent to an

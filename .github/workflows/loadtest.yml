@@ -408,6 +408,9 @@ jobs:
             psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
+          # Scoped engine credentials (20261208110000): with the list empty, 40 of 40 identity answers as before;
+          # a listed engine acts only for an approved member or the owner as a person, never with owner rights.
+          psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/engine-identity.test.sql 2>&1 | grep -E "ok: list empty: [0-9]|ok: (listed|allowlist|not allow|a member|the engine|owner path)|FAILED|engine-identity"
           # The database advisor's families as catalogue facts (docs/SECURITY-ADVISORIES.md): a new function or table that adds to one fails here.
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/advisories.test.sql
           # A booking moves one step at a time (deep scan lov_finding_77fdff5770e402a1): a person's own write cannot skip to booked.
@@ -454,6 +457,7 @@ jobs:
           done
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
+          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/engine-identity.test.sql 2>&1 | grep -E "ok: list empty: [0-9]|FAILED|engine-identity"
           psql -U postgres -d apn_part_rm -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql 2>&1 | grep -E "NOTICE|FAIL"
           awk '/create or replace function public.questionnaire_reconsider/,/^\$\$;/' supabase/migrations/20261129170000_fact_gate.sql | sed 's/public\.questionnaire_reconsider(/public.questionnaire_reconsider_old(/' | psql -U postgres -d apn_part_memo -q -v ON_ERROR_STOP=1
           psql -U postgres -d apn_part_memo -v ON_ERROR_STOP=1 -qtA -f loadtest/reconsider-memo.test.sql

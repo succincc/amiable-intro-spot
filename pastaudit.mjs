@@ -17,6 +17,7 @@
 // The audit's rows stay in the database, for the person alone; this prints
 // counts, kinds and the profile's field names only, never a question, an
 // answer, an employer or a value. Nothing is sent, resent or moved.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
 import { heldFacts, statementsFrom, FACT_ITEM } from "./factgate.mjs";
@@ -47,7 +48,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

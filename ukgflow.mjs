@@ -21,6 +21,8 @@
 //   - Each board's password is generated for it alone (never the person's
 //     own) and saved sealed in site_accounts.
 
+import { memberActAs } from "./enginecreds.mjs";
+
 export const HUMAN_CHECK = /recaptcha|hcaptcha|turnstile|arkoselabs|funcaptcha|friendlycaptcha|frc-captcha|datadome|perimeterx|px-captcha|captcha/i;
 
 /**
@@ -36,7 +38,7 @@ export const HUMAN_CHECK = /recaptcha|hcaptcha|turnstile|arkoselabs|funcaptcha|f
 export function ukgAccountsAllowed({ env = process.env, dryRun = false, createAccounts = false } = {}) {
   if (env.UKG_ACCOUNTS !== "1") return { go: false, why: "off" };
   if (env.UKG_ACCOUNT_TEST === "1") {
-    if (env.AP_ACT_AS) return { go: false, why: "the controlled test is the owner's only" };
+    if (memberActAs(env)) return { go: false, why: "the controlled test is the owner's only" };
     if (!dryRun) return { go: false, why: "the controlled test runs only as a rehearsal" };
     return { go: true, why: "the owner's controlled test", test: true };
   }

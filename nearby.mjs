@@ -10,14 +10,15 @@
 // before it is sent, and nothing is printed but counts. Free, no key.
 
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
+import { login, signInEmail } from "./enginecreds.mjs";
 import { allRows } from "./pages.mjs";
 import "./quiet.mjs";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 // Whose round this is, when the runner is doing somebody else's: see forusers.mjs.
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 const APPLY = process.env.APPLY === "true";
 // How many new employers one run hands to the resolver. It was 400 a week
 // against 2,283 the map knows within reach: a month to hear of them all,

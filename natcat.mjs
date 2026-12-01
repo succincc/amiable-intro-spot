@@ -40,6 +40,7 @@
 //   node natcat.mjs           report: what would be added (APPLY=true adds)
 //
 // Counts only are printed: never an employer, a title or a place below a state.
+import { hasLogin, signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import zlib from "node:zlib";
 import { allRows } from "./pages.mjs";
@@ -763,14 +764,14 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   const APPLY = process.env.APPLY === "true";
   const DAYS = Number(process.env.CATALOGUE_DAYS || 14);
   const WANT = String(process.env.CATALOGUE_SOURCES || "found,fdic,ipeds").split(",").map((s) => s.trim()).filter(Boolean);
-  if (!SUPABASE_URL || !ANON_KEY || !process.env.APPLYPILOT_EMAIL || !process.env.APPLYPILOT_PASSWORD) {
+  if (!SUPABASE_URL || !ANON_KEY || !hasLogin()) {
     console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD.");
     process.exit(1);
   }
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;

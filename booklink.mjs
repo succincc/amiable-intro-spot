@@ -42,6 +42,7 @@
 // is typed, where it goes or which time is taken.
 //
 // Counts only: this log is public.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { captchaSeen } from "./humancheck.mjs";
 import { FIELD_SELECTOR } from "./formkit.mjs";
@@ -306,7 +307,7 @@ async function session(env = process.env) {
   const url = env.SUPABASE_URL;
   const anon = env.SUPABASE_ANON_KEY;
   const actAs = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};
-  const sign = await fetch(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${url}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: anon, ...actAs, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
   const read = async (path) => {

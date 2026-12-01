@@ -36,6 +36,7 @@
  *
  *   APPLY=true QUICK_STATE_FILE=… QUICK_STATE_KEY=… node quick.mjs
  */
+import { actAsFor, signInBody } from "./enginecreds.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -435,12 +436,12 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const ACCESS = (await sign.json()).access_token;
   const dbFor = (who) => async (path, init = {}) => {
-    const as = who ? { "x-act-as": who } : {};
+    const as = actAsFor(who) ? { "x-act-as": actAsFor(who) } : {};
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: ANON_KEY, ...as, Authorization: `Bearer ${ACCESS}`, "Content-Type": "application/json", ...(init.headers || {}) } });
     if (!res.ok) throw new Error(`DB ${res.status}`);
     if (init.method === "HEAD") return res.headers.get("content-range");

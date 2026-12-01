@@ -34,6 +34,7 @@
  *
  *   node forusers.mjs wdplaces.mjs        (APPLY=true writes; otherwise counts only)
  */
+import { login } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { readLocation, nearest } from "./geo.mjs";
 import { workdayDetailUrl, workdayPlaces, betterLocation, vague, namesFewer } from "./placing.mjs";
@@ -236,7 +237,8 @@ export async function resolvePass({ jobs, home, cfg, homeState, reader, cache, w
 // ---------------------------------------------------------------------------
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();
 if (isMain && env.WDPLACES_IMPORT_ONLY !== "1") {
-  const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON, APPLYPILOT_EMAIL: EMAIL, APPLYPILOT_PASSWORD: PASSWORD } = env;
+  const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
+  const { email: EMAIL, password: PASSWORD } = login(env);
   const APPLY = env.APPLY === "true";
   if (!SUPABASE_URL || !ANON || !EMAIL || !PASSWORD) { console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD."); process.exit(1); }
   const ACT_AS = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};

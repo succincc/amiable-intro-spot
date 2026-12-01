@@ -20,6 +20,7 @@
  * file in DESC_CACHE_DIR, one per person, named by a digest: unreadable
  * without the key. With no key or no folder it lives in this process only.
  */
+import { memberActAs } from "./enginecreds.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -36,7 +37,7 @@ export const KEEP_DAYS = 14;
 export function cacheFile(env = process.env) {
   const dir = env.DESC_CACHE_DIR, key = env.DESC_CACHE_KEY;
   if (!dir || !key) return null;
-  const who = crypto.createHash("sha256").update(`${key}\n${env.AP_ACT_AS || "owner"}`).digest("hex").slice(0, 20);
+  const who = crypto.createHash("sha256").update(`${key}\n${memberActAs(env) || "owner"}`).digest("hex").slice(0, 20);
   return path.join(dir, `desc-${who}.bin`);
 }
 

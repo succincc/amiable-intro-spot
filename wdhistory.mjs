@@ -32,6 +32,7 @@
  * page), their tailored resumes in pages of 40. Never prints a value, a
  * title, an employer or a person.
  */
+import { signInBody } from "./enginecreds.mjs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import "./quiet.mjs";
@@ -89,7 +90,7 @@ async function main() {
   const env = process.env;
   const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
   const ACT_AS = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, ...ACT_AS, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, ...ACT_AS, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
   const db = async (p) => {

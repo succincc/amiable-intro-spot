@@ -10,6 +10,7 @@
  *
  *   node forusers.mjs fitwrite.mjs
  */
+import { login } from "./enginecreds.mjs";
 import { guardLogs } from "./quiet.mjs";
 import { fitOf, personContext, textInfo } from "./fitrank.mjs";
 import { DescCache, readStamps, readTexts } from "./descache.mjs";
@@ -90,7 +91,8 @@ export async function hasFitColumn(db) {
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();
 if (isMain && process.env.FITWRITE_IMPORT_ONLY !== "1") {
   const env = process.env;
-  const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON, APPLYPILOT_EMAIL: EMAIL, APPLYPILOT_PASSWORD: PASSWORD } = env;
+  const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
+  const { email: EMAIL, password: PASSWORD } = login(env);
   if (!SUPABASE_URL || !ANON || !EMAIL || !PASSWORD) { console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD."); process.exit(1); }
   const WRITE = env.APPLY === "true" && env.FIT_RANK_WRITE === "1";
   const ACT_AS = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};

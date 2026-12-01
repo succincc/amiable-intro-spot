@@ -29,6 +29,7 @@
 // employer's sites, a press that did not go through the gate, a posting
 // pressed with no press on its record, more postings taken than the run's
 // places. Any one of them and the trial has failed.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { COUNTED, OBSERVED, AGENT_MARK, REQUEST_KINDS, TRIAL_MAX } from "./agent.mjs";
 
@@ -178,7 +179,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };

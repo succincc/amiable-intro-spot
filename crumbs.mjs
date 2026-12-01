@@ -6,6 +6,7 @@
 // round that never finished, the employers it was reading when it stopped,
 // by their system and the size of their last list. No names are printed.
 
+import { login, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { kindFromSubject } from "./evidence.mjs";
 guardLogs();
@@ -13,8 +14,8 @@ guardLogs();
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
 const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
-const AP_EMAIL = process.env.APPLYPILOT_EMAIL;
-const AP_PASSWORD = process.env.APPLYPILOT_PASSWORD;
+const AP_EMAIL = signInEmail();
+const AP_PASSWORD = login().password;
 
 let ACCESS = "";
 async function signIn() {
@@ -158,7 +159,7 @@ const [tok] = (await db("google_tokens?id=eq.1&select=connected_at,updated_at").
 console.log(`gmail: ${tok ? `connected ${tok.connected_at ? Math.round((Date.now() - Date.parse(tok.connected_at)) / 3600000) + "h ago" : "at an unrecorded time"}` : "no connection on file"}`);
 const beats = (await db("heartbeat?select=name,at").catch(() => [])) ?? [];
 console.log(`turns last taken (min ago): ${JSON.stringify(Object.fromEntries(beats.map((b) => [b.name, Math.round((Date.now() - Date.parse(b.at)) / 60000)])))}`);
-if (!process.env.AP_ACT_AS) {
+if (ownerRound()) {
   try {
     // The clock route answers only the engine's key (tick.ts); without it, nothing is asked.
     if (!process.env.ENGINE_API_KEY) throw new Error("no engine key in this run; the clock route was not asked");

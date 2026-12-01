@@ -31,6 +31,7 @@
  * Prints counts, classes and kinds only: employers as employer-xxxxx, never a
  * title, a question's words, an answer or a person.
  */
+import { signInBody } from "./enginecreds.mjs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { hideNames } from "./quiet.mjs";
@@ -368,7 +369,7 @@ async function main() {
   const SAVE = env.WATCHDOG_SAVE === "1" && env.APPLY === "true";
   const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
   const ACT_AS = env.AP_ACT_AS ? { "x-act-as": env.AP_ACT_AS } : {};
-  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email: env.APPLYPILOT_EMAIL, password: env.APPLYPILOT_PASSWORD }) });
+  const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: signInBody(env) });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}`, "Content-Type": "application/json" };
   const db = async (p, init = {}) => {

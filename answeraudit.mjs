@@ -24,6 +24,7 @@
 // in the order of the postings each frees. Reads only; counts, classes and
 // the program's own rule words only, never a question, an answer or an
 // employer.
+import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { allRows } from "./pages.mjs";
 import { planPosting, planAnswer, statementsWithTimes, stopsOf, GROUP_WORDING_AT, PREVIOUS_WORKER, machineStop, fullWording, wordingOffer, leftKind } from "./answerpath.mjs";
@@ -160,7 +161,7 @@ async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: process.env.APPLYPILOT_EMAIL, password: process.env.APPLYPILOT_PASSWORD }),
+    body: signInBody(),
   });
   if (!sign.ok) throw new Error(`Sign-in failed ${sign.status}`);
   const headers = { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${(await sign.json()).access_token}` };
