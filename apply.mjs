@@ -9000,7 +9000,7 @@ const RETYPED = new Set();
 // Previous employers' street addresses (employerhistory.mjs): the person's
 // stored rows, read once a round; null until read, { rows: null } where the
 // table is not there yet (every such box then stays the person's).
-const HISTORY = { rows: undefined, roles: [], enriched: false };
+const HISTORY = { rows: undefined, roles: [], enriched: new Set() };
 // Why a posting's previous-employer address waits for the person, by job.
 const HISTORY_WAIT = new Map();
 
@@ -9008,7 +9008,7 @@ const HISTORY_WAIT = new Map();
 export function resetEmployerHistory() {
   HISTORY.rows = undefined;
   HISTORY.roles = [];
-  HISTORY.enriched = false;
+  HISTORY.enriched = new Set();
   HISTORY_WAIT.clear();
   ROLES = undefined;
   ROLE_ROWS = [];
@@ -9034,30 +9034,34 @@ const ROBOTS_SEEN = new Map();
 async function employerPage(url) {
   const host = new URL(url).hostname;
   if (!ROBOTS_SEEN.has(host)) {
-    const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     ROBOTS_SEEN.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
   }
   const rules = ROBOTS_SEEN.get(host);
   if (rules && !robotsAllow(rules, url)) return { status: 0, text: "" };
-  const res = await fetch(url, { headers: { "User-Agent": CONTEXT_OPTIONS.userAgent, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(12000) });
+  const res = await fetch(url, { headers: { "User-Agent": CONTEXT_OPTIONS.userAgent, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) });
   return { status: res.status, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
 }
 
-/** The person's previous employers' addresses, read (and enriched) once a round. */
-async function historyAddresses(profile, job) {
-  if (HISTORY.rows !== undefined) return HISTORY;
-  await allRoles().catch(() => "");
-  const latest = await workHistory(profile, job).catch(() => null);
-  HISTORY.roles = rolesFrom(ROLE_ROWS, latest?.company ? [{ name: latest.company, position: latest.title }] : []);
-  HISTORY.rows = await loadStored(db).catch(() => null);
-  if (HISTORY.rows === null) {
-    console.log(`    employer history: the private address table is not there yet; every previous employer's address stays the person's (${HISTORY.roles.length} role(s) on file)`);
-    return HISTORY;
+/**
+ * The person's previous employers' addresses, read once a round; the employer
+ * a form's block names is looked up once a round (its own site, bounded in
+ * time) where nothing is stored for it yet.
+ */
+async function historyAddresses(profile, job, employerName = "") {
+  if (HISTORY.rows === undefined) {
+    await allRoles().catch(() => "");
+    const latest = await workHistory(profile, job).catch(() => null);
+    HISTORY.roles = rolesFrom(ROLE_ROWS, latest?.company ? [{ name: latest.company, position: latest.title }] : []);
+    HISTORY.rows = await loadStored(db).catch(() => null);
+    if (HISTORY.rows === null) console.log(`    employer history: the private address table is not there yet; every previous employer's address stays the person's (${HISTORY.roles.length} role(s) on file)`);
   }
-  if (!HISTORY.enriched) {
-    HISTORY.enriched = true;
+  if (HISTORY.rows === null) return HISTORY;
+  const key = employerKey(employerName);
+  if (key && !HISTORY.enriched.has(key) && HISTORY.roles.some((r) => r.key === key)) {
+    HISTORY.enriched.add(key);
     const save = (row) => db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) });
-    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
+    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, only: key, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
     if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own town, ${c.asked} asked of the person, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
     HISTORY.rows = (await loadStored(db).catch(() => HISTORY.rows)) ?? HISTORY.rows;
   }
@@ -9074,7 +9078,7 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
   const kind = addressKind(id, label);
   if (!kind) return { ok: false, how: "not an address box" };
   if (kind === "country") return { ok: false, how: "the page's own country left as it is" };
-  const h = await historyAddresses(profile, job);
+  const h = await historyAddresses(profile, job, block.employer);
   const tag = block.employer ? employerTag(block.employer) : "an employer not named in the block";
   const wait = (why) => {
     const set = HISTORY_WAIT.get(job.id) ?? new Set();

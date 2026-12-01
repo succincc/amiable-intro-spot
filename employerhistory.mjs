@@ -237,10 +237,12 @@ export function addressPages(site) {
  * one at a time, each bounded in time and size. `fetchText(url)` -> { status,
  * text } is the caller's (robots and pacing are the caller's too).
  */
-export async function findPublished(site, fetchText, { max = 5 } = {}) {
+export async function findPublished(site, fetchText, { max = 5, budgetMs = 25_000 } = {}) {
   const found = [];
   let read = 0;
+  const until = Date.now() + budgetMs;
   for (const url of addressPages(site).slice(0, max)) {
+    if (Date.now() > until) break;
     const got = await fetchText(url).catch(() => null);
     if (!got || got.status !== 200) continue;
     read++;
@@ -272,10 +274,10 @@ export async function loadStored(db) {
  * asked. Returns counts only. `siteOf(role)` -> the employer's own site or
  * null (from the catalogue); `fetchText` as above; `save(row)` writes.
  */
-export async function enrich(roles, stored, { siteOf, fetchText, save, max = 6, log = () => {} }) {
+export async function enrich(roles, stored, { siteOf, fetchText, save, max = 6, only = null, log = () => {} }) {
   const counts = { roles: roles.length, stored: 0, resolved: 0, asked: 0, noSite: 0, pagesRead: 0 };
   const have = new Set((stored ?? []).map((r) => `${r.employer_key}#${r.branch_key ?? ""}`));
-  for (const role of roles.slice(0, max)) {
+  for (const role of (only ? roles.filter((r) => r.key === only) : roles).slice(0, max)) {
     if (have.has(`${role.key}#${branchKey(role.city, role.state)}`) || have.has(`${role.key}#`)) { counts.stored++; continue; }
     const site = await Promise.resolve(siteOf(role)).catch(() => null);
     let published = [];
