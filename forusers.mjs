@@ -491,6 +491,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       else delete env.AP_ACT_AS;
       if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
       env.AP_PEOPLE = String(1 + ACTIVE.others);
+      env.AP_SIDE_BY_SIDE = String(PARALLEL); // apx/perf modelpace.mjs: how many share a model's minute in this lane
       const child = spawn(process.execPath, NODE_ARGS(script, args), { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];
       child.stdout.on("data", (d) => held.push(d));

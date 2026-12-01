@@ -519,6 +519,8 @@ jobs:
           # among the people of the run. Empty: the providers' documented
           # free limits for the shared keys that are set.
           MODEL_POOL_PER_DAY: ${{ vars.MODEL_POOL_PER_DAY || '' }}
+          # apx/perf modelpace.mjs: each person's part of a shared model's minute; off unless the variable is 1.
+          MODEL_PACE: ${{ vars.MODEL_PACE || '' }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}
           # Per run. Eight scheduled runs a day, so this is also the ceiling
           # on a day's volume whatever daily_cap says: at 25 the cap could

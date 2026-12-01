@@ -10515,5 +10515,24 @@ if (process.features?.typescript) {
     [{ cold: { all: { employers: 9 } }, candidates: { total: 12 }, failed_by_class: { stored: 3 } }, null, null, null, null, 12]);
   fsC.rmSync(dir, { recursive: true, force: true });
 }
+// apx/perf: each person's part of a shared model's minute (modelpace.mjs, MODEL_PACE=1).
+{
+  const mp = await import("./modelpace.mjs");
+  const on = { MODEL_PACE: "1", AP_SIDE_BY_SIDE: "6" };
+  check("model pace: off unless switched on; a person's own key and the local model never paced; six side by side share the minute",
+    [mp.spacingMs("gemini", { env: {} }), mp.spacingMs("gemini", { env: on, own: true }), mp.spacingMs("local", { env: on }), mp.spacingMs("gemini", { env: on }), mp.spacingMs("groq", { env: on }), mp.spacingMs("openrouter", { env: { MODEL_PACE: "1" } }), mp.spacingMs("unknown", { env: on })],
+    [0, 0, 0, 36000, 12000, 3000, 0]);
+  mp.resetPace();
+  const t0 = 1_000_000;
+  const first = mp.waitFor("groq", t0, { env: on });
+  await mp.pace("groq", { env: { MODEL_PACE: "0" } });
+  const offAfter = mp.waitFor("groq", t0, { env: on });
+  check("model pace: the first request waits nothing; with the switch off nothing is recorded or delayed",
+    [first, offAfter], [0, 0]);
+  // Six people's processes each held to 60 s x 6 / 30 = 12 s: together at most 30 a minute, each at most 5: nobody's turn taken by another.
+  const each = Math.floor(60_000 / mp.spacingMs("groq", { env: on }));
+  check("model pace: six people side by side on Groq (30 a minute) get 5 a minute each, together within the limit", [each, each * 6 <= 30], [5, true]);
+  mp.resetPace();
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
