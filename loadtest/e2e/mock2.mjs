@@ -141,7 +141,22 @@ async function signIn(page, e, p) {
   await page.waitForTimeout(2500);
 }
 
+/** A request with the person's own session (fullgate sign-in): as the panel's server functions make them for that person. */
+async function asPersonRest(i, method, pathq, body, prefer = "return=minimal") {
+  const t = await (await fetch(`${REST}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: email(i), password: pass(i) }) })).json();
+  const r = await fetch(`${REST}/rest/v1/${pathq}`, { method, headers: { apikey: ANON, Authorization: `Bearer ${t.access_token}`, "content-type": "application/json", Prefer: prefer }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error(`${method} ${pathq.split("?")[0]} ${r.status} ${(await r.text()).slice(0, 160)}`);
+  return r.status;
+}
+/** The two U.S. questions answered: the writes src/lib/workauth.functions.ts confirmWorkAuthorization makes, with the person's own session. */
+async function answerWorkAuth(i, answers) {
+  await asPersonRest(i, "PATCH", "profile?id=eq.1", answers);
+  for (const [field, value] of Object.entries(answers))
+    await asPersonRest(i, "POST", "review_marks?on_conflict=user_id,item", { item: `fact:${field}`, state: "confirmed", value, at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
+}
+
 const owner = await newPage("owner");
+
 await step("owner", "owner signs in through the panel", async () => { await signIn(owner, OWNER.email, OWNER.password); return owner.url().replace(PANEL, ""); });
 
 const uids = [];
@@ -262,7 +277,10 @@ for (const [i, c] of CANDIDATES.entries()) {
     const t = await text(page);
     const si = t.lastIndexOf("START");
     const pre = t.slice(t.indexOf("START", t.indexOf("4. Confirm")), si + 6).slice(0, 600);
-    if (await btn.isDisabled()) return { pressed: false, preconditions: pre };
+    const asksBoth = /Are you currently authorized to work in the United States\?/.test(t) && /Will you now or in the future require employer sponsorship for employment authorization\?/.test(t);
+    const onFile = psql(`select coalesce(work_authorized, 'unknown') || ' / ' || coalesce(needs_sponsorship, 'unknown') from public.profile where user_id = ${lit(uid)}`);
+    if (await btn.isDisabled()) return { pressed: false, asksBothUSQuestions: asksBoth, onFile, preconditions: pre };
+
     await btn.click();
     await page.waitForTimeout(4000);
     await shot(page, `${who}-8-start`);
@@ -280,6 +298,11 @@ for (const [i, c] of CANDIDATES.entries()) {
       if (plan === "remote only") psql(`update public.search_config set remote_only = true where user_id = ${lit(uid)}`);
       return plan;
     }, { manual: plan !== "nothing" });
+    // The two U.S. questions, answered by the person (fictional answers: Devon needs sponsorship later, the others do not).
+    await step(who, "the two U.S. questions answered once (MANUAL: no buttons in the panel yet; confirmWorkAuthorization's own writes, with the person's session)", async () => {
+      await answerWorkAuth(i, { work_authorized: "Yes", needs_sponsorship: i === 3 ? "Yes" : "No" });
+      return psql(`select work_authorized || ' / ' || needs_sponsorship from public.profile where user_id = ${lit(uid)}`);
+    }, { manual: true });
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByText(/Step \d of 4|Ready to start|Running/).first().waitFor({ timeout: 60000 }).catch(() => {});
     await page.waitForTimeout(1500);
@@ -293,6 +316,28 @@ for (const [i, c] of CANDIDATES.entries()) {
       await page.waitForTimeout(4000);
       await shot(page, `${who}-8b-start`);
       return { pressed: true, autopilot: psql(`select autopilot from public.profile where user_id = ${lit(uid)}`) };
+    });
+  }
+  if (i === 0 && process.env.M2_HOME_PLAN !== "0") {
+    // An existing person who never confirmed sponsorship (as 20261203120500 leaves one): START stays on; only the
+    // postings that ask wait; a Canada question is not answered from the U.S. facts; the held one goes back once answered.
+    await step(who, "existing person, sponsorship never confirmed: START stays on, only postings that ask are held, Canada not answered from U.S. facts, held posting back once answered", async () => {
+      psql(`update public.profile set needs_sponsorship = null where user_id = ${lit(uid)}; delete from public.review_marks where user_id = ${lit(uid)} and item = 'fact:needs_sponsorship'`);
+      const P = `http://127.0.0.1:${PORTAL_P}`;
+      psql(`insert into public.jobs (user_id, url, apply_url, title, company, status, help_reason, last_error, score, found_at) values
+        (${lit(uid)}, '${P}/apply/71001', '${P}/apply/71001', 'Operations Manager', 'Fixture Employer 71001', 'needs_help', 'incomplete', 'Filled 6 fields, then stopped on: Will you now or in the future require sponsorship for employment visa status?', 8, now()),
+        (${lit(uid)}, '${P}/apply/71002', '${P}/apply/71002', 'Operations Manager', 'Fixture Employer 71002', 'needs_help', 'incomplete', 'Filled 6 fields, then stopped on: Are you legally authorized to work in Canada?', 8, now()),
+        (${lit(uid)}, '${P}/apply/71003', '${P}/apply/71003', 'Operations Supervisor', 'Fixture Employer 71003', 'queued', null, null, 8, now())`);
+      const jobs = () => psql(`select substring(url from '[0-9]+$') || ':' || status from public.jobs where user_id = ${lit(uid)} and url like '%/apply/7100%' order by url`).split("\n");
+      const before = { autopilot: psql(`select autopilot from public.profile where user_id = ${lit(uid)}`), jobs: jobs() };
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(3000);
+      const shown = await text(page);
+      await answerWorkAuth(i, { needs_sponsorship: "No" });
+      const after = { autopilot: psql(`select autopilot from public.profile where user_id = ${lit(uid)}`), jobs: jobs() };
+      if (before.autopilot !== "t" || after.autopilot !== "t") throw new Error("START was switched off");
+      if (after.jobs.join() !== "71001:queued,71002:needs_help,71003:queued") throw new Error(`jobs: ${after.jobs.join()}`);
+      return { before, after, dashboardRunning: /Running/.test(shown) };
     });
   }
   steps.at(-1).pageErrors = page.errors.splice(0, 8);

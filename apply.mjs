@@ -1188,19 +1188,19 @@ function answerQuestion(label, p) {
     return p.work_authorized;
   }
   // "Are you currently in F-1 status or J-1 status to attend a university in
-  // the US?" A citizen of the United States is in neither; for anybody else
-  // it is theirs to say, and nothing is assumed (28 Nov: a Workday form
-  // refused to move past it, unanswered).
+  // the US?" A person's immigration status is theirs to say, citizen or not:
+  // it is never inferred from the citizenship on file (the owner's decision
+  // 4b, 1 Dec 2026; 28 Nov a Workday form waited on it, which is right).
   if (STUDENT_STATUS.test(String(label))) {
-    return aboutUS(label, p) && /^united states/i.test(String(p.citizenship ?? "").trim()) ? "No" : null;
+    // Never inferred from a citizenship (the owner's decision 4b, 1 Dec 2026): theirs to say.
+    return null;
   }
   if (has(label, "sponsorship", "visa", "h-1b", "h1b", "work permit")) {
-    // A citizen of the United States needs nobody's sponsorship to work in
-    // it: where the box in the panel was left alone, the citizenship on
-    // file answers. Both are about the United States only: "a UK visa" or
-    // "to work in Canada" is never answered from them, and "can you work
-    // here without sponsorship" is the same answer turned round
-    // (screening.mjs).
+    // The person's own answer only, never inferred from the citizenship on
+    // file (the owner's decision 4b, 1 Dec 2026). About the United States
+    // only: "a UK visa" or "to work in Canada" is never answered from it,
+    // and "can you work here without sponsorship" is the same answer turned
+    // round (screening.mjs).
     // "Do you currently require sponsorship?" is not answered Yes from a
     // Yes that may be about later (options.mjs sponsorshipNowOrLater).
     return sponsorshipNowOrLater(label, p);

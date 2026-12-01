@@ -1441,7 +1441,8 @@ const profile = {
     ["Will you now or in the future require sponsorship for employment visa status?", us, "No"],
     ["Are you able to work in the U.S. without sponsorship?", us, "Yes"],
     ["Are you a U.S. citizen?", us, "Yes"],
-    ["Are you currently in F-1 status or J-1 status to attend a university in the U.S.?", us, "No"],
+    // Never inferred from the citizenship on file (the owner's decision 4b, 1 Dec 2026): the person says it.
+    ["Are you currently in F-1 status or J-1 status to attend a university in the U.S.?", us, null],
     // Two questions in one.
     ["Are you 18 or older and able to lift 50 lbs?", us, null],
     ["Are you at least 18 and do you have a valid driver's licence?", us, null],

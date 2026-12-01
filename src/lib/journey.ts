@@ -47,6 +47,12 @@ export type JourneyFacts = {
     hasResumeFile: boolean;
     /** A home the geo code can place: a city (or a geocoded point) with its state (placeOnFile). */
     hasPlace: boolean;
+    /**
+     * The two U.S. questions START asks once (the owner's decision 4b):
+     * the person's own answer, or null where they have not said it
+     * (provenance.ts unknown). Absent counts as not said.
+     */
+    workAuth?: { authorized: string | null; sponsorship: string | null };
     autopilot: boolean;
     autoReply: boolean;
   };
@@ -115,6 +121,25 @@ export function placeOnFile(p: Record<string, unknown> | null | undefined): bool
 /** What a person without a placeable home is asked for. */
 export const HOME_MISSING = "your home city and state (or choose remote only)";
 
+/**
+ * The two one-time U.S. questions (the owner's decision 4b of 1 Dec 2026),
+ * asked apart and never combined into one inferred answer. A U.S. answer
+ * answers no other country's question (screening.mjs aboutUS).
+ */
+export const WORK_AUTH_QUESTIONS = {
+  work_authorized: "Are you currently authorized to work in the United States?",
+  needs_sponsorship: "Will you now or in the future require employer sponsorship for employment authorization?",
+} as const;
+
+/** The two U.S. questions the person has not answered yet, in order. Pure. */
+export function workAuthMissing(f: JourneyFacts): string[] {
+  const w = f.profile.workAuth;
+  return [
+    ...(w?.authorized ? [] : [WORK_AUTH_QUESTIONS.work_authorized]),
+    ...(w?.sponsorship ? [] : [WORK_AUTH_QUESTIONS.needs_sponsorship]),
+  ];
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The six steps, in order, each with what it still needs. */
@@ -135,6 +160,7 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
   ];
   const confirmMissing = [
     ...contactMissing,
+    ...workAuthMissing(f),
     ...(f.review.factsToConfirm > 0
       ? [
           `${plural(f.review.factsToConfirm, "fact")} we would otherwise assume for you${f.review.conflicting ? ` (${f.review.conflicting} contradicting another answer)` : ""}`,
@@ -265,6 +291,8 @@ export function stillToAdd(f: JourneyFacts): string[] {
   const out: string[] = [];
   if (!f.profile.hasPlace && f.prefs.remoteOnly !== true)
     out.push("Add your home city and state in Settings (or choose remote only): on-site jobs near you are found only once it is on file.");
+  if (workAuthMissing(f).length)
+    out.push("Answer two questions once: whether you are authorized to work in the United States, and whether you will need employer sponsorship. Applications that ask wait for your answer and go on by themselves once you give it; the rest are not held.");
   return out;
 }
 

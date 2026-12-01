@@ -21,7 +21,8 @@
 // Reads only; changes nothing. Prints counts and column names, never a
 // value, a title, a place or a name.
 import "./quiet.mjs";
-import { selfIdPrefs, SELFID } from "./selfid.mjs";
+import { selfIdPrefs } from "./selfid.mjs";
+import { factOfQuestion } from "./factgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -29,6 +30,9 @@ const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {
 
 /** The self-identification columns whose default was pre-filled, with that former default and their category. */
 export const SELFID_FORMER_DEFAULTS = {
+  // Decision 4b: work authorization and sponsorship, asked only by a question about the United States.
+  work_authorized: { default: "Yes", category: null, asked: { test: (k) => factOfQuestion(k) === "work_authorized" } },
+  needs_sponsorship: { default: "No", category: null, asked: { test: (k) => factOfQuestion(k) === "needs_sponsorship" } },
   veteran_status: { default: "I am not a protected veteran", category: "veteran", asked: /veteran/i },
   disability_status: { default: "I do not wish to answer", category: "disability", asked: /disab/i },
   gender: { default: "Decline to self-identify", category: "gender", asked: /(gender|\bsex\b)/i },
@@ -58,8 +62,8 @@ export function selfIdPlan(profile = {}, marks = [], answers = []) {
   for (const [field, spec] of Object.entries(SELFID_FORMER_DEFAULTS)) {
     const v = String(p[field] ?? "").trim();
     if (!v) { out[field] = "unknown"; continue; }
-    const choice = prefs[spec.category]?.choice ?? null;
-    const anyMark = (marks ?? []).some((m) => m?.state === "confirmed" && (m?.item === `selfid:${spec.category}` || (m?.item === `fact:${field}` && String(m?.value ?? "").trim() === v)));
+    const choice = spec.category ? prefs[spec.category]?.choice ?? null : null;
+    const anyMark = (marks ?? []).some((m) => m?.state === "confirmed" && ((spec.category && m?.item === `selfid:${spec.category}`) || (m?.item === `fact:${field}` && String(m?.value ?? "").trim() === v)));
     const answered = (answers ?? []).some((a) => a?.provenance === "person" && spec.asked.test(String(a?.q_key ?? "")) && String(a?.answer ?? "").trim() === v);
     out[field] = v === spec.default && choice === null && !anyMark && !answered ? "former default, never confirmed" : "theirs";
   }
@@ -92,7 +96,7 @@ export function setupLines(c) {
   if (c.refusedNow) out.push("  START would wait for a home city (or the remote-only choice)");
   const by = { theirs: [], "former default, never confirmed": [], unknown: [] };
   for (const [f, k] of Object.entries(c.selfid)) by[k].push(f);
-  out.push(`  self-identification columns: would be cleared (former default, never confirmed) ${by["former default, never confirmed"].length}${by["former default, never confirmed"].length ? ` (${by["former default, never confirmed"].join(", ")})` : ""}; the person's own (kept) ${by.theirs.length}; already unknown ${by.unknown.length}`);
+  out.push(`  sensitive columns (work authorization, sponsorship, self-identification): would be cleared (former default, never confirmed) ${by["former default, never confirmed"].length}${by["former default, never confirmed"].length ? ` (${by["former default, never confirmed"].join(", ")})` : ""}; the person's own (kept) ${by.theirs.length}; already unknown ${by.unknown.length}`);
   if (c.titles) out.push(`  search titles saved ${c.titles.saved}; of those, the new ranking would keep ${c.titles.kept}, offer ${c.titles.offered}, call off-family ${c.titles.off}; resume on file: ${c.titles.resume ? "yes" : "no"}`);
   return out;
 }

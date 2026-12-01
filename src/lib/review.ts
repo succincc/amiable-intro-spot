@@ -359,11 +359,8 @@ export function factClass(
     // least that long (factgate.mjs yearsSaid, docs/DEFAULTS.md).
     if (yearsSaid(p["years_experience"]) >= 18) return { cls: "derived", conflict: false };
   }
-  if (
-    (field === "work_authorized" || field === "needs_sponsorship") &&
-    US.test(String(p["citizenship"] ?? "").trim())
-  )
-    return { cls: "derived", conflict: false };
+  // Work authorization and sponsorship are never derived from a citizenship
+  // (the owner's decision 4b, 1 Dec 2026): only the person's word settles them.
   // Home in a state of the United States: the country is the United States.
   if (field === "country" && usState(p["state"])) return { cls: "derived", conflict: false };
   return { cls: "unverified", conflict: false };
