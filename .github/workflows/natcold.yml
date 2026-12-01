@@ -7,7 +7,13 @@ name: natcold
 # attribution on every record; one employer, many locations. Cold records
 # are CANDIDATES: never "verified" and never "actively hiring". natcat.yml
 # (cold_in=true) hands the most promising to the resolver, a budgeted few
-# hundred a run.
+# hundred a run. NJ sources (njsources.py): IRS exempt organisations, SBA
+# PPP borrowers with jobs reported, NPPES organisations (type 2 only), SEC
+# operating companies, CMS nursing homes/home health/dialysis, Census NJ
+# local governments; with the CBP/NES yardstick in the manifest.
+#
+# Publish only a run over every East Coast state (the default): publish
+# removes the release files of states a run did not write.
 #
 # Writes nothing to the database and uses no secret. Each run keeps its
 # files as an artifact (90 days). The permanent home is the release
@@ -26,6 +32,18 @@ on:
         description: "overture, fdic, ipeds, ncua, cms; comma-separated"
         required: false
         default: "overture,fdic,ipeds,ncua,cms"
+      nj_sources:
+        description: "NJ sources (njsources.py): irs_eo, sba_ppp, nppes, sec, cms_more, census_gov; comma-separated; empty: none"
+        required: false
+        default: "irs_eo,sba_ppp,nppes,sec,cms_more,census_gov,nces_ccd"
+      nj_states:
+        description: "States the NJ sources are read for"
+        required: false
+        default: "NJ"
+      enrich:
+        description: "Websites for NJ employers with evidence and none: 'irs_990,overture_other_name,name_candidate;max=N;seconds=S' (empty: off); ';key=<base64 public key>' seals a sample for a hand check; ';cache=<run id>' carries that run's finds and tries (its emp-NJ.parquet) instead of the release's"
+        required: false
+        default: "irs_990,overture_other_name,name_candidate;max=12000;seconds=1500"
       seconds:
         description: "Time budget for the Overture read, seconds"
         required: false
@@ -35,11 +53,11 @@ on:
         required: false
         default: "25000"
       publish:
-        description: "Also replace the changed files on the release catalogue-cold (true), or keep the artifact only (false)"
+        description: "false: the artifact only; tag:<catalogue-cold-x> publishes to that NEW release (refused if it exists), ';artifact:<run id>' publishes that run's artifact without building; true: the release catalogue-cold (the coordinator's only)"
         required: false
         default: "false"
       restore:
-        description: "Only the restore test: download the release (else the last artifact), check every file and rebuild the counts (no read, no write)"
+        description: "Only the restore test: true = the release (else the last artifact); artifact:<run id> = that run's artifact. Checks every file and rebuilds the counts (no read, no write)"
         required: false
         default: "false"
       bench:
@@ -56,9 +74,9 @@ permissions:
 
 jobs:
   cold:
-    if: github.event.inputs.restore != 'true' && (github.event.inputs.bench || '0') == '0'
+    if: github.event.inputs.restore != 'true' && !startsWith(github.event.inputs.restore, 'artifact') && (github.event.inputs.bench || '0') == '0' && !contains(github.event.inputs.publish, 'artifact:')
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120
     permissions:
       contents: read
       actions: read
@@ -71,14 +89,24 @@ jobs:
       - name: The last snapshot (the release's files, when there are any)
         env:
           GH_TOKEN: ${{ github.token }}
+          ENRICH: ${{ github.event.inputs.enrich }}
         run: |
           mkdir -p "$RUNNER_TEMP/prev"
-          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -p 'loc-*.parquet' -p manifest.json -D "$RUNNER_TEMP/prev" 2>/dev/null; then echo "snapshot: the release";
+          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -p 'loc-*.parquet' -p 'emp-NJ.parquet' -p manifest.json -D "$RUNNER_TEMP/prev" 2>/dev/null; then echo "snapshot: the release";
           else
             # Until the release holds one: the last run's artifact (kept 90 days).
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
-            if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prev.zip"; then (cd "$RUNNER_TEMP/prev" && unzip -q -o ../prev.zip 'loc-*.parquet' manifest.json) && echo "snapshot: artifact $id"; else echo "no snapshot yet: every record counts as new"; fi
+            if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prev.zip"; then (cd "$RUNNER_TEMP/prev" && unzip -q -o ../prev.zip 'loc-*.parquet' 'emp-NJ.parquet' manifest.json) && echo "snapshot: artifact $id"; else echo "no snapshot yet: every record counts as new"; fi
             rm -f "$RUNNER_TEMP/prev.zip"
+          fi
+          # The enrichment cache from one report-only run (enrich ';cache=<run id>'): what it found is kept, what it tried is not tried again for 30 days.
+          cache=$(printf '%s' "$ENRICH" | tr ';' '\n' | sed -n 's/^cache=//p' | head -1)
+          if [ -n "$cache" ]; then
+            case "$cache" in (*[!0-9]*) echo "cache=<run id> expected"; exit 1 ;; esac
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$cache/artifacts" --jq '[.artifacts[] | select(.name == "catalogue-coldtier" and .expired == false)] | .[0].id // empty')
+            [ -n "$id" ] || { echo "no artifact on run $cache"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/cache.zip" && (cd "$RUNNER_TEMP/prev" && unzip -q -o ../cache.zip emp-NJ.parquet) && echo "enrichment cache: emp-NJ.parquet of run $cache"
+            rm -f "$RUNNER_TEMP/cache.zip"
           fi
       - name: Read public records into the cold tier
         env:
@@ -86,10 +114,29 @@ jobs:
           SOURCES: ${{ github.event.inputs.sources }}
           SECONDS_BUDGET: ${{ github.event.inputs.seconds }}
           SHORTLIST: ${{ github.event.inputs.shortlist }}
+          NJ_SOURCES: ${{ github.event.inputs.nj_sources }}
+          NJ_STATES: ${{ github.event.inputs.nj_states }}
+          ENRICH: ${{ github.event.inputs.enrich }}
         run: |
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
+          # The NJ sources' parsers, dedup key, signal and county rules first (no network), then the whole pipeline on synthetic rows.
+          python3 -I njsources.py --selftest > /dev/null && python3 -I njenrich.py --selftest > /dev/null && python3 -I natcold.py --out "$RUNNER_TEMP/synthetic" --states NJ,NY,PA,GA --synthetic --shortlist 10 --enrich "irs_990,overture_other_name,name_candidate;max=100;seconds=60;audit=5;merges=5" --enrich-sample "$RUNNER_TEMP/synthetic-private/s.json" | grep -E '^(minimised|dedup|NJ|enrich|restore)' && rm -rf "$RUNNER_TEMP/synthetic" "$RUNNER_TEMP/synthetic-private"
           start=$(date +%s)
-          python3 -I natcold.py --out "$RUNNER_TEMP/cold" --prev "$RUNNER_TEMP/prev" --states "$STATES" --sources "$SOURCES" --seconds "$SECONDS_BUDGET" --shortlist "$SHORTLIST"
+          python3 -I natcold.py --out "$RUNNER_TEMP/cold" --prev "$RUNNER_TEMP/prev" --states "$STATES" --sources "$SOURCES" --seconds "$SECONDS_BUDGET" --shortlist "$SHORTLIST" --nj-sources "$NJ_SOURCES" --nj-states "$NJ_STATES" --enrich "$ENRICH" --enrich-sample "$RUNNER_TEMP/private/sample.json"
+          # The hand-check sample (business names, cities, found websites) never leaves the runner readable: sealed with the
+          # public key given (only its holder can open it), else deleted unread.
+          key=$(printf '%s' "$ENRICH" | tr ';' '\n' | sed -n 's/^key=//p')
+          if [ -n "$key" ] && [ -s "$RUNNER_TEMP/private/sample.json" ]; then
+            cd "$RUNNER_TEMP/private"
+            printf '%s' "$key" | base64 -d > pub.der && openssl pkey -pubin -inform DER -in pub.der -out pub.pem
+            openssl rand -hex 32 > k.txt
+            openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.txt -out k.enc
+            gzip -c sample.json | openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:k.txt -out s.enc
+            echo "sealed sample key: $(base64 -w0 k.enc)"
+            echo "sealed sample data: $(base64 -w0 s.enc)"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          rm -rf "$RUNNER_TEMP/private"
           echo "elapsed $(( $(date +%s) - start )) s"
           du -sh "$RUNNER_TEMP/cold"
           ls -la "$RUNNER_TEMP/cold" | awk '{print $5, $9}' | sort -k2 | head -80
@@ -107,38 +154,69 @@ jobs:
   # has are removed; the checksums of the files left as they were are kept.
   # The attribution and licence files go with every publish. Then the
   # release is downloaded again and checked (the restore test).
+  #
+  # publish=tag:<name> writes a NEW release instead (a candidate the consumers do not read until the coordinator points
+  # them at it); an existing release of that name is never overwritten, and catalogue-cold is never touched that way.
+  # publish=tag:<name>;artifact:<run id> publishes one report-only run's artifact as it was certified, without building.
   publish:
     needs: cold
-    if: github.event.inputs.publish == 'true' && github.event.inputs.restore != 'true'
+    if: ${{ !cancelled() && (needs.cold.result == 'success' || needs.cold.result == 'skipped') && (github.event.inputs.publish == 'true' || startsWith(github.event.inputs.publish, 'tag:')) && github.event.inputs.restore != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Which release, and which files
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.event.inputs.publish }}
+        run: |
+          if [ "$PUBLISH" = "true" ]; then tag=catalogue-cold; else
+            tag=$(printf '%s' "$PUBLISH" | tr ';' '\n' | sed -n 's/^tag://p' | head -1)
+            case "$tag" in (catalogue-cold-*) ;; (*) echo "tag:catalogue-cold-<name> expected"; exit 1 ;; esac
+            case "$tag" in (*[!a-z0-9-]*) echo "tag: lower-case letters, digits and hyphens only"; exit 1 ;; esac
+            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "release $tag exists: never overwritten; not published"; exit 1; fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          run=$(printf '%s' "$PUBLISH" | tr ';' '\n' | sed -n 's/^artifact://p' | head -1)
+          if [ -n "$run" ]; then
+            case "$run" in (*[!0-9]*) echo "artifact:<run id> expected"; exit 1 ;; esac
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "catalogue-coldtier" and .expired == false)] | .[0].id // empty')
+            [ -n "$id" ] || { echo "no artifact on run $run"; exit 1; }
+            mkdir -p cold && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > cold.zip && (cd cold && unzip -q -o ../cold.zip) && rm -f cold.zip
+            echo "publishing the artifact of run $run to $tag"
+            echo "from_run=$run" >> "$GITHUB_OUTPUT"
+          else echo "publishing this run's artifact to $tag"; fi
       - uses: actions/download-artifact@v4
+        if: steps.rel.outputs.from_run == ''
         with:
           name: catalogue-coldtier
           path: cold
       - name: Replace the changed files on the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
         run: |
           R="$GITHUB_REPOSITORY"
           # Never publish files that were not minimised (no NOTICE, or a personal column): stop here.
           test -s cold/NOTICE.txt && test -s cold/SHA256SUMS || { echo "not minimised by this natcold.py: not published"; exit 1; }
+          # A run over fewer states would remove the other states' files from the release: every East Coast state, or nothing.
+          n=$(jq '.states | length' cold/manifest.json); [ "$n" -ge 18 ] || { echo "a run over $n state(s): publish needs every East Coast state; not published"; exit 1; }
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
           python3 -I natcold.py --verify cold
-          if ! gh release view catalogue-cold -R "$R" >/dev/null 2>&1; then
-            gh release create catalogue-cold -R "$R" --title "Employer catalogue, cold tier (public records)" --notes-file cold/NOTICE.txt
+          if ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$R" --target "$GITHUB_SHA" --title "Employer catalogue, cold tier (public records)$( [ "$TAG" = catalogue-cold ] || echo ", candidate $TAG")" --notes-file cold/NOTICE.txt
           else
-            gh release edit catalogue-cold -R "$R" --notes-file cold/NOTICE.txt
+            gh release edit "$TAG" -R "$R" --notes-file cold/NOTICE.txt
           fi
           mkdir -p old
-          gh release download catalogue-cold -R "$R" -p manifest.json -p SHA256SUMS -D old 2>/dev/null || true
+          gh release download "$TAG" -R "$R" -p manifest.json -p SHA256SUMS -D old 2>/dev/null || true
           [ -s old/manifest.json ] || echo '{}' > old/manifest.json
           touch old/SHA256SUMS
           changed=0; same=0; : > sums
@@ -149,31 +227,32 @@ jobs:
             old=$(jq -r --arg b "$b" '.files[$b] // ""' old/manifest.json)
             oldsum=$(awk -v b="$b" '$2 == b {print $1}' old/SHA256SUMS)
             if [ -n "$new" ] && [ "$new" = "$old" ] && [ -n "$oldsum" ]; then same=$((same+1)); echo "$oldsum  $b" >> sums; continue; fi
-            gh release upload catalogue-cold "$f" -R "$R" --clobber && changed=$((changed+1))
+            gh release upload "$TAG" "$f" -R "$R" --clobber && changed=$((changed+1))
             awk -v b="$b" '$2 == b' cold/SHA256SUMS >> sums
           done
           # Files of states no longer written are removed, so the release is exactly one snapshot.
           gone=0
-          for b in $(gh release view catalogue-cold -R "$R" --json assets --jq '.assets[].name' | grep -E '^(loc|emp|delta)-.*\.parquet$' || true); do
-            if [ ! -e "cold/$b" ] || [ "${b#delta-}" != "$b" ]; then gh release delete-asset catalogue-cold "$b" -R "$R" -y && gone=$((gone+1)); fi
+          for b in $(gh release view "$TAG" -R "$R" --json assets --jq '.assets[].name' | grep -E '^(loc|emp|delta)-.*\.parquet$' || true); do
+            if [ ! -e "cold/$b" ] || [ "${b#delta-}" != "$b" ]; then gh release delete-asset "$TAG" "$b" -R "$R" -y && gone=$((gone+1)); fi
           done
           for b in manifest.json shortlist.ndjson.gz NOTICE.txt LICENSE-CDLA-Permissive-2.0.txt; do awk -v b="$b" '$2 == b' cold/SHA256SUMS >> sums; done
           sort -k2 sums > cold/SHA256SUMS.release
           cp cold/SHA256SUMS.release SHA256SUMS
-          gh release upload catalogue-cold cold/manifest.json cold/shortlist.ndjson.gz cold/NOTICE.txt cold/LICENSE-CDLA-Permissive-2.0.txt SHA256SUMS -R "$R" --clobber
+          gh release upload "$TAG" cold/manifest.json cold/shortlist.ndjson.gz cold/NOTICE.txt cold/LICENSE-CDLA-Permissive-2.0.txt SHA256SUMS -R "$R" --clobber
           echo "release files replaced: $changed; unchanged (not uploaded): $same; removed: $gone"
       - name: Restore test (the release downloaded again and checked)
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
         run: |
           mkdir -p back
-          gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D back
           du -sh back
           python3 -I natcold.py --verify back
 
   # The restore test alone: what a rebuild would start from.
   restore:
-    if: github.event.inputs.restore == 'true'
+    if: github.event.inputs.restore == 'true' || startsWith(github.event.inputs.restore, 'artifact')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -187,10 +266,18 @@ jobs:
       - name: Download and check
         env:
           GH_TOKEN: ${{ github.token }}
+          RESTORE: ${{ github.event.inputs.restore }}
         run: |
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
           mkdir -p back
-          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
+          run="${RESTORE#artifact:}"
+          if [ "$RESTORE" != "true" ] && [ "$run" != "$RESTORE" ]; then
+            # One run's artifact (a report-only run checked before anything is published).
+            case "$run" in (*[!0-9]*|"") echo "artifact:<run id> expected"; exit 1 ;; esac
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "catalogue-coldtier" and .expired == false)] | .[0].id // empty')
+            [ -n "$id" ] || { echo "no artifact on run $run"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > back.zip && (cd back && unzip -q -o ../back.zip) && echo "from artifact $id (run $run)"
+          elif gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
           else
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
             [ -n "$id" ] || { echo "nothing to restore from"; exit 1; }

@@ -32,7 +32,11 @@ vi.mock("@/lib/scope.server", () => ({
 }));
 vi.mock("@/lib/google.server", () => ({
   readState: async (s: string | null) =>
-    s === "good-state" ? "11111111-2222-3333-4444-555555555555" : null,
+    s === "good-state" || s === "passed-on-state" ? "11111111-2222-3333-4444-555555555555" : null,
+  // The browser that pressed connect holds the cookie; a consent address
+  // passed on to somebody else arrives without it (fc/sec).
+  stateBound: async (s: string | null, cookie: string | null) =>
+    s === "good-state" ? true : s === "passed-on-state" ? /apn_gconnect=mine/.test(cookie ?? "") : false,
   exchangeCode: async () => {
     calls.push("exchanged");
     return token;
@@ -51,8 +55,12 @@ vi.mock("@/lib/email.server", () => ({ ingestMessages: async () => undefined }))
 type Handler = (c: { request: Request }) => Promise<Response>;
 let GET: Handler;
 
-const ask = (q: string) =>
-  GET({ request: new Request(`https://applynow.test/api/public/google/callback?${q}`) });
+const ask = (q: string, cookie?: string) =>
+  GET({
+    request: new Request(`https://applynow.test/api/public/google/callback?${q}`, {
+      headers: cookie ? { cookie } : {},
+    }),
+  });
 const where = (r: Response) => new URL(r.headers.get("location") ?? "about:blank");
 
 beforeEach(async () => {
@@ -142,6 +150,19 @@ describe("Google's return after consent", () => {
     const u = where(await ask("code=c&state=good-state"));
     expect(u.searchParams.get("gmail")).toBe("connected");
     expect(stored && "refresh_token" in stored).toBe(false);
+  });
+
+  it("a consent address passed on to somebody else (no connect cookie, or another): nothing exchanged or stored; the browser that pressed connect is connected; the cookie is cleared every time", async () => {
+    for (const cookie of [undefined, "apn_gconnect=theirs", "other=mine"]) {
+      const r = await ask("code=c&state=passed-on-state", cookie);
+      expect(where(r).searchParams.get("gmail")).toBe("failed");
+      expect(where(r).searchParams.get("detail")).toMatch(/not started from your panel/);
+      expect(r.headers.get("set-cookie")).toMatch(/^apn_gconnect=; Path=\/api\/public\/google\/callback; Max-Age=0/);
+    }
+    expect(calls).toEqual([]);
+    const ok = await ask("code=c&state=passed-on-state", "a=1; apn_gconnect=mine");
+    expect(where(ok).searchParams.get("gmail")).toBe("connected");
+    expect(ok.headers.get("set-cookie")).toMatch(/Max-Age=0/);
   });
 
   it("the exchange refused: failed, with Google's own reason", async () => {

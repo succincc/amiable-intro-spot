@@ -348,15 +348,27 @@ export function structureResume(text, profile = {}) {
   // "Fictional Freight Co." and "Example Apps Inc." are employers, not
   // sentences: read as sentences, the whole role was left off the page.
   const short = (l) => l && l.length <= 90 && (!/[.!?]$/.test(l) || /\b(inc|co|corp|ltd|llc|plc|lp|llp|pc|pa|jr|sr|st|bros|dept|assn|intl|u\.s|n\.a)\.$/i.test(l));
-  const groups = dates.filter((d) => d >= 3 && short(lines[d - 1]) && short(lines[d - 2]) && short(lines[d - 3]));
+  // A school is often only two lines above its dates ("Example High School", "High School Diploma",
+  // "2016 - 2020"), after a role's last full sentence: read as a group too, or the school became a
+  // bullet of the role above and the education and skills after it were left off the page.
+  const schoolAt = (d) => d >= 2 && short(lines[d - 1]) && short(lines[d - 2]) && (DEGREE.test(lines[d - 1]) || DEGREE.test(lines[d - 2])) && !(d >= 3 && short(lines[d - 3]) && !DEGREE.test(lines[d - 1]) && !DEGREE.test(lines[d - 2]));
+  const groups = dates.filter((d) => (d >= 3 && short(lines[d - 1]) && short(lines[d - 2]) && short(lines[d - 3])) || schoolAt(d));
   if (!groups.length) return null;
+  const twoLine = (d) => schoolAt(d) && !(d >= 3 && short(lines[d - 3]) && DEGREE.test(lines[d - 3]));
+  const startOf = (d) => (twoLine(d) ? d - 2 : d - 3);
 
   const experience = [];
   const education = [];
   let tailFrom = lines.length;
   groups.forEach((d, k) => {
-    const end = k + 1 < groups.length ? groups[k + 1] - 3 : lines.length;
+    const end = k + 1 < groups.length ? startOf(groups[k + 1]) : lines.length;
     const body = lines.slice(d + 1, end);
+    if (twoLine(d)) {
+      const [a, b] = [lines[d - 2], lines[d - 1]];
+      education.push(DEGREE.test(b) ? { school: a, degree: b, dates: lines[d] } : { school: b, degree: a, dates: lines[d] });
+      if (k === groups.length - 1) tailFrom = d + 1;
+      return;
+    }
     const [title, place, org] = [lines[d - 3], lines[d - 2], lines[d - 1]];
     if (DEGREE.test(title)) {
       education.push({ school: org, degree: title, dates: lines[d] });
@@ -370,7 +382,7 @@ export function structureResume(text, profile = {}) {
   if (!experience.length) return null;
 
   // Above the first group: the name and contact lines, then the summary.
-  const top = lines.slice(0, groups[0] - 3);
+  const top = lines.slice(0, startOf(groups[0]));
   const summary = top.filter((l) => l.length > 90).join(" ");
 
   const certifications = [];
@@ -641,7 +653,7 @@ export function rolesText(rows) {
  * Write the resume for this posting. Returns { text, roles, bullets, removed }
  * or { text: null, why } when it could not be done.
  */
-export async function tailorResume({ job, profile, roles = "", apiKey }) {
+export async function tailorResume({ job, profile, roles = "", apiKey, ask = geminiForTitles }) {
   const base = String(profile?.resume_text ?? "").trim();
   if (!apiKey) return { text: null, why: "no model key here" };
   if (!base) return { text: null, why: "no resume on file" };
@@ -650,7 +662,8 @@ export async function tailorResume({ job, profile, roles = "", apiKey }) {
   const source = base.slice(0, 8000) + (roles ? `\n\nALL ROLES HELD:\n${roles}` : "");
   let raw = "";
   try {
-    raw = await geminiForTitles(
+    // `ask` is the shared model's client; a comparison (resumecompare.mjs) may hand it a recorded reply.
+    raw = await ask(
       `${TAILOR_PROMPT}\n\n${FENCE_RULE}\n\nJOB: ${asInformation(job.title, 120)} at ${asInformation(job.company ?? "", 80)}\nPOSTING:\n${fenced("POSTING", job.description, 4000)}\n\nCANDIDATE RESUME:\n${source}`,
       apiKey,
       // Generous: the newer models spend part of this thinking before they

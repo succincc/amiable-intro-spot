@@ -36,7 +36,7 @@
  */
 import { guardLogs } from "./quiet.mjs";
 import { readLocation, nearest } from "./geo.mjs";
-import { workdayDetailUrl, workdayPlaces, betterLocation, vague } from "./placing.mjs";
+import { workdayDetailUrl, workdayPlaces, betterLocation, vague, namesFewer } from "./placing.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -189,6 +189,8 @@ export function judge(job, got, home, { radius, sameState = false, homeState = n
   const state = stateOfName(p?.name);
   // As measure.mjs: with the same-state rule on, a nearest place in another state is not measured.
   if (sameState && homeState && state && state !== homeState) return { verdict: "other_state", location, best };
+  // Far by the places named, with others not named ("+2 more"): not the whole answer; the location only.
+  if (best.miles > radius && namesFewer(location)) return { verdict: "unplaced", location, best: null };
   return { verdict: best.miles <= radius ? "within" : "beyond", location, best };
 }
 

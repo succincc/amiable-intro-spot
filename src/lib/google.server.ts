@@ -73,19 +73,80 @@ async function seal(text: string): Promise<string> {
 }
 
 /** The state to send to Google for this person: good for twenty minutes. */
-export async function signState(userId: string, now = Date.now()): Promise<string> {
-  const body = `${userId}.${Math.floor(now / 1000) + 20 * 60}`;
+export async function signState(userId: string, now = Date.now(), nonce?: string): Promise<string> {
+  // With a nonce (the connect cookie's value), the state is also tied to the
+  // browser that pressed connect: see stateBound below.
+  const body = `${userId}.${Math.floor(now / 1000) + 20 * 60}${nonce ? `.${await bindingOf(nonce)}` : ""}`;
   return `${body}.${await seal(body)}`;
+}
+
+// ---------------------------------------------------------------------------
+// The browser that pressed connect (fc/sec, 2 Dec 2026)
+// ---------------------------------------------------------------------------
+//
+// A sealed state proves this server made it, not that the browser coming
+// back is the one that asked. Without more, a member could press connect,
+// keep the consent address and send it to somebody else: whoever consented
+// on it would connect THEIR mailbox (read and send) into the member's
+// workspace. So connect also sets a short, HttpOnly cookie on the callback's
+// path holding a random nonce, the state carries a seal of that nonce, and
+// the callback connects nothing unless the cookie it is sent matches.
+// GMAIL_STATE_COOKIE=off (the panel's environment) turns the check off,
+// should a host ever drop the cookie.
+
+export const CONNECT_COOKIE = "apn_gconnect";
+export const CONNECT_COOKIE_PATH = "/api/public/google/callback";
+
+async function bindingOf(nonce: string): Promise<string> {
+  return (await seal(`bind:${nonce}`)).slice(0, 22);
+}
+
+/** A fresh nonce for the connect cookie. */
+export function connectNonce(): string {
+  return b64url(crypto.getRandomValues(new Uint8Array(24)).buffer as ArrayBuffer);
+}
+
+/** The connect cookie's value from a Cookie header, or null. */
+export function connectCookieFrom(cookieHeader: string | null | undefined): string | null {
+  for (const part of String(cookieHeader ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === CONNECT_COOKIE) return part.slice(i + 1).trim() || null;
+  }
+  return null;
+}
+
+/**
+ * True when the state was made for the browser now holding the connect
+ * cookie (the seal itself is checked by readState). With the check turned
+ * off, any state readState accepts passes.
+ */
+export async function stateBound(
+  state: string | null | undefined,
+  cookieHeader: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  if (env["GMAIL_STATE_COOKIE"] === "off") return true;
+  const parts = String(state ?? "").split(".");
+  const nonce = connectCookieFrom(cookieHeader);
+  if (parts.length !== 4 || !nonce) return false;
+  const want = await bindingOf(nonce);
+  const got = parts[2] ?? "";
+  if (want.length !== got.length) return false;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
 }
 
 /** The person a returned state names, or null when it is not one this server made, or is stale. */
 export async function readState(state: string | null | undefined, now = Date.now()): Promise<string | null> {
   const parts = String(state ?? "").split(".");
-  if (parts.length !== 3) return null;
-  const [userId, until, mark] = parts as [string, string, string];
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const [userId, until] = parts as [string, string];
+  const mark = parts[parts.length - 1] ?? "";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) return null;
   if (!/^\d+$/.test(until) || Number(until) * 1000 < now) return null;
-  const want = await seal(`${userId}.${until}`);
+  if (parts.length === 4 && !/^[A-Za-z0-9_-]{22}$/.test(parts[2] ?? "")) return null;
+  const want = await seal(parts.slice(0, -1).join("."));
   if (want.length !== mark.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ mark.charCodeAt(i);

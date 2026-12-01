@@ -25,7 +25,10 @@ import { originOf } from "./origin.mjs";
 import { identify, systemOfUrl, unfamiliarIn } from "./atsid.mjs";
 import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
-import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue } from "./careersprobe.mjs";
+import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue, robotsRules, allowed, UA_PROBE } from "./careersprobe.mjs";
+import { readFound, handedRank } from "./monitor.mjs";
+import { knowledgeFromNote, nextKnowledge, worthALook, maskOf } from "./discoknow.mjs";
+import { visitFailedNote, failureClass, netCode } from "./failclass.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 import { chromium } from "playwright";
@@ -46,9 +49,32 @@ const PER_SITE_MS = 80_000;
 // one at a time per host, before any browser visit. PROBE=off turns it off.
 const PROBE = process.env.PROBE !== "off";
 const PROBE_CONCURRENCY = Math.max(1, Number(process.env.PROBE_CONCURRENCY || 12));
+// What the catalogue monitor's shards handed on (resolve.yml, monitor.mjs): a directory of sealed found-*.bin (MONITOR_STATE_KEY opens them).
+const MONITOR_FOUND = String(process.env.MONITOR_FOUND || "").trim();
 // For trying it against a handful of addresses without a database:
 //   RESOLVE_URLS="Target|https://jobs.target.com/,Stripe|https://stripe.com/jobs"
 const LOCAL = String(process.env.RESOLVE_URLS || "").trim();
+let MONITOR_SEEDS = new Map();
+let HAS_DISCOVERY = false;
+// Agent U's layered discovery (employerintel.mjs), when it is there: see the CALL POINT in the worker.
+const INTEL = process.env.RESOLVE_IMPORT_ONLY !== "1" && fs.existsSync(new URL("./employerintel.mjs", import.meta.url)) ? await import("./employerintel.mjs").catch(() => null) : null;
+// One client a run (pacing per host across employers), and the Common Crawl index (owner: allowed within its terms;
+// index look-ups only, never a WARC; at most CC_MAX a run; COMMONCRAWL=off turns it off).
+const INTEL_CLIENT = INTEL?.makeClient ? INTEL.makeClient(fetch) : null;
+const CC_MAX = Number(process.env.CC_MAX || 150);
+let ccIndex;
+let ccUsed = 0;
+async function ccFor() {
+  if (process.env.COMMONCRAWL === "off" || !INTEL_CLIENT || ccUsed >= CC_MAX) return false;
+  if (ccIndex === undefined) {
+    ccIndex = false;
+    try { const api = JSON.parse((await INTEL_CLIENT.get("https://index.commoncrawl.org/collinfo.json", { accept: "application/json" })).text)?.[0]?.["cdx-api"]; if (/^https:\/\/index\.commoncrawl\.org\//.test(String(api))) ccIndex = { index: api }; } catch { /* without the archive */ }
+  }
+  if (ccIndex) ccUsed++;
+  return ccIndex;
+}
+// The ways this run can look (for reconsideration: an employer judged before one of these existed is looked at again).
+const CAPS = { mask: maskOf(["browser", "byname", ...(process.env.PROBE !== "off" ? ["probe"] : []), ...(INTEL?.discoverEmployer ? ["intel"] : [])]), systems: [] };
 
 // ---------------------------------------------------------------------------
 // Database, the same way measure.mjs talks to it
@@ -547,6 +573,7 @@ export function census(rows) {
     else if (r.status === "ok") add(out.found, r.ats ?? on ?? "other");
     else if (r.status === "pending") out.waiting++;
     else if (on) add(out.not_found, `on ${on}, no reader`);
+    else if (/name does not resolve|could not be reached|secure connection failed/i.test(note)) add(out.not_found, `${failureClass({ status: "failed", note })?.cls ?? "unreachable"} (${netCode(note) ?? "other"})`);
     else if (/refused the visit/i.test(note)) add(out.not_found, `refused (${(note.match(/HTTP (\d{3})/) ?? note.match(/(ERR_[A-Z0-9_]+)/) ?? note.match(/(timeout)/i) ?? [])[1] ?? "other"})`);
     else if (/no application system recognised/i.test(note)) add(out.not_found, "site read, no system recognised");
     else if (/did not finish loading/i.test(note)) add(out.not_found, "site too slow");
@@ -777,6 +804,31 @@ async function bestFeed(feeds, name) {
   return best;
 }
 
+/**
+ * Whether robots.txt lets an address be opened (its rules for this tool, else
+ * "*"; read once per site with this tool's own name; no robots.txt: yes).
+ * The browser opens nothing robots.txt forbids, as the cheap pass never did.
+ */
+const ROBOTS = new Map();
+export async function robotsAllows(url, fetchImpl = fetch) {
+  let u;
+  try { u = new URL(url); } catch { return true; }
+  if (!ROBOTS.has(u.origin)) {
+    ROBOTS.set(u.origin, (async () => {
+      try {
+        const r = await fetchImpl(`${u.origin}/robots.txt`, { headers: { "User-Agent": UA_PROBE }, signal: AbortSignal.timeout(10_000) });
+        if (r.ok) { const t = await r.text(); if (!/<html/i.test(t.slice(0, 300))) return robotsRules(t).rules; }
+      } catch { /* no robots.txt: nothing forbidden */ }
+      return [];
+    })());
+  }
+  return allowed(await ROBOTS.get(u.origin), u.pathname + u.search);
+}
+
+/** How a find is described in its note, by the way it was made. */
+const viaWords = (via) => (via === "probe" ? "found by the cheap pass" : via === "intel" ? "found by layered discovery" : "found with a browser");
+const viaTag = (via) => (via === "probe" ? "probe" : via === "intel" ? "layered" : "browser");
+
 // ---------------------------------------------------------------------------
 if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
   let list = [];
@@ -791,6 +843,10 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
       process.exit(1);
     }
     await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password");
+    // What discovery knows per employer (company_candidates.discovery, migration
+    // 20261202160000): used when the column is there, else read from the note.
+    HAS_DISCOVERY = Array.isArray(await db("company_candidates?select=discovery&limit=1").catch(() => null));
+    console.log(`discovery knowledge: ${HAS_DISCOVERY ? "the column" : "the note (the column is not there yet)"}`);
     // There was a list of employers near the owner kept beside this file.
     // It is gone on purpose: this repository is public, and such a list says
     // where somebody lives. Its employers are in the database already, and
@@ -825,6 +881,39 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     // for a site to have changed. The one exception is made once: employers
     // written off as "no such page" before the front page was tried (28 Nov)
     // are looked at again now, whenever they were last looked at.
+    // The catalogue monitor's finds (resolve.yml's monitor shards): added to
+    // the shared list the way natcat adds the cold tier (its own dedup by
+    // name, domain, board and address, and its own record shape), so they
+    // are looked at below, first, with the plain look's answer already in
+    // hand (no site is asked twice).
+    if (MONITOR_FOUND) {
+      const found = readFound(MONITOR_FOUND, fs, process.env.MONITOR_STATE_KEY || "");
+      try {
+        process.env.NATCAT_IMPORT_ONLY = "1";
+        const nc = await import("./natcat.mjs");
+        const [cands, comps] = await Promise.all([allRows(db, "company_candidates?select=name,careers_url,resolved_url"), allRows(db, "companies?select=name,careers_url,ats,token")]);
+        const tally = {};
+        const fresh = nc.freshFromList(found.map((f) => ({ name: f.name, domain: f.domain, site: f.careers_url, state: f.state, source: "cold-monitor", promise: f.promise, v: f.v })), nc.heldFrom({ candidates: cands, companies: comps }), tally);
+        const byV = {};
+        for (const f of fresh) byV[f.v] = (byV[f.v] ?? 0) + 1;
+        let added = 0;
+        if (APPLY) {
+          const rows = fresh.map((r) => nc.asCandidate({ ...r, prio: { score: r.promise } }));
+          for (let i = 0; i < rows.length; i += 50) {
+            try {
+              await db("company_candidates?on_conflict=user_id,careers_url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(rows.slice(i, i + 50)) });
+              added += Math.min(50, rows.length - i);
+            } catch (e) {
+              console.log(`monitor: a batch could not be added (${String(e?.message ?? e).slice(0, 80)})`);
+            }
+          }
+        }
+        console.log(`monitor: ${found.length} employer(s) handed on; already in the list ${tally.held ?? 0}; new ${fresh.length} by what the plain look saw ${JSON.stringify(byV)}; ${APPLY ? `added ${added}` : "report only: none added"}`);
+      } catch (e) {
+        console.log(`monitor: the hand-on could not be read (${String(e?.message ?? e).slice(0, 80)})`);
+      }
+      MONITOR_SEEDS = new Map(found.map((f) => [String(f.careers_url).replace(/\/+$/, "").toLowerCase(), f]));
+    }
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const FRONT_PAGE_TRIED_FROM = "2026-11-28T07:40:00Z";
     list =
@@ -832,18 +921,42 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         (process.env.ONLY_SYSTEM
           ? `company_candidates?status=in.(failed,pending)&note=ilike.*runs%20on%20${encodeURIComponent(process.env.ONLY_SYSTEM)}*`
           : `company_candidates?or=(status.eq.pending,and(status.eq.failed,checked_at.lt.${weekAgo}),and(status.eq.failed,note.ilike.*HTTP%2040*,checked_at.lt.${FRONT_PAGE_TRIED_FROM}))`) +
-          `&select=id,name,careers_url,note,status,checked_at&order=checked_at.asc.nullsfirst&limit=${process.env.ONLY_SYSTEM ? MAX : MAX * 3}`,
+          `&select=id,name,careers_url,note,status,checked_at${HAS_DISCOVERY ? ",discovery" : ""}&order=checked_at.asc.nullsfirst&limit=${process.env.ONLY_SYSTEM ? MAX : MAX * 3}`,
       // Should the database not take the question as put, the plain one is asked: everything not yet placed.
       ).catch(() => db(`company_candidates?status=in.(failed,pending)&select=id,name,careers_url,note&order=checked_at.asc.nullsfirst&limit=${MAX}`))) ?? [];
+    // Gone for good (the domain does not resolve twice, no careers page twice,
+    // a refusal twice, a robots.txt "no") is not looked at again, unless a way
+    // that can help has been added since it was judged (reconsider).
+    CAPS.systems = [...READ_SYSTEMS, ...FEED_NAMES];
+    const before = list.length;
+    list = list.filter((c) => c.status !== "failed" || worthALook(c.discovery ?? null, CAPS));
+    if (before !== list.length) console.log(`discovery knowledge: ${before - list.length} employer(s) gone for good left alone`);
+    // The monitor's finds, when they are not among the oldest already asked for.
+    if (MONITOR_SEEDS.size) {
+      const more = (await db(`company_candidates?status=eq.pending&note=like.${encodeURIComponent("list: cold-monitor*")}&select=id,name,careers_url,note,status,checked_at&limit=${MAX}`).catch(() => [])) ?? [];
+      const have = new Set(list.map((c) => c.id));
+      for (const c of more) if (!have.has(c.id)) list.push(c);
+    }
     // Never looked at first, as before; among those the people's regions (NJ, then NY/PA, then the East Coast), then natcat's priority.
-    list = orderForResolver(list).slice(0, MAX);
+    // The monitor's finds lead: those settled without a browser, then hiring signs, then careers pages.
+    const seedOf = (c) => MONITOR_SEEDS.get(String(c.careers_url ?? "").replace(/\/+$/, "").toLowerCase());
+    const ordered = orderForResolver(list);
+    list = [...ordered.filter(seedOf).sort((a, b) => handedRank(seedOf(a).v) - handedRank(seedOf(b).v)), ...ordered.filter((c) => !seedOf(c))].slice(0, MAX);
   }
   hideNames(list.map((c) => c.name));
+  // The plain look the monitor already made, kept for the employers it handed on.
+  const seeded = new Map();
+  for (const c of list) {
+    const f = MONITOR_SEEDS.get(String(c.careers_url ?? "").replace(/\/+$/, "").toLowerCase());
+    if (f?.probe) seeded.set(c.id, f.probe);
+  }
   console.log(`${list.length} employer(s) to look at; ${APPLY && !LOCAL ? "saving what is found" : "report only"}.`);
 
   // The cheap pass first: what it settles never opens a browser.
   const probeStarted = Date.now();
-  const probed = PROBE ? await prepass(list, { fetchText: plainFetch(), atsFrom, concurrency: PROBE_CONCURRENCY, budgetMs: Math.min(15 * 60_000, BUDGET_MS / 3) }).catch(() => new Map()) : new Map();
+  const probed = PROBE ? await prepass(list.filter((c) => !seeded.has(c.id)), { fetchText: plainFetch(), atsFrom, concurrency: PROBE_CONCURRENCY, budgetMs: Math.min(15 * 60_000, BUDGET_MS / 3) }).catch(() => new Map()) : new Map();
+  for (const [id, p] of seeded) probed.set(id, p);
+  if (seeded.size) console.log(`monitor: ${seeded.size} employer(s) in this batch with the monitor's plain look in hand (not asked again)`);
   if (PROBE) {
     const v = [...probed.values()];
     console.log(`cheap pass: ${v.length} of ${list.length} employer(s) in ${Math.round((Date.now() - probeStarted) / 1000)} s, ${v.reduce((n, r) => n + r.requests, 0)} request(s); a hiring system seen at ${v.filter((r) => r.feeds.length).length}, another system at ${v.filter((r) => !r.feeds.length && r.others.size).length}; JobPosting markup at ${v.filter((r) => r.postings.count).length}; refused ${v.filter((r) => r.refused).length}; robots.txt said no at ${v.filter((r) => r.robotsNo).length}`);
@@ -864,10 +977,17 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     // employers is measured by afterwards.
     const from = originOf(c.note);
     if (from && patch.note && !patch.note.includes(from)) patch = { ...patch, note: `${String(patch.note).slice(0, 376 - from.length)}; ${from}` };
+    const at = new Date().toISOString();
+    const body = { ...patch, checked_at: at };
+    // What discovery now knows about this employer, carried forward from what it knew.
+    if (HAS_DISCOVERY) {
+      const now = knowledgeFromNote({ status: patch.status, note: patch.note, ats: patch.ats ?? null, token: patch.token ?? null, resolved_url: patch.resolved_url ?? null, checked_at: at });
+      body.discovery = nextKnowledge(c.discovery ?? null, now, { caps: CAPS, today: at.slice(0, 10), nextDays: patch.status === "failed" ? 7 : null });
+    }
     await db(`company_candidates?id=eq.${c.id}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({ ...patch, checked_at: new Date().toISOString() }),
+      body: JSON.stringify(body),
     }).catch((e) => console.log(`  could not update ${c.name}: ${String(e.message).slice(0, 80)}`));
   };
 
@@ -900,7 +1020,11 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         tally.probe = (tally.probe ?? 0) + 1;
         seen = { feeds: [], others: pr.others, hosts: pr.hosts, pages: pr.requests, final: pr.careersUrl ?? c.careers_url, blocked: null, via: "probe" };
       }
-      if (!seen && pr?.refused) seen = { feeds: [], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: pr.refused };
+      // A site that refused, or whose robots.txt says no, is never opened; but
+      // that does not end the search for the employer: the ways that never
+      // touch the site (the hiring systems asked by name, and agent U's
+      // off-site layers) are still tried below.
+      const keepOff = pr?.refused ? pr.refused : pr?.robotsNo && !pr?.careersUrl ? "robots.txt says no" : null;
       // The quick way first: the hiring systems the applier already works
       // on are asked for this employer by name. That is a handful of plain
       // requests against a browser visit of a minute or more, and for a
@@ -913,6 +1037,36 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
           seen = { feeds: [quick.feed], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: null };
         }
       }
+      // ---------------------------------------------------------------------
+      // CALL POINT (agent U): layered discovery, after the cheap pass and the
+      // ask by name, before the browser. Until ./employerintel.mjs exists this
+      // does nothing; the coordinator wires the evidence's shape. It counts
+      // only where it names a board whose own list answers for this employer
+      // (bestFeed, the name check) or a system the applier names. A site that
+      // refused or said no in robots.txt is passed as offsite: only layers that
+      // never touch the site may be used for it.
+      // ---------------------------------------------------------------------
+      if (!seen && INTEL?.discoverEmployer) {
+        // discoverEmployer answers { status, feed, system, careersUrl }; resolverSeen puts it in the worker's shape.
+        const ev = await INTEL.discoverEmployer({ id: c.id, name: c.name, careers_url: c.careers_url, offsite: Boolean(keepOff) }, { fetch: INTEL_CLIENT ?? plainFetch(), atsFrom, cc: await ccFor(), offsite: Boolean(keepOff), budget: { requests: 12, ms: 30_000 } }).catch(() => null);
+        const got = ev && INTEL.resolverSeen ? INTEL.resolverSeen(ev, c.careers_url) : null;
+        const feeds = (got?.feeds ?? (Array.isArray(ev?.feeds) ? ev.feeds : [])).filter((f) => f && f.ats && f.token && FEED_NAMES.has(f.ats));
+        const ok = feeds.length ? await bestFeed(feeds, c.name).catch(() => null) : null;
+        if (ok) {
+          tally.intel = (tally.intel ?? 0) + 1;
+          seen = { feeds: [ok.feed], others: new Map(), hosts: new Map(), pages: 0, final: ev.careersUrl ?? c.careers_url, blocked: null, via: "intel" };
+        } else if (got?.others?.size && [...got.others.keys()].every((k) => /^[a-z0-9 _-]{2,30}$/i.test(k))) {
+          tally.intel = (tally.intel ?? 0) + 1;
+          seen = { ...got, feeds: [], blocked: null, via: "intel" };
+        } else if (typeof ev?.system === "string" && /^[a-z0-9 _-]{2,30}$/i.test(ev.system)) {
+          tally.intel = (tally.intel ?? 0) + 1;
+          seen = { feeds: [], others: new Map([[ev.system.toLowerCase(), 1]]), hosts: new Map([[ev.system.toLowerCase(), String(ev.host ?? "")]]), pages: 0, final: ev.careersUrl ?? c.careers_url, blocked: null, via: "intel" };
+        }
+        if (ev?.evidence?.ccStatus) tally.commoncrawl = (tally.commoncrawl ?? 0) + 1;
+      }
+      if (!seen && keepOff) seen = { feeds: [], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: keepOff };
+      // robots.txt is obeyed by the browser too.
+      if (!seen && !(await robotsAllows(c.careers_url))) seen = { feeds: [], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: "robots.txt says no" };
       try {
         seen ??= await Promise.race([
           look(browser, c.name, c.careers_url),
@@ -928,6 +1082,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
       if (seen && !seen.feeds.length && !seen.others.size && seen.blocked) {
         for (const other of afterRefusal(c.careers_url, seen.blocked)) {
           if (Date.now() - started > BUDGET_MS) break;
+          if (!(await robotsAllows(other))) continue;
           let again = null;
           try {
             again = await Promise.race([
@@ -974,7 +1129,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
             }
             await save(c, {
               status: "ok", ats: t.ats, token: t.token, pod: t.pod ?? null, site: t.site ?? null,
-              resolved_url: seen.final, note: `${seen.via === "probe" ? "found by the cheap pass" : "found with a browser"} (${best.count} openings)`,
+              resolved_url: seen.final, note: `${viaWords(seen.via)} (${best.count} openings)`,
             });
           } catch (e) {
             lines.push(`     could not save ${c.name}: ${String(e.message).slice(0, 90)}`);
@@ -1016,7 +1171,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         const READ = READ_SYSTEMS.includes(top);
         await save(c, {
           status: READ ? "ok" : "failed", resolved_url: seen.final,
-          note: `${seen.via === "probe" ? "probe" : "browser"}: ${READ ? `runs on ${top}${at ? ` at ${at}` : ""}, read by its own job` : (queueNote(top, at) ?? `runs on ${top}${at ? ` at ${at}` : ""}, which the applier does not handle yet`)}${seen.ways?.get(top) ? `; way in ${seen.ways.get(top)}` : ""}`.slice(0, 380),
+          note: `${viaTag(seen.via)}: ${READ ? `runs on ${top}${at ? ` at ${at}` : ""}, read by its own job` : (queueNote(top, at) ?? `runs on ${top}${at ? ` at ${at}` : ""}, which the applier does not handle yet`)}${seen.ways?.get(top) ? `; way in ${seen.ways.get(top)}` : ""}`.slice(0, 380),
         });
         continue;
       }
@@ -1057,11 +1212,13 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
 
       if (seen.blocked) tally.blocked++;
       else tally.nothing++;
-      lines.push(`  ?  ${c.name} — ${seen.blocked ? `refused (${seen.blocked})` : `nothing recognised on ${seen.pages} page(s)`}`);
+      lines.push(`  ?  ${c.name} — ${seen.blocked ? visitFailedNote(seen.blocked).replace(/^browser: /, "") : `nothing recognised on ${seen.pages} page(s)`}`);
       await save(c, {
         status: "failed", resolved_url: seen.final,
+        // A refusal only where the site answered (failclass.mjs): a dead name, a dropped connection or a
+        // certificate is said as what it is, its code only (never the address the browser's message carried).
         note: seen.blocked
-          ? `browser: the careers site refused the visit (${seen.blocked})`
+          ? visitFailedNote(seen.blocked)
           : `browser: no application system recognised after ${seen.pages} page(s)${seen.unfamiliar?.length ? `; unfamiliar: ${seen.unfamiliar.slice(0, 2).join(", ")}` : ""}${pr?.postings?.count ? `; own careers page with ${pr.postings.count} JobPosting(s), newest ${pr.postings.newest ?? "undated"}` : ""}`,
       });
     }

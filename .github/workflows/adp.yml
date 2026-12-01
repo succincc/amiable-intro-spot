@@ -59,3 +59,15 @@ jobs:
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           ONLY_HOST: ${{ github.event.inputs.host }}
         run: node forusers.mjs adp.mjs
+      # ADP's "myjobs" career sites (adpmyjobs.mjs): the list the page itself
+      # asks for, read in the browser and paged; reported, and saved to the
+      # queue only with ADP_MYJOBS_SAVE=1 (its application is ADP's sign-in).
+      - name: Read ADP myjobs career sites
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+        run: node forusers.mjs adpmyjobs.mjs

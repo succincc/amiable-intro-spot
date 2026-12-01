@@ -1,0 +1,91 @@
+name: universal
+
+# Why each employer a resolver run failed was not placed, with evidence, and
+# what discoverEmployer (employerintel.mjs) finds for the same employers:
+# rootcause.mjs. Report only: no status or note is written. The log is
+# public, so it holds counts and employer-xxxxx aliases only; no artifact
+# is uploaded.
+#
+# Started by hand, or on the working branch by a change to
+# .github/universal-run.txt (a workflow that is not yet on the default
+# branch cannot be started by hand).
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_from:
+        description: "The resolver run's first check time (UTC, ISO)"
+        required: false
+        default: "2026-11-30T23:39:55Z"
+      run_to:
+        description: "The resolver run's last check time (UTC, ISO)"
+        required: false
+        default: "2026-12-01T00:30:05Z"
+      run_id:
+        description: "The resolver run's id, for the record"
+        required: false
+        default: "46538551295"
+  push:
+    branches: [fc/universal]
+    paths: [".github/universal-run.txt"]
+
+# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
+# production waits in dev-prod, and no run that may touch production is
+# cancelled part way (production secrets reach runs from main only).
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'applypilot-universal' || 'dev-prod' }}
+  cancel-in-progress: false
+
+# fc-resilience: the database guard's degraded and failed thresholds, one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
+permissions:
+  contents: read
+
+jobs:
+  rootcause:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # resolve.mjs's address reader is loaded (its browser is not started):
+      # the Playwright package, from the resolver's own cache, no browser.
+      - name: Restore Playwright
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/pw/node_modules
+          key: pw-1.63.0-${{ runner.os }}
+      - name: Install the Playwright package
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          set -euo pipefail
+          PW_DIR="$HOME/pw"
+          mkdir -p "$PW_DIR"
+          cd "$PW_DIR"
+          if [ ! -d node_modules/playwright ]; then
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright@1.63.0
+          fi
+          ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
+      - name: Root cause per failed employer, and the re-evaluation (counts and aliases only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          RESOLVE_RUN_FROM: ${{ github.event.inputs.run_from || '2026-11-30T23:39:55Z' }}
+          RESOLVE_RUN_TO: ${{ github.event.inputs.run_to || '2026-12-01T00:30:05Z' }}
+          RESOLVE_RUN_ID: ${{ github.event.inputs.run_id || '46538551295' }}
+          ROOTCAUSE_WRITE: "0"
+          BUDGET_MINUTES: "45"
+          # fc-resilience: the database guard (branch fence, read-only path, breaker, pacing).
+          AP_DB_GUARD: "1"
+        run: node --import ./quiet.mjs --import ./budget.mjs rootcause.mjs

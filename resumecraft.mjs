@@ -39,6 +39,7 @@ import { postingSections, GENERIC } from "./fitrank.mjs";
 import { recordAsData, recordText, analyzePosting, evidenceFor } from "./resumerecord.mjs";
 import { renderResume, supportedBy, sourceCarries } from "./tailor.mjs";
 import { unsupportedClaims } from "./quality.mjs";
+import { stem } from "./knowledge.mjs";
 
 const hash = (x) => createHash("sha256").update(String(x)).digest("hex").slice(0, 12);
 const squash = (s) => String(s ?? "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "");
@@ -209,7 +210,21 @@ export function yearsOf(record) {
 function labelFor(id, source) {
   const c = BY_ID.get(id);
   if (!c) return null;
-  return c.labels.find((l) => supportedBy(source, l)) ?? null;
+  // Strictly in the record's own words: every word of the label is a word of the record, or the same
+  // stem ("supervising" by "supervised"), never a near prefix ("leadership" is not carried by "led" here).
+  return c.labels.find((l) => supportedBy(source, l) && strictlyCarried(source, l)) ?? null;
+}
+const STRICT = new Map();
+/** Every word of a label (but "and", "of"...) is a word of the source or shares its exact stem. */
+export function strictlyCarried(source, label) {
+  let words = STRICT.get(source);
+  if (!words) {
+    if (STRICT.size > 50) STRICT.clear();
+    const ws = new Set(lc(source).split(/[^a-z0-9+#]+/).filter(Boolean));
+    words = { ws, stems: new Set([...ws].map(stem)) };
+    STRICT.set(source, words);
+  }
+  return lc(label).split(/[^a-z0-9+#]+/).filter((w) => w && !["and", "of", "a", "the", "in", "for", "with"].includes(w)).every((w) => words.ws.has(w) || words.stems.has(stem(w)));
 }
 
 const titleWords = (t) => lc(t).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["and", "the", "for", "senior", "junior", "lead", "associate"].includes(w));
@@ -217,6 +232,7 @@ const similarity = (a, b) => { const x = new Set(titleWords(a)); const y = title
 
 const CACHE = new Map();
 const LINE_CACHE = new Map();
+const REQ_FILLER = new Set(["experience", "years", "year", "strong", "skills", "knowledge", "working", "ability", "excellent", "with", "including", "preferred", "required", "plus", "proficiency", "track", "record", "similar", "another", "least", "minimum", "equivalent", "related", "relevant", "environment"]);
 
 /**
  * The tailored resume for one posting, composed in-house.
@@ -230,9 +246,12 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
   const analysis = analyzePosting(job);
   const key = `${record?.meta?.version}|${analysis.key}|${squash(profile?.full_name)}`;
   if (CACHE.has(key)) return { ...CACHE.get(key), cached: true, ms: Math.round(Number(process.hrtime.bigint() - t0) / 1e5) / 10 };
-  const source = recordText(record);
+  // The person's target role (basics.label) is what they want, not what they have done: it is never
+  // evidence ("Shift Supervisor" wanted does not support "supervision").
+  const evRecord = { ...record, basics: { ...(record?.basics ?? {}), label: "" } };
+  const source = recordText(evRecord);
   const reqs = requirementLines(job);
-  const ev = evidenceFor(record, analysis);
+  const ev = evidenceFor(evRecord, analysis);
   // A skill from the posting is listed only when the record names it (its own words, by stem for plain
   // words), not by a looser proof ("Trained new hires" is not "Hiring").
   const flatSrc = lc(source).replace(/[-_/]+/g, " ");
@@ -275,10 +294,16 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
   // requirement do not crowd out another the person also meets; a role may take one bullet over its
   // cap when that bullet meets a requirement nothing else on the page does.
   const met = new Set();
+  // The words of the essential and preferred lines the record itself carries ("overtime" in "Labor
+  // scheduling and overtime control"): a line met by one bullet can still leave a word of it no
+  // bullet shows, so each such word not yet on the page counts toward the next choice too.
+  const reqSecs = postingSections(job?.description ?? "");
+  const reqWords = [...new Set([...reqSecs.essential, ...reqSecs.preferred, ...reqs.filter((r) => r.kind !== "duty").map((r) => r.line)].flatMap((l) => lc(l).split(/[^a-z0-9+#]+/)).filter((w) => w.length >= 4 && !GENERIC.has(w) && !REQ_FILLER.has(w) && sourceCarries(source, w)))];
+  const metWords = new Set();
   const chosen = keepRoles.map((r, n) => {
     const left = [...r.scored];
     const picked = [];
-    const gainOf = (o) => reqs.reduce((g, q, qi) => g + (!met.has(qi) && lineMeets(o.b, q) ? q.w : 0), 0);
+    const gainOf = (o) => reqs.reduce((g, q, qi) => g + (!met.has(qi) && lineMeets(o.b, q) ? q.w : 0), 0) + 0.75 * reqWords.filter((w) => !metWords.has(w) && sourceCarries(o.b, w)).length;
     while (left.length) {
       let best = 0, bestGain = -1;
       left.forEach((o, i) => { const g = gainOf(o) + 0.25 * o.s; if (g > bestGain) { best = i; bestGain = g; } });
@@ -288,9 +313,20 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
       const [o] = left.splice(best, 1);
       picked.push(o);
       reqs.forEach((q, qi) => { if (lineMeets(o.b, q)) met.add(qi); });
+      for (const w of reqWords) if (sourceCarries(o.b, w)) metWords.add(w);
     }
     return picked;
   });
+  // A requirement word the record carries that no chosen bullet shows yet ("overtime"), where an unchosen
+  // bullet of a kept role shows it: that bullet joins its role, ahead of the trimmer.
+  for (const w of reqWords) {
+    if (metWords.has(w)) continue;
+    let at = -1, pick = null;
+    keepRoles.forEach((r, n) => { if (pick) return; const o = r.scored.find((x) => !chosen[n].includes(x) && sourceCarries(x.b, w)); if (o) { at = n; pick = o; } });
+    if (!pick) continue;
+    chosen[at].push({ ...pick, s: pick.s + 1 });
+    for (const x of reqWords) if (sourceCarries(pick.b, x)) metWords.add(x);
+  }
   // Present tense kept only where the current role's own lines are mostly present tense.
   const presentRole = (r) => r.current && r.scored.filter((o) => PAST[lc(o.b.split(/\s/)[0])]).length > r.scored.length / 2;
 
@@ -327,7 +363,8 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
   const first = pickLabels(3);
   const second = pickLabels(2, first.used);
   const strengths = first.out.map((l) => recordCase(l, source));
-  const more = second.out.filter((l) => !first.out.includes(l)).map((l) => recordCase(l, source));
+  // A second-sentence strength already said in the first ("Excel" after "Excel reporting") is not said twice.
+  const more = second.out.filter((l) => !first.out.some((f) => squash(f).includes(squash(l)) || squash(l).includes(squash(f)))).map((l) => recordCase(l, source));
   const yrs = yearsOf(record);
   const domain = strengths.length ? listed(strengths) : "";
   const s1 = !held ? "" : yrs?.stated
@@ -353,7 +390,16 @@ export function craftResume(record, job, profile = {}, { maxPageLines = 50 } = {
     : "";
   // Where the posting meets little of the record by name, the person's own opening sentence leads instead.
   const own1 = String(record?.basics?.summary ?? "").split(/(?<=[.!?])\s+/)[0]?.trim() ?? "";
-  const lead1 = strengths.length < 2 && own1.length > 40 ? own1 : s1;
+  // The person's own opening also leads where it carries more of the posting's requirement words
+  // than the composed one ("six years in consumer banking"), as long as it is a sentence, not a page.
+  const carriesReq = (t) => reqWords.filter((w) => sourceCarries(t, w)).length;
+  // ...or where it carries words of the posting that nothing else chosen for the page does ("banking",
+  // "grocery", "high-volume"): the person's own sentence, so nothing is claimed that they did not write.
+  const postingWords = new Set(lc(job?.description).split(/[^a-z0-9+#-]+/).filter((w) => w.length >= 4 && !GENERIC.has(w) && !REQ_FILLER.has(w)));
+  const pageSoFar = lc([s1, ...chosen.flat().map((o) => o.b)].join(" "));
+  const ownAdds = [...new Set(lc(own1).split(/[^a-z0-9+#-]+/))].filter((w) => postingWords.has(w) && !pageSoFar.includes(w)).length;
+  const ownLeads = own1.length > 40 && own1.length <= 320 && (carriesReq(own1) > carriesReq(s1) || ownAdds > 0);
+  const lead1 = (strengths.length < 2 && own1.length > 40) || ownLeads ? own1 : s1;
   // A sentence that would put a claim on the page the record does not hold is dropped (the read-back's own test).
   const okSentence = (s) => s && unsupportedClaims(s, [source, job?.title, job?.company].join("\n")).length === 0;
   const summary = [lead1, s2, s4, s3].filter(okSentence).join(" ");

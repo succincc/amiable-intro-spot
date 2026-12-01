@@ -87,6 +87,24 @@ await step("all", "isolation: real-browser fence check (fencecheck.mjs)", () => 
   return JSON.parse(r.stdout.trim().split("\n").at(-1));
 });
 
+// 3b. Owner rule 7 (c057b28): an application's routine acknowledgements (a privacy notice, the terms of use for
+// applying, the accuracy of the application) are acknowledged under the person's START, as on main: nobody is
+// asked for a standing authorization first. MOCK_STANDING=1 still gives one (a privacy notice), to compare.
+if (process.env.MOCK_STANDING === "1") {
+  for (const [i, c] of CANDIDATES.entries()) {
+    await step(c.key, "standing authorization: the employer's candidate privacy notice (MOCK_STANDING=1 comparison only)", async () => {
+      const t = await fetch(`${REST}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: emailOf(i), password: `synthetic-${i + 2}` }) });
+      const token = (await t.json()).access_token;
+      const h = { apikey: "e2e", Authorization: `Bearer ${token}`, "content-type": "application/json" };
+      const [p] = await (await fetch(`${REST}/rest/v1/profile?select=standing_answers`, { headers: h })).json();
+      const standing = { ...(p?.standing_answers ?? {}), privacy_notice: { value: "Yes", at: new Date().toISOString() } };
+      const r = await fetch(`${REST}/rest/v1/profile?user_id=eq.${uidOf(i)}`, { method: "PATCH", headers: { ...h, Prefer: "return=minimal" }, body: JSON.stringify({ standing_answers: standing }) });
+      if (!r.ok) throw new Error(`standing answer refused: ${r.status}`);
+      return "privacy_notice: Yes";
+    });
+  }
+}
+
 // 4. START was on (seed); one round of the real engine for everyone.
 const roundOut = await step("all", "START + one engine round (forusers.mjs apply.mjs), no AI key", async () => {
   const r = await round({ E2E_KEEP_LOGS: "1" });
@@ -181,6 +199,36 @@ await step("north-nj", "assessment lane (assessrun.mjs rehearse) on the fixture;
   return { rows: Number(rows), exit: r.status, lines: r.stdout.split("\n").filter((l) => /assessment|refused|lane|opened|handoff|reason/i.test(l)).slice(0, 12) };
 });
 
+// 9. STOP (fc-sec, Workstream 26): each candidate presses STOP (autopilot off, written with their own
+// session as the panel's setAutopilotRunning does); a fresh queued posting of theirs at a controlled
+// employer is then left alone by a whole engine round: no form opened, nothing received by the employer.
+const stopped = await step("all", "STOP by each candidate, then one more engine round: nothing of theirs opened or sent", async () => {
+  // The mail pipeline's own removal step takes one candidate away first: STOP is for those still here.
+  const here = CANDIDATES.map((c, i) => i).filter((i) => psql(`select count(*) from auth.users where id = '${uidOf(i)}'`) === "1");
+  const extra = here.map((i) => (i + 1) * 1000 + 50);
+  for (const [j, i] of here.entries()) {
+    const c = CANDIDATES[i];
+    const n = extra[j];
+    psql(`insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, posted_at, found_at)
+      values ('${uidOf(i)}', '${PORTAL}/apply/${n}', '${PORTAL}/apply/${n}', 'Store Associate', 'Synthetic Employer ${n}', 'Remote', true,
+      'Synthetic Employer is hiring a Store Associate. Serve customers, keep the floor stocked. Retail experience preferred.', 'synthetic', 'none', 9, 'queued', now() - interval '1 day', now())`);
+    const t = await fetch(`${REST}/auth/v1/token?grant_type=password`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: emailOf(i), password: `synthetic-${i + 2}` }) });
+    const token = (await t.json()).access_token;
+    const r = await fetch(`${REST}/rest/v1/profile?user_id=eq.${uidOf(i)}`, { method: "PATCH", headers: { apikey: "e2e", Authorization: `Bearer ${token}`, "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ autopilot: false }) });
+    if (!r.ok) throw new Error(`STOP refused for ${c.key}: ${r.status}`);
+  }
+  const before = (await portalGet("/_stats")).length;
+  const r = await round({ E2E_KEEP_LOGS: "1" });
+  const subsAfter = await portalGet("/_stats");
+  const openedAfter = await portalGet("/_opened");
+  const sent = subsAfter.filter((x) => extra.includes(Number(x.posting))).length;
+  const openedN = openedAfter.filter((x) => extra.includes(Number(x.posting))).length;
+  const states = psql(`select string_agg(status, ',' order by url) from public.jobs where url in (${extra.map((n) => `'${PORTAL}/apply/${n}'`).join(",")})`);
+  const off = psql(`select count(*) from public.profile where autopilot and user_id in (${here.map((i) => `'${uidOf(i)}'`).join(",")})`);
+  if (sent || openedN || off !== "0" || !/^(queued,?)+$/.test(states)) throw new Error(JSON.stringify({ sent, opened: openedN, stillOn: off, states }));
+  return { code: r.code, stopped: here.length, newPostingsLeftQueued: extra.length, opened: openedN, received: sent, receivedBefore: before, receivedAfter: subsAfter.length };
+});
+
 const result = {
   at: new Date().toISOString(),
   steps,
@@ -189,6 +237,7 @@ const result = {
   portal: { received: subs.length, refused: refused.length, opened: opened.length, assessed: await portalGet("/_assess").catch(() => null) },
   mailSteps: (() => { try { return JSON.parse(fs.readFileSync(`${TMP}/mail-steps.json`, "utf8")); } catch { return null; } })(),
   round: roundOut,
+  stop: stopped,
 };
 fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
 console.log(`result: ${OUT}`);

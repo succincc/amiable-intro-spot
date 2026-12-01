@@ -135,7 +135,7 @@ async function main() {
     }
     console.log(`unread systems (${unread.length} employers): ${JSON.stringify(Object.fromEntries(Object.entries(by).sort((a, b) => b[1].employers - a[1].employers)))}`);
     const failed = cands.filter((c) => c.status === "failed" && !system(c));
-    const why = (c) => { const n = String(c.note ?? ""); return /refused the visit/i.test(n) ? `refused ${(n.match(/HTTP (\d{3})/) ?? [])[1] ?? (n.match(/ERR_[A-Z_]+/) ?? ["other"])[0]}` : /no application system recognised/i.test(n) ? "read, no system" : /did not finish loading/i.test(n) ? "too slow" : "other"; };
+    const why = (c) => { const n = String(c.note ?? ""); return /name does not resolve|could not be reached|secure connection failed/i.test(n) ? `unreachable ${(n.match(/ERR_[A-Z_]+/) ?? ["other"])[0]}` : /refused the visit/i.test(n) ? `refused ${(n.match(/HTTP (\d{3})/) ?? [])[1] ?? (n.match(/ERR_[A-Z_]+/) ?? ["other"])[0]}` : /no application system recognised/i.test(n) ? "read, no system" : /did not finish loading/i.test(n) ? "too slow" : "other"; };
     console.log(`not placed, no system named (${failed.length}): by why ${JSON.stringify(top(count(failed, why), 10))}; by origin ${JSON.stringify(top(count(failed, origin), 8))}`);
     digest.unread_systems = Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.employers]));
   } catch (e) { console.log(`unread systems: not read (${String(e?.message ?? e).slice(0, 60)})`); }

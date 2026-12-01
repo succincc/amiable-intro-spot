@@ -198,6 +198,18 @@ jobs:
         run: |
           set -o pipefail
           node assesstest.mjs | tee "$RUNNER_TEMP/assess.txt"
+      # Recruitment mail read again (mailreconcile.mjs, fc-mail2): made-up mail
+      # for two people on the real database API with every migration; the
+      # report, --apply through mail_reconcile and mail_refile with the
+      # evidence on each move, then both again (nothing more), each person's
+      # own rows only.
+      - name: Recruitment mail read again, end to end (report, apply, idempotent, per person)
+        if: ${{ !cancelled() }}
+        env:
+          E2E_MIGRATIONS: "1"
+        run: |
+          set -o pipefail
+          node loadtest/e2e/mailreconcile.mjs | tee "$RUNNER_TEMP/mailreconcile.txt"
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size

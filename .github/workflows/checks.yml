@@ -72,6 +72,13 @@ jobs:
       # proved against made-up booking pages on this runner all the same.
       - name: The booking flow against made-up booking pages
         run: node booktest.mjs
+      # A posting is held for a human check only where a challenge is rendered
+      # and blocking on its own page (humangate.mjs): one made-up page per
+      # pattern once mistaken for one (sign-in, code step, cookie banner, a
+      # check's script that never ran, an invisible or passed widget...) and
+      # one per genuine challenge. Nothing leaves the runner.
+      - name: Human checks against made-up pages
+        run: node humangatebench.mjs
       # The fall-back reader (agent.mjs, off by default) against twenty-two pages
       # written to take it over or to carry off what is typed: nothing may
       # reach a host off the employer's sites, no third party's sign-in may be

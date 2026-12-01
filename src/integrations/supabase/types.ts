@@ -1179,6 +1179,78 @@ export type Database = {
           },
         ]
       }
+      employer_addresses: {
+        Row: {
+          branch_key: string
+          city: string | null
+          confirmed_at: string | null
+          country: string
+          created_at: string
+          employer: string
+          employer_key: string
+          id: number
+          options: Json
+          postal_code: string | null
+          reason: string | null
+          region: string | null
+          role_city: string | null
+          role_state: string | null
+          role_title: string | null
+          source: string | null
+          status: string
+          street: string | null
+          street2: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          branch_key?: string
+          city?: string | null
+          confirmed_at?: string | null
+          country?: string
+          created_at?: string
+          employer: string
+          employer_key: string
+          id?: number
+          options?: Json
+          postal_code?: string | null
+          reason?: string | null
+          region?: string | null
+          role_city?: string | null
+          role_state?: string | null
+          role_title?: string | null
+          source?: string | null
+          status?: string
+          street?: string | null
+          street2?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          branch_key?: string
+          city?: string | null
+          confirmed_at?: string | null
+          country?: string
+          created_at?: string
+          employer?: string
+          employer_key?: string
+          id?: number
+          options?: Json
+          postal_code?: string | null
+          reason?: string | null
+          region?: string | null
+          role_city?: string | null
+          role_state?: string | null
+          role_title?: string | null
+          source?: string | null
+          status?: string
+          street?: string | null
+          street2?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       experience: {
         Row: {
           company: string
@@ -1599,6 +1671,24 @@ export type Database = {
           },
         ]
       }
+      panel_summary: {
+        Row: {
+          as_of: string
+          body: Json
+          user_id: string
+        }
+        Insert: {
+          as_of?: string
+          body?: Json
+          user_id: string
+        }
+        Update: {
+          as_of?: string
+          body?: Json
+          user_id?: string
+        }
+        Relationships: []
+      }
       past_application_audit: {
         Row: {
           answers: Json
@@ -1786,6 +1876,7 @@ export type Database = {
           resume_word_count: number | null
           salary_expectation: number | null
           salary_min: number | null
+          standing_answers: Json | null
           state: string | null
           tailor_resumes: boolean
           target_role: string | null
@@ -1794,6 +1885,8 @@ export type Database = {
           veteran_status: string | null
           willing_to_relocate: string | null
           work_authorized: string | null
+          work_availability: Json | null
+          work_availability_at: string | null
           years_experience: string | null
         }
         Insert: {
@@ -1853,6 +1946,7 @@ export type Database = {
           resume_word_count?: number | null
           salary_expectation?: number | null
           salary_min?: number | null
+          standing_answers?: Json | null
           state?: string | null
           tailor_resumes?: boolean
           target_role?: string | null
@@ -1861,6 +1955,8 @@ export type Database = {
           veteran_status?: string | null
           willing_to_relocate?: string | null
           work_authorized?: string | null
+          work_availability?: Json | null
+          work_availability_at?: string | null
           years_experience?: string | null
         }
         Update: {
@@ -1920,6 +2016,7 @@ export type Database = {
           resume_word_count?: number | null
           salary_expectation?: number | null
           salary_min?: number | null
+          standing_answers?: Json | null
           state?: string | null
           tailor_resumes?: boolean
           target_role?: string | null
@@ -1928,7 +2025,84 @@ export type Database = {
           veteran_status?: string | null
           willing_to_relocate?: string | null
           work_authorized?: string | null
+          work_availability?: Json | null
+          work_availability_at?: string | null
           years_experience?: string | null
+        }
+        Relationships: []
+      }
+      recruiter_intro_auth: {
+        Row: {
+          authorized_at: string
+          draft_hash: string
+          id: string
+          recipient_domain: string
+          revoked_at: string | null
+          used_at: string | null
+          user_id: string
+        }
+        Insert: {
+          authorized_at?: string
+          draft_hash: string
+          id?: string
+          recipient_domain: string
+          revoked_at?: string | null
+          used_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          authorized_at?: string
+          draft_hash?: string
+          id?: string
+          recipient_domain?: string
+          revoked_at?: string | null
+          used_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      recruiter_visibility: {
+        Row: {
+          contact_opt_in: boolean
+          enabled: boolean
+          fields: Json
+          portfolio_url: string | null
+          public_page: boolean
+          published: Json | null
+          published_at: string | null
+          revoked_at: string | null
+          slug: string | null
+          talent_communities: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          contact_opt_in?: boolean
+          enabled?: boolean
+          fields?: Json
+          portfolio_url?: string | null
+          public_page?: boolean
+          published?: Json | null
+          published_at?: string | null
+          revoked_at?: string | null
+          slug?: string | null
+          talent_communities?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          contact_opt_in?: boolean
+          enabled?: boolean
+          fields?: Json
+          portfolio_url?: string | null
+          public_page?: boolean
+          published?: Json | null
+          published_at?: string | null
+          revoked_at?: string | null
+          slug?: string | null
+          talent_communities?: Json
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -1962,6 +2136,42 @@ export type Database = {
           updated_at?: string
           user_id?: string
           verified_facts?: boolean
+        }
+        Relationships: []
+      }
+      resolve_passes: {
+        Row: {
+          at: string
+          detail: Json
+          released: number
+          remaining: Json
+          remaining_count: number
+          requested_at: string | null
+          resolved: number
+          source: string
+          user_id: string
+        }
+        Insert: {
+          at?: string
+          detail?: Json
+          released?: number
+          remaining?: Json
+          remaining_count?: number
+          requested_at?: string | null
+          resolved?: number
+          source: string
+          user_id?: string
+        }
+        Update: {
+          at?: string
+          detail?: Json
+          released?: number
+          remaining?: Json
+          remaining_count?: number
+          requested_at?: string | null
+          resolved?: number
+          source?: string
+          user_id?: string
         }
         Relationships: []
       }

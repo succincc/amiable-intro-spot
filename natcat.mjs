@@ -280,7 +280,11 @@ export function fromPostings(jobs, held, { bar = null, now = Date.now() } = {}) 
     let e = by.get(key);
     if (!e) { e = { key, name: String(j.company).trim(), postings: 0, eligible: 0, newest: null, where: null, source: j.source ?? null }; by.set(key, e); }
     e.postings++;
-    if (bar != null && j.score != null && Number(j.score) >= Number(bar) && !/mi away|radius|outside|not placed|no usable location|employment type/i.test(String(j.skip_reason ?? ""))) e.eligible++;
+    if (bar != null && j.score != null && Number(j.score) >= Number(bar) && !/mi away|radius|outside|not placed|no usable location|employment type/i.test(String(j.skip_reason ?? ""))) {
+      e.eligible++;
+      // Where eligible postings are: demand for the NJ county allocation (a few places an employer, never logged).
+      if (j.location && (e.places ??= []).length < 5) e.places.push(String(j.location).slice(0, 80));
+    }
     const t = Date.parse(j.found_at ?? j.posted_at ?? "");
     if (Number.isFinite(t) && (e.newest == null || t > e.newest)) e.newest = t;
     if (!e.state) e.state = stateCode(String(j.location ?? "").match(/,\s*([A-Z]{2})\b/)?.[1]);
@@ -303,7 +307,7 @@ export function fromPostings(jobs, held, { bar = null, now = Date.now() } = {}) 
     tally.employers++;
     if (held.names.has(e.key) || (e.where?.board && held.boards.has(e.where.board)) || (e.where?.domain && held.domains.has(e.where.domain))) { tally.held++; continue; }
     if (!e.where) { tally.listing_only++; continue; }
-    const row = { key: e.key, name: e.name, careers_url: e.where.careers_url, domain: e.where.domain, board: e.where.board, state: e.state ?? null, source: "found", found_by: e.source, postings: e.postings, eligible: e.eligible, days: e.newest == null ? null : Math.max(0, (now - e.newest) / 86_400_000), size: 0 };
+    const row = { key: e.key, name: e.name, careers_url: e.where.careers_url, domain: e.where.domain, board: e.where.board, state: e.state ?? null, source: "found", found_by: e.source, postings: e.postings, eligible: e.eligible, days: e.newest == null ? null : Math.max(0, (now - e.newest) / 86_400_000), size: 0, places: e.places ?? [] };
     if (held.urls.has(String(row.careers_url).replace(/\/+$/, "").toLowerCase())) { tally.held++; continue; }
     take(held, row);
     tally.fresh++;
@@ -350,18 +354,64 @@ export function queueOrder(rows, ctx) {
 }
 
 /**
- * Where discovery's effort goes first, by region (the owner's initial
- * allocation, 30 Nov 2026), before what the people here and the postings
- * found say otherwise.
+ * What goes forward from the lists and the cold tier to the resolver, by
+ * region (the owner's allocation, 1 Dec 2026: NJ 60%, NY+PA 20%, the rest
+ * of the East Coast 15%, national/remote 5%), before what the people here
+ * and the postings found say otherwise. Discovery's own finds go first and
+ * are never limited by it: the catalogue supplements internet-wide
+ * discovery, it never bounds it.
  */
 export const REGIONS = {
   nj: ["NJ"],
   ny_pa: ["NY", "PA"],
-  northeast: ["CT", "MA", "RI", "NH", "VT", "ME"],
-  midatlantic_southeast: ["DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY"],
+  east_coast: ["CT", "MA", "RI", "NH", "VT", "ME", "DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL"],
   other: [],
 };
-export const INITIAL_SHARE = { nj: 0.35, ny_pa: 0.25, northeast: 0.15, midatlantic_southeast: 0.15, other: 0.1 };
+export const INITIAL_SHARE = { nj: 0.6, ny_pa: 0.2, east_coast: 0.15, other: 0.05 };
+/**
+ * Within NJ: the owner's priority counties first, then the counties around
+ * them, then the rest; a county where the people here live or where
+ * eligible postings were found joins the first group (demand).
+ */
+export const NJ_PRIORITY = ["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"];
+export const NJ_AROUND = ["Burlington", "Hunterdon", "Morris", "Essex", "Atlantic", "Hudson"];
+export const NJ_COUNTY_SHARE = { priority: 0.65, around: 0.25, rest: 0.1 };
+export function countyGroup(county, demand = new Set()) {
+  const c = String(county ?? "").replace(/\s+county$/i, "").trim();
+  if (!c) return "rest";
+  if (NJ_PRIORITY.includes(c) || demand.has(c)) return "priority";
+  return NJ_AROUND.includes(c) ? "around" : "rest";
+}
+/**
+ * NJ counties with demand: the people's stated places ("Red Bank, NJ") and
+ * eligible postings' places, through the cold tier's city -> county table
+ * (Census 2020 codes, a name used in one county only).
+ *   places  ["Red Bank, NJ", ...]   cityCounty { "red bank": "Monmouth" }
+ */
+export function njDemand(places = [], cityCounty = {}) {
+  const out = new Map();
+  for (const p of places) {
+    const m = String(p ?? "").match(/^\s*([^,]+),\s*(NJ|New Jersey)\b/i);
+    if (!m) continue;
+    const city = m[1].toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^(the )?(township|borough|city|town|village) of /, "").replace(/ (township|twp|borough|boro|city|town|village)$/, "").trim();
+    const county = cityCounty[city];
+    if (county) out.set(county, (out.get(county) ?? 0) + 1);
+  }
+  return out;
+}
+/** Take n from rows (already in order) by shares of a grouping; room a group cannot fill goes to the best left. */
+export function takeByShares(rows, n, groupOf, shares) {
+  const by = {};
+  for (const r of rows) (by[groupOf(r)] ??= []).push(r);
+  const out = [];
+  const taken = new Set();
+  for (const [g, share] of Object.entries(shares)) for (const r of (by[g] ?? []).slice(0, Math.floor(n * share))) { out.push(r); taken.add(r); }
+  for (const r of rows) {
+    if (out.length >= n) break;
+    if (!taken.has(r)) { out.push(r); taken.add(r); }
+  }
+  return out.slice(0, n);
+}
 export function regionOf(state) {
   const s = stateCode(state);
   for (const [r, list] of Object.entries(REGIONS)) if (s && list.includes(s)) return r;
@@ -394,7 +444,7 @@ export function sharesFrom(evidence = [], initial = INITIAL_SHARE) {
  * hiring) first, then the lists by region in the shares given, each
  * region's own best first; room a region cannot fill goes to the best left.
  */
-export function allocate(queue, room, shares = INITIAL_SHARE) {
+export function allocate(queue, room, shares = INITIAL_SHARE, { demand = new Set() } = {}) {
   const found = queue.filter((r) => r.source === "found").slice(0, room);
   const left = room - found.length;
   const rest = queue.filter((r) => r.source !== "found");
@@ -403,7 +453,10 @@ export function allocate(queue, room, shares = INITIAL_SHARE) {
   const out = [...found];
   const taken = new Set();
   for (const [region, share] of Object.entries(shares)) {
-    for (const r of (by[region] ?? []).slice(0, Math.floor(left * share))) { out.push(r); taken.add(r); }
+    const n = Math.floor(left * share);
+    // NJ's part: the priority counties (and counties with demand) first, then around them, then the rest.
+    const part = region === "nj" ? takeByShares(by[region] ?? [], n, (r) => countyGroup(r.county, demand), NJ_COUNTY_SHARE) : (by[region] ?? []).slice(0, n);
+    for (const r of part) { out.push(r); taken.add(r); }
   }
   for (const r of rest) {
     if (out.length >= room) break;
@@ -561,7 +614,7 @@ export function coldEmployers(lines, { max = 25000 } = {}) {
     const domain = domainOf(r?.domain);
     if (!name || !domain || SYSTEM_DOMAIN.test(domain) || LISTING_HOST.test(domain)) continue;
     const size = Number(r.size) > 0 ? Number(r.size) : Math.max(0, Number(r.locations) || 0) * 25;
-    out.push({ name, domain, site: careersFrom(domain), state: stateCode(r.state), source: `cold-${String(r.source ?? "list").replace(/[^a-z]/gi, "").toLowerCase() || "list"}`, industry: String(r.class ?? r.category ?? "").slice(0, 40), size, promise: Number(r.promise) || 0 });
+    out.push({ name, domain, site: careersFrom(domain), state: stateCode(r.state), source: `cold-${String(r.source ?? "list").replace(/[^a-z]/gi, "").toLowerCase() || "list"}`, industry: String(r.class ?? r.category ?? "").slice(0, 40), size, promise: Number(r.promise) || 0, county: r.county ? String(r.county).slice(0, 40) : null, signal: Number(r.signal) || 0 });
   }
   return out;
 }
@@ -622,6 +675,67 @@ export function byRegionReport({ cold = {}, candidates = [], companies = [], job
     };
   }
   return out;
+}
+
+/** A place ("Red Bank, NJ") as its NJ county through the cold tier's city -> county table, else null. */
+export function njCountyOf(place, cityCounty = {}) {
+  const m = String(place ?? "").match(/^\s*([^,]+),\s*(NJ|New Jersey)\b/i);
+  if (!m) return null;
+  const city = m[1].toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^(the )?(township|borough|city|town|village) of /, "").replace(/ (township|twp|borough|boro|city|town|village)$/, "").trim();
+  return cityCounty[city] ?? null;
+}
+
+/**
+ * The owner's measured objective (1 Dec 2026): NJ employer coverage against
+ * the Census count of employer establishments (County Business Patterns),
+ * county by county, priority counties first. Six numbers apart, never
+ * added together: CBP employer establishments; cold-tier employers with
+ * evidence of employees; of them with a website; verified careers pages;
+ * actively hiring (verified, a posting placed in the county in 30 days);
+ * actionable vacancies (eligible, not yet sent, dedicated adapter).
+ *   yardstick  manifest.yardstick (cbp_nj_by_county { county: { establishments } })
+ *   nj         manifest.nj.by_county { county: { genuine_employer_evidence, evidence_with_website } }
+ *   cityCounty manifest.nj_city_county; domainCounty { domain: county } from the shortlist
+ * A verified employer is placed by its own domain's county (cold tier), else its first NJ posting's.
+ */
+export function byCountyReport({ yardstick = {}, nj = {}, candidates = [], companies = [], jobs = [], bar = null, paths = {}, held, cityCounty = {}, domainCounty = {} } = {}) {
+  const cbp = yardstick?.cbp_nj_by_county ?? {};
+  const cold = nj?.by_county ?? {};
+  const placed = new Map();
+  for (const c of candidates) {
+    if (c.status !== "ok") continue;
+    const k = employerKey(c.name);
+    let d = null;
+    try { d = domainOf(new URL(String(c.resolved_url ?? c.careers_url ?? "")).hostname); } catch { d = null; }
+    const county = d ? domainCounty[d] ?? null : null;
+    if (k && !placed.has(k)) placed.set(k, county);
+  }
+  const verified = new Set([...placed.keys(), ...companies.filter((c) => c.enabled !== false && c.ats && c.token).map((c) => employerKey(c.name)).filter(Boolean)]);
+  const hiring = new Map();
+  const actionable = new Map();
+  for (const j of jobs) {
+    const k = employerKey(j.company);
+    if (!k || !verified.has(k)) continue;
+    const county = njCountyOf(j.location, cityCounty);
+    if (!county) continue;
+    if (!placed.get(k)) placed.set(k, county);
+    if (!hiring.has(county)) hiring.set(county, new Set());
+    hiring.get(county).add(k);
+    if (!j.applied_at && eligible(j, bar) && pathFor(j.ats, paths, held) === "dedicated adapter") actionable.set(county, (actionable.get(county) ?? 0) + 1);
+  }
+  const verifiedBy = new Map();
+  for (const county of placed.values()) if (county) verifiedBy.set(county, (verifiedBy.get(county) ?? 0) + 1);
+  const counties = [...new Set([...NJ_PRIORITY, ...NJ_AROUND, ...Object.keys(cbp).sort(), ...Object.keys(cold).filter((c) => !c.startsWith("(")).sort()])];
+  return counties.map((county) => {
+    const est = cbp[county]?.establishments ?? null;
+    const ev = cold[county]?.genuine_employer_evidence ?? null;
+    return {
+      county, group: countyGroup(county), cbp_establishments: est, employers_with_evidence: ev,
+      evidence_with_website: cold[county]?.evidence_with_website ?? null, verified_careers_pages: verifiedBy.get(county) ?? 0,
+      actively_hiring: hiring.get(county)?.size ?? 0, actionable_vacancies: actionable.get(county) ?? 0,
+      evidence_vs_cbp: est && ev != null ? Math.round((1000 * ev) / est) / 1000 : null,
+    };
+  });
 }
 
 async function getBody(urls, { json = true } = {}) {
@@ -703,6 +817,27 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     const manifest = coldManifest();
     const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems });
     for (const [g, r] of Object.entries(rep)) console.log(`by region ${g.toLowerCase()}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}; actionable vacancies (eligible, not yet sent, dedicated adapter) ${r.actionable_vacancies}`);
+    // The conversion funnel (convert.mjs): where each shared-list employer stands, and every loss in one of four classes. Counts only.
+    try {
+      const cv = await import("./convert.mjs");
+      const { knowledgeFromNote } = await import("./discoknow.mjs");
+      const rows = cv.rowsFromRecords({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null }, { employerKey, originState, eligible, knowledgeFromNote });
+      for (const l of cv.funnelLines(cv.funnel(rows))) console.log(l);
+    } catch (e) {
+      console.log(`conversion: not counted (${String(e?.message ?? e).slice(0, 60)})`);
+    }
+    // The measured objective: NJ coverage against the Census count of employer establishments, priority counties first.
+    if (manifest?.yardstick?.cbp_nj_by_county) {
+      let domainCounty = {};
+      try {
+        const text = zlib.gunzipSync(fs.readFileSync(`${COLD_IN}/shortlist.ndjson.gz`), { maxOutputLength: 64 * 1024 * 1024 }).toString("utf8");
+        for (const line of text.split("\n")) {
+          try { const r = JSON.parse(line); if (r.state === "NJ" && r.county && r.domain) domainCounty[r.domain] = r.county; } catch { /* a bad line is skipped */ }
+        }
+      } catch { domainCounty = {}; }
+      const rows = byCountyReport({ yardstick: manifest.yardstick, nj: manifest.nj ?? {}, candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems, cityCounty: manifest.nj_city_county ?? {}, domainCounty });
+      for (const r of rows) console.log(`by county ${r.group} ${r.county}: CBP employer establishments ${r.cbp_establishments ?? "n/a"}; employers with evidence of employees ${r.employers_with_evidence ?? "n/a"} (${r.evidence_vs_cbp ?? "n/a"} of CBP); with a website ${r.evidence_with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring ${r.actively_hiring}; actionable vacancies ${r.actionable_vacancies}`);
+    }
     if (manifest?.minimised) console.log(`cold tier minimised: ${manifest.minimised.person_like_dropped} person-like record(s) dropped of ${manifest.minimised.records_before}; nj ${Object.values(manifest.minimised.person_like_by_state?.NJ ?? {}).reduce((a, b) => a + b, 0)}, ny ${Object.values(manifest.minimised.person_like_by_state?.NY ?? {}).reduce((a, b) => a + b, 0)}, pa ${Object.values(manifest.minimised.person_like_by_state?.PA ?? {}).reduce((a, b) => a + b, 0)}`);
   } catch (e) {
     console.log(`measure: not read (${String(e?.message ?? e).slice(0, 60)})`);
@@ -762,10 +897,16 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
   const queue = queueOrder(fresh, ctx);
   // The regions' shares: the owner's starting split, moved by the people's own places and where eligible postings were found.
   const shares = sharesFrom([...[...ctx.states].map((st) => ({ state: st, weight: 5 })), ...fresh.filter((r) => r.source === "found" && r.eligible > 0).map((r) => ({ state: r.state, weight: r.eligible }))]);
-  const now = allocate(queue, room, shares);
+  // NJ counties with demand: the people's stated places and where eligible postings were found (counted, never named in the log).
+  const cityCounty = coldManifest()?.nj_city_county ?? {};
+  const demandBy = njDemand([...(Array.isArray(cfg?.locations) ? cfg.locations : String(cfg?.locations ?? "").split(/[;\n]/)), ...fresh.filter((r) => r.source === "found" && r.eligible > 0).flatMap((r) => r.places ?? [])], cityCounty);
+  const demand = new Set(demandBy.keys());
+  const now = allocate(queue, room, shares, { demand });
   const byRegion = {};
   for (const r of now) byRegion[regionOf(r.state)] = (byRegion[regionOf(r.state)] ?? 0) + 1;
-  console.log(`regions' shares ${JSON.stringify(shares)}; this run by region ${JSON.stringify(byRegion)}`);
+  const byCounty = {};
+  for (const r of now) if (r.state === "NJ") byCounty[countyGroup(r.county, demand)] = (byCounty[countyGroup(r.county, demand)] ?? 0) + 1;
+  console.log(`regions' shares ${JSON.stringify(shares)}; this run by region ${JSON.stringify(byRegion)}; county groups ${JSON.stringify(byCounty)} (counties with demand ${demand.size})`);
   const tiers = { hot: 0, warm: 0, dormant: 0 };
   for (const r of queue) tiers[r.prio.tier]++;
   console.log(`new employers ${queue.length}: hot ${tiers.hot}, warm ${tiers.warm}, dormant ${tiers.dormant}; room in the resolver's queue ${room}; this run ${now.length} (found by discovery ${now.filter((r) => r.source === "found").length}, fdic ${now.filter((r) => r.source === "fdic").length}, ipeds ${now.filter((r) => r.source === "ipeds").length}, cold tier ${now.filter((r) => String(r.source).startsWith("cold-")).length})`);

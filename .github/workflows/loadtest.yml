@@ -259,6 +259,18 @@ jobs:
             psql -U postgres -d apn_know -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_know -v ON_ERROR_STOP=1 -qtA -f loadtest/knowledge.test.sql
+      - name: Standing answers take an object only; each person's Resolve All record is their own, one a source, removed with them (migration applied twice)
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-standing.sql"
+          psql -U postgres -q -c "drop database if exists apn_standing" -c "create database apn_standing"
+          psql -U postgres -d apn_standing -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_standing -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-standing.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_standing -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_standing -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261203130000_standing_answers.sql
+          psql -U postgres -d apn_standing -v ON_ERROR_STOP=1 -qtA -f loadtest/standing.test.sql
       # The security rules every database function is held to (corrective
       # migration 20261130160000), on the whole structure with every
       # migration: no statement put together at run time, no temporary
@@ -344,6 +356,28 @@ jobs:
           psql -U postgres -d apn_removal -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql
           # The fit order (20261202130000) is among the migrations applied above, to both databases.
           psql -U postgres -d apn_fitrank -v ON_ERROR_STOP=1 -qtA -f loadtest/fitrank.test.sql
+      # Recruitment mail on file read again (fc-mail): the status precedence and the rejection reconciler (20261202150000),
+      # and interviews and offers put right with their evidence (20261204150000), on the production structure with every migration.
+      - name: Mail decides a status only on evidence, by the precedence, once; the reconcilers move nothing twice and nobody else's
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild.sql"
+          for db in apn_mailout apn_mailrefile apn_visibility; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d $db -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+              psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+          done
+          psql -U postgres -d apn_mailout -v ON_ERROR_STOP=1 -qtA -f loadtest/mail-outcomes.test.sql
+          psql -U postgres -d apn_mailrefile -v ON_ERROR_STOP=1 -qtA -f loadtest/mail-refile.test.sql
+          # The refile migration again on a database that has it: idempotent.
+          psql -U postgres -d apn_mailrefile -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204150000_mail_refile.sql
+          # Inbound recruiter visibility (20261204151000): off by default, own rows only; idempotent.
+          psql -U postgres -d apn_visibility -v ON_ERROR_STOP=1 -qtA -f loadtest/visibility.test.sql
+          psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204151000_recruiter_visibility.sql
       # Database efficiency (fc/dbeff, migrations 20261204100000/100500): the batch fit write and the
       # text stamps reach only the caller's own postings; nobody else's, never pressed, never anonymous.
       - name: The batch fit write and the text stamps keep every person to their own postings
@@ -358,3 +392,19 @@ jobs:
             psql -U postgres -d apn_dbe -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_dbe -v ON_ERROR_STOP=1 -qtA -f loadtest/dbe/security.test.sql 2>&1 | grep -E "ok:|FAILED|passed"
+      # Independent security review (fc/sec, Workstream 21): on the whole structure with every
+      # migration, every policy on a person's table names the caller or the owner, and one row of a
+      # member's in each person table is out of reach of another member (also when naming them in
+      # x-act-as), a person not approved and anonymous, while the owner acting for them reaches it.
+      - name: Every person's table is that person's own, by rule and by behaviour; x-act-as works for the owner alone
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-iso.sql"
+          psql -U postgres -q -c "drop database if exists apn_seciso" -c "create database apn_seciso"
+          psql -U postgres -d apn_seciso -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-iso.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"

@@ -10,6 +10,7 @@
 // Prints one JSON line.
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +30,10 @@ const asPerson = (uid, q) => psql(`begin; set local role authenticated; set loca
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const ANON = (() => { const b = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ role: "anon", iat: 1, exp: 4102444800 })}`; return `${b}.${crypto.createHmac("sha256", process.env.M2_SECRET).update(b).digest("base64url")}`; })();
 
-sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", path.join(ROOT, "docs/completion/20261202130000_fit_rank_order.sql")]);
+// The fit order was held in docs/completion until it shipped; it is now among supabase/migrations (applied with
+// the others, and idempotent): applied again from wherever it is.
+const FIT_ORDER = ["supabase/migrations/20261202130000_fit_rank_order.sql", "docs/completion/20261202130000_fit_rank_order.sql"].map((f) => path.join(ROOT, f)).find((f) => fs.existsSync(f));
+sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", FIT_ORDER]);
 
 const people = [];
 for (const [i, uid] of UIDS.entries()) {
@@ -75,18 +79,24 @@ for (const p of people) {
   const touched = never.filter((id) => claimed.includes(id));
   const neverAfter = psql(`select count(*) from public.jobs where id in (${never.map(lit).join(",")}) and status = 'applying'`);
   // The cap: back to queued, cap 2, claim again.
-  psql(`update public.jobs set status = 'queued', attempts = 0 where user_id = ${lit(p.uid)} and source = 'fixture' and status = 'applying'`);
+  // Postings the person's discovery queued (not this check's fixtures) are claimed in the same order; they are
+  // put back too, and the order is compared on the fixtures alone.
+  const putBack = () => psql(`update public.jobs set status = 'queued', attempts = 0 where user_id = ${lit(p.uid)} and status = 'applying' and (source = 'fixture' or id in (${[...claimed, "00000000-0000-0000-0000-000000000000"].map(lit).join(",")}))`);
+  putBack();
   const cap0 = psql(`select daily_cap from public.search_config where user_id = ${lit(p.uid)}`);
   psql(`update public.search_config set daily_cap = 2 where user_id = ${lit(p.uid)}`);
   let capped = 0;
   for (let k = 0; k < 6; k++) if (asPerson(p.uid, "select id from public.claim_next_job()").split("\n").filter(Boolean).length) capped++;
-  psql(`update public.search_config set daily_cap = ${Number(cap0) || 300} where user_id = ${lit(p.uid)}; update public.jobs set status = 'queued', attempts = 0 where user_id = ${lit(p.uid)} and source = 'fixture' and status = 'applying'`);
-  const name = (id) => { const r = rows.find((x) => x.id === id); return `${r.title} (${r.score}${r.fit == null ? "" : `${r.fit >= 0 ? "+" : ""}${r.fit}`})`; };
+  psql(`update public.search_config set daily_cap = ${Number(cap0) || 300} where user_id = ${lit(p.uid)}`);
+  putBack();
+  const claimedFixtures = claimed.filter((id) => rows.some((r) => r.id === id));
+  const name = (id) => { const r = rows.find((x) => x.id === id); if (!r) return "(a posting of the person's own discovery)"; return `${r.title} (${r.score}${r.fit == null ? "" : `${r.fit >= 0 ? "+" : ""}${r.fit}`})`; };
   out.people.push({
     person: p.i,
     fitWritten: rows.filter((r) => r.fit != null).length,
     claimOrder: claimed.map(name),
-    orderMatches: JSON.stringify(claimed) === JSON.stringify(expected),
+    otherClaimed: claimed.length - claimedFixtures.length,
+    orderMatches: JSON.stringify(claimedFixtures) === JSON.stringify(expected),
     fitChangedOrder: JSON.stringify(expected) !== JSON.stringify(byScoreOnly),
     neverTakeClaimed: touched.length + Number(neverAfter),
     capOf2Claimed: capped,

@@ -25,7 +25,7 @@ import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
-import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit } from "./humancheck.mjs";
+import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit, blockingCaptcha } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 import { countyOf } from "./geo.mjs";
@@ -34,7 +34,10 @@ import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, c
 import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
 import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
+import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
+import { signInRested, heldByRest, notTriedHere } from "./signinrest.mjs";
+import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workblock.mjs";
 import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
@@ -54,7 +57,7 @@ import { chooseOptions, generateAnswer, resumeFacts, modelSpent, isEmployerSpeci
 import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, OBSERVED, sealedContext, rehearsalGate, privatesOf, filledNote, agentCounters, trialCap, trialReoffer, trialDecision, trialScope, trialDir, takeTrialSlot, COUNTED, AGENT_MARK } from "./agent.mjs";
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { holdToFixtures, fenceFor, fenceLine } from "./testfence.mjs";
-import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines } from "./outbound.mjs";
+import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines, vendorHost } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
@@ -64,6 +67,9 @@ import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
+import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
+import { submissionRow, recordSubmission, docxBeside, SUBMITTED } from "./resumesubmit.mjs";
+import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
@@ -76,22 +82,29 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
-import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen } from "./paylocity.mjs";
+import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes } from "./paylocity.mjs";
+import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
+import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
+import { isSealed } from "./sealed.mjs";
+import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
+import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
 import { jobKey } from "./samejob.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
 import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_MARK, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
+import { screenSnapshot, challengeFrom, capabilityOffer, capMarked } from "./humangate.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
+import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -178,6 +191,8 @@ const LEADS_THE_ROUND = !FRESH_ONLY && (!process.env.ATS_ONLY || process.env.ATS
 // scheduled run. applyToJob reads this binding, so there must not be a
 // second copy of the decision floating around.
 let DRY_RUN = process.env.DRY_RUN === "true";
+/** The self-test only: a case that runs as a rehearsal (the owner's controlled UKG test). */
+export function setDryRunForTests(on) { if (process.env.APPLY_SELFTEST === "1") DRY_RUN = !!on; }
 /**
  * Contained on 30 Nov 2026: the engine's own browser has no outbound
  * control yet, and on synthetic hostile pages it let typed values reach
@@ -471,7 +486,7 @@ async function beforeFinalSubmit(job, where = "form") {
     if (!seen) continue;
     used("application stopped before Submit: a human check is shown at Submit");
     console.log(`    not pressed: a human check is shown at Submit (${seen}); set out for the person`);
-    return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed; apply yourself: the portal asks for a person here, and the form and the resume for this posting are ready.` } };
+    return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed. Everything else is filled: open ${job?.apply_url || job?.url || "the posting"}, complete the check and press Submit (the answers and the resume for this posting are ready).` } };
   }
   const hold = (verdict, why = "", keep = false) => {
     if (!keep) SUBMIT.pressedAt.delete(id);
@@ -634,6 +649,8 @@ const NO_FORM_AGAIN = "[the same again after a retry: not retried again]";
  */
 export function sameStopAgain(job, outcome) {
   if (!RETRYABLE_PARKED.includes(String(outcome?.help_reason ?? ""))) return false;
+  // fc-thru3: not tried at all (an earlier posting's sign-in refused this run): never a repeat of its own stop.
+  if (notTriedHere(outcome)) return false;
   const before = String(job?.last_error ?? "").replace(NO_FORM_AGAIN, "").replace(NOT_PRESSED, "").trim();
   const now = String(outcome?.note ?? "").trim();
   // The note as it is kept: a stop on a held default fact named as the fact.
@@ -647,7 +664,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -816,6 +833,27 @@ async function requeueStaleParked() {
       }
       if (back) { console.log(`offered once more, after a change made for the stop they were marked at: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("marked postings offered once more after a fix for their stop", back); }
     }
+  }
+  // Held under a capability that has since changed (humangate.mjs CAPABILITIES): a "human check" with no
+  // challenge rendered on the posting, a rule's unopened set-out, a UKG sign-in stopped by a check's script.
+  // Offered once per capability version; never one sent, pressed, uncertain or held for sending.
+  if (!DRY_RUN) {
+    const held = ((await db(
+      `jobs?status=eq.needs_help&help_reason=in.(captcha,login)&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
+        `&select=id,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}${REOFFER_COLUMN.on ? ",reoffered_for" : ""}&order=score.desc.nullslast&limit=300`,
+    ).catch(() => null)) ?? []).map((r) => [r, capabilityOffer(r, undefined, { sentPerhaps, mayOfferAgain })]).filter(([, c]) => c);
+    let back = 0;
+    const by = {};
+    for (const [r, c] of held) {
+      const now = new Date().toISOString();
+      const ok = await db(`jobs?id=eq.${r.id}&status=eq.needs_help&help_reason=eq.${r.help_reason}${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", attempts: 0, help_reason: null, updated_at: now, ...(REOFFER_COLUMN.on ? { reoffered_for: c.key, reoffered_at: now } : {}) }),
+      }).then(() => true).catch(() => false);
+      if (ok) { back++; by[c.key] = (by[c.key] ?? 0) + 1; }
+    }
+    if (back) { console.log(`offered once more, held under a capability that has since changed: ${back} ${JSON.stringify(by)}${REOFFER_COLUMN.on ? "" : " (not written on the postings: jobs.reoffered_for is not in this database yet)"}`); used("held postings offered once more after a capability change", back); }
   }
   // Filed as a human check nobody saw, where a later fix was for a cause of
   // this program's that looks the same (refixed.mjs UNPROVEN): offered once
@@ -1221,7 +1259,13 @@ function answerQuestion(label, p) {
     if (known !== null) return known;
     // The posting's minimum qualifications, pay, voluntary self-identification
     // (intel.mjs): where the record leaves one open, no rule below answers it.
-    if (intelWaits(label, p)) return null;
+    // fc-int2: voluntary self-identification nobody chose is declined in the form's own words (owner decision
+    // granted 1 Dec; resolveall.mjs unchosenDecline), as the Resolve All pass does; anything else the record left open waits.
+    if (intelWaits(label, p)) return unchosenDecline(label, p?.selfid ?? SELF.prefs);
+    // fc/answers: a standing answer the person authorized once
+    // (resolveall.mjs applierAnswer), as the Resolve All pass that
+    // released the posting read it.
+    { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs, ROLE_ROWS); if (s) return s; }
   }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the
@@ -1451,7 +1495,10 @@ function answerQuestion(label, p) {
   if (has(label, "privacy policy", "privacy notice", "candidate privacy", "terms of use",
                  "attestation", "acknowledge", "i acknowledge", "i agree", "i certify",
                  "i confirm", "have read", "read and understood", "code of conduct")) {
-    return "Yes";
+    // fc-int2 (owner, 1 Dec): accepted only where the person authorized terms of this kind once
+    // (formintel.mjs termsAuthorized: a candidate privacy notice, a site's terms of use, the accuracy
+    // of the application); never silently. Otherwise the posting waits on that one standing question.
+    return termsOk(p, label) ? "Yes" : null;
   }
 
   // Recording and transcription during interviews. Declining it here means
@@ -1459,7 +1506,8 @@ function answerQuestion(label, p) {
   // to anything about the candidate.
   if (has(label, "transcription", "record the interview", "recording", "ai notetaker",
                  "interview process", "how we interview")) {
-    return "Yes";
+    // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (interview_recording).
+    return termsOk(p, label) ? "Yes" : null;
   }
   // The resume says whether they graduated; the degree reader already knows.
   if (has(label, "did you graduate", "graduated", "degree completed", "complete your degree")) {
@@ -1764,7 +1812,8 @@ function fieldValue(label, p) {
     // and "hear", and a required box went empty on a form otherwise full.
     || /\b(how|where) did you (first|originally|initially) (hear|learn|find out|come across|discover)\b/i.test(String(label))
   ) {
-    return "Company website";
+    // fc-int2: the posting's actual discovery source (owner decision, 1 Dec; formintel.mjs); unknown is the person's, never a guess.
+    return howHeardWant(DISCOVERY.now);
   }
   return null;
 }
@@ -1779,6 +1828,38 @@ function fieldValue(label, p) {
 // across the boundary, so it returns undefined — every field on every ATS
 // then counted as having no label, and the applier filled nothing, ever.
 // Greenhouse was sending `aria-label="First Name"` the whole time.
+// fc-int2 (owner rule 7 as the coordinator set it, 2 Dec): whether a terms or consent box may be accepted
+// (formintel.mjs termsAuthorized), with the category it fell in counted and the words read kept as a short
+// hash (evidence; nothing of the page is printed).
+const TERMS_SEEN = new Set();
+function termsOk(p, label, text = "") {
+  const t = termsAuthorized(p, label, text);
+  used(`terms, ${t.kind}: ${t.ok ? "acknowledged" : "left for the person"}`);
+  if (!TERMS_SEEN.has(t.evidence)) {
+    TERMS_SEEN.add(t.evidence);
+    console.log(`    terms (${t.kind}) ${t.ok ? "acknowledged" : "left for the person"}: ${t.basis}; words read ${t.evidence}`);
+  }
+  return t.ok;
+}
+// fc-int2: where a box stands on the page, for formintel.mjs notApplicationField: a site's search form,
+// a cookie or consent banner, navigation; its type and name. Page-side, self-contained.
+const FIELD_PLACE = (el) => {
+  const inSearch = !!(el.closest && el.closest('[role=search], form[action*="search" i], form[class*="search" i], form[id*="search" i], [class*="site-search" i], [class*="searchbar" i], [id*="searchbar" i]'));
+  const inBanner = !!(el.closest && el.closest('[id*="cookie" i], [class*="cookie" i], [id*="onetrust" i], [class*="onetrust" i], [id*="consent-banner" i], [class*="consent-banner" i], [aria-label*="cookie" i]'));
+  const inNav = !!(el.closest && el.closest("nav, [role=navigation]"));
+  const own = el.form ?? null;
+  return { type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", inSearch: inSearch || inNav, inBanner, inNav, ownForm: !!(own && own.querySelectorAll("input:not([type=hidden]), select, textarea").length <= 2) };
+};
+// fc-int2: Paylocity's own form, on its host or embedded on an employer's site (its "public-site-address-*" boxes
+// and "pcty-" widgets; canary run 46579476108: an embedded one left the state and address boxes empty, 12 times).
+const PAYLOCITY_PAGES = new WeakMap();
+async function onPaylocity(page) {
+  if (isPaylocityHost(hostOf(page.url()))) return true;
+  if (PAYLOCITY_PAGES.has(page)) return PAYLOCITY_PAGES.get(page);
+  const seen = await page.evaluate(() => !!document.querySelector('[id^="public-site-address-"], [id^="public-candidate-work-"], [class*="pcty-input"]')).catch(() => false);
+  if (seen) PAYLOCITY_PAGES.set(page, true);
+  return seen;
+}
 const readLabel = (el) => {
   const parts = [];
   if (el.id) {
@@ -1826,6 +1907,27 @@ const readLabel = (el) => {
     if (t) {
       parts.push(t);
       break;
+    }
+  }
+  // fc-int2: a box whose every name above is a machine name ("application[process_information]",
+  // "acceptTermsAndAgreements") is read from what a person sees around it: its group's legend, the
+  // column header of a form laid out as a table, the text the box says it is described by.
+  if (!parts.some((x) => /[a-z]{3,} [a-z]{2,}/i.test(String(x ?? "")))) {
+    const lg = el.closest && el.closest("fieldset")?.querySelector("legend")?.innerText;
+    if (lg && lg.trim().length > 2) parts.push(lg);
+    const td = el.closest && el.closest("td");
+    const table = td && td.closest("table");
+    if (td && table) {
+      const th = table.querySelectorAll("thead th, tr:first-child th")[td.cellIndex];
+      if (th && th.innerText && th.innerText.trim().length > 1) parts.push(th.innerText);
+    }
+    const db = el.getAttribute && el.getAttribute("aria-describedby");
+    if (db) {
+      for (const id of db.split(/\s+/)) {
+        const n = document.getElementById(id);
+        const t = n ? (n.innerText || "").replace(/\s+/g, " ").trim() : "";
+        if (t && t.length < 200 && !/^(this field is )?required\.?$|\berror\b/i.test(t)) parts.push(t);
+      }
     }
   }
   let out = parts.join(" ").replace(/\s+/g, " ").replace(/\*/g, "").trim().toLowerCase();
@@ -2604,6 +2706,8 @@ async function icimsDoor(page, profile) {
     for (const tick of await frame.$$("input[type=checkbox]").catch(() => [])) {
       const shown = (await tick.isVisible().catch(() => false)) || (await tick.evaluate((n) => !!(n.closest("label") || (n.id && document.querySelector(`label[for="${CSS.escape(n.id)}"]`)))).catch(() => false));
       if (!shown) continue;
+      // fc-int2: the notice is accepted only where the person authorized that kind of terms (formintel.mjs termsAuthorized).
+      if (!termsOk(profile, (await tick.evaluate(readLabel).catch(() => "")) || "notice", ((await frame.innerText("body").catch(() => "")) || "").slice(0, 4000))) continue;
       await tick.check({ timeout: 2000 }).catch(() => tick.check({ force: true, timeout: 2000 }).catch(() => {}));
       if (await tick.isChecked().catch(() => false)) ticked++;
     }
@@ -2625,11 +2729,11 @@ async function icimsDoor(page, profile) {
     // stops in the week to 30 Nov read that way).
     for (let waited = 0; waited < 10_000; waited += 500) {
       await page.waitForTimeout(500);
-      if (waited >= 2500 && (await visibleCaptcha(page))) break;
+      if (waited >= 2500 && (await blockingCaptcha(page))) break;
       const box = await frame.$('input[name="css_loginName"], input[id*="loginName" i]').catch(() => null);
       if (waited >= 2500 && (!box || !(await box.isVisible().catch(() => false)))) break;
     }
-    if (await visibleCaptcha(page)) {
+    if (await blockingCaptcha(page)) {
       console.log("    icims: after the email step the portal asks for a human check; this application waits for the owner");
       return { stop: { status: "needs_help", help_reason: "captcha", note: `Entered the email on the portal's first step; it then asked for a human check (${(await captchaSeen(page).catch(() => null)) ?? "a check frame"}, seen). Open it to finish — the resume for this posting is ready.` } };
     }
@@ -2654,7 +2758,8 @@ async function icimsDoor(page, profile) {
       // that tells a check's refusal from a box left unticked or a defect.
       const said = ((await f.evaluate(() => (Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140))).catch(() => "")) || "").trim();
       console.log("    icims: the email step carries a human check that runs unseen and it did not pass this visit; this application waits for the owner");
-      return { stop: { status: "needs_help", help_reason: "captcha", note: `The portal's first step ran its own invisible human check (${vendor}, its answer field present, the email refused twice; the page said: ${said ? `"${said}"` : "nothing"}) and did not let the email through. Open it to finish — the resume for this posting is ready.` } };
+      // Not a human check (humangate.mjs): nothing was shown to solve. Said as the refusal it is.
+      return { stop: { status: "needs_help", help_reason: "error", note: `The portal's first step refused the email twice and showed no human check (an invisible ${vendor} check's answer field was on the page, nothing to solve; the page said: ${said ? `"${said}"` : "nothing"}). Open it to finish — the resume for this posting is ready.` } };
     }
   }
   return { passed: false };
@@ -2861,6 +2966,8 @@ async function ensureAccount(page, profile, job) {
       for (let turn = 0; turn < 2 && !(await boxesShown()); turn++) {
         const said = ((await page.innerText("body").catch(() => "")) || "").toLowerCase();
         if (!/privacy|terms|consent|data protection|personal (data|information)/.test(said)) break;
+        // fc-int2: the statement's own words tell its kind; agreed to only where the person authorized that kind.
+        if (!termsOk(profile, "privacy statement", said.slice(0, 4000))) { console.log("    a privacy statement before the account form: not agreed to (the person has not authorized it)"); break; }
         const agreed = await frame
           .evaluateHandle(() => {
             const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -3138,6 +3245,8 @@ async function ensureAccount(page, profile, job) {
       // Required, or clearly a consent. Never anything else: ticking a random
       // box on a registration form is how you opt into marketing mail.
       if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
+      // fc-int2: a consent or terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
+      if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsOk(profile, boxLabel)) { console.log("    a consent box the person has not authorized: left for them"); continue; }
       await box
         .check({ timeout: 3000 })
         .catch(() => box.click({ timeout: 3000 }).catch(() => {}));
@@ -3333,6 +3442,7 @@ async function ensureAccount(page, profile, job) {
             (await box.getAttribute("aria-required")) === "true";
           // The same rule as above: required, or plainly a consent.
           if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
+          if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsOk(profile, boxLabel)) continue;
           await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000 }).catch(() => {}));
         } catch {
           /* one unreadable box must not end the attempt */
@@ -3445,6 +3555,8 @@ async function ensureAccount(page, profile, job) {
       try {
         if (!(await box.isVisible().catch(() => false))) continue;
         if (await box.isChecked().catch(() => false)) continue;
+        // fc-int2: a box the page insists on is still terms: ticked only where the person authorized that kind.
+        if (!termsOk(profile, (await box.evaluate(readLabel).catch(() => "")) || "terms", after.slice(0, 4000))) continue;
         await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000, force: true }).catch(() => {}));
         ticked++;
       } catch {
@@ -6038,6 +6150,7 @@ async function oracleStart(page, profile, job) {
       if (await box.isChecked().catch(() => false)) continue;
       const text = ((await box.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
       if (!/agree|terms|acknowledge|privacy|consent/.test(text)) continue;
+      if (!termsOk(profile, text)) continue; // fc-int2: only the kind the person authorized
       await box.check({ timeout: 2500 }).catch(async () => {
         const id = await box.getAttribute("id").catch(() => null);
         const label = id ? await page.$(`label[for="${id}"]`).catch(() => null) : null;
@@ -6049,7 +6162,7 @@ async function oracleStart(page, profile, job) {
     }
   }
 
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
+  if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the first screen") } };
 
   const press = async (re) => {
     for (const b of await page.$$("button, [role=button], input[type=submit]").catch(() => [])) {
@@ -6072,7 +6185,7 @@ async function oracleStart(page, profile, job) {
     went = (await press(/^(next|continue)$/i)) ?? went;
     await page.waitForTimeout(4000);
   }
-  if (await visibleCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
+  if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
 
   const codeBox = async () => {
     for (const el of await page.$$('input[autocomplete="one-time-code"], input[id*="pin" i], input[id*="code" i], input[maxlength="1"]').catch(() => [])) {
@@ -6123,7 +6236,8 @@ async function oracleStart(page, profile, job) {
     const facts = `the notice box ${ticked === null ? "absent" : ticked ? "ticked" : "not ticked"}; the page said: ${said ? `"${said}"` : "nothing"}`;
     console.log(`    oracle: still on the email step after "${went ?? "no next button"}" (${hidden.length ? `an invisible ${[...new Set(hidden)].join("/")} check's field present; ` : ""}${facts.replace(/: ".*"$/, ": a message")})`);
     if (hidden.length) {
-      return { stop: { status: "needs_help", help_reason: "captcha", note: `Oracle's first step did not move past the email after Next; its own invisible human check (${[...new Set(hidden)].join("/")}, its answer field present; ${facts}). Open it to finish.` } };
+      // Not a human check (humangate.mjs): an invisible check's field, nothing shown to solve.
+      return { stop: { status: "needs_help", help_reason: "error", note: `Oracle's first step did not move past the email after Next and showed no human check (an invisible ${[...new Set(hidden)].join("/")} check's answer field on the page, nothing to solve; ${facts}). Open it to finish.` } };
     }
     return { stop: { status: "needs_help", help_reason: "error", note: `Oracle's first step did not move past the email after Next (${facts}); this program's to look into. Nothing was sent.` } };
   }
@@ -6170,11 +6284,35 @@ async function openVerificationLink(page, link) {
 /** The security code a portal has just emailed, polled the same way. */
 const USED_CODES = new Set();
 
+/** The strict way (vcode.mjs): the engine records its own step, then waits for that portal's own mail only. Counts are printed, never the code. */
+async function strictCodeOrLink(host, since, timeoutMs, want) {
+  const { noteAccountStep, awaitCode } = await import("./vcode.mjs");
+  const personId = process.env.AP_ACT_AS || "self";
+  const startedAt = Number(since) || Date.now();
+  noteAccountStep({ personId, portalDomain: host, at: startedAt });
+  const got = await awaitCode({ personId, portalDomain: host, startedAt, timeoutMs });
+  const verdicts = Object.entries(got.counts ?? {}).map(([k, n]) => `${k} ${n}`).join(", ");
+  if (!got.ok) { console.log(`    no acceptable ${want} from the portal's own mail (${got.why}${verdicts ? `; ${verdicts}` : ""})`); return null; }
+  const value = want === "code" ? got.code : got.link;
+  if (!value) { console.log(`    the portal's mail carried no ${want}`); return null; }
+  if (want === "code") {
+    if (USED_CODES.has(String(value))) return null;
+    USED_CODES.add(String(value));
+    used("emailed code read");
+  }
+  console.log(`    got the ${want} from the portal's own mail`);
+  return String(value);
+}
+
 // Employers whose portal has emailed a code in this run.
 const CODE_ASKED = new Set();
 async function waitForVerificationCode(host, company, attempts = 6, gapMs = 10_000, since = null) {
   CODE_ASKED.add(String(company ?? "").toLowerCase().trim());
   used("emailed code asked for");
+  // VCODE_STRICT=1 (off until the panel's strict verify-code is published): only
+  // a code from the portal's own sending domain, after this step the engine
+  // itself just started, inside its window (vcode.mjs awaitCode, src/lib/vcode.ts).
+  if (process.env.VCODE_STRICT === "1") return strictCodeOrLink(host, since, attempts * gapMs + 8000, "code");
   const base = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, "");
   const key = process.env.ENGINE_API_KEY;
   if (!key) {
@@ -6223,6 +6361,7 @@ async function waitForVerificationCode(host, company, attempts = 6, gapMs = 10_0
 }
 
 async function waitForVerificationLink(host, attempts = 8, gapMs = 8000, kind = "activate") {
+  if (process.env.VCODE_STRICT === "1" && kind !== "reset") return strictCodeOrLink(host, null, attempts * gapMs + 4000, "link");
   const base = (process.env.APP_URL || "https://applynow.lol").replace(/\/+$/, "");
   const key = process.env.ENGINE_API_KEY;
   if (!key) {
@@ -6649,6 +6788,15 @@ async function adpVerify(page, job) {
  */
 // fc-thru2: the person's confirmed availability for this process's applications (set in applyToJobOnce).
 const AVAIL = { now: null };
+// fc-int2: the posting in hand's discovery source (formintel.mjs discoveryOf), set per posting.
+const DISCOVERY = { now: null };
+/** A claimed posting's `source` (how it was found), read from its own row: null where it cannot be read. */
+async function postingSource(job) {
+  const id = job?.id;
+  if (!id || !process.env.SUPABASE_URL) return null;
+  return db(`jobs?id=eq.${encodeURIComponent(String(id))}&select=source`).then((r) => (Array.isArray(r) ? (r[0]?.source ?? null) : null), () => null);
+}
+const sourcePrefs = () => sourcePrefsFor(DISCOVERY.now, SOURCE_PREFS);
 async function workdayAvailability(page, form) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
   const said = await form.evaluate(() => (document.body?.innerText ?? "").slice(0, 6000)).catch(() => "");
@@ -7541,10 +7689,21 @@ const SOURCE_OURS =
  * directory of agencies.
  */
 function chooseSource(offered, want, label, company = "") {
+  // fc-int2: how the posting was found, from its record (owner decision, 1 Dec): not known, nothing is chosen for the person;
+  // found on a job board, the board's line or the boards' line, never the employer's site (formintel.mjs).
+  if (!DISCOVERY.now) return null;
   const ok = offered.filter((o) => !NEVER_SOURCE.test(o.text));
   if (!ok.length) return null;
   const hit = bestOption(ok, want, label);
   if (hit && !NEVER_SOURCE.test(hit.text)) return hit;
+  if (DISCOVERY.now.kind === "board") {
+    for (const re of sourcePrefs()) {
+      const b = ok.find((o) => re.test(o.text));
+      if (b) return b;
+    }
+    const folder = ok.find((o) => /^(sources?|other sources?|general|all sources?|job (boards?|sites?)|online)$/i.test(o.text.trim()));
+    return folder ?? null;
+  }
   // A folder that only holds the real list.
   const folder = ok.find((o) => /^(sources?|other sources?|general|all sources?)$/i.test(o.text.trim()));
   if (folder) return folder;
@@ -8026,7 +8185,8 @@ function lastResort(label, p, job) {
   // out". The resume was written to be read against the posting, so having
   // it read that way is agreed to.
   if (/hiredscore|ai-enabled|ai-powered|artificial intelligence|automated (tool|screening|decision|processing|assessment)/i.test(l)) {
-    return "Yes";
+    // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (ai_screening).
+    return termsOk(p, l) ? "Yes" : null;
   }
 
   // "Type to add skills", required. A skill the resume actually names.
@@ -8168,7 +8328,7 @@ function bestOption(offered, want, label) {
   // stayed empty on a 53-field application.
   const aboutSource = /hear about|learn about|find (out )?about|come across|discover|source|referr/i.test(String(label));
   if (aboutSource) {
-    for (const re of SOURCE_PREFS.slice(0, 4)) {
+    for (const re of sourcePrefs().slice(0, 4)) {
       const i = offered.findIndex((o) => re.test(o.text));
       if (i >= 0) return offered[i];
     }
@@ -8321,7 +8481,7 @@ function bestOption(offered, want, label) {
   // agreed wording. Guessing at an arbitrary question would put an answer on
   // a real application that nobody chose.
   if (/hear about|learn about|find (out )?about|come across|discover|source|referr/i.test(String(label))) {
-    for (const re of SOURCE_PREFS) {
+    for (const re of sourcePrefs()) {
       const i = offered.findIndex((o) => re.test(o.text));
       if (i >= 0) return offered[i];
     }
@@ -8593,6 +8753,32 @@ async function workHistory(profile, job) {
   return WORK;
 }
 
+// fc-thru3: postings told once that a work-experience date box was left (counts only).
+const BLOCK_DATE_SAID = new Set();
+/**
+ * The work-experience block a box sits in, as its own boxes hold it:
+ * { title, company }, or null where the box is in no such block (the first
+ * ancestor holding a job-title or company box; several of either: not one
+ * block). Read from the page; nothing is typed.
+ */
+async function experienceBlockOf(el) {
+  return el
+    .evaluate((n) => {
+      const said = (x) => `${x.id || ""} ${x.getAttribute("data-automation-id") || ""} ${x.getAttribute("name") || ""}`;
+      for (let p = n.parentElement, d = 0; p && d < 10; d++, p = p.parentElement) {
+        const ins = Array.from(p.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio])"));
+        const t = ins.filter((x) => /jobtitle/i.test(said(x)));
+        const c = ins.filter((x) => /companyname|\bcompany\b|--company/i.test(said(x)) && !/website|url/i.test(said(x)));
+        if (!t.length && !c.length) continue;
+        // A block has both boxes; one alone is some other question near the date.
+        if (t.length !== 1 || c.length !== 1) return null;
+        return { title: (t[0]?.value ?? "").trim(), company: (c[0]?.value ?? "").trim() };
+      }
+      return null;
+    })
+    .catch(() => null);
+}
+
 /**
  * The work-experience boxes an ATS asks for one at a time.
  *
@@ -8688,7 +8874,10 @@ export function adpAlias(email) {
 const UKG_SIGNED = new Set();
 // The host a UKG board's sign-in lives on, which is where its mail links point.
 const LOGIN_HOST = { at: null };
-async function ukgAccount(page, form, profile, job) {
+// The owner's controlled test (ukgflow.mjs, decision 6): at most one account a run, and what it saw.
+const UKG_TEST = { made: false, codeRead: false, humanCheck: false };
+const UKG_ACCOUNT_RULE = () => ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: true });
+async function ukgAccount(page, form, profile, job, { signInOnly = false } = {}) {
   const startUrl = page.url();
   const where = [page.url(), ...page.frames().map((f) => f.url())].find((u) => /ultipro\.com|ukg\.(com|net)/i.test(u)) ?? page.url();
   const m = where.match(/https?:\/\/([^/]+)\/([^/]+)\/JobBoard\//i);
@@ -8710,7 +8899,11 @@ async function ukgAccount(page, form, profile, job) {
   const press = async (re) => {
     for (const f of page.frames()) {
       const b = f.locator('button, a, input[type=submit], [role=button]').filter({ hasText: re }).first();
-      if (await b.isVisible().catch(() => false)) { await b.click({ timeout: 5000 }).catch(() => {}); return true; }
+      if (!(await b.isVisible().catch(() => false))) continue;
+      // Never a third party's or single sign-on button, whatever it is drawn as (ukgflow.mjs).
+      if (THIRD_PARTY.test((await b.innerText().catch(() => "")) || (await b.getAttribute("value").catch(() => "")) || "")) continue;
+      await b.click({ timeout: 5000 }).catch(() => {});
+      return true;
     }
     return false;
   };
@@ -8719,11 +8912,48 @@ async function ukgAccount(page, form, profile, job) {
     for (const f of page.frames()) t += " " + ((await f.evaluate(() => (document.body?.innerText ?? "").slice(0, 2500)).catch(() => "")) || "");
     return t.replace(/\s+/g, " ").toLowerCase();
   };
+  // The human checks shown on the screen (humangate.mjs): a challenge frame or widget actually rendered, never a
+  // check's script loaded, an invisible widget or a vendor's name in the page's code (those are recorded, not stops).
+  const humanChecks = async () => {
+    const c = challengeFrom(await screenSnapshot(page).catch(() => ({})));
+    if (!c.challenge && c.signals.some((x) => /check script|invisible|unrendered/.test(x))) used("UKG: a check's script or invisible widget on the screen, not shown: not a human check");
+    return c.challenge ? [c.vendor] : [];
+  };
+  void HUMAN_CHECK;
+  // What the screen is (ukgflow.mjs ukgStep): a human check, a lock, a refused code, a code asked for…
+  const screenStep = async () => {
+    const inputs = [];
+    for (const f of page.frames()) {
+      const one = await f.evaluate(() => Array.from(document.querySelectorAll("input")).filter((i) => { const b = i.getBoundingClientRect(); return b.width > 0 && b.height > 0 && i.type !== "hidden"; }).map((i) => `${i.type}:${i.name || i.id || i.getAttribute("autocomplete") || ""}`)).catch(() => []);
+      inputs.push(...one);
+    }
+    return ukgStep({ text: await said(), inputs, checks: await humanChecks() });
+  };
+  // Why the flow stopped on its own rule, if it did.
+  const STOP = { why: null };
+  // An emailed code: read only from the person's own mailbox, typed once.
+  const codeStep = async (since) => {
+    const code = await waitForVerificationCode(LOGIN_HOST.at ?? hostOf(where) ?? "ukg", job.company, 4, 8000, since);
+    if (!code) { STOP.why = "no_code"; return false; }
+    UKG_TEST.codeRead = true;
+    const box = await inAny('input[name*=code i], input[id*=code i], input[autocomplete=one-time-code], input[inputmode=numeric]');
+    if (!box) { STOP.why = "no_code"; return false; }
+    await box.fill(code, { timeout: 4000 }).catch(() => {});
+    if (!(await press(/^\s*(continue|verify|submit|next)\s*$/i))) await box.press("Enter").catch(() => {});
+    await page.waitForTimeout(5000);
+    const step = await screenStep();
+    console.log(`    after the emailed code, the board stands: ${step ?? "moved on"}`);
+    if (step === "wrong_code" || step === "locked" || step === "human_check") { STOP.why = step; return false; }
+    if (step === "code") { STOP.why = "wrong_code"; return false; }
+    return true;
+  };
 
   await form.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(() => {});
   await page.waitForTimeout(3500);
   let pass = await inAny('input[type=password]');
   if (!pass) return { ok: false, reason: "its sign-in showed no password box" };
+  // A human check on the sign-in: stopped before anything is typed.
+  if ((await screenStep()) === "human_check") { UKG_TEST.humanCheck = true; console.log("    its sign-in carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
   {
     const loginAt = page.frames().map((f) => f.url()).find((u) => /\/u\/(login|signup|reset)/i.test(u));
     if (loginAt) LOGIN_HOST.at = hostOf(loginAt);
@@ -8798,9 +9028,13 @@ async function ukgAccount(page, form, profile, job) {
     if (!user || !pw) return false;
     await user.fill(email, { timeout: 4000 }).catch(() => {});
     await pw.fill(password, { timeout: 4000 }).catch(() => {});
+    const since = Date.now();
     if (!(await press(/^\s*(sign in|log in|continue)\s*$/i))) await pw.press("Enter").catch(() => {});
     await page.waitForTimeout(6000);
     console.log(`    after its sign-in, the board stands: ${JSON.stringify(await stands())}`);
+    const step = await screenStep();
+    if (step === "locked" || step === "human_check") { STOP.why = step; return false; }
+    if (step === "code" && !(await codeStep(since))) return false;
     return !(await inAny('input[type=password]'));
   };
 
@@ -8809,6 +9043,10 @@ async function ukgAccount(page, form, profile, job) {
       console.log("    signed in to this board's account");
       return { ok: true, key };
     }
+    // Locked, a human check, or a refused code: stopped here, nothing reset, nothing made again.
+    if (STOP.why) { if (STOP.why === "human_check") UKG_TEST.humanCheck = true; console.log(`    this board's sign-in stopped: ${STOP.why}`); return { ok: false, reason: STOP.why }; }
+    // A second visit with the saved account (the controlled test): signed in or not, nothing else tried.
+    if (signInOnly) return { ok: false, reason: "the saved account did not sign in" };
     const why = (await said()).match(/(wrong|incorrect|invalid)[^.]{0,60}/)?.[0] ?? "the sign-in did not go through";
     console.log(`    this board's saved account did not sign in: ${why}`);
     // An account made and never confirmed: its activation mail, if one came.
@@ -8883,18 +9121,43 @@ async function ukgAccount(page, form, profile, job) {
     await page.waitForTimeout(3500);
   }
 
-  // No account yet: its sign-up, an email and a password.
+  // No account yet: its sign-up, an email and a password. In the owner's controlled test, one a run.
+  if (signInOnly) return { ok: false, reason: "no saved account to sign in with" };
+  if (UKG_ACCOUNT_RULE().test) {
+    if (UKG_TEST.made) return { ok: false, reason: "the controlled test makes one account a run" };
+    UKG_TEST.made = true;
+  }
   if (!(await press(/^\s*sign up\s*$/i))) return { ok: false, reason: "no way to sign up was shown" };
   await page.waitForTimeout(3500);
   const mail = await inAny('input[name=email], input[type=email], input[type=text]');
   pass = await inAny('input[type=password]');
   if (!mail || !pass) return { ok: false, reason: "its sign-up showed no email and password boxes" };
+  if ((await screenStep()) === "human_check") { UKG_TEST.humanCheck = true; console.log("    its sign-up carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
   await mail.fill(email, { timeout: 4000 }).catch(() => {});
   await pass.fill(password, { timeout: 4000 }).catch(() => {});
   // Saved before it is sent: an account made and not remembered is one
   // nobody can ever sign in to.
   await saveAccount(key, email, password, "pending_verification", job.id, "being registered on this UKG board");
+  const signupSent = Date.now();
   if (!(await press(/^\s*(continue|sign up|create account|register)\s*$/i))) await pass.press("Enter").catch(() => {});
+  await page.waitForTimeout(4000);
+  {
+    // A human check, a lock, or a code it has emailed (ukgflow.mjs).
+    const step = await screenStep();
+    if (step === "human_check" || step === "locked") {
+      if (step === "human_check") UKG_TEST.humanCheck = true;
+      console.log(`    after its sign-up: ${step}; stopped`);
+      await saveAccount(key, email, password, "pending_verification", job.id, `sign-up stopped: ${step === "human_check" ? "a human check" : "the board says the account is locked"}`);
+      return { ok: false, reason: step };
+    }
+    if (step === "code") {
+      console.log("    its sign-up asks for the code it emailed; reading it from the person's own mailbox");
+      if (!(await codeStep(signupSent))) {
+        await saveAccount(key, email, password, "pending_verification", job.id, `registered; its emailed code ${STOP.why === "no_code" ? "did not arrive" : "was refused"}`);
+        return { ok: false, reason: STOP.why };
+      }
+    }
+  }
   // What the board answers while this goes on: each thing sent to it, by
   // its kind and its last word, and how it was answered. And whether a
   // human check is loaded on these pages at all.
@@ -8931,6 +9194,7 @@ async function ukgAccount(page, form, profile, job) {
     for (let j = 0; j < 12 && page.frames().some((f) => /\/AuthCode\/Register/i.test(f.url())); j++) await page.waitForTimeout(1000);
     await page.waitForTimeout(3000);
     console.log(`    its registration page: ${JSON.stringify(await shapeNow())}; human checks loaded: ${JSON.stringify(await checks())}`);
+    if ((await humanChecks()).length) { console.log("    its registration carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
     const first = await inAny('input[name*=first i], input[id*=first i]');
     const last = await inAny('input[name*=last i], input[id*=last i]');
     const names = String(profile.full_name ?? "").trim().split(/\s+/);
@@ -8939,6 +9203,8 @@ async function ukgAccount(page, form, profile, job) {
     for (const f of page.frames()) {
       for (const c of await f.$$('input[type=checkbox]').catch(() => [])) {
         if (!(await c.isVisible().catch(() => false))) continue;
+        // fc-int2: the registration's terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
+        if (!termsOk(profile, (await c.evaluate(readLabel).catch(() => "")) || "terms")) continue;
         if (!(await c.isChecked().catch(() => false))) await c.check({ force: true, timeout: 3000 }).catch(() => c.click({ force: true }).catch(() => {}));
       }
     }
@@ -9067,6 +9333,109 @@ async function ukgAccount(page, form, profile, job) {
 const UKG_LOOKED = { done: false };
 // Jobs whose phone box has been typed into again, key by key, once.
 const RETYPED = new Set();
+
+// Previous employers' street addresses (employerhistory.mjs): the person's
+// stored rows, read once a round; null until read, { rows: null } where the
+// table is not there yet (every such box then stays the person's).
+const HISTORY = { rows: undefined, roles: [], enriched: new Set() };
+// Why a posting's previous-employer address waits for the person, by job.
+const HISTORY_WAIT = new Map();
+// Jobs whose work-history block shape has been logged (once each).
+const HISTORY_SHAPES = new Set();
+
+/** For the self-test: the next case reads the person's roles and stored addresses afresh. */
+export function resetEmployerHistory() {
+  HISTORY.rows = undefined;
+  HISTORY.roles = [];
+  HISTORY.enriched = new Set();
+  HISTORY_WAIT.clear();
+  ROLES = undefined;
+  ROLE_ROWS = [];
+}
+
+/** The employer's own site from the catalogue (never a hiring system's host), or null. */
+async function employerSite(role) {
+  const name = String(role?.employer ?? "").replace(/[%*,()]/g, " ").trim();
+  if (!name) return null;
+  const rows = (await db(`company_candidates?select=name,resolved_url,careers_url&name=ilike.${encodeURIComponent(name)}&limit=5`).catch(() => [])) ?? [];
+  for (const r of rows) {
+    if (employerKey(r.name) !== role.key) continue;
+    for (const u of [r.careers_url, r.resolved_url]) {
+      if (!u || vendorHost(u)) continue;
+      try { return new URL(u).hostname; } catch { /* not an address */ }
+    }
+  }
+  return null;
+}
+
+/** A page of an employer's own site, read once and politely (its robots.txt kept to). */
+const ROBOTS_SEEN = new Map();
+async function employerPage(url) {
+  const host = new URL(url).hostname;
+  if (!ROBOTS_SEEN.has(host)) {
+    const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+    ROBOTS_SEEN.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
+  }
+  const rules = ROBOTS_SEEN.get(host);
+  if (rules && !robotsAllow(rules, url)) return { status: 0, text: "" };
+  const res = await fetch(url, { headers: { "User-Agent": CONTEXT_OPTIONS.userAgent, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) });
+  return { status: res.status, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
+}
+
+/**
+ * The person's previous employers' addresses, read once a round; the employer
+ * a form's block names is looked up once a round (its own site, bounded in
+ * time) where nothing is stored for it yet.
+ */
+async function historyAddresses(profile, job, employerName = "") {
+  if (HISTORY.rows === undefined) {
+    await allRoles().catch(() => "");
+    const latest = await workHistory(profile, job).catch(() => null);
+    HISTORY.roles = rolesFrom(ROLE_ROWS, latest?.company ? [{ name: latest.company, position: latest.title }] : []);
+    HISTORY.rows = await loadStored(db).catch(() => null);
+    if (HISTORY.rows === null) console.log(`    employer history: the private address table is not there yet; every previous employer's address stays the person's (${HISTORY.roles.length} role(s) on file)`);
+  }
+  if (HISTORY.rows === null) return HISTORY;
+  const key = employerKey(employerName);
+  if (key && !HISTORY.enriched.has(key) && HISTORY.roles.some((r) => r.key === key)) {
+    HISTORY.enriched.add(key);
+    const save = (row) => db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) });
+    const cacheOf = async (k) => (await db(`employer_places?employer_key=eq.${encodeURIComponent(k)}&select=street,city,region,postal_code,name,sources,verified&limit=60`).catch(() => [])) ?? [];
+    const c = await enrich(HISTORY.roles, HISTORY.rows, { siteOf: employerSite, fetchText: employerPage, save, cacheOf, only: key, log: console.log }).catch((e) => { console.log(`    employer history: not enriched (${String(e?.message ?? e).slice(0, 60)})`); return null; });
+    if (c) console.log(`    employer history: ${c.roles} role(s); ${c.stored} already stored, ${c.resolved} resolved from the person's own role information, ${c.asked} asked of the person, ${c.fromCache} from the shared cache, ${c.noSite} with no site of the employer's own; ${c.pagesRead} page(s) read`);
+    HISTORY.rows = (await loadStored(db).catch(() => HISTORY.rows)) ?? HISTORY.rows;
+  }
+  return HISTORY;
+}
+
+/**
+ * A previous employer's address box: given only what the person confirmed
+ * or what their own town settled; otherwise left empty and the reason kept
+ * for the posting's stop note.
+ */
+async function fillHistoryBox(page, el, block, label, profile, job) {
+  const id = await el.getAttribute("id").catch(() => null);
+  const kind = addressKind(id, label);
+  if (!kind) return { ok: false, how: "not an address box" };
+  if (kind === "country") return { ok: false, how: "the page's own country left as it is" };
+  const h = await historyAddresses(profile, job, block.employer);
+  const tag = block.employer ? employerTag(block.employer) : "an employer not named in the block";
+  const wait = (why) => {
+    const set = HISTORY_WAIT.get(job.id) ?? new Set();
+    set.add(`${tag}: ${why}`);
+    HISTORY_WAIT.set(job.id, set);
+    return { ok: false, how: `left for the person (${why})` };
+  };
+  if (h.rows === null) return wait("no confirmed address on file yet");
+  const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city, { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
+  if (!got.address) return wait(got.why);
+  const a = got.address;
+  const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state }[kind];
+  if (!want) return { ok: false, how: "nothing on file for this box" };
+  if (kind === "pick") return fillBox(page, el, "pick", want);
+  await el.fill("", { timeout: 3000 }).catch(() => {});
+  return fillBox(page, el, "line", want);
+}
 
 /**
  * "How many accounts were in your most recent book?" over "Under 50",
@@ -9654,10 +10023,11 @@ async function coverLetterFor(job, profile) {
     profile,
     resume: (profile.tailor_resumes === false ? null : job.tailored_resume) || profile.resume_text,
     apiKey: process.env.GEMINI_API_KEY,
+    knowledge: { profile, roles: ROLE_ROWS, search: KNOW.search, confirmed: CONFIRMED_QUALS },
   }).catch(() => null);
   // The same last look a resume gets: stock phrasing taken out, nothing put in.
   const text = made?.text ? tidyWriting(made.text).text : null;
-  if (text) console.log(`    wrote a cover letter of ${text.split(/\s+/).length} words${made.by === "model" ? "" : " without the model"}`);
+  if (text) console.log(`    wrote a cover letter of ${text.split(/\s+/).length} words${made.by === "model" ? "" : made.by === "in-house" ? " in-house, from the record and the posting" : " without the model"}`);
   LETTERS.set(job.id, text);
   return text;
 }
@@ -9860,6 +10230,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (own) {
       const put = await fileInputs[0].setInputFiles(own).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
       if (put === true) {
+        await recordSubmission(db, submissionRow({ jobId: job.id, text: profile.resume_text, file: own, kind: "own", kept: { mode: "original" } }));
         await page.waitForTimeout(3000);
         return { wanted: true, note: "resume attached" };
       }
@@ -9874,6 +10245,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (!plain) return { wanted: true, note: "resume PDF could not be built" };
     const put = await fileInputs[0].setInputFiles(plain).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
     if (put !== true) return { wanted: true, note: `attaching the resume failed: ${put}` };
+    await recordSubmission(db, submissionRow({ jobId: job.id, text: resumeText, file: plain, kind: "pdf", kept: { mode: "original" } }));
     await page.waitForTimeout(3000);
     return { wanted: true, note: "resume attached" };
   }
@@ -9883,7 +10255,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // for experience the resume already evidences. Nothing is added that the
   // candidate's own text does not prove, and what is missing is reported as
   // a gap rather than written in.
-  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS);
+  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
   if (aligned.after !== undefined) ATS_REPORT.set(job.id, { match: aligned.after, gaps: (aligned.gaps ?? []).slice(0, 12) });
   if (aligned.added?.length) used("resume put in the posting's own wording");
   if (aligned.added.length || aligned.before !== undefined) {
@@ -9910,7 +10282,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     const claims = unsupportedClaims(finalText, ownMaterial);
     if (claims.length) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS);
+      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
       const plain = tidyWriting(again.text || own).text;
       if (plain.trim() && !unsupportedClaims(plain, ownMaterial).length) {
         console.log(`    the resume written for this posting carried ${claims.length} thing(s) not in the candidate's own material; their own resume goes instead`);
@@ -9924,7 +10296,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     // for the posting, names more, that goes instead.
     if ((job.description ?? "").length > 300) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS).text || own).text;
+      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() }).text || own).text;
       // By the named skills, tools and credentials where the posting names
       // three or more; by every frequent term otherwise.
       const ra = requirementReport(finalText, job.description, job.company ?? "");
@@ -10012,11 +10384,23 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (check.pdf.checked && !check.pdf.ok) console.log(`    the PDF does not read back cleanly: ${check.pdf.problems.join("; ")}`);
   } catch { /* a report, not a gate */ }
 
+  // A box that takes Word and refuses PDF (its accept list): the same text as a .docx, read back first (resumedocx.mjs).
+  let file = pdf;
+  let kind = "pdf";
+  try {
+    if (wantsDocx(await fileInputs[0].getAttribute("accept").catch(() => null))) {
+      const docx = await docxBeside({ text: finalText, profile, pdfPath: pdf });
+      if (docx) { file = docx.path; kind = "docx"; }
+      console.log(`    the file box takes Word, not PDF: ${docx ? "the resume as a .docx (read back: passes)" : "the .docx did not read back whole; the PDF is offered"}`);
+    }
+  } catch { /* the PDF, as before */ }
   const outcome = await fileInputs[0]
-    .setInputFiles(pdf)
+    .setInputFiles(file)
     .then(() => true)
     .catch((e) => String(e?.message ?? e).slice(0, 80));
   if (outcome !== true) return { wanted: true, note: `attaching the resume failed: ${outcome}` };
+  // Which exact version went with this application (resumesubmit.mjs; feature-detected table).
+  await recordSubmission(db, submissionRow({ jobId: job.id, text: finalText, file, kind, kept: RESUME_RECORDS.get(job.id), modelRequests: job.resume_model_requests ?? 0 }));
 
   await page.waitForTimeout(3000); // ATS parse the upload
   // Whether the form is in fact holding a file. Where the box itself can
@@ -10025,12 +10409,12 @@ async function attachResumeOnly(context, page, form, profile, job) {
   const holding = async () => fileInputs[0].evaluate((n) => (n.isConnected ? n.files?.length ?? null : null)).catch(() => null);
   let held = await holding();
   if (held === 0) {
-    const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(pdf)).catch(() => false);
+    const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
     if (!named) {
-      await fileInputs[0].setInputFiles(pdf).catch(() => {});
+      await fileInputs[0].setInputFiles(file).catch(() => {});
       await page.waitForTimeout(2500);
       held = await holding();
-      const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(pdf)).catch(() => false);
+      const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
       if (held === 0 && !namedNow) console.log("    the form shows no resume held after two tries; it may have taken it without saying");
     }
   }
@@ -11026,7 +11410,11 @@ function savedLookup(answers, job) {
     if (!l) return null;
     if (aboutEmployer(l, company)) return (firm.has(l) ? firm.get(l) : firmByMeaning.near(l)) ?? null;
     if (exact.has(l)) return exact.get(l);
-    return byMeaning.find(l) ?? byMeaning.near(l) ?? memory.find(l) ?? null;
+    const got = byMeaning.find(l) ?? byMeaning.near(l) ?? memory.find(l) ?? null;
+    if (got !== null) return got;
+    // fc-int2: the person answered the item as the Questions page shows it (formintel.mjs cleanLabel: the box's machine names off).
+    const c = cleanLabel(l);
+    return c && c !== l ? (exact.get(c) ?? byMeaning.find(c) ?? byMeaning.near(c) ?? null) : null;
   };
 }
 
@@ -11090,6 +11478,23 @@ async function ensureTailored(job, profile) {
     console.log(`    resume: written for this posting on the person's own key (${premium.usage.inputTokens + premium.usage.outputTokens} tokens)`);
     await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: premium.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
     return true;
+  }
+  // Smart Tailoring in-house first (inhousefirst.mjs): composed from the verified record, the shared model
+  // asked only where the independent judge finds the page lacking, its page used only where measurably better.
+  // RESUME_INHOUSE_FIRST=off returns to the model-first path below.
+  if (inHouseFirstOn()) {
+    const roles = [await allRoles(), CONFIRMED_QUALS.length ? `ALSO CONFIRMED BY THE CANDIDATE, IN THEIR OWN WORDS\n${qualificationLines(CONFIRMED_QUALS)}` : ""].filter(Boolean).join("\n\n");
+    const first = await tailorFirst({ job, profile, roleRows: ROLE_ROWS, confirmed: CONFIRMED_QUALS, roles, apiKey: process.env.GEMINI_API_KEY, log: console.log }).catch(() => null);
+    if (first?.text) {
+      job.tailored_resume = first.text;
+      job.resume_mode = first.mode === "model" ? "smart-written" : "smart-inhouse";
+      job.resume_model_requests = first.modelRequests;
+      if (first.mode === "model") TAILORED.written++;
+      else TAILORED.inhouse = (TAILORED.inhouse ?? 0) + 1;
+      console.log(`    resume: ${first.mode === "model" ? "written by the model, better than the in-house page by the rule" : "tailored in-house first"} (${first.why}; ${first.modelRequests} model request(s))`);
+      await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: first.text, tailored_at: new Date().toISOString() }) }).catch(() => {});
+      return true;
+    }
   }
   const made = await tailorResume({
     job,
@@ -11184,7 +11589,7 @@ async function readPosting(page, job) {
 /** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS), and with its employer (factgate.mjs statementAnswer). */
 function forPosting(profile, job) {
   const elsewhere = postingCountry(job?.location);
-  const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null };
+  const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null, posting_source: job?.source ?? null, posting_url: job?.url ?? null };
   if (elsewhere) out.posting_country = elsewhere;
   // The posting in hand, for the questions answered from its own words
   // (its minimum qualifications, its pay: intel.mjs). Kept beside this copy
@@ -11249,6 +11654,9 @@ async function handOff(job, profile, answers, landedOn = null) {
 
 async function applyToJobOnce(context, job, profile, answers) {
   AVAIL.now = workAvailability(profile); // fc-thru2: decision 1, availability only as the person confirmed it
+  // fc-int2: how this posting was found, from its record (formintel.mjs). claim_next_job returns no `source`,
+  // so a claimed posting's own row is read for it once (own rows; a failed read leaves it unknown, never guessed).
+  DISCOVERY.now = discoveryOf(job?.source === undefined ? { ...job, source: await postingSource(job) } : job);
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
   // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is
@@ -11425,7 +11833,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // were abandoned before a single field was looked at. Only a widget a
     // person would actually have to operate counts; if one appears later, the
     // submit path reports it then.
-    if (await visibleCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
+    if (await blockingCaptcha(page)) return { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "on the posting, before any form") };
     // The form is usually behind an Apply button, and often inside an iframe.
     // Everything below works against the frame that actually holds it.
     // The posting, then the resume written to it, before anything reads the
@@ -12050,7 +12458,9 @@ async function applyToJobOnce(context, job, profile, answers) {
             // end date that does not exist.
             if (has(asks, "currently work", "current position", "i currently",
                            "present position", "current job", "still work")) {
-              const w = await workHistory(profile, job);
+              // fc-thru3: inside a work-experience block, only the block whose role is current (workblock.mjs).
+              const wb = await experienceBlockOf(el);
+              const w = wb ? roleForBlock(wb, rolesFor(profile)) : await workHistory(profile, job);
               if (w?.current && !(await el.isChecked().catch(() => false))) {
                 if (await checkBox(el, label)) filled++;
               }
@@ -12183,7 +12593,11 @@ async function applyToJobOnce(context, job, profile, answers) {
                            "policy", "notice", "understand", "have read", "authorize",
                            "disclosure", "confirm", "how we interview", "i accept",
                            "accept", "arbitration", "disputes", "dispute resolution")) {
-              if (!(await el.isChecked())) {
+              // fc-int2 (owner, 1 Dec): never silent acceptance. Ticked only where the person's standing
+              // authorization covers this kind of terms (formintel.mjs termsAuthorized: a candidate privacy
+              // notice, a site's terms of use, the accuracy of the application); arbitration, a waiver, a
+              // consent to checks, a signature or terms of a kind nobody can tell: left for the person.
+              if (termsOk(profile, String(asks ?? ""), String(label ?? "")) && !(await el.isChecked())) {
                 if (await checkBox(el, label)) filled++;
               }
             }
@@ -12513,8 +12927,45 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
             continue;
           }
+          // A previous employer's address block (employerhistory.mjs,
+          // paylocity.mjs): only a confirmed or exactly settled address is
+          // typed; the home address never is, and nothing is guessed.
+          if ((await onPaylocity(page)) && addressKind(await el.getAttribute("id").catch(() => null), label)) {
+            const block = await historyBlockOf(el);
+            const boxId = String((await el.getAttribute("id").catch(() => null)) ?? "");
+            const idShape = boxId.replace(/\d+/g, "#").replace(/[^a-z#-]/gi, "").slice(0, 60) || "no id";
+            // Another block's address (education, references): never the home address; the person's.
+            if (block?.kind === "other") { console.log(`    paylocity: an address box of another block left as it is (${idShape})`); continue; }
+            if (block) {
+              if (!HISTORY_SHAPES.has(job.id)) {
+                HISTORY_SHAPES.add(job.id);
+                console.log(`    paylocity: a previous employer's address block (${idShape}), its employer ${block.employer ? "named" : "not found"}; the entry's other boxes: ${JSON.stringify(await historyEntryShapes(page))}`);
+              }
+              if (existing && existing.trim()) { skips.prefilled++; continue; }
+              const got = await fillHistoryBox(page, el, block, label, profile, job);
+              console.log(`    previous employer's address: "${label.slice(0, 20)}" ${got.how}`);
+              if (got.ok) filled++;
+              continue;
+            }
+          }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
+          // fc-thru3: a date box of one work-experience block (workblock.mjs) is
+          // answered only from the role that block is, never from the latest
+          // role: none on the record, or a current role's end, and it is left.
+          let blockWant = null;
+          if (blockDateBox(label)) {
+            const wb = await experienceBlockOf(el);
+            if (wb) {
+              blockWant = blockDateValue(label, roleForBlock(wb, rolesFor(profile)));
+              if (blockWant == null) {
+                if (!BLOCK_DATE_SAID.has(job.id)) { BLOCK_DATE_SAID.add(job.id); console.log("    a work-experience date box left as it is: no role on the record is that block's, or the role is current (its own box says so)"); }
+                skips.no_answer++;
+                continue;
+              }
+            }
+          }
           const want =
+            blockWant ??
             answerQuestion(label, profile) ??
             fieldValue(label, profile) ??
             lookupSaved(label) ??
@@ -12605,7 +13056,7 @@ async function applyToJobOnce(context, job, profile, answers) {
 
             // Paylocity's home address block (paylocity.mjs): its line takes
             // what is typed; its pick-ones are chosen only by an exact line.
-            if (combo && isPaylocityHost(hostOf(page.url())) && homeBox(await el.getAttribute("id").catch(() => null))) {
+            if (combo && (await onPaylocity(page)) && homeBox(await el.getAttribute("id").catch(() => null))) {
               const got = await fillHomeBox(page, el, want);
               console.log(`    paylocity: "${label.slice(0, 20)}" ${got.how}`);
               if (got.ok) filled++;
@@ -13500,8 +13951,15 @@ async function applyToJobOnce(context, job, profile, answers) {
               used("follow-up box left empty, not written by the model");
               continue;
             }
-            if (process.env.GEMINI_API_KEY && !oneFact) askedNoting(label);
-            const written = process.env.GEMINI_API_KEY && !oneFact
+            // In-house first (prose.mjs): composed from the person's verified
+            // record and this posting, every sentence checked against both,
+            // sized to the box; a free model only polishes it where one has
+            // allowance, and its polish is held to the same checks.
+            const proseKnow = { profile, roles: ROLE_ROWS, search: KNOW.search, confirmed: CONFIRMED_QUALS };
+            const inHouse = oneFact ? null : await Promise.resolve(writeProse({ question: label, posting: job, knowledge: proseKnow, limits: { maxChars: maxLen, model: Boolean(process.env.GEMINI_API_KEY) && !modelSpent() } })).catch(() => null);
+            if (inHouse) used(inHouse.method === "model" ? "open-ended answer written in-house, polished by a free model" : "open-ended answer written in-house");
+            if (process.env.GEMINI_API_KEY && !oneFact && !inHouse) askedNoting(label);
+            const written = process.env.GEMINI_API_KEY && !oneFact && !inHouse
               ? await (used("model asked for an answer"), generateAnswer)({
                   question: label,
                   job,
@@ -13516,7 +13974,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             // out, after which every open-ended question stops an otherwise
             // finished application. So when it cannot answer, write one from
             // the resume and the posting instead of leaving the box empty.
-            const fallback = written?.answer
+            const fallback = inHouse || written?.answer
               ? null
               : composeAnswer({
                   question: label,
@@ -13533,12 +13991,19 @@ async function applyToJobOnce(context, job, profile, answers) {
             // length, no figure the resume and the posting do not hold, no
             // commitment, nothing only the person discloses. The model's
             // refused, the one composed from the resume in its place.
-            let answer = written?.answer ?? fallback;
-            const checkOf = { resume: job.tailored_resume || profile.resume_text, job, maxLength: maxLen };
+            let answer = inHouse?.text ?? written?.answer ?? fallback;
+            // The person's whole record is what an answer may draw on (the in-house one quotes it, not only the tailored page).
+            const checkOf = { resume: [job.tailored_resume, profile.resume_text, typeof ROLES === "string" ? ROLES : ""].filter(Boolean).join("\n"), job, maxLength: maxLen };
+            // An answer not composed in-house (the model's, the older template's) is held to the same sentence checks:
+            // no feeling, trait, title, employer or skill the record does not hold (prose.mjs standsUp).
+            if (answer && !inHouse && !standsUp(answer, { posting: job, knowledge: proseKnow })) {
+              used("written answer refused by the sentence checks (prose.mjs)");
+              answer = null;
+            }
             if (answer && !writtenSound(answer, checkOf)) {
               used("written answer refused by the check before typing");
               const alt = written?.answer ? composeAnswer({ question: label, job, resume: job.tailored_resume || profile.resume_text, profile, maxLength: maxLen }) : null;
-              answer = alt && writtenSound(alt, checkOf) ? alt : null;
+              answer = alt && writtenSound(alt, checkOf) && standsUp(alt, { posting: job, knowledge: proseKnow }) ? alt : null;
             }
             if (answer) {
               if (await fillField(el, answer, label)) filled++;
@@ -14045,6 +14510,11 @@ async function applyToJobOnce(context, job, profile, answers) {
         if (/robots? only|do not fill|don'?t fill|leave (this )?(field )?(blank|empty)/i.test(hpLabel)) {
           continue;
         }
+        // fc-int2 (formintel.mjs): a box that is not the application's (the site's search bar, a newsletter or
+        // job-alert sign-up, a cookie or consent banner, navigation) is never a required item, and a box its own
+        // label calls optional is not one either; "enter search query q" reached the owner's Questions page.
+        const place = await el.evaluate(FIELD_PLACE).catch(() => ({}));
+        if (notApplicationField(hpLabel, place) || /\(optional\)|^optional\b|\boptional$/i.test(hpLabel.trim())) continue;
 
         if (type === "radio" || type === "checkbox") {
           // One answer satisfies a whole group, so the group is what counts.
@@ -14140,7 +14610,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           .catch(() => null);
         if (drawnBeside) continue;
         // Paylocity's pick-one draws its choice beside an empty box (paylocity.mjs).
-        if (isPaylocityHost(hostOf(page.url())) && (await paylocityChosen(el))) continue;
+        if ((await onPaylocity(page)) && (await paylocityChosen(el))) continue;
 
         // "unnamed field" names nothing and cannot be acted on. Fall back to
         // whatever the markup does carry before giving up on it.
@@ -14220,6 +14690,17 @@ async function applyToJobOnce(context, job, profile, answers) {
       missing.push(g.ask ? `${g.ask.slice(0, 70)} [${String(key).slice(0, 28)}]` : String(key).slice(0, 60));
     }
     if (resumeWanted && resumeNote !== "resume attached") missing.push(resumeNote);
+    // fc-int2: one item per question. A drawn pick-one (react-select) is read twice, its search box and its shell
+    // ("will you now ..." and "Will you now ..."; canary run 46579476108 named every such question twice), and a
+    // label may carry the box's machine names: the same words, as a person reads them, are one item.
+    {
+      const seenItems = new Set();
+      for (let i = 0; i < missing.length; i++) {
+        const k = cleanLabel(String(missing[i])).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        if (k && seenItems.has(k)) { missing.splice(i, 1); i--; continue; }
+        if (k) seenItems.add(k);
+      }
+    }
     for (const q of wrongHeld) missing.push(`a list would not take the answer on file for "${q}"`);
 
     // A password among the missing items is a sign-in wall that was not
@@ -14294,10 +14775,11 @@ async function applyToJobOnce(context, job, profile, answers) {
         // one of the kinds tried again after each change.
         help_reason: /social security|\bssn\b|date of birth|birth ?date/i.test(missing.join("; ")) ? "private_detail" : "incomplete",
         filled,
-        note:
+        note: (
+          (HISTORY_WAIT.has(job.id) ? `A previous employer's street address is the person's to confirm (${[...HISTORY_WAIT.get(job.id)].slice(0, 2).join("; ")}). ` : "") +
           `Filled ${filled} fields, but ${missing.length} required item` +
           `${missing.length === 1 ? " is" : "s are"} still empty — submitting would be ` +
-          `rejected. Stopped before clicking: ${list}`.slice(0, 300),
+          `rejected. Stopped before clicking: ${list}`).slice(0, 300),
       };
     }
 
@@ -14477,11 +14959,13 @@ async function applyToJobOnce(context, job, profile, answers) {
           // not got around; it is said, so the posting can be applied to by
           // hand and the employer's other postings are not sent to the same
           // wall in this run.
-          if (here && here.checks.length && here.inputs === 0 && here.text < 400) {
+          const shown = here && here.checks.length && here.inputs === 0 && here.text < 400 ? challengeFrom(await screenSnapshot(page).catch(() => ({}))) : null;
+          if (shown && !shown.challenge) used("a check's frame on an empty page, not shown (invisible or unrendered): not a human check");
+          if (shown?.challenge) {
             return {
               status: "needs_help",
               help_reason: "captcha",
-              note: `This portal asks an automated visitor to prove it is a person before it shows the application (a ${here.checks.slice(0, 2).join(", ")} frame on an otherwise empty page, seen). Open the posting and apply by hand.`,
+              note: `This portal asks an automated visitor to prove it is a person before it shows the application (a ${here.checks.slice(0, 2).join(", ")} frame on an otherwise empty page, seen: ${shown.evidence}). Open the posting and apply by hand.`,
             };
           }
         }
@@ -14772,10 +15256,35 @@ async function applyToJobOnce(context, job, profile, answers) {
           // account — no confirmation mail, no reset mail, the sign-in refused.
           // It is left to the owner's own browser until a board is seen to keep
           // one; UKG_ACCOUNTS=1 turns the attempt back on.
-          if (wall && (process.env.UKG_ACCOUNTS === "1" || process.env.ATS_ONLY === "ukg") && profile.create_accounts === true && !UKG_SIGNED.has(job.id)) {
+          // UKG_ACCOUNTS=1 is the only switch (owner decision 5: certified first),
+          // never in a rehearsal, and only where the person allowed accounts (ukgflow.mjs).
+          const rule = ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: profile.create_accounts });
+          if (wall && rule.go && !UKG_SIGNED.has(job.id)) {
             UKG_SIGNED.add(job.id);
             const account = await ukgAccount(page, form, profile, job).catch((e) => ({ ok: false, reason: String(e?.message ?? e).slice(0, 120) }));
             console.log(`    UKG account: ${account.ok ? "in" : account.reason}`);
+            if (rule.test) {
+              // The owner's controlled test (decision 6): a second visit in a fresh browser signs in with the saved
+              // account (nothing else tried), and the stored password is checked sealed. Booleans only are printed.
+              let reuse = null;
+              let sealed = null;
+              if (account.ok) {
+                const fresh = await context.browser().newContext(CONTEXT_OPTIONS).catch(() => null);
+                if (fresh) {
+                  const p2 = await fresh.newPage();
+                  await p2.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+                  await p2.waitForTimeout(5000);
+                  const again = await ukgAccount(p2, p2, profile, job, { signInOnly: true }).catch(() => ({ ok: false }));
+                  reuse = !!again.ok;
+                  await fresh.close().catch(() => {});
+                }
+                const raw = await fetch(`${SUPABASE_URL}/rest/v1/site_accounts?host=eq.${encodeURIComponent(account.key)}&select=password`, { headers: { apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${await token()}` } }).then((r) => r.json()).catch(() => null);
+                sealed = Array.isArray(raw) && raw.length ? isSealed(raw[0].password) : false;
+              }
+              console.log(`    ukg account test: ${JSON.stringify(ukgTestRecord({ account, codeRead: UKG_TEST.codeRead, reuse, sealed, humanCheck: UKG_TEST.humanCheck }))}`);
+              // A rehearsal: the posting is not applied to; it goes back as it was.
+              return { status: "needs_help", help_reason: "dry_run", note: "The owner's controlled UKG account test (a rehearsal): nothing was submitted." };
+            }
             if (account.ok) {
               // Signed in, in this same browser: the posting is taken up
               // again from the top, where it now offers its application.
@@ -14783,8 +15292,8 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
             return {
               status: "needs_help",
-              help_reason: "login",
-              note: account.reason === "recovery_off" ? ukgRecoveryOffNote() : `This employer's board takes applications only from an account, and one could not be made or signed in to: ${account.reason}`.slice(0, 300),
+              help_reason: account.reason === "human_check" ? "captcha" : "login",
+              note: account.reason === "recovery_off" ? ukgRecoveryOffNote() : (ukgStopNote(account.reason) ?? `This employer's board takes applications only from an account, and one could not be made or signed in to: ${account.reason}`).slice(0, 300),
             };
           }
           if (wall) {
@@ -16221,7 +16730,10 @@ const main = async () => {
       }
       console.log(`rehearsal on SmartRecruiters (submit off): ${sampled} of the postings set out unopened are opened to see what they meet now; nothing is sent`);
     }
-    const rule = sampled ? "rehearsal" : systemWall({ seenAt, wentAt });
+    // Owner (1 Dec, Overdrive): no platform-wide assumption from earlier failures. Each SmartRecruiters posting is opened
+    // and held only for a challenge rendered on its own page; the system rule applies only with SYSTEM_WALLS=1. "open"
+    // offers the postings it set out unopened once more (none was ever opened or sent).
+    const rule = sampled ? "rehearsal" : process.env.SYSTEM_WALLS === "1" ? systemWall({ seenAt, wentAt }) : "open";
     if (rule === "rehearsal") {
       used("postings set out unopened, opened in a rehearsal to see what they meet now", sampled);
     } else if (rule === "set out") {
@@ -16308,6 +16820,8 @@ const main = async () => {
   // application is its own attempt, and a portal that asks one visitor to
   // prove themselves often lets the next through.
   const CHECKED = new Map();
+  // Boards resting after two "signed-in account only" answers in three days (signinrest.mjs restKey).
+  const SIGNIN_RESTED = new Set();
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
     // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
@@ -16360,7 +16874,10 @@ const main = async () => {
   // same check. They are real openings, and they are kept: set out for the
   // person, with the reason, and not opened by a browser again. The owner's
   // instruction of 28 Nov: keep finding them, stop the repeated attempts.
-  if (LEADS_THE_ROUND && !DRY_RUN) {
+  // Owner (1 Dec, Overdrive): a hold needs a challenge rendered on THAT posting; an employer's other postings are
+  // not set out unopened on its earlier ones (humangate.mjs). The rule runs only with SYSTEM_WALLS=1, and the
+  // postings it set out before are offered once more (humangate.mjs CAPABILITIES "hc2-rules").
+  if (LEADS_THE_ROUND && !DRY_RUN && process.env.SYSTEM_WALLS === "1") {
     try {
       const since = new Date(Date.now() - 14 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
       // fc-thru2: counted on challenges seen on opened postings only (ruleheld.mjs isSeen): the rule's own
@@ -16404,17 +16921,13 @@ const main = async () => {
   // board is the employer's, so two such answers from one employer in three
   // days rest that employer the same way, for the same three days. Its
   // postings stay queued; nothing is thrown away.
+  // fc-thru3: rested by employer and system (signinrest.mjs): the board that
+  // gave the answers, not the employer's postings on every other system.
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
-    const rows = (await db(`jobs?help_reason=eq.login&last_error=ilike.*only%20from%20a%20signed-in%20account*&updated_at=gte.%22${since}%22&select=company&limit=1000`).catch(() => null)) ?? [];
-    const seen = new Map();
-    for (const r of rows) {
-      const k = String(r.company ?? "").toLowerCase().trim();
-      if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
-    }
-    let resting = 0;
-    for (const [k, n] of seen) if (n >= 2) { CHECKED.set(k, Math.max(CHECKED.get(k) ?? 0, 3)); resting++; }
-    if (resting) console.log(`employers whose board twice took applications only from a signed-in account, resting for three days: ${resting}`);
+    const rows = (await db(`jobs?help_reason=eq.login&last_error=ilike.*only%20from%20a%20signed-in%20account*&updated_at=gte.%22${since}%22&select=company,ats,help_reason,last_error,updated_at&limit=1000`).catch(() => null)) ?? [];
+    for (const k of signInRested(rows)) SIGNIN_RESTED.add(k);
+    if (SIGNIN_RESTED.size) console.log(`employers whose board twice took applications only from a signed-in account, resting for three days on that board: ${SIGNIN_RESTED.size}`);
   }
   // ADP knows a person by one email across every employer. Once it has said,
   // three times, that an account exists under that email and applications
@@ -16677,7 +17190,7 @@ const main = async () => {
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
   if (!DRY_RUN && LEADS_THE_ROUND) await wallSpentBack().catch(() => 0); // fc-thru2
-  if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
+  if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, rawProfile: profileRow, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
   // into a box that wanted Yes or No.
@@ -17023,6 +17536,8 @@ const main = async () => {
               // the very stops the fix was for, as the employer-wide set-out rule already says (eleven Eightfold
               // postings offered for door-email-step were passed over here round after round).
               if ((CHECKED.get(companyOf(row)) ?? 0) >= 3 && !(SENT_TO.get(companyOf(row)) > 0) && !row.reoffered_for) continue;
+              // fc-thru3: a board resting after two "signed-in account only" answers, on that board only.
+              if (heldByRest(row, SIGNIN_RESTED, SENT_TO.get(companyOf(row)) ?? 0)) continue;
               if (REHEARSED.has(row.id)) continue;
               // Held until outbound protection covers the engine's own pages
               // (OWN_SITE_HOLD, set by apply.yml): a posting on an employer's
@@ -17325,9 +17840,13 @@ const main = async () => {
         patch.help_reason = null;
         if (!String(job.last_error ?? "").startsWith(PORTAL_DOWN_NOTE)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
       }
+      // fc-thru3: a posting whose sign-in was not tried (the portal refused an earlier one this run): its attempt given back.
+      if (!DRY_RUN && notTriedHere(outcome)) patch.attempts = Math.max(0, (job.attempts ?? 1) - 1);
       // The note is kept either way: on a dry run it is the only record of
       // what the applier saw on that form.
       if (outcome.note) patch.last_error = outcome.note;
+      // A human-check stop written by this code carries its capability mark (humangate.mjs), so it is never re-assessed for a change it already has.
+      if (!DRY_RUN && patch.last_error) patch.last_error = capMarked(patch.last_error, outcome);
       // A posting that showed no form a second time, after being offered
       // again: said so on its record, and it is not offered again by a
       // change to the code (requeueStaleParked). Four of one employer's
@@ -17507,7 +18026,7 @@ const main = async () => {
       method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({
         status: roundFailed ? "error" : "done", processed: tally.applied, errors: tally.errors,
-        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}) }, message, ended_at: new Date().toISOString(),
+        detail: { ...tally, lanes: lanesSoFar, ...(RESUME_RECORDS.size ? { resumes: recordsForRun(), resume_check: RESUME_CHECK } : {}), ...(INHOUSE.composed ? { resume_inhouse: { ...INHOUSE } } : {}) }, message, ended_at: new Date().toISOString(),
       }),
     }).catch(() => {});
     if (recap.length) console.log("recap:\n" + recap.map((r) => "  " + r).join("\n"));
@@ -17630,7 +18149,9 @@ const main = async () => {
       console.log(`standing: not queued ${JSON.stringify(waitingOn)}`);
       console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
       console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
-      console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
+      if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);
+      if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);
       if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);
       if (sameJobSkipped) console.log(`standing: ${sameJobSkipped} posting(s) set aside as a job already applied to under another address`);
       console.log(

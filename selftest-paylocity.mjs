@@ -31,11 +31,18 @@
 //   "address2" — as "address", with a second address block of other ids
 //              that nothing on file answers: never given the home address;
 //              the application waits for the person.
+//   "workhist" — as "address", with a Work History part: the employer's
+//              name, the title, and that employer's address block
+//              (production's ids, public-candidate-work-history-address-0-*) — the part production met (rehearsal
+//              46543365658: 6 required work-history address items). Its
+//              boxes are given only an address the person confirmed or
+//              their own town settled (employerhistory.mjs); `SEEN.got`
+//              carries what the block held when sent.
 
 export const PAYLOCITY_PATH = "/Recruiting/Jobs";
 
-export const SEEN = { submits: 0, thirdParty: 0, got: null, signinTyped: 0 };
-export function resetSeen() { SEEN.submits = 0; SEEN.thirdParty = 0; SEEN.got = null; SEEN.signinTyped = 0; }
+export const SEEN = { submits: 0, thirdParty: 0, got: null, signinTyped: 0, wh: null };
+export function resetSeen() { SEEN.submits = 0; SEEN.thirdParty = 0; SEEN.got = null; SEEN.signinTyped = 0; SEEN.wh = null; }
 
 const STATES = ["Alabama", "Alaska", "Arizona", "California", "Connecticut", "Delaware", "New Jersey", "New York", "Pennsylvania"]
   .map((s) => `<option value="${s === "New Jersey" ? "NJ" : s.slice(0, 2).toUpperCase()}">${s}</option>`).join("");
@@ -98,6 +105,11 @@ function paylocityRealShape(id, mode) {
   <p><label for="Resume">Resume *</label><input id="Resume" name="Resume" type="file" required></p>
   ${addressBlock("")}
   ${mode === "address2" ? `<h3>Address history</h3>${addressBlock("-h1")}` : ""}
+  ${mode === "workhist" ? `<section class="work-history-item"><h3>Work History</h3>
+    <p><label for="public-candidate-work-history-0-employer">Employer Name</label><input id="public-candidate-work-history-0-employer" name="workHistory[0].employerName" type="text" required></p>
+    <p><label for="public-candidate-work-history-0-title">Job Title</label><input id="public-candidate-work-history-0-title" name="workHistory[0].jobTitle" type="text"></p>
+    ${addressBlock("-wh0").replaceAll("public-site-address-", "public-candidate-work-history-address-0-").replaceAll("-wh0", "")}
+  </section>` : ""}
   <p><button type="button" id="next">Next Step</button></p>
  </section>
  <section id="step2" hidden>
@@ -116,20 +128,39 @@ function paylocityRealShape(id, mode) {
   for (const frame of document.querySelectorAll(".pcty-input-select-frame")) {
     const menu = frame.querySelector(".pcty-select-menu");
     const shown = frame.querySelector(".pcty-input-select-value");
+    const box = frame.querySelector("input");
+    // "address-typed" (production's canary 46579476108: "offered no options" on a press): the State list is a
+    // searchable select drawn only as letters are typed, its lines plain divs with no role, filtered by the words.
+    if (${JSON.stringify(mode)} === "address-typed" && /us-state/.test(box.id)) {
+      if (menu) menu.remove();
+      const typed = document.createElement("div");
+      typed.className = "css-26l3qy-menu"; typed.hidden = true; frame.appendChild(typed);
+      const NAMES = ["Alabama", "Alaska", "New Hampshire", "New Jersey", "New Mexico", "New York", "Pennsylvania"];
+      box.addEventListener("input", () => {
+        const q = box.value.trim().toLowerCase();
+        const hits = q ? NAMES.filter((n) => n.toLowerCase().includes(q)) : [];
+        typed.innerHTML = hits.map((n, i) => '<div class="css-yt9ioa-option" id="react-select-5-option-' + i + '" tabindex="-1">' + n + '</div>').join("");
+        typed.hidden = !hits.length;
+      });
+      typed.addEventListener("click", (e) => { const o = e.target.closest("[id^=react-select-5-option-]"); if (o) { shown.textContent = o.textContent; shown.removeAttribute("data-empty"); box.value = ""; typed.hidden = true; } });
+      continue;
+    }
     const open = () => { if (menu) menu.hidden = false; };
-    frame.querySelector("input").addEventListener("click", open);
+    box.addEventListener("click", open);
     frame.querySelector("button").addEventListener("click", open);
     if (menu) menu.addEventListener("click", (e) => { if (e.target.matches("li")) { shown.textContent = e.target.textContent; shown.removeAttribute("data-empty"); menu.hidden = true; } });
   }
+  // A work-history entry's boxes carry production's ids (rehearsal 46551627621): public-candidate-work-history-address-<n>-<box>.
+  const idOf = (base, b) => (b === "-wh0" ? base.replace("public-site-address-", "public-candidate-work-history-address-0-") : base + b);
   const shownOf = (id) => document.querySelector('[data-automation-id="' + id + '-input-base"] .pcty-input-select-value');
-  const blocks = ["", ${mode === "address2" ? '"-h1"' : ""}].filter((x) => x !== undefined);
+  const blocks = ["", ${mode === "address2" ? '"-h1"' : mode === "workhist" ? '"-wh0"' : ""}].filter((x) => x !== undefined);
   const missing = () => {
     const out = [];
     for (const n of ["info.firstname", "info.lastname", "info.email", "info.cellphone"]) if (!f.elements[n].value.trim()) out.push(n);
     if (!f.elements["Resume"].files.length) out.push("Resume");
     for (const b of blocks) {
-      for (const id of ["public-site-address-address-1", "public-site-address-city", "public-site-address-zip"]) if (!document.getElementById(id + b).value.trim()) out.push(id + b);
-      if (shownOf("public-site-address-us-state" + b).hasAttribute("data-empty")) out.push("state" + b);
+      for (const id of ["public-site-address-address-1", "public-site-address-city", "public-site-address-zip"]) if (!document.getElementById(idOf(id, b)).value.trim()) out.push(idOf(id, b));
+      if (shownOf(idOf("public-site-address-us-state", b)).hasAttribute("data-empty")) out.push("state" + b);
     }
     return out;
   };
@@ -146,7 +177,17 @@ function paylocityRealShape(id, mode) {
       line1: line.value, city: document.getElementById("public-site-address-city").value, zip: document.getElementById("public-site-address-zip").value,
       state: shownOf("public-site-address-us-state").textContent, country: shownOf("public-site-address-country").textContent,
       resume: f.elements["Resume"].files[0]?.name ?? null,
+      wh: document.getElementById("public-candidate-work-history-0-employer") ? {
+        employer: document.getElementById("public-candidate-work-history-0-employer").value,
+        line1: document.getElementById("public-candidate-work-history-address-0-address-1").value, city: document.getElementById("public-candidate-work-history-address-0-city").value,
+        zip: document.getElementById("public-candidate-work-history-address-0-zip").value, state: shownOf("public-candidate-work-history-address-0-us-state").textContent,
+      } : null,
     }) }).then(() => { document.getElementById("react-root").innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been submitted successfully.</p>"; });
+  });
+  // What the work-history block holds whenever a box changes, for the test (made-up data only).
+  f.addEventListener("input", () => {
+    const g = (id) => document.getElementById(id)?.value ?? "";
+    if (document.getElementById("public-candidate-work-history-0-employer")) fetch("${PAYLOCITY_PATH}/wh-state", { method: "POST", body: JSON.stringify({ line1: g("public-candidate-work-history-address-0-address-1"), city: g("public-candidate-work-history-address-0-city"), zip: g("public-candidate-work-history-address-0-zip") }) });
   });
 </script>
 </body></html>`;
@@ -154,7 +195,7 @@ function paylocityRealShape(id, mode) {
 
 export function paylocityApply(id, mode = "pass") {
   if (mode === "signin") return SIGNIN;
-  if (mode === "address" || mode === "address2") return paylocityRealShape(id, mode);
+  if (mode === "address" || mode === "address2" || mode === "workhist" || mode === "address-typed") return paylocityRealShape(id, mode);
   return `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Dock Coordinator</title></head><body>
 <div id="react-root">
 <h1>Dock Coordinator</h1>
@@ -224,6 +265,12 @@ export function servePaylocity(req, res, url) {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { SEEN.submits++; try { SEEN.got = JSON.parse(body); } catch { SEEN.got = {}; } send("{}", "application/json"); });
+    return true;
+  }
+  if (url.pathname === `${PAYLOCITY_PATH}/wh-state`) {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { SEEN.wh = JSON.parse(body); } catch { /* none */ } send("{}", "application/json"); });
     return true;
   }
   if (url.pathname === `${PAYLOCITY_PATH}/thirdparty`) { if (req.method === "POST") SEEN.thirdParty++; send("<p>third party</p>"); return true; }

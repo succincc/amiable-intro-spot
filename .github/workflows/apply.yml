@@ -264,11 +264,18 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           LANES_FILE: ${{ runner.temp }}/lanes.txt
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
+          # Partitioned rounds (docs/SCALE.md): with the repository variable
+          # SCALE_SHARDS at 2 to 8, every lane is split into that many parts
+          # by person (partition.mjs, a stable hash of the person's id), so
+          # each part's runner serves only its own people. Unset or 1: the
+          # lanes exactly as before.
+          SCALE_SHARDS: ${{ vars.SCALE_SHARDS || '1' }}
         run: |
           ALL='["workday@0of3","workday@1of3","workday@2of3","greenhouse@0of2","greenhouse@1of2","oracle","successfactors","ashby","lever","linkedin","indeed","ziprecruiter","other","none"]'
           node forusers.mjs lanes.mjs || true
           LANES=$(node lanes.mjs matrix 2>/dev/null || echo "$ALL")
           case "$LANES" in \[\"workday@0of3\"*) ;; *) LANES="$ALL" ;; esac
+          LANES=$(node partition.mjs lanes "$LANES" "$SCALE_SHARDS" 2>/dev/null || echo "$LANES")
           echo "starting: $LANES"
           echo "lanes=$LANES" >> "$GITHUB_OUTPUT"
 
@@ -378,6 +385,27 @@ jobs:
       - name: Resume reader
         continue-on-error: true
         run: npm install --prefix "$HOME/pdfjs" --no-audit --no-fund --omit=optional pdfjs-dist@6.5.438 >/dev/null 2>&1 || echo "pdfjs not installed; pdftotext reads the resume back"
+
+      # Previous employers' addresses (employerprep.mjs, owner's decisions 2
+      # and 3), before the lane that meets Paylocity's work history: the
+      # employer's own site and Overture places (CDLA-Permissive-2.0, read
+      # here at runtime), cross-referenced and cached; each role resolved
+      # where the person's own information establishes it, else asked once.
+      # Does nothing until the employer_addresses migration is applied.
+      # Counts only in the log.
+      - name: Previous employers' addresses (before the round)
+        if: matrix.lane == 'other' || github.event.inputs.ats == 'paylocity'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          OVERTURE_SECONDS: "200"
+        run: |
+          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3 || true
+          node forusers.mjs employerprep.mjs
 
       - name: Apply
         env:
@@ -496,8 +524,21 @@ jobs:
           # The fast lane alone (fastlane.mjs): a round the hand-on after
           # scoring started for fresh qualified postings.
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
+          # Scale switches (docs/SCALE.md), each off while its repository
+          # variable is unset: least served today first (FORUSERS_FAIR=1);
+          # no person's turn started without the job's time or the database's
+          # room for it (FORUSERS_BACKPRESSURE=1, against this job's own 330
+          # minutes); the people this configuration serves (FORUSERS_CAPACITY,
+          # a number or "auto"). They only ever start fewer turns.
+          FORUSERS_FAIR: ${{ vars.FORUSERS_FAIR || '' }}
+          FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
+          FORUSERS_CAPACITY: ${{ vars.FORUSERS_CAPACITY || '' }}
+          FORUSERS_JOB_MIN: "320"
         run: |
           set -o pipefail
+          # A lane named "kind#i/n" (SCALE_SHARDS above) serves part i of n
+          # of the people; a lane without "#" (the default) serves everyone.
+          case "$ATS_ONLY" in *"#"*) export FORUSERS_SHARD="${ATS_ONLY#*#}"; export ATS_ONLY="${ATS_ONLY%%#*}" ;; esac
           node forusers.mjs apply.mjs 2>&1 | tee "$RUNNER_TEMP/apply.txt"
 
       # The run again, in the few lines that say how it went: for whoever

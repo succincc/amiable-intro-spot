@@ -24,7 +24,10 @@ import {
   replyPolicy,
   draftReply,
   DraftDeferred,
+  isColdInquiry,
+  rejectionOf,
 } from "@/lib/classify.server";
+import { placeDecisive } from "@/lib/mailstatus";
 
 // Whether the emails table has its newer "kind" column, learned once.
 const HAS_KIND = { no: false };
@@ -67,10 +70,23 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[], 
     // applied to twice resolves to the recent one.
     const { data: jobs } = await supabase
       .from("jobs")
-      .select("id, company, title, status, applied_at")
+      .select("id, company, title, status, applied_at, url, location")
       .in("status", ["applied", "interview", "offer", "rejected", "needs_help"])
       .order("applied_at", { ascending: false, nullsFirst: false })
       .limit(1000);
+    // The applications other messages of each conversation are filed under:
+    // a rejection in a conversation that already holds one application is
+    // that application's (mailstatus.ts placeDecisive).
+    const threadIds = [...new Set(messages.map((m) => m?.thread_id).filter(Boolean))] as string[];
+    let threadRows: Array<{ message_id: string; thread_id: string; job_id: string }> = [];
+    try {
+      const { data } = threadIds.length
+        ? await supabase.from("emails").select("message_id, thread_id, job_id").in("thread_id", threadIds.slice(0, 200)).not("job_id", "is", null).limit(1000)
+        : { data: [] };
+      threadRows = (data ?? []) as typeof threadRows;
+    } catch {
+      threadRows = [];
+    }
     // For a receipt the name matcher cannot place (receiptmatch.ts): each
     // recent application's hiring system, and when its Submit was pressed (a
     // held, uncertain one has no applied_at). Read only when such a receipt
@@ -201,6 +217,28 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[], 
       }
 
       let jobId = selfSent ? null : matchJob(m, jobs ?? []);
+      // A rejection or a withdrawn job closes the application it is filed
+      // under, so it is given one only on firm evidence: its conversation,
+      // its requisition number, its title, or the only application at that
+      // employer. Several there and none named: it stays with none (shown
+      // in the inbox), never on the newest by default (mailstatus.ts).
+      let softHeld = false;
+      if (!selfSent && verdict.category === "rejection") {
+        const inThread = m.thread_id ? threadRows.filter((r) => r.thread_id === m.thread_id && r.message_id !== m.message_id).map((r) => r.job_id) : [];
+        jobId = placeDecisive({ ...m, message_id: m.message_id }, (jobs ?? []) as any[], inThread).id;
+        // An interview is closed only by a strongly worded rejection; a softer
+        // one is left for the person, with no application (mailstatus.ts).
+        if (jobId && (jobs ?? []).find((j: any) => j.id === jobId)?.status === "interview" && rejectionOf(m.subject, m.body)?.strong === false) {
+          jobId = null;
+          softHeld = true;
+          (stats as any).rejections_soft_held = ((stats as any).rejections_soft_held ?? 0) + 1;
+        }
+        if (jobId) (stats as any).rejections_placed = ((stats as any).rejections_placed ?? 0) + 1;
+        else (stats as any).rejections_unplaced = ((stats as any).rejections_unplaced ?? 0) + 1;
+      }
+      // A recruiter's first word about a role is about no application: filed
+      // under one, it would move that application to interview.
+      if (jobId && verdict.category === "interview" && isColdInquiry(m.subject, m.body)) jobId = null;
       // A receipt the name matcher missed, placed only where exactly one
       // application fits (receiptmatch.ts). It confirms; it never resends.
       if (!jobId && !selfSent && verdict.category === "confirmation") {
@@ -216,6 +254,9 @@ export async function ingestMessages(supabase: any, messages: InboundMessage[], 
       // right by spreadReceipts below would be put back wrong each time.
       {
         const was = prior.get(m.message_id)?.job_id ?? null;
+        // A rejection read again stays with the application it was filed
+        // under when nothing firm says otherwise.
+        if (!jobId && was && verdict.category === "rejection" && !selfSent && !softHeld) jobId = was;
         if (jobId && was && was !== jobId) {
           const a = (jobs ?? []).find((j: any) => j.id === was);
           const b = (jobs ?? []).find((j: any) => j.id === jobId);

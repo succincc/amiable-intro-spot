@@ -263,13 +263,14 @@ export function plainFetch({ timeoutMs = 12_000, maxBytes = 1_500_000 } = {}) {
 export function paced(fetchText, { gapMs = 1500, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const next = new Map();
   const chain = new Map();
-  return (url) => {
+  // Anything after the address (validators, a request's method and body) is passed on as given.
+  return (url, ...rest) => {
     let h;
-    try { h = new URL(url).hostname.toLowerCase(); } catch { return fetchText(url); }
+    try { h = new URL(url).hostname.toLowerCase(); } catch { return fetchText(url, ...rest); }
     const run = async () => {
       const wait = (next.get(h) ?? 0) - now();
       if (wait > 0) await sleep(wait);
-      try { return await fetchText(url); } finally { next.set(h, now() + gapMs); }
+      try { return await fetchText(url, ...rest); } finally { next.set(h, now() + gapMs); }
     };
     const p = (chain.get(h) ?? Promise.resolve()).then(run, run);
     chain.set(h, p.catch(() => {}));

@@ -79,7 +79,29 @@ export function wrongBy(n, e, lib, { own = "", zone = "America/New_York" } = {})
 }
 
 /** The report's lines. Pure, given the engine's reading code, so it is tested. */
-export function noticeCheck({ notices, emails = [], profile = {}, sched = null, prefs = null, live = null, now = Date.now(), days = 14, lib }) {
+/**
+ * Whether the gate can be judged yet (fc-mail2): a message past its 72 hours
+ * is recorded only by the daily catch-up (urgent.server.ts, the first reading
+ * in the 07:00 UTC hour). So after a publish that carries the catch-up, the
+ * gate is judged only once a catch-up hour has passed since the publish.
+ * Returns when that is, and whether it has come. Without a publish time, it
+ * reads the rows: a row recorded over 72 hours after its message arrived was
+ * recorded by a catch-up.
+ */
+export function gateReady({ rows = [], publishedAt = null, now = Date.now(), catchUpHour = 7 } = {}) {
+  const t = (x) => { const v = Date.parse(String(x ?? "")); return Number.isFinite(v) ? v : null; };
+  const byCatchUp = rows.filter((n) => { const a = t(n.received_at), r = t(n.recorded_at); return a !== null && r !== null && r - a > EMAIL_WITHIN_H * HOUR; });
+  const lastCatchUp = byCatchUp.reduce((m, n) => Math.max(m, t(n.recorded_at) ?? 0), 0) || null;
+  const pub = t(publishedAt);
+  if (pub === null) return { known: false, ready: null, after: null, byCatchUp: byCatchUp.length, lastCatchUp };
+  const d = new Date(pub);
+  let first = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), catchUpHour + 1);
+  // The whole 07:00 hour must follow the publish: published at 07:20, the next day's hour is the first.
+  if (first - HOUR < pub) first += 24 * HOUR;
+  return { known: true, ready: now >= first, after: new Date(first).toISOString(), byCatchUp: byCatchUp.length, lastCatchUp };
+}
+
+export function noticeCheck({ notices, emails = [], profile = {}, sched = null, prefs = null, live = null, now = Date.now(), days = 14, lib, publishedAt = null }) {
   if (notices === null || notices === undefined) return ["immediate notices: the database has none yet (migration 20261130220000 not applied)"];
   const own = String(profile?.email ?? "").trim().toLowerCase();
   const zone = String(sched?.timezone ?? "").trim() || String(profile?.timezone ?? "").trim() || "America/New_York";
@@ -202,7 +224,9 @@ export function noticeCheck({ notices, emails = [], profile = {}, sched = null, 
       if (s.filter((n) => n.noticed_by && n.noticed_by !== "moment_email").length > 1) byPassTwice++;
     }
     const pass = sure === 0 && missed === 0 && dupMessages === 0 && openTwice === 0 && sameAssessment === 0 && byPassTwice === 0;
-    lines.push(`  gate before switching on: wrong ${sure}, missed ${missed}, rows for one message ${dupMessages}, two open from one sender in a conversation (not an assessment) ${openTwice}, one assessment told or open twice (the same address) ${sameAssessment}, told twice by this pass ${byPassTwice}: ${rows.length ? (pass ? "passes" : "holds") : "nothing recorded yet"}${rows.length && rows.length < 20 ? " (small sample)" : ""}`);
+    const ready = gateReady({ rows, publishedAt, now });
+    lines.push(`  the daily catch-up: rows it recorded (over 72 hours after their message) ${ready.byCatchUp}${ready.lastCatchUp ? `, the last at ${new Date(ready.lastCatchUp).toISOString().slice(0, 16)}Z` : ""}; ${ready.known ? (ready.ready ? `a catch-up hour has passed since the publish (from ${ready.after.slice(0, 16)}Z): the gate can be judged` : `TOO EARLY: judge the gate again after ${ready.after.slice(0, 16)}Z (the first catch-up hour after the publish)`) : "publish time not given (NOTICES_PUBLISHED_AT): a miss older than 72 hours may still be the catch-up's to record"}`);
+    lines.push(`  gate before switching on: wrong ${sure}, missed ${missed}, rows for one message ${dupMessages}, two open from one sender in a conversation (not an assessment) ${openTwice}, one assessment told or open twice (the same address) ${sameAssessment}, told twice by this pass ${byPassTwice}: ${rows.length ? (ready.known && !ready.ready ? "not judged yet (too early)" : pass ? "passes" : "holds") : "nothing recorded yet"}${rows.length && rows.length < 20 ? " (small sample)" : ""}`);
   }
 
   // How fast.
@@ -275,7 +299,7 @@ async function main() {
     ...(await import("./src/lib/urgent.ts")),
   };
   const liveSaid = await rows("rpc/urgent_notices_live");
-  for (const line of noticeCheck({ notices, emails, profile: profile ?? {}, sched: sched ?? null, prefs: prefs ?? null, live: liveSaid === true ? true : liveSaid === false ? false : null, days, lib })) console.log(line);
+  for (const line of noticeCheck({ notices, emails, profile: profile ?? {}, sched: sched ?? null, prefs: prefs ?? null, live: liveSaid === true ? true : liveSaid === false ? false : null, days, lib, publishedAt: process.env.NOTICES_PUBLISHED_AT || null })) console.log(line);
 }
 
 if (process.argv[1]?.endsWith("noticecheck.mjs")) main().catch((e) => { console.error(`noticecheck: ${String(e?.message ?? e).slice(0, 120)}`); process.exit(1); });

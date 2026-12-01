@@ -17,6 +17,19 @@ name: mail
 
 on:
   workflow_dispatch:
+    inputs:
+      audit:
+        description: "Instead of asking the panel: a read-only mail audit (mailaudit, rejectaudit, mailreconcile, notices, corpus). Counts only; never writes."
+        required: false
+        default: ""
+      build:
+        description: "For the notices audit: the commit whose reader recorded the rows (default: the build live now, by its release marker)"
+        required: false
+        default: ""
+      published_at:
+        description: "For the notices audit: when the build with the daily catch-up went live (ISO, UTC). The gate is judged only after the first 07:00 UTC catch-up hour since then; rerun it then."
+        required: false
+        default: ""
   schedule:
     - cron: "17 * * * *"
 
@@ -25,8 +38,11 @@ on:
 # so development and certification never reconnect to production together.
 # On main the group is as it was.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'applypilot-mail' || 'dev-prod' }}
+  group: ${{ github.ref == 'refs/heads/main' && format('applypilot-mail-{0}', inputs.audit || 'tick') || 'dev-prod' }}
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 # fc-resilience: the database guard's degraded and failed thresholds, one
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
@@ -35,6 +51,7 @@ env:
 
 jobs:
   mail:
+    if: ${{ !inputs.audit }}
     runs-on: ubuntu-latest
     # The ask takes seconds; the catch-up (below) up to a few minutes a person.
     timeout-minutes: 15
@@ -92,3 +109,67 @@ jobs:
           APP_URL: https://applynow.lol
           ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
         run: node forusers.mjs mailcatchup.mjs
+
+  # The mail reader measured, by hand only, per person from their own rows
+  # (forusers.mjs signs in as the owner and names each approved person in
+  # turn; the database shows each round that person's rows and nobody
+  # else's). Reads only: the reconciler runs here in report mode only, never in its writing mode.
+  # Counts only: never an address, a subject or a word of any mail.
+  audit:
+    if: ${{ inputs.audit }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The notices diagnosis reads the published build's own reader beside
+      # the reader as it is now: the commit whose release marker matches the
+      # live /version.json (release.mjs), checked out apart, read only.
+      - name: The published build's sources, for the notices diagnosis
+        if: ${{ inputs.audit == 'notices' }}
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          set -uo pipefail
+          if [ -n "${BUILD:-}" ] && git rev-parse -q --verify "${BUILD}^{commit}" >/dev/null; then
+            git worktree add -q "$RUNNER_TEMP/live" "$BUILD"
+            echo "MAILAUDIT_LIVE=$RUNNER_TEMP/live/src/lib" >> "$GITHUB_ENV"
+            echo "the recording build, as asked: $(git log -1 --format='%h %cI' "$BUILD"); online-assessment reading fix (a6d9889) in it: $(git merge-base --is-ancestor a6d9889 "$BUILD" && echo yes || echo no)"
+            exit 0
+          fi
+          live=$(curl -sS --max-time 20 https://applynow.lol/version.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).source||"")}catch{console.log("")}})')
+          sha=""
+          for c in $(git log --format=%H -n 200 -- public/version.json); do
+            if [ "$(git show "$c:public/version.json" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).source||"")}catch{console.log("")}})')" = "$live" ]; then sha=$c; break; fi
+          done
+          if [ -n "$live" ] && [ -n "$sha" ]; then
+            git worktree add -q "$RUNNER_TEMP/live" "$sha"
+            echo "MAILAUDIT_LIVE=$RUNNER_TEMP/live/src/lib" >> "$GITHUB_ENV"
+            echo "published build: release marker found at $(git log -1 --format='%h %cI' "$sha"); online-assessment reading fix (a6d9889) in it: $(git merge-base --is-ancestor a6d9889 "$sha" && echo yes || echo no)"
+          else
+            echo "published build: release marker not matched (live marker ${live:0:12})"
+          fi
+      - name: The audit, per person, in counts
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          AUDIT: ${{ inputs.audit }}
+          NOTICES_PUBLISHED_AT: ${{ inputs.published_at }}
+        run: |
+          set -uo pipefail
+          case "$AUDIT" in
+            mailaudit) node forusers.mjs mailaudit.mjs ;;
+            rejectaudit) node forusers.mjs rejectaudit.mjs ;;
+            # Every class (rejections, interviews, offers): the plan, flags and walk-back counts. Report only: this workflow never writes.
+            mailreconcile) node forusers.mjs mailreconcile.mjs ;;
+            # The gate itself (noticecheck.mjs) with this branch's reader, then each miss explained.
+            notices) node forusers.mjs noticecheck.mjs; node forusers.mjs mailaudit.mjs notices ;;
+            corpus) git show origin/main:src/lib/classify.server.ts > "$RUNNER_TEMP/classify.server.ts" && git show origin/main:src/lib/maillinks.ts > "$RUNNER_TEMP/maillinks.ts" && MAILAUDIT_BASE="$RUNNER_TEMP" node mailaudit.mjs corpus ;;
+            *) echo "unknown audit: $AUDIT"; exit 1 ;;
+          esac

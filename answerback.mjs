@@ -19,16 +19,24 @@ import { answerableNow, statementsWithTimes, wordingOffer, stopsOf, BACK_KEY, WO
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
+// fc/answers: the same pass as the "Resolve All" button (resolveall.mjs):
+// standing answers the person authorized, an unchosen self-identification
+// declined where the form offers it, in-house prose, every answer checked again.
+import { resolvePosting, mayRelease, loadProse, consolidate, keepPass, sensitiveFacts } from "./resolveall.mjs";
+import { selfIdPrefs } from "./selfid.mjs";
 
 /**
- * { db, profile, roles, answers, search, marks, submitColumn, reofferColumn, model,
+ * { db, profile, rawProfile, roles, answers, search, marks, submitColumn, reofferColumn, model,
  * sentPerhaps, mayOfferAgain, used, dryRun }. Returns how many went back.
+ * `rawProfile`: the profile row as stored; with it, every sensitive fact is
+ * read only where the person said it (M's provenance.mjs confirmedFact).
  */
 export async function answerableBack(o) {
   const { db } = o;
   if (!db || o.dryRun) return 0;
   const { said, at } = statementsWithTimes(o.marks ?? []);
-  const profile = { ...(o.profile ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
+  const facts = o.rawProfile ? sensitiveFacts(o.rawProfile, o.marks ?? [], o.answers ?? []) : null;
+  const profile = { ...(o.profile ?? {}), ...(facts ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
   const select = `id,company,title,location,distance_miles,remote,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold,url,apply_url,ats${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
   const rows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&select=${select}&order=score.desc.nullslast`, 2000).catch(() => null)) ?? [];
   // The questions whole, as the applier met them, with the form's own lines.
@@ -54,9 +62,18 @@ export async function answerableBack(o) {
     if (recorded) o.used?.("cut-short questions read whole from the hiring system's public data", recorded);
   }
   const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
+  await loadProse().catch(() => null);
+  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.rawProfile ?? o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null, ...(facts ? { facts } : {}) };
+  const plans = [];
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
-    .filter((r) => { try { return answerableNow(r, ctx); } catch { return false; } });
+    .filter((r) => {
+      try {
+        const plan = resolvePosting(r, rctx);
+        plans.push({ job: r, plan });
+        return answerableNow(r, ctx) || (plan.answerable && mayRelease(r, rctx));
+      } catch { return false; }
+    });
   let moved = 0;
   for (let i = 0; i < back.length; i += 50) {
     const ids = back.slice(i, i + 50).map((r) => r.id);
@@ -70,6 +87,14 @@ export async function answerableBack(o) {
     moved += ids.length;
   }
   console.log(`answer path: ${rows.length} posting(s) parked on questions looked at; every question now answered on the record for ${back.length}; put back in the queue: ${moved}`);
+  // The round's pass, kept for the panel's Resolve All page (resolve_passes; feature-detected).
+  {
+    const taken = new Set(back.map((r) => r.id));
+    const { items: remaining } = consolidate(plans.filter(({ job }) => !taken.has(job.id)));
+    const resolved = plans.reduce((t, { plan }) => t + plan.items.filter((i) => i.source !== "person").length, 0);
+    const kept = await keepPass(db, { resolved, released: moved, releasable: back.length, remaining, postings: plans.length, items: plans.reduce((t, { plan }) => t + plan.items.length, 0), byCategory: {}, byClass: {} }, "round").catch(() => false);
+    console.log(`resolve all: this round settled ${resolved} question(s); items left for the person ${remaining.length}; kept for the panel ${kept ? "yes" : "no"}`);
+  }
   if (moved) o.used?.("parked postings put back: every question now answered on the record", moved);
   // Offered once more only to read whole what the note kept the start of
   // (answerpath.mjs wordingOffer): where nothing else waits on the person,

@@ -146,6 +146,8 @@ export type FetchedMessage = {
   subject: string;
   body: string;
   received_at: string;
+  /** Gmail's own Authentication-Results (the topmost one), for vcode.ts's sender check. */
+  auth_results?: string;
 };
 
 /**
@@ -186,6 +188,7 @@ export async function fetchMessages(
           subject: header(payload, "Subject"),
           body: extractText(payload).slice(0, 20000),
           received_at: new Date(Number(msg.internalDate ?? Date.now())).toISOString(),
+          auth_results: header(payload, "Authentication-Results").slice(0, 2000),
         };
       }),
     );
@@ -429,13 +432,22 @@ export async function findVerificationLink(
 // Sending
 // ---------------------------------------------------------------------------
 
+/**
+ * A header value on one line (fc/sec). The address, the subject and the
+ * thread reference come from the employer's own message: a line break in
+ * any of them would add headers of the sender's choosing (a Bcc, another
+ * To, a body) to the person's reply.
+ */
+export const oneLine = (value: string | null | undefined): string => String(value ?? "").replace(/[\r\n\u0000-\u001f\u007f]+/g, " ").trim();
+
 /** RFC 2822, base64url, which is all the Gmail send endpoint accepts. */
-function buildRaw(to: string, subject: string, body: string, threadRef?: string): string {
-  const lines = [`To: ${to}`, `Subject: ${subject}`, "Content-Type: text/plain; charset=UTF-8"];
+export function buildRaw(to: string, subject: string, body: string, threadRef?: string): string {
+  const lines = [`To: ${oneLine(to)}`, `Subject: ${encodeHeader(oneLine(subject))}`, "Content-Type: text/plain; charset=UTF-8"];
   // Without these the reply starts a new conversation rather than continuing
   // the recruiter's, which is how it gets lost.
-  if (threadRef) {
-    lines.push(`In-Reply-To: ${threadRef}`, `References: ${threadRef}`);
+  const ref = oneLine(threadRef);
+  if (ref) {
+    lines.push(`In-Reply-To: ${ref}`, `References: ${ref}`);
   }
   lines.push("", body);
   return Buffer.from(lines.join("\r\n"), "utf8")
@@ -565,12 +577,12 @@ export function buildRawWithAttachment(
   cc?: string | null,
 ): string {
   const boundary = `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  const name = attachment.filename.replace(/[\r\n"]/g, "").slice(0, 120) || "Resume.pdf";
+  const name = oneLine(attachment.filename).replace(/"/g, "").slice(0, 120) || "Resume.pdf";
   const file = attachment.base64.replace(/[^A-Za-z0-9+/=]/g, "").replace(/(.{76})/g, "$1\r\n");
   const lines = [
-    `To: ${to}`,
-    ...(cc ? [`Cc: ${cc}`] : []),
-    `Subject: ${encodeHeader(subject)}`,
+    `To: ${oneLine(to)}`,
+    ...(oneLine(cc) ? [`Cc: ${oneLine(cc)}`] : []),
+    `Subject: ${encodeHeader(oneLine(subject))}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
@@ -581,7 +593,7 @@ export function buildRawWithAttachment(
     Buffer.from(body, "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n"),
     "",
     `--${boundary}`,
-    `Content-Type: ${attachment.mime}; name="${name}"`,
+    `Content-Type: ${oneLine(attachment.mime)}; name="${name}"`,
     `Content-Disposition: attachment; filename="${name}"`,
     "Content-Transfer-Encoding: base64",
     "",

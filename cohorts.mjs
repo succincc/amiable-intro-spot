@@ -25,7 +25,7 @@
 import { aliasFor } from "./quiet.mjs";
 import { familyOf } from "./outcomes.mjs";
 import { asSent, outcomeOf } from "./effectiveness.mjs";
-import { DAY, ours, since, signedIn } from "./reporting.mjs";
+import { DAY, ours, sentBy, since, signedIn } from "./reporting.mjs";
 import { payPreference, postingPay } from "./pay.mjs";
 import { GENERIC, fitOrder, orderChange, personContext, postingLevel } from "./fitrank.mjs";
 import { requirementTerms } from "./ats.mjs";
@@ -108,6 +108,10 @@ export const COHORTS = {
   "where it was found": (r) => String(r.j.source ?? "not recorded").toLowerCase().slice(0, 24),
   // What the resume sent was (resumemode.mjs, from the run's record): its mode and how it read back.
   "resume mode (as sent)": (r) => (r.rec ? String(r.rec.mode ?? "not recorded") : "not recorded (sent before resume records)"),
+  // How it was sent (Workstream 14): the engine alone, or with the person at a human check (the extension).
+  "how it was sent": (r) => (sentBy(r.j, r.detail) === "assisted" ? "with the person at a human check" : "the engine alone"),
+  "resume file (as sent)": (r) => (r.rec?.exact ? String(r.rec.fileKind ?? "unknown") : "not recorded (before resume versions)"),
+  "resume model requests (as sent)": (r) => (r.rec?.exact ? (r.rec.modelRequests > 0 ? "the shared model asked" : "in-house only") : "not recorded (before resume versions)"),
   "resume read-back": (r) => (!r.rec?.read ? "not recorded" : r.rec.read.ok ? "passed" : "did not pass (own resume sent)"),
   "resume coverage of the essential requirements": (r) => {
     const e = r.rec?.ess;
@@ -127,6 +131,37 @@ export function resumeRecordsFrom(runs = [], usage = []) {
   for (const run of runs ?? []) for (const [id, rec] of Object.entries(run?.detail?.resumes ?? {})) if (rec && typeof rec === "object") out[id] = rec;
   for (const u of usage ?? []) if (u?.job_id && out[u.job_id]) out[u.job_id] = { ...out[u.job_id], mode: "premium", provider: "openai" };
   return out;
+}
+
+/**
+ * The exact resume each application went with (resume_submissions, migration
+ * 20261204130000, resumesubmit.mjs): the last file put in the application's
+ * box (a posting with submitted_at is never attached to again), in the shape
+ * of a run's resume record, over what the run's detail said. Pure.
+ */
+export function resumeRecordsFromSubmissions(rows = [], base = {}) {
+  const out = { ...base };
+  for (const r of rows ?? []) {
+    if (!r?.job_id) continue;
+    const c = r.checks && typeof r.checks === "object" ? r.checks : {};
+    out[r.job_id] = { ...(base[r.job_id] ?? {}), mode: r.mode ?? base[r.job_id]?.mode, fileKind: r.file_kind ?? null, modelRequests: Number(r.model_requests ?? 0), ...(c.read ? { read: c.read } : {}), ...(c.ess ? { ess: c.ess } : {}), exact: true };
+  }
+  return out;
+}
+
+/** Resume quality, counts only (resume_submissions rows). Never a cause: a count is not an effect. Pure. */
+export function resumeQualityLines(rows = []) {
+  const list = rows ?? [];
+  if (!list.length) return ["resume versions (resume_submissions): none recorded in this window (or no table on this database)"];
+  const by = (f) => { const m = {}; for (const r of list) { const k = f(r); m[k] = (m[k] ?? 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", "); };
+  const jobs = new Set(list.map((r) => r.job_id)).size;
+  const read = list.filter((r) => r.checks?.read);
+  const ess = list.filter((r) => Array.isArray(r.checks?.ess) && r.checks.ess[1]);
+  const sum = (f) => list.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+  return [
+    `resume versions (resume_submissions): ${list.length} file(s) attached to ${jobs} application(s); mode: ${by((r) => r.mode ?? "unknown")}; file: ${by((r) => r.file_kind ?? "unknown")}`,
+    `resume quality: read back clean ${read.filter((r) => r.checks.read.ok).length}/${read.length}, claims found ${read.reduce((a, r) => a + (Number(r.checks.read.claims) || 0), 0)}; essential requirements shown ${ess.reduce((a, r) => a + r.checks.ess[0], 0)}/${ess.reduce((a, r) => a + r.checks.ess[1], 0)}; shared-model requests for these resumes ${sum((r) => r.model_requests)} (${list.filter((r) => (r.model_requests ?? 0) > 0).length} file(s) asked the model)`,
+  ];
 }
 
 /** The counts of one cohort. Pure. */
@@ -164,7 +199,7 @@ export function cohortReport({ jobs = [], events = [], emails = [], bar = null, 
   const sent = (jobs ?? []).filter((j) => SENT.has(j.status) && ts(j.applied_at) !== null && now - ts(j.applied_at) <= days * DAY && ours(j, detail.get(j.id)));
   const perFirm = {};
   for (const j of sent) { const k = aliasFor(j.company); perFirm[k] = (perFirm[k] ?? 0) + 1; }
-  const rows = sent.map((j) => ({ j, s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor, rec: resumes?.[j.id] ?? null }));
+  const rows = sent.map((j) => ({ j, detail: detail.get(j.id), s: asSent(j, detail.get(j.id), bar), o: outcomeOf(j, emails), perFirm, floor, rec: resumes?.[j.id] ?? null }));
   const all = tally(rows, now);
   const lines = [`outcome cohorts, ${days} days, applications ApplyNow sent: ${tallyLine(all)}`];
   const allCi = wilson(all.judgedInterviews, all.judged);
@@ -330,7 +365,10 @@ async function main() {
   // The resume each application went with (runs.detail.resumes, from 2 Dec 2026) and the premium ledger, where there is one.
   const runs = ((await first(`runs?select=resumes:detail->resumes&kind=eq.apply&started_at=gte.${from}&order=started_at.asc`)) ?? []).map((r) => ({ detail: { resumes: r?.resumes ?? {} } }));
   const usage = (await first(`resume_usage?select=job_id&job_id=not.is.null&at=gte.${from}`).catch(() => null)) ?? [];
-  const resumes = resumeRecordsFrom(runs, usage);
+  // The exact version per application where resume_submissions is on this database (feature-detected).
+  const submissions = (await all(`resume_submissions?select=job_id,at,file_kind,mode,model_requests,checks&at=gte.${from}&order=id.asc`).catch(() => null)) ?? [];
+  const resumes = resumeRecordsFromSubmissions(submissions, resumeRecordsFrom(runs, usage));
+  for (const line of resumeQualityLines(submissions)) console.log(line);
   for (const line of cohortReport({ jobs, events, emails, bar: search?.auto_apply_score ?? null, floor, days, resumes })) console.log(line);
 
   // The posting's own fields first; its text (on the row or in the catalogue,

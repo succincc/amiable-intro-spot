@@ -45,6 +45,7 @@
  * Pure functions, no model, nothing printed. The evaluation over a written
  * corpus is optioneval.mjs (loadtest/option-corpus.json).
  */
+import { discoveryOf, howHeardAnswer } from "./formintel.mjs";
 import { createHash } from "node:crypto";
 import { questionKey, optionMeaning, readings } from "./normalize.mjs";
 import { OTHER_COUNTRY, WORK_AUTH, SPONSOR, GENERAL_YEARS, aboutUS, sponsorshipAnswer, compoundAnswer, conditionsOf, personOnly, postingCountry, machineAssumed } from "./screening.mjs";
@@ -242,6 +243,16 @@ export const SOURCE_DEFAULTS = [
   /\b(internet|online|web) (search|job board|posting)?\b|\bjob (board|site|search|posting)s?\b|\bsearch engine\b/,
 ];
 export function sourceOption(options, posting = {}) {
+  // fc-int2: the posting's actual discovery source (owner decision, 1 Dec; formintel.mjs): unknown is the
+  // person's, never a guess; found on a job board, that board's line (it is the truth, though the list
+  // below never offers it for a careers-site posting) or the boards' line, never the employer's site.
+  const d = discoveryOf(posting ?? {});
+  if (!d) return null;
+  if (d.kind === "board") {
+    const all = real(options);
+    const h = howHeardAnswer(all, posting ?? {});
+    return h ? h.answer : null;
+  }
   const lines = real(options).filter((o) => !NEVER_SOURCE.test(key(o)));
   if (!lines.length) return null;
   const board = String(posting?.source ?? posting?.ats ?? "").toLowerCase();

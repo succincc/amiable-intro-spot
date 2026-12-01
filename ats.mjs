@@ -224,7 +224,30 @@ export function coverage(resumeText, terms) {
  * reported as a gap, which is the honest answer and the useful one: it tells
  * the candidate what the job wants that they have not shown.
  */
-export function alignToPosting(resumeText, posting, company = "", confirmed = []) {
+/**
+ * Whether the page itself names every word of a term (by a plain stem: the
+ * word, or its root without a common ending, opening a word of the page).
+ * "inventory management" is named by "managed the store's inventory",
+ * "team leadership" by "team leader";
+ * "Microsoft Excel" is not named by "spreadsheets", nor "logistics" by
+ * "shipping": those are inferences, not the person's words.
+ */
+export function namesTerm(text, term) {
+  const toks = String(text ?? "").toLowerCase().match(/[a-z0-9+#]+/g) ?? [];
+  const words = String(term ?? "").toLowerCase().match(/[a-z0-9+#]+/g) ?? [];
+  const content = words.filter((w) => !["to", "of", "and", "the", "for", "in", "with", "a"].includes(w));
+  if (!content.length) return false;
+  return content.every((w) => {
+    const root = w.length > 6 ? w.replace(/ship$/, "").replace(/(ations?|ments?|ings?|ions?|ers?|ed|es|s)$/, "") : w;
+    return toks.some((t) => t === w || (root.length >= 4 && t.startsWith(root)));
+  });
+}
+
+export function alignToPosting(resumeText, posting, company = "", confirmed = [], { strict = false } = {}) {
+  // strict (in-house-first Smart Tailoring, inhousefirst.mjs): a term the
+  // page only implies (EVIDENCE's proof) is reported as a gap, not written
+  // in; the page's own words, what the person confirmed, and the long or
+  // short form of an abbreviation the page uses still are.
   // What the person has themselves confirmed, beyond the page (candidate.mjs).
   const said = new Set((confirmed ?? []).map((t) => String(t?.term ?? t).toLowerCase()));
   const resume = String(resumeText ?? "");
@@ -244,7 +267,7 @@ export function alignToPosting(resumeText, posting, company = "", confirmed = []
       continue;
     }
     const rule = EVIDENCE.find((e) => e.term.toLowerCase() === term.toLowerCase());
-    if (rule && rule.proof.test(resume)) {
+    if (rule && rule.proof.test(resume) && (!strict || namesTerm(resume, rule.term))) {
       added.push(rule.term);
       continue;
     }

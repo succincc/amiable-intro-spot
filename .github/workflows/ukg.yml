@@ -10,6 +10,13 @@ on:
         description: "Optional: one portal only, e.g. careers-acme.icims.com"
         required: false
         default: ""
+      # The owner's ONE controlled UKG account test (owner's decision 6;
+      # ukgflow.mjs). Only when the coordinator says the release order has
+      # reached it, never during a production hold.
+      account_test:
+        description: "The owner's controlled UKG account test (one board, a rehearsal: nothing submitted)"
+        required: false
+        default: "false"
 # fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
 # production waits its turn in one group shared by every such run (dev-prod),
 # so development and certification never reconnect to production together.
@@ -51,6 +58,7 @@ jobs:
           npx playwright install --with-deps chromium
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: Read UKG job boards
+        if: github.event.inputs.account_test != 'true'
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -59,3 +67,29 @@ jobs:
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
           ONLY_HOST: ${{ github.event.inputs.host }}
         run: node forusers.mjs ukg.mjs
+      # The owner's controlled UKG account test (decision 6): the owner's own
+      # round only (no forusers: no member is ever run), ONE UKG posting
+      # (MAX_JOBS=1), a rehearsal (DRY_RUN=true: no application is filled or
+      # sent). It makes one account on that posting's board, reads the
+      # emailed code from the owner's own connected mailbox, signs in again
+      # in a fresh browser, checks the stored password is sealed, and prints
+      # one line, "ukg account test: {...}", of booleans. A human check, a
+      # lock or a refused code stops it; nothing is retried.
+      - name: The owner's controlled UKG account test (a rehearsal)
+        if: github.event.inputs.account_test == 'true'
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          APP_URL: ${{ secrets.APP_URL || 'https://applynow.lol' }}
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
+          SEAL_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY || '' }}
+          ATS_ONLY: ukg
+          MAX_JOBS: "1"
+          DRY_RUN: "true"
+          UKG_ACCOUNTS: "1"
+          UKG_ACCOUNT_TEST: "1"
+        run: |
+          node --import ./quiet.mjs apply.mjs 2>&1 | tee "$RUNNER_TEMP/ukgtest.txt"
+          grep -h "ukg account test:" "$RUNNER_TEMP/ukgtest.txt" || echo "ukg account test: no record (no UKG posting reached its sign-in)"

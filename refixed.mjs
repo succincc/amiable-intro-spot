@@ -95,6 +95,13 @@ export const REFIXED = [
     ats: /^workday$/i,
     at: "2026-11-30T19:40:17Z",
   },
+  {
+    key: "walled-not-tried",
+    why: "a posting never tried because its portal refused an earlier posting's sign-in that run is no longer filed as its own repeat stop, and its attempt is given back (signinrest.mjs notTriedHere)",
+    note: /this portal's sign-in already refused an earlier job in this run/,
+    ats: /./,
+    at: "2026-12-01T08:00:00Z",
+  },
 ];
 
 /**
