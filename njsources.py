@@ -529,8 +529,9 @@ def probe(get):
     # CMS answers 403 to this tool: is it the User-Agent (an honest one in the common "compatible" form) or the runner's address?
     import urllib.request, urllib.error
     out["cms_user_agent"] = {}
-    for label, agent in (("plain", "ApplyNow/1.0 (job search tool; reads public employer lists)"), ("compatible form", "Mozilla/5.0 (compatible; ApplyNow/1.0; job search tool; reads public employer lists)"), ("none", None)):
-        for url in ("https://data.cms.gov/provider-data/api/1/metastore/schemas/dataset/items/xubh-q36u", "https://data.cms.gov/provider-data/"):
+    for label, agent in (("plain", "ApplyNow/1.0 (job search tool; reads public employer lists)"), ("short", "ApplyNow/1.0"), ("python first", "Python-urllib/3.12 ApplyNow/1.0"),
+                         ("python then comment", "Python-urllib/3.12 (ApplyNow catalogue; public employer lists)"), ("no comment words", "ApplyNow-catalogue/1.0"), ("none (Python-urllib)", None)):
+        for url in ("https://data.cms.gov/provider-data/api/1/metastore/schemas/dataset/items/xubh-q36u",):
             try:
                 h = {"Accept": "application/json,text/html;q=0.9,*/*;q=0.5"}
                 if agent:
