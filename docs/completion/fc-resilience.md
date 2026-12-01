@@ -82,7 +82,20 @@ Legend:
 | 14 | Development and certification cannot overwhelm production | I (also: verify and audit share the `prod-audit` group on main and never start beside a production round, 1 Dec 03:35) | `dev-prod` concurrency group for every production workflow run from a branch. Branch fence on production sign-in. `gate` holds development runs until the breaker is closed. |
 | + | Disk-I/O pressure (owner, 1 Dec) | I, C (unit) | Rows-a-minute budget and page pause in the guard. Latency as a proxy. A table of what the engine can and cannot see is in RESILIENCE.md. Heavy-reader recommendations are listed for their owners. |
 
-## Test evidence
+## Test evidence after the resume (1 Dec, 04:47 UTC on)
+
+| Test | Commit | Result |
+|---|---|---|
+| `node unit.mjs` local, Node 22 | 14d98e7 | all 908 passed |
+| `npx tsc --noEmit -p .`, eslint (engine), `node wfcheck.mjs` (52 files), vitest mailcatchup + sync-scripts (35) | 14d98e7 | clean |
+| checks.yml 46578600674 | 3a14429 | all 5 jobs green (applier Node 20: 893; applier-node22: 897, every TypeScript block) |
+| e2e.yml 46579531689 (sizes 2,5; with_migrations=true; outage=true) | ba468d8 | success: sizes, boards, outage "every check passed" (canary 6 sent, outage round suspended at once, breaker open then canary), no-extension round, assessment lane; PostgREST via fetchpin |
+| loadtest.yml 46579961366 (all sizes) | ba468d8 | success |
+| checks.yml 46581757150, e2e.yml 46581760476 (final) | 14d98e7 | see the hand-back |
+| queuewatch.mjs on res_x via PostgREST 3102 | working tree | every class as seeded |
+| restore test res_x → res_restore | working tree | identical; isolation verified (docs/DR.md) |
+
+## Test evidence (before the resume)
 
 | Test | Result |
 |---|---|
@@ -94,7 +107,12 @@ Legend:
 | checks.yml on GitHub, run 46566529006 | window, fixtures and panel: success. applier: only the provenance check above failed, which is pre-existing. |
 | Every changed workflow | parsed as YAML: e2e, mail, and the 43 given the dev-prod group |
 
-## Next steps, in order
+## Next steps, in order (as written at the checkpoint)
+
+**Status after the resume:** steps 1 to 4 are done (897c85a: watch.yml
+breaker, gate steps, health.yml record, false-success checks). Step 5
+(tick.ts) is not done: tick.ts is outside this brief. The manual runbook
+below is superseded by the breaker on the clock once this branch is merged.
 
 1. **watch.yml.**
    - Add input `breaker`, and a run-name that keeps `backfill` and `tick`.

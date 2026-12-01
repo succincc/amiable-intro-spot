@@ -139,8 +139,10 @@ async function main() {
   const branches = tips.filter(([name, t]) => !/\/HEAD$/.test(name) && name !== o.base && inside(t, sha) && !inside(t, o.base)).map(([name, t]) => `${name} ${t.slice(0, 7)}`);
   const merges = git("log", "--merges", "--first-parent", "--format=%h %s", `${base}..${sha}`).split("\n").filter(Boolean).map((l) => l.slice(0, 120));
   // Migrations.
-  const added = git("diff", "--name-only", "--diff-filter=A", base, sha, "--", "supabase/migrations").split("\n").filter((f) => f.endsWith(".sql"));
-  const baseMigs = git("ls-tree", "--name-only", o.base, "supabase/migrations/").split("\n").filter((f) => f.endsWith(".sql")).map((f) => f.split("/").pop()).sort();
+  // Added: in the candidate and not in the base's tip (the base may have taken some of the candidate's since the merge base).
+  const migsAt = (ref) => git("ls-tree", "--name-only", ref, "supabase/migrations/").split("\n").filter((f) => f.endsWith(".sql"));
+  const baseMigs = migsAt(o.base).map((f) => f.split("/").pop()).sort();
+  const added = migsAt(sha).filter((f) => !baseMigs.includes(f.split("/").pop()));
   const plan = migrationPlan(added.map((f) => ({ name: f.split("/").pop(), sql: git("show", `${sha}:${f}`) })), baseMigs.at(-1));
   // Runtimes per suite, from the workflow files at <ref>.
   const runtimes = {};

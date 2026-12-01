@@ -285,9 +285,9 @@ status, ended (UTC).
 | 12-01T03:13 | 46566968297 | (invalid file) natcat.yml | fc/resilience | failure | workflow configuration defect | natcat.yml duplicate concurrency key | fixed (897c85a) | 03:13 |
 | 12-01T03:22 | 46568094571 | e2e | fc/resilience | cancelled | cancelled or superseded | e2e cancelled by hand after the outage step (fc/resilience) | by hand | 03:33 |
 | 12-01T03:23 | 46568142844 | (invalid file) natcat.yml | fc/resilience | failure | workflow configuration defect | natcat.yml duplicate concurrency key | fixed (897c85a) | 03:23 |
-| 12-01T03:25 | 46568387595 | checks | fc/int2 | failure | integration regression | fixture "workday sign-in step" ended needs_help/login (merge interaction) and unit imported .ts on Node 20 | fixed on main (cf45230 hotfix) | 03:36 |
+| 12-01T03:25 | 46568387595 | checks | fc/int2 | failure | integration regression | fixture "workday sign-in step" ended needs_help/login (merge interaction) and unit imported .ts on Node 20 | fixed on main (cf45230 hotfix); fc/int2 itself still failed checks at 7354125 (05:02, another cause, after this window) | 03:36 |
 | 12-01T03:35 | 46569633139 | (invalid file) natcat.yml | fc/resilience | failure | workflow configuration defect | natcat.yml duplicate concurrency key | fixed (897c85a) | 03:35 |
 | 12-01T03:35 | 46569641235 | checks | fc/resilience | failure | runtime incompatibility | unit "provenance" on Node 20 | fixed (897c85a) | 03:46 |
 | 12-01T03:37 | 46569893178 | (invalid file) natcat.yml | fc/resilience | failure | workflow configuration defect | natcat.yml duplicate concurrency key | fixed (897c85a) | 03:37 |
-| 12-01T03:47 | 46571113533 | checks | fc/int2 | failure | integration regression | fixture "workday sign-in step" (merge interaction) | fixed on main (cf45230 hotfix) | 03:59 |
+| 12-01T03:47 | 46571113533 | checks | fc/int2 | failure | integration regression | fixture "workday sign-in step" (merge interaction) | fixed on main (cf45230 hotfix); fc/int2 itself still failed checks at 7354125 (05:02, another cause, after this window) | 03:59 |
 | 12-01T04:38 | 46577218457 | checks | fc/resilience | failure | integration regression | extension zip STALE after merging main into a branch carrying fc/relc's background.js | fixed (3a14429) | 04:49 |
