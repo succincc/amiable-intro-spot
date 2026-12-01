@@ -148,3 +148,6 @@ jobs:
           # fc-int2: the stored questions read again with the form intelligence (questionclean.mjs, report only:
           # unnecessary / misclassified / automatically answerable / genuinely required; releasable). Reads only.
           node forusers.mjs questionclean.mjs || echo "question clean: not finished this time"
+          # apx/ans: every item the person is asked by class, and "a required answer missing or not taken" split into
+          # the person's (a), an answer on record not taken (b) and wording cut short (c) (answeraudit.mjs, stopsplit.mjs). Reads only.
+          node forusers.mjs answeraudit.mjs || echo "answer audit: not finished this time"

@@ -167,11 +167,22 @@ export function stopItems(note: unknown): Stop[] {
       // newsletter, cookie banner or navigation never an item (the owner's live page, 1 Dec).
       const item = personItem(said);
       // A label kept to 60 characters, a pick-one's question to 70, the note to 300.
-      const cut =
-        [59, 60, 69, 70].includes(bare.length) || (i === parts.length - 1 && whole.length >= 299);
+      // apx/ans: the same rule as stopwords.mjs itemCut (unit.mjs checks the two agree): a note written
+      // whole ("Each item is named whole.") is never read as cut; an item ending in its question mark is whole.
+      const cut = itemCut(bare, i === parts.length - 1, whole);
       return { item, cut };
     })
     .filter((s) => s.item.length > 0);
+}
+
+/** Whether one item of a stop note is cut short: as stopwords.mjs itemCut, word for word. Pure. */
+export function itemCut(bare: string, last: boolean, whole: string): boolean {
+  const b = String(bare ?? "").trim();
+  if (/(\.\.\.|…)$/.test(b)) return true;
+  if (/\?\s*\**$/.test(b)) return false;
+  const w = String(whole ?? "");
+  if (/\beach item (?:is |below )?named whole\b/i.test(w)) return Boolean(last) && [299, 300, 599, 600].includes(w.length);
+  return [59, 60, 69, 70].includes(b.length) || (Boolean(last) && w.length >= 299);
 }
 
 /**

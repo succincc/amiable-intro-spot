@@ -41,12 +41,14 @@
  * (loadtest/answer-path.json).
  */
 import { commutableAnswer } from "./commutable.mjs";
+import { itemCut } from "./stopwords.mjs";
+import { mayName } from "./employerfamily.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
 import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning } from "./options.mjs";
-import { isCompound, aboutUS } from "./screening.mjs";
+import { isCompound, aboutUS, postingCountry } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer, requirementTerms } from "./ats.mjs";
 import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
@@ -391,6 +393,8 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   // Named anywhere else on the resume (a client, a project): theirs to say.
   const words = questionKey(p?.resume_text ?? "").split(" ");
   if (names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+  // apx/ans (QA-D2): another spelling, initials or a short form of any of its names (Wal-Mart, HP, BofA): theirs to say.
+  if (q.names.some((n) => mayName(p?.resume_text ?? "", n))) return null;
   if (p?.statements?.resume_complete !== "Yes") return null;
   if (q.group && !(statementAt && Date.parse(statementAt) >= Date.parse(GROUP_WORDING_AT))) return null;
   return { answer: "No", why: "the person said their resume lists every employer, and it names none of this employer's" };
@@ -648,7 +652,14 @@ export function planAnswer(question, options = [], ctx = {}) {
       let free = null;
       try { free = sponsorshipNowOrLater(question, p); } catch { free = null; }
       fv = auth === "No" ? "No" : auth === "Yes" && free ? free : null;
+    } else if (said === "needs_sponsorship") {
+      // apx/ans: as the applier reads it (options.mjs sponsorshipNowOrLater): "do you currently require
+      // sponsorship" is not settled by a Yes that may mean only in the future; held-out option corpus wd-sponsor-now-h1b.
+      try { fv = sponsorshipNowOrLater(question, p); } catch { fv = null; }
     }
+    // apx/ans: "do you meet the minimum qualifications (18 or older, ...)" asks about every qualification, not one
+    // fact (held-out option corpus in-cx-qualifications-listed-in-the-question): the person's, as the applier routes it.
+    if (/\b(minimum|basic|required) (qualifications|requirements)\b/.test(fk)) fv = null;
     if (!fv) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the facts on file do not settle this wording" };
     if (lines.length && !fits(fv)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
     if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(fv) : fv, ask: null, modelCalls: 0, why: "the person's profile fact" };
@@ -711,7 +722,8 @@ export function stopsOf(note) {
     .map((raw, i) => {
       const bare = raw.replace(/ \[[^\][]*\]?$/, "");
       const said = bare.replace(/^error-\s*/i, "").replace(/\s+the field .+ is required\b.*$/i, "").trim();
-      const cut = [59, 60, 69, 70].includes(bare.length) || (i === parts.length - 1 && whole.length >= 299);
+      // apx/ans: one rule (stopwords.mjs itemCut): a note written whole is never read as cut; an item ending in its question mark is whole.
+      const cut = itemCut(bare, i === parts.length - 1, whole);
       // fc-int2: as a person reads it (formintel.mjs): a box's own machine names taken off, a site's search bar or banner never an item.
       const item = said && !notApplicationField(said) ? cleanLabel(said) : "";
       return { item, cut };
@@ -788,6 +800,7 @@ export function stemPlan(stem, company = "", p = {}, at = {}) {
     const words = questionKey(p?.resume_text ?? "").split(" ");
     const names = employerNames(company);
     if (!names.length || names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+    if (mayName(p?.resume_text ?? "", company)) return null; // apx/ans (QA-D2)
     return { answer: "No", why: "the person said their resume lists every employer; the applier reads the whole question on the form" };
   }
   // "Will you now or in the future require visa sponsorship ...": the fact
@@ -878,6 +891,13 @@ export function everyWholeAnswered(stop, company = "", ctx = {}) {
  */
 export function planPosting(job, ctx = {}) {
   const p = { ...(ctx.profile ?? {}), posting_company: job?.company ?? "" };
+  // apx/ans: the posting's place, as the applier marks it (apply.mjs forPosting): a posting outside the United
+  // States is never answered from the person's U.S. facts ("authorized to work in the country where this job is").
+  {
+    let elsewhere = null;
+    try { elsewhere = postingCountry(job?.location); } catch { elsewhere = null; }
+    if (elsewhere) p.posting_country = elsewhere;
+  }
   const items = [];
   const company = job?.company ?? "";
   for (const st0 of stopsOf(job?.last_error)) {

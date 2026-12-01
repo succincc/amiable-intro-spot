@@ -28,6 +28,11 @@ export type ResolveItem = {
   options: string[];
   postings: number;
   freesAlone: number;
+  /** apx/ans: answered in this list's order, the postings this one frees, and those freed by then (null: no order reaches it). */
+  freesInOrder: number;
+  freedSoFar: number | null;
+  /** apx/ans: only the start of this question is on record (shown as such, never hidden). */
+  cut: boolean;
 };
 
 export type ResolvePassView = {
@@ -85,6 +90,9 @@ type RemainingRow = {
   options?: unknown;
   postings?: number;
   frees_alone?: number;
+  frees_in_order?: number;
+  freed_so_far?: number | null;
+  cut?: boolean;
 };
 
 function view(row: PassRow | null | undefined): ResolvePassView | null {
@@ -103,6 +111,9 @@ function view(row: PassRow | null | undefined): ResolvePassView | null {
       options: Array.isArray(e.options) ? (e.options as unknown[]).map(String) : [],
       postings: Number(e.postings) || 0,
       freesAlone: Number(e.frees_alone) || 0,
+      freesInOrder: Number(e.frees_in_order) || 0,
+      freedSoFar: e.freed_so_far === null || e.freed_so_far === undefined ? null : Number(e.freed_so_far) || 0,
+      cut: e.cut === true,
     })),
   };
 }

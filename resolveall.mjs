@@ -748,9 +748,21 @@ export async function resolvePass(o) {
   return out;
 }
 
+/**
+ * apx/ans: the one-time list in the order that frees the most postings soonest (consolidate's greedy
+ * `order`), each with what answering it frees in that order (`freesInOrder`) and the postings freed by
+ * then (`freedSoFar`); the items no order reaches (each waits on others too) after, as before. Pure.
+ */
+export function orderedRemaining(remaining = [], order = []) {
+  const at = new Map((order ?? []).map((o, i) => [o.ask, { i, frees: o.frees, so: o.freedSoFar }]));
+  return [...(remaining ?? [])]
+    .sort((a, b) => (at.get(a.ask)?.i ?? 1e9) - (at.get(b.ask)?.i ?? 1e9) || b.freesAlone - a.freesAlone || b.postings - a.postings)
+    .map((e) => ({ ...e, freesInOrder: at.get(e.ask)?.frees ?? 0, freedSoFar: at.get(e.ask)?.so ?? null }));
+}
+
 /** The pass's own record for the panel (migration 20261203130000): counts and the consolidated items; feature-detected. */
 export async function keepPass(db, r, source = "round") {
-  const remaining = r.remaining.slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, job_ids: e.jobIds.slice(0, 200) }));
+  const remaining = orderedRemaining(r.remaining, r.order).slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, frees_in_order: e.freesInOrder, freed_so_far: e.freedSoFar, cut: Boolean(e.cut), job_ids: e.jobIds.slice(0, 200) }));
   return db("resolve_passes?on_conflict=user_id,source", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },

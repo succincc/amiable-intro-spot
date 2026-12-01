@@ -177,3 +177,24 @@ describe("a stop the note kept only the start of, and Workday's box id", () => {
   });
 });
 
+// apx/ans (QA-D2): the panel's review settles "Have you ever worked for X?" from resume_complete only where the resume
+// may name no form of X (as the engine, answerpath.mjs / factgate.mjs; the same cases in unit.mjs).
+import { moreSettles as apxMoreSettles } from "./answerpath.ts";
+describe("apx/ans QA-D2: a resume that may name the employer another way never settles a prior-employment No", () => {
+  const at = "2026-12-01T00:00:00Z";
+  it.each([
+    ["International Business Machines", "Software Engineer, IBM, 2018-2021"],
+    ["Meta Platforms", "Engineer at Facebook, 2015-2019"],
+    ["PricewaterhouseCoopers", "Associate, PwC, 2016-2018"],
+    ["Walmart Inc.", "Sales Associate, Wal-Mart Stores, 2008-2010"],
+    ["Hewlett-Packard", "Technician, HP Inc., 2015-2018"],
+    ["Bank of America", "Teller, BofA, 2010-2012"],
+    ["Procter & Gamble", "Brand intern, P&G, 2014"],
+  ])("%s / %s", (company, resume) => {
+    expect(apxMoreSettles("resume_complete", `Have you ever worked for ${company}?`, company, "Yes", resume, at)).toBe(false);
+  });
+  it("a resume that plainly names no form of it still settles", () => {
+    expect(apxMoreSettles("resume_complete", "Have you ever worked for Acme Parts?", "Acme Parts", "Yes", "Cashier, Example Mart, 2018-2020", at)).toBe(true);
+  });
+});
+

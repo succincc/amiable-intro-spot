@@ -42,6 +42,7 @@ import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailabili
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
+import { wholeItem, missingNote, refusedNote } from "./stopwords.mjs";
 import { allRows } from "./pages.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -6591,9 +6592,7 @@ function refusedScreen(filled, blockedBy, unknown) {
       status: "needs_help",
       help_reason: "incomplete",
       filled,
-      note:
-        `Filled ${filled} fields, then the portal refused to move past this screen over ${open.length} question(s) ` +
-        `with no answer on file (they are on the Answers page). Stopped on: ${open.slice(0, 3).map((q) => q.replace(/[;|[\]]/g, ",").slice(0, 90)).join("; ")}`.slice(0, 300),
+      note: refusedNote(filled, names, blockedBy, open, unknown), // apx/ans: each item whole (stopwords.mjs)
     };
   }
   return {
@@ -6602,7 +6601,7 @@ function refusedScreen(filled, blockedBy, unknown) {
     filled,
     // An item's own semicolons (a list of the employer's companies) are not
     // item breaks: the answers path reads the note by them (answerpath.mjs stopsOf).
-    note: `Filled ${filled} fields, then the portal refused to move past this screen over: ${(names.length ? names : blockedBy).map((n) => String(n).replace(/[;|]/g, ",")).join("; ")}`.slice(0, 300),
+    note: refusedNote(filled, names, blockedBy, null, unknown), // apx/ans: each item whole (stopwords.mjs)
   };
 }
 
@@ -14685,14 +14684,14 @@ async function applyToJobOnce(context, job, profile, answers) {
           .catch(() => null);
         console.log(`    missing "${String(label).slice(0, 34)}": ${JSON.stringify(about)}`);
 
-        missing.push(String(label).slice(0, 60));
+        missing.push(wholeItem(label)); // apx/ans: whole (stopwords.mjs); kept to 60 it was the commonest "cut short" question
       } catch {
         // A field that cannot be read is not evidence that it is empty.
       }
     }
     for (const [key, g] of groups) {
       if (g.answered) continue;
-      missing.push(g.ask ? `${g.ask.slice(0, 70)} [${String(key).slice(0, 28)}]` : String(key).slice(0, 60));
+      missing.push(g.ask ? `${wholeItem(g.ask)} [${String(key).slice(0, 28)}]` : String(key).slice(0, 60));
     }
     if (resumeWanted && resumeNote !== "resume attached") missing.push(resumeNote);
     // fc-int2: one item per question. A drawn pick-one (react-select) is read twice, its search box and its shell
@@ -14772,7 +14771,6 @@ async function applyToJobOnce(context, job, profile, answers) {
       const named = [...new Set(stopNoteItems(missing, refusedHere, [...unknown, ...unanswered.map(String)]))];
       if (named.length > missing.length) console.log(`    the screen was also refused over ${named.length - missing.length} question(s) with no answer on file; named in the note`);
       missing.splice(0, missing.length, ...named);
-      const list = [...new Set(missing)].slice(0, 5).join("; ");
       return {
         status: "needs_help",
         // A form that will not go without part of a social security number
@@ -14780,11 +14778,9 @@ async function applyToJobOnce(context, job, profile, answers) {
         // one of the kinds tried again after each change.
         help_reason: /social security|\bssn\b|date of birth|birth ?date/i.test(missing.join("; ")) ? "private_detail" : "incomplete",
         filled,
-        note: (
-          (HISTORY_WAIT.has(job.id) ? `A previous employer's street address is the person's to confirm (${[...HISTORY_WAIT.get(job.id)].slice(0, 2).join("; ")}). ` : "") +
-          `Filled ${filled} fields, but ${missing.length} required item` +
-          `${missing.length === 1 ? " is" : "s are"} still empty — submitting would be ` +
-          `rejected. Stopped before clicking: ${list}`).slice(0, 300),
+        // apx/ans: each item whole (stopwords.mjs missingNote), never cut at 300.
+        note: missingNote(filled, missing, [...unknown, ...unanswered.map(String)],
+          HISTORY_WAIT.has(job.id) ? `A previous employer's street address is the person's to confirm (${[...HISTORY_WAIT.get(job.id)].slice(0, 2).join("; ")}). ` : ""),
       };
     }
 

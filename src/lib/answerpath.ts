@@ -461,6 +461,8 @@ export function moreSettles(
     const names = namesOf(q.names);
     const words = questionKey(resume).split(" ");
     if (names.some((n) => joined(n).length < 3 || hasWords(words, n))) return false;
+    // apx/ans (QA-D2): as employerfamily.mjs mayName: another spelling, initials or a short form is the person's to say.
+    if (mayNameAny(resume, names, [...q.names, company])) return false;
     if (q.group && !(at && Date.parse(at) >= Date.parse(GROUP_WORDING_AT))) return false;
     return true;
   }
@@ -472,6 +474,42 @@ export function moreSettles(
     return !(!asked.terms.length && [...words].some((w) => LICENCE_WORDS.test(w)));
   }
   return said === "No";
+}
+
+const NAME_GENERIC = new Set(["inc", "llc", "ltd", "corp", "corporation", "company", "co", "group", "holdings", "the", "and", "of", "for", "services", "service", "solutions", "systems", "technologies", "technology", "international", "global", "national", "american", "america", "united", "bank", "health", "healthcare", "financial", "partners", "associates", "enterprises", "industries", "stores", "store", "platforms", "worldwide", "usa", "us", "north", "new", "first"]);
+const SMALL = ["of", "and", "the", "for"];
+
+/**
+ * apx/ans (QA-D2), as employerfamily.mjs mayName: whether a resume may name an employer by any of `names`
+ * (word lists, its group's included): the same letters without spaces or hyphens, its initials either way
+ * round, its first distinctive word, or a capitalised short form starting with its letter (doubt counts). Pure.
+ */
+export function mayNameAny(resume: unknown, names: string[][], plain: string[] = []): boolean {
+  const raw = String(resume ?? "");
+  // The names as written too (small words kept: "bank of america" for BofA).
+  names = [...names, ...plain.map((n) => questionKey(n).replace(/\b(inc|llc|ltd|corp|corporation|company|co|the)\b/g, " ").split(" ").filter(Boolean))];
+  const r = ` ${questionKey(raw)} `;
+  const rj = r.replace(/ /g, "");
+  const tokens = r.trim().split(" ");
+  for (const w of names) {
+    if (!w.length) continue;
+    if (r.includes(` ${w.join(" ")} `)) return true;
+    const fj = w.join("");
+    if (fj.length >= 4 && rj.includes(fj)) return true;
+    const own = w.filter((x) => !NAME_GENERIC.has(x));
+    if (own[0] && own[0].length >= 4 && r.includes(` ${own[0]} `)) return true;
+    if (w.length >= 2) {
+      const forms = [w.map((x) => x[0]).join(""), w.filter((x) => !SMALL.includes(x)).map((x) => x[0]).join(""), w.map((x) => (SMALL.includes(x) ? x : x[0])).join("")];
+      if (forms.some((f) => f.length >= 2 && tokens.includes(f))) return true;
+    }
+    const a = w.length === 1 ? (w[0] ?? "") : "";
+    if (a.length >= 2 && a.length <= 5) {
+      for (let i = 0; i + a.length <= tokens.length; i++) if (tokens.slice(i, i + a.length).map((x) => x[0]).join("") === a) return true;
+    }
+    const first = (own[0] ?? w[0] ?? "")[0]?.toUpperCase();
+    if (first && /[A-Z]/.test(first) && new RegExp(`\\b${first}[A-Z&]{1,4}\\b`).test(raw.replace(/\b(I|II|III|IV|USA|US|NJ|NY|CA|TX|PA|FL)\b/g, " "))) return true;
+  }
+  return false;
 }
 
 /** As answerpath.mjs machineStop: Workday's box id for "have you worked here before" is that question, in its widest wording. */
@@ -509,7 +547,8 @@ export function stemStatement(
       !!at &&
       Date.parse(at) >= Date.parse(GROUP_WORDING_AT) &&
       names.length > 0 &&
-      !names.some((n) => joined(n).length < 3 || hasWords(words, n));
+      !names.some((n) => joined(n).length < 3 || hasWords(words, n)) &&
+      !mayNameAny(profile?.["resume_text"], namesOf([company]), [company]); // apx/ans (QA-D2)
     return { id: "resume_complete", settled };
   }
   if (
