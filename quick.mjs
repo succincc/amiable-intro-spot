@@ -100,6 +100,27 @@ export function newBoards(known, listed, e, cold, max = BACKFILL_MAX) {
   return { keys, skipped: 0 };
 }
 
+/**
+ * A board's state marked for a back-read: due at once (its last read is
+ * forgotten, and its validators, so a full list is read whole), what it has
+ * seen kept (so nothing offered before is offered again), at its real cost.
+ */
+export function markBack(e, key) {
+  const next = { ...(e ?? {}), back: 1, cost: String(key).startsWith("workday|") ? BACKFILL_PAGES : 1 };
+  delete next.last;
+  delete next.val;
+  delete next.wait;
+  return next;
+}
+
+/** A backfill date asked for: YYYY-MM-DD within the last 30 days, else null. */
+export function sinceDate(v, now = Date.now()) {
+  const s = String(v ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return Number.isFinite(t) && t <= now && now - t <= CATALOGUE_MEMORY_DAYS * DAY ? s : null;
+}
+
 /** Which saving share a posting is in: "back" for one a back-read found older than a cold start takes, else "fresh". */
 export function shareOf(p, back, now) {
   return back && !(Number.isFinite(p?.posted) && now - p.posted <= COLD_DAYS * DAY) ? "back" : "fresh";
@@ -511,8 +532,25 @@ async function main() {
   // (A state from before this memory was kept knows only the boards it read:
   // nothing is taken as new from it on its first run.)
   const added = newBoards(knownBoards, listedNow, state.e, coldStart || !hadMemory);
-  for (const k of added.keys) state.e[k] = { back: 1, cost: k.startsWith("workday|") ? BACKFILL_PAGES : 1 };
+  for (const k of added.keys) state.e[k] = markBack(undefined, k);
   for (const [k, at] of Object.entries(state.k)) if (!(started - at < CATALOGUE_MEMORY_DAYS * DAY)) delete state.k[k];
+  // Asked once (quick.yml backfill_since): the boards the catalogue gained
+  // since a date, already read as a cold start before this reader could
+  // read back, are read back now. What was offered then is known, and skipped.
+  for (const [d, at] of Object.entries(state.bf ?? {})) if (!(started - at < 2 * CATALOGUE_MEMORY_DAYS * DAY)) delete state.bf[d];
+  const since0 = sinceDate(process.env.QUICK_BACKFILL_SINCE, started);
+  if (since0 && !(state.bf ??= {})[since0]) {
+    const rows = await allRows(dbFor(null), `companies?enabled=eq.true&created_at=gte.${since0}&select=ats,token,site`, 5000).catch(() => null);
+    if (rows) {
+      const listed = new Set(people.flatMap((p) => [...p.boards]));
+      const keys = [...new Set(rows.map(boardKey))].filter((k) => listed.has(k) && !state.e[k]?.back);
+      if (keys.length <= BACKFILL_MAX) {
+        for (const k of keys) state.e[k] = markBack(state.e[k], k);
+        state.bf[since0] = started;
+      }
+      console.log(`quick: ${keys.length} board(s) added to the catalogue since ${since0}${keys.length > BACKFILL_MAX ? `: more than ${BACKFILL_MAX}, none read back` : ", read back"}.`);
+    } else console.log("quick: the boards added since the date asked could not be read; asked again next time.");
+  }
   if (added.keys.length || added.skipped) console.log(`quick: ${added.keys.length} board(s) new to the catalogue, read back ${FRESH_DAYS} days${added.skipped ? `; ${added.skipped} new at once is more than ${BACKFILL_MAX}, read as a cold start` : ""}.`);
 
   const keep = new Set(Object.values(state.people).flatMap((p) => p.boards ?? []));

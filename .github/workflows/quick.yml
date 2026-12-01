@@ -28,6 +28,10 @@ on:
         description: "Save what is found and keep what was seen (true), or only count (false)"
         required: false
         default: "false"
+      backfill_since:
+        description: "Optional, once: boards added to the catalogue since this date (YYYY-MM-DD, within 30 days) are read back over the freshness window (quick.mjs)"
+        required: false
+        default: ""
   schedule:
     - cron: "41 */2 * * *"
 
@@ -92,6 +96,7 @@ jobs:
           # 1.4 since 30 Nov (was 2), so the employers read every three hours
           # are read every two. Applying's schedule is not touched.
           QUICK_CADENCE_K: "1.4"
+          QUICK_BACKFILL_SINCE: ${{ github.event.inputs.backfill_since || '' }}
         run: |
           mkdir -p .quick
           node quick.mjs

@@ -10516,6 +10516,17 @@ if (process.features?.typescript) {
   // Back-reads spend at most their share of a run; the rest wait, first in line.
   const pst = { e: { "workday|n1|E": { back: 1, cost: 25 }, "workday|n2|E": { back: 1, cost: 25 }, "greenhouse|n3": { back: 1, cost: 1 }, hot: { first: now - 20 * D, last: now - 2 * H, hits: Array.from({ length: 30 }, (_, i) => now - i * 15 * H) } } };
   const pl = (await import("./cadence.mjs")).plan(Object.keys(pst.e), pst, now, { night: false, budget: 100, backBudget: 40 });
+  // Asked once for the boards added since a date (quick.yml backfill_since):
+  // a board already read as a cold start is read back at once, and what it
+  // offered then is not offered again.
+  const before = { first: now - 2 * D, last: now - H, val: { etag: '"x"' }, seen: { a: now - H }, hits: [], sorted: 3 };
+  const mk = qk.markBack(before, "greenhouse|acme");
+  const again = qk.afterRead(mk, list, now);
+  check("quick backfill since a date: a board read cold before is read back at once (its last read and validators forgotten, what it saw kept); only what it had not offered is offered; dates outside the last 30 days are refused", [
+    [mk.back, mk.cost, mk.last, mk.val, Object.keys(mk.seen), qk.markBack(undefined, "workday|a|E").cost],
+    again.fresh.map((x) => x.id),
+    [qk.sinceDate("2026-11-30", now), qk.sinceDate("2026-10-01", now), qk.sinceDate("2026-12-05", now), qk.sinceDate("30 Nov", now), qk.sinceDate("", now)],
+  ], [[1, 1, undefined, undefined, ["a"], 25], ["b", "c"], ["2026-11-30", null, null, null, null]]);
   check("quick back-read: back-reads spend at most their share of the run (the rest wait for the next), and the hour's due boards are still read; a posting's share is the back-read's only when it is older than a cold start takes", [
     pl.keys.sort(), pl.deferred,
     qk.shareOf({ posted: now - D }, true, now), qk.shareOf({ posted: now - 5 * D }, true, now), qk.shareOf({ posted: null }, true, now), qk.shareOf({ posted: now - 5 * D }, false, now),
