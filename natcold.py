@@ -630,6 +630,7 @@ def main():
             county_tab, county_names = NJS.nj_county_map(get)
             man["county_area"] = {"source": "Census 2020 codes (county subdivisions, places by county)", "names": len(county_tab)}
             man["yardstick"] = NJS.yardstick(get, county_names)
+            print(f"yardstick read: CBP {man['yardstick'].get('cbp_year', 'not read')} ({len(man['yardstick'].get('cbp_nj_by_county') or {})} counties), NES {man['yardstick'].get('nes_year', 'not read')}; tried {json.dumps((man['yardstick'].get('cbp_tried') or []) + (man['yardstick'].get('nes_tried') or []))}", flush=True)
         except Exception as e:
             man["county_area"] = {"error": str(e)[:120]}
     for s in want:
@@ -675,7 +676,7 @@ def main():
             info.update(ok=False, error=f"{type(e).__name__}: {str(e)[:120]}")
         info.update(seconds=round(time.time() - t0, 1), bytes_in=rx_bytes() - b0, dropped=NJS.DROPS.get(s, {}))
         man["sources"][s] = info
-        print(f"{s}: {'read ' + str(len(small) - n0) + ' record(s)' if info.get('ok') else 'not read (' + info.get('error', '') + ')'} in {info['seconds']} s, {round(info['bytes_in'] / 1048576, 1)} MB in; not kept {json.dumps(NJS.DROPS.get(s, {}))}", flush=True)
+        print(f"{s}: {'read ' + str(len(small) - n0) + ' record(s)' if info.get('ok') else 'not read (' + info.get('error', '') + ')'} in {info['seconds']} s, {round(info['bytes_in'] / 1048576, 1)} MB in; not kept {json.dumps(NJS.DROPS.get(s, {}))}; {json.dumps({k: v for k, v in info.items() if k not in ('ok', 'error', 'records', 'seconds', 'bytes_in', 'dropped')})}", flush=True)
     t1 = time.time()
     # Every record in one table, the same columns whatever the source.
     small_path = os.path.join(work, "small.ndjson")
@@ -903,6 +904,8 @@ def main():
         est = sum(v["establishments"] for v in yard["cbp_nj_by_county"].values()) + int((yard.get("cbp_nj_statewide_unallocated") or {}).get("establishments", 0))
         nes = sum(v["nonemployer_firms"] for v in (yard.get("nes_nj_by_county") or {}).values())
         print(f"yardstick: CBP {yard.get('cbp_year')} NJ employer establishments {est}; nonemployer firms (NES {yard.get('nes_year', 'n/a')}) {nes or 'n/a'}", flush=True)
+        for cty, v in yard["cbp_nj_by_county"].items():
+            print(f"yardstick county {cty}: CBP establishments {v['establishments']}, employees {v['employees']}, by size {json.dumps(v['by_size'])}; nonemployer firms {(yard.get('nes_nj_by_county') or {}).get(cty, {}).get('nonemployer_firms', 'n/a')}", flush=True)
     man["nj"] = nj
     man["nj_sources_dropped"] = NJS.DROPS
     # Query speed on the files as written.

@@ -377,11 +377,32 @@ def read(source, states, get, rec, con=None, seconds=1200, work="/tmp", ua=None,
             out += parse_irs(rows, st, rec)
         return out, {}
     if source == "sba_ppp":
-        meta = json.loads(get("https://data.sba.gov/api/3/action/package_show?id=ppp-foia"))
-        res = [x for x in meta.get("result", {}).get("resources", []) if str(x.get("url", "")).lower().endswith(".csv") and "public" in str(x.get("url", "")).lower()]
-        lic = meta.get("result", {}).get("license_title")
+        res, lic, tried = [], None, []
+        for u in ("https://data.sba.gov/api/3/action/package_show?id=ppp-foia", "https://data.sba.gov/api/3/action/package_show?id=8aa276e2-6cab-4f86-aca4-a7dde42adf24", "https://data.sba.gov/en/api/3/action/package_show?id=ppp-foia"):
+            try:
+                meta = json.loads(get(u, tries=2))
+                res = [x for x in meta.get("result", {}).get("resources", []) if str(x.get("url", "")).lower().endswith(".csv") and "public" in str(x.get("url", "")).lower()]
+                lic = meta.get("result", {}).get("license_title")
+                if res:
+                    break
+            except Exception as e:
+                tried.append(str(e)[:30])
         if not res:
-            raise RuntimeError("no PPP CSV listed")
+            # The dataset's public page lists the same files.
+            for u in ("https://data.sba.gov/dataset/ppp-foia", "https://data.sba.gov/en/dataset/ppp-foia"):
+                try:
+                    page = get(u, tries=2).decode("utf-8", "replace")
+                except Exception as e:
+                    tried.append(str(e)[:30])
+                    continue
+                links = sorted(set(re.findall(r'https?://[^"\'\s<>]+/public_[a-z0-9_]+\.csv', page, re.I)))
+                res = [{"url": l} for l in links]
+                m = re.search(r'(?is)licen[cs]e[^<]{0,40}</[^>]+>\s*(?:<[^>]+>\s*)*([^<]{3,80})<', page)
+                lic = lic or (m.group(1).strip() if m else None)
+                if res:
+                    break
+        if not res:
+            raise RuntimeError("no PPP CSV listed (" + "; ".join(tried[:4]) + ")")
         import threading
         cols = "LoanNumber, BorrowerName, BorrowerCity, BorrowerState, BorrowerZip, JobsReported, NAICSCode, BusinessType"
         sts = ",".join(f"'{s}'" for s in sorted(st))

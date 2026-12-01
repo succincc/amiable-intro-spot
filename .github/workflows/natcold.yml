@@ -53,7 +53,7 @@ on:
         required: false
         default: "false"
       restore:
-        description: "Only the restore test: download the release (else the last artifact), check every file and rebuild the counts (no read, no write)"
+        description: "Only the restore test: true = the release (else the last artifact); artifact:<run id> = that run's artifact. Checks every file and rebuilds the counts (no read, no write)"
         required: false
         default: "false"
       bench:
@@ -70,7 +70,7 @@ permissions:
 
 jobs:
   cold:
-    if: github.event.inputs.restore != 'true' && (github.event.inputs.bench || '0') == '0'
+    if: github.event.inputs.restore != 'true' && !startsWith(github.event.inputs.restore, 'artifact') && (github.event.inputs.bench || '0') == '0'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -193,7 +193,7 @@ jobs:
 
   # The restore test alone: what a rebuild would start from.
   restore:
-    if: github.event.inputs.restore == 'true'
+    if: github.event.inputs.restore == 'true' || startsWith(github.event.inputs.restore, 'artifact')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -207,10 +207,18 @@ jobs:
       - name: Download and check
         env:
           GH_TOKEN: ${{ github.token }}
+          RESTORE: ${{ github.event.inputs.restore }}
         run: |
           python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3
           mkdir -p back
-          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
+          run="${RESTORE#artifact:}"
+          if [ "$RESTORE" != "true" ] && [ "$run" != "$RESTORE" ]; then
+            # One run's artifact (a report-only run checked before anything is published).
+            case "$run" in (*[!0-9]*|"") echo "artifact:<run id> expected"; exit 1 ;; esac
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "catalogue-coldtier" and .expired == false)] | .[0].id // empty')
+            [ -n "$id" ] || { echo "no artifact on run $run"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > back.zip && (cd back && unzip -q -o ../back.zip) && echo "from artifact $id (run $run)"
+          elif gh release download catalogue-cold -R "$GITHUB_REPOSITORY" -D back 2>/dev/null; then echo "from the release";
           else
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
             [ -n "$id" ] || { echo "nothing to restore from"; exit 1; }
