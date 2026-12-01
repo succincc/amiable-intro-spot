@@ -1,4 +1,4 @@
-# Lovable: Operation Stress Test publish (30 Nov 2026)
+# Lovable: Operation Stress Test publish (30 Nov 2026) — SUPERSEDED by docs/LOVABLE-COMPLETION.md; do not apply this one
 
 One prompt. Your interface commit d3324c4 (no AI-key step, the AI capacity
 card, "confirm all") is on main but not live yet, so this publish carries it
