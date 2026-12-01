@@ -184,6 +184,8 @@ const WORDS_AROUND =
  */
 function onePlace(piece) {
   let s = String(piece ?? "").replace(/\(.*?\)/g, " ").replace(/\b\d{5}(-\d{4})?\b/g, " ").replace(/\s+/g, " ").trim();
+  // "Princeton-NJ-08540": the postal code gone, the hyphen it hung from with it.
+  s = s.replace(/(?:\s*[-–—,:]\s*)+$/, "").trim();
   if (!s) return null;
   // A country written after everything else, with no comma before it:
   // "Somerset, NJ US", "Princeton NJ USA".
