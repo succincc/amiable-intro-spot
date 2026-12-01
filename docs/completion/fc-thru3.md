@@ -18,3 +18,16 @@ No migration. No production workflow dispatched.
 - unit.mjs: all 908 passed (new block "thru3: …", 10 checks).
 - selftest SELFTEST_ONLY="own site: an Apply that opens a job board": 1 of 1; SELFTEST_ONLY="workday sign-in step": 3 of 3.
 - tsc clean; eslint (engine) clean.
+- Later commits: a far place named with others unnamed is held as unplaced (never "too far"), also in the set-aside pass; page structured data gives only places read with their state (a bare town is never geocoded).
+
+## CI (isolated)
+- checks 46593272437 on 5153f0c: success (panel, window, applier, fixtures).
+- e2e 46593283785 on 5153f0c, with_migrations=true: success.
+- loadtest 46594769184 on 71fcde1: success.
+- checks 46595977158 on 71fcde1 (final): success.
+
+## Review
+- security-review/code-review skill not run against this worktree (the session's directory is another checkout); the diff was reviewed by hand: no new log of names or values (counts only), no new write outside status in (new, queued, review) with distance unset, no change to begin_submit, send_hold, STOP, the cap, duplicates or the radius rule; the rests and the set-asides only narrow or hold.
+
+## Production slot request (read-only)
+- measure.yml on fc/thru3, apply=false (report only): `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/measure.yml/dispatches -f ref=fc/thru3 -f 'inputs[apply]=false'`. About 10 minutes. Reads each person's waiting postings (~3,700 rows) and the employer towns; writes only the shared geo_cache rows for places newly looked up (as every measure run). Expected log: `result: {... "remoteByWords": ~17 ...}` for the owner and "postings' own systems read" including the page fallback for the 7 "N Locations".
