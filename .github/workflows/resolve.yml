@@ -87,6 +87,8 @@ on:
 # fc-resilience: AP_DB_LIMITS, the database guard's degraded and failed
 # thresholds (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
+  # The cold catalogue release read (2 Dec: the East Coast one with the NJ sources); every file's sha256 is checked against its SHA256SUMS.
+  CATALOGUE_RELEASE: ${{ vars.CATALOGUE_RELEASE || 'catalogue-cold-east-20261201' }}
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
   MONITOR_SCHEDULE_WRITES: "false"
 
@@ -98,7 +100,7 @@ concurrency:
 
 jobs:
   # The monitor's list and its shards: the cold tier's employers with a website
-  # (the release catalogue-cold, else the last natcold artifact), one row per
+  # (the release $CATALOGUE_RELEASE (catalogue-cold-east-20261201), else the last natcold artifact), one row per
   # registrable domain, cut by state and ZIP3, packed into the shards.
   plan:
     if: (github.event_name == 'schedule' && (github.event.schedule == '41 2 * * *' || github.event.schedule == '41 14 * * *')) || (github.event.inputs.monitor || '0') != '0'
@@ -130,7 +132,7 @@ jobs:
             case "$st" in [A-Z][A-Z]) pats="$pats -p emp-$st.parquet -p loc-*-$st.parquet";; esac
           done
           # shellcheck disable=SC2086
-          if gh release download catalogue-cold -R "$GITHUB_REPOSITORY" $pats -D cold 2>/dev/null; then echo "from the release";
+          if gh release download "$CATALOGUE_RELEASE" -p SHA256SUMS -R "$GITHUB_REPOSITORY" $pats -D cold 2>/dev/null && (cd cold && sha256sum -c --ignore-missing --quiet SHA256SUMS); then echo "from the release";
           else
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
             [ -n "$id" ] || { echo "no cold tier yet"; exit 1; }
@@ -192,7 +194,7 @@ jobs:
             case "$st" in [A-Z][A-Z]) pats="$pats -p emp-$st.parquet -p loc-*-$st.parquet";; esac
           done
           # shellcheck disable=SC2086
-          if ! gh release download catalogue-cold -R "$GITHUB_REPOSITORY" $pats -D cold 2>/dev/null; then
+          if ! { gh release download "$CATALOGUE_RELEASE" -p SHA256SUMS -R "$GITHUB_REPOSITORY" $pats -D cold 2>/dev/null && (cd cold && sha256sum -c --ignore-missing --quiet SHA256SUMS); }; then
             id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=catalogue-coldtier&per_page=20" --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && (cd cold && unzip -q -o ../a.zip 'emp-*.parquet' 'loc-*.parquet')
           fi
