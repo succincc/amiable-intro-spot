@@ -11444,11 +11444,11 @@ if (process.features?.typescript) {
     `Have you worked for Globex? If so, when?`, `Have you previously worked for Globex? If yes, please provide dates.`, `Have you ever been employed by Globex or any of`,
   ];
   const no = (q, c = ctx(C)) => ra.resolveQuestion(q, ["Yes", "No"], c).answer ?? null;
-  // Recognized as prior employment (one item, statement:resume_complete), but not answered: the live applier does not
-  // fill these wordings yet (e2e 46764767219), so a posting is never released on them.
-  check("priorfamily: every production wording recognized as prior employment at this employer (one item), and not yet answered by the pass",
+  // Recognized as prior employment (one item, statement:resume_complete) and answered "No" under the statement
+  // (cl/ans: the applier now reads the statement's time as the pass does, apply.mjs review_marks `at`).
+  check("priorfamily: every production wording recognized as prior employment at this employer (one item), and answered No under the confirmed statement",
     [family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
-    [family.map((q) => (ap.priorEmploymentStrict(q, C) ? "No" : null)), family.map(() => true), family.map(() => "statement:resume_complete")]);
+    [family.map(() => "No"), family.map(() => true), family.map(() => "statement:resume_complete")]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     never.map((q) => no(q)), never.map(() => null));
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",

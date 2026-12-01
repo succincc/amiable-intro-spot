@@ -61,18 +61,14 @@ leaves none out.
 **Frees:**
 
 - Of the 64 production wordings probed, 42 settle after confirmation, the same as before this branch.
-- `priorfamily.mjs` recognizes 14 more. They count as this one item and the analyzer counts them, but they
-  are **not answered yet**. In e2e run 46764767219 the live applier did not fill them, so a released posting
-  was parked again, and one was pressed with the box empty and is now held as unconfirmed. Answering them
-  waits on the applier side (agent RUN; continuation below).
-- Applying the 42/64 share to the about 208 prior-employment postings: about 135 have the question settled
-  (estimate). Postings freed by this answer alone: an estimate of about 110 to 135.
-
-**Continuation (agent RUN, apply.mjs).** Find why `answerQuestion` does not reach `deduce` for "Have you
-previously been employed or contracted by X, or any of its affiliates? *" on the synthetic portal: e2e
-`resolve-all`, kind `prior`, prints `priorAfterRound`. Then switch `deducePrior` in answerpath.mjs from
-`priorEmploymentStrict` to `priorEmployment`. The pass and the applier then answer these wordings together,
-and the e2e check `priorNeverReleasedOnAWordingTheApplierDoesNotRead` becomes "released and sent No".
+- `priorfamily.mjs` recognizes 14 more (15 with cl/ans: "held a position with X"). **cl/ans: they are now answered.**
+  The cause of e2e run 46764767219 (released, parked again, one pressed with the box empty) was found: the applier
+  read the person's statements without their times (`apply.mjs` read `review_marks` without `at`), so every group
+  wording ("or any of its affiliates") was the person's on the form, while the pass, reading `at`, released it. This
+  also hit the strict group wordings. The applier now reads `at` (one-line hunk, feature-detected), and
+  `deducePrior` reads every recognized wording. The e2e check is now `priorReleasedAndSentNoOnlyUnderTheStatement`.
+- Applying the share to the about 208 prior-employment postings: the exact figure comes from the analyzer after
+  merge (estimate: most of the about 208 have the question settled once the statement is confirmed in the group wording).
 
 **Note for the owner.** The wording says "intern". A co-op placement is an internship. If the person held a
 co-op or a temporary placement that is not on the resume, the true answer is **No**.
@@ -171,7 +167,7 @@ withheld".
 
 | What | How | Module |
 |---|---|---|
-| About 14 more production wordings of prior employment | Recognized and grouped under item 1, not yet answered (see item 1) | `priorfamily.mjs` |
+| About 15 more production wordings of prior employment | Answered under item 1 (cl/ans: the applier reads the statement's time) | `priorfamily.mjs` |
 | First, last and full name; email; phone; city; state; postal code; country | The profile's own value, and a list's own line for it | `fieldanswer.mjs` |
 | "Where do you reside", "Are you located in A, B or C", "Are you an EU resident" | From the profile's address. A single name such as "New York" or "Washington" may be a city, so it goes to the person | `fieldanswer.mjs` |
 | How did you hear | The posting's actual discovery source (owner decision) | `formintel.mjs` |
@@ -197,11 +193,12 @@ These are asked per posting. They are never answered from a preference, prose or
 ## The 12 written questions
 
 The 12 "a written question nothing on file answers" postings are filed `help_reason = error`, not
-`incomplete`. The form refused them after Submit was pressed. The Resolve All pass, by design, never reads
-those. The analyzer counts them (`backlog: filed as a program error over the form's own required
-questions`).
+`incomplete`: the form refused them after Submit was pressed, the form still standing, so nothing went and the
+press came off the record (`apply.mjs` clears `submitted_at` on `formRefused`; `submitgate.mjs`).
 
-Releasing them is a page-side and submit-gate decision (agent RUN, `submitgate.mjs`):
-
-- a refused press must be shown not to have sent the application before anything is offered again;
-- the questions themselves are within the in-house writer's reach (`prose.mjs`), from the posting and the verified record.
+**cl/ans: they are now in the Resolve All pass** (`refusedback.mjs`). Where every notice the form gave is a
+question's own label, the pass reads those questions and answers them as any other: written ones by the in-house
+writer (`prose.mjs`), from the person's own resume lines and the posting, checked as the applier checks before
+typing. It releases the posting **once** (`reoffered_for = refused-written`), and only with every guard null
+(applied, confirm_state, confirmed_at, send_hold, submitted_at). A story only the person can tell ("tell us about a
+time", "why are you leaving") stays theirs. The analyzer line says how many are read in and how many are settled.

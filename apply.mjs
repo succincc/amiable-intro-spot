@@ -17172,7 +17172,9 @@ const main = async () => {
     // the verified profile). Before it, a hold would park postings nothing
     // could release, so nothing is held and the round goes on as before.
     const gateReady = await db("rpc/question_statement", { method: "POST", body: JSON.stringify({ k: "are you at least 18 years of age" }) }).then(() => true, () => false);
-    const marks = gateReady ? await allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000).then((r) => r ?? [], () => null) : null;
+    // cl/ans (answer engine hook): the statements' times too (`at`), as the Resolve All pass reads them, so a group
+    // wording of prior employment ("or its affiliates") the pass settles is the one the applier fills; without the column, as before.
+    const marks = gateReady ? await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000)).then((r) => r ?? [], () => null) : null;
     HOLD.marksRead = marks !== null;
     if (!gateReady) console.log("default facts: the database cannot yet release a held posting on confirmation (migration 20261129170000), so nothing is held");
     HOLD.held = marks === null ? [] : heldFacts(profileRow, marks);

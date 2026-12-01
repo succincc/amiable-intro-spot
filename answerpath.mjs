@@ -384,7 +384,11 @@ export function priorEmploymentStrict(question, company = "") {
  */
 export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   const company = String(p?.posting_company ?? "");
-  const q = priorEmploymentStrict(question, company);
+  // cl/ans: every wording recognized (priorfamily.mjs included). The applier did not fill them because it read the
+  // person's statements without their times (apply.mjs review_marks select had no `at`), so every group wording ("or
+  // its affiliates") was the person's on the form while the pass, reading `at`, released it (e2e 46764767219; the
+  // strict group wordings too). With the times read on both sides, the pass and the applier answer them alike.
+  const q = priorEmployment(question, company);
   if (!q) return null;
   // For a "No", every name the employer's family goes by must be absent;
   // for a "Yes", only the employer itself under another name, or a company
