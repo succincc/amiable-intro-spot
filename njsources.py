@@ -337,6 +337,12 @@ def parse_census_gov(cousub_text, rec):
 
 
 # ---- the yardstick: Census County Business Patterns and Nonemployer Statistics, county totals ----
+def _int(v):
+    """A count, or 0 where the file shows a flag instead (CBP/NES mark withheld or noisy cells with letters)."""
+    v = str(v or "").strip()
+    return int(float(v)) if re.match(r"^-?\d+(\.\d+)?$", v) else 0
+
+
 def parse_cbp(text, fips="34"):
     """cbpYYco.txt -> {county fips: {establishments, employees, size classes}} for one state (all-industry rows)."""
     out = {}
@@ -345,8 +351,8 @@ def parse_cbp(text, fips="34"):
         r = {str(k).strip().lower(): (v or "").strip() for k, v in r.items()}
         if r.get("fipstate") != fips or r.get("naics") not in ("------", "------ "):
             continue
-        sz = {k: int(r.get(k) or 0) for k in ("n<5", "n5_9", "n10_19", "n20_49", "n50_99", "n100_249", "n250_499", "n500_999", "n1000") if k in r}
-        out[r.get("fipscty")] = {"establishments": int(r.get("est") or 0), "employees": int(r.get("emp") or 0), "by_size": sz}
+        sz = {k: _int(r.get(k)) for k in ("n<5", "n5_9", "n10_19", "n20_49", "n50_99", "n100_249", "n250_499", "n500_999", "n1000") if k in r}
+        out[r.get("fipscty")] = {"establishments": _int(r.get("est")), "employees": _int(r.get("emp")), "by_size": sz}
     return out
 
 
@@ -361,7 +367,7 @@ def parse_nes(text, fips="34"):
             continue
         if r.get("lfo", "-") not in ("-", "", "00"):
             continue
-        out[r.get("cty") or r.get("fipscty")] = {"nonemployer_firms": int(float(r.get("estab") or 0))}
+        out[r.get("cty") or r.get("fipscty")] = {"nonemployer_firms": _int(r.get("estab"))}
     return out
 
 
@@ -616,6 +622,7 @@ def selftest():
         "county": [county_of("Middletown", "077", table), county_of("Washington", "080", table), county_of("Washington", "074", table), county_of("Iselin", "088", table), county_of("Newark", "071", {}), county_of("Somewhere", "070", {}), county_of("Toms River", "087", table)],
         "gov": [(r["name"], r["category"], r["county_area"]) for r in gov],
         "signal": [signal_irs(5e6), signal_irs(50e3), signal_ppp(12), signal_ppp(1), nppes_class("314000000X"), nppes_class("207Q00000X")],
+        "cbp": parse_cbp("fipstate,fipscty,naics,emp_nf,emp,est,n<5,n5_9\n34,025,------,G,251000,21000,12000,N\n34,025,23----,G,1,2,3,4\n36,061,------,G,9,9,9,9\n"),
     }
     return res
 

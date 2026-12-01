@@ -7795,6 +7795,7 @@ if (process.features?.typescript) {
     check("njsources: county_area from city and ZIP3 only — a name in two counties settled by ZIP3, a CDP by its county, a one-county ZIP3 alone, never a guess", st.county, ["Monmouth", "Gloucester", "Bergen", "Middlesex", "Essex", null, "Ocean"]);
     check("njsources: counties and municipalities as public employers, with their county", st.gov, [["Monmouth County government", "county_government", "Monmouth"], ["Middletown township (municipal government)", "municipal_government", "Monmouth"], ["Red Bank borough (municipal government)", "municipal_government", "Monmouth"]]);
     check("njsources: the genuine-employer signal — revenue, jobs reported, facility taxonomy; none for no revenue, one job, an individual specialty", st.signal, [0.85, 0, 0.8, 0, ["nursing_care_facility", 0.85], [null, 0]]);
+    check("njsources: the CBP yardstick — one state's all-industry county rows only, a flagged cell counted as 0", st.cbp, { "025": { establishments: 21000, employees: 251000, by_size: { "n<5": 12000, n5_9: 0 } } });
   }
   // Allocation: NJ 60 / NY+PA 20 / rest of the East Coast 15 / other 5, NJ's own part by county group.
   const row = (state, county, score) => ({ source: "cold-overture", state, county, prio: { score } });
