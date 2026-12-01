@@ -93,15 +93,28 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
     .trim()
     .toLowerCase();
 
+  // What the review's record holds of the two U.S. questions (provenance.ts).
+  const { confirmedFact } = await import("@/lib/provenance");
+  const marksRes = await db
+    .from("review_marks")
+    .select("item,state,value")
+    .in("item", ["fact:work_authorized", "fact:needs_sponsorship"]);
+  const factMarks = (marksRes.error ? [] : (marksRes.data ?? [])) as Array<{ item: string; state: string; value: string | null }>;
+
   // The review, as the onboarding review card reads it.
   const { loadReview } = await import("@/lib/review.server");
   const { review, ready } = await loadReview(db);
   // Not the standing choices for voluntary self-identification (selfid.ts):
   // nothing is assumed or sent where none is made, so none is ever a
   // precondition of anything.
+  // Work authorization and sponsorship are START's own two questions
+  // (journey.ts WORK_AUTH_QUESTIONS), never counted twice as review facts.
   const toConfirm = review.entries.filter(
     (e) =>
-      (e.source === "fact" && e.reason !== "selfid_preference") ||
+      (e.source === "fact" &&
+        e.reason !== "selfid_preference" &&
+        e.profileField !== "work_authorized" &&
+        e.profileField !== "needs_sponsorship") ||
       e.source === "statement" ||
       (e.source === "answer" && e.conflicting),
   );
@@ -116,6 +129,10 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
       resumeChars: String(p?.["resume_text"] ?? "").trim().length,
       hasResumeFile: has(p?.["resume_file_path"]),
       hasPlace: placeOnFile(p as Record<string, unknown> | null),
+      workAuth: {
+        authorized: confirmedFact("work_authorized", p as Record<string, unknown> | null, factMarks),
+        sponsorship: confirmedFact("needs_sponsorship", p as Record<string, unknown> | null, factMarks),
+      },
       autopilot: p?.["autopilot"] === true,
       autoReply: p?.["auto_reply"] === true,
     },

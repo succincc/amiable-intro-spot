@@ -1,45 +1,52 @@
 -- ============================================================================
--- Voluntary self-identification is unknown until the person says it (the
--- owner's decision 4 of 1 Dec 2026).
+-- Sensitive facts are unknown until the person says them (the owner's
+-- decisions 4 and 4b of 1 Dec 2026).
 --
--- profile.veteran_status, disability_status, gender and race_ethnicity were
--- created with a value already in them ("I am not a protected veteran",
--- "I do not wish to answer", "Decline to self-identify"): a new account
--- carried a veteran status and three declines nobody chose. From here a new
--- row holds nothing in them (null: "ask the person"), and an existing row
--- holds nothing where the value is still that former default and the person
--- never made it theirs.
+-- These profile columns were created with a value already in them, so a new
+-- account said things about the person that nobody had asked them:
+--   work_authorized 'Yes', needs_sponsorship 'No' (4b: never inferred from a
+--   place, a resume, an employer, a citizenship or anything else), and the
+--   voluntary self-identification: veteran_status 'I am not a protected
+--   veteran', disability_status 'I do not wish to answer', gender and
+--   race_ethnicity 'Decline to self-identify' (4).
+-- From here a new row holds nothing in them (null: "ask the person"), and an
+-- existing row holds nothing where the value is still that former default
+-- and the person never made it theirs. Citizenship, hispanic_latino and the
+-- date of birth never had a default and are not touched.
 --
--- What makes a value the person's (the review's and selfid.mjs's own rule,
--- docs/completion/fc-setup2.md):
+-- What makes a value the person's (the review's and selfid.mjs's own rule;
+-- provenance.mjs reads the same evidence as user_entered / user_confirmed):
 --   - any value other than the former default (only the person's pages
 --     write these columns);
 --   - the former default confirmed in the review (review_marks
 --     'fact:<column>' confirmed at that value; the profile trigger
---     questionnaire_profile_saved writes it whenever the person sets the
---     veteran status in Settings, even back to the default);
---   - any standing choice made for the category (review_marks
---     'selfid:<category>' confirmed: own words, decline or ask each time);
---   - the person's own answer at that value to a question of that category
---     (answers.provenance = 'person').
--- None of those is touched. setupcount.mjs counted, before this was
--- written, how many columns of each kind production holds.
+--     questionnaire_profile_saved writes one whenever the person sets work
+--     authorization, sponsorship or the veteran status in Settings, even
+--     back to the default);
+--   - for self-identification, any standing choice made for the category
+--     (review_marks 'selfid:<category>' confirmed);
+--   - the person's own answer at that value to a question of that column
+--     (answers.provenance = 'person'; for work authorization and sponsorship
+--     only a question about the United States: public.question_profile_field,
+--     which never maps another country's question to these columns).
+-- None of those is touched. setupcount.mjs counts each kind per person.
 --
--- profile.facts_at (when the person's facts last changed) is kept as it
--- was for these rows: an assumption withdrawn is not the person changing a
--- fact, and moving it would retire every remembered model answer at once
+-- profile.facts_at (when the person's facts last changed) is kept as it was
+-- for these rows: an assumption withdrawn is not the person changing a fact,
+-- and moving it would retire every remembered model answer at once
 -- (normalize.mjs withRemembered). The trigger that moves it is paused for
 -- this one statement only, inside a single DO block (one statement: all or
--- nothing), and only where it exists.
+-- nothing), and only where it exists. The other profile triggers run: a
+-- column cleared to null changes nothing they act on.
 --
 -- The private audit of past applications (audit_past_applications) flags an
--- application sent while the veteran status was the unconfirmed default. So
--- that clearing it does not erase that from the person's own audit, the time
--- it was withdrawn is kept (profile.veteran_default_withdrawn_at, set here
--- only) and the audit reads a withdrawn status as the former default for
--- what was sent before then. The function is 20261130161000's word for word
--- apart from those five lines: static SQL, no temporary table, empty
--- search_path, signed-in active members only, the caller's own rows.
+-- application sent while a fact was its unconfirmed default. So that
+-- clearing it does not erase that from the person's own audit, the time each
+-- default was withdrawn is kept (profile.default_withdrawn, {column: time},
+-- written here only) and the audit reads a withdrawn fact as its former
+-- default for what was sent before then. The function is 20261130161000's
+-- word for word apart from those six lines: static SQL, no temporary table,
+-- empty search_path, signed-in active members only, the caller's own rows.
 --
 -- Idempotent: dropping a default that is gone is a no-op, the column is
 -- added only where missing, a second run finds no value at a former default
@@ -48,11 +55,13 @@
 
 set lock_timeout = '5s';
 
+alter table public.profile alter column work_authorized drop default;
+alter table public.profile alter column needs_sponsorship drop default;
 alter table public.profile alter column veteran_status drop default;
 alter table public.profile alter column disability_status drop default;
 alter table public.profile alter column gender drop default;
 alter table public.profile alter column race_ethnicity drop default;
-alter table public.profile add column if not exists veteran_default_withdrawn_at timestamptz;
+alter table public.profile add column if not exists default_withdrawn jsonb not null default '{}'::jsonb;
 
 do $$
 declare
@@ -66,45 +75,60 @@ begin
 
   with plan as (
     select p.user_id,
+      (btrim(coalesce(p.work_authorized, '')) = 'Yes'
+        and not exists (select 1 from public.review_marks r where r.user_id = p.user_id and r.state = 'confirmed'
+                          and (r.item = 'fact:work_authorized' and btrim(coalesce(r.value, '')) = btrim(p.work_authorized)))
+        and not exists (select 1 from public.answers a where a.user_id = p.user_id and a.provenance = 'person'
+                          and public.question_profile_field(a.q_key) = 'work_authorized' and btrim(coalesce(a.answer, '')) = btrim(p.work_authorized))) as c_work_authorized,
+      (btrim(coalesce(p.needs_sponsorship, '')) = 'No'
+        and not exists (select 1 from public.review_marks r where r.user_id = p.user_id and r.state = 'confirmed'
+                          and (r.item = 'fact:needs_sponsorship' and btrim(coalesce(r.value, '')) = btrim(p.needs_sponsorship)))
+        and not exists (select 1 from public.answers a where a.user_id = p.user_id and a.provenance = 'person'
+                          and public.question_profile_field(a.q_key) = 'needs_sponsorship' and btrim(coalesce(a.answer, '')) = btrim(p.needs_sponsorship))) as c_needs_sponsorship,
       (btrim(coalesce(p.veteran_status, '')) = 'I am not a protected veteran'
         and not exists (select 1 from public.review_marks r where r.user_id = p.user_id and r.state = 'confirmed'
                           and (r.item = 'selfid:veteran' or (r.item = 'fact:veteran_status' and btrim(coalesce(r.value, '')) = btrim(p.veteran_status))))
         and not exists (select 1 from public.answers a where a.user_id = p.user_id and a.provenance = 'person'
-                          and a.q_key ~* 'veteran' and btrim(coalesce(a.answer, '')) = btrim(p.veteran_status))) as vet,
+                          and a.q_key ~* 'veteran' and btrim(coalesce(a.answer, '')) = btrim(p.veteran_status))) as c_veteran_status,
       (btrim(coalesce(p.disability_status, '')) = 'I do not wish to answer'
         and not exists (select 1 from public.review_marks r where r.user_id = p.user_id and r.state = 'confirmed'
                           and (r.item = 'selfid:disability' or (r.item = 'fact:disability_status' and btrim(coalesce(r.value, '')) = btrim(p.disability_status))))
         and not exists (select 1 from public.answers a where a.user_id = p.user_id and a.provenance = 'person'
-                          and a.q_key ~* 'disab' and btrim(coalesce(a.answer, '')) = btrim(p.disability_status))) as dis,
+                          and a.q_key ~* 'disab' and btrim(coalesce(a.answer, '')) = btrim(p.disability_status))) as c_disability_status,
       (btrim(coalesce(p.gender, '')) = 'Decline to self-identify'
         and not exists (select 1 from public.review_marks r where r.user_id = p.user_id and r.state = 'confirmed'
                           and (r.item = 'selfid:gender' or (r.item = 'fact:gender' and btrim(coalesce(r.value, '')) = btrim(p.gender))))
         and not exists (select 1 from public.answers a where a.user_id = p.user_id and a.provenance = 'person'
-                          and a.q_key ~* '(gender|\msex\M)' and btrim(coalesce(a.answer, '')) = btrim(p.gender))) as gen,
+                          and a.q_key ~* '(gender|\msex\M)' and btrim(coalesce(a.answer, '')) = btrim(p.gender))) as c_gender,
       (btrim(coalesce(p.race_ethnicity, '')) = 'Decline to self-identify'
         and not exists (select 1 from public.review_marks r where r.user_id = p.user_id and r.state = 'confirmed'
                           and (r.item = 'selfid:race' or (r.item = 'fact:race_ethnicity' and btrim(coalesce(r.value, '')) = btrim(p.race_ethnicity))))
         and not exists (select 1 from public.answers a where a.user_id = p.user_id and a.provenance = 'person'
-                          and a.q_key ~* '(race|ethnic)' and btrim(coalesce(a.answer, '')) = btrim(p.race_ethnicity))) as race
+                          and a.q_key ~* '(race|ethnic)' and btrim(coalesce(a.answer, '')) = btrim(p.race_ethnicity))) as c_race_ethnicity
     from public.profile p
   )
   update public.profile p
-     set veteran_status = case when plan.vet then null else p.veteran_status end,
-         veteran_default_withdrawn_at = case when plan.vet then now() else p.veteran_default_withdrawn_at end,
-         disability_status = case when plan.dis then null else p.disability_status end,
-         gender = case when plan.gen then null else p.gender end,
-         race_ethnicity = case when plan.race then null else p.race_ethnicity end
+     set work_authorized = case when plan.c_work_authorized then null else p.work_authorized end,
+         needs_sponsorship = case when plan.c_needs_sponsorship then null else p.needs_sponsorship end,
+         veteran_status = case when plan.c_veteran_status then null else p.veteran_status end,
+         disability_status = case when plan.c_disability_status then null else p.disability_status end,
+         gender = case when plan.c_gender then null else p.gender end,
+         race_ethnicity = case when plan.c_race_ethnicity then null else p.race_ethnicity end,
+         default_withdrawn = p.default_withdrawn || case when plan.c_work_authorized then jsonb_build_object('work_authorized', now()) else '{}'::jsonb end || case when plan.c_needs_sponsorship then jsonb_build_object('needs_sponsorship', now()) else '{}'::jsonb end || case when plan.c_veteran_status then jsonb_build_object('veteran_status', now()) else '{}'::jsonb end || case when plan.c_disability_status then jsonb_build_object('disability_status', now()) else '{}'::jsonb end || case when plan.c_gender then jsonb_build_object('gender', now()) else '{}'::jsonb end || case when plan.c_race_ethnicity then jsonb_build_object('race_ethnicity', now()) else '{}'::jsonb end
     from plan
-   where plan.user_id = p.user_id and (plan.vet or plan.dis or plan.gen or plan.race);
+   where plan.user_id = p.user_id and (plan.c_work_authorized or plan.c_needs_sponsorship or plan.c_veteran_status or plan.c_disability_status or plan.c_gender or plan.c_race_ethnicity);
 
   if paused then
     alter table public.profile enable trigger trg_profile_facts_at;
   end if;
 end $$;
 
-comment on column public.profile.veteran_default_withdrawn_at is
-  'When 20261203120500 withdrew this person''s unconfirmed default veteran status; read only by audit_past_applications for what was sent before then.';
-
+comment on column public.profile.default_withdrawn is
+  'When 20261203120500 withdrew each unconfirmed former default ({column: time}); read only by audit_past_applications for what was sent before then.';
+comment on column public.profile.work_authorized is
+  'Authorized to work in the United States, in the person''s own word: null until they say it (no default since 20261203120500).';
+comment on column public.profile.needs_sponsorship is
+  'Needs employer sponsorship for U.S. employment authorization, now or later, in the person''s own word: null until they say it.';
 comment on column public.profile.veteran_status is
   'Voluntary self-identification: null until the person says it (no default since 20261203120500).';
 
@@ -199,10 +223,10 @@ begin
         ['country', 'United States']] loop
         f := pair[1];
         v := nullif(btrim(p ->> f), '');
-        -- A veteran status withdrawn as an unconfirmed default (20261203120500):
-        -- what was sent before then may still have rested on that default.
-        if v is null and f = 'veteran_status' and nullif(p ->> 'veteran_default_withdrawn_at', '') is not null
-           and j.sent_at < (p ->> 'veteran_default_withdrawn_at')::timestamptz then
+        -- A former default withdrawn unconfirmed (20261203120500): what was
+        -- sent before then may still have rested on it.
+        if v is null and nullif(p -> 'default_withdrawn' ->> f, '') is not null
+           and j.sent_at < (p -> 'default_withdrawn' ->> f)::timestamptz then
           v := pair[2];
         end if;
         continue when v is null or v <> pair[2];

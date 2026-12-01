@@ -282,7 +282,7 @@ jobs:
             psql -U postgres -d apn_dbsec -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_dbsec -v ON_ERROR_STOP=1 -qtA -f loadtest/dbsec.test.sql
-      - name: Self-identification unknown until the person says it (20261203120500), the person's own kept, applied twice
+      - name: Sensitive facts (work authorization, sponsorship, self-identification) unknown until the person says them (20261203120500), the person's own kept, applied twice
         run: |
           set -euo pipefail
           node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-selfid.sql"
@@ -292,7 +292,7 @@ jobs:
           for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 < "20261203120500"'); do
             psql -U postgres -d apn_selfid -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
-          psql -U postgres -d apn_selfid -v ON_ERROR_STOP=1 -qtA -f loadtest/selfidunknown.test.sql
+          psql -U postgres -d apn_selfid -v ON_ERROR_STOP=1 -qtA -f loadtest/sensitivefacts.test.sql
       - name: A posting parked on what the person is asked for a former default goes back when they answer, and no other; a standing choice is its person's own
         run: |
           set -euo pipefail

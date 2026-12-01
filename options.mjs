@@ -377,7 +377,7 @@ export function sponsorshipNowOrLater(question, p) {
   if (v === null || v === undefined) return null;
   const k = key(question);
   const nowOnly = /\b(currently|now|at this time|presently|right now|today|immediately)\b/.test(k) && !/\bfuture\b/.test(k);
-  const needs = yn(p?.needs_sponsorship) ?? (usCitizen(p) ? "No" : null);
+  const needs = yn(p?.needs_sponsorship); // never inferred from a citizenship (decision 4b, 1 Dec 2026)
   if (nowOnly && needs === "Yes") return null;
   return yn(v);
 }
