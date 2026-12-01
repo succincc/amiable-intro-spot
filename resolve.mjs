@@ -27,7 +27,7 @@ import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue, robotsRules, allowed, UA_PROBE } from "./careersprobe.mjs";
 import { readFound, handedRank } from "./monitor.mjs";
-import { knowledgeFromNote, nextKnowledge, worthALook, maskOf } from "./discoknow.mjs";
+import { knowledgeFromNote, nextKnowledge, worthALook, dueForLook, maskOf } from "./discoknow.mjs";
 import { visitFailedNote, failureClass, netCode } from "./failclass.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
@@ -931,6 +931,12 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     const before = list.length;
     list = list.filter((c) => c.status !== "failed" || worthALook(c.discovery ?? null, CAPS));
     if (before !== list.length) console.log(`discovery knowledge: ${before - list.length} employer(s) gone for good left alone`);
+    // A failure that does not change week to week is not looked at weekly
+    // (discoknow.mjs dueForLook); a run asked for one system looks at all of them.
+    const today = new Date().toISOString().slice(0, 10);
+    const beforeDue = list.length;
+    if (!process.env.ONLY_SYSTEM) list = list.filter((c) => c.status !== "failed" || dueForLook(c.discovery ?? null, CAPS, today));
+    if (beforeDue !== list.length) console.log(`discovery knowledge: ${beforeDue - list.length} employer(s) not due another look yet (same failure, backing off)`);
     // The monitor's finds, when they are not among the oldest already asked for.
     if (MONITOR_SEEDS.size) {
       const more = (await db(`company_candidates?status=eq.pending&note=like.${encodeURIComponent("list: cold-monitor*")}&select=id,name,careers_url,note,status,checked_at&limit=${MAX}`).catch(() => [])) ?? [];

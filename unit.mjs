@@ -10554,5 +10554,25 @@ if (process.features?.typescript) {
     cp.jobPostingsIn(POS[8][1]), cp.jobPostingsIn(POS[9][1]),
   ], [10, 0, { count: 1, newest: "2026-11-24" }, { count: 1, newest: "2026-11-27" }]);
 }
+{
+  // apx-cov: the resolver's browser does not look weekly at a failure that
+  // does not change week to week (discoknow.mjs dueForLook).
+  const dk = await import("./discoknow.mjs");
+  const caps = { mask: dk.maskOf(["probe", "browser", "byname"]), systems: ["workday", "greenhouse", "icims"] };
+  const tried = caps.mask;
+  const k = (cat, n, fresh, extra = {}) => ({ fail: { cat, n }, fresh, tried, ...extra });
+  check("resolver relook: an unsupported system waits 60 days unless it becomes supported; nothing recognised waits one week, then two, then four; other failures and no record as before; gone for good only when reconsidered", [
+    dk.dueForLook(k("unsupported-system", 1, "2026-11-20", { system: "paycom" }), caps, "2026-12-01"),
+    dk.dueForLook(k("unsupported-system", 1, "2026-11-20", { system: "icims" }), caps, "2026-12-01"),
+    dk.dueForLook(k("unsupported-system", 3, "2026-09-20", { system: "paycom" }), caps, "2026-12-01"),
+    dk.dueForLook(k("no-system", 1, "2026-11-24"), caps, "2026-12-01"),
+    dk.dueForLook(k("no-system", 2, "2026-11-24"), caps, "2026-12-01"),
+    dk.dueForLook(k("no-system", 2, "2026-11-17"), caps, "2026-12-01"),
+    dk.dueForLook(k("no-system", 5, "2026-11-10"), caps, "2026-12-01"),
+    dk.dueForLook(k("timeout", 1, "2026-11-30"), caps, "2026-12-01"),
+    dk.dueForLook(null, caps, "2026-12-01"),
+    dk.dueForLook(k("domain-gone", 2, "2026-11-01", { perm: true }), caps, "2026-12-01"),
+  ], [false, true, true, true, false, true, false, true, true, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

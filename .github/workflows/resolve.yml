@@ -211,7 +211,13 @@ jobs:
           # (the name is from before the cache was sealed; kept so the last cache is found)
           path: monitor-cache.gz
           key: monitor-cache-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: monitor-cache-${{ matrix.shard }}-
+          # A shard with no cache of its own (the first run with more shards)
+          # starts from shard 0's, which holds every domain looked at while
+          # there was one shard: refusals and robots.txt "no" are not asked
+          # again within their month, and nothing seen is looked at twice.
+          restore-keys: |
+            monitor-cache-${{ matrix.shard }}-
+            monitor-cache-0-
       - name: Look
         env:
           SHARD: ${{ matrix.shard }}
