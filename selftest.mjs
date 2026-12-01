@@ -2028,8 +2028,12 @@ const cases = [
     slow: true,
     before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
     after: () => { delete process.env.UKG_ACCOUNTS; },
-    check: () =>
-      UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+    // Written as its own ending (expect), not a send: the path is behind a
+    // switch that is off, so it does not make UKG a working application in
+    // the coverage table (coverage.mjs) until production shows one.
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
       : UKGX.signups !== 1 ? `signed up ${UKGX.signups} time(s)`
       : UKGX.codes.length !== 1 || UKGX.codes[0] !== lastCodeSent ? `codes typed: ${UKGX.codes.length}, the mailbox's: ${UKGX.codes[0] === lastCodeSent}`
       : UKGX.registered !== 1 || UKGX.registeredName !== "Sam Fixture" ? "the board's registration was not the person's name, once"
@@ -2045,8 +2049,9 @@ const cases = [
     slow: true,
     before: () => { process.env.UKG_ACCOUNTS = "1"; resetUkgx(); UKGX_SAVED.length = 0; },
     after: () => { delete process.env.UKG_ACCOUNTS; },
-    check: () =>
-      UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 90)}`
+      : UKGX.submits !== 1 ? `sent ${UKGX.submits} time(s)`
       : UKGX.loginOk !== 1 ? `signed in ${UKGX.loginOk} time(s)`
       : UKGX.signups || UKGX.codes.length || UKGX.thirdParty ? `sign-ups ${UKGX.signups}, codes ${UKGX.codes.length}, third party ${UKGX.thirdParty}`
       : null,

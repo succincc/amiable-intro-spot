@@ -4068,7 +4068,7 @@ quiet.hideJob({ company: "ZQ" });
     C.ownFunctions("function leverage() {}\nasync function leverBoard() {}\nfunction geminiAsk() {}\nfunction gemBoard() {}", "lever"), C.ownFunctions("function geminiAsk() {}\nfunction gemBoard() {}", "gem"),
     written === C.embed(written, C.coverageMarkdown(cov.rows, cov.evidence)), written.includes("<!-- coverage:begin"),
     C.tiersFromJobs(cov.rows, [{ ats: "workday", attempts: 1, applied_at: "x", confirmed_at: "y" }, { ats: "taleo" }, { ats: "smartrecruiters", attempts: 2, applied_at: "x" }, { ats: null }, { ats: "peoplesoft" }]).tiers,
-  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 2], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
+  ], [true, true, [3, true, true], [3, 0, true], [2, 0, 1], [2, 0, 8], [2, "sysread.mjs", true], [1, null, "never read: its terms forbid programs"],
       [1, "its list is a form posted back inside a session"], 1, "enterprise: a career section's list answers only inside the session its page opens", [], [],
       ["leverBoard"], ["gemBoard"], true, true,
       { 1: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 2: { systems: 1, found: 1, tried: 0, sent: 0, confirmed: 0 }, 3: { systems: 3, found: 3, tried: 2, sent: 2, confirmed: 1 } }]);
@@ -8004,6 +8004,27 @@ if (process.features?.typescript) {
   check("paylocity: a work-history entry's number from production's ids; the home block and others have none", [
     pl.historyEntry("public-candidate-work-history-address-1-city"), pl.historyEntry("public-candidate-work-history-address-0-address-1"), pl.historyEntry("workHistory[2].employerName"), pl.historyEntry("public-site-address-city"), pl.historyEntry("education-address-0-city"),
   ], ["1", "0", "2", null, null]);
+  // UKG accounts (ukgflow.mjs, owner decision 5): one switch, never in a rehearsal; each screen read for a human check, a lock, a refused code, a code asked for.
+  const uf = await import("./ukgflow.mjs");
+  check("ukgflow: UKG_ACCOUNTS=1 is the only switch; never in a rehearsal; only where the person allowed accounts", [
+    uf.ukgAccountsAllowed({ env: {}, createAccounts: true }).why, uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1", ATS_ONLY: "ukg" }, dryRun: true, createAccounts: true }).why,
+    uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1" }, createAccounts: false }).go, uf.ukgAccountsAllowed({ env: { UKG_ACCOUNTS: "1" }, createAccounts: true }).go, uf.ukgAccountsAllowed({ env: { ATS_ONLY: "ukg" }, createAccounts: true }).go,
+  ], ["off", "rehearsal", false, true, false]);
+  check("ukgflow: each screen by what it says — a human check first, then a lock, a refused code, a code asked for, an account that exists, a refused sign-in", [
+    uf.ukgStep({ text: "Log in", checks: ["recaptcha"] }), uf.ukgStep({ text: "Please verify you are human" }),
+    uf.ukgStep({ text: "Your account has been blocked after multiple consecutive login attempts." }), uf.ukgStep({ text: "Too many failed login attempts. Try again later." }),
+    uf.ukgStep({ text: "The code you entered is invalid", inputs: ["text:code"] }), uf.ukgStep({ text: "We've sent an email with your code. Enter the code to continue.", inputs: ["text:code"] }),
+    uf.ukgStep({ text: "We've sent an email with your code.", inputs: ["password:password"] }), uf.ukgStep({ text: "The user already exists." }), uf.ukgStep({ text: "Wrong email or password" }), uf.ukgStep({ text: "Posting Details" }),
+  ], ["human_check", "human_check", "locked", "locked", "wrong_code", "code", null, "exists", "refused", null]);
+  check("ukgflow: only the board's own plain buttons, never a third party's or single sign-on", [
+    uf.mayPress("Sign in"), uf.mayPress("Continue"), uf.mayPress("Continue with Google"), uf.mayPress("Sign in with LinkedIn"), uf.mayPress("Continue with SSO"), uf.mayPress("Register"),
+  ], [true, true, false, false, false, true]);
+  check("ukgflow: the person is told why the flow stopped, in plain words", ["human_check", "locked", "wrong_code", "no_code", "other"].map((w) => (uf.ukgStopNote(w) ?? "").match(/human check|locked|refused the code|did not reach/)?.[0] ?? null), ["human check", "locked", "refused the code", "did not reach", null]);
+  process.env.UKGPROBE_IMPORT_ONLY = "1";
+  const ukp = await import("./ukgprobe.mjs");
+  check("ukgprobe: a page's boxes by kind and its buttons by their plain words only (anything else 'other'); the identity service told by its marks", [
+    ukp.boxShape(["text:username", "password:password", "text:username"], ["Sign in", "Continue with Google", "Acme Careers Home"]), ukp.identityKind("https://x.test/u/login?state=1", ""), ukp.identityKind("https://recruiting.ultipro.com/A/JobBoard/b", ""),
+  ], [{ inputs: { "text:username": 2, "password:password": 1 }, buttons: ["sign in", "continue with google", "other"] }, "auth0", "ukg"]);
   process.env.ADPMYJOBS_IMPORT_ONLY = "1";
   const mj = await import("./adpmyjobs.mjs");
   const req = { reqId: "9001", jobTitle: "Clerk", publishedJobTitle: "Receiving Clerk", postingDate: "2026-11-28T00:00:00Z", canApply: true, jobDescription: "<p>Count stock.</p><p>Keep the dock.</p>", requisitionLocations: [{ primaryIndicator: true, address: { cityName: "Edison", countrySubdivisionLevel1: { codeValue: "NJ" }, postalCode: "08817" } }] };
